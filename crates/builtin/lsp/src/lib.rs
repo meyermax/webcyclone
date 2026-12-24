@@ -49,6 +49,7 @@ use webcyclone_plugin_api::{
 mod conversation;
 mod described;
 mod diagnostics;
+pub mod eslint;
 mod features;
 mod framing;
 mod glob;
@@ -233,6 +234,42 @@ fn contributions() -> Vec<Contribution> {
             features: vec![Feature::Formatting],
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
+        }
+        .into(),
+        // The problems of an inspection and their fixes.
+        LanguageProvider {
+            id: eslint::PROVIDER.into(),
+            languages: languages(),
+            features: vec![Feature::CodeActions],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        BackgroundTask {
+            id: eslint::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: eslint::PROCESS.into(),
+        }
+        .into(),
+        Command {
+            id: eslint::INSPECT.into(),
+            title_key: "commands.inspect-code".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: eslint::PATHS.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                },
+                Parameter {
+                    name: eslint::AGAIN.into(),
+                    kind: ValueKind::Boolean,
+                    required: false,
+                },
+            ],
         }
         .into(),
         SearchSource {
@@ -589,6 +626,8 @@ pub(crate) struct State {
     marks: marks::Memory,
     /// What the plugin itself finds in the document on the screen (N42, N43).
     own_checks: own_checks::OwnChecks,
+    /// What ESLint said of the files a person inspected (N44).
+    inspection: eslint::Inspection,
 }
 
 #[derive(Clone)]
@@ -818,6 +857,7 @@ impl DocumentHandler for Lsp {
                 }
                 DocumentEvent::Changed(change) => {
                     self.text_changed(&change.path);
+                    self.lose_problems(&change.path);
                     self.look_at(&change.path);
                     self.changed(change);
                     self.pull_diagnostics();
@@ -858,6 +898,7 @@ impl ProjectHandler for Lsp {
                     self.state().marks.forget(Some(&paths));
                     self.forget_projects(&changes);
                     self.errors_are_old(&changes);
+                    self.inspect_changed(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
@@ -882,6 +923,7 @@ impl BackgroundHandler for Lsp {
                 task if task == ids.diagnostics => self.pull().await,
                 project_errors::TASK => self.check_until_fresh().await,
                 own_checks::TASK => self.run_own_checks().await,
+                eslint::TASK => self.run_inspections().await,
                 task if task == described::look_id(&ids.plugin) => self.look(),
                 _ => Err(self.unexpected(&task)),
             }
@@ -919,6 +961,18 @@ impl CommandHandler for Lsp {
                             && arg.value == SettingValue::Boolean(true)
                     });
                     self.check_project(only_stale).await
+                }
+                eslint::INSPECT => {
+                    let value = |name: &str| {
+                        let arg = args.iter().find(|arg| arg.name == name);
+                        arg.map(|arg| arg.value.clone())
+                    };
+                    let paths = match value(eslint::PATHS) {
+                        Some(SettingValue::Text(paths)) => paths,
+                        _ => String::new(),
+                    };
+                    let again = value(eslint::AGAIN) == Some(SettingValue::Boolean(true));
+                    self.inspect(&paths, again)
                 }
                 _ => Err(self.unexpected(&command)),
             }

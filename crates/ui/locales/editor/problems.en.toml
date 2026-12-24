@@ -16,6 +16,7 @@ preview = "Preview"
 bulb = "Show context actions"
 bulb_fix = "Show fixes"
 not_checked = "The whole project is not checked: %{reason}"
+inspection = "Inspection: %{scope}"
 hidden = "View Options hide all the problems there are: %{count}"
 
 # The menu of the button View Options.
@@ -31,7 +32,22 @@ by_severity = "Severity"
 by_name = "Name"
 autoscroll = "Autoscroll to Source"
 
+# The menu of Inspect Code…
+[editor.problems.inspect]
+project = "Whole Project"
+uncommitted = "Uncommitted Files"
+file = "File '%{name}'"
+directory = "Directory '%{name}'"
+nothing = "There are no uncommitted files"
+not_inspected = "Not everything is inspected: %{reason}"
+
 [editor.problems.commands]
+inspect = "Inspect Code…"
+inspect_project = "Inspect the Whole Project"
+inspect_uncommitted = "Inspect the Uncommitted Files"
+inspect_directory = "Inspect the Directory of the File"
+inspect_file = "Inspect the File"
+inspect_again = "Run Again"
 show_fixes = "Show Quick-Fixes"
 copy = "Copy Problem Description"
 apply_first = "Apply the First Quick-Fix"

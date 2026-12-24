@@ -5,6 +5,7 @@ name = "TypeScript Language Server"
 restart = "Restart TypeScript Language Server"
 download = "Download TypeScript Language Server"
 check-project = "Check the Whole Project for Errors"
+inspect-code = "Inspect Code with ESLint of the Project"
 
 [status]
 waiting = "TypeScript: waiting to start"
@@ -28,6 +29,7 @@ stopped = "TypeScript: stopped"
 stopped-tooltip = "The language server stopped: %{reason}. Press to start it again"
 missing = "TypeScript: no language server"
 downloading = "TypeScript: downloading %{version}"
+inspecting = "ESLint is inspecting the code"
 checking = "Checking the project for errors"
 
 [notifications]

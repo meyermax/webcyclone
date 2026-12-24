@@ -1,9 +1,10 @@
-//! The window Problems (NAV-5, N12, N41, docs/decisions/0184): what is wrong in the file in front and in all the files of
-//! the project, each in a tab of the window. The rows are a tree of data ([`tree`]), so the keys, the menu and the agents
+//! The window Problems (NAV-5, N12, N41, N44, docs/decisions/0184): what is wrong in the file in front, in all the files
+//! of the project and in what a person inspected, each in a tab of the window. The rows are a tree of data ([`tree`]), so the keys, the menu and the agents
 //! have them as any other tree; the tabs are in the title, where the native views have theirs.
 
 pub mod bulb;
 pub mod fixes;
+pub mod inspection;
 pub mod intentions;
 pub mod options;
 pub mod tree;
@@ -28,6 +29,7 @@ use webcyclone_core::api::{
 use webcyclone_view_api::{ContentTab, ContentTabs};
 
 use self::{
+    inspection::Inspection,
     options::{Options, ToShow},
     tree::ByFile,
 };
@@ -45,10 +47,12 @@ pub enum Tab {
     File,
     /// The ones of every file that is known to have some.
     Project,
+    /// The ones of what Inspect Code… looked through; there is no such tab before.
+    Inspection,
 }
 
 /// In the order of the title.
-pub const TABS: [Tab; 2] = [Tab::File, Tab::Project];
+pub const TABS: [Tab; 3] = [Tab::File, Tab::Project, Tab::Inspection];
 
 impl Tab {
     /// What the window keeps for the next run.
@@ -56,17 +60,7 @@ impl Tab {
         match self {
             Self::File => "file",
             Self::Project => "project",
-        }
-    }
-
-    fn title(self, count: usize) -> String {
-        let title = match self {
-            Self::File => t!("editor.problems.file"),
-            Self::Project => t!("editor.problems.project"),
-        };
-        match count {
-            0 => title.into_owned(),
-            count => format!("{title} {count}"),
+            Self::Inspection => "inspection",
         }
     }
 }
@@ -94,10 +88,34 @@ struct Shown {
     /// The file in front.
     file: Option<String>,
     /// How many problems each tab has, in the order of [`TABS`]: as the rows were made last.
-    counts: [usize; 2],
+    counts: [usize; 3],
+    inspection: Inspection,
     options: Options,
     /// The selected problem, on its way to the editor.
     to_show: Option<ToShow>,
+}
+
+impl Shown {
+    /// The title of a tab; `None`: there is no such tab now.
+    fn title(&self, tab: Tab) -> Option<String> {
+        Some(match tab {
+            Tab::File => t!("editor.problems.file").into_owned(),
+            Tab::Project => t!("editor.problems.project").into_owned(),
+            Tab::Inspection => self.inspection.scope.as_ref()?.title(),
+        })
+    }
+
+    /// Whether a tab is about a file.
+    fn has(&self, tab: Tab, path: &str) -> bool {
+        match tab {
+            Tab::File => self.file.as_deref() == Some(path),
+            Tab::Project => true,
+            Tab::Inspection => {
+                let scope = self.inspection.scope.as_ref();
+                scope.is_some_and(|scope| scope.has(path))
+            }
+        }
+    }
 }
 
 impl ProblemsWindow {
@@ -111,6 +129,12 @@ impl ProblemsWindow {
         let mut rows = match tab {
             Tab::File => Vec::new(),
             Tab::Project => check_project(shared).await,
+            // The types of the files are checked with the ones of the whole project.
+            Tab::Inspection => {
+                let mut rows = check_project(shared).await;
+                rows.extend(self.inspect(shared).await);
+                rows
+            }
         };
         let shown = self.shown(shared);
         match shown.is_empty() {
@@ -143,56 +167,63 @@ impl ProblemsWindow {
             options.sort(found);
         }
         all.retain(|_, found| !found.is_empty());
-        let count = |found: &Vec<_>| found.len();
         let mut state = self.state();
-        let of_the_file = state.file.as_ref().and_then(|file| all.get(file));
-        state.counts = [
-            of_the_file.map(count).unwrap_or_default(),
-            all.values().map(count).sum(),
-        ];
+        state.counts = TABS.map(|tab| {
+            let of_the_tab = all.iter().filter(|(path, _)| state.has(tab, path));
+            of_the_tab.map(|(_, found)| found.len()).sum()
+        });
         drop(state);
         self.of_the_tab(all)
     }
 
     fn of_the_tab(&self, mut all: ByFile) -> ByFile {
         let state = self.state();
-        if state.tab == Tab::File {
-            all.retain(|path, _| Some(path) == state.file.as_ref());
-        }
+        all.retain(|path, _| state.has(state.tab, path));
         all
     }
 }
 
 /// Asks every plugin that can check the project; a row for each one that did not.
 async fn check_project(shared: &Shared) -> Vec<TreeNode> {
+    let only_stale = Argument {
+        name: ONLY_STALE.into(),
+        value: Value::Boolean(true),
+    };
+    let refused = ask_plugins(shared, CHECK_PROJECT, vec![only_stale]).await;
+    let rows = refused.iter().map(|(command, error)| {
+        let reason = error.message.lines().next().unwrap_or_default();
+        let said = t!("editor.problems.not_checked", reason = reason);
+        row_of(format!("{NOT_CHECKED}{command}"), said.into_owned())
+    });
+    rows.collect()
+}
+
+/// Runs the commands of the plugins whose names end so, one after another; the ones that refused, and why.
+async fn ask_plugins(shared: &Shared, name: &str, args: Vec<Argument>) -> Vec<(String, ApiError)> {
     let commands = shared.calls.registry().all::<Command>().into_iter();
-    let checks = commands.filter(|command| command.value.id.ends_with(CHECK_PROJECT));
-    let mut rows = Vec::new();
-    for check in checks {
-        let only_stale = Argument {
-            name: ONLY_STALE.into(),
-            value: Value::Boolean(true),
-        };
-        let id = check.value.id.as_str();
-        let checked = match shared.calls.run_command(id, vec![only_stale]) {
+    let mut refused = Vec::new();
+    for command in commands.filter(|command| command.value.id.ends_with(name)) {
+        let id = command.value.id.as_str();
+        // The ones of the editor itself start with another word and ask nobody.
+        if id.starts_with("editor.") {
+            continue;
+        }
+        let answer = match shared.calls.run_command(id, args.clone()) {
             Ok(call) => call.await,
             Err(error) => Err(error),
         };
-        if let Err(error) = checked {
-            rows.push(not_checked(id, &error));
+        if let Err(error) = answer {
+            refused.push((id.to_owned(), error));
         }
     }
-    rows
+    refused
 }
 
-fn not_checked(command: &str, error: &ApiError) -> TreeNode {
-    let message = error.message.lines().next().unwrap_or_default();
+/// A row that says why something is not known.
+fn row_of(id: String, said: String) -> TreeNode {
     TreeNode {
         icon: Some(Icon::Severity(Severity::Warning)),
-        ..TreeNode::new(
-            format!("{NOT_CHECKED}{command}"),
-            t!("editor.problems.not_checked", reason = message),
-        )
+        ..TreeNode::new(id, said)
     }
 }
 
@@ -202,13 +233,17 @@ struct Tabs(LanguageWindows);
 impl DataTabs for Tabs {
     fn tabs(&self) -> ContentTabs {
         let state = self.0.problems.state();
-        let tabs = TABS
-            .iter()
-            .zip(state.counts)
-            .map(|(tab, count)| ContentTab {
+        let tabs = TABS.into_iter().zip(state.counts);
+        let tabs = tabs.filter_map(|(tab, count)| {
+            let title = state.title(tab)?;
+            Some(ContentTab {
                 id: tab.id().into(),
-                label: tab.title(count),
-            });
+                label: match count {
+                    0 => title,
+                    count => format!("{title} {count}"),
+                },
+            })
+        });
         ContentTabs {
             tabs: tabs.collect(),
             selected: state.tab.id().into(),
@@ -219,7 +254,14 @@ impl DataTabs for Tabs {
         let Some(tab) = TABS.into_iter().find(|tab| tab.id() == id) else {
             return;
         };
-        self.0.problems.state().tab = tab;
+        {
+            let mut state = self.0.problems.state();
+            // The one of an inspection of the run of the program before is gone.
+            if state.title(tab).is_none() {
+                return;
+            }
+            state.tab = tab;
+        }
         refresh(&self.0);
     }
 }

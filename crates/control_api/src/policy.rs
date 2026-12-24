@@ -672,6 +672,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     clipboard("editor.copy-problems"),
     asks(
+        "editor.inspect-code",
+        "opens a menu where a person chooses what is inspected",
+        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file",
+    ),
+    asks(
         "editor.problems-view-options",
         "opens a menu where a person chooses what the window Problems shows",
         "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \

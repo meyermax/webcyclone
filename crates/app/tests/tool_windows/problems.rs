@@ -5,15 +5,18 @@
 use std::{os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
 use rune::Runtime;
-use webcyclone_core::api::{
-    diagnostics::{DiagnosticTag, Severity},
-    text::{Position, Range},
+use webcyclone_core::{
+    SettingsLayer,
+    api::{
+        diagnostics::{DiagnosticTag, Severity},
+        text::{Position, Range},
+    },
 };
 use webcyclone_ui::{
     State,
     editor::language::windows::PROBLEMS_WINDOW,
     testing::{TestProject, click, open_file, press_keys, select, settle, wait_until},
-    tool_windows::content_tab_key,
+    tool_windows::{action_key, content_tab_key},
 };
 
 use super::{open, support};
@@ -350,4 +353,137 @@ fn n42_a_promise_that_nobody_waits_for() {
     wait_until(&mut rt, "the text", |s| {
         s.editor.front().is_some_and(|tab| tab.edit.text == waits)
     });
+}
+
+/// ESLint of the tests, a script of the shell: it says what is in the file `answer` and keeps what it was asked about.
+const ESLINT: &str = r#"here="$(dirname "$0")"
+root="${0%/node_modules/*}"
+while [ "$1" != "--" ]; do shift; done
+shift
+echo "$*" >> "$here/runs"
+if [ -f "$here/broken" ]; then echo "Oops, no configuration" >&2; exit 2; fi
+sed "s|{root}|$root|g" "$here/answer"
+exit 1
+"#;
+
+/// The same project with ESLint, which `/bin/sh` runs in the place of `node`.
+fn with_eslint(answer: &str) -> TestProject {
+    let project = with_compiler("");
+    let package = r#"{"version": "9.1.0", "bin": {"eslint": "./bin/eslint.js"}}"#;
+    project
+        .file("node_modules/eslint/package.json", package)
+        .file("node_modules/eslint/bin/eslint.js", ESLINT)
+        .file("node_modules/eslint/bin/answer", answer)
+}
+
+fn use_the_shell(rt: &Runtime<State>) {
+    let settings = &rt.state.project.as_ref().expect("the project").settings;
+    let set = settings.set(SettingsLayer::User, "lsp.node", "/bin/sh");
+    set.expect("the setting").detach();
+}
+
+/// What ESLint was asked about, a line for each time.
+fn linted(project: &TestProject) -> Vec<String> {
+    let runs = project.root().join("node_modules/eslint/bin/runs");
+    let runs = std::fs::read_to_string(runs).unwrap_or_default();
+    runs.lines().map(str::to_owned).collect()
+}
+
+/// Opens the menu of Inspect Code… with its button and chooses an item.
+fn inspect(rt: &mut Runtime<State>, item: usize) {
+    settle(rt, 1);
+    click(rt, &action_key(PROBLEMS_WINDOW, "editor.inspect-code"));
+    wait_until(rt, "the menu", |s| s.editor.parts.code_view.menu.is_some());
+    settle(rt, 2);
+    click(rt, &format!("code-view-menu-{item}"));
+}
+
+const OF_A: &str = r#"[{"filePath": "{root}/src/a.ts", "messages": [
+    {"ruleId": "prefer-const", "severity": 1, "message": "Use const.", "line": 1, "column": 1,
+     "endLine": 1, "endColumn": 4, "fix": {"range": [0, 3], "text": "const"}}]}]"#;
+
+/// N44, NV-119: Inspect Code… runs ESLint of the project over the file in front; what it finds is in a tab of its own,
+/// with its fix; a file that was fixed and saved is looked at again, and only this one.
+#[test]
+fn n44_inspect_code_runs_eslint_of_the_project() {
+    let project = with_eslint(OF_A);
+    crate::trusted(&project);
+    let mut rt = open(&project);
+    use_the_shell(&rt);
+    open_file(&mut rt, "src/a.ts");
+    show(&mut rt);
+    let tab = content_tab_key(PROBLEMS_WINDOW, "inspection");
+    assert!(rt.find(&tab).is_none(), "nothing was inspected yet");
+    assert_eq!(linted(&project), [""; 0], "nobody asked");
+
+    // The whole project, the uncommitted files, the file.
+    inspect(&mut rt, 2);
+    let found = ["1 warning", "src/a.ts", "  Use const."];
+    wait_until(&mut rt, "what ESLint found", |s| rows(s) == found);
+    assert!(rt.find(&tab).is_some());
+    assert_eq!(linted(&project), ["src/a.ts"]);
+
+    select(&mut rt, 1..1);
+    press_keys(&mut rt, "alt-enter");
+    wait_until(&mut rt, "the list", |s| {
+        s.editor.language.tools.pick().is_some()
+    });
+    let pick = rt.state.editor.language.tools.pick().expect("the list");
+    assert_eq!(pick.rows[0].0, "ESLint: fix 'prefer-const'");
+    let answer = project.root().join("node_modules/eslint/bin/answer");
+    std::fs::write(answer, "[]").expect("written");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the text", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.edit.text == "const a;\n")
+    });
+    wait_until(&mut rt, "no problems of a text that is gone", |s| {
+        rows(s).is_empty()
+    });
+    press_keys(&mut rt, "cmd-s");
+    for _ in 0..2_000 {
+        settle(&mut rt, 1);
+        if linted(&project).len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(linted(&project), ["src/a.ts", "src/a.ts"]);
+}
+
+/// N44: a project that is not trusted runs nothing of its own, and the window says so; so it does when ESLint fails. Run
+/// Again asks once more.
+#[test]
+fn n44_the_window_says_why_nothing_is_inspected() {
+    let project = with_eslint(OF_A);
+    let mut rt = open(&project);
+    use_the_shell(&rt);
+    show(&mut rt);
+    inspect(&mut rt, 0);
+    wait_until(&mut rt, "the reason", |s| {
+        rows(s).iter().any(|row| row.contains("not trusted"))
+    });
+    assert_eq!(linted(&project), [""; 0]);
+
+    crate::trusted(&project);
+    let bin = project.root().join("node_modules/eslint/bin");
+    std::fs::write(bin.join("broken"), "").expect("written");
+    let mut rt = open(&project);
+    use_the_shell(&rt);
+    show(&mut rt);
+    inspect(&mut rt, 0);
+    wait_until(&mut rt, "the failure", |s| {
+        let mut rows = rows(s).into_iter();
+        rows.any(|row| row.contains("(exit code 2): Oops, no configuration"))
+    });
+    std::fs::remove_file(bin.join("broken")).expect("removed");
+    settle(&mut rt, 1);
+    click(
+        &mut rt,
+        &action_key(PROBLEMS_WINDOW, "editor.inspect-again"),
+    );
+    let found = ["1 warning", "src/a.ts", "  Use const."];
+    wait_until(&mut rt, "what ESLint found", |s| rows(s) == found);
+    assert_eq!(linted(&project), [".", "."]);
 }

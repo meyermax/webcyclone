@@ -85,7 +85,7 @@ const KEYWORDS: [&str; 46] = [
 
 /// The `data` of an action whose edits are known and that runs no command begins with it: the editor may ask for its
 /// edits only to show them (docs/decisions/0184).
-const ONLY_EDITS: &str = "edits:";
+pub(crate) const ONLY_EDITS: &str = "edits:";
 
 /// How many answers to `code-actions` are remembered: the editor asks by itself about the unknown names while a person
 /// looks at a list (N24, docs/decisions/0183).

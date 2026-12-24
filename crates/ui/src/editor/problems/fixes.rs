@@ -19,7 +19,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::Look;
 
-use super::{bulb, intentions, options, tree};
+use super::{bulb, inspection, intentions, options, tree};
 use crate::{
     editor::{
         Editor,
@@ -124,7 +124,10 @@ pub fn contributions() -> Vec<Contribution> {
         item(SHOW_FIXES, 10).into(),
         item(COPY, 20).into(),
     ];
-    own.into_iter().chain(of_the_options).collect()
+    own.into_iter()
+        .chain(of_the_options)
+        .chain(inspection::contributions())
+        .collect()
 }
 
 pub fn run(
@@ -155,7 +158,7 @@ pub fn run(
                 tools::ask_actions(&mut s.editor, Wanted::FirstFix, place);
             }
         }
-        _ => return None,
+        command => return inspection::run(s, command),
     }
     Some(Ok(()))
 }

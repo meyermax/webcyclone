@@ -583,6 +583,11 @@ impl LanguageHandler for Lsp {
         kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
+            if self.is_eslint(&provider) {
+                let is_wanted = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
+                let fixes = is_wanted.then(|| self.fixes_at(&document.path, range));
+                return Ok(fixes.unwrap_or_default());
+            }
             self.the_server(&provider)?;
             if !self.can("codeActionProvider") {
                 return Ok(Vec::new());
@@ -598,6 +603,9 @@ impl LanguageHandler for Lsp {
         data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
+            if self.is_eslint(&provider) {
+                return self.fix_of(&document, &data);
+            }
             self.the_server(&provider)?;
             self.resolve_action(document, data).await
         })
@@ -655,6 +663,10 @@ impl LanguageHandler for Lsp {
 }
 
 impl Lsp {
+    fn is_eslint(&self, provider: &str) -> bool {
+        provider == crate::eslint::PROVIDER && self.described().is_none()
+    }
+
     /// The provider of the server: the one of Prettier only formats.
     fn the_server(&self, provider: &str) -> Result<(), ApiError> {
         match provider == self.ids.provider {

@@ -12,6 +12,7 @@ use webcyclone_core::{
         languages::{CodeAction, CodeActionKind, Location},
         text::{Position, Range, TextEdit},
         values::Value,
+        vcs::{FileState, FileStatus},
     },
 };
 
@@ -29,10 +30,10 @@ use crate::{
             sample::{Answers, PROVIDER, SampleLanguage},
             windows::PROBLEMS_WINDOW,
         },
-        tests::{id_of, open, until_text, window},
+        tests::{done, id_of, open, until_text, window},
     },
     testing::{TestProject, click, element_text, press_keys, rect, select, settle, wait_until},
-    tool_windows::{action_key, content_tab_key, menu_item_key, row_key},
+    tool_windows::{action_key, content_tab_key, menu_item_key, row_key, sample},
     window::State,
 };
 
@@ -829,4 +830,36 @@ fn n41_the_editor_goes_after_the_selected_problem() {
     let id = tab.id;
     let layout = rt.state.editor.parts.splits.layout();
     assert_eq!(layout.current().strip().preview(), Some(id));
+}
+
+/// N44: the inspection of the uncommitted files shows the problems of these files only, and says when there are none.
+#[test]
+fn n44_the_uncommitted_files_are_inspected() {
+    let (_project, mut rt, _language) = three_files();
+    // The sample plugin of the tool windows is a provider of version control.
+    let project = rt.state.project.as_ref().expect("the project");
+    let size = sample::Size {
+        vcs: true,
+        ..sample::Size::default()
+    };
+    let log = sample::SampleLog::default();
+    let refused = sample::register(&project.registry, &project.host, size, log);
+    assert!(refused.is_empty(), "{refused:?}");
+    done(&mut rt, "editor.inspect-uncommitted");
+    has_rows(&mut rt, &["There are no uncommitted files"]);
+    let status = |path: &str, state| FileStatus {
+        path: path.into(),
+        state,
+    };
+    let statuses = vec![
+        status("a.ts", FileState::Deleted),
+        status("src/c.ts", FileState::Untracked),
+    ];
+    let vcs = &rt.state.project.as_ref().expect("the project").services.vcs;
+    vcs.set_statuses(sample::VCS, statuses)
+        .expect("the statuses");
+    done(&mut rt, "editor.inspect-uncommitted");
+    has_rows(&mut rt, &["1 error", "src/c.ts", "  of c"]);
+    assert_eq!(tab(&rt, "inspection"), "Inspection: Uncommitted Files 1");
+    assert_eq!(tab(&rt, "project"), "Project Errors 4");
 }

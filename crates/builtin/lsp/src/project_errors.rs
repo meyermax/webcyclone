@@ -404,6 +404,11 @@ impl Lsp {
         self.state().errors.unsaved.insert(path.to_owned());
     }
 
+    /// The open documents whose text is not the one on the disk.
+    pub(crate) fn unsaved_documents(&self) -> BTreeSet<String> {
+        self.state().errors.unsaved.clone()
+    }
+
     pub(crate) fn text_saved(&self, path: &str) {
         self.state().errors.unsaved.remove(path);
     }

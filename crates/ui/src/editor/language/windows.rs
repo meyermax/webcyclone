@@ -13,7 +13,7 @@ use std::{
 use crate::{
     editor::{
         plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
-        problems::{ProblemsWindow, options::VIEW_OPTIONS, tree},
+        problems::{ProblemsWindow, inspection, options::VIEW_OPTIONS, tree},
     },
     find_window::{Found, found},
     plugin::{COLLAPSE_ALL, EXPAND_SELECTED},
@@ -216,6 +216,8 @@ pub fn contributions() -> Vec<Contribution> {
         icon: Icon::Action(icon),
     };
     let of_problems = vec![
+        button(inspection::INSPECT, ActionIcon::Run),
+        button(inspection::AGAIN, ActionIcon::Refresh),
         button(VIEW_OPTIONS, ActionIcon::Settings),
         button(EXPAND_SELECTED, ActionIcon::ExpandAll),
         button(COLLAPSE_ALL, ActionIcon::CollapseAll),
