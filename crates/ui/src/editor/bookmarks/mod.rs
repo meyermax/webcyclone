@@ -9,8 +9,6 @@ pub mod margin;
 pub mod model;
 pub mod plugin;
 pub mod signs;
-#[cfg(test)]
-mod tests;
 
 use std::collections::HashMap;
 
@@ -415,3 +413,6 @@ pub(super) fn tooltip_of(bookmark: &model::Bookmark) -> String {
         false => format!("{name}: {}", bookmark.description),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -86,22 +86,68 @@ pub const TO: &str = "to";
 const IN_WINDOW: &str = "tool-window == bookmarks.window";
 const KEYS: &str = "tool-window == bookmarks.window && !editor && !terminal && !view";
 
-/// The commands that the window does, with the keys of their titles under `editor.bookmarks.commands`.
+/// The commands that the window does, with the keys of their titles.
 const HERE: [(&str, &str); 4] = [
-    (TOGGLE, "toggle"),
-    (TOGGLE_WITH_MNEMONIC, "toggle_with_mnemonic"),
-    (NEXT, "next"),
-    (PREVIOUS, "previous"),
+    (TOGGLE, "editor.bookmarks.commands.toggle"),
+    (
+        TOGGLE_WITH_MNEMONIC,
+        "editor.bookmarks.commands.toggle_with_mnemonic",
+    ),
+    (NEXT, "editor.bookmarks.commands.next"),
+    (PREVIOUS, "editor.bookmarks.commands.previous"),
+];
+/// The titles of the commands of each digit: the one that marks a line and the one that goes there.
+const DIGITS: [(&str, &str); 10] = [
+    (
+        "editor.bookmarks.commands.toggle_0",
+        "editor.bookmarks.commands.go_to_0",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_1",
+        "editor.bookmarks.commands.go_to_1",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_2",
+        "editor.bookmarks.commands.go_to_2",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_3",
+        "editor.bookmarks.commands.go_to_3",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_4",
+        "editor.bookmarks.commands.go_to_4",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_5",
+        "editor.bookmarks.commands.go_to_5",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_6",
+        "editor.bookmarks.commands.go_to_6",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_7",
+        "editor.bookmarks.commands.go_to_7",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_8",
+        "editor.bookmarks.commands.go_to_8",
+    ),
+    (
+        "editor.bookmarks.commands.toggle_9",
+        "editor.bookmarks.commands.go_to_9",
+    ),
 ];
 const OF_THE_WINDOW: [(&str, &str); 8] = [
-    (DELETE, "delete"),
-    (NEW_LIST, "new_list"),
-    (MAKE_DEFAULT, "make_default"),
-    (MOVE_TO, "move_to"),
-    (MOVE_UP, "move_up"),
-    (MOVE_DOWN, "move_down"),
-    (SORT, "sort"),
-    (GROUP_BY_FILE, "group_by_file"),
+    (DELETE, "editor.bookmarks.commands.delete"),
+    (NEW_LIST, "editor.bookmarks.commands.new_list"),
+    (MAKE_DEFAULT, "editor.bookmarks.commands.make_default"),
+    (MOVE_TO, "editor.bookmarks.commands.move_to"),
+    (MOVE_UP, "editor.bookmarks.commands.move_up"),
+    (MOVE_DOWN, "editor.bookmarks.commands.move_down"),
+    (SORT, "editor.bookmarks.commands.sort"),
+    (GROUP_BY_FILE, "editor.bookmarks.commands.group_by_file"),
 ];
 
 /// The groups of the menu of the tool window.
@@ -187,8 +233,7 @@ fn manifest() -> Manifest {
 }
 
 fn contributions() -> Vec<Contribution> {
-    let title = |name: &str| format!("editor.bookmarks.commands.{name}");
-    let command = |id: &str, name: &str, condition: Option<&str>, parameters: &[(&str, bool)]| {
+    let command = |id: &str, title: &str, condition: Option<&str>, parameters: &[(&str, bool)]| {
         let parameters = parameters.iter().map(|&(name, required)| Parameter {
             name: name.into(),
             kind: ValueKind::Text,
@@ -196,15 +241,15 @@ fn contributions() -> Vec<Contribution> {
         });
         Contribution::from(Command {
             id: id.into(),
-            title_key: title(name),
+            title_key: title.into(),
             condition: condition.map(str::to_owned),
             parameters: parameters.collect(),
         })
     };
-    let prompt = |id: &str, key: &str, runs: &str| {
+    let prompt = |id: &str, title: &str, runs: &str| {
         Contribution::from(TextPrompt {
             id: id.into(),
-            title_key: format!("editor.bookmarks.{key}"),
+            title_key: title.into(),
             placeholder_key: None,
             command: runs.into(),
         })
@@ -212,43 +257,67 @@ fn contributions() -> Vec<Contribution> {
     let anywhere = format!("{} || {}", key_contexts::EDITOR, key_contexts::TOOL_WINDOW);
     let described = format!("{} || {IN_WINDOW}", key_contexts::EDITOR);
     let mut all = vec![
-        command(TOGGLE_WINDOW, "toggle_window", None, &[]),
-        command(SHOW, "show", None, &[]),
+        command(
+            TOGGLE_WINDOW,
+            "editor.bookmarks.commands.toggle_window",
+            None,
+            &[],
+        ),
+        command(SHOW, "editor.bookmarks.commands.show", None, &[]),
         command(
             EDIT_DESCRIPTION,
-            "edit_description",
+            "editor.bookmarks.commands.edit_description",
             Some(described.as_str()),
             &[(ELEMENT, false)],
         ),
     ];
     let editor = Some(key_contexts::EDITOR);
-    all.extend(HERE.map(|(id, name)| command(id, name, editor, &[])));
-    for digit in 0..10 {
+    all.extend(HERE.map(|(id, title)| command(id, title, editor, &[])));
+    for (digit, (toggles, goes)) in DIGITS.into_iter().enumerate() {
         let toggle = format!("{TOGGLE_DIGIT}{digit}");
-        all.push(command(&toggle, &format!("toggle_{digit}"), editor, &[]));
+        all.push(command(&toggle, toggles, editor, &[]));
         let go_to = format!("{GO_TO_DIGIT}{digit}");
-        let name = format!("go_to_{digit}");
-        all.push(command(&go_to, &name, Some(anywhere.as_str()), &[]));
+        all.push(command(&go_to, goes, Some(anywhere.as_str()), &[]));
     }
     let of_the_window =
-        OF_THE_WINDOW.map(|(id, name)| command(id, name, Some(IN_WINDOW), &[(ELEMENT, false)]));
+        OF_THE_WINDOW.map(|(id, title)| command(id, title, Some(IN_WINDOW), &[(ELEMENT, false)]));
     all.extend(of_the_window);
     // Only the fields, the question and the list run them: required parameters keep them out of Find Action.
     let of_a_node: &[(&str, bool)] = &[(TEXT, true), (ELEMENT, true)];
     all.extend([
-        command(DESCRIBE_AS, "edit_description", None, of_a_node),
-        command(RENAME_LIST_AS, "rename_list", None, of_a_node),
-        command(ADD_LIST_AS, "new_list", None, &[(TEXT, true)]),
-        command(DELETE_LIST, "delete", None, &[(ELEMENT, true)]),
+        command(
+            DESCRIBE_AS,
+            "editor.bookmarks.commands.edit_description",
+            None,
+            of_a_node,
+        ),
+        command(
+            RENAME_LIST_AS,
+            "editor.bookmarks.commands.rename_list",
+            None,
+            of_a_node,
+        ),
+        command(
+            ADD_LIST_AS,
+            "editor.bookmarks.commands.new_list",
+            None,
+            &[(TEXT, true)],
+        ),
+        command(
+            DELETE_LIST,
+            "editor.bookmarks.commands.delete",
+            None,
+            &[(ELEMENT, true)],
+        ),
         command(
             MOVE_TO_LIST,
-            "move_to",
+            "editor.bookmarks.commands.move_to",
             None,
             &[(ELEMENT, true), (TO, true)],
         ),
-        prompt(DESCRIPTION, "description", DESCRIBE_AS),
-        prompt(NAME_OF_NEW, "name_of_new", ADD_LIST_AS),
-        prompt(NEW_NAME, "new_name", RENAME_LIST_AS),
+        prompt(DESCRIPTION, "editor.bookmarks.description", DESCRIBE_AS),
+        prompt(NAME_OF_NEW, "editor.bookmarks.name_of_new", ADD_LIST_AS),
+        prompt(NEW_NAME, "editor.bookmarks.new_name", RENAME_LIST_AS),
         Confirmation {
             id: ASK_TO_DELETE.into(),
             title_key: "editor.bookmarks.delete_list.title".into(),
@@ -258,12 +327,15 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
     ]);
-    for (id, key) in [(ALL, "title"), (LISTS, "to_which_list")] {
+    for (id, title) in [
+        (ALL, "editor.bookmarks.title"),
+        (LISTS, "editor.bookmarks.to_which_list"),
+    ] {
         all.push(
             PickList {
                 id: id.into(),
-                title_key: format!("editor.bookmarks.{key}"),
-                placeholder_key: Some(format!("editor.bookmarks.{key}")),
+                title_key: title.into(),
+                placeholder_key: Some(title.into()),
             }
             .into(),
         );
