@@ -3,7 +3,7 @@
 //! It is the bar of the other windows (`ViewHost::scroll_bar`), and that one stands beside a viewport of Rune. The screen
 //! of the terminal is a grid of its own that holds only the lines in sight, so the viewport has the height of the whole
 //! scrollback, and the screen is held at its top wherever it is scrolled. Where the terminal is, the model says: the
-//! viewport goes after it ([`History::behind`]). Only the hand of a person on the bar goes the other way
+//! viewport goes after it ([`History::behind`]). Only a person goes the other way, with the bar or with a screen reader
 //! ([`History::moved`]).
 
 use rune::{ScrollPos, ScrollSource};
@@ -30,18 +30,23 @@ fn line_at(offset: f32, line_height: f32, history: usize) -> usize {
 }
 
 impl History {
-    /// The viewport said where it stands. The line a person went to with the bar; `None`: it was not a person.
+    /// The viewport said where it stands. The line a person took it to; `None`: it was not a person.
     pub fn moved(&mut self, at: ScrollPos, line_height: f32, shown: &Snapshot) -> Option<usize> {
         let offset = at.offset[1];
-        if self.offset != Some(offset) {
+        let has_moved = self.offset != Some(offset);
+        let was_sent = self.sent.is_some();
+        if has_moved {
             self.offset = Some(offset);
             self.sent = None;
         }
-        // What the view asked itself, and a scrollback that grew or went, come from the model.
-        if !matches!(at.source, ScrollSource::Direct | ScrollSource::Momentum) {
-            return None;
-        }
-        Some(line_at(offset, line_height, shown.history))
+        let is_by_a_person = match at.source {
+            ScrollSource::Direct | ScrollSource::Momentum => true,
+            // A screen reader scrolls as the view itself does: what the view did not ask for is the reader's.
+            ScrollSource::Programmatic => has_moved && !was_sent,
+            // Another size of the panel or of the scrollback.
+            _ => false,
+        };
+        is_by_a_person.then(|| line_at(offset, line_height, shown.history))
     }
 
     /// How far the viewport has to be scrolled when it does not show the line that the screen does.
@@ -85,11 +90,19 @@ mod tests {
                 let went = history.moved(at(offset, source), 20., &screen);
                 assert_eq!(went, Some(line), "{offset}");
             }
-            for source in [ScrollSource::None, ScrollSource::Programmatic] {
+            // It stands there already, or the panel has another size.
+            for source in [ScrollSource::Programmatic, ScrollSource::None] {
                 let went = history.moved(at(offset, source), 20., &screen);
                 assert_eq!(went, None, "{offset}");
             }
         }
+        let resized = history.moved(at(700., ScrollSource::None), 20., &screen);
+        assert_eq!(resized, None);
+        let read = history.moved(at(400., ScrollSource::Programmatic), 20., &screen);
+        assert_eq!(read, Some(20), "a screen reader");
+        assert_eq!(history.behind(20., &screen), Some(2000.));
+        let sent = history.moved(at(1990., ScrollSource::Programmatic), 20., &screen);
+        assert_eq!(sent, None, "the view sent it");
     }
 
     /// RUN-1: the viewport is sent after the screen once, and again when it stood elsewhere since; one that shows the line

@@ -1,6 +1,6 @@
 //! The bar of the scrollback (E18): the one of the other windows, beside the screen of the terminal.
 
-use rune::{ScrollBars, WheelEvent};
+use rune::{ScrollBars, WheelEvent, rune_a11y::Action};
 use webcyclone_builtin_terminal::views::HISTORY;
 
 use super::*;
@@ -178,6 +178,27 @@ fn e18_run1_the_bar_goes_with_the_keys_and_the_wheel() {
     assert!((go(&mut rt, "cmd-home") - (end - 30.)).abs() < 0.1);
     assert_eq!(rt.state.keys_to_the_window.len(), before + 1);
     assert!((go(&mut rt, "a") - end).abs() < 0.1, "back to the end");
+}
+
+/// RUN-1: a screen reader scrolls it by pages, as the other windows.
+#[test]
+fn e18_run1_a_screen_reader_scrolls() {
+    let project = project();
+    let mut rt = started(&project);
+    say_lines(&mut rt, 1, 200);
+    let end = above(&rt);
+    assert!(rt.accessibility_action(HISTORY, Action::ScrollUp, None));
+    rest(&mut rt);
+    let page = above(&rt);
+    assert!(page < end - 5., "{page} of {end}");
+    assert!(
+        (first(&rt) as f32 - 1. - page).abs() <= 0.5,
+        "{}",
+        first(&rt)
+    );
+    assert!(rt.accessibility_action(HISTORY, Action::ScrollDown, None));
+    rest(&mut rt);
+    assert!(screen(&rt).contains("line 200"), "{}", screen(&rt));
 }
 
 /// RUN-1: a program with a screen of its own (vim, less) has no scrollback and no bar; after it the bar is at the end.
