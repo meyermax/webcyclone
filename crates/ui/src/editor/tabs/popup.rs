@@ -256,14 +256,15 @@ mod tests {
         typed(&mut menu, "x");
         assert_eq!(shown(&menu), [1]);
         assert_eq!(press(&mut menu, Key::Tab), Pressed::NotMine);
-        let command = KeyEvent {
-            key: Key::Text("w".into()),
-            mods: Mods {
-                ctrl: true,
+        for (ctrl, cmd) in [(true, false), (false, true)] {
+            let mods = Mods {
+                ctrl,
+                cmd,
                 ..Mods::default()
-            },
-        };
-        assert_eq!(menu.key(&command), Pressed::NotMine);
+            };
+            let key = Key::Text("w".into());
+            assert_eq!(menu.key(&KeyEvent { key, mods }), Pressed::NotMine);
+        }
         assert_eq!(press(&mut menu, Key::Escape), Pressed::Closes);
     }
 
@@ -280,7 +281,11 @@ mod tests {
         press(&mut list, Key::Down);
         assert_eq!(press(&mut list, Key::Enter), Pressed::Chose(3));
         press(&mut list, Key::Backspace);
-        assert_eq!(list.typed(), "in");
+        // `main.ts` has these letters too.
+        assert_eq!((list.typed(), shown(&list)), ("in", vec![1, 2, 3]));
+        assert_eq!(list.highlighted(), Some(0));
+        typed(&mut list, "d");
+        assert_eq!(list.highlighted(), Some(1));
         assert_eq!(press(&mut list, Key::Escape), Pressed::Stays);
         assert_eq!((list.typed(), shown(&list)), ("", vec![1, 2, 3]));
         assert_eq!(list.highlighted(), Some(0));
