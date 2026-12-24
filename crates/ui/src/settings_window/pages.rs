@@ -21,6 +21,8 @@ impl Page {
     pub const KEYMAP: Self = Self::Own("keymap");
     /// The page that changes the color schemes (U44).
     pub const COLOR_SCHEME: Self = Self::Own("color-scheme");
+    /// The page of what the person trusts (U51): it has no settings.
+    pub const TRUSTED: Self = Self::Own("trusted-locations");
     /// The page the window opens with.
     pub const FIRST: Self = Self::Own("appearance");
 
@@ -63,12 +65,13 @@ impl Page {
 const OTHER: &str = "other";
 
 /// The pages in their order, each with the one it is inside of. A page without settings, of its own or inside, is not
-/// shown.
+/// shown, but for the keymap and the trusted locations.
 pub const TREE: &[(&str, Option<&str>)] = &[
     ("appearance-behavior", None),
     ("appearance", Some("appearance-behavior")),
     ("search-everywhere", Some("appearance-behavior")),
     ("system-settings", Some("appearance-behavior")),
+    ("trusted-locations", Some("appearance-behavior")),
     ("keymap", None),
     ("editor", None),
     ("general", Some("editor")),
@@ -118,6 +121,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "appearance" | "editor-appearance" => t!("settings_pages.appearance"),
         "search-everywhere" => t!("settings_pages.search_everywhere"),
         "system-settings" => t!("settings_pages.system_settings"),
+        "trusted-locations" => t!("settings_pages.trusted_locations"),
         "keymap" => t!("settings_window.keymap.title"),
         "editor" => t!("settings_pages.editor"),
         "general" => t!("settings_pages.general"),

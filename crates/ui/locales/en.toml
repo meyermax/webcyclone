@@ -557,6 +557,23 @@ question = "Trust the project %{project}?"
 detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
 trust = "Trust Project"
 cancel = "Cancel"
+folder = "Trust every project in %{folder}"
+# Over the editor, when something did not run.
+strip = "Some programs of this project do not run, because the project is not trusted: completion, checks and formatting may be missing."
+strip_trust = "Trust Project…"
+strip_hide = "Hide"
+# The page Trusted Locations of the settings.
+page = "WebCyclone runs the programs of these projects without asking. What runs already goes on until its project closes, also after you take the trust back."
+nothing = "You trust no project yet."
+of_project = "This project only"
+of_folder = "Every project in this folder"
+of_this_project = "The open project is trusted by it"
+forget = "Stop Trusting"
+add = "Trust a folder with every project in it"
+add_dots = "Trust a Folder…"
+add_confirm = "Trust"
+too_wide = "%{folder} holds everything you have, also what you download. Choose a folder with your projects only."
+not_read = "Cannot read %{folder}: %{reason}"
 
 # Before the window closes or the program quits: what the plugins would lose (docs/decisions/0073), and what changes the
 # files of the project and is waited for (docs/decisions/0062).

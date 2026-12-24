@@ -34,7 +34,7 @@ use crate::{
     color_schemes, icons,
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
-    projects::welcome,
+    projects::{trust, welcome},
     scroll_bars,
     surface::{self, CONTROL_RADIUS, Face},
     window::State,
@@ -473,6 +473,9 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
                 .color(look.muted()),
         );
         return scrolled(open, content, look);
+    }
+    if open.pages.page == Page::TRUSTED {
+        return scrolled(open, content.child(trust::page::view(s)), look);
     }
     let rows = open.settings();
     if rows.is_empty() {

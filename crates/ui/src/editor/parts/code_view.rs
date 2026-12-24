@@ -4,7 +4,7 @@
 
 use std::{ops::Range, sync::Arc};
 
-use rune::{Cx, El, Key, KeyEvent, TextHighlight, Tx};
+use rune::{Cx, El, Key, KeyEvent, TextHighlight, Tx, col};
 use webcyclone_core::api::{commands::Argument, errors::ApiError};
 
 use super::Part;
@@ -41,6 +41,7 @@ use crate::{
         structure::Structure,
         text, words,
     },
+    projects::trust,
     window::State,
 };
 
@@ -100,7 +101,7 @@ pub(super) const PART: Part = Part {
     edited,
     text_changed: |editor, id, _| sticky::uncover(editor, id),
     caret_moved: sticky::uncover,
-    bar: |s, tab| breadcrumbs::view(s, tab, breadcrumbs::TOP),
+    bar,
     footer: |s, tab| breadcrumbs::view(s, tab, breadcrumbs::BOTTOM),
     highlights,
     overlay,
@@ -230,7 +231,17 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.bell.ring();
     }
     let is_shown = definition::poll(s, tx) | documentation::window::poll(s);
-    wraps::follow(s, tx) || is_read || is_shown
+    let is_marked = trust::poll(s);
+    wraps::follow(s, tx) || is_read || is_shown || is_marked
+}
+
+/// The strip about a project that is not trusted, and the breadcrumbs.
+fn bar(s: &State, tab: &Tab) -> Option<El> {
+    let crumbs = breadcrumbs::view(s, tab, breadcrumbs::TOP);
+    match trust::strip(s, tab.id) {
+        Some(strip) => Some(col().w_full().child(strip).children(crumbs)),
+        None => crumbs,
+    }
 }
 
 fn edited(tab: &mut Tab, change: &text::Change) {

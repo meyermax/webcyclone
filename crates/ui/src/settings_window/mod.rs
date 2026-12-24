@@ -43,7 +43,7 @@ use crate::{
     color_schemes, fonts,
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
     project::Project,
-    projects,
+    projects::{self, trust},
     window::{Done, Scene, State},
 };
 use fields::{text_of, value_of};
@@ -379,6 +379,9 @@ impl Open {
             let rows = self.model.keymap.iter();
             let found = rows.filter(|row| row.keys.is_some() && row.matches(query));
             return found.count();
+        }
+        if *page == Page::TRUSTED {
+            return usize::from(trust::page::matches(query));
         }
         let found = self.found().into_iter();
         found.filter(|row| row.page == *page).count()

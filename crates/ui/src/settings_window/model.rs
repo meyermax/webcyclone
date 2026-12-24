@@ -195,9 +195,10 @@ impl Model {
     }
 }
 
-/// The pages with these settings, the keymap and the pages they are inside of.
+/// The pages with these settings, the ones without settings and the pages they are inside of.
 fn tree(rows: &[SettingRow], title: &dyn Fn(&Page) -> String) -> Vec<PageRow> {
-    let mut pages = vec![Page::KEYMAP];
+    let mut pages = vec![Page::KEYMAP, Page::TRUSTED];
+    pages.extend(Page::TRUSTED.parents());
     for row in rows {
         for page in row.page.parents().into_iter().chain([row.page.clone()]) {
             if !pages.contains(&page) {

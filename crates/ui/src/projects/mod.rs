@@ -52,7 +52,7 @@ pub mod plugin;
 mod process;
 pub(crate) mod session;
 pub mod titles;
-mod trust;
+pub(crate) mod trust;
 mod waiting;
 pub(crate) mod welcome;
 
@@ -67,7 +67,7 @@ pub use here::{
 pub(crate) use here::{
     come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
 };
-pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_QUESTION_ID};
+pub use trust::{KEEP_UNTRUSTED_ID, TRUST_FOLDER_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
 pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
 

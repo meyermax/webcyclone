@@ -1129,6 +1129,7 @@ fn u45_ui116_the_pages_are_a_tree() {
         ".Appearance",
         ".Search Everywhere",
         ".System Settings",
+        ".Trusted Locations",
         "Keymap",
         "Editor",
         "Tools",

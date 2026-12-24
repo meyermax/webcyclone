@@ -35,6 +35,17 @@ pub(crate) fn card(
     close: impl Fn(&mut State) + Clone + 'static,
     buttons: impl IntoIterator<Item = El>,
 ) -> El {
+    card_with(look, words, close, None, buttons)
+}
+
+/// The card with something to choose between the words and the buttons.
+pub(crate) fn card_with(
+    look: &Look,
+    words: Words,
+    close: impl Fn(&mut State) + Clone + 'static,
+    choice: Option<El>,
+    buttons: impl IntoIterator<Item = El>,
+) -> El {
     let mut footer = row().justify_end().gap(8.);
     for button in buttons {
         footer = footer.child(button);
@@ -77,6 +88,7 @@ pub(crate) fn card(
                 false => detail,
             }
         })
+        .children(choice)
         .child(footer)
         .child(cross)
 }
