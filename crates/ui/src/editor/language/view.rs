@@ -9,15 +9,20 @@
 use std::ops::Range as Offsets;
 
 use rune::{
-    Align, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, rich, row, text,
-    text_input,
+    Align, Cx, El, KeyEvent, ScrollSpec, Side, Span, TextStyle, Transition, Tx, el, rich, row,
+    text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_core::api::{languages::LanguageProvider, themes::ColorRole};
+use webcyclone_core::api::{
+    icons::Icon,
+    languages::{LanguageProvider, SymbolKind},
+    themes::ColorRole,
+};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, prose};
 use crate::{
+    icons,
     surface::{self, CONTROL_RADIUS},
     window::State,
 };
@@ -25,6 +30,10 @@ use crate::{
 /// The keys of the popups, for the tests and the scenarios.
 pub const LIST: &str = "completion-list";
 pub const DOCUMENTATION: &str = "completion-documentation";
+/// The line under the rows of the list, its button and the menu of it (E20).
+pub const HINT: &str = "completion-hint";
+pub const OPTIONS: &str = "completion-options";
+pub const OPTIONS_MENU: &str = "completion-options-menu";
 pub const SIGNATURE: &str = "signature-help";
 pub const HOVER: &str = "language-hover";
 pub const PICK: &str = "language-pick";
@@ -34,6 +43,16 @@ pub const NOTE: &str = "language-note";
 
 pub fn item_key(row: usize) -> String {
     format!("completion-item-{row}")
+}
+
+/// The key of the icon of a row: the kind of its item is in it.
+pub fn kind_key(row: usize, kind: SymbolKind) -> String {
+    format!("completion-item-{row}-{kind:?}")
+}
+
+/// The key of a row of the menu of the options: by its setting, `settings` for the last one.
+pub fn option_key(name: &str) -> String {
+    format!("completion-option-{name}")
 }
 
 pub fn pick_key(row: usize) -> String {
@@ -65,6 +84,13 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     let mut popups = Vec::new();
     if let (Some(caret), Some(list)) = (caret, list_view(s)) {
         popups.push(list.anchored_rect(caret, Side::Bottom, Align::Start, GAP));
+    }
+    // The menu hangs on its button, which the frame before drew.
+    if caret.is_some()
+        && let Some(menu) = options_view(s)
+        && let Some(button) = cx.window_layout(OPTIONS)
+    {
+        popups.push(menu.anchored_rect(button, Side::Bottom, Align::End, GAP));
     }
     if let (Some(caret), Some(signature)) = (caret, signature_view(s)) {
         popups.push(signature.anchored_rect(caret, Side::Top, Align::Start, GAP));
@@ -291,7 +317,7 @@ fn list_view(s: &State) -> Option<El> {
     let mut items = card(LIST, look)
         .role("listbox")
         .label(t!("editor.assist.completion").into_owned())
-        .min_w(160.)
+        .min_w(260.)
         .max_w(480.)
         .px(4.)
         .py(4.);
@@ -304,7 +330,9 @@ fn list_view(s: &State) -> Option<El> {
             look,
         ));
     }
+    items = items.child(hint_view(list.options, look));
     let details = language.chosen_details();
+    let details = details.filter(|_| super::is_on(&s.editor, super::SHOW_DOCUMENTATION));
     let detail = details.and_then(|details| details.detail.clone());
     let documentation = details.and_then(|details| details.documentation.clone());
     let mut both = row().key("completion").items_start().gap(4.).child(items);
@@ -332,6 +360,101 @@ fn list_view(s: &State) -> Option<El> {
     Some(both)
 }
 
+/// The line under the rows: what the keys do with the chosen item, and the button of the options (E20).
+fn hint_view(is_open: bool, look: &Look) -> El {
+    let hint = t!("editor.completion.hint", insert = "↩", replace = "⇥").into_owned();
+    let title = t!("editor.completion.options").into_owned();
+    let dot = || el().size(3., 3.).radius(1.5).fill(look.muted());
+    let button = row()
+        .key(OPTIONS)
+        .role("button")
+        .label(title)
+        .expanded(is_open)
+        .size(20., 18.)
+        .gap(2.)
+        .center()
+        .radius(CONTROL_RADIUS / 2.)
+        .fill(surface::row_ground(is_open, look))
+        .hover_fill(look.selected_row())
+        .on_press(|s: &mut State, _tx: &mut Tx| super::toggle_options(&mut s.editor))
+        .children([dot(), dot(), dot()]);
+    row()
+        .key(HINT)
+        .h(ROW)
+        .mt(4.)
+        .pl(8.)
+        .gap(8.)
+        .center_y()
+        .border_sides([1., 0., 0., 0.], look.border())
+        .child(
+            text(hint)
+                .font(TextStyle::new(11., 420.))
+                .color(look.muted())
+                .truncate()
+                .grow(1.),
+        )
+        .child(button)
+}
+
+/// The menu of the options while it is open: what the list shows and in what order, and the settings.
+fn options_view(s: &State) -> Option<El> {
+    let look = &s.look;
+    s.editor
+        .language
+        .list
+        .as_ref()
+        .filter(|list| list.options)?;
+    let style = TextStyle::new(UI_TEXT_SIZE, 420.);
+    let line = |key: &str, title: &str, mark: Option<bool>| {
+        let mark = mark.filter(|on| *on).map(|_| {
+            icons::glyph(webcyclone_view_api::Glyph::Check)
+                .element(look.dark, 14., Some(look.popup_text()))
+                .a11y_hidden()
+        });
+        row()
+            .key(option_key(key))
+            .label(title.to_owned())
+            .h(ROW)
+            .px(8.)
+            .gap(6.)
+            .center_y()
+            .radius(CONTROL_RADIUS)
+            .hover_fill(look.selected_row())
+            .child(row().w(14.).children(mark))
+            .child(text(title).font(style).color(look.popup_text()))
+    };
+    let choices = [
+        (super::SORT_BY_NAME, t!("editor.completion.sort_by_name")),
+        (
+            super::SHOW_DOCUMENTATION,
+            t!("editor.completion.show_documentation"),
+        ),
+    ];
+    let choices = choices.map(|(setting, title)| {
+        let is_on = super::is_on(&s.editor, setting);
+        line(setting, &title, Some(is_on))
+            .role("menuitemcheckbox")
+            .says_checked(is_on)
+            .on_press(move |s: &mut State, _tx: &mut Tx| {
+                super::toggle_option(s, setting);
+            })
+    });
+    let settings = line("settings", &t!("editor.completion.settings_window"), None)
+        .role("menuitem")
+        .on_press(|s: &mut State, _tx: &mut Tx| {
+            s.editor.language.close();
+            crate::shell::run_command(s, crate::plugin::OPEN_SETTINGS);
+        });
+    let menu = card(OPTIONS_MENU, look)
+        .role("menu")
+        .label(t!("editor.completion.options").into_owned())
+        .px(4.)
+        .py(4.)
+        .children(choices)
+        .child(settings);
+    Some(menu)
+}
+
 fn item_view(
     at: usize,
     item: &webcyclone_core::api::languages::CompletionItem,
@@ -344,6 +467,11 @@ fn item_view(
         .into_iter()
         .map(|range| Span::new(range.start, range.end).color(surface::match_color(look)))
         .collect();
+    // What it is: a method, a field, a class (E20). A screen reader hears the name first.
+    let icon = icons::picture(&Icon::Symbol(item.kind))
+        .element(look.dark, 16., None)
+        .key(kind_key(at, item.kind))
+        .a11y_hidden();
     let mut label = rich(item.label.clone(), spans)
         .font(style)
         .color(look.popup_text())
@@ -356,6 +484,7 @@ fn item_view(
         .on_press(move |s: &mut State, _tx: &mut Tx| {
             super::press_item(&mut s.editor, at);
         })
+        .child(icon)
         .child(label);
     for beside in [&item.detail, &item.origin].into_iter().flatten() {
         line = line.child(

@@ -515,6 +515,26 @@ context = "editor"
 
 # --- The part `completion`.
 
+[[bindings]]
+command = "editor.expand-word"
+keys = "alt-/"
+context = "editor"
+
+[[bindings]]
+command = "editor.expand-word-back"
+keys = "alt-shift-/"
+context = "editor"
+
+[[bindings]]
+command = "editor.insert-live-template"
+keys = "ctrl-j"
+context = "editor"
+
+[[bindings]]
+command = "editor.surround-with-live-template"
+keys = "ctrl-alt-j"
+context = "editor"
+
 # --- The part `find`.
 
 # --- The part `carets`.
