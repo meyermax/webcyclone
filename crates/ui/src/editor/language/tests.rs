@@ -24,6 +24,8 @@ use crate::{
     window::State,
 };
 
+mod definition;
+mod documentation;
 mod link;
 mod parameters;
 mod tools;
