@@ -7,6 +7,8 @@
 
 pub mod aligning;
 mod compose;
+mod controls;
+pub mod generate;
 pub mod go_to_test;
 pub mod imports;
 pub mod reformat_file;

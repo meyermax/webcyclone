@@ -25,7 +25,10 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::{plugin::OPEN_FILE, source::go_to_test};
+use crate::editor::{
+    plugin::OPEN_FILE,
+    source::{generate, go_to_test},
+};
 
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
@@ -59,7 +62,7 @@ impl Pick {
     pub fn providers(&self) -> impl Iterator<Item = &str> {
         let actions = match &self.chosen {
             Chosen::Actions { actions, .. } => actions.as_slice(),
-            Chosen::Places(_) | Chosen::Tests(_) => &[],
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => &[],
         };
         actions.iter().map(|action| action.provider.as_str())
     }
@@ -69,6 +72,8 @@ enum Chosen {
     Places(Vec<Location>),
     /// Of Go to Test (N2).
     Tests(Vec<go_to_test::Row>),
+    /// Of Generate (N51).
+    Generated(Vec<generate::Item>),
     /// Of all the providers, each with its own (PL-8).
     Actions {
         record: Record,
@@ -120,6 +125,8 @@ pub(in crate::editor) enum Found {
         version: u32,
         tests: go_to_test::Tests,
     },
+    /// The window of the members to generate (N20).
+    ToChoose(Box<generate::choose::Choosing>),
 }
 
 impl Tools {
@@ -724,6 +731,23 @@ pub(in crate::editor) fn list_actions(
     });
 }
 
+/// The list of Generate.
+pub(in crate::editor) fn list_generated(
+    editor: &mut Editor,
+    title: String,
+    rows: Vec<String>,
+    items: Vec<generate::Item>,
+) {
+    editor.language.tools.note = None;
+    editor.language.tools.pick = Some(Pick {
+        title,
+        rows: rows.into_iter().map(|row| (row, None)).collect(),
+        selected: 0,
+        chosen: Chosen::Generated(items),
+    });
+    editor.touched();
+}
+
 pub(super) fn move_pick(editor: &mut Editor, step: isize) -> bool {
     let Some(pick) = editor.language.tools.pick.as_mut() else {
         return false;
@@ -742,6 +766,11 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
         Chosen::Places(places) => {
             if let Some(place) = places.get(pick.selected) {
                 jump(editor, place);
+            }
+        }
+        Chosen::Generated(items) => {
+            if let Some(item) = items.get(pick.selected) {
+                generate::choose(editor, *item);
             }
         }
         Chosen::Tests(mut rows) => {
@@ -872,6 +901,12 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                     selected: 0,
                     chosen: Chosen::Tests(chosen),
                 });
+            }
+        }
+        Found::ToChoose(choosing) => {
+            tools.note = None;
+            if is_current(choosing.version) {
+                generate::choose::open(editor, *choosing);
             }
         }
         Found::Usages(usages) => {

@@ -742,6 +742,24 @@ command = "editor.go-to-test"
 keys = "ctrl-shift-t"
 context = "editor"
 
+# OpenIDEA, Generate (see NOTICE).
+[[bindings]]
+command = "editor.generate"
+keys = "alt-insert"
+context = "editor"
+
+# OpenIDEA, ImplementMethods (see NOTICE).
+[[bindings]]
+command = "editor.implement-members"
+keys = "ctrl-i"
+context = "editor"
+
+# OpenIDEA, OverrideMethods (see NOTICE).
+[[bindings]]
+command = "editor.override-methods"
+keys = "ctrl-o"
+context = "editor"
+
 # --- Recent places and the search (docs/decisions/0185).
 
 # OpenIDEA, GotoClass (see NOTICE).

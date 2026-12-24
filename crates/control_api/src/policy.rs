@@ -665,6 +665,9 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with the `path` of the file",
     ),
     // --- The part `source`.
+    asks("editor.generate", CHOOSE, "edit the file yourself"),
+    asks("editor.implement-members", CHOOSE, "edit the file yourself"),
+    asks("editor.override-methods", CHOOSE, "edit the file yourself"),
     asks(
         "editor.reformat-file",
         "opens a window where a person chooses what is formatted",

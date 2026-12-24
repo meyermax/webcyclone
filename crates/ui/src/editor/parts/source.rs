@@ -19,7 +19,11 @@ use crate::{
     editor::{
         code_view::settings,
         language::tools,
-        source::{self, Background, aligning, go_to_test, imports, reformat_file, saving, tidy},
+        source::{
+            self, Background, aligning,
+            generate::{self, parents::Which},
+            go_to_test, imports, reformat_file, saving, tidy,
+        },
     },
     key_contexts,
     window::State,
@@ -35,6 +39,8 @@ pub struct InWindow {
     pub tidying: Vec<tidy::Run>,
     /// The window Reformat File (N21).
     pub reformat_file: reformat_file::Window,
+    /// The window of the members to generate (N20, N51).
+    pub choosing: Option<generate::choose::Choosing>,
     /// The last copy, for the imports a paste of it needs (N24).
     pub copied: Option<imports::carried::Copied>,
 }
@@ -59,13 +65,23 @@ pub(super) const PART: Part = Part {
     overlay: |s, cx| {
         let mut layers = imports::view::view(s, cx);
         layers.extend(reformat_file::view(s));
+        layers.extend(generate::choose::view(s));
         layers
     },
     ..Part::NONE
 };
 
 /// The commands with the keys of their titles.
-const COMMANDS: [(&str, &str); 5] = [
+const COMMANDS: [(&str, &str); 8] = [
+    (generate::GENERATE, "editor.source.commands.generate"),
+    (
+        generate::IMPLEMENT,
+        "editor.source.commands.implement_members",
+    ),
+    (
+        generate::OVERRIDE,
+        "editor.source.commands.override_methods",
+    ),
     (go_to_test::GO_TO_TEST, "editor.source.commands.go_to_test"),
     (
         reformat_file::REFORMAT_FILE,
@@ -83,7 +99,17 @@ const COMMANDS: [(&str, &str); 5] = [
 ];
 
 /// The settings that are on or off, with what they are without a word of the person.
-const SWITCHES: [(&str, bool, &str); 9] = [
+const SWITCHES: [(&str, bool, &str); 11] = [
+    (
+        generate::SAYS_OVERRIDE,
+        true,
+        "editor.source.settings.says_override",
+    ),
+    (
+        generate::CALLS_PARENT,
+        true,
+        "editor.source.settings.calls_parent",
+    ),
     (
         aligning::ON_TYPING,
         true,
@@ -227,6 +253,9 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
+        generate::GENERATE => generate::menu(&mut s.editor),
+        generate::IMPLEMENT => generate::members(&mut s.editor, Which::ToImplement),
+        generate::OVERRIDE => generate::members(&mut s.editor, Which::ToOverride),
         go_to_test::GO_TO_TEST => {
             go_to_test::go(&mut s.editor, s.project.as_ref());
         }
