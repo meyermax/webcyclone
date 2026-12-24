@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{super::view as editor_view, completion, prose};
+use super::{super::view as editor_view, completion, parameters, prose};
 use crate::{
     icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
@@ -483,7 +483,10 @@ fn signature_view(s: &State) -> Option<El> {
     let (label, active) = language.signature()?;
     let help = language.signature.as_ref()?;
     let (count, chosen) = (help.signatures.len(), help.active_signature as usize);
-    let documentation = help.signatures.get(chosen)?.documentation.clone();
+    let signature = help.signatures.get(chosen)?;
+    let documentation = signature.documentation.clone();
+    let is_full = super::is_on(&s.editor, parameters::FULL);
+    let (label, active) = parameters::shown(signature, active, is_full);
     let style = TextStyle::new(UI_TEXT_SIZE, 420.);
     let spans = active
         .into_iter()

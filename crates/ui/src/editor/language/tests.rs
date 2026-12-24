@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod link;
+mod parameters;
 mod tools;
 
 const FILE: &str = "src/a.ts";
@@ -455,7 +456,8 @@ fn rs1_nav2_the_signature_follows_the_call() {
         .any(|question| question.ends_with("typed ("));
     assert!(typed_first, "{:?}", language.asked());
     let card = element_text(&rt, view::SIGNATURE).expect("the signature");
-    assert!(card.contains(label), "{card}");
+    assert!(card.contains("left: number, right: number"), "{card}");
+    assert!(!card.contains("add("), "{card}"); // N29: the whole of it is a setting
     assert!(card.contains("1 of 2"), "{card}");
     assert!(card.contains("Adds."), "{card}");
     // Over the line of the caret: it leaves the list its place.
