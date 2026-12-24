@@ -104,13 +104,13 @@ pub struct Tab {
     pub changes: Changes,
     /// A place of [`Self::snapshot`] whose line is known — the caret, as the tab last looked — so that the line of a
     /// place near it is counted from there, not from the start of a long text.
-    anchor: (usize, usize),
+    pub(super) anchor: (usize, usize),
     /// A line of [`Self::snapshot`] whose start is known, for the guides of the indentation.
     pub near: guides::Near,
     /// What the parts of the editors keep for the tab.
     pub parts: parts::OfTab,
     /// Where the plugins heard the caret was last (PL-6).
-    told_selection: Option<(usize, usize)>,
+    pub(super) told_selection: Option<(usize, usize)>,
 }
 
 impl Tab {

@@ -30,7 +30,7 @@ use super::{
     files::{self, Files},
     language::{self, windows::LanguageWindows},
     parts,
-    requests::{self, Asker, Opened, Request, Requests, WindowEditors},
+    requests::{self, Asker, Opened, Request, Requests, Where, WindowEditors},
 };
 use crate::{
     fonts::{FONT_FAMILY_SETTING, FONT_SIZE_SETTING, LINE_SPACING_SETTING},
@@ -44,6 +44,8 @@ pub const PLUGIN: &str = "editor";
 /// Opens a file in a tab or brings its tab to the front. The argument `path` is relative to the root of the project or
 /// absolute; `line`, `character`, `end-line` and `end-character` select a place (`text.wit`, from zero).
 pub const OPEN_FILE: &str = "editor.open-file";
+/// The same in the split at the right of the one the person works in, which is made when there is none (E26).
+pub const OPEN_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
 /// The document of the tab in front.
 pub const SAVE: &str = "editor.save";
 /// Every document with changes.
@@ -201,23 +203,27 @@ fn manifest() -> Manifest {
             }
             .into()
         };
+    let of_a_place = || {
+        vec![
+            parameter(PATH, ValueKind::Text, true),
+            number(LINE),
+            number(CHARACTER),
+            number(END_LINE),
+            number(END_CHARACTER),
+        ]
+    };
     // What a document is for, where there is one: in an editor, or in a tool window next to them.
     let in_editor = Some(key_contexts::EDITOR);
     let with_documents = Some("editor || tool-window");
     // Any tab of the editor area: a document, or a native view such as a difference (docs/decisions/0052).
     let in_a_tab = Some("editor || view");
     let mut contributions = vec![
+        command(OPEN_FILE, "editor.commands.open_file", None, of_a_place()),
         command(
-            OPEN_FILE,
-            "editor.commands.open_file",
+            OPEN_IN_RIGHT_SPLIT,
+            "editor.commands.open_in_right_split",
             None,
-            vec![
-                parameter(PATH, ValueKind::Text, true),
-                number(LINE),
-                number(CHARACTER),
-                number(END_LINE),
-                number(END_CHARACTER),
-            ],
+            of_a_place(),
         ),
         command(SAVE, "editor.commands.save", in_editor, Vec::new()),
         command(
@@ -385,13 +391,18 @@ struct EditorCommands {
 
 impl EditorCommands {
     /// The file is read here, on a thread of the core; the tab is made on the main thread.
-    async fn open_file(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+    async fn open_file(&self, command: &str, args: Vec<Argument>) -> Result<(), ApiError> {
         let (path, place) = arguments(args)?;
         let name = self.paths.name(&path)?;
-        let asked = format!("command {OPEN_FILE}");
+        let asked = format!("command {command}");
+        let to = match command {
+            OPEN_IN_RIGHT_SPLIT => Where::RightSplit,
+            _ => Where::Here,
+        };
         let select = |answer| Request::Select {
             name: name.clone(),
             place,
+            to,
             answer,
         };
         if self.asker.ask(&asked, select).await? {
@@ -401,6 +412,7 @@ impl EditorCommands {
         let open = |answer| Request::Open {
             opened: Box::new(opened),
             place,
+            to,
             answer,
         };
         self.asker.ask(&asked, open).await
@@ -453,7 +465,7 @@ impl CommandHandler for EditorCommands {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match command.as_str() {
-                OPEN_FILE => self.open_file(args).await,
+                OPEN_FILE | OPEN_IN_RIGHT_SPLIT => self.open_file(&command, args).await,
                 toggle if language::windows::is_command(toggle) => self.windows.toggle(toggle),
                 in_window if is_in_the_window(in_window) => {
                     let asked = format!("command {command}");
@@ -465,7 +477,10 @@ impl CommandHandler for EditorCommands {
                     self.asker.ask(&asked, run).await
                 }
                 of_files => match self.files.run(of_files, &args).await {
-                    Some(Ok(Some(made))) => self.open_file(vec![Argument::new(PATH, made)]).await,
+                    Some(Ok(Some(made))) => {
+                        let made = vec![Argument::new(PATH, made)];
+                        self.open_file(OPEN_FILE, made).await
+                    }
                     Some(done) => done.map(drop),
                     None => Err(unexpected(&command)),
                 },

@@ -1,26 +1,15 @@
-//! Which tabs there are, in what order, and which one is in front (UI-3, ED-5, docs/decisions/0158, 0175).
+//! Which tabs there are, in what order, and which one is in front (UI-3, ED-5, docs/decisions/0158, 0175, 0177): the
+//! splits have the order of each group ([`super::splits::layout`]); the tab in front of the group where the person works
+//! is the one of the editors.
 
 use webcyclone_core::api::documents::DocumentEvent;
 
-use super::{Editor, autosaves, language, parts, save};
+use super::{Editor, autosaves, language, parts, save, splits};
 
 impl Editor {
-    /// The numbers of every tab in the order of the bar: the documents and the views as they were opened.
+    /// The numbers of the tabs of the group where the person works, in the order of its bar.
     pub fn order(&self) -> Vec<u64> {
-        let documents = self.tabs.iter().map(|tab| tab.id);
-        let mut order: Vec<u64> = documents
-            .chain(self.views.iter().map(|tab| tab.id))
-            .collect();
-        order.sort_unstable();
-        order
-    }
-
-    /// The tab that comes to the front when the tab `id` closes: the one after it, the last one without it.
-    pub(super) fn neighbor_of(&self, id: u64) -> Option<u64> {
-        let order = self.order();
-        let at = order.iter().position(|tab| *tab == id)?;
-        let next = order.get(at + 1).or_else(|| order.get(at.checked_sub(1)?));
-        next.copied()
+        self.parts.splits.layout().current().tabs().to_vec()
     }
 }
 
@@ -36,9 +25,12 @@ pub fn take_focus(editor: &mut Editor) -> bool {
     }
 }
 
-/// The tab of `id` in front, its field with the focus; the tab it covers is saved if the person wants it (ED-5).
+/// The tab of `id` in front of its group, where the person works from now on, its field with the focus; the tab it covers
+/// is saved if the person wants it (ED-5).
 pub fn bring_to_front(editor: &mut Editor, id: u64) {
     editor.dirty = true;
+    splits::tabs::go_over(editor, id);
+    editor.parts.splits.show(id);
     let previous = editor.front.replace(id);
     if previous != Some(id) {
         // What is at the caret is about the document that was in front.
@@ -54,8 +46,10 @@ pub fn bring_to_front(editor: &mut Editor, id: u64) {
             tab.edit.focused = false;
             tab.changes.close_panel();
         }
-        if autosaves(editor) {
-            save(editor, previous, None);
+        // A tab of another group is not covered.
+        if !editor.parts.splits.is_seen(previous) && autosaves(editor) {
+            let document = editor.parts.splits.document_of(previous);
+            save(editor, document, None);
         }
     }
     let Some(link) = &editor.link else {
