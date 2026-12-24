@@ -4,9 +4,14 @@
 use rune::Runtime;
 use webcyclone_ui::{
     State,
-    editor::tabs::overlay::item_key,
-    palettes::Kind,
-    testing::{TestProject, click, focused, open_file, press_keys, settle, type_text, wait_until},
+    editor::{
+        refactor::view::{FIELD_ID, is_asked},
+        tabs::overlay::item_key,
+    },
+    testing::{
+        TestProject, click, element_text, focused, open_file, press_keys, settle, type_text,
+        wait_until,
+    },
     tool_windows::row_key,
 };
 
@@ -39,13 +44,11 @@ fn choose(rt: &mut Runtime<State>, path: &str, item: &str) {
 fn e2_rename_file_of_a_tab_renames_its_file() {
     let (project, mut rt) = window(support::project());
     choose(&mut rt, "src/a/deep.ts", "rename");
-    wait_until(&mut rt, "the field of a name", |s| {
-        let open = s.palettes.open.as_ref();
-        open.is_some_and(|palette| palette.kind == Kind::Prompt)
-    });
-    settle(&mut rt, 1);
-    let asked = rt.state.palettes.open.as_ref().expect("the field");
-    assert_eq!(asked.query.text, "deep.ts");
+    wait_until(&mut rt, "the dialog Rename", is_asked);
+    // The card springs in.
+    settle(&mut rt, 30);
+    let field = element_text(&rt, FIELD_ID).expect("the field");
+    assert!(field.contains("deep.ts"), "of that tab: {field}");
     press_keys(&mut rt, "cmd-a");
     type_text(&mut rt, "deeper.ts");
     press_keys(&mut rt, "enter");
