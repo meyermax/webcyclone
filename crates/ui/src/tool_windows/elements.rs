@@ -641,6 +641,21 @@ impl Elements {
         self.build_rows();
     }
 
+    /// The nodes that the plugin wants expanded are expanded again, whatever the person collapsed (NV-84).
+    pub(super) fn expand_all(&mut self) -> Option<ToolWindowEvent> {
+        self.collapsed.clear();
+        for state in self.levels.values_mut() {
+            let Some(content) = state.load.ready() else {
+                continue;
+            };
+            let elements = content.elements.iter().enumerate();
+            let wanted = elements.filter(|(_, element)| element.starts_expanded);
+            state.expanded.extend(wanted.map(|(index, _)| index));
+        }
+        self.build_rows();
+        None
+    }
+
     /// Collapse All (UI-13): every node is collapsed, also the ones the plugin wants expanded, and the selection goes
     /// to the node above it that stays in sight.
     pub(super) fn collapse_all(&mut self) -> Option<ToolWindowEvent> {
