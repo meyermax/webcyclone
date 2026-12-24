@@ -11,14 +11,16 @@ use webcyclone_core::SettingsStore;
 use webcyclone_view_api::Look;
 
 use super::{
-    folding::{READ_AT_ONCE, folds::Change, view::at_first, view::is_on},
+    folding::{READ_AT_ONCE, folds::Change, view::at_first},
     reading::{Read, Reading, read_now},
+    settings::is_on,
 };
 use crate::editor::{
     Editor, Tab, follow_the_front,
     language::{ask::Question, tools},
     sight,
     structure::{Usage, occurrences, word_at},
+    text::count_line_feeds,
 };
 
 /// Whether the places of the name at the caret, and of the selected text, are highlighted.
@@ -44,52 +46,86 @@ const WRITTEN: [u32; 2] = [0x402f33, 0xfce8f4];
 /// What usages are of: the version of the text, the anchor and the caret.
 pub type Of = (u32, usize, usize);
 
+/// Usages, in their order, and the line each is on, from zero.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub usages: Vec<Usage>,
+    pub lines: Vec<usize>,
+}
+
+impl Found {
+    pub fn of(text: &str, usages: Vec<Usage>) -> Self {
+        let mut near = (0, 0);
+        let lines = usages.iter().map(|usage| {
+            let start = usage.range.start;
+            near.1 += count_line_feeds(&text.as_bytes()[near.0..start]);
+            near.0 = start;
+            near.1
+        });
+        Self {
+            lines: lines.collect(),
+            usages,
+        }
+    }
+}
+
 /// The usages a tab shows.
 #[derive(Default)]
 pub struct Usages {
     /// Of the name at the caret or of the selected text, and what they are of.
-    found: Option<(Of, Vec<Usage>)>,
+    found: Option<(Of, Found)>,
     /// What a thread looks for, while it does: one at a time, so that a caret that runs does not start many.
     question: Option<Question>,
     /// The ones the person keeps with Highlight Usages in File.
-    pub(super) kept: Vec<Usage>,
+    pub(super) kept: Found,
 }
 
 impl Usages {
     /// The ones for this version of the text, in their order.
     pub fn shown(&self, version: u32) -> &[Usage] {
-        if !self.kept.is_empty() {
-            return &self.kept;
+        self.now(version).map_or(&[][..], |found| &found.usages[..])
+    }
+
+    /// The lines of [`Self::shown`].
+    pub fn lines(&self, version: u32) -> &[usize] {
+        self.now(version).map_or(&[][..], |found| &found.lines[..])
+    }
+
+    fn now(&self, version: u32) -> Option<&Found> {
+        if self.are_kept() {
+            return Some(&self.kept);
         }
-        match &self.found {
-            Some(((of, ..), found)) if *of == version => found,
-            _ => &[],
-        }
+        let (of, found) = self.found.as_ref()?;
+        (of.0 == version).then_some(found)
     }
 
     /// The text is another version: the kept ones move with it, one that was edited goes.
     pub fn edited(&mut self, change: &Change) {
         let replaced = &change.replaced;
         let moved = |at: usize| at + change.inserted - replaced.len();
-        self.kept.retain_mut(|usage| {
+        let Found { usages, lines } = std::mem::take(&mut self.kept);
+        for (mut usage, mut line) in usages.into_iter().zip(lines) {
             let range = &mut usage.range;
             if range.start >= replaced.end {
                 *range = moved(range.start)..moved(range.end);
-                return true;
+                line = line.saturating_add_signed(change.lines);
+            } else if range.end > replaced.start {
+                continue;
             }
-            range.end <= replaced.start
-        });
+            self.kept.usages.push(usage);
+            self.kept.lines.push(line);
+        }
     }
 
     /// Whether the person keeps some.
     pub fn are_kept(&self) -> bool {
-        !self.kept.is_empty()
+        !self.kept.usages.is_empty()
     }
 
     /// Escape: whether there was something to give up.
     pub fn forget(&mut self) -> bool {
-        let had = !self.kept.is_empty();
-        self.kept.clear();
+        let had = self.are_kept();
+        self.kept = Found::default();
         had
     }
 }
@@ -105,7 +141,7 @@ fn are_of_the_caret(found: &[Usage], (_, anchor, focus): Of) -> bool {
 }
 
 /// What a thread found.
-pub(super) fn heard(tab: &mut Tab, asked: Of, found: Vec<Usage>) -> bool {
+pub(super) fn heard(tab: &mut Tab, asked: Of, found: Found) -> bool {
     let now = of(tab);
     let usages = &mut tab.parts.code_view.usages;
     usages.question = None;
@@ -113,7 +149,7 @@ pub(super) fn heard(tab: &mut Tab, asked: Of, found: Vec<Usage>) -> bool {
         return false;
     }
     let was_shown = !usages.shown(now.0).is_empty();
-    let is_shown = !found.is_empty();
+    let is_shown = !found.usages.is_empty();
     usages.found = Some((now, found));
     was_shown || is_shown
 }
@@ -136,7 +172,9 @@ pub(super) fn ask(tab: &mut Tab, settings: &SettingsStore, reading: &mut Reading
     let structure = tab.structure().cloned();
     let usages = &mut tab.parts.code_view.usages;
     match (&mut usages.found, structure) {
-        (Some((of, found)), _) if of.0 == version && are_of_the_caret(found, now) => *of = now,
+        (Some((of, found)), _) if of.0 == version && are_of_the_caret(&found.usages, now) => {
+            *of = now;
+        }
         // The text is read soon, and then the usages are asked for.
         (_, None) if wanted => {}
         (_, Some(structure)) if wanted && !tab.edit.has_extra_carets() => {
@@ -149,13 +187,13 @@ pub(super) fn ask(tab: &mut Tab, settings: &SettingsStore, reading: &mut Reading
                 Read::Usages {
                     tab: id,
                     of: now,
-                    found,
+                    found: Found::of(&text, found),
                 }
             }));
         }
         _ => {
-            let before = usages.found.replace((now, Vec::new()));
-            return before.is_some_and(|(_, found)| !found.is_empty());
+            let before = usages.found.replace((now, Found::default()));
+            return before.is_some_and(|(_, found)| !found.usages.is_empty());
         }
     }
     false
@@ -236,7 +274,10 @@ pub(in crate::editor) fn keep(editor: &mut Editor) {
     }
     if let Some(tab) = editor.tab_mut(id) {
         let kept = &mut tab.parts.code_view.usages.kept;
-        *kept = if *kept == found { Vec::new() } else { found };
+        *kept = match kept.usages == found {
+            true => Found::default(),
+            false => Found::of(&tab.snapshot, found),
+        };
     }
 }
 
@@ -247,7 +288,7 @@ pub(in crate::editor) fn go(editor: &mut Editor, forward: bool) {
     };
     let kept = editor
         .tab(id)
-        .map(|tab| tab.parts.code_view.usages.kept.clone());
+        .map(|tab| tab.parts.code_view.usages.kept.usages.clone());
     let all = kept.filter(|kept| !kept.is_empty()).unwrap_or(found);
     let Some(tab) = editor.tab_mut(id).filter(|_| !all.is_empty()) else {
         return tools::say(editor, t!("editor.code_view.no_usages").into_owned());
@@ -279,16 +320,20 @@ mod tests {
             range,
             is_written: false,
         };
+        let text = "a\n".repeat(20);
+        let all = vec![usage(0..3), usage(10..13), usage(20..23)];
         let mut usages = Usages {
-            kept: vec![usage(0..3), usage(10..13), usage(20..23)],
+            kept: Found::of(&text, all),
             ..Usages::default()
         };
+        assert_eq!(usages.lines(0), [0, 5, 10]);
         usages.edited(&Change {
             replaced: 11..12,
             inserted: 5,
-            lines: 0,
+            lines: 2,
         });
-        assert_eq!(usages.kept, [usage(0..3), usage(24..27)]);
+        assert_eq!(usages.shown(0), [usage(0..3), usage(24..27)]);
+        assert_eq!(usages.lines(0), [0, 12]);
         assert!(usages.forget());
         assert!(!usages.forget());
     }

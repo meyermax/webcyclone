@@ -525,6 +525,11 @@ context = "editor"
 
 # WebCyclone: the way of WebStorm (docs/decisions/0180); the source has no keys for these commands.
 [[bindings]]
+command = "editor.change-highlighting-level"
+keys = "ctrl-alt-shift-h"
+context = "editor"
+
+[[bindings]]
 command = "editor.highlight-usages-in-file"
 keys = "ctrl-shift-f7"
 context = "editor"

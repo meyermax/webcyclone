@@ -46,16 +46,19 @@ const TYPING: Part = Part {
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
     commands: &[
+        "editor.change-highlighting-level",
         "editor.highlight-usages-in-file",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
     ],
     macos: &[
+        "alt-cmd-shift-h editor.change-highlighting-level",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
     ],
     windows_linux: &[
+        "ctrl-alt-shift-h editor.change-highlighting-level",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",

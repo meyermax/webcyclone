@@ -9,15 +9,12 @@ use rune::Tx;
 
 use super::{
     folding::{self, AtFirst, READ_AT_ONCE, regions, regions::Region, view::at_first},
-    usages::{self, Of},
+    todo::{Todo, todos_of},
+    usages::{self, Found, Of},
 };
 use crate::{
     bell::Bell,
-    editor::{
-        Editor, Tab,
-        language::ask::Questions,
-        structure::{Structure, Usage},
-    },
+    editor::{Editor, Tab, language::ask::Questions, structure::Structure},
 };
 
 /// How long after an edit the text is read again, in seconds.
@@ -28,14 +25,31 @@ pub enum Read {
     Text {
         tab: u64,
         version: u32,
-        regions: Vec<Region>,
-        structure: Structure,
+        found: OfTheText,
     },
     Usages {
         tab: u64,
         of: Of,
-        found: Vec<Usage>,
+        found: Found,
     },
+}
+
+/// What is read of a version of a text.
+pub struct OfTheText {
+    regions: Vec<Region>,
+    todos: Vec<Todo>,
+    structure: Structure,
+}
+
+impl OfTheText {
+    fn of(language: &str, text: &str) -> Self {
+        let structure = Structure::of(language, text);
+        Self {
+            regions: regions::regions_of(&structure, language, text),
+            todos: todos_of(&structure, language, text),
+            structure,
+        }
+    }
 }
 
 pub type Reading = Questions<Read>;
@@ -53,22 +67,21 @@ pub(super) fn read_now(tab: &mut Tab, at_first: AtFirst) {
     if tab.structure().is_some() || *tab.edit.text != *tab.snapshot {
         return;
     }
-    let structure = Structure::of(&tab.language, &tab.snapshot);
-    let found = regions::regions_of(&structure, &tab.language, &tab.snapshot);
-    heard(tab, tab.version, found, structure, at_first);
+    let found = OfTheText::of(&tab.language, &tab.snapshot);
+    heard(tab, tab.version, found, at_first);
 }
 
-fn heard(
-    tab: &mut Tab,
-    version: u32,
-    regions: Vec<Region>,
-    structure: Structure,
-    at_first: AtFirst,
-) -> bool {
+fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bool {
+    let OfTheText {
+        regions,
+        todos,
+        structure,
+    } = found;
     let (folding, field, now) = folding::of(tab);
     let is_of_now = folding.heard(version, regions, now, at_first, field);
     if is_of_now {
         tab.parts.code_view.structure = Some((version, Arc::new(structure)));
+        tab.parts.code_view.todos = todos;
     }
     is_of_now
 }
@@ -103,12 +116,9 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
             Read::Text { tab: id, .. } if *dirty && id == *front => {
                 tab.parts.code_view.folding.not_heard();
             }
-            Read::Text {
-                version,
-                regions,
-                structure,
-                ..
-            } => changed |= heard(tab, version, regions, structure, at_first(settings)),
+            Read::Text { version, found, .. } => {
+                changed |= heard(tab, version, found, at_first(settings));
+            }
             Read::Usages { of, found, .. } => changed |= usages::heard(tab, of, found),
         }
     }
@@ -130,12 +140,10 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         let (id, version) = (tab.id, tab.version);
         let (language, text) = (tab.language.clone(), tab.snapshot.clone());
         let question = reading.ask(move |_| async move {
-            let structure = Structure::of(&language, &text);
             Read::Text {
                 tab: id,
                 version,
-                regions: regions::regions_of(&structure, &language, &text),
-                structure,
+                found: OfTheText::of(&language, &text),
             }
         });
         tab.parts.code_view.question = Some(question);

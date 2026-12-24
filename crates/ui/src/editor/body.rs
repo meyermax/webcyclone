@@ -14,16 +14,19 @@ use webcyclone_core::api::themes::ColorRole;
 use super::{
     Tab, changes_view, code,
     code_view::{
+        corner,
         folding::view::{LANE, arrows, placeholders},
         rows::Rows,
+        stripe,
     },
     guides, parts, words,
 };
 use crate::window::State;
 
-/// The text of a tab and the marks at its right edge.
+/// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
     let rows = Rc::new(tab.rows());
+    let (line, height) = (s.code_font.style().line_px(), s.editor.height.points());
     col()
         .key("editor-body")
         .w_full()
@@ -31,13 +34,9 @@ pub fn view(s: &State, tab: &Tab) -> El {
         .min_h(0.)
         .clip_y()
         .child(code(s, tab, &rows))
-        .children(changes_view::ruler(
-            tab,
-            &rows,
-            &s.look,
-            s.code_font.style().line_px(),
-            s.editor.height.points(),
-        ))
+        .children(changes_view::ruler(tab, &rows, &s.look, line, height))
+        .children(stripe::stripe(s, tab, &rows, line, height))
+        .children(corner::widget(s, tab))
 }
 
 /// The key of the code editor of a tab.

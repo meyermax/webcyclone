@@ -50,10 +50,10 @@ pub const RULER: &str = "change-marks";
 /// How many marks the right edge has at most.
 pub const RULER_MARKS: usize = 400;
 /// The width of the marks and the least height of one.
-const RULER_WIDTH: f32 = 4.;
+pub(super) const RULER_WIDTH: f32 = 4.;
 const RULER_LEAST: f32 = 6.;
 
-fn color(kind: Kind, look: &Look) -> Color {
+pub(super) fn color(kind: Kind, look: &Look) -> Color {
     look.color(match kind {
         Kind::Added => ColorRole::VcsAdded,
         Kind::Modified => ColorRole::VcsModified,
@@ -62,7 +62,7 @@ fn color(kind: Kind, look: &Look) -> Color {
 }
 
 /// What a reader of the screen hears of a bar and the title of its panel: what changed, in which lines (from one).
-fn label(group: &Group) -> String {
+pub(super) fn label(group: &Group) -> String {
     let (first, last) = (group.new.start + 1, group.new.end.max(group.new.start + 1));
     let label = match (group.kind(), first == last) {
         (Kind::Added, true) => t!("editor.changes.added_one", line = first),
@@ -221,9 +221,20 @@ pub fn ruler_runs(groups: &[Group], lines: usize) -> Vec<(Range<usize>, Kind)> {
 /// Where a mark of the rows `run` is at an edge `edge` points high that shows a text `content` points high: its top and
 /// its height. A short mark grows around its middle and stays at the edge.
 pub(super) fn ruler_mark(run: &Range<usize>, line: f32, content: f32, edge: f32) -> (f32, f32) {
+    mark_at_the_edge(run, line, content, edge, RULER_LEAST)
+}
+
+/// [`ruler_mark`] with a least height of its own.
+pub(super) fn mark_at_the_edge(
+    run: &Range<usize>,
+    line: f32,
+    content: f32,
+    edge: f32,
+    least: f32,
+) -> (f32, f32) {
     let at = |of: usize| (PAD_Y + of as f32 * line) / content * edge;
     let (top, bottom) = (at(run.start), at(run.end));
-    let height = (bottom - top).max(RULER_LEAST);
+    let height = (bottom - top).max(least);
     let top = (top + (bottom - top - height) / 2.).clamp(0., (edge - height).max(0.));
     (top, height)
 }

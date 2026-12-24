@@ -7,6 +7,8 @@ unfold_line = "Expand line %{line}"
 more_lines = "… and %{count} more lines"
 # What Highlight Usages in File and the way to the next one say at a place without a name.
 no_usages = "No usages found"
+# What a screen reader hears of the marks at the right edge of the editor.
+stripe = "Marks of the file: problems, notes, usages and changes"
 
 [editor.code_view.commands]
 fold = "Collapse"
@@ -19,10 +21,28 @@ toggle_fold = "Toggle Folding"
 highlight_usages_in_file = "Highlight Usages in File"
 next_highlighted_usage = "Next Highlighted Usage"
 previous_highlighted_usage = "Previous Highlighted Usage"
+change_highlighting_level = "Change Highlighting Level"
+
+# The corner over the text with the number of the problems, and its menu.
+[editor.code_view.corner]
+no_problems = "No problems found"
+counts = "Errors: %{errors}, warnings: %{warnings}, weak warnings: %{weak}"
+off = "The problems of the file are not shown"
+menu = "Highlighting level"
+highlight = "Highlight:"
+none = "None"
+syntax = "Syntax"
+all = "All Problems"
+compact = "Compact View"
+next_goes = "Next Highlighted Error Goes Through"
+most_severe = "The Most Severe Problems"
+all_of_them = "All Problems"
 
 [editor.code_view.choices]
 on_hover = "On hover"
 always = "Always"
+most_severe = "The most severe problems"
+all = "All problems"
 
 [editor.code_view.settings]
 folding_arrows = "Show code folding arrows: while the pointer is over the line numbers, or always"
@@ -34,3 +54,5 @@ fold_method_bodies = "Collapse the bodies of functions and methods when a file i
 fold_custom_regions = "Collapse the regions of the comments #region and <editor-fold> when a file is opened"
 highlight_usages = "Highlight the usages of the name at the caret, and the ways out of a function on return and throw"
 highlight_selected_text = "Highlight the other places of the selected text"
+compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
+next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"

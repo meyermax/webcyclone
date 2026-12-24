@@ -6,17 +6,17 @@ use std::{f32::consts::PI, ops::Range, time::Duration};
 
 use rune::{Align, Cursor, El, Side, TextStyle, Tx, el, text};
 use rust_i18n::t;
-use webcyclone_core::{
-    SettingsStore,
-    api::{settings::Settings as _, values::Value},
-};
+use webcyclone_core::SettingsStore;
 use webcyclone_view_api::UI_TEXT_SIZE;
 
 use super::{AtFirst, Command};
 use crate::{
     editor::{
         Tab,
-        code_view::rows::Rows,
+        code_view::{
+            rows::Rows,
+            settings::{choice, is_on},
+        },
         view::{PAD_X, PAD_Y, scroll_key},
         words,
     },
@@ -65,10 +65,6 @@ pub fn placeholder_key(at: usize) -> String {
     format!("folded-{at}")
 }
 
-pub fn is_on(settings: &SettingsStore, key: &str) -> bool {
-    matches!(settings.get(key.into()), Ok(Value::Boolean(true)))
-}
-
 /// What the person wants folded when a file opens.
 pub fn at_first(settings: &SettingsStore) -> AtFirst {
     AtFirst {
@@ -97,8 +93,7 @@ pub(in crate::editor) fn arrows(
     else {
         return Vec::new();
     };
-    let always = link.settings.get(ARROWS.into());
-    let always = matches!(always, Ok(Value::Text(value)) if value == ALWAYS);
+    let always = choice(&link.settings, ARROWS) == ALWAYS;
     let id = tab.id;
     let in_sight = words::rows_in_sight(tab, rows, line, s.editor.height.points());
     let arrow = |key: String, row: usize, of: usize, folded: bool, at_the_end: bool| {

@@ -552,6 +552,11 @@ pub const CLOSED: &[Closed] = &[
     // --- The part `carets`.
     // --- The part `typing`.
     // --- The part `code_view`.
+    asks(
+        "editor.change-highlighting-level",
+        CHOOSE,
+        "diagnostics.list for the problems of a file: the level changes only what the person sees",
+    ),
     // --- The part `kinds`.
     // --- The part `menu`.
     // --- The part `splits`.

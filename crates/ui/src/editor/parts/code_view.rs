@@ -18,8 +18,12 @@ use crate::{
     editor::{
         Editor, Tab,
         code_view::{
+            corner::{self, Level},
             folding::{self, COMMANDS, view as folds},
+            menu::{self, Menu},
             reading::{self, Reading},
+            stripe::{self, Over},
+            todo::{self, Todo},
             usages::{self, Usages},
         },
         follow_the_front,
@@ -39,6 +43,10 @@ pub struct InWindow {
     pub(in crate::editor) reading: Option<Reading>,
     /// The placeholder under the pointer: its tab and what it hides.
     pub(in crate::editor) peek: Option<(u64, Range<usize>)>,
+    /// The marks of the stripe under the pointer.
+    pub(in crate::editor) over_the_stripe: Option<Over>,
+    /// The menu of the corner or of the numbers of the lines, while it is open.
+    pub(in crate::editor) menu: Option<Menu>,
 }
 
 /// What the part keeps for the tab of a document.
@@ -48,6 +56,10 @@ pub struct InTab {
     /// What is inside of what in a version of the text (`Tab::structure`).
     pub(in crate::editor) structure: Option<(u32, Arc<Structure>)>,
     pub(in crate::editor) usages: Usages,
+    /// The notes TODO in the comments.
+    pub(in crate::editor) todos: Vec<Todo>,
+    /// How many of its problems the file shows.
+    pub(in crate::editor) level: Level,
     /// The thread that reads the text, while it does.
     pub(in crate::editor) question: Option<Question>,
     /// When the text is read again: a while after the last edit.
@@ -69,7 +81,9 @@ pub(super) const PART: Part = Part {
 
 fn contributions() -> Vec<Contribution> {
     let commands = COMMANDS.iter().map(|(id, name, _)| (*id, *name));
-    let commands = commands.chain(usages::COMMANDS).map(|(id, name)| {
+    let commands = commands.chain(usages::COMMANDS);
+    let commands = commands.chain([(corner::CHANGE_LEVEL, "change_highlighting_level")]);
+    let commands = commands.map(|(id, name)| {
         Command {
             id: id.into(),
             title_key: format!("editor.code_view.commands.{name}"),
@@ -78,10 +92,13 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    let choices = [folds::ON_HOVER, folds::ALWAYS].map(|choice| SettingChoice {
-        value: Value::Text(choice.into()),
-        title_key: format!("editor.code_view.choices.{}", choice.replace('-', "_")),
-    });
+    let choices = |choices: &[&str]| -> Vec<SettingChoice> {
+        let choices = choices.iter().map(|choice| SettingChoice {
+            value: Value::Text((*choice).into()),
+            title_key: format!("editor.code_view.choices.{}", choice.replace('-', "_")),
+        });
+        choices.collect()
+    };
     let setting =
         |key: &str, default: Value, name: &str, choices: Vec<SettingChoice>| -> Contribution {
             Setting {
@@ -103,7 +120,7 @@ fn contributions() -> Vec<Contribution> {
             folds::ARROWS,
             Value::Text(folds::ON_HOVER.into()),
             "folding_arrows",
-            choices.to_vec(),
+            choices(&[folds::ON_HOVER, folds::ALWAYS]),
         ),
         switch(folds::BOTTOM_ARROWS, false, "folding_bottom_arrows"),
         switch(folds::HEADER, true, "fold_file_header"),
@@ -113,6 +130,13 @@ fn contributions() -> Vec<Contribution> {
         switch(folds::CUSTOMS, false, "fold_custom_regions"),
         switch(usages::OF_THE_NAME, true, "highlight_usages"),
         switch(usages::OF_THE_SELECTION, true, "highlight_selected_text"),
+        switch(corner::COMPACT, false, "compact_problems_widget"),
+        setting(
+            corner::NEXT_PROBLEM,
+            Value::Text(corner::BY_POSITION.into()),
+            "next_problem",
+            choices(&[corner::BY_POSITION, corner::BY_SEVERITY]),
+        ),
     ];
     commands.chain(settings).collect()
 }
@@ -133,6 +157,13 @@ fn run(
         }
         return Some(Ok(()));
     }
+    if command == corner::CHANGE_LEVEL {
+        if s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
+        corner::open_menu(s, None);
+        return Some(Ok(()));
+    }
     let (.., what) = COMMANDS.iter().find(|(id, ..)| *id == command)?;
     // The caret and the regions are the ones of the text as it is typed.
     if s.editor.dirty {
@@ -148,9 +179,12 @@ fn run(
     Some(Ok(()))
 }
 
-/// Backspace and Delete beside a placeholder unfold it first: the field would take all of the hidden text. Escape gives up
-/// the usages that Highlight Usages in File keeps.
-fn key(s: &mut State, event: &KeyEvent, _tx: &mut Tx) -> bool {
+/// The keys of the open menu. Backspace and Delete beside a placeholder unfold it first: the field would take all of the
+/// hidden text. Escape gives up the usages that Highlight Usages in File keeps.
+fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if menu::key(s, event, tx) {
+        return true;
+    }
     if event.key == Key::Escape {
         let front = s.editor.front_mut();
         let front = front.filter(|tab| !tab.edit.has_extra_carets());
@@ -182,6 +216,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     let of_the_tab = &mut tab.parts.code_view;
     of_the_tab.folding.edited(change, &tab.snapshot, &tab.edit);
     of_the_tab.usages.edited(&change.into());
+    todo::edited(&mut of_the_tab.todos, &change.into());
     of_the_tab.read_at = None;
 }
 
@@ -193,7 +228,8 @@ fn highlights(s: &State, tab: &Tab) -> Vec<TextHighlight> {
 }
 
 fn overlay(s: &State, _cx: &mut Cx<State>) -> Vec<El> {
-    folds::peek(s).into_iter().collect()
+    let over = [folds::peek(s), stripe::overlay(s), menu::overlay(s)];
+    over.into_iter().flatten().collect()
 }
 
 impl Editor {
