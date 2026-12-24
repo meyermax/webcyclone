@@ -9,13 +9,29 @@ use webcyclone_core::api::{
 };
 
 use super::{
-    breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
-    whitespaces, wraps, zoom,
+    breadcrumbs, corner, definition, folding, folding::view as folds, lines, margin, marks, sticky,
+    usages, whitespaces, wraps, zoom,
 };
-use crate::{editor::language::parameters, fonts::LIGATURES_SETTING, key_contexts::EDITOR};
+use crate::{
+    editor::language::{documentation, parameters},
+    fonts::LIGATURES_SETTING,
+    key_contexts::EDITOR,
+};
 
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
+    (
+        documentation::window::TOGGLE,
+        "editor.code_view.commands.documentation",
+    ),
+    (
+        definition::QUICK_DEFINITION,
+        "editor.code_view.commands.quick_definition",
+    ),
+    (
+        definition::QUICK_TYPE_DEFINITION,
+        "editor.code_view.commands.quick_type_definition",
+    ),
     (
         marks::GO_TO_SUPER_METHOD,
         "editor.code_view.commands.go_to_super_method",
@@ -206,6 +222,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.compact_problems_widget",
     ),
     (
+        documentation::ON_MOUSE_MOVE,
+        true,
+        "editor.code_view.settings.documentation_on_mouse_move",
+    ),
+    (
+        documentation::TOOLBAR,
+        false,
+        "editor.code_view.settings.documentation_toolbar",
+    ),
+    (
         parameters::FULL,
         false,
         "editor.code_view.settings.parameter_info_full",
@@ -222,6 +248,16 @@ type Choice = (&'static str, &'static str);
 
 /// The settings with choices; the first one is what they are at first.
 const CHOICES: &[(&str, &str, &[Choice])] = &[
+    (
+        documentation::FONT_SIZE,
+        "editor.code_view.settings.documentation_font_size",
+        &[
+            (documentation::NORMAL, "editor.code_view.choices.normal"),
+            (documentation::SMALL, "editor.code_view.choices.small"),
+            (documentation::LARGE, "editor.code_view.choices.large"),
+            (documentation::LARGEST, "editor.code_view.choices.largest"),
+        ],
+    ),
     (
         folds::ARROWS,
         "editor.code_view.settings.folding_arrows",
@@ -261,6 +297,11 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
 
 /// The settings that are a number, with what they are at first.
 const NUMBERS: &[(&str, i64, &str)] = &[
+    (
+        documentation::DELAY,
+        documentation::DELAY_STANDARD,
+        "editor.code_view.settings.documentation_delay",
+    ),
     (
         parameters::DELAY,
         parameters::DELAY_STANDARD,
@@ -329,7 +370,8 @@ pub fn contributions() -> Vec<Contribution> {
         Command {
             id: id.into(),
             title_key: title.into(),
-            condition: Some(EDITOR.to_owned()),
+            // A tool window opens from anywhere.
+            condition: (id != documentation::window::TOGGLE).then(|| EDITOR.to_owned()),
             parameters: Vec::new(),
         }
         .into()
