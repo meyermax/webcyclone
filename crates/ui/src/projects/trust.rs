@@ -25,7 +25,7 @@ use crate::{
     look,
     project::Project,
     shell::title_bar::home_relative,
-    surface::{self, Face},
+    surface::Face,
     tool_windows::check_box,
     window::State as Window,
 };
