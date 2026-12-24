@@ -1,2 +1,17 @@
 # The texts of the part `completion` of the editors (the completion and the templates, docs/decisions/0175): only the table below and the ones in it.
 [editor.completion]
+# The line under the list and the menu of its button.
+hint = "%{insert} to insert, %{replace} to replace"
+options = "Completion options"
+sort_by_name = "Sort by Name"
+show_documentation = "Show Documentation Beside"
+settings_window = "Completion Settings…"
+
+[editor.completion.commands]
+expand_word = "Cyclic Expand Word"
+expand_word_back = "Cyclic Expand Word (Backward)"
+
+[editor.completion.settings]
+sort_by_name = "Show the names of the completion list in the order of the letters, not in the one of the language"
+documentation = "Show the documentation of the chosen item beside the completion list"
+by_characters = "Insert the chosen item of a completion list that opened by itself by pressing space, dot, comma, semicolon or an opening parenthesis; a list opened by its keys always takes them"

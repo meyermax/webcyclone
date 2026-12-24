@@ -42,6 +42,7 @@ use crate::{
 pub mod changes;
 pub mod changes_view;
 pub mod code;
+pub mod completion;
 mod flash;
 pub mod go_to_line;
 mod groups;

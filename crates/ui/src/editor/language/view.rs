@@ -399,7 +399,11 @@ fn hint_view(is_open: bool, look: &Look) -> El {
 /// The menu of the options while it is open: what the list shows and in what order, and the settings.
 fn options_view(s: &State) -> Option<El> {
     let look = &s.look;
-    s.editor.language.list.as_ref().filter(|list| list.options)?;
+    s.editor
+        .language
+        .list
+        .as_ref()
+        .filter(|list| list.options)?;
     let style = TextStyle::new(UI_TEXT_SIZE, 420.);
     let line = |key: &str, title: &str, mark: Option<bool>| {
         let mark = mark.filter(|on| *on).map(|_| {

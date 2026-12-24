@@ -515,6 +515,16 @@ context = "editor"
 
 # --- The part `completion`.
 
+[[bindings]]
+command = "editor.expand-word"
+keys = "alt-/"
+context = "editor"
+
+[[bindings]]
+command = "editor.expand-word-back"
+keys = "alt-shift-/"
+context = "editor"
+
 # --- The part `find`.
 
 # --- The part `carets`.

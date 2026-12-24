@@ -13,9 +13,7 @@ use crate::{
     editor::language::{
         SHOW_DOCUMENTATION, SORT_BY_NAME,
         sample::{Answers, item},
-        tests::{
-            answered, caret, labels, press, put_caret, shown, text, typed, window, window_of,
-        },
+        tests::{answered, caret, labels, press, put_caret, shown, text, typed, window, window_of},
         view,
     },
     testing::{TestProject, click, press_keys, settle, wait_until},
@@ -189,10 +187,15 @@ fn e21_a_function_goes_in_with_parentheses_and_its_parameters() {
     assert_eq!(with_caret(&rt), "run(); greet(|)");
     let asked = language.asked();
     assert!(
-        asked.iter().any(|question| question.starts_with("signature")),
+        asked
+            .iter()
+            .any(|question| question.starts_with("signature")),
         "{asked:?}"
     );
-    assert!(rt.find(view::SIGNATURE).is_some(), "the parameters are shown");
+    assert!(
+        rt.find(view::SIGNATURE).is_some(),
+        "the parameters are shown"
+    );
     assert_eq!(labels(&rt), [""; 0], "the program typed it, not the person");
     typed(&mut rt, "1");
     answered(&mut rt);
@@ -256,7 +259,12 @@ fn e21_a_name_that_is_not_called_goes_in_alone() {
         ("", "va", "", "value|"),
         ("", "Sh", "", "Shape|"),
         ("new ", "Sh", "", "new Shape(|)"),
-        ("import { ", "gr", " } from \"a\"", "import { greet| } from \"a\""),
+        (
+            "import { ",
+            "gr",
+            " } from \"a\"",
+            "import { greet| } from \"a\"",
+        ),
         ("", "gr", "(1)", "greet|(1)"),
     ] {
         let (_project, mut rt, _language) = window(&format!("{before}{after}"), answers.clone());
@@ -269,7 +277,11 @@ fn e21_a_name_that_is_not_called_goes_in_alone() {
     answered(&mut rt);
     let before = text(&rt).len();
     chosen(&mut rt, "gr");
-    assert!(text(&rt)[..caret(&rt)].ends_with("greet"), "{before}: {}", with_caret(&rt));
+    assert!(
+        text(&rt)[..caret(&rt)].ends_with("greet"),
+        "{before}: {}",
+        with_caret(&rt)
+    );
 }
 
 /// E21: the import that comes with the function moves the place of the caret with the text.
@@ -295,7 +307,10 @@ fn e21_the_import_of_the_function_moves_the_caret_inside() {
     press(&mut rt, Key::Tab);
     assert_eq!(with_caret(&rt), format!("{import}run();\ngreet()|"));
     shift(&mut rt, Key::Tab);
-    assert!(with_caret(&rt).contains("greet()"), "no way back into a call");
+    assert!(
+        with_caret(&rt).contains("greet()"),
+        "no way back into a call"
+    );
 }
 
 /// E41: in a list that was asked for the characters that end a name take the chosen item and go after it; `(` goes into
@@ -368,7 +383,9 @@ fn e43_the_letters_become_a_word_of_the_open_files() {
     crate::testing::open_file(&mut rt, "src/a.ts");
     put_caret(&mut rt, "result rename\nre".len());
     let word = |rt: &Runtime<State>| text(rt).lines().nth(1).unwrap().to_owned();
-    for expected in ["rename", "result", "return", "remote", "rest", "re", "rename"] {
+    for expected in [
+        "rename", "result", "return", "remote", "rest", "re", "rename",
+    ] {
         press_keys(&mut rt, "alt-/");
         settle(&mut rt, 1);
         assert_eq!(word(&rt), expected);

@@ -17,9 +17,15 @@ pub(super) const PARTS: [Part; 9] = [
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &["editor.expand-word", "editor.expand-word-back"],
+    macos: &[
+        "alt-/ editor.expand-word",
+        "alt-shift-/ editor.expand-word-back",
+    ],
+    windows_linux: &[
+        "alt-/ editor.expand-word",
+        "alt-shift-/ editor.expand-word-back",
+    ],
 };
 
 /// The part `find`.

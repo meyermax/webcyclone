@@ -29,7 +29,10 @@ mod tools;
 const FILE: &str = "src/a.ts";
 
 /// A project with `text` in the file in front, the caret at its end, and the provider that says `answers`.
-pub(in crate::editor) fn window(text: &str, answers: Answers) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
+pub(in crate::editor) fn window(
+    text: &str,
+    answers: Answers,
+) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
     window_of(TestProject::new(), text, answers)
 }
 
