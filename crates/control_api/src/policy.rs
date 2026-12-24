@@ -369,7 +369,17 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with `path` opens a file",
     ),
     asks(
+        "ui.go-to-class",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "ui.go-to-symbol",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
+        "ui.go-to-text",
         TYPE,
         "read the files of the project yourself; editor.open-file with `line` opens one at a place",
     ),
@@ -656,6 +666,12 @@ pub const CLOSED: &[Closed] = &[
         "editor.show-hidden-tabs",
         "opens a list where a person chooses a tab",
         "editor.open-file with the `path` of the file",
+    ),
+    // --- The part `source`.
+    asks(
+        "editor.reformat-file",
+        "opens a window where a person chooses what is formatted",
+        "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
     ),
 ];
 

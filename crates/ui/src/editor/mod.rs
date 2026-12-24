@@ -589,7 +589,7 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
 }
 
 /// A tab for a file read in the background; the one it has if it has one already.
-pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
+pub fn open(editor: &mut Editor, mut opened: requests::Opened) -> u64 {
     if let Some(tab) = editor.named(&opened.name) {
         return tab.id;
     }
@@ -598,8 +598,10 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     let language = kinds::types::language_of(editor, &opened.name);
     let link = editor.link.as_ref();
     let version = link.map_or(1, |link| link.store.next_version());
+    let properties = source::saving::opened(editor, &mut opened);
     let indentation = kinds::settings::indentation_of(editor, opened.indents);
-    let tab = Tab::new(id, opened, language, indentation, version);
+    let mut tab = Tab::new(id, opened, language, indentation, version);
+    source::saving::remember(&mut tab, properties);
     if let Some(link) = &editor.link {
         tab.publish(&link.store);
         link.told
@@ -734,6 +736,7 @@ fn autosaves(editor: &Editor) -> bool {
 
 /// Writes the text of a tab in the background, if it has changes; `answer` hears when it is on the disk.
 pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
+    source::saving::clean(editor, id);
     let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.id == id) else {
         if let Some(answer) = answer {
             let _ = answer.try_send(Ok(()));
@@ -1103,7 +1106,7 @@ fn command_of_the_plugin(
     let front = editor.front;
     let result = match command {
         plugin::SAVE => match front {
-            Some(id) => return save_as_asked(editor, id, Some(answer)),
+            Some(id) => return source::saving::save_as_asked(editor, id, Some(answer)),
             None => Err(no_editor(command)),
         },
         plugin::SAVE_ALL => {
@@ -1111,7 +1114,7 @@ fn command_of_the_plugin(
             let mut answers = Vec::new();
             for id in ids {
                 let (one, answered) = async_channel::bounded(1);
-                save_as_asked(editor, id, Some(one));
+                source::saving::save_as_asked(editor, id, Some(one));
                 answers.push(answered);
             }
             return all_answers(editor, answers, answer);
@@ -1162,19 +1165,6 @@ fn command_of_the_plugin(
         },
     };
     let _ = answer.try_send(result);
-}
-
-/// Save and Save All: with the setting `editor.format-on-save` the document is formatted first (ED-6).
-fn save_as_asked(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
-    let formats = editor.link.as_ref().is_some_and(|link| {
-        let value = link.settings.get(language::FORMAT_ON_SAVE.into());
-        matches!(value, Ok(Value::Boolean(true)))
-    });
-    let has_changes = editor.tab(id).is_some_and(Tab::is_modified);
-    match formats && has_changes {
-        true => language::tools::format_and_save(editor, id, answer),
-        false => save(editor, id, answer),
-    }
 }
 
 /// Undo, Redo, Select All and the clipboard on the field of a tab, as its keys do them.

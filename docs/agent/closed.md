@@ -95,7 +95,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.find-action` | opens a list where a person chooses | find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute |
 | `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one. To see what a search source of a third-party plugin gives Search Everywhere, and what each result opens, call search.results |
 | `ui.go-to-file` | opens a field where a person types | editor.open-file with `path` opens a file |
+| `ui.go-to-class` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
 | `ui.go-to-symbol` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
+| `ui.go-to-text` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
 | `ui.find-in-files` | opens a field where a person types | read the files of the project yourself. To see what a search source of a third-party plugin of the kind `text` gives Find in Files, call search.results with its options |
 | `navigation.recent-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
@@ -154,6 +156,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
+| `editor.reformat-file` | opens a window where a person chooses what is formatted | editor.reformat formats the document in front, editor.optimize-imports puts its imports in order |
 
 ### While a document is not saved: `dialogs.not-asked`
 

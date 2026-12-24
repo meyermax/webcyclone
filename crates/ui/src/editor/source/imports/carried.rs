@@ -10,6 +10,10 @@ use std::{ops::Range, sync::Arc};
 use crate::editor::{
     Editor,
     code_view::settings::is_on,
+    source::{
+        aligning::blanks_of_the_line,
+        compose::{composed, made},
+    },
     structure::{Kind, Structure, TokenKind},
     templates::scan::is_part_of_a_name,
     typing::change::{self, Change, Edit},
@@ -24,6 +28,15 @@ pub struct Copied {
     path: String,
     language: String,
     text: Arc<str>,
+    /// The blanks of the line it begins in.
+    blanks: String,
+}
+
+impl Copied {
+    /// The blanks of the line this piece began in; `None`: another program copied it.
+    pub(in crate::editor) fn depth_of(&self, piece: &str) -> Option<&str> {
+        (self.piece == piece).then_some(&*self.blanks)
+    }
 }
 
 /// A text is copied or cut out of a tab.
@@ -37,6 +50,7 @@ pub(in crate::editor) fn copied(editor: &mut Editor, id: u64, piece: &str) {
         path: tab.name.clone(),
         language: tab.language.clone(),
         text: Arc::from(tab.edit.text.as_str()),
+        blanks: blanks_of_the_line(&tab.edit.text, tab.edit.range().0),
     });
 }
 
@@ -87,60 +101,6 @@ fn is_script(language: &str) -> bool {
         language,
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact"
     )
-}
-
-/// The text after the edits, and where the new pieces are in it.
-fn made(text: &str, edits: &[Edit]) -> (String, Vec<Range<usize>>) {
-    let mut after = String::with_capacity(text.len());
-    let mut pieces = Vec::with_capacity(edits.len());
-    let mut at = 0;
-    for (range, new) in edits {
-        after.push_str(&text[at..range.start]);
-        pieces.push(after.len()..after.len() + new.len());
-        after.push_str(new);
-        at = range.end;
-    }
-    after.push_str(&text[at..]);
-    (after, pieces)
-}
-
-/// The edits of the text before that do both: the first ones and the ones of the text after them. `None`: one of the
-/// second is across the edge of a new piece.
-fn composed(first: &[Edit], second: &[Edit]) -> Option<Vec<Edit>> {
-    let mut within = first.to_vec();
-    let mut outside = Vec::new();
-    // From the end: an edit in a piece does not move the ones before it.
-    for (range, new) in second.iter().rev() {
-        let mut shift = 0_isize;
-        let mut piece = None;
-        for (index, (of, text)) in first.iter().enumerate() {
-            let start = of.start.saturating_add_signed(shift);
-            let end = start + text.len();
-            if range.end <= start {
-                break;
-            }
-            if start < range.start && range.end <= end {
-                piece = Some((index, range.start - start..range.end - start));
-                break;
-            }
-            if range.start < end {
-                return None;
-            }
-            shift += text.len() as isize - of.len() as isize;
-        }
-        match piece {
-            Some((index, range)) => within[index].1.replace_range(range, new),
-            None => {
-                let at = |offset: usize| offset.saturating_add_signed(-shift);
-                outside.push((at(range.start)..at(range.end), new.clone()));
-            }
-        }
-    }
-    // An import at the place of the paste stands over it.
-    outside.reverse();
-    outside.extend(within);
-    outside.sort_by_key(|(range, _)| (range.start, range.end));
-    Some(outside)
 }
 
 /// A file of the project, by its path from the root.
@@ -869,28 +829,5 @@ mod tests {
         assert_eq!(seen("./c", "/tmp/d.ts"), "", "outside of the project");
         assert_eq!(seen("../d", "src/d/index.ts"), "", "itself");
         assert_eq!(seen("../d.js", "src/d.ts"), "", "itself");
-    }
-
-    /// N24: the two steps are one: an import in the piece, over it, below it; one across the edge of the piece is given up.
-    #[test]
-    fn n24_a_paste_and_its_imports_are_one_edit() {
-        let paste = [(4..6, "[piece]".to_owned())];
-        let both = |second: &[Edit]| {
-            let edits = composed(&paste, second)?;
-            Some(made("0123456789", &edits).0)
-        };
-        let new = |range: Range<usize>| (range, "+".to_owned());
-        assert_eq!(both(&[]).as_deref(), Some("0123[piece]6789"));
-        assert_eq!(both(&[new(1..2)]).as_deref(), Some("0+23[piece]6789"));
-        assert_eq!(both(&[new(4..4)]).as_deref(), Some("0123+[piece]6789"));
-        assert_eq!(both(&[new(5..6)]).as_deref(), Some("0123[+iece]6789"));
-        assert_eq!(both(&[new(11..11)]).as_deref(), Some("0123[piece]+6789"));
-        assert_eq!(both(&[new(13..14)]).as_deref(), Some("0123[piece]67+9"));
-        assert_eq!(
-            both(&[new(0..0), new(7..7), new(15..15)]).as_deref(),
-            Some("+0123[pi+ece]6789+")
-        );
-        assert_eq!(both(&[new(3..5)]), None);
-        assert_eq!(both(&[new(10..12)]), None);
     }
 }
