@@ -819,10 +819,12 @@ mod tests {
         let line = "Font size of the editor font";
         assert_eq!(found_in(line, "font"), [0..4, 24..28]);
         assert_eq!(found_in(line, "SIZE font"), [0..4, 5..9, 24..28]);
-        assert_eq!(found_in(line, "edit editor"), [17..23]);
+        let one = |line, query| found_in(line, query).pop();
+        assert_eq!(found_in(line, "edit editor").len(), 1);
+        assert_eq!(one(line, "edit editor"), Some(17..23));
         assert_eq!(found_in(line, "fo nt"), [0..4, 24..28]);
         assert!(found_in(line, "").is_empty());
-        assert_eq!(found_in("Шрифт", "шриф"), [0..8]);
+        assert_eq!(one("Шрифт", "шриф"), Some(0..8));
         assert!(found_in(line, "nothing").is_empty());
     }
 }

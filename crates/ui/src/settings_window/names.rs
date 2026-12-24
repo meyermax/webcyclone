@@ -139,6 +139,10 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.next-problem" => t!("settings_names.editor_next_problem"),
         "editor.compact-problems-widget" => t!("settings_names.editor_compact_problems_widget"),
         "editor.indent-size" => t!("settings_names.editor_indent_size"),
+        "editor.generate-override-keyword" => {
+            t!("settings_names.editor_generate_override_keyword")
+        }
+        "editor.override-calls-parent" => t!("settings_names.editor_override_calls_parent"),
         "editor.indent-with-tabs" => t!("settings_names.editor_indent_with_tabs"),
         "editor.detect-indents" => t!("settings_names.editor_detect_indents"),
         "editor.editorconfig" => t!("settings_names.editor_editorconfig"),
