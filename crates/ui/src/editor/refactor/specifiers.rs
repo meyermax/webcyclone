@@ -67,8 +67,17 @@ pub fn specifiers(name: &str, structure: &Structure, text: &str) -> Vec<Specifie
             continue;
         };
         let inside = &text[node.inside()];
-        let start = node.inside().start + (inside.len() - inside.trim_start().len());
-        let range = start..start + inside.trim().len();
+        let mut start = node.inside().start + (inside.len() - inside.trim_start().len());
+        let mut named = inside.trim();
+        // `url('./a.png')`: the structure has no string there.
+        let quoted = ['\'', '"'].iter().find_map(|quote| {
+            let inside = named.strip_prefix(*quote)?;
+            inside.strip_suffix(*quote)
+        });
+        if let Some(quoted) = quoted.filter(|_| node.kind == Kind::Parentheses) {
+            (start, named) = (start + 1, quoted);
+        }
+        let range = start..start + named.len();
         if !range.is_empty() {
             found.push(Specifier { range, called });
         }
