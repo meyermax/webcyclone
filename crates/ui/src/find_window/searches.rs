@@ -576,6 +576,10 @@ mod tests {
         Found::of_usages(name.into(), None, vec![place])
     }
 
+    fn says(search: &Search) -> String {
+        format!("{:?}", search.summary().label)
+    }
+
     fn names(searches: &Searches) -> Vec<String> {
         let front = searches.front().map(|search| search.id);
         let tabs = searches.tabs().iter();
@@ -825,8 +829,8 @@ mod tests {
         assert_eq!(search.unknown(), Unknown::default());
         search.exclude("usage:0", true);
         assert!(search.is_excluded("usage:0"));
-        assert!(search.summary().label.contains("4 usages"));
-        assert!(search.summary().label.contains("2 excluded"));
+        assert!(says(search).contains("4 usages"));
+        assert!(says(search).contains("2 excluded"));
 
         let shows = Shows::default().with(Switch::Writes, false);
         assert!(searches.show_so(shows) && !searches.show_so(shows));
@@ -845,7 +849,7 @@ mod tests {
         });
         assert_eq!(search.unknown(), Unknown::default());
         assert_eq!(search.tree().places(), [1, 2]);
-        assert!(search.summary().label.contains("2 hidden"));
+        assert!(says(search).contains("2 hidden"));
 
         // By their kinds the read and the write of a line are two rows.
         searches.show_so(Shows::default().with(Switch::UsageType, true));

@@ -67,7 +67,7 @@ fn contributions() -> Vec<Contribution> {
     commands
         .chain(crate::find_window::commands())
         .map(|(id, title, condition)| language_command(id, title, Some(condition)))
-        .chain(crate::find_window::settings())
+        .chain(crate::find_window::setting_contributions())
         .chain(crate::find_in_files::replace::contributions())
         .chain(crate::find_window::menu_items().map(Contribution::from))
         .collect()

@@ -155,7 +155,7 @@ pub fn commands() -> impl Iterator<Item = (&'static str, &'static str, &'static 
 }
 
 /// How the places are shown, and what Find Usages looks for.
-pub fn settings() -> impl Iterator<Item = Contribution> {
+pub fn setting_contributions() -> impl Iterator<Item = Contribution> {
     shows::settings().chain(options::settings())
 }
 

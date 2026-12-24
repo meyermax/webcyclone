@@ -306,7 +306,8 @@ impl SearchHandler for Texts {
                 line(place(USER, 2, 0, 4), "user;"),
                 line(place(NOTES, 0, 4, 8), "The user"),
             ];
-            self.results.add(run, found)
+            self.results.add(run, found)?;
+            Ok(())
         })
     }
 }
