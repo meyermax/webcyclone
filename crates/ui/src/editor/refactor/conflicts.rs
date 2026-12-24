@@ -126,7 +126,9 @@ pub fn clashes(code: &Code, renamed: &[Range<usize>], new: &str) -> Vec<(Range<u
 /// The key `new` of another member beside the one with the key `key`.
 fn same_member(code: &Code, key: Id, new: &str) -> Option<Id> {
     let syntax = &code.syntax;
-    let member = syntax.parent(key).filter(|_| syntax.role(key) == Role::Key)?;
+    let member = syntax
+        .parent(key)
+        .filter(|_| syntax.role(key) == Role::Key)?;
     let is_a_member = matches!(
         syntax.kind(member),
         Kind::Field | Kind::Method | Kind::Property | Kind::EnumMember
@@ -163,7 +165,8 @@ mod tests {
 
     #[test]
     fn n46_nv141_a_name_that_is_declared_already() {
-        let text = "const a = 1;\nconst b = 2;\nfunction f(c) {\n  const d = a;\n  return b + c;\n}\n";
+        let text =
+            "const a = 1;\nconst b = 2;\nfunction f(c) {\n  const d = a;\n  return b + c;\n}\n";
         assert_eq!(found(text, "a", "b"), [(2, Clash::Declared)]);
         assert_eq!(found(text, "a", "d"), [(4, Clash::SaysAnother)]);
         assert_eq!(found(text, "c", "b"), [(5, Clash::IsTaken)]);

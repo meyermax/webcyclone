@@ -303,6 +303,11 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.rename-symbol",
+        "gives what the code declares another name in all the project, as the dialog Rename of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "editor.rename-file",
         "asks the person for a new name of a file or a directory of the project",
         "ask the person to rename it in the window Project",
@@ -490,6 +495,11 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.rename",
         "opens a field where a person types the new name",
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
         "edit the files yourself",
     ),
     asks(

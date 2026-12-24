@@ -37,11 +37,12 @@ use super::{
     language::windows::LanguageWindows,
     plugin::PATH,
     refactor::{
-        asked::{self, Asked, Kind},
+        asked::{self, Asked, DO_REFACTOR, Kind},
         moving::{Services, Wanted},
         paths::Move,
         plan::{self, Plan},
         preview::Pending,
+        symbol::{RENAME_SYMBOL, Rename},
     },
     requests::{Asker, Request},
 };
@@ -151,8 +152,14 @@ impl Files {
                 let asked = self.ask_where_to(command, kind, path, to).await;
                 self.told_to_the_person(asked)
             }
-            asked::DO_REFACTOR => {
+            DO_REFACTOR => {
                 let done = self.do_what_was_shown().await;
+                self.told_to_the_person(done)
+            }
+            RENAME_SYMBOL => {
+                let (files, rename) = (self.clone(), Rename::of(args));
+                let work = async move { files.rename_symbol(&rename).await };
+                let done = self.to_the_end(RENAME_SYMBOL, Box::pin(work)).await;
                 self.told_to_the_person(done)
             }
             asked::CANCEL_REFACTORING => {
@@ -347,7 +354,7 @@ impl Files {
             && !plan.is_empty()
             && let Some(shared) = self.windows.shared()
         {
-            shared.show_preview(Pending { change, plan });
+            shared.show_preview(Pending::of_a_move(change, plan));
             return Ok(());
         }
         if how.asks && !plan.is_empty() {
@@ -364,8 +371,46 @@ impl Files {
     /// since it was shown, so the paths are looked at again.
     async fn do_what_was_shown(&self) -> Result<(), ApiError> {
         let shared = self.windows.shared();
-        let Some(Pending { change, plan }) = shared.and_then(|shared| shared.take_preview()) else {
+        match shared.and_then(|shared| shared.take_preview()) {
+            Some(pending) => self.do_it(pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// `editor.rename-symbol` (N46): what is no code for sure is looked at by the person first, and so is what the new
+    /// name meets.
+    async fn rename_symbol(&self, rename: &Rename) -> Result<(), ApiError> {
+        let services = self.services().zip(self.windows.shared());
+        let Some((services, shared)) = services else {
             return Ok(());
+        };
+        let pending = services.renaming(&self.calls, rename).await?;
+        if rename.previews || !pending.plan.is_only_code() {
+            shared.show_preview(pending);
+            return Ok(());
+        }
+        if !pending.conflicts.is_empty() {
+            let asked = |answer| Request::Refactor {
+                asked: Asked::Conflicts(Box::new(pending)),
+                answer,
+            };
+            let place = format!("command {RENAME_SYMBOL}");
+            return self.asker.ask(&place, asked).await;
+        }
+        self.do_it(pending).await
+    }
+
+    async fn do_it(&self, pending: Pending) -> Result<(), ApiError> {
+        let Pending { change, plan, .. } = pending;
+        let Some(change) = change else {
+            let Some(services) = self.services() else {
+                return Ok(());
+            };
+            let work = async move {
+                let file_of = |name: &str| services.file_of(name);
+                plan::apply(&services.documents, file_of, &plan, str::to_owned).await
+            };
+            return self.to_the_end(DO_REFACTOR, Box::pin(work)).await.map(drop);
         };
         let found = existing(&self.paths, MOVE_FILE, &change.from)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;

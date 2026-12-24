@@ -55,22 +55,39 @@ impl Manner {
             Self::Kebab => words.join("-"),
             Self::Snake => words.join("_"),
             Self::Dotted(behind) => {
-                let before = words.len().checked_sub(behind).filter(|before| *before > 0)?;
-                format!("{}.{}", words[..before].join("-"), words[before..].join("-"))
+                let before = words
+                    .len()
+                    .checked_sub(behind)
+                    .filter(|before| *before > 0)?;
+                format!(
+                    "{}.{}",
+                    words[..before].join("-"),
+                    words[before..].join("-")
+                )
             }
         })
     }
+}
+
+/// The way the name of the file `file` is written in, when it is the one of `name`.
+fn manner(file: &str, name: &str) -> Option<Manner> {
+    let (stem, _) = file.rsplit_once('.')?;
+    let dotted = (1..words(name).len()).map(Manner::Dotted);
+    let manners = [Manner::AsItIs, Manner::Camel, Manner::Kebab, Manner::Snake];
+    let mut manners = manners.into_iter().chain(dotted);
+    manners.find(|manner| manner.written(name).as_deref() == Some(stem))
+}
+
+/// Whether the file has the name of what it declares.
+pub fn has_the_name(file: &str, name: &str) -> bool {
+    manner(file, name).is_some()
 }
 
 /// The name that the file `file`, without its directory, gets when what it declares is not `old` any more but `new`;
 /// `None`: the file has not the name of it.
 pub fn follows(file: &str, old: &str, new: &str) -> Option<String> {
     let (stem, end) = file.rsplit_once('.')?;
-    let dotted = (1..words(old).len()).map(Manner::Dotted);
-    let manners = [Manner::AsItIs, Manner::Camel, Manner::Kebab, Manner::Snake];
-    let mut manners = manners.into_iter().chain(dotted);
-    let manner = manners.find(|manner| manner.written(old).as_deref() == Some(stem))?;
-    let after = manner.written(new)?;
+    let after = manner(file, old)?.written(new)?;
     // A disk that does not tell the capitals apart has the file already.
     (!after.eq_ignore_ascii_case(stem)).then(|| format!("{after}.{end}"))
 }
@@ -106,7 +123,11 @@ mod tests {
         for file in ["cart.ts", "services.ts", "cart.service.spec.ts", "index.ts"] {
             assert_eq!(follows(file, "CartService", "WishService"), None, "{file}");
         }
-        assert_eq!(follows("cart.ts", "cart", "Cart"), None, "the same on many disks");
+        assert_eq!(
+            follows("cart.ts", "cart", "Cart"),
+            None,
+            "the same on many disks"
+        );
         assert_eq!(follows("cart.service.ts", "CartService", "Cart"), None);
     }
 }

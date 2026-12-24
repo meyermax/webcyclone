@@ -7,7 +7,7 @@ use rust_i18n::t;
 use webcyclone_core::api::errors::ApiError;
 
 use super::{
-    choice::{self, Row},
+    choice::{self, List, Row},
     code::{Code, Draft, Refused, name_of},
     expressions::{candidates, occurrences, scope_of, shown},
     in_place::{self, Start},
@@ -67,12 +67,16 @@ pub fn variable(s: &mut State) -> Result<(), ApiError> {
         ask_how_many(s, id, code, only);
         return Ok(());
     }
-    let rows = found.iter().map(|expression| Row {
-        label: shown(&code, *expression),
-        places: vec![code.syntax.range(*expression)],
+    let rows = found.iter().map(|expression| {
+        let place = code.syntax.range(*expression);
+        Row::new(shown(&code, *expression), vec![place])
     });
-    let title = t!("editor.refactor.choice.expressions").into_owned();
-    choice::ask(editor, id, title, rows.collect(), move |s, at| {
+    let list = List {
+        title: t!("editor.refactor.choice.expressions").into_owned(),
+        rows: rows.collect(),
+        has_digits: false,
+    };
+    choice::ask(editor, id, list, move |s, at| {
         ask_how_many(s, id, code, found[at]);
     });
     Ok(())
@@ -102,17 +106,21 @@ fn ask_how_many(s: &mut State, id: u64, code: Arc<Code>, value: Id) {
     };
     let range = |id: &Id| code.syntax.range(*id);
     let rows = vec![
-        Row {
-            label: t!("editor.refactor.choice.this_only").into_owned(),
-            places: vec![range(&value)],
-        },
-        Row {
-            label: t!("editor.refactor.choice.all", count = all.len()).into_owned(),
-            places: all.iter().map(range).collect(),
-        },
+        Row::new(
+            t!("editor.refactor.choice.this_only").into_owned(),
+            vec![range(&value)],
+        ),
+        Row::new(
+            t!("editor.refactor.choice.all", count = all.len()).into_owned(),
+            all.iter().map(range).collect(),
+        ),
     ];
-    let title = t!("editor.refactor.choice.occurrences").into_owned();
-    choice::ask(editor, id, title, rows, move |s, at| match at {
+    let list = List {
+        title: t!("editor.refactor.choice.occurrences").into_owned(),
+        rows,
+        has_digits: false,
+    };
+    choice::ask(editor, id, list, move |s, at| match at {
         0 => name(&mut s.editor, id, &code, value, &[value], one),
         _ => name(&mut s.editor, id, &code, value, &all, more),
     });

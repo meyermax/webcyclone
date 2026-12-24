@@ -1,8 +1,7 @@
 //! How a dialog of [`super::form`] looks: as the ones of Rename and Move of a file.
 
 use rune::{
-    ColorRole as _, El, KeyEvent, ScrollSpec, TextStyle, Transition, Tx, TxHandler, col, row, text,
-    text_input,
+    El, KeyEvent, ScrollSpec, TextStyle, Transition, Tx, TxHandler, col, row, text, text_input,
 };
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
@@ -88,13 +87,13 @@ fn card(form: &Form, look: &Look) -> El {
         );
     }
     let cancel = t!("editor.refactor.dialog.cancel").into_owned();
-    let mut buttons =
-        row()
-            .justify_end()
-            .gap(8.)
-            .child(dialog::button(look, CANCEL_ID, cancel, false, |s, _| {
-                close(s)
-            }));
+    let mut buttons = row().justify_end().gap(8.).child(dialog::button(
+        look,
+        CANCEL_ID,
+        cancel,
+        false,
+        |s, _| close(s),
+    ));
     if let Some(preview) = &form.preview {
         let preview = preview.clone();
         buttons = buttons.child(dialog::button(look, PREVIEW_ID, preview, false, |s, _| {
@@ -102,13 +101,9 @@ fn card(form: &Form, look: &Look) -> El {
         }));
     }
     let confirm = form.confirm.clone();
-    let mut confirm = dialog::button(look, CONFIRM_ID, confirm, true, |s, _| {
+    let confirm = dialog::button(look, CONFIRM_ID, confirm, true, |s, _| {
         form::answer(&mut s.editor, false);
     });
-    if form.fields.is_empty() {
-        // Return answers a dialog without a field.
-        confirm = confirm.autofocus();
-    }
     let cross = surface::cross(
         &dialog::cross_key(FORM),
         t!("dialog.close").into_owned(),
@@ -130,6 +125,8 @@ fn card(form: &Form, look: &Look) -> El {
         text(form.title.as_str())
             .key(TITLE_ID)
             .role("heading")
+            // Space and Return of somebody who typed on press no button of a question.
+            .focusable(form.fields.is_empty())
             .font(TextStyle::new(16., 600.))
             .color(look.text()),
     )
@@ -168,11 +165,7 @@ fn field_view(field: &Field, at: usize, has_an_error: bool, look: &Look) -> El {
     col()
         .gap(4.)
         .child(label)
-        .child(
-            surface::field_box(has_an_error, look)
-                .w_full()
-                .child(input),
-        )
+        .child(surface::field_box(has_an_error, look).w_full().child(input))
         .children(offers.map(|(offer, words)| {
             row()
                 .key(offer_key(at, offer))

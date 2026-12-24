@@ -6,6 +6,8 @@ rename_file = "Rename File…"
 move = "Move…"
 do_refactor = "Do Refactor"
 cancel = "Cancel Refactoring"
+rename_symbol = "Rename What the Code Declares"
+refactor_this = "Refactor This…"
 introduce_variable = "Introduce Variable…"
 
 [editor.refactor.settings]
@@ -42,7 +44,36 @@ leave = "Move Only"
 [editor.refactor.preview]
 summary = "Refactoring Preview: %{from} becomes %{to}. Places to change: %{places}, files: %{files}"
 code = "References in code"
+dynamic = "Dynamic references"
 mentions = "In comments and strings"
+texts = "Text occurrences"
+
+[editor.refactor.this]
+title = "Refactor This"
+nothing = "No refactoring works at the caret"
+
+[editor.refactor.symbol]
+text = "Rename %{name} and its usages to:"
+name = "New name"
+texts = "Search for text occurrences"
+dynamic = "Search for dynamic references"
+file = "Rename the file that has this name"
+not_a_name = "The code cannot have this name"
+more = "More options of Rename"
+
+[editor.refactor.conflicts]
+title = "Conflicts Detected"
+text = "The new name meets what is there already:"
+declared = "%{name} is declared here already"
+says_another = "%{name} would be another declaration here"
+is_taken = "%{name} is something else here and would be the renamed one"
+go_on = "Continue"
+show = "Show in View"
+
+[editor.refactor.file]
+title = "Rename the file too?"
+text = "The file %{from} has the name of what was renamed. With the new one it would be %{to}."
+rename = "Rename File"
 
 [editor.refactor.choice]
 expressions = "Expressions"

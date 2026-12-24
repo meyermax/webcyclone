@@ -9,18 +9,21 @@ use std::{
 };
 
 use webcyclone_core::{
-    Calls, ProjectPaths,
+    Answer, Calls, ProjectPaths,
     api::{
+        commands::{Argument, Parameter},
         documents::{DocumentEdits, Documents as _},
         errors::ApiError,
-        languages::{Answer, RenameAnswer, RenameCheck},
+        languages::{RenameAnswer, RenameCheck},
         positions::Lines,
         text::Position,
+        values::{Value, ValueKind},
     },
     documents::DocumentService,
 };
 
 use super::{
+    asked::{MENTIONS, PREVIEW, said},
     code::{Code, as_a_variable, name_of},
     conflicts::{Conflict, clashes},
     file_names::follows,
@@ -32,6 +35,8 @@ use super::{
     specifiers::reads_as,
 };
 use crate::editor::{
+    files::TO,
+    plugin::PATH,
     structure::Structure,
     syntax::{Id, Kind, Role},
 };
@@ -43,8 +48,10 @@ pub const RENAME_SYMBOL: &str = "editor.rename-symbol";
 pub const TEXTS: &str = "text-occurrences";
 /// "Search for dynamic references": the members with the name whose type the server does not know.
 pub const DYNAMIC: &str = "dynamic-references";
-/// Whether the file that has the name of the symbol gets the new one.
-pub const FILE: &str = "file";
+/// The file that has the name of the symbol keeps it.
+pub const LEAVES_THE_FILE: &str = "leave-the-file";
+const LINE: &str = "line";
+const CHARACTER: &str = "character";
 
 /// What is renamed besides the code that the server knows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,7 +59,7 @@ pub struct Besides {
     pub mentions: bool,
     pub texts: bool,
     pub dynamic: bool,
-    pub file: bool,
+    pub leaves_the_file: bool,
 }
 
 /// A new name for the symbol at a place.
@@ -62,6 +69,70 @@ pub struct Rename {
     pub position: Position,
     pub new: String,
     pub besides: Besides,
+    /// What is changed is shown first.
+    pub previews: bool,
+}
+
+/// The parameters of [`RENAME_SYMBOL`].
+pub fn parameters() -> Vec<Parameter> {
+    let parameter = |name: &str, kind, required| Parameter {
+        name: name.into(),
+        kind,
+        required,
+    };
+    let texts = [PATH, TO].map(|name| parameter(name, ValueKind::Text, true));
+    let numbers = [LINE, CHARACTER].map(|name| parameter(name, ValueKind::Integer, true));
+    let choices = [MENTIONS, TEXTS, DYNAMIC, LEAVES_THE_FILE, PREVIEW];
+    let choices = choices.map(|name| parameter(name, ValueKind::Boolean, false));
+    texts.into_iter().chain(numbers).chain(choices).collect()
+}
+
+impl Rename {
+    /// By the arguments of the command.
+    pub fn of(args: &[Argument]) -> Self {
+        let value = |name: &str| {
+            let mut args = args.iter();
+            args.find(|argument| argument.name == name)
+                .map(|argument| &argument.value)
+        };
+        let text = |name: &str| match value(name) {
+            Some(Value::Text(text)) => text.clone(),
+            _ => String::new(),
+        };
+        let number = |name: &str| match value(name) {
+            Some(Value::Integer(number)) => u32::try_from(*number).unwrap_or_default(),
+            _ => 0,
+        };
+        let is_on = |name: &str| said(args, name).unwrap_or_default();
+        Self {
+            path: text(PATH),
+            position: Position::new(number(LINE), number(CHARACTER)),
+            new: text(TO),
+            besides: Besides {
+                mentions: is_on(MENTIONS),
+                texts: is_on(TEXTS),
+                dynamic: is_on(DYNAMIC),
+                leaves_the_file: is_on(LEAVES_THE_FILE),
+            },
+            previews: is_on(PREVIEW),
+        }
+    }
+
+    pub fn arguments(&self) -> Vec<Argument> {
+        let is_on = |name: &str, value| Argument::new(name, Value::Boolean(value));
+        let number = |name: &str, value: u32| Argument::new(name, Value::Integer(value.into()));
+        vec![
+            Argument::new(PATH, self.path.as_str()),
+            Argument::new(TO, self.new.as_str()),
+            number(LINE, self.position.line),
+            number(CHARACTER, self.position.character),
+            is_on(MENTIONS, self.besides.mentions),
+            is_on(TEXTS, self.besides.texts),
+            is_on(DYNAMIC, self.besides.dynamic),
+            is_on(LEAVES_THE_FILE, self.besides.leaves_the_file),
+            is_on(PREVIEW, self.previews),
+        ]
+    }
 }
 
 /// The edits of the server as the places of the texts.
@@ -143,14 +214,15 @@ impl Renamed {
     pub fn conflicts(&self, documents: &DocumentService) -> Vec<Conflict> {
         let mut found = Vec::new();
         for (path, code, changes) in self.scripts(documents) {
-            let renamed = changes.iter().filter(|change| change.group == Group::Code);
+            // `{ a }` becomes `{ b: a }`: the name there is not another one.
+            let is_renamed =
+                |change: &&Change| change.group == Group::Code && change.new == self.new;
+            let renamed = changes.iter().filter(is_renamed);
             let renamed: Vec<_> = renamed.map(|change| change.range.clone()).collect();
             let clashes = clashes(&code, &renamed, &self.new).into_iter();
-            found.extend(
-                clashes.map(|(range, clash)| {
-                    Conflict::of_a_name(path, &code.text, range, clash, &self.new)
-                }),
-            );
+            found.extend(clashes.map(|(range, clash)| {
+                Conflict::of_a_name(path, &code.text, range, clash, &self.new)
+            }));
         }
         found
     }
@@ -181,6 +253,17 @@ impl Renamed {
         })
     }
 
+    /// What waits for the person, who is asked about the conflicts.
+    pub fn pending(self, conflicts: Vec<Conflict>) -> Pending {
+        Pending {
+            from: self.old.clone(),
+            to: self.new.clone(),
+            change: None,
+            plan: self.plan(),
+            conflicts,
+        }
+    }
+
     fn plan(self) -> Plan {
         let mut plan = Plan::default();
         for (path, (text, changes)) in self.documents {
@@ -194,7 +277,10 @@ impl Renamed {
 fn is_a_member(code: &Code, range: &Range<usize>) -> bool {
     let id = code.syntax.at(range);
     let role = code.syntax.role(id);
-    let around = code.syntax.parent(id).map(|around| code.syntax.kind(around));
+    let around = code
+        .syntax
+        .parent(id)
+        .map(|around| code.syntax.kind(around));
     match around {
         Some(Kind::Member) => role == Role::Name,
         Some(Kind::Index) => role == Role::Index && code.syntax.kind(id) == Kind::String,
@@ -231,24 +317,20 @@ impl Services {
         let mut renamed = Renamed::read(&self.documents, &edits, &old, &rename.new).await?;
         self.look_besides(&mut renamed, rename.besides).await?;
         let conflicts = renamed.conflicts(&self.documents);
-        let file = rename.besides.file;
-        let file = file.then(|| renamed.file(&self.documents, &self.paths));
-        let change = file.flatten();
-        let mut plan = renamed.plan();
+        let change = match rename.besides.leaves_the_file {
+            true => None,
+            false => renamed.file(&self.documents, &self.paths),
+        };
+        let mut pending = renamed.pending(conflicts);
         if let Some(change) = &change {
             let references = Wanted {
                 references: true,
                 mentions: false,
             };
-            plan.join(self.moving(change, references).await?);
+            pending.plan.join(self.moving(change, references).await?);
         }
-        Ok(Pending {
-            from: old,
-            to: rename.new.clone(),
-            change,
-            plan,
-            conflicts,
-        })
+        pending.change = change;
+        Ok(pending)
     }
 
     /// Adds the places that the server says nothing of.
@@ -330,7 +412,9 @@ pub fn suggestions(code: &Code, at: &Range<usize>) -> Vec<String> {
     let Some(node) = Some(declaration.node).filter(is_named) else {
         return found;
     };
-    let of_the_type = syntax.child(node, Role::Type).filter(|of| syntax.kind(*of) == Kind::TypeName);
+    let of_the_type = syntax
+        .child(node, Role::Type)
+        .filter(|of| syntax.kind(*of) == Kind::TypeName);
     if let Some(of) = of_the_type {
         let name = syntax.all(of, Role::Key).last();
         let name = name.or_else(|| syntax.child(of, Role::Name));
@@ -338,11 +422,18 @@ pub fn suggestions(code: &Code, at: &Range<usize>) -> Vec<String> {
         let mut rest = name.map_or("", |name| code.of(name));
         while !rest.is_empty() {
             found.push(as_a_variable(rest));
-            let next = rest.char_indices().skip(1).find(|(_, it)| it.is_uppercase());
+            let next = rest
+                .char_indices()
+                .skip(1)
+                .find(|(_, it)| it.is_uppercase());
             rest = next.map_or("", |(at, _)| &rest[at..]);
         }
     }
-    found.extend(syntax.child(node, Role::Value).map(|value| name_of(code, value)));
+    found.extend(
+        syntax
+            .child(node, Role::Value)
+            .map(|value| name_of(code, value)),
+    );
     let old = code.of(declaration.name);
     let mut seen = HashSet::new();
     found.retain(|name| name != old && name.len() > 1 && seen.insert(name.clone()));
@@ -355,12 +446,13 @@ mod tests {
 
     #[test]
     fn n46_nv139_the_words_besides_the_code() {
-        let text = "// user of a user_id\nfunction f(a) { return a.user + a['user'] + 'the user'; }\n";
+        let text =
+            "// user of a user_id\nfunction f(a) { return a.user + a['user'] + 'the user'; }\n";
         let all = Besides {
             mentions: true,
             texts: true,
             dynamic: true,
-            file: false,
+            leaves_the_file: false,
         };
         let groups = |besides: Besides, name: &str, language: &str| {
             let places = besides.places(name, language, text, "user").into_iter();
