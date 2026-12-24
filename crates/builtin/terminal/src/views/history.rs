@@ -13,8 +13,8 @@ use crate::session::Snapshot;
 /// Where the viewport stands, against the model.
 #[derive(Default)]
 pub(super) struct History {
-    /// How far the viewport is scrolled, in points, as it said last; `None`: it was not laid out yet.
-    offset: Option<f32>,
+    /// Where the viewport stood when it said so last; `None`: it was not laid out yet.
+    stood: Option<ScrollPos>,
     /// The line the viewport was sent to and has not come to yet: it is not sent there in every frame.
     sent: Option<usize>,
 }
@@ -33,16 +33,21 @@ impl History {
     /// The viewport said where it stands. The line a person took it to; `None`: it was not a person.
     pub fn moved(&mut self, at: ScrollPos, line_height: f32, shown: &Snapshot) -> Option<usize> {
         let offset = at.offset[1];
-        let has_moved = self.offset != Some(offset);
+        let before = self.stood.replace(at);
         let was_sent = self.sent.is_some();
+        let has_moved = before.is_none_or(|before| before.offset != at.offset);
         if has_moved {
-            self.offset = Some(offset);
             self.sent = None;
         }
         let is_by_a_person = match at.source {
             ScrollSource::Direct | ScrollSource::Momentum => true,
-            // A screen reader scrolls as the view itself does: what the view did not ask for is the reader's.
-            ScrollSource::Programmatic => has_moved && !was_sent,
+            // A screen reader scrolls as the view itself does, and as the layout that keeps the viewport within its lines
+            // when the panel grows: the reader's is what the view did not ask for while nothing changed its size.
+            ScrollSource::Programmatic => {
+                let has_its_size = before
+                    .is_some_and(|before| (before.max, before.viewport) == (at.max, at.viewport));
+                has_moved && has_its_size && !was_sent
+            }
             // Another size of the panel or of the scrollback.
             _ => false,
         };
@@ -52,7 +57,7 @@ impl History {
     /// How far the viewport has to be scrolled when it does not show the line that the screen does.
     pub fn behind(&mut self, line_height: f32, shown: &Snapshot) -> Option<f32> {
         let line = first_line(shown);
-        let stands = line_at(self.offset?, line_height, shown.history);
+        let stands = line_at(self.stood?.offset[1], line_height, shown.history);
         if stands == line || self.sent == Some(line) {
             return None;
         }
@@ -103,6 +108,11 @@ mod tests {
         assert_eq!(history.behind(20., &screen), Some(2000.));
         let sent = history.moved(at(1990., ScrollSource::Programmatic), 20., &screen);
         assert_eq!(sent, None, "the view sent it");
+        // The panel grew: there is less to scroll, and the layout took the viewport back.
+        let mut grown = at(1500., ScrollSource::Programmatic);
+        grown.max[1] = 1500.;
+        assert_eq!(history.moved(grown, 20., &screen), None, "the layout");
+        assert_eq!(history.behind(20., &screen), Some(2000.));
     }
 
     /// RUN-1: the viewport is sent after the screen once, and again when it stood elsewhere since; one that shows the line

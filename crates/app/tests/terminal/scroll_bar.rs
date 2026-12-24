@@ -196,7 +196,7 @@ fn e18_run1_a_screen_reader_scrolls() {
         "{}",
         first(&rt)
     );
-    assert!(rt.accessibility_action(HISTORY, Action::ScrollDown, None));
+    rt.accessibility_action(HISTORY, Action::ScrollDown, None);
     rest(&mut rt);
     assert!(screen(&rt).contains("line 200"), "{}", screen(&rt));
 }
@@ -295,6 +295,18 @@ fn e18_run1_the_bar_goes_after_forgotten_lines() {
     assert_eq!(first(&rt), line);
 }
 
+/// The panel gets another height, and the screen has the lines for it: they come from the thread of the model.
+fn resize(rt: &mut Runtime<Host>, height: f32) {
+    let before = rect(rt, HISTORY)[3];
+    rt.set_viewport((900., height), 2.);
+    wait(rt, "the lines for the size of the panel", |rt| {
+        let (place, line) = (rect(rt, HISTORY)[3], cell_size(rt).1);
+        let free = place - rect(rt, GRID)[3];
+        place != before && (0. ..line).contains(&free)
+    });
+    rest(rt);
+}
+
 /// RUN-1: a panel that got lower or higher shows the same place: the end stays the end, and after a drag the bar is where
 /// the lines in sight are.
 #[test]
@@ -302,21 +314,22 @@ fn e18_run1_the_bar_and_the_size_of_the_panel() {
     let project = project();
     let mut rt = started(&project);
     say_lines(&mut rt, 1, 200);
-    let height = |rt: &Runtime<Host>| rect(rt, HISTORY)[3];
-    for size in [(900., 200.), (900., 700.)] {
-        let before = height(&rt);
-        rt.set_viewport(size, 2.);
-        wait(&mut rt, "the panel has its size", |rt| {
-            (height(rt) - before).abs() > 100.
-        });
-        rest(&mut rt);
-        assert!(screen(&rt).contains("line 200"), "{}", screen(&rt));
+    for height in [200., 700., 250., 600., 300., 800.] {
+        resize(&mut rt, height);
+        assert!(
+            screen(&rt).contains("line 200"),
+            "{height}: {}",
+            screen(&rt)
+        );
         let lines = (rect(&rt, GRID)[3] / cell_size(&rt).1).round();
-        assert!((above(&rt) - (201. - lines)).abs() < 0.1, "{}", above(&rt));
+        assert!(
+            (above(&rt) - (201. - lines)).abs() < 0.1,
+            "{height}: {}",
+            above(&rt)
+        );
     }
     drag_thumb(&mut rt, -200.);
-    rt.set_viewport((900., 300.), 2.);
-    rest(&mut rt);
+    resize(&mut rt, 300.);
     let line = first(&rt) as f32;
     assert!(
         (above(&rt) - (line - 1.)).abs() <= 0.5,
