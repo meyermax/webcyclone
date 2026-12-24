@@ -1,5 +1,5 @@
-//! The type of a file that the person chose (E52, ED-154, docs/decisions/0177): Override File Type is about one file while
-//! the window is open, Associate with File Type about the files of a name or an extension, in the setting
+//! The type of a file that the person chose (E52, ED-154, docs/decisions/0177): Override File Type is about one file, after
+//! the next start too (the set of the projects keeps it, `crate::projects::session`), Associate with File Type about the files of a name or an extension, in the setting
 //! `editor.file-types`. Without either the name says the language, as the documents have it.
 
 use std::{collections::HashMap, path::Path};
@@ -17,7 +17,7 @@ use crate::editor::{Editor, files};
 /// `*.foo = typescript, Jakefile = javascript`.
 pub const FILE_TYPES: &str = "editor.file-types";
 
-/// The languages the person chose for files of this window, by the names of the documents.
+/// The languages the person chose for files of the project, by the names of the documents.
 #[derive(Debug, Default)]
 pub struct Chosen(HashMap<String, String>);
 
@@ -26,12 +26,28 @@ impl Chosen {
         self.0.get(name).map(String::as_str)
     }
 
-    /// A file has another name: what the person chose for it stays.
-    pub fn moved(&mut self, from: &str, to: &str) {
-        if let Some(language) = self.0.remove(from) {
-            self.0.insert(to.to_owned(), language);
-        }
+    /// Files have other names, open or not: what the person chose for them stays. `renamed`: the new name of one of them,
+    /// `None` for a file that stays where it was.
+    pub fn moved(&mut self, renamed: impl Fn(&str) -> Option<String>) {
+        let chosen = std::mem::take(&mut self.0).into_iter();
+        let chosen = chosen.map(|(name, language)| (renamed(&name).unwrap_or(name), language));
+        self.0 = chosen.collect();
     }
+}
+
+/// What the next run has to know: the files with the languages the person chose, in the order of their names.
+pub(crate) fn kept(editor: &Editor) -> Vec<(String, String)> {
+    let chosen = editor.parts.kinds.chosen.0.iter();
+    let mut chosen: Vec<_> = chosen
+        .map(|(name, language)| (name.clone(), language.clone()))
+        .collect();
+    chosen.sort();
+    chosen
+}
+
+/// The choices of the last run, before the files open: a document has its language from the start.
+pub(crate) fn put_back(editor: &mut Editor, chosen: impl IntoIterator<Item = (String, String)>) {
+    editor.parts.kinds.chosen.0.extend(chosen);
 }
 
 /// The pattern of the files that are like this one: `*.foo`, or the whole name of a file without an extension.
@@ -226,6 +242,17 @@ mod tests {
         assert_eq!(pattern_of("a/b.test.ts"), "*.ts");
         assert_eq!(pattern_of("a/Makefile"), "Makefile");
         assert_eq!(pattern_of("a/.babelrc"), ".babelrc");
+    }
+
+    #[test]
+    fn e52_the_type_goes_with_the_files_of_a_directory() {
+        let files = [("src/a.foo", "css"), ("b.foo", "json")];
+        let files = files.map(|(name, language)| (name.to_owned(), language.to_owned()));
+        let mut chosen = Chosen(files.into());
+        chosen.moved(|name| Some(format!("lib/{}", name.strip_prefix("src/")?)));
+        assert_eq!(chosen.of("lib/a.foo"), Some("css"));
+        assert_eq!(chosen.of("src/a.foo"), None);
+        assert_eq!(chosen.of("b.foo"), Some("json"), "it stays where it was");
     }
 
     #[test]

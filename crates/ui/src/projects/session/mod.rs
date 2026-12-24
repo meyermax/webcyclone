@@ -119,6 +119,10 @@ pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> Projec
             .into_iter()
             .map(|(window, tab)| file::ContentTabState { window, tab })
             .collect(),
+        file_types: editor::kinds::types::kept(&s.editor)
+            .into_iter()
+            .map(|(path, language)| file::FileTypeState { path, language })
+            .collect(),
         ..ProjectState::new(root.to_owned())
     }
 }
