@@ -80,6 +80,17 @@
                       "key": "search-everywhere-tab-text",
                       "name": "Text",
                       "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-git",
+                      "name": "Git",
+                      "role": "tab"
                     }
                   ],
                   "key": "search-everywhere-tabs"
@@ -121,6 +132,17 @@
                   ],
                   "key": "search-everywhere-preview",
                   "name": "Preview",
+                  "role": "check-box"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "states": [
+                    "unchecked"
+                  ],
+                  "key": "search-everywhere-filter",
+                  "name": "Filter",
                   "role": "check-box"
                 },
                 {

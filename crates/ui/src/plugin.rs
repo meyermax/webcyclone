@@ -133,6 +133,8 @@ const THEME: &str = "theme";
 pub const RECENT_FILES_FIRST_SETTING: &str = "ui.recent-files-first";
 /// Whether the tab of everything of Search Everywhere looks for a text too when it finds little else (NV-57, N34).
 pub const TEXT_IN_ALL_SETTING: &str = "ui.text-in-search-everywhere";
+/// Whether Search Everywhere has the tab Git (NV-67, N56).
+pub const GIT_TAB_SETTING: &str = "ui.git-in-search-everywhere";
 /// Whether the code of the highlighted row is shown under the list of Search Everywhere (NV-61, N34).
 pub const PREVIEW_SETTING: &str = "ui.search-everywhere-preview";
 
@@ -186,6 +188,15 @@ pub fn plugin(
                 kind: ValueKind::Boolean,
                 default: true.into(),
                 description_key: "settings.text_in_search_everywhere".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: GIT_TAB_SETTING.into(),
+                kind: ValueKind::Boolean,
+                default: true.into(),
+                description_key: "settings.git_in_search_everywhere".into(),
                 choices: Vec::new(),
                 program: false,
             }

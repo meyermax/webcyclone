@@ -19,7 +19,7 @@ pub(crate) struct GitLog(pub(crate) Arc<Git>);
 
 /// Closes the feed when the job of the reading is done with, run or not: the view never waits for a
 /// reading that will not come.
-struct CloseOnDrop(Arc<Feed>);
+pub(super) struct CloseOnDrop(pub(super) Arc<Feed>);
 
 impl Drop for CloseOnDrop {
     fn drop(&mut self) {

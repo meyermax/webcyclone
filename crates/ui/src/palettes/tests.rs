@@ -1011,6 +1011,8 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
             // The windows of the language of the plugin `editor` (S1).
             "Find",
             "Problems",
+            // The window of the plugin `todo` (N40).
+            "TODO",
             "Test.bottom-toggle",
             "Test.right-toggle"
         ]
