@@ -6,9 +6,10 @@ use super::{
     *,
 };
 use webcyclone_ui::{
+    code_preview::beside,
     editor::bookmarks::plugin::WINDOW,
     shell::Focus,
-    testing::{press_keys, type_text},
+    testing::{click, press_keys, type_text},
 };
 
 fn focus_editors(rt: &mut Runtime<State>) {
@@ -63,6 +64,36 @@ fn select(rt: &mut Runtime<State>, row: &str) {
         press_keys(rt, "down");
     }
     settle(rt, 2);
+}
+
+/// Runs a command of the core, as Find Action does.
+pub(super) fn run(rt: &mut Runtime<State>, command: &str) {
+    let project = rt.state.project.as_ref().unwrap();
+    let runner = &project.runner;
+    runner
+        .execute_by_person(command.into(), Vec::new())
+        .unwrap();
+    settle(rt, 3);
+}
+
+/// Waits until the code beside the list of a tool window shows this line of a file, from 0, as the place of the row.
+pub(super) fn until_code(rt: &mut Runtime<State>, window: &str, path: &str, line: u32) {
+    let place = |s: &mut State| {
+        let wanted = s.beside.preview(window)?.wanted()?;
+        Some((wanted.path.clone(), wanted.range.start.line))
+    };
+    let is_shown = |s: &mut State| {
+        let shown = s.beside.preview(window).and_then(|preview| preview.place());
+        shown == Some((path, line as usize))
+    };
+    for _ in 0..600 {
+        settle(rt, 1);
+        if place(&mut rt.state) == Some((path.to_owned(), line)) && is_shown(&mut rt.state) {
+            return settle(rt, 3);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{path}:{line}: {:?}", place(&mut rt.state));
 }
 
 /// NV-92, NV-94: F3 marks the line of the caret and a digit with its keys another one; the window has them by what stands
@@ -259,4 +290,76 @@ fn n39_nv92_the_bookmarks_survive_a_restart() {
     focus_editors(&mut rt);
     press_keys(&mut rt, "cmd-2");
     until_rows(&mut rt, &["const line11 = 11;", "4  const line6 = 6;"]);
+}
+
+/// NV-94: the code of the selected bookmark is beside the list, without a tab; the editors follow the list when the
+/// person wants it. Next and Previous Occurrence go through the bookmarks from the editor.
+#[test]
+fn n39_nv94_the_code_is_beside_the_bookmarks() {
+    let project = places();
+    let mut rt = window(&project);
+    mark(&mut rt, "src/one.ts", 10, "f3");
+    mark(&mut rt, "src/two.ts", 5, "f3");
+    press_keys(&mut rt, "cmd-2");
+    until_rows(&mut rt, &["const line11 = 11;", "const line6 = 6;"]);
+    let was = super::place(&rt.state);
+    select(&mut rt, "const line11 = 11;");
+    run(&mut rt, beside::SHOW);
+    until_code(&mut rt, WINDOW, "src/one.ts", 10);
+    select(&mut rt, "const line6 = 6;");
+    until_code(&mut rt, WINDOW, "src/two.ts", 5);
+    assert_eq!(super::place(&rt.state), was, "the editors stay");
+
+    run(&mut rt, beside::AUTOSCROLL);
+    select(&mut rt, "const line11 = 11;");
+    wait_until(&mut rt, "the editors follow", |s| {
+        super::place(s) == Some(("src/one.ts".into(), 10))
+    });
+    run(&mut rt, beside::AUTOSCROLL);
+
+    focus_editors(&mut rt);
+    press_keys(&mut rt, "alt-cmd-down");
+    wait_until(&mut rt, "the next bookmark", |s| {
+        super::place(s) == Some(("src/two.ts".into(), 5))
+    });
+    press_keys(&mut rt, "alt-cmd-up");
+    wait_until(&mut rt, "the one before it", |s| {
+        super::place(s) == Some(("src/one.ts".into(), 10))
+    });
+}
+
+/// NV-92: what is typed in the code beside the list moves the bookmarks of a file without a tab, the list says what
+/// stands in their lines now, and the caret stays where the person types.
+#[test]
+fn n39_nv92_the_bookmarks_go_with_the_code_beside_them() {
+    let project = places();
+    let mut rt = window(&project);
+    mark(&mut rt, "src/one.ts", 10, "f3");
+    press_keys(&mut rt, "cmd-w");
+    wait_until(&mut rt, "no tab", |s| s.editor.tabs.is_empty());
+    press_keys(&mut rt, "cmd-2");
+    until_rows(&mut rt, &["const line11 = 11;"]);
+    select(&mut rt, "const line11 = 11;");
+    run(&mut rt, beside::SHOW);
+    until_code(&mut rt, WINDOW, "src/one.ts", 10);
+    click(&mut rt, "bookmarks-preview-text");
+    press_keys(&mut rt, "cmd-up");
+    type_text(&mut rt, "// new");
+    press_keys(&mut rt, "enter");
+    until_code(&mut rt, WINDOW, "src/one.ts", 11);
+    until_rows(&mut rt, &["const line11 = 11;"]);
+    type_text(&mut rt, "// here ");
+    let text = |rt: &mut Runtime<State>| {
+        let preview = rt.state.beside.preview(WINDOW).unwrap();
+        preview.text().unwrap().to_owned()
+    };
+    assert!(text(&mut rt).starts_with("// new\n// here const line1 = 1;"));
+
+    for _ in 0..10 {
+        press_keys(&mut rt, "down");
+    }
+    press_keys(&mut rt, "cmd-right");
+    type_text(&mut rt, " // eleven");
+    until_rows(&mut rt, &["const line11 = 11; // eleven"]);
+    assert!(rt.state.editor.tabs.is_empty(), "no tab was opened");
 }

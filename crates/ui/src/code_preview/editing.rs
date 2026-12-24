@@ -12,6 +12,7 @@ use rune::Tx;
 use webcyclone_core::api::{
     documents::{DocumentEdits, Documents as _},
     errors::ApiError,
+    languages::Location,
     positions::Lines,
     text::TextEdit as Edit,
 };
@@ -19,7 +20,7 @@ use webcyclone_core::api::{
 use super::{File, Mine, Preview, Shown};
 use crate::{
     bell::{Bell, Inbox, answer_of},
-    editor::{edits, find::query::Moved, kinds::protection, tab, text},
+    editor::{bookmarks, edits, find::query::Moved, kinds::protection, tab, text},
     find_in_files::rewrite::{Files, Read},
     project::Project,
     window::State,
@@ -52,7 +53,7 @@ pub struct Shift {
 
 impl Shift {
     /// Moves a place of the file.
-    pub fn moves(&self, place: &mut webcyclone_core::api::languages::Location) {
+    pub fn moves(&self, place: &mut Location) {
         if place.path != self.path || place.range.start.line <= self.line {
             return;
         }
@@ -116,6 +117,15 @@ impl Preview {
         }
     }
 
+    /// The place of the row that is selected moved with what the person types here: it is the same place, and the caret
+    /// stays where they type.
+    pub(super) fn follow_the_row(&mut self, place: &Location) {
+        let is_there = matches!(&self.shown, Shown::File(file) if file.path == place.path);
+        if is_there && self.is_focused() {
+            self.wanted = Some(place.clone());
+        }
+    }
+
     /// The end of the last write, for who reads the files.
     pub fn written(&self) -> Option<Receiver<()>> {
         self.editing.as_ref()?.written.clone()
@@ -135,6 +145,8 @@ impl Preview {
         };
         file.on_disk = Some(file.text.clone());
         let edit = Edit::new(Lines::new(&before).range(&before, range), new);
+        // No document tells the bookmarks of it.
+        bookmarks::written(project, &file.path, &edit, &file.text);
         let files = Files::of(project);
         let (path, last) = (file.path.clone(), editing.written.take());
         // Closed when the write ends.

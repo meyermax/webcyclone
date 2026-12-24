@@ -16,9 +16,10 @@ use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Argument,
     errors::ApiError,
+    languages::Location,
     pick_lists::PickAnchor,
     storage::Store,
-    text::Position,
+    text::{Position, TextEdit},
     texts::{Message, MessageArgument},
 };
 
@@ -412,6 +413,32 @@ pub(super) fn tooltip_of(bookmark: &model::Bookmark) -> String {
         true => name,
         false => format!("{name}: {}", bookmark.description),
     }
+}
+
+/// A file without a tab gets what the person typed in its code beside a list: its bookmarks go with their lines, as they
+/// do with the edits of a tab.
+pub fn written(project: &Project, path: &str, edit: &TextEdit, text: &str) {
+    let mut bookmarks = project.bookmarks.bookmarks.lock();
+    bookmarks.edited(path, std::slice::from_ref(edit));
+    let lines: Vec<&str> = text.split('\n').collect();
+    bookmarks.learn(path, |line| {
+        lines.get(line as usize).copied().unwrap_or_default()
+    });
+}
+
+/// The place of the selected bookmark, of a file its first one in the list: its code is shown beside the list.
+pub fn selected_place(s: &State) -> Option<Location> {
+    let node = Node::of(&s.tool_windows.selected_node(plugin::WINDOW)?)?;
+    let bookmarks = s.project.as_ref()?.bookmarks.bookmarks.lock();
+    let bookmark = match node {
+        Node::Bookmark(id) => bookmarks.get(id),
+        Node::File(list, path) => {
+            let mut all = bookmarks.list(list)?.bookmarks.iter();
+            all.find(|bookmark| bookmark.path == path)
+        }
+        Node::List(_) => None,
+    };
+    bookmark.map(plugin::place_of)
 }
 
 #[cfg(test)]
