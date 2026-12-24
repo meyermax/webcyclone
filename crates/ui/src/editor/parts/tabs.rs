@@ -8,7 +8,7 @@ use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
     manifest::Contribution,
-    settings::{Setting, SettingChoice},
+    settings::{Setting, SettingChoice, Settings as _},
     values::{Value, ValueKind},
 };
 
