@@ -1,7 +1,7 @@
 //! The lists of the tool window Find (N6): the menu of the right button on a tab, the list of all the tabs, Recent Find
 //! Usages. One of them is open at a time; the arrows go through it, Enter or a press chooses, Escape closes it.
 
-use rune::{Align, El, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Align, El, KeyEvent, Side, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 

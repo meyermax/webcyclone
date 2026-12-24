@@ -159,7 +159,7 @@ impl Tools {
 }
 
 /// What a tool says at the caret.
-pub(in crate::editor) fn say(editor: &mut Editor, text: String) {
+pub(crate) fn say(editor: &mut Editor, text: String) {
     editor.language.tools.note = Some(text);
 }
 

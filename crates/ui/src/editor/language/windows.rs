@@ -5,7 +5,7 @@
 //! of the window Find are the ones of [`crate::find_window`] (docs/decisions/0182).
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
@@ -21,7 +21,7 @@ use webcyclone_core::{
         commands::Argument,
         diagnostics::{Diagnostic, Severity},
         document_handler::DocumentHandler,
-        documents::{DocumentEvent, Documents as _},
+        documents::DocumentEvent,
         errors::ApiError,
         icons::{ActionIcon, Icon},
         languages::{LanguageProvider, Location},
