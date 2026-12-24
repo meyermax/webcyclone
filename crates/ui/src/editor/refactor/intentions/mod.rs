@@ -122,9 +122,27 @@ impl<'a> Here<'a> {
         }
     }
 
-    /// Whether there is a comment in a part of the text.
+    /// Whether there is a comment in a part of the text. The `//` of `'http://a'` begins none.
     fn has_comments(&self, range: Range<usize>) -> bool {
-        !comments(&self.code.text, range).is_empty()
+        let syntax = &self.code.syntax;
+        let is_a_text = |id: &Id| {
+            matches!(
+                syntax.kind(*id),
+                Kind::String | Kind::Template | Kind::RegularExpression
+            )
+        };
+        let texts = syntax.inside(syntax.root()).filter(is_a_text);
+        let mut at = range.start;
+        for text in texts.map(|id| syntax.range(id)) {
+            if text.end <= at || range.end <= text.start {
+                continue;
+            }
+            if at < text.start && !comments(&self.code.text, at..text.start).is_empty() {
+                return true;
+            }
+            at = text.end;
+        }
+        at < range.end && !comments(&self.code.text, at..range.end).is_empty()
     }
 
     /// Lines in braces, where the line that has the `{` is indented by `indent`.

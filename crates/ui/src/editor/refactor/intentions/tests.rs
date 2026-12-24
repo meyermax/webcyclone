@@ -246,6 +246,11 @@ fn n45_nv134_strings_and_templates() {
                 "f('a ' + ‸b + ' c' + d.e);\n",
                 Some("f(`a ${b} c${d.e}`);\n"),
             ),
+            (
+                "f('http://' + ‸a + '/b');\n",
+                Some("f(`http://${a}/b`);\n"),
+            ),
+            ("f('http://' + ‸a /* why */ + '/b');\n", None),
             // What is added first is a sum of numbers.
             (
                 "f(a + b + '‸c' + (d + e));\n",
