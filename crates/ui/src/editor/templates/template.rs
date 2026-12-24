@@ -3,7 +3,7 @@
 //! the indentation of the line the template goes into, a tab at the start of a line is one step of the indentation of
 //! the document.
 
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 /// Where the caret goes after the last stop.
 const END: &str = "END";
@@ -169,6 +169,58 @@ pub fn expand(
     out
 }
 
+/// The text of a provider with its places, as it goes into a text: the lines after the first one get the indentation of
+/// the line they go into, the tabs they start with become steps of the document. A stop has a number and its place, in
+/// UTF-16 code units; 0 is where the caret ends, which is the end of the text without one.
+pub fn provided(text: &str, stops: &[(u32, Range<usize>)], layout: Layout<'_>) -> Expansion {
+    let mut out = Expansion::default();
+    // Where each unit of `text` is in the text that goes in.
+    let mut there = Vec::with_capacity(text.len() + 1);
+    let mut is_at_the_start = false;
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        there.resize(there.len() + character.len_utf16(), out.text.len());
+        match character {
+            '\r' => {}
+            '\n' => {
+                out.text.push('\n');
+                is_at_the_start = true;
+                let is_a_place = stops.iter().any(|(_, place)| place.start == there.len());
+                if is_a_place || !matches!(characters.peek(), Some('\r' | '\n')) {
+                    out.text.push_str(layout.indent);
+                }
+            }
+            '\t' if is_at_the_start => out.text.push_str(layout.unit),
+            _ => {
+                is_at_the_start = false;
+                out.text.push(character);
+            }
+        }
+    }
+    let at = |unit: usize| there.get(unit).copied().unwrap_or(out.text.len());
+    let mut numbered: BTreeMap<u32, Vec<Range<usize>>> = BTreeMap::new();
+    for (number, place) in stops {
+        let places = numbered.entry(*number).or_default();
+        let place = at(place.start)..at(place.end);
+        // What is typed goes to all of them, so they begin with the same text.
+        let first = places.first().unwrap_or(&place);
+        if out.text[first.clone()] == out.text[place.clone()] {
+            places.push(place);
+        }
+    }
+    let last = numbered
+        .remove(&0)
+        .and_then(|places| places.into_iter().next());
+    out.end = last.as_ref().map_or(out.text.len(), |place| place.end);
+    out.stops = numbered.into_values().collect();
+    // A last place with a text is one to change.
+    out.stops.extend(
+        last.filter(|place| !place.is_empty())
+            .map(|place| vec![place]),
+    );
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +232,43 @@ mod tests {
 
     fn asked(name: &str) -> Value {
         Value::Asked(name.to_lowercase())
+    }
+
+    /// A stop with one place.
+    fn one(place: Range<usize>) -> Vec<Range<usize>> {
+        vec![place]
+    }
+
+    /// The contract (docs/decisions/0194), E21: the stops go in the order of their numbers, the places of one number are one
+    /// stop, the caret ends at 0 or after the text.
+    #[test]
+    fn api_e21_the_places_of_a_provider_are_stops() {
+        let stops = [(2, 4..5), (1, 0..1), (0, 9..9), (1, 6..7)];
+        let out = provided("a = b(a, );", &stops, PLAIN);
+        assert_eq!(out.text, "a = b(a, );");
+        assert_eq!(out.stops, [vec![0..1, 6..7], one(4..5)]);
+        assert_eq!(out.end, 9);
+        let out = provided("a = b", &[(1, 0..1), (1, 4..5)], PLAIN);
+        assert_eq!(out.stops, [one(0..1)], "another text is not typed at once");
+        assert_eq!(out.end, 5);
+        let out = provided("f(name)", &[(0, 2..6)], PLAIN);
+        assert_eq!((out.stops, out.end), (vec![one(2..6)], 6));
+        // UTF-16 code units, bytes.
+        let out = provided("é😀x", &[(1, 3..4)], PLAIN);
+        assert_eq!(out.stops, [one(6..7)]);
+        assert_eq!(provided("a", &[(1, 5..9)], PLAIN).stops, [one(1..1)]);
+    }
+
+    /// The same: the lines are indented as the text around, an empty one only when the caret goes there.
+    #[test]
+    fn api_e21_the_lines_of_a_provider_are_indented() {
+        let layout = Layout {
+            indent: "\t",
+            unit: "  ",
+        };
+        let out = provided("{\r\n\t$\ta\n\n\n}", &[(1, 8..8)], layout);
+        assert_eq!(out.text, "{\n\t  $\ta\n\t\n\n\t}");
+        assert_eq!(out.stops, [one(10..10)]);
     }
 
     /// E48: every place of a variable is in one stop, the stops are in the order of the text, the caret ends at `$END$`.

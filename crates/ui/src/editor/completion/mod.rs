@@ -18,7 +18,9 @@ mod tests;
 use std::{ops::Range, sync::Arc};
 
 use rune::{Caret, Key, KeyEvent, TextDecoration};
-use webcyclone_core::api::{documents::DocumentEvent, languages::SymbolKind};
+use webcyclone_core::api::{
+    code_insight::TabStop, documents::DocumentEvent, languages::SymbolKind,
+};
 use webcyclone_view_api::Look;
 
 use super::{
@@ -27,8 +29,9 @@ use super::{
     edits, language,
     templates::{
         call::{self, Callee, PARENTHESES},
+        scan,
         stops::{Go, Kind, Stops},
-        template::{Expansion, Layout, Value, expand},
+        template::{Expansion, Layout, Value, expand, provided},
     },
     text,
 };
@@ -171,6 +174,23 @@ pub fn with_parentheses(
     let name = new_text.replace('$', "$$");
     let out = expand(&format!("{name}{PARENTHESES}"), layout, nothing);
     Some(Put::Places(Kind::Call, out))
+}
+
+/// The text of an item with the places that its provider leaves to fill in; `None`: it has none.
+pub fn with_places(tab: &Tab, at: usize, new_text: &str, stops: &[TabStop]) -> Option<Put> {
+    let stops: Vec<_> = stops
+        .iter()
+        .map(|stop| {
+            let place = stop.place;
+            (stop.number, place.start as usize..place.end as usize)
+        })
+        .collect();
+    let layout = Layout {
+        indent: scan::indent(&tab.snapshot, at),
+        unit: &own::unit_of(tab),
+    };
+    let out = provided(new_text, &stops, layout);
+    (!stops.is_empty()).then_some(Put::Places(Kind::Template, out))
 }
 
 /// The call that was just put has no parameters: the caret goes after its parentheses, if nothing was typed there.

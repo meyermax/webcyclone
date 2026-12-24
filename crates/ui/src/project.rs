@@ -35,13 +35,13 @@ use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands}
 
 use crate::{
     commands::CommandRunner,
-    editor,
+    editor::{self, language::windows},
     messages::{MessageRequests, Messages, messages},
     navigation,
     program::{Joined, Parts, Program},
     runtime::{ProjectRuntime, ThreadPool},
     settings_window::OpenFile,
-    tool_windows::{ToolWindowRequests, tool_windows},
+    tool_windows::{TabsOfTree, ToolWindowRequests, tool_windows},
 };
 
 /// Registers plugins that are not a part of the core; returns the errors of the ones that could not be registered.
@@ -186,6 +186,8 @@ pub struct Project {
     pub navigation: navigation::plugin::Parts,
     /// The bookmarks: the plugin of the same name and the window share them (N39).
     pub bookmarks: editor::bookmarks::plugin::Parts,
+    /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
+    pub todo: editor::todo::plugin::Parts,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -229,6 +231,15 @@ pub struct Requests {
 }
 
 impl Project {
+    /// The tabs in the title of a tool window with a tree, if it has some.
+    pub(crate) fn tabs_of_tree(&self, window: &str) -> Option<Arc<dyn TabsOfTree>> {
+        match window {
+            editor::todo::plugin::WINDOW => Some(Arc::new(self.todo.clone())),
+            windows::PROBLEMS_WINDOW => Some(editor::problems::tabs(&self.language)),
+            _ => None,
+        }
+    }
+
     /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project
     /// or none. All of it begins at once; the future completes when it is over, for who can wait.
     pub fn close(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
@@ -457,6 +468,14 @@ pub fn open(
     let (plugin, navigation) = navigation::plugin::plugin(&host, window.clone());
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let name = root.file_name().unwrap_or(root.as_os_str());
+    let (plugin, todo) = editor::todo::plugin::plugin(
+        registry.host_of(&host, editor::todo::plugin::PLUGIN),
+        window.clone(),
+        &runtime,
+        &services,
+        &name.to_string_lossy(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
         window,
@@ -520,6 +539,7 @@ pub fn open(
         language: editor.language,
         navigation,
         bookmarks,
+        todo,
         watcher,
         paths: project_paths,
         messages,

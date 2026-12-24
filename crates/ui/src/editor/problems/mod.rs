@@ -1,6 +1,7 @@
 //! The window Problems (NAV-5, N12, N41, N44, docs/decisions/0184): what is wrong in the file in front, in all the files
-//! of the project and in what a person inspected, each in a tab of the window. The rows are a tree of data ([`tree`]), so the keys, the menu and the agents
-//! have them as any other tree; the tabs are in the title, where the native views have theirs.
+//! of the project and in what a person inspected, each in a tab of the window. The rows are a tree of data ([`tree`]), so
+//! the keys, the menu and the agents have them as any other tree; the tabs are in the title, where the native views have
+//! theirs.
 
 pub mod bulb;
 pub mod fixes;
@@ -12,10 +13,7 @@ pub mod tree;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    rc::Rc,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
-};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rust_i18n::t;
 use webcyclone_core::api::{
@@ -37,7 +35,7 @@ use super::{
     Editor,
     language::windows::{LanguageWindows, PROBLEMS_WINDOW, Shared},
 };
-use crate::tool_windows::DataTabs;
+use crate::tool_windows::TabsOfTree;
 
 /// A tab of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -231,7 +229,7 @@ fn row_of(id: String, said: String) -> TreeNode {
 /// The tabs of the window, for its title.
 struct Tabs(LanguageWindows);
 
-impl DataTabs for Tabs {
+impl TabsOfTree for Tabs {
     fn tabs(&self) -> ContentTabs {
         let state = self.0.problems.state();
         let tabs = TABS.into_iter().zip(state.counts);
@@ -267,9 +265,9 @@ impl DataTabs for Tabs {
     }
 }
 
-/// The windows of the editors with tabs over their data, for the tool windows of the project.
-pub fn data_tabs(windows: &LanguageWindows) -> Vec<(&'static str, Rc<dyn DataTabs>)> {
-    vec![(PROBLEMS_WINDOW, Rc::new(Tabs(windows.clone())))]
+/// The tabs of the window, for the tool windows of the project.
+pub fn tabs(windows: &LanguageWindows) -> Arc<dyn TabsOfTree> {
+    Arc::new(Tabs(windows.clone()))
 }
 
 /// The window asks for its rows again, if it is shown.

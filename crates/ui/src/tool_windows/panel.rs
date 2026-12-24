@@ -6,7 +6,7 @@
 //! The same as `crates/ui/src/tool_windows/panel.rs` of `main` without GPUI: the dock of GPUI told a panel that it is in
 //! front of its place (`set_active`), here the window does it in its `poll` from the windows the shell shows.
 
-use std::{collections::HashMap, future::Future, pin::Pin, rc::Rc, sync::Arc, task::Poll};
+use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, task::Poll};
 
 use rune::TextEdit;
 use rust_i18n::t;
@@ -237,11 +237,10 @@ pub(crate) fn texts_of(registry: &Registry, plugin: &str) -> Box<Texts> {
     })
 }
 
-/// The tabs over the data of a window of the core (docs/decisions/0184). The contract gives a tree or a table none: the
-/// one who gives the data says which tabs there are and gives the data of the one that is shown.
-pub trait DataTabs {
+/// The tabs in the title of a tool window whose content is a tree (N40): a plugin of the core has them, as the contract
+/// has tabs for native views only. What the tree shows with another tab the plugin says itself.
+pub trait TabsOfTree: Send + Sync {
     fn tabs(&self) -> ContentTabs;
-    /// Shows a tab: the data are asked for again.
     fn select(&self, id: &str);
 }
 
@@ -263,8 +262,8 @@ pub(crate) struct Panel {
     pub(crate) viewport: Option<rune::ScrollPos>,
     /// The tab of the content to show once the view is made (UI-25).
     kept_tab: Option<String>,
-    /// The tabs over the data, if the window has them.
-    pub(crate) data_tabs: Option<Rc<dyn DataTabs>>,
+    /// The tabs of a tree.
+    pub(super) tabs: Option<Arc<dyn TabsOfTree>>,
 }
 
 impl Panel {
@@ -301,7 +300,7 @@ impl Panel {
             unfold_stopped: false,
             viewport: None,
             kept_tab: None,
-            data_tabs: None,
+            tabs: None,
         }
     }
 
@@ -635,19 +634,19 @@ impl Panel {
         }
     }
 
-    /// The tabs of the content: the ones of the view a plugin draws, or the ones over the data (UI-25).
-    pub(crate) fn content_tabs(&self) -> Option<ContentTabs> {
-        match &self.data_tabs {
-            Some(tabs) => Some(tabs.tabs()),
-            None => self.native_view()?.content_tabs(),
-        }
-    }
-
     /// The path of the selected directory, when the window is a tree of files (UI-68).
     pub(crate) fn selected_directory(&self) -> Option<String> {
         match &self.content {
             Content::Elements(elements) => elements.selected_directory(),
             _ => None,
+        }
+    }
+
+    /// The tabs of the content: the ones of the native view, or of the tree.
+    pub(super) fn content_tabs(&self) -> Option<ContentTabs> {
+        match &self.tabs {
+            Some(tabs) => Some(tabs.tabs()),
+            None => self.native_view()?.content_tabs(),
         }
     }
 
@@ -669,15 +668,16 @@ impl Panel {
     /// Shows the tab `id` of the content. Before the view is made the panel keeps it for the view.
     pub(crate) fn select_tab(&mut self, id: &str) {
         match &self.content {
-            _ if self.data_tabs.is_some() => {
-                self.data_tabs.iter().for_each(|tabs| tabs.select(id));
-            }
             Content::Native(Native::View(view)) => {
                 // A view that panicked says so as its commands do; the tab it shows stays.
                 let _ = view.select_tab(id);
             }
             Content::Native(Native::NotShown) => self.kept_tab = Some(id.to_owned()),
-            _ => {}
+            _ => {
+                if let Some(tabs) = &self.tabs {
+                    tabs.select(id);
+                }
+            }
         }
         self.version = self.version.wrapping_add(1);
     }

@@ -62,6 +62,7 @@ pub mod own_checks;
 mod prettier;
 pub mod project_errors;
 mod promises;
+mod snippet;
 mod status;
 mod sync;
 mod uri;
@@ -372,6 +373,8 @@ fn contributions() -> Vec<Contribution> {
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
                 Feature::DocumentHighlights,
+                Feature::CompletionStops,
+                Feature::InlayHints,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).

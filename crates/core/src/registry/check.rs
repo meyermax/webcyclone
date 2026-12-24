@@ -346,9 +346,14 @@ fn ignored(place: &str, provider: &VcsProvider) -> Result<(), ApiError> {
     }
 }
 
-/// Whether a question of the feature goes to `code-insight-handler`, which only built-in plugins have.
-fn is_of_code_insight(feature: &Feature) -> bool {
-    matches!(feature, Feature::DocumentHighlights)
+/// The name of a feature whose questions go to `code-insight-handler`, which only built-in plugins have.
+fn of_code_insight(feature: &Feature) -> Option<&'static str> {
+    match feature {
+        Feature::DocumentHighlights => Some("document-highlights"),
+        Feature::CompletionStops => Some("completion-stops"),
+        Feature::InlayHints => Some("inlay-hints"),
+        _ => None,
+    }
 }
 
 /// Whether the plugin has the handler that the contribution needs, and the name of it.
@@ -375,8 +380,8 @@ fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'
         Contribution::ProjectListener(_) => (handlers.project_handler.is_some(), "project-handler"),
         // Without features it only publishes diagnostics.
         Contribution::LanguageProvider(provider) if !provider.features.is_empty() => {
-            let needs_insight = provider.features.iter().any(is_of_code_insight);
-            match needs_insight && handlers.language_handler.is_some() {
+            let needs_insight = provider.features.iter().find_map(of_code_insight);
+            match needs_insight.is_some() && handlers.language_handler.is_some() {
                 true => (
                     handlers.code_insight_handler.is_some(),
                     "code-insight-handler",
@@ -1099,10 +1104,10 @@ fn language_server(place: &str, server: &LanguageServer) -> Result<(), ApiError>
             "at least one language",
         );
     }
-    if server.features.iter().any(is_of_code_insight) {
+    if let Some(feature) = server.features.iter().find_map(of_code_insight) {
         return invalid(
-            "the feature `document-highlights` is not one of a language server".to_owned(),
-            "the features without `document-highlights`: a server that knows the uses of a name is asked for them anyway",
+            format!("the feature `{feature}` is not one of a language server"),
+            "the features without it: a server that can answer is asked anyway",
         );
     }
     let mut triggers = server

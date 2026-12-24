@@ -12,7 +12,7 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
-        code_insight::Highlight,
+        code_insight::{Highlight, InlayHint, TabStop},
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
@@ -58,10 +58,14 @@ pub struct Answers {
     pub symbols: BTreeMap<String, Vec<DocumentSymbol>>,
     pub marks: Vec<LineMark>,
     pub highlights: Vec<Highlight>,
+    /// The places to fill in, by the `data` of the item.
+    pub stops: BTreeMap<String, Vec<TabStop>>,
+    /// Of every document; an answer has the ones of the lines that are asked for.
+    pub hints: Vec<InlayHint>,
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
-const UNASKED: [&str; 2] = ["line-marks ", "highlights "];
+const UNASKED: [&str; 4] = ["line-marks ", "highlights ", "stops of ", "hints "];
 
 /// The provider: the test or the scene keeps it, and changes what it says.
 #[derive(Default)]
@@ -102,6 +106,8 @@ impl SampleLanguage {
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
                 Feature::DocumentHighlights,
+                Feature::CompletionStops,
+                Feature::InlayHints,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -157,6 +163,11 @@ impl SampleLanguage {
     /// The same about the uses of the name at the caret, `highlights a.ts 0:3`.
     pub fn asked_for_highlights(&self) -> Vec<String> {
         self.asked_that(|question| question.contains(UNASKED[1]))
+    }
+
+    /// The same about the hints between the words, `hints a.ts 0:0-49:0`.
+    pub fn asked_for_hints(&self) -> Vec<String> {
+        self.asked_that(|question| question.contains(UNASKED[3]))
     }
 
     /// The same about the actions of any kind, `code-actions a.ts 0:0-0:0 None`: the bulb asks for them once the caret
@@ -415,6 +426,29 @@ impl CodeInsightHandler for SampleLanguage {
     ) -> BoxFuture<'_, Result<Vec<Highlight>, ApiError>> {
         self.answer(format!("highlights {}", at(&place)), |answers| {
             answers.highlights.clone()
+        })
+    }
+
+    fn tab_stops(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<TabStop>, ApiError>> {
+        self.answer(format!("stops of {data}"), |answers| {
+            answers.stops.get(&data).cloned().unwrap_or_default()
+        })
+    }
+
+    fn inlay_hints(
+        &self,
+        _provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<InlayHint>, ApiError>> {
+        let is_in = move |hint: &&InlayHint| (lines.start..lines.end).contains(&hint.position);
+        self.answer(format!("hints {} {lines}", document.path), |answers| {
+            answers.hints.iter().filter(is_in).cloned().collect()
         })
     }
 }
