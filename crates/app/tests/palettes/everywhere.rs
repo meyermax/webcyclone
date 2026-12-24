@@ -27,11 +27,12 @@ fn query(s: &State) -> Option<&str> {
     Some(s.palettes.open.as_ref()?.query.text.as_str())
 }
 
-/// The highlighted row with the group it starts.
+/// The highlighted row with the group it is in: the first row of a group has its name, even when it cannot be chosen.
 fn highlighted(rt: &Runtime<State>) -> (String, Option<String>) {
     let palette = rt.state.palettes.open.as_ref().unwrap();
-    let row = &palette.rows[palette.selected.unwrap()];
-    (row.label.clone(), row.group.clone())
+    let to_the_row = &palette.rows[..=palette.selected.unwrap()];
+    let group = to_the_row.iter().rev().find_map(|row| row.group.clone());
+    (to_the_row.last().unwrap().label.clone(), group)
 }
 
 /// N56, NV-64: eight files and a row for the others; Page Down and Command with an arrow go from group to group; Enter
