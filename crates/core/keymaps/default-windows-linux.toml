@@ -750,6 +750,30 @@ command = "editor.introduce-variable"
 keys = "ctrl-alt-v"
 context = "editor"
 
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-constant"
+keys = "ctrl-alt-c"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-field"
+keys = "ctrl-alt-f"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-parameter"
+keys = "ctrl-alt-p"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.extract-method"
+keys = "ctrl-alt-m"
+context = "editor"
+
 # --- The part `splits`.
 
 # --- The part `tabs`.

@@ -293,16 +293,28 @@ const REFACTOR: Part = Part {
         "editor.move",
         "editor.refactor-this",
         "editor.introduce-variable",
+        "editor.introduce-constant",
+        "editor.introduce-field",
+        "editor.introduce-parameter",
+        "editor.extract-method",
     ],
     macos: &[
         "f6 editor.move",
         "ctrl-t editor.refactor-this",
         "alt-cmd-v editor.introduce-variable",
+        "alt-cmd-c editor.introduce-constant",
+        "alt-cmd-f editor.introduce-field",
+        "alt-cmd-p editor.introduce-parameter",
+        "alt-cmd-m editor.extract-method",
     ],
     windows_linux: &[
         "f6 editor.move",
         "ctrl-alt-shift-t editor.refactor-this",
         "ctrl-alt-v editor.introduce-variable",
+        "ctrl-alt-c editor.introduce-constant",
+        "ctrl-alt-f editor.introduce-field",
+        "ctrl-alt-p editor.introduce-parameter",
+        "ctrl-alt-m editor.extract-method",
     ],
 };
 

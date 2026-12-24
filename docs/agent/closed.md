@@ -125,6 +125,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
 | `editor.refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
 | `editor.introduce-variable` | asks which expression gets a name, which a person types | edit the file yourself |
+| `editor.introduce-constant` | asks which expression becomes a constant, whose name a person types | edit the file yourself |
+| `editor.introduce-field` | asks which expression becomes a field, whose name a person types | edit the file yourself |
+| `editor.introduce-parameter` | asks which expression becomes a parameter, whose name a person types | edit the file yourself |
+| `editor.extract-method` | asks where the selected code goes, and a person types the name of the function | edit the file yourself |
+| `editor.extract-type-alias` | asks which type gets a name, which a person types | edit the file yourself |
+| `editor.extract-interface` | asks which members an interface has, and a person types its name | edit the file yourself |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |

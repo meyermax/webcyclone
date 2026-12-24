@@ -1,6 +1,8 @@
 //! Refactor This (N46, NV-137, docs/decisions/0187): the refactorings that work at the caret, as the list of [`choice`]
 //! with a digit for each of them.
 
+use std::sync::Arc;
+
 use rust_i18n::t;
 use webcyclone_core::api::errors::ApiError;
 
@@ -8,8 +10,8 @@ use super::{
     asked::{self, MOVE},
     choice::{self, List, Row},
     code::Code,
-    expressions::candidates,
-    introduce::VARIABLE,
+    extract,
+    introduce::{self, Becomes, CONSTANT, FIELD, INTERFACE, PARAMETER, TYPE_ALIAS, VARIABLE},
 };
 use crate::{
     editor::{Tab, find, follow_the_front, language, language::tools, menu},
@@ -20,10 +22,24 @@ use crate::{
 pub const REFACTOR_THIS: &str = "editor.refactor-this";
 
 /// The refactorings in the order of the list.
-const REFACTORINGS: [&str; 3] = [language::RENAME, MOVE, VARIABLE];
+const REFACTORINGS: [&str; 9] = [
+    language::RENAME,
+    MOVE,
+    VARIABLE,
+    CONSTANT,
+    FIELD,
+    PARAMETER,
+    extract::METHOD,
+    TYPE_ALIAS,
+    INTERFACE,
+];
 
 /// Whether a refactoring has something to do at the caret. What needs the server says so when it is asked.
-fn is_possible(tab: &Tab, command: &str) -> bool {
+fn is_possible(tab: &Tab, code: Option<&Arc<Code>>, command: &str) -> bool {
+    let of_the_code = |is_possible: &dyn Fn(&Arc<Code>) -> bool| code.is_some_and(is_possible);
+    if let Some(becomes) = Becomes::by(command) {
+        return of_the_code(&|code| introduce::is_possible(code, find::selected(tab), becomes));
+    }
     match command {
         language::RENAME => {
             let is_of_a_name =
@@ -31,10 +47,7 @@ fn is_possible(tab: &Tab, command: &str) -> bool {
             let (before, after) = tab.edit.text.split_at(tab.edit.focus);
             before.ends_with(is_of_a_name) || after.starts_with(is_of_a_name)
         }
-        VARIABLE => {
-            let code = Code::read(&tab.language, tab.edit.text.as_str().into());
-            code.is_some_and(|code| candidates(&code, find::selected(tab)).is_ok())
-        }
+        extract::METHOD => of_the_code(&|code| extract::is_possible(code, find::selected(tab))),
         _ => true,
     }
 }
@@ -47,9 +60,10 @@ pub fn this(s: &mut State) -> Result<(), ApiError> {
         return Ok(());
     };
     let id = tab.id;
+    let code = Code::read(&tab.language, tab.edit.text.as_str().into()).map(Arc::new);
     let possible = REFACTORINGS
         .into_iter()
-        .filter(|command| is_possible(tab, command));
+        .filter(|command| is_possible(tab, code.as_ref(), command));
     let found = possible.filter_map(|command| {
         let mut items = items.iter();
         let item = items.find(|item| item.command == command && item.is_available)?;

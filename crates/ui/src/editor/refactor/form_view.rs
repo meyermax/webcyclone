@@ -18,6 +18,7 @@ pub const FORM: &str = "refactor-form";
 pub const TITLE_ID: &str = "refactor-form-title";
 pub const ERROR_ID: &str = "refactor-form-error";
 pub const LINES_ID: &str = "refactor-form-lines";
+pub const TICKS_ID: &str = "refactor-form-ticks";
 pub const CANCEL_ID: &str = "refactor-form-cancel";
 pub const PREVIEW_ID: &str = "refactor-form-preview";
 pub const CONFIRM_ID: &str = "refactor-form-confirm";
@@ -34,7 +35,7 @@ pub fn offer_key(field: usize, at: usize) -> String {
 
 const WIDTH: f32 = 480.;
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
-/// The list of what was found is as high as this at most; more scrolls.
+/// The list of what was found, or of the check boxes, is as high as this at most; more scrolls.
 const LINES_HEIGHT: f32 = 200.;
 
 pub(in crate::editor) fn overlay(s: &State) -> Option<El> {
@@ -80,11 +81,13 @@ fn card(form: &Form, look: &Look) -> El {
     }
     if !form.ticks.is_empty() {
         let ticks = form.ticks.iter().enumerate();
-        body = body.child(
-            col()
-                .gap(6.)
-                .children(ticks.map(|(at, tick)| tick_view(tick, at, look))),
-        );
+        let ticks = col()
+            .key(TICKS_ID)
+            .max_h(LINES_HEIGHT)
+            .gap(6.)
+            .scroll(ScrollSpec::default())
+            .children(ticks.map(|(at, tick)| tick_view(tick, at, look)));
+        body = body.child(scroll_bars::down(ticks, look));
     }
     let cancel = t!("editor.refactor.dialog.cancel").into_owned();
     let mut buttons = row().justify_end().gap(8.).child(dialog::button(
@@ -187,7 +190,7 @@ fn field_view(field: &Field, at: usize, has_an_error: bool, look: &Look) -> El {
 /// A check box with its words; Space and Return change it as a press does.
 fn tick_view(tick: &Tick, at: usize, look: &Look) -> El {
     row()
-        .key(tick.key)
+        .key(tick.key.clone())
         .role("checkbox")
         .label(tick.label.clone())
         .says_checked(tick.is_on)

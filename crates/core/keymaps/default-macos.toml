@@ -789,6 +789,30 @@ command = "editor.introduce-variable"
 keys = "alt-cmd-v"
 context = "editor"
 
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-constant"
+keys = "alt-cmd-c"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-field"
+keys = "alt-cmd-f"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-parameter"
+keys = "alt-cmd-p"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.extract-method"
+keys = "alt-cmd-m"
+context = "editor"
+
 # --- The part `splits`.
 
 # OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.

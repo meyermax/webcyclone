@@ -25,27 +25,31 @@ use crate::{
 pub const WORDS: &str = "refactor-words";
 
 /// The key of a word of it.
-pub fn word_key(word: Word) -> String {
-    format!("refactor-word-{}", word.text())
+pub fn word_key(word: &str) -> String {
+    format!("refactor-word-{}", word.replace(' ', "-"))
 }
 
-/// The word that declares a variable.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Word {
-    #[default]
-    Const,
-    Let,
-}
+/// The words that may declare a name, right before it: Shift+Tab goes through them. Without any the name has none.
+pub type Words = &'static [&'static str];
 
-impl Word {
-    const ALL: [Self; 2] = [Self::Const, Self::Let];
+pub const OF_A_VARIABLE: Words = &["const", "let"];
+/// Of a field that gets its value where it is declared or in the constructor.
+pub const OF_A_FIELD: Words = &[
+    "private readonly",
+    "private",
+    "protected readonly",
+    "protected",
+    "readonly",
+    "public",
+];
+/// Of a method, and of a field that a method gives its value.
+pub const OF_A_METHOD: Words = &["private", "protected", "public"];
 
-    pub fn text(self) -> &'static str {
-        match self {
-            Self::Const => "const",
-            Self::Let => "let",
-        }
-    }
+/// The word of a list that the person chose last, or the first one.
+pub fn chosen(editor: &Editor, words: Words) -> &'static str {
+    let last = editor.parts.refactor.words.iter().rev();
+    let mut last = last.filter(|word| words.contains(word));
+    last.next().or(words.first()).copied().unwrap_or_default()
 }
 
 /// A name that the person types in its places.
@@ -53,27 +57,15 @@ pub struct Naming {
     /// The text without the refactoring, and what was selected in it.
     before: Arc<str>,
     selected: (usize, usize),
-    /// How many places it has.
+    /// How many places it has, and which of them declares it.
     places: usize,
-    /// Whether a word that can be changed stands before the first place.
-    has_a_word: bool,
-}
-
-/// What the name is given in.
-pub struct Start {
-    pub named: Named,
-    /// The place, of the ones of the name, behind which the caret goes at the end.
-    pub ends_at: usize,
-    pub has_a_word: bool,
+    declared: usize,
+    /// One of them may stand before the place that declares it.
+    words: Words,
 }
 
 /// Makes the edits and selects the name in all of its places. `false`: the text was not changed.
-pub fn begin(editor: &mut Editor, id: u64, start: Start) -> bool {
-    let Start {
-        named,
-        ends_at,
-        has_a_word,
-    } = start;
+pub fn begin(editor: &mut Editor, id: u64, named: &Named, words: Words) -> bool {
     let Some(tab) = editor.tab(id) else {
         return false;
     };
@@ -95,7 +87,7 @@ pub fn begin(editor: &mut Editor, id: u64, start: Start) -> bool {
         return false;
     };
     let now = tab.snapshot.clone();
-    let end = named.names.get(ends_at).map_or(to, |name| name.end);
+    let end = named.names.get(named.ends_at).map_or(to, |name| name.end);
     let of_it = |name: &Range<usize>| name.start - from..name.end - from;
     let places = Expansion {
         text: now[from..to].to_owned(),
@@ -110,44 +102,46 @@ pub fn begin(editor: &mut Editor, id: u64, start: Start) -> bool {
         before,
         selected,
         places: named.names.len(),
-        has_a_word,
+        declared: named.declared,
+        words,
     });
     sight::want(editor, id);
     editor.touched();
     true
 }
 
-/// The first place of the name while the person types it.
-fn first_place(tab: &Tab) -> Option<Range<usize>> {
+/// The place that declares the name while the person types it.
+fn declared_place(tab: &Tab) -> Option<Range<usize>> {
     let naming = tab.parts.refactor.naming.as_ref()?;
     let places = tab.parts.completion.stops.places();
     // The places of a template around it stay when the name is done.
     let is_it = places.len() == naming.places;
-    let first = places.into_iter().next().filter(|_| is_it)?;
-    Some(first.0)
+    let declared = places.into_iter().nth(naming.declared).filter(|_| is_it)?;
+    Some(declared.0)
 }
 
-/// The word before the first place, with where it is.
-fn word_of(tab: &Tab) -> Option<(Word, Range<usize>)> {
+/// The word before the place that declares the name, with where it is.
+fn word_of(tab: &Tab) -> Option<(&'static str, Range<usize>)> {
     let naming = tab.parts.refactor.naming.as_ref()?;
-    let name = first_place(tab).filter(|_| naming.has_a_word)?;
+    let name = declared_place(tab)?;
     let before = tab.edit.text.get(..name.start)?.strip_suffix(' ')?;
-    let word = Word::ALL
-        .into_iter()
-        .find(|word| before.ends_with(word.text()))?;
-    Some((word, before.len() - word.text().len()..before.len()))
+    // `private readonly` ends as `readonly` does.
+    let words = naming.words.iter().copied();
+    let fits = words.filter(|word| before.ends_with(*word));
+    let word = fits.max_by_key(|word| word.len())?;
+    Some((word, before.len() - word.len()..before.len()))
 }
 
 /// The text or the caret is another one: the name is typed as long as its places are there.
 pub fn follow(tab: &mut Tab) {
-    if first_place(tab).is_none() {
+    if declared_place(tab).is_none() {
         tab.parts.refactor.naming = None;
     }
 }
 
 /// A key while the name is typed. Whether it was taken: Tab and Enter end it by the places of the templates.
 pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
-    let id = editor.front().filter(|tab| first_place(tab).is_some());
+    let id = editor.front().filter(|tab| declared_place(tab).is_some());
     let Some(id) = id.map(|tab| tab.id) else {
         return false;
     };
@@ -165,12 +159,13 @@ pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
             false
         }
         Key::Tab if event.mods == shift => {
-            let word = editor.tab(id).and_then(word_of);
-            if let Some((word, _)) = word {
-                let next = match word {
-                    Word::Const => Word::Let,
-                    Word::Let => Word::Const,
-                };
+            let next = editor.tab(id).and_then(|tab| {
+                let (now, _) = word_of(tab)?;
+                let words = tab.parts.refactor.naming.as_ref()?.words;
+                let at = words.iter().position(|word| *word == now)?;
+                words.get((at + 1) % words.len()).copied()
+            });
+            if let Some(next) = next {
                 declare_with(editor, id, next);
             }
             true
@@ -180,24 +175,25 @@ pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
 }
 
 /// Changes the word that declares the name; the next one is declared with it too.
-fn declare_with(editor: &mut Editor, id: u64, word: Word) {
-    editor.parts.refactor.word = word;
+fn declare_with(editor: &mut Editor, id: u64, word: &'static str) {
+    let chosen = &mut editor.parts.refactor.words;
+    chosen.retain(|other| *other != word);
+    chosen.push(word);
     let Some(tab) = editor.tab(id) else {
         return;
     };
     let Some((_, place)) = word_of(tab).filter(|(now, _)| *now != word) else {
         return;
     };
-    // All of the carets are behind the word.
     let moved = |at: usize| match at >= place.end {
-        true => at - place.len() + word.text().len(),
+        true => at - place.len() + word.len(),
         false => at,
     };
     let carets = tab.edit.carets().into_iter();
     let carets: Vec<Caret> = carets
         .map(|caret| Caret::selection(moved(caret.anchor), moved(caret.focus)))
         .collect();
-    let edit = [(place, word.text().to_owned())];
+    let edit = [(place, word.to_owned())];
     // What was typed since the last frame moves the places first.
     completion::text_changed(editor, id);
     if !edits::make_with_carets(editor, id, &edit, &carets) {
@@ -241,7 +237,8 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
     if tab.edit.text.len() != tab.snapshot.len() {
         return None;
     }
-    let place = place_of(s, cx, first_place(tab)?)?;
+    let place = place_of(s, cx, declared_place(tab)?)?;
+    let all = tab.parts.refactor.naming.as_ref()?.words;
     let look = &s.look;
     let title = t!("editor.refactor.words.title").into_owned();
     let keys = text(t!("editor.refactor.words.keys").into_owned())
@@ -251,7 +248,7 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
         .role("radiogroup")
         .label(title)
         .gap(2.)
-        .children(Word::ALL.map(|word| word_view(word, word == now, look)));
+        .children(all.iter().map(|word| word_view(word, *word == now, look)));
     let card = card(WORDS, look)
         .px(4.)
         .py(4.)
@@ -259,11 +256,11 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
     Some(card.anchored_rect(place, Side::Top, Align::Start, GAP))
 }
 
-fn word_view(word: Word, is_on: bool, look: &Look) -> El {
+fn word_view(word: &'static str, is_on: bool, look: &Look) -> El {
     row()
         .key(word_key(word))
         .role("radio")
-        .label(word.text())
+        .label(word)
         .says_checked(is_on)
         .h(22.)
         .px(8.)
@@ -276,7 +273,7 @@ fn word_view(word: Word, is_on: bool, look: &Look) -> El {
             }
         })
         .child(
-            text(word.text())
+            text(word)
                 .font(TextStyle::new(UI_TEXT_SIZE, 420.))
                 .color(look.popup_text()),
         )

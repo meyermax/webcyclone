@@ -261,6 +261,11 @@ enum News {
     },
     /// The directories that go on from what is typed in the dialog Move (N17).
     Directories { typed: String, found: Vec<String> },
+    /// The types that a refactoring asked for (N47).
+    Types {
+        question: u64,
+        types: refactor::server_types::Types,
+    },
     /// An undo took a move of a file back: what was `from` is `to` again (N17).
     MovedBack { from: String, to: String },
     /// The base of a document, the answer to a question of the tab ([`changes`]).
@@ -295,6 +300,7 @@ impl News {
             | Self::Gone(_)
             | Self::MayGo { .. }
             | Self::Directories { .. }
+            | Self::Types { .. }
             | Self::MovedBack { .. } => None,
         }
     }
@@ -980,6 +986,10 @@ fn take_news(s: &mut State, mut news: News) -> bool {
         }
         News::Directories { typed, found } => {
             refactor::asked::offer(editor, &typed, found);
+            true
+        }
+        News::Types { question, types } => {
+            refactor::server_types::heard(editor, question, &types);
             true
         }
         News::MovedBack { from, to } => {

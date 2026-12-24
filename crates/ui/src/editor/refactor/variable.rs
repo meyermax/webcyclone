@@ -1,7 +1,8 @@
-//! Introduce Variable (N18, NV-142, docs/decisions/0187): where the declaration goes and what the text is after it.
+//! Introduce Variable (N18, NV-142, docs/decisions/0187): where the declaration goes and what the text is after it. A
+//! field that a method gives its value has a statement at the same place (N47).
 
 use super::{
-    code::{Code, Draft, NAME, Refused},
+    code::{Code, DECLARED, Draft, Refused},
     expressions::{put_the_name, text_at, without_parentheses},
 };
 use crate::editor::syntax::{Id, Kind, Role};
@@ -49,38 +50,38 @@ pub fn introduced(
     word: &str,
     unit: &str,
 ) -> Result<Draft, Refused> {
+    let mut draft = Draft::default();
+    let end = if code.has_semicolons() { ";" } else { "" };
+    let said = |value: &str| format!("{word} {DECLARED} = {value}{end}");
+    put_before(code, &mut draft, value, places, "", unit, said)?;
+    Ok(draft)
+}
+
+/// Puts a statement with the value, which `said` writes, before the first of the places, and the name with `before` in
+/// all of them.
+pub fn put_before(
+    code: &Code,
+    draft: &mut Draft,
+    value: Id,
+    places: &[Id],
+    before: &str,
+    unit: &str,
+    said: impl Fn(&str) -> String,
+) -> Result<(), Refused> {
     let syntax = &code.syntax;
+    let here = value;
     let spot = spot(code, places).ok_or(Refused::NothingHere)?;
-    let (Spot::Before(before) | Spot::Alone(before) | Spot::Arrow(before)) = spot;
-    code.can_stand_before(value, before)?;
+    let (Spot::Before(first) | Spot::Alone(first) | Spot::Arrow(first)) = spot;
+    code.can_stand_before(value, first)?;
     let value = without_parentheses(code, value);
     let end = if code.has_semicolons() { ";" } else { "" };
-    let declared = |indent: &str| {
-        let value = text_at(code, value, indent);
-        format!("{word} {NAME} = {value}{end}")
-    };
-    let mut draft = Draft::default();
+    let declared = |indent: &str| said(&text_at(code, value, indent));
     let mut places = places.to_vec();
     match spot {
         Spot::Before(statement) => {
-            let range = syntax.range(statement);
-            let whole = syntax.child(statement, Role::Value);
-            let whole = whole.filter(|_| syntax.kind(statement) == Kind::ExpressionStatement);
-            if whole.is_some_and(|whole| syntax.bare(whole) == places[0]) {
-                // `f();` is the declaration itself then: a name alone in a line does nothing.
-                places.remove(0);
-                draft.put(range.clone(), declared(code.indentation_at(range.start)));
-            } else {
-                let start = code.start_with_comments(statement);
-                let indent = code.indentation_at(start);
-                let behind = match code.begins_its_line(start) {
-                    true => format!("\n{indent}"),
-                    false => " ".to_owned(),
-                };
-                draft.put(start..start, declared(indent) + &behind);
-            }
+            before_a_statement(code, draft, statement, &mut places, false, declared);
         }
-        Spot::Alone(statement) => in_a_block(code, &mut draft, statement, &places, unit, |inner| {
+        Spot::Alone(statement) => in_a_block(code, draft, statement, &places, unit, |inner| {
             (declared(inner) + "\n" + inner, String::new())
         }),
         Spot::Arrow(body) => {
@@ -92,16 +93,46 @@ pub fn introduced(
                 draft.put(whole.start..own.start, "");
                 draft.put(own.end..whole.end, "");
             }
-            in_a_block(code, &mut draft, body, &places, unit, |inner| {
+            in_a_block(code, draft, body, &places, unit, |inner| {
                 let before = declared(inner) + "\n" + inner + "return ";
                 (before, end.to_owned())
             });
         }
     }
     for place in places {
-        put_the_name(&mut draft, code, place);
+        put_the_name(draft, code, place, before, place == here);
     }
-    Ok(draft)
+    Ok(())
+}
+
+/// Puts what `declared` gives for an indentation before a statement of a block, or in place of it when it is only the
+/// first of the places, which goes then. `is_apart`: an empty line is between the two.
+pub fn before_a_statement(
+    code: &Code,
+    draft: &mut Draft,
+    statement: Id,
+    places: &mut Vec<Id>,
+    is_apart: bool,
+    declared: impl Fn(&str) -> String,
+) {
+    let syntax = &code.syntax;
+    let range = syntax.range(statement);
+    let whole = syntax.child(statement, Role::Value);
+    let whole = whole.filter(|_| syntax.kind(statement) == Kind::ExpressionStatement);
+    if whole.is_some_and(|whole| Some(&syntax.bare(whole)) == places.first()) {
+        // `f();` is the declaration itself then: a name alone in a line does nothing.
+        places.remove(0);
+        draft.put(range.clone(), declared(code.indentation_at(range.start)));
+        return;
+    }
+    let start = code.start_with_comments(statement);
+    let indent = code.indentation_at(start);
+    let behind = match code.begins_its_line(start) {
+        true if is_apart => format!("\n\n{indent}"),
+        true => format!("\n{indent}"),
+        false => " ".to_owned(),
+    };
+    draft.put(start..start, declared(indent) + &behind);
 }
 
 /// Puts braces around a node, with what `within` gives for the indentation in them before it and behind it.

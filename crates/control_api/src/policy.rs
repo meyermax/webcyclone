@@ -508,6 +508,36 @@ pub const CLOSED: &[Closed] = &[
         "edit the file yourself",
     ),
     asks(
+        "editor.introduce-constant",
+        "asks which expression becomes a constant, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-field",
+        "asks which expression becomes a field, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-parameter",
+        "asks which expression becomes a parameter, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-method",
+        "asks where the selected code goes, and a person types the name of the function",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-type-alias",
+        "asks which type gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-interface",
+        "asks which members an interface has, and a person types its name",
+        "edit the file yourself",
+    ),
+    asks(
         "editor.show-intentions",
         CHOOSE,
         "edit the file yourself; diagnostics.list says what is wrong",

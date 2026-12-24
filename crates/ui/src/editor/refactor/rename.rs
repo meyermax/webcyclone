@@ -81,7 +81,7 @@ pub(in crate::editor) fn more_button(look: &Look) -> rune::El {
 }
 
 /// Whether a text is a name of the code: `a`, `$b`, `#c`.
-fn is_a_name(name: &str) -> bool {
+pub(super) fn is_a_name(name: &str) -> bool {
     let name = name.strip_prefix('#').unwrap_or(name);
     let is_of_it = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '$');
     !name.starts_with(|letter: char| letter.is_numeric())
@@ -113,8 +113,8 @@ fn more(editor: &mut Editor) {
     let has_a_file =
         is_code && (old.starts_with(char::is_uppercase) || has_the_name(last(&path), &old));
     let besides = editor.parts.refactor.besides;
-    let tick = |key, label: std::borrow::Cow<str>, is_on| Tick {
-        key,
+    let tick = |key: &str, label: std::borrow::Cow<str>, is_on| Tick {
+        key: key.to_owned(),
         label: label.into_owned(),
         is_on,
     };
@@ -143,7 +143,7 @@ fn more(editor: &mut Editor) {
     let title = t!("editor.refactor.dialog.rename").into_owned();
     let words = t!("editor.refactor.symbol.text", name = old).into_owned();
     let confirm = t!("editor.refactor.dialog.refactor").into_owned();
-    let keys: Vec<&'static str> = ticks.iter().map(|tick| tick.key).collect();
+    let keys: Vec<String> = ticks.iter().map(|tick| tick.key.clone()).collect();
     let mut form = Form::new(title, words, confirm, move |editor, answer: &Answer| {
         let new = answer.fields.first().cloned().unwrap_or_default();
         if new.is_empty() {

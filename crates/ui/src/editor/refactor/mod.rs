@@ -9,34 +9,48 @@
 //!   the edits on the tree of [`code`], the person types the name [`in_place`].
 //! - N46, [`this`] lists what works at the caret; [`rename`] asks what Rename of a name changes besides the code, which
 //!   [`symbol`] finds, with [`conflicts`] and the name of the file ([`file_names`]). [`form`] is the dialog of these.
+//! - N47, [`introduce`] makes a [`constant`], a [`field`], a [`parameter`] and a name for [`types`] too; [`extract`] is
+//!   Extract Method, whose [`function`] knows what goes in and out, and [`interface`] of a class. Their types are the
+//!   ones that the text says ([`typed`]) or the server ([`server_types`]).
 
 pub mod asked;
 pub mod candidates;
 pub mod choice;
 pub mod code;
 pub mod conflicts;
+pub mod constant;
 pub mod dragged;
 pub mod expressions;
+pub mod extract;
+pub mod field;
 pub mod file_names;
 pub mod form;
 pub mod form_view;
+pub mod function;
 pub mod in_place;
+pub mod interface;
 pub mod introduce;
 mod json;
 pub mod mentions;
 pub mod moving;
+pub mod parameter;
 pub mod paths;
 pub mod plan;
 pub mod preview;
 pub mod rename;
+pub mod server_types;
 pub mod specifiers;
 pub mod symbol;
 pub mod this;
+pub mod typed;
+pub mod types;
 pub mod variable;
 pub mod view;
 
 #[cfg(test)]
 mod code_tests;
+#[cfg(test)]
+mod extract_tests;
 #[cfg(test)]
 mod rename_tests;
 #[cfg(test)]

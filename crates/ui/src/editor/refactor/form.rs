@@ -40,7 +40,7 @@ impl Field {
 /// A check box.
 pub struct Tick {
     /// The key of its element, for the tests.
-    pub key: &'static str,
+    pub key: String,
     pub label: String,
     pub is_on: bool,
 }
