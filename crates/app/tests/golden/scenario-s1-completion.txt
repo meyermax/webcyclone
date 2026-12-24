@@ -638,6 +638,7 @@
                                                           "actions": [
                                                             "click",
                                                             "focus",
+                                                            "context-menu",
                                                             "set-value",
                                                             "replace-selected-text",
                                                             "set-text-selection",
@@ -778,6 +779,15 @@
                   "description": "The encoding of the file",
                   "key": "status-encoding",
                   "name": "UTF-8"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The indentation of the file",
+                  "key": "status-indentation",
+                  "name": "4 spaces"
                 }
               ],
               "key": "status-right"

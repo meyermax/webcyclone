@@ -1,2 +1,26 @@
 # The texts of the part `menu` of the editors (the menu of the text, docs/decisions/0175): only the table below and the ones in it.
 [editor.menu]
+
+[editor.menu.themes]
+copy_paste_special = "Copy / Paste Special"
+go_to = "Go To"
+folding = "Folding"
+
+[editor.menu.commands]
+copy_path_or_reference = "Copy Path/Reference…"
+copy_path = "Copy Absolute Path"
+copy_file_name = "Copy File Name"
+copy_path_from_content_root = "Copy Path From Content Root"
+copy_path_from_repository_root = "Copy Path From Repository Root"
+copy_reference = "Copy Reference"
+copy_hosting_link = "Copy GitHub or GitLab Link"
+
+[editor.menu.references]
+absolute_path = "Absolute Path"
+file_name = "File Name"
+content_root = "Path From Content Root"
+repository_root = "Path From Repository Root"
+reference = "Path With Line Number"
+link = "%{hosting} Link"
+not_there = "The file is not in a repository"
+no_hosting = "No page for this file: its repository has no commit, or no remote on GitHub or GitLab"

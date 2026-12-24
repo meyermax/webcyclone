@@ -138,12 +138,7 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         match request {
             ViewRequest::Open { view, key, focus } => open(s, &view, &key, focus),
             ViewRequest::Close { view, key } => {
-                let tabs = s.editor.views.iter();
-                let found = tabs
-                    .filter(|tab| tab.view == view && tab.key == key)
-                    .map(|tab| tab.id)
-                    .next();
-                if let Some(id) = found {
+                if let Some(id) = find(&s.editor, &view, &key) {
                     close(&mut s.editor, id);
                 }
             }
@@ -197,12 +192,7 @@ pub fn focus(s: &mut State, tx: &mut Tx) -> bool {
 /// Opens the tab of a view for a key, or brings the one there is to the front. Without `focus` the focus stays where it
 /// was, unless it was in the tab that is covered now.
 fn open(s: &mut State, view: &str, key: &str, focus: bool) {
-    let found = s.editor.views.iter();
-    let found = found
-        .filter(|tab| tab.view == view && tab.key == key)
-        .map(|tab| tab.id)
-        .next();
-    let id = match found {
+    let id = match find(&s.editor, view, key) {
         Some(id) => id,
         None => {
             let Some(maker) = ViewMaker::of(s) else {
@@ -213,20 +203,32 @@ fn open(s: &mut State, view: &str, key: &str, focus: bool) {
                 return;
             };
             let native = maker.make(view, key, entry.plugin.as_str());
-            s.editor.next_id += 1;
-            let id = s.editor.next_id;
-            s.editor.views.push(ViewTab {
-                id,
-                view: view.to_owned(),
-                key: key.to_owned(),
-                native,
-            });
-            id
+            add(&mut s.editor, view, key, native)
         }
     };
     let was_in_the_editors = *s.shell.places.focus() == Focus::Editors;
     super::bring_to_front(&mut s.editor, id);
     s.editor.focus_the_view = focus || was_in_the_editors;
+}
+
+/// The tab of a view that was opened with `key`.
+pub(super) fn find(editor: &Editor, view: &str, key: &str) -> Option<u64> {
+    let mut tabs = editor.views.iter();
+    let found = tabs.find(|tab| tab.view == view && tab.key == key);
+    found.map(|tab| tab.id)
+}
+
+/// A tab for a view that was made; it is not in front yet.
+pub(super) fn add(editor: &mut Editor, view: &str, key: &str, native: Native) -> u64 {
+    editor.next_id += 1;
+    let id = editor.next_id;
+    editor.views.push(ViewTab {
+        id,
+        view: view.to_owned(),
+        key: key.to_owned(),
+        native,
+    });
+    id
 }
 
 /// The tab of a view goes, and its view with it.

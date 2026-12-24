@@ -5,10 +5,10 @@ use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contri
 
 use super::{
     layout::{GroupId, Side},
-    tabs::{in_group, one_tab_each, twin},
+    tabs::{in_group, one_tab_each, place, twin},
 };
 use crate::{
-    editor::{Editor, bring_to_front, no_editor},
+    editor::{Editor, bring_to_front, no_editor, requests::Where},
     plugin,
 };
 
@@ -21,11 +21,13 @@ pub const MOVE_TO_OPPOSITE_GROUP: &str = "editor.move-to-opposite-group";
 /// The other half of the division comes into this group; every group does.
 pub const UNSPLIT: &str = "editor.unsplit";
 pub const UNSPLIT_ALL: &str = "editor.unsplit-all";
+/// The document in front in the split at the right too, which is made when there is none: the item of the menu of the text.
+pub const SHOW_IN_RIGHT_SPLIT: &str = "editor.show-in-right-split";
 /// Side by side instead of one above the other, and back.
 pub const CHANGE_SPLITTER_ORIENTATION: &str = "editor.change-splitter-orientation";
 
 /// The commands of the part: the ones that move a tab and the focus are of the plugin `ui` (UI-3).
-const COMMANDS: [(&str, &str); 7] = [
+const COMMANDS: [(&str, &str); 8] = [
     (SPLIT_RIGHT, "editor.splits.commands.split_right"),
     (SPLIT_DOWN, "editor.splits.commands.split_down"),
     (
@@ -35,6 +37,10 @@ const COMMANDS: [(&str, &str); 7] = [
     (
         MOVE_TO_OPPOSITE_GROUP,
         "editor.splits.commands.move_to_opposite_group",
+    ),
+    (
+        SHOW_IN_RIGHT_SPLIT,
+        "editor.splits.commands.show_in_right_split",
     ),
     (UNSPLIT, "editor.splits.commands.unsplit"),
     (UNSPLIT_ALL, "editor.splits.commands.unsplit_all"),
@@ -85,6 +91,10 @@ pub(in crate::editor) fn run(editor: &mut Editor, command: &str) -> Option<Resul
             if let Some(other) = editor.parts.splits.layout().opposite() {
                 send(editor, front, other);
             }
+        },
+        SHOW_IN_RIGHT_SPLIT => |editor, front| {
+            let there = place(editor, front, Where::RightSplit, false);
+            bring_to_front(editor, there);
         },
         UNSPLIT => |editor, front| {
             editor.parts.splits.layout.unsplit();

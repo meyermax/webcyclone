@@ -258,6 +258,12 @@ selected = "%{place} (%{count} chars)"
 caret_tooltip = "Where the caret is: the line and the column"
 line_breaks_tooltip = "The line breaks of the file"
 encoding_tooltip = "The encoding of the file"
+indentation_tooltip = "The indentation of the file"
+spaces = "%{count} spaces"
+one_space = "1 space"
+tab = "Tab"
+locked = "Read-only"
+locked_tooltip = "The file may not be written: press to clear its read-only attribute"
 
 # The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
 [operations]

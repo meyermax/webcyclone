@@ -59,6 +59,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.rename` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
 | `project-tree.rename-to` | is the answer of the field of Rename…: it renames a file or a directory of the project | ask the person to rename it in the window Project |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
+| `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 
 ### The clipboard of the system: `control.clipboard`
 
@@ -76,6 +78,13 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path-from-content-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path-from-repository-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path-or-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 
 ### A window where a person chooses, types or confirms: `dialogs.not-asked`
 
@@ -131,10 +140,13 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.surround-with` | opens a list where a person chooses | write the code around it into the file |
 | `editor.unwrap` | opens a list where a person chooses | take the code around it away in the file |
-| `editor.change-highlighting-level` | opens a list where a person chooses | diagnostics.list for the problems of a file: the level changes only what the person sees |
 | `editor.configure-gutter-icons` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-sticky-lines` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-breadcrumbs` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
+| `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 
 ### While a document is not saved: `dialogs.not-asked`
