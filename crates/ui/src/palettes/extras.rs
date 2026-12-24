@@ -14,7 +14,7 @@ use webcyclone_core::{
         values::Value,
     },
 };
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::{Kind, Palette, Tab, Target, close, refresh, text_options};
 use crate::{
@@ -181,7 +181,7 @@ pub(super) fn checkbox(
     title: String,
     is_on: bool,
     look: &Look,
-    turn: TxHandler<State>,
+    turn: TxHandler,
 ) -> El {
     let ground = match is_on {
         true => look.selected_row(),
@@ -198,7 +198,7 @@ fn button(
     title: String,
     ground: Color,
     look: &Look,
-    pressed: TxHandler<State>,
+    pressed: TxHandler,
 ) -> El {
     row()
         .key(key)
