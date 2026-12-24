@@ -1,7 +1,7 @@
 //! Find Usages Settings (N32, NV-42): what Find Usages looks for, where, and what becomes of the answer. Find keeps the
 //! choice for the next times and looks for the name; Escape leaves everything as it was.
 
-use rune::{El, Key, KeyEvent, Mods, TextStyle, Tx, TxHandler, col, el, row, text};
+use rune::{El, Key, KeyEvent, Mods, TextStyle, Tx, TxHandler, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::languages::Location;
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
@@ -236,7 +236,7 @@ pub fn overlay(s: &State) -> Option<El> {
     };
     let scopes = Files::ALL.map(Files::title);
     let scopes = list(look, &scopes, at, SCOPE.into(), look_in);
-    Some(col().child(placed).child(scopes))
+    Some(placed.child(scopes))
 }
 
 /// The row with the button that opens the list of the scopes.

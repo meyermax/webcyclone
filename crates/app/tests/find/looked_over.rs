@@ -102,7 +102,8 @@ fn n33_places_are_excluded_and_come_back() {
     assert_eq!(window.selected(), "1/usage:0");
 
     // A row goes, and the one after it is selected; the last place of a file takes the file with it.
-    window.click(&row_key(FIND_WINDOW, "1/usage:3"));
+    press_keys(&mut window.rt, "down down down down down");
+    assert_eq!(window.selected(), "1/usage:3");
     press_keys(&mut window.rt, "alt-backspace");
     window.until_summary("4 matches of “needle” in 3 files");
     assert!(!window.rows(FIND_WINDOW).iter().any(|row| row == LONG));
@@ -237,9 +238,10 @@ fn n33_one_click_shows_the_place() {
     wait_until(&mut window.rt, "the switch", |s| {
         !s.beside.follows(FIND_WINDOW)
     });
-    window.click(&row_key(FIND_WINDOW, "1/usage:0"));
+    // Another row than the last click was on: two on one row are a double click, which opens the place.
+    window.click(&row_key(FIND_WINDOW, "1/usage:1"));
     settle(&mut window.rt, 20);
-    assert_eq!(window.selected(), "1/usage:0");
+    assert_eq!(window.selected(), "1/usage:1");
     assert_eq!(window.place(), Some((MENU.to_owned(), 1)));
 }
 
@@ -260,9 +262,11 @@ fn n33_the_keys_to_the_source() {
     window.click(&row_key(FIND_WINDOW, "1/usage:2"));
     press_keys(&mut window.rt, "cmd-down");
     window.until_place(MENU, 1);
-    window.click(&row_key(FIND_WINDOW, "1/usage:2"));
-    // The last rows are out of sight.
-    press_keys(&mut window.rt, "down down down down shift-enter");
+    // Not the row of the last click again: that would be a double click. The last rows are out of sight.
+    window.click(&row_key(FIND_WINDOW, "1/usage:1"));
+    press_keys(&mut window.rt, "down down down down down down");
+    assert_eq!(window.selected(), "1/usage:4");
+    press_keys(&mut window.rt, "shift-enter");
     window.until_place(MAIN, 1);
     settle(&mut window.rt, 3);
     let groups = window.rt.state.editor.groups_shown();

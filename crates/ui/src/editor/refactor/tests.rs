@@ -483,7 +483,12 @@ fn n17_a_new_search_puts_the_preview_away() {
     let asked = Asked::of("user".into(), options);
     let searching = Found::of_lines(asked, &live::Found::default());
     let tab = shared.find.show(searching.clone());
-    settle(&mut rt, 5);
+    let is_there = |s: &State| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        !preview::is_shown(s) && rows.iter().any(|row| row.contains("user"))
+    };
+    wait_until(&mut rt, "the search in the window Find", is_there);
+    settle(&mut rt, 30);
     assert!(rt.find(&tab_key(tab)).is_some());
     previewed(&mut rt);
     // The tabs and the buttons of the searches wait behind it.
@@ -497,7 +502,8 @@ fn n17_a_new_search_puts_the_preview_away() {
     );
     shared.find.show(searching);
     assert!(!preview::is_shown(&rt.state));
-    settle(&mut rt, 5);
+    wait_until(&mut rt, "the search is back", is_there);
+    settle(&mut rt, 2);
     assert!(rt.find(&tab_key(tab)).is_some());
     assert!(rt.find(&action_key(FIND_WINDOW, DO_REFACTOR)).is_none());
 }

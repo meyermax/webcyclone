@@ -347,7 +347,10 @@ impl Window {
     /// The scope of the dialog, from its list.
     fn choose_the_scope(&mut self, files: Files) {
         let at = Files::ALL.iter().position(|it| *it == files).unwrap();
+        let place = element(&self.rt, dialog::DIALOG).rect;
         self.press(dialog::SCOPE);
+        // The list opens over the dialog, which stays where it is.
+        assert_eq!(element(&self.rt, dialog::DIALOG).rect, place);
         self.press(&crate::editor::find::history::row_key(at));
         let dialog = self.rt.state.find_window.dialog.as_ref();
         let chosen = dialog.expect("the dialog is still there").options().files;
