@@ -384,17 +384,11 @@ fn ask_for_the_word(editor: &mut Editor, pending: Pending) -> bool {
     let query = Query::exact(&text[range], whole_words);
     if let Some(panel) = open_panel(editor) {
         panel.query.set_selection(0, panel.query.text.len());
-        insert_lines(&mut panel.query, &query.text);
+        panel.query.insert(&query.text);
         panel.session.set_query(query.clone());
     }
     editor.parts.find.of_word = Some(query);
     ask(editor, pending)
-}
-
-/// Puts a text at the caret of a field of the panel with its lines: a field of one line would join them.
-fn insert_lines(field: &mut TextEdit, text: &str) {
-    field.set_single_line(false);
-    field.insert(text);
 }
 
 /// The text of the query is another one: the first match after the place the search began at is selected.
@@ -479,7 +473,7 @@ fn new_line(editor: &mut Editor) -> bool {
         true => &mut panel.replacement,
         false => &mut panel.query,
     };
-    insert_lines(field, "\n");
+    field.insert("\n");
     true
 }
 
@@ -609,14 +603,14 @@ fn make(editor: &mut Editor, id: u64, act: Act) {
     editor.touched();
 }
 
-/// Makes the edits as one step of undo. One match has the caret after it, where the next one is looked for from; the
-/// caret stays at its place of the text when there are many.
+/// Makes the edits as one step of undo. The caret goes after the selected match, where the next one is looked for from;
+/// when it is not the one that is replaced, the caret stays at its place of the text.
 fn replace(editor: &mut Editor, id: u64, edits: &[(Range<usize>, String)]) {
     let Some(tab) = editor.tab(id) else {
         return;
     };
     let caret = match edits {
-        [(range, new)] => range.start + new.len(),
+        [(range, new)] if *range == selected(tab) => range.start + new.len(),
         _ => after(tab.edit.focus, edits),
     };
     let Some(edit) = joined(&tab.edit.text, edits) else {
@@ -779,6 +773,6 @@ fn paste(tx: &mut Tx) {
             true => &mut panel.replacement,
             false => &mut panel.query,
         };
-        insert_lines(field, &text);
+        field.insert(&text);
     });
 }

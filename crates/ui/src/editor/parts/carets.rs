@@ -23,7 +23,7 @@ pub(super) const PART: Part = Part {
     name: "carets",
     strings: include_str!("../../../locales/editor/carets.en.toml"),
     contributions,
-    run: |s, command, _, tx| carets::run(s, command, tx).map(|_| Ok(())),
+    run: |s, command, _, _| carets::run(&mut s.editor, command).map(|_| Ok(())),
     key: |s, event, _| carets::key(s, event),
     press: |s, press, _| {
         if let Some(tab) = s.editor.front_mut() {

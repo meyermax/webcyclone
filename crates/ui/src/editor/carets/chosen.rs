@@ -68,10 +68,7 @@ pub fn leave_the_empty_calls(editor: &mut Editor, id: u64) -> bool {
     let Some(after) = after_the_calls(&tab.edit.text, &tab.edit.carets()) else {
         return false;
     };
-    let Some((main, others)) = after.split_first() else {
-        return false;
-    };
-    tab.edit.set_carets(*main, others.iter().copied());
+    tab.select_each(&after);
     sight::want(editor, id);
     editor.touched();
     true

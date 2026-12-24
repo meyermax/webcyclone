@@ -1,10 +1,11 @@
 //! The search in the file in the window of a project (E13, E14, E34; docs/decisions/0179): the keys, the panel and the
 //! text. What is found and what the commands do with it is tested in [`super::session`] and [`super::query`].
 
-use rune::{Key, Mods, Runtime};
+use rune::{Caret, Color, Key, KeyEvent, Mods, Runtime};
+use webcyclone_view_api::{CHECKED, SELECTED, UNCHECKED};
 
 use super::{
-    COMMANDS, CONTEXT, FIND_NEXT, FIND_PREVIOUS,
+    COMMANDS, CONTEXT, FIND_NEXT, FIND_PREVIOUS, Switch,
     history::{LIST, row_key},
     panel, selected,
     view::{
@@ -263,6 +264,115 @@ fn e13_only_the_matches_in_sight_are_drawn() {
     assert!(drawn(&rt).is_empty());
 }
 
+/// E13, NFR-1: a line may be a whole file: so many of its matches are drawn and no more.
+#[test]
+fn e13_a_long_line_has_so_many_matches_drawn() {
+    let (_project, mut rt) = opened(&"ab ".repeat(2500));
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/2500");
+    assert_eq!(view::matches(&rt.state, front(&rt)).len(), 2000);
+}
+
+/// E13: between an edit and the next frame the matches are the ones of the text before it: they are not drawn, and Find
+/// Next waits for the new ones.
+#[test]
+fn e13_find_next_waits_for_the_new_text() {
+    let (_project, mut rt) = opened("ab cd ab\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "cd");
+    found(&mut rt);
+    assert_eq!(selection(&rt).0, 3);
+    rt.update(|s, _| {
+        let edit = &mut s.editor.front_mut().expect("a tab").edit;
+        edit.set_selection(0, 0);
+        edit.insert("ab ");
+        s.editor.touched();
+        let tab = s.editor.front().expect("a tab");
+        assert!(view::matches(s, tab).is_empty());
+        assert_eq!(super::run(&mut s.editor, FIND_NEXT), Some(true));
+    });
+    found(&mut rt);
+    assert_eq!(selection(&rt), (6, "cd".into()));
+}
+
+/// E13, E34: Find on an open panel: the selected match is no new query, whatever its case; another selected text is one,
+/// and is looked for everywhere. A closed panel forgets where it searched and gives the text the focus at once.
+#[test]
+fn e13_find_opens_the_panel_anew() {
+    let (_project, mut rt) = opened("two Two cd two cd\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "two");
+    found(&mut rt);
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (4, "Two".into()));
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!((query(&rt), counter(&rt)), ("two".into(), "2/3".into()));
+    select(&mut rt, 0..8);
+    press_keys(&mut rt, "ctrl-alt-e");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "2 results");
+    select(&mut rt, 8..10);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!((query(&rt), counter(&rt)), ("cd".into(), "1/2".into()));
+    press_keys(&mut rt, "ctrl-alt-e");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "1/1");
+    rt.update(|s, _| {
+        assert!(super::close(&mut s.editor));
+        assert!(s.editor.front().expect("a tab").edit.focused);
+    });
+    select(&mut rt, 0..0);
+    press_keys(&mut rt, "cmd-f");
+    found(&mut rt);
+    assert_eq!(counter(&rt), "2 results", "everywhere again");
+}
+
+/// E13, E11: Escape in the text leaves one of several carets first; the next one closes the panel, which searches
+/// nothing from then on.
+#[test]
+fn e13_escape_closes_what_is_nearer_first() {
+    let (_project, mut rt) = opened("ab ab\n");
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "ab");
+    found(&mut rt);
+    let text = text_key(id_of(&rt, "a.ts"));
+    click(&mut rt, &text);
+    rt.update(|s, _| {
+        let edit = &mut s.editor.front_mut().expect("a tab").edit;
+        edit.set_carets(Caret::caret(5), [Caret::caret(2)]);
+        s.editor.touched();
+    });
+    settle(&mut rt, 2);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert_eq!((selections(&rt).len(), is_open(&rt)), (1, true));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(!is_open(&rt));
+    type_text(&mut rt, "x");
+    found(&mut rt);
+    let tab = front(&rt);
+    let closed = tab.parts.find.panel.as_ref().expect("it is kept");
+    assert_eq!(closed.session.matches(&tab.snapshot), None);
+}
+
+/// E13, E34: Find Next without a query looks for the selected text as it is, also when the expressions are on.
+#[test]
+fn e13_ed69_a_selected_text_is_no_expression() {
+    let (_project, mut rt) = opened("a.b axb a.b\n");
+    press_keys(&mut rt, "cmd-f");
+    press_keys(&mut rt, "alt-x");
+    found(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 0..3);
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (8, "a.b".into()));
+}
+
 /// E13: with the panel open the text is edited as ever, and the matches follow it.
 #[test]
 fn e13_the_matches_follow_the_text() {
@@ -452,6 +562,61 @@ fn e14_the_same_text_goes_on() {
     assert_eq!(front_text(&rt), "cat dog cat\n");
 }
 
+/// E14: the next match is looked for after what was put in, wherever the caret of the selected match is; a match that is
+/// replaced elsewhere leaves the caret at its place.
+#[test]
+fn e14_the_caret_goes_after_the_selected_match_only() {
+    let (_project, mut rt) = opened("cat dog cat\n");
+    replacing(&mut rt, "cat", "cats");
+    rt.update(|s, _| {
+        let edit = &mut s.editor.front_mut().expect("a tab").edit;
+        edit.set_selection(3, 0);
+    });
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "cats dog cat\n");
+    assert_eq!(selection(&rt), (9, "cat".into()));
+    let (_project, mut rt) = opened("one cat end\n");
+    replacing(&mut rt, "cat", "bird");
+    select(&mut rt, 9..9);
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "one bird end\n");
+    assert_eq!(selection(&rt), (10, String::new()));
+}
+
+/// E14: a selected word is the query of Replace; Tab goes from one field to the other, and a new line goes into the one
+/// with the focus.
+#[test]
+fn e14_replace_takes_the_selected_word_and_has_two_fields() {
+    let (_project, mut rt) = opened("cat dog cat\n");
+    select(&mut rt, 0..3);
+    press_keys(&mut rt, "cmd-r");
+    found(&mut rt);
+    assert_eq!((query(&rt), counter(&rt)), ("cat".into(), "1/2".into()));
+    rt.update(|s, tx| {
+        let tab = KeyEvent {
+            key: Key::Tab,
+            mods: Mods::NONE,
+        };
+        let has_the_focus = |s: &State| {
+            let panel = panel(s.editor.front().expect("a tab")).expect("the panel");
+            (panel.query.focused, panel.replacement.focused)
+        };
+        assert!(super::key(s, &tab, tx));
+        assert_eq!(has_the_focus(s), (false, true));
+        assert!(super::key(s, &tab, tx));
+        assert_eq!(has_the_focus(s), (true, false));
+        assert!(super::key(s, &tab, tx));
+    });
+    settle(&mut rt, 2);
+    type_text(&mut rt, "a");
+    press(&mut rt, Key::Enter, new_line());
+    type_text(&mut rt, "b");
+    let new = &panel(front(&rt)).expect("the panel").replacement.text;
+    assert_eq!((new.as_str(), query(&rt)), ("a\nb", "cat".into()));
+}
+
 /// E14, E22: in a file of a library Replace asks first, and nothing goes on behind the question; after the answer the
 /// match is replaced, and the others without a question.
 #[test]
@@ -514,6 +679,15 @@ fn e14_replace_all_leaves_the_excluded_ones() {
     replacing(&mut rt, "cat", "bird");
     does(&mut rt, super::EXCLUDE, true);
     assert_eq!(selection(&rt).0, 8, "the next one");
+    // The excluded one is pale, the selected one has the ground of the selection.
+    let drawn = view::matches(&rt.state, front(&rt)).into_iter();
+    let drawn: Vec<_> = drawn.map(|match_| (match_.start, match_.bg)).collect();
+    let [(0, excluded), (8, selected), (16, other)] = drawn[..] else {
+        panic!("{drawn:?}");
+    };
+    assert_eq!(selected, Color::TRANSPARENT);
+    assert_ne!(excluded, other);
+    assert_ne!(excluded, Color::TRANSPARENT);
     press_keys(&mut rt, "cmd-shift-g");
     found(&mut rt);
     let label = |rt: &Runtime<State>| element(rt, EXCLUDE).label.unwrap_or_default();
@@ -541,8 +715,11 @@ fn e14_the_case_of_a_match_is_kept() {
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
     replacing(&mut rt, "cat", "bird");
+    let says = |rt: &Runtime<State>| element(rt, PRESERVE_CASE).test_id;
+    assert_eq!(says(&rt).as_deref(), Some(UNCHECKED));
     click(&mut rt, PRESERVE_CASE);
     settle(&mut rt, 2);
+    assert_eq!(says(&rt).as_deref(), Some(CHECKED));
     assert_eq!(panel(front(&rt)).unwrap().replacement.text, "bird");
     click(&mut rt, REPLACE_ALL);
     found(&mut rt);
@@ -660,6 +837,76 @@ fn e34_ed73_the_queries_before_are_in_a_list() {
     assert_eq!(element_text(&rt, LIST), None, "nothing was replaced yet");
 }
 
+/// E34, ED-73: the replacements that were used have a list of their own, which goes into their field.
+#[test]
+fn e34_ed73_the_replacements_before_are_in_a_list() {
+    let (_project, mut rt) = opened("cat cat\n");
+    replacing(&mut rt, "cat", "bird");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "fox");
+    press(&mut rt, Key::Down, Mods::ALT);
+    settle(&mut rt, 2);
+    assert_eq!(element(&rt, &row_key(0)).label.as_deref(), Some("bird"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let new = &panel(front(&rt)).expect("the panel").replacement.text;
+    assert_eq!((new.as_str(), query(&rt)), ("bird", "cat".into()));
+}
+
+/// E34, ED-73: a long list shows the rows around the selected one, which looks and says so; Up goes round to the last one.
+#[test]
+fn e34_ed73_a_long_list_follows_the_selected_row() {
+    let (_project, mut rt) = opened("one\n");
+    rt.update(|s, _| {
+        for number in 0..12 {
+            let query = format!("query {number}");
+            s.editor.parts.find.queries.add(&query);
+        }
+    });
+    press_keys(&mut rt, "cmd-f");
+    press(&mut rt, Key::Down, Mods::ALT);
+    settle(&mut rt, 2);
+    let row = |rt: &Runtime<State>, at| element(rt, &row_key(at));
+    assert_eq!(row(&rt, 0).label.as_deref(), Some("query 11"));
+    assert_eq!(row(&rt, 0).test_id.as_deref(), Some(SELECTED));
+    assert_eq!(row(&rt, 1).test_id, None);
+    assert_ne!(row(&rt, 0).fill, row(&rt, 1).fill);
+    assert_eq!(element_text(&rt, &row_key(10)), None);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt, 2);
+    assert_eq!(row(&rt, 11).label.as_deref(), Some("query 0"));
+    assert_eq!(row(&rt, 11).test_id.as_deref(), Some(SELECTED));
+    assert_eq!(element_text(&rt, &row_key(1)), None);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(query(&rt), "query 0");
+}
+
+/// The keys of a new line in the fields: Cmd+Shift+Enter.
+fn new_line() -> Mods {
+    Mods {
+        cmd: true,
+        logo: cfg!(target_os = "macos"),
+        ctrl: !cfg!(target_os = "macos"),
+        shift: true,
+        ..Mods::NONE
+    }
+}
+
+/// E34, ED-74: several lines are pasted into a field that has one.
+#[test]
+fn e34_ed74_lines_are_pasted_into_a_field_of_one() {
+    let (_project, mut rt) = opened("b\na\nb\n");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    clipboard.set_text("a\r\nb");
+    press_keys(&mut rt, "cmd-f");
+    press_keys(&mut rt, "cmd-v");
+    found(&mut rt);
+    assert_eq!(query(&rt), "a\nb");
+    assert_eq!((selection(&rt).0, counter(&rt)), (2, "1/1".into()));
+}
+
 /// E34, ED-74: a query has several lines: from the button, from Cmd+Shift+Enter and from the clipboard.
 #[test]
 fn e34_ed74_a_query_has_several_lines() {
@@ -670,14 +917,7 @@ fn e34_ed74_a_query_has_several_lines() {
     type_text(&mut rt, "a");
     found(&mut rt);
     let height = rect(&rt, QUERY)[3];
-    let primary = Mods {
-        cmd: true,
-        logo: cfg!(target_os = "macos"),
-        ctrl: !cfg!(target_os = "macos"),
-        shift: true,
-        ..Mods::NONE
-    };
-    press(&mut rt, Key::Enter, primary);
+    press(&mut rt, Key::Enter, new_line());
     type_text(&mut rt, "c");
     found(&mut rt);
     assert_eq!(query(&rt), "a\nc");
@@ -718,7 +958,11 @@ fn e34_ed76_the_matches_get_carets() {
     assert_eq!(selections(&rt), [(6, 8), (0, 2), (3, 5)]);
     click(&mut rt, ADD_NEXT);
     found(&mut rt);
-    assert_eq!(selections(&rt).len(), 3, "every match has its caret");
+    assert_eq!(
+        selections(&rt),
+        [(6, 8), (0, 2), (3, 5)],
+        "every match has its caret"
+    );
     assert_eq!(focused(&mut rt).as_deref(), Some(QUERY));
     click(&mut rt, view::SELECT_ALL);
     found(&mut rt);
@@ -727,6 +971,13 @@ fn e34_ed76_the_matches_get_carets() {
     type_text(&mut rt, "x");
     settle(&mut rt, 2);
     assert_eq!(front_text(&rt), "x x x\n");
+    // The keys do it from the panel too, and it closes.
+    press_keys(&mut rt, "cmd-f");
+    type_text(&mut rt, "X");
+    found(&mut rt);
+    press_keys(&mut rt, "ctrl-cmd-g");
+    found(&mut rt);
+    assert_eq!((selections(&rt).len(), is_open(&rt)), (3, false));
 }
 
 /// E34, ED-77: the word at the caret is looked for without the panel, as a whole word in its case; Find Next goes on with
@@ -741,7 +992,11 @@ fn e34_ed77_the_word_at_the_caret_is_looked_for() {
     next(&mut rt, super::NEXT_OF_WORD);
     assert_eq!(selection(&rt), (10, "id".into()));
     next(&mut rt, super::NEXT_OF_WORD);
-    assert_eq!(selection(&rt).0, 0, "round the end, still a whole word");
+    assert_eq!(selection(&rt).0, 0, "round the end");
+    next(&mut rt, super::NEXT_OF_WORD);
+    assert_eq!(selection(&rt).0, 10, "still a whole word");
+    next(&mut rt, super::NEXT_OF_WORD);
+    assert_eq!(selection(&rt).0, 0);
     next(&mut rt, super::PREVIOUS_OF_WORD);
     assert_eq!(selection(&rt).0, 10);
     press_keys(&mut rt, "cmd-g");
@@ -752,6 +1007,21 @@ fn e34_ed77_the_word_at_the_caret_is_looked_for() {
     found(&mut rt);
     assert_eq!(query(&rt), "id");
     assert_eq!(counter(&rt), "1/4", "no switch is on");
+    // The open panel takes the word with its switches.
+    select(&mut rt, 8..8);
+    next(&mut rt, super::NEXT_OF_WORD);
+    assert_eq!((query(&rt), counter(&rt)), ("ID".into(), "1/1".into()));
+    assert!(panel(front(&rt)).unwrap().is_on(Switch::WholeWords));
+    // What is typed is what Find Next looks for from then on.
+    press_keys(&mut rt, "alt-w");
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "ids");
+    found(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    select(&mut rt, 0..0);
+    press_keys(&mut rt, "cmd-g");
+    found(&mut rt);
+    assert_eq!(selection(&rt), (3, "ids".into()));
 }
 
 /// Two splits with one document, `text`, whose left tab has the panel open with the query `ab`. The numbers of the tabs.
