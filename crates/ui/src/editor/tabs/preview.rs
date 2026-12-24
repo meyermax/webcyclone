@@ -4,6 +4,7 @@
 //!
 //! Which tab it is each bar knows ([`super::strip::Strip::preview`]).
 
+use super::pins;
 use webcyclone_core::{
     ErrorCode,
     api::{commands::Argument, errors::ApiError, values::Value},
@@ -106,6 +107,7 @@ fn show(editor: &mut Editor, id: u64, is_new: bool) {
     if let Some(replaced) = replaced {
         ask_to_close(editor, replaced);
     }
+    pins::keep_the_limit(editor);
 }
 
 /// Somebody opened the file of a tab: it is not a preview any more, and the file that is still read does not come over
@@ -121,6 +123,7 @@ pub(in crate::editor) fn asked_for(editor: &mut Editor, id: u64) {
         // the preview: the one before it goes all the same.
         close_the_preview(editor);
     }
+    pins::keep_the_limit(editor);
 }
 
 /// The preview of the group the person works in goes, unless they edited it.

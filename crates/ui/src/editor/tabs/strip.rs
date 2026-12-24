@@ -81,6 +81,9 @@ pub const NEXT_CHOICES: [(&str, &str, Next); 3] = [
 /// The setting of [`Rules::at_the_end`].
 pub const AT_THE_END: &str = "editor.tabs-open-at-the-end";
 
+/// The tabs of a bar are in the order of the alphabet (ED-12), wherever they opened or were dragged.
+pub const SORTED: &str = "editor.tabs-sort-alphabetically";
+
 impl Strip {
     /// The tabs from the left.
     pub fn order(&self) -> &[u64] {
@@ -159,6 +162,14 @@ impl Strip {
         }
     }
 
+    /// The nearest gap a tab may go into, one of another bar too, which is not pinned here.
+    pub fn nearest_gap(&self, id: u64, gap: usize) -> usize {
+        match self.is_pinned(id) {
+            true => gap.min(self.pins()),
+            false => gap.clamp(self.pins(), self.order.len()),
+        }
+    }
+
     /// Moves a tab into the gap `gap` between the tabs as they are now, 0 before the first one: a pinned tab stays among
     /// the pinned ones, and the others stay out of them. A preview that was moved stays for good. Returns whether the
     /// order changed.
@@ -166,11 +177,7 @@ impl Strip {
         let Some(at) = self.at(id) else {
             return false;
         };
-        let (first, last) = match self.is_pinned(id) {
-            true => (0, self.pins()),
-            false => (self.pins(), self.order.len()),
-        };
-        let gap = gap.clamp(first, last);
+        let gap = self.nearest_gap(id, gap);
         // Without the tab the gaps after it are one less.
         let to = if gap > at { gap - 1 } else { gap };
         if to == at {
@@ -180,6 +187,15 @@ impl Strip {
         self.order.insert(to, id);
         self.keep(id);
         true
+    }
+
+    /// The tabs in the order of their names, the pinned ones first. Whether the order changed.
+    pub fn sort(&mut self, name: impl Fn(u64) -> String) -> bool {
+        let mut order = self.order.clone();
+        order.sort_by_cached_key(|id| (!self.is_pinned(*id), name(*id)));
+        let changed = order != self.order;
+        self.order = order;
+        changed
     }
 
     /// The tab is in front now.
@@ -305,6 +321,19 @@ mod tests {
         assert_eq!(strip.order(), [1, 4, 2, 3, 5]);
         strip.open(2, beside(5));
         assert_eq!(strip.order(), [1, 4, 2, 3, 5], "it is there already");
+    }
+
+    /// ED-12, ED-08: the order of the names, among the pinned tabs and among the others; tabs with one name stay as they
+    /// are.
+    #[test]
+    fn e53_the_tabs_are_sorted_by_their_names() {
+        let mut strip = strip(5);
+        strip.pin(4, true);
+        strip.pin(2, true);
+        let name = |id: u64| ["", "d", "e", "c", "a", "c"][id as usize].to_owned();
+        assert!(strip.sort(name));
+        assert_eq!(strip.order(), [4, 2, 3, 5, 1]);
+        assert!(!strip.sort(name), "they are in order already");
     }
 
     /// ED-07: the next preview takes the place of the one before it; a tab opened for good, kept or moved is not

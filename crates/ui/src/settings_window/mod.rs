@@ -98,7 +98,7 @@ pub struct SettingsWindow {
     news: (Sender<News>, Receiver<News>),
     /// The families the font of the code is chosen from, once the system named them.
     families: Vec<String>,
-    /// The editor of the system; the tests put another one here.
+    /// The one of the project ([`crate::project::Startup::open_file`]): without a project there is no file to open.
     pub open_file: OpenFile,
 }
 
@@ -110,10 +110,7 @@ impl Default for SettingsWindow {
             changes: None,
             news: async_channel::unbounded(),
             families: fonts::CARRIED.map(str::to_owned).to_vec(),
-            open_file: Arc::new(|file, project| {
-                // What the system says goes nowhere: the person sees that nothing opened.
-                let _ = webcyclone_core::open_with_the_system(file, project);
-            }),
+            open_file: Arc::new(|_, _| {}),
         }
     }
 }
@@ -173,6 +170,7 @@ impl SettingsWindow {
         };
         Self {
             changes: Some(changes),
+            open_file: project.open_file.clone(),
             ..Self::default()
         }
     }

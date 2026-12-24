@@ -10,7 +10,9 @@ use webcyclone_core::{
 
 use super::{
     drag::{GAP_KEY, SPLIT_KEY},
+    looks,
     overlay::{MENU, TYPED, item_key},
+    pins,
     popup::Line,
     preview, room,
 };
@@ -164,6 +166,13 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "—",
         "Copy Path",
         "Copy Path From Project Root",
+        "—",
+        "Split Right",
+        "Split and Move Right ⌘\\",
+        "Split Down",
+        "Split and Move Down",
+        "—",
+        "Pin Tab",
         "—",
         "Reopen Closed Tab",
         "—",
@@ -322,6 +331,39 @@ fn e2_the_commands_close_the_tabs_around_the_one_in_front() {
     }
 }
 
+/// ED-04, E22, E57: the read-only tabs are the ones of libraries and of files that may not be written; without any the
+/// menu has no item for them.
+#[test]
+fn e2_the_read_only_tabs_close_together() {
+    const LIBRARY: &str = "node_modules/lib/index.js";
+    let title = "Close All Read-Only Tabs".to_owned();
+    let project = files(&["a.ts", "b.ts", LIBRARY]);
+    let file = project.root().join("b.ts");
+    let mut permissions = fs::metadata(&file).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&file, permissions).unwrap();
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    assert!(!menu_of(&mut rt, "a.ts").contains(&title));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    let opens_both = |rt: &mut Runtime<State>| {
+        open(rt, LIBRARY);
+        open(rt, "b.ts");
+        wait_until(rt, "the lock", |s| s.editor.parts.kinds.locked.has("b.ts"));
+        settle(rt, 2);
+        assert_eq!(names(rt).len(), 3);
+    };
+    opens_both(&mut rt);
+    assert!(menu_of(&mut rt, "a.ts").contains(&title));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    choose(&mut rt, "a.ts", "close-read-only");
+    assert_eq!(names(&rt), ["a.ts"]);
+    opens_both(&mut rt);
+    done(&mut rt, parts::tabs::CLOSE_READ_ONLY_TABS);
+    assert_eq!(names(&rt), ["a.ts"]);
+}
+
 /// ED-04: the tabs whose text has changes stay when the unmodified ones close; the one the menu is of comes to the front,
 /// not the one beside the tab that was there.
 #[test]
@@ -396,10 +438,12 @@ fn many() -> Vec<String> {
     (1..=20).map(|at| format!("file-{at:02}.ts")).collect()
 }
 
+/// More tabs than the bar has room for, without a limit; `settings`: of the table `editor`.
 fn with_many_tabs(settings: &str) -> (TestProject, Runtime<State>) {
     let names = many();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let project = files(&names).file("a.ts", "text\n").settings(settings);
+    let settings = format!("[editor]\ntabs-limit = 0\n{settings}");
+    let project = files(&names).file("a.ts", "text\n").settings(&settings);
     let mut rt = with_tabs(&project, &names);
     settle(&mut rt, 60);
     (project, rt)
@@ -555,6 +599,44 @@ fn e1_the_list_goes_when_a_tab_closes() {
     assert!(rt.find(MENU).is_none());
 }
 
+/// ED-02, E26: the menu splits the editors with the tab it is about, not with the one in front. The only tab of a split does
+/// not move, and there is something to unsplit only when there are splits.
+#[test]
+fn e2_the_menu_splits_the_editors_with_its_tab() {
+    let names = ["a.ts", "b.ts", "c.ts"];
+    let project = files(&names);
+    let of_the_splits = |rt: &mut Runtime<State>, tab: &str| {
+        let items = menu_of(rt, tab).into_iter();
+        let items = items.filter(|item| item.contains("plit"));
+        let items = items.collect::<Vec<_>>().join(", ");
+        press(rt, Key::Escape, Mods::NONE);
+        settle(rt, 2);
+        items
+    };
+    for (item, after) in [
+        ("split-right", "[a.ts* b.ts c.ts] | [a.ts*!]"),
+        ("split-move-right", "[b.ts* c.ts] | [a.ts*!]"),
+        ("split-down", "[a.ts* b.ts c.ts] / [a.ts*!]"),
+        ("split-move-down", "[b.ts* c.ts] / [a.ts*!]"),
+    ] {
+        let mut rt = with_tabs(&project, &names);
+        choose(&mut rt, "a.ts", item);
+        assert_eq!(rt.state.editor.groups_shown(), after, "{item}");
+        if item == "split-move-right" {
+            assert_eq!(
+                of_the_splits(&mut rt, "a.ts"),
+                "Split Right, Split Down, Unsplit"
+            );
+            choose(&mut rt, "b.ts", "unsplit");
+            assert_eq!(rt.state.editor.groups_shown(), "[b.ts*! c.ts a.ts]");
+            assert_eq!(
+                of_the_splits(&mut rt, "b.ts"),
+                "Split Right, Split and Move Right ⌘\\, Split Down, Split and Move Down"
+            );
+        }
+    }
+}
+
 /// ED-01: the wheel scrolls the row; the tabs that come into sight leave the list.
 #[test]
 fn e1_the_row_of_the_tabs_scrolls() {
@@ -590,7 +672,7 @@ fn e1_the_tab_in_front_stays_in_sight_in_a_narrower_window() {
 /// ED-01: with several rows every tab is in the bar, which is as high as its rows, and nothing is hidden.
 #[test]
 fn e1_the_tabs_are_in_several_rows_when_the_person_wants_them() {
-    let (_project, mut rt) = with_many_tabs("[editor]\ntabs-layout = \"rows\"\n");
+    let (_project, mut rt) = with_many_tabs("tabs-layout = \"rows\"\n");
     let bar = element(&rt, "editor-tabs").rect;
     let rows = bar[3] / 32.;
     assert!(rows >= 2. && rows.fract() == 0., "{bar:?}");
@@ -619,7 +701,7 @@ fn e1_the_tabs_of_a_squeezed_row_get_narrower_first() {
     let width = |rt: &Runtime<State>, name: &str| element(rt, &tab_key(id_of(rt, name))).rect[2];
     let (_project, rt) = with_many_tabs("");
     let whole = width(&rt, "file-20.ts");
-    let (_project, mut rt) = with_many_tabs("[editor]\ntabs-layout = \"squeeze\"\n");
+    let (_project, mut rt) = with_many_tabs("tabs-layout = \"squeeze\"\n");
     open(&mut rt, "a.ts");
     settle(&mut rt, 60);
     let squeezed = width(&rt, "file-20.ts");
@@ -1195,4 +1277,269 @@ fn e23_each_split_has_its_preview() {
         .map(|group| group.strip().preview().is_some())
         .collect();
     assert_eq!(previews, [true, true]);
+}
+
+/// What a reader of the screen hears of the button of a tab.
+fn button_of(rt: &Runtime<State>, name: &str) -> String {
+    element_text(rt, &close_key(id_of(rt, name))).expect("the button of the tab")
+}
+
+/// ED-08: a pinned tab goes to the left, after the ones pinned before; its pin is in the place of the cross and takes the
+/// pin out. The tab does not come to the front for it.
+#[test]
+fn e24_a_tab_is_pinned_and_unpinned() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    let project = files(&all);
+    let mut rt = with_tabs(&project, &all);
+    let items = menu_of(&mut rt, "c.ts");
+    assert!(items.contains(&"Pin Tab".to_owned()) && !items.contains(&"Unpin Tab".to_owned()));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    choose(&mut rt, "c.ts", "pin");
+    choose(&mut rt, "b.ts", "pin");
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("c.ts b.ts a.ts d.ts".into(), "d.ts")
+    );
+    assert!(button_of(&rt, "c.ts").contains("Unpin c.ts"));
+    assert!(button_of(&rt, "a.ts").contains("Close a.ts"));
+    let items = menu_of(&mut rt, "c.ts");
+    assert!(items.contains(&"Unpin Tab".to_owned()) && !items.contains(&"Pin Tab".to_owned()));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+
+    let pin = close_key(id_of(&rt, "c.ts"));
+    click(&mut rt, &pin);
+    settle(&mut rt, 2);
+    assert_eq!(
+        names(&rt),
+        ["b.ts", "c.ts", "a.ts", "d.ts"],
+        "the first of the others"
+    );
+    // The command is about the tab in front, there and back.
+    click_tab(&mut rt, "d.ts");
+    done(&mut rt, pins::PIN);
+    assert_eq!(names(&rt), ["b.ts", "d.ts", "c.ts", "a.ts"]);
+    done(&mut rt, pins::PIN);
+    assert!(!rt.state.editor.is_pinned(id_of(&rt, "d.ts")));
+    // A new tab does not get among the pinned ones.
+    click_tab(&mut rt, "b.ts");
+    choose(&mut rt, "d.ts", "pin");
+    fs::write(project.root().join("e.ts"), "text\n").unwrap();
+    open(&mut rt, "e.ts");
+    assert_eq!(names(&rt), ["b.ts", "d.ts", "e.ts", "c.ts", "a.ts"]);
+}
+
+/// ED-03, ED-08: Close Other Tabs and Close All but Pinned leave the pinned ones, Close All Tabs does not; without a pinned
+/// tab the menu does not have the second one.
+#[test]
+fn e24_the_pinned_tabs_outlive_the_others() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    let project = files(&all);
+    let but_pinned = "Close All but Pinned".to_owned();
+    for (item, left) in [
+        ("close-others", vec!["b.ts", "c.ts"]),
+        ("close-all-but-pinned", vec!["b.ts"]),
+        ("close-all", vec![]),
+    ] {
+        let mut rt = with_tabs(&project, &all);
+        assert!(!menu_of(&mut rt, "c.ts").contains(&but_pinned));
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt, 2);
+        choose(&mut rt, "b.ts", "pin");
+        assert!(menu_of(&mut rt, "c.ts").contains(&but_pinned));
+        // The items under the new one have moved to their places.
+        settle(&mut rt, 30);
+        click(&mut rt, &item_key(item));
+        settle(&mut rt, 2);
+        assert_eq!(names(&rt), left, "{item}");
+    }
+    let mut rt = with_tabs(&project, &all);
+    choose(&mut rt, "b.ts", "pin");
+    click_tab(&mut rt, "c.ts");
+    done(&mut rt, pins::CLOSE_ALL_BUT_PINNED);
+    assert_eq!(names(&rt), ["b.ts"]);
+}
+
+/// ED-08, ED-11: a pinned tab is dragged among the pinned ones only, and the others do not get among them.
+#[test]
+fn e24_a_drag_does_not_mix_the_pinned_tabs_with_the_others() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    let project = files(&all);
+    let mut rt = with_tabs(&project, &all);
+    choose(&mut rt, "a.ts", "pin");
+    choose(&mut rt, "b.ts", "pin");
+    // The line is where the tab lands, not under the pointer.
+    let is_before_c = |rt: &Runtime<State>| {
+        let line = element(rt, GAP_KEY).rect[0];
+        (line - element(rt, &tab_key(id_of(rt, "c.ts"))).rect[0]).abs() < 2.
+    };
+    let to = half(&rt, "d.ts", true);
+    drag_to(&mut rt, "a.ts", to);
+    assert!(is_before_c(&rt));
+    drop_at(&mut rt, to);
+    assert_eq!(names(&rt), ["b.ts", "a.ts", "c.ts", "d.ts"]);
+    let to = half(&rt, "b.ts", false);
+    drag_to(&mut rt, "d.ts", to);
+    assert!(is_before_c(&rt));
+    drop_at(&mut rt, to);
+    assert_eq!(names(&rt), ["b.ts", "a.ts", "d.ts", "c.ts"]);
+}
+
+/// ED-08: with the setting the pinned tabs have a row of their own over the others, as long as there are others.
+#[test]
+fn e24_the_pinned_tabs_have_a_row_of_their_own_when_the_person_wants_it() {
+    let project = files(&["a.ts", "b.ts"]);
+    let project = project.settings("[editor]\ntabs-pinned-row = true\n");
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    let at = |rt: &Runtime<State>, key: &str| element(rt, key).rect;
+    let tab = |rt: &Runtime<State>, name: &str| at(rt, &tab_key(id_of(rt, name)));
+    assert_eq!(at(&rt, "editor-tabs")[3], 32.);
+    choose(&mut rt, "b.ts", "pin");
+    settle(&mut rt, 2);
+    let bar = at(&rt, "editor-tabs");
+    assert_eq!(bar[3], 64.);
+    let (a, b) = (tab(&rt, "a.ts"), tab(&rt, "b.ts"));
+    assert_eq!((b[1], a[1]), (bar[1], bar[1] + 32.));
+    assert_eq!(a[0], b[0], "both rows begin at one place");
+    choose(&mut rt, "a.ts", "pin");
+    settle(&mut rt, 2);
+    assert_eq!(at(&rt, "editor-tabs")[3], 32., "no others");
+
+    // Without the setting they share the row.
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    choose(&mut rt, "b.ts", "pin");
+    settle(&mut rt, 2);
+    assert_eq!(at(&rt, "editor-tabs")[3], 32.);
+}
+
+/// ED-09: a tab over the limit closes the one that was not in front for the longest time, not a pinned one and not one
+/// that would ask about its changes.
+#[test]
+fn e24_the_tabs_over_the_limit_close() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"];
+    let project = files(&all).settings("[editor]\ntabs-limit = 3\nautosave = false\n");
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    click_tab(&mut rt, "a.ts");
+    open(&mut rt, "d.ts");
+    assert_eq!(
+        names(&rt),
+        ["a.ts", "d.ts", "c.ts"],
+        "b.ts was in front before the others"
+    );
+    choose(&mut rt, "c.ts", "pin");
+    open(&mut rt, "e.ts");
+    assert_eq!(
+        names(&rt),
+        ["c.ts", "a.ts", "d.ts", "e.ts"],
+        "a pinned one does not count"
+    );
+    click_tab(&mut rt, "a.ts");
+    typed(&mut rt, "1");
+    settle(&mut rt, 1);
+    click_tab(&mut rt, "e.ts");
+    click_tab(&mut rt, "d.ts");
+    open(&mut rt, "f.ts");
+    assert_eq!(
+        names(&rt),
+        ["c.ts", "a.ts", "d.ts", "f.ts"],
+        "a.ts has changes"
+    );
+    assert_eq!(rt.state.editor.closing, None);
+    // A preview is a tab too, and the one it replaces does not count.
+    preview(&mut rt, "e.ts");
+    assert_eq!(names(&rt), ["c.ts", "a.ts", "f.ts", "e.ts"]);
+    preview(&mut rt, "b.ts");
+    assert_eq!(names(&rt), ["c.ts", "a.ts", "f.ts", "b.ts"]);
+}
+
+/// ED-09: without a setting of the person a bar has ten tabs at most.
+#[test]
+fn e24_ten_tabs_are_the_limit_by_default() {
+    let names_of_all = many();
+    let all: Vec<&str> = names_of_all.iter().map(String::as_str).collect();
+    let project = files(&all);
+    let rt = with_tabs(&project, &all[..12]);
+    assert_eq!(names(&rt), all[2..12]);
+}
+
+/// The name that is painted in the tab of a document.
+fn name_in(rt: &Runtime<State>, name: &str) -> String {
+    let tab = element(rt, &tab_key(id_of(rt, name)));
+    let elements = rt.elements().into_iter();
+    let mut texts = elements.filter(|it| it.path.starts_with(&tab.path));
+    texts.find_map(|it| it.text).expect("the name")
+}
+
+/// ED-15: the person chooses what a tab shows: the icon, the extension, the mark of changes and the place of the cross.
+#[test]
+fn e53_a_tab_looks_as_the_person_wants() {
+    let window_with = |settings: &str| {
+        let settings = format!("[editor]\nautosave = false\n{settings}");
+        let project = files(&["a.ts", "b.ts"]).settings(&settings);
+        let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+        typed(&mut rt, "1");
+        settle(&mut rt, 2);
+        (project, rt)
+    };
+    let left = |rt: &Runtime<State>, key: &str| element(rt, key).rect[0];
+    let icon = |rt: &Runtime<State>| tab_icon_key(id_of(rt, "a.ts"));
+    let close = |rt: &Runtime<State>| close_key(id_of(rt, "a.ts"));
+    let has =
+        |rt: &Runtime<State>, key: &str| rt.elements().iter().any(|it| it.path.ends_with(key));
+
+    let (_project, rt) = window_with("");
+    assert_eq!(
+        (name_in(&rt, "a.ts"), name_in(&rt, "b.ts")),
+        ("a.ts".into(), "*b.ts".into())
+    );
+    assert!(left(&rt, &icon(&rt)) < left(&rt, &close(&rt)));
+
+    let (_project, rt) =
+        window_with("tabs-icons = false\ntabs-extensions = false\ntabs-mark-modified = false\n");
+    assert_eq!(
+        (name_in(&rt, "a.ts"), name_in(&rt, "b.ts")),
+        ("a".into(), "b".into())
+    );
+    assert!(!has(&rt, &icon(&rt)) && has(&rt, &close(&rt)));
+    assert!(button_of(&rt, "a.ts").contains("Close a.ts"));
+
+    let (_project, rt) = window_with("tabs-close-button = \"left\"\n");
+    assert!(left(&rt, &close(&rt)) < left(&rt, &icon(&rt)));
+
+    // A pin says that the tab is pinned, so it stays.
+    let (_project, mut rt) = window_with("tabs-close-button = \"hidden\"\n");
+    assert!(!has(&rt, &close(&rt)));
+    choose(&mut rt, "a.ts", "pin");
+    settle(&mut rt, 2);
+    assert!(button_of(&rt, "a.ts").contains("Unpin a.ts"));
+}
+
+/// ED-15: a name that begins with a dot has no extension to hide.
+#[test]
+fn e53_the_extension_of_a_name() {
+    let names = ["a.ts", "a.test.ts", ".gitignore", "Makefile"];
+    let shown = names.map(looks::without_extension);
+    assert_eq!(shown, ["a", "a.test", ".gitignore", "Makefile"]);
+}
+
+/// ED-12: the tabs are in the order of the alphabet, the pinned ones among themselves, however they opened or where they
+/// were dragged.
+#[test]
+fn e53_the_tabs_are_in_the_order_of_the_alphabet() {
+    let all = ["c.ts", "B.ts", "a.ts", "d.ts"];
+    let project = files(&all).settings("[editor]\ntabs-sort-alphabetically = true\n");
+    let mut rt = with_tabs(&project, &all);
+    assert_eq!(names(&rt), ["a.ts", "B.ts", "c.ts", "d.ts"]);
+    let to = half(&rt, "a.ts", false);
+    drag_to(&mut rt, "d.ts", to);
+    drop_at(&mut rt, to);
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt), ["a.ts", "B.ts", "c.ts", "d.ts"]);
+    for name in ["d.ts", "B.ts"] {
+        choose(&mut rt, name, "pin");
+        settle(&mut rt, 2);
+    }
+    assert_eq!(names(&rt), ["B.ts", "d.ts", "a.ts", "c.ts"]);
 }

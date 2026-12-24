@@ -10,7 +10,7 @@ use rune::{Align, El, HasPopup, ScrollPos, Side, Tx, row};
 use rust_i18n::t;
 use webcyclone_core::api::{settings::Settings as _, values::Value};
 
-use super::{menu, popup::Popup};
+use super::{menu, pins, popup::Popup};
 use crate::{
     editor::{Editor, bar::tab_key, splits::layout::GroupId},
     icons, look,
@@ -121,26 +121,36 @@ pub fn button_key(bar: Bar) -> String {
     format!("hidden-tabs-{bar}")
 }
 
+/// A tab that says where it was laid out.
+fn placed(id: u64, tab: El) -> El {
+    tab.on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+        s.editor.parts.tabs.room.tabs.insert(id, rect);
+        // What is drawn does not depend on it: the list asks when it opens.
+        tx.live_only();
+    })
+}
+
+/// Tabs in as many rows as they need, each as high as the bar with one of them.
+pub fn rows(tabs: Vec<(u64, El)>, inset: f32) -> El {
+    let tabs = tabs.into_iter();
+    let tabs = tabs.map(|(id, tab)| placed(id, tab.h(look::TAB_BAR_HEIGHT)));
+    row().w_full().pl(inset).flex_wrap().children(tabs)
+}
+
 /// The tabs of a bar in their room, and the button when they need more. `inset`: before the first tab.
 pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
     let layout = layout(&s.editor);
+    if layout == Layout::Rows {
+        return vec![rows(tabs, inset)];
+    }
     let count = tabs.len();
     let tabs = tabs.into_iter().map(|(id, tab)| {
         let tab = match layout {
-            Layout::Scroll => tab,
             Layout::Squeeze => tab.shrink().min_w(NARROWEST),
-            // A row is as high as the bar with one of them.
-            Layout::Rows => tab.h(look::TAB_BAR_HEIGHT),
+            _ => tab,
         };
-        tab.on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
-            s.editor.parts.tabs.room.tabs.insert(id, rect);
-            // What is drawn does not depend on it: the list asks when it opens.
-            tx.live_only();
-        })
+        placed(id, tab)
     });
-    if layout == Layout::Rows {
-        return vec![row().w_full().pl(inset).flex_wrap().children(tabs)];
-    }
     let mut content = row().h_full().pl(inset).children(tabs);
     // What scrolls is as wide as its tabs are, unless it is given a width: the one the row had when it was laid out last.
     let known = s.editor.parts.tabs.room.rows.get(&bar);
@@ -229,7 +239,11 @@ pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
     let Some(group) = parts.splits.layout().group(bar) else {
         return;
     };
-    let hidden = parts.tabs.room.hidden(bar, group.tabs());
+    let mut hidden = parts.tabs.room.hidden(bar, group.tabs());
+    if pins::have_a_row(&s.editor) {
+        // Their row shows every one of them.
+        hidden.retain(|tab| !group.strip().is_pinned(*tab));
+    }
     let popup = Popup::list(menu::items_of(s, hidden));
     menu::show(s, popup, menu::About::Bar(bar), tx);
 }

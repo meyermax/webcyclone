@@ -42,6 +42,8 @@ pub struct TestProject {
     register_plugins_with_views: RegisterPluginsWithViews,
     /// What `editor.reveal-file` would show in the file manager.
     revealed: Arc<Mutex<Vec<PathBuf>>>,
+    /// What would open in the applications of the system.
+    opened: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl Default for TestProject {
@@ -65,6 +67,7 @@ impl TestProject {
             register_plugins: |_, _| Vec::new(),
             register_plugins_with_views: |_, _| (Vec::new(), Vec::new()),
             revealed: Arc::default(),
+            opened: Arc::default(),
         }
     }
 
@@ -72,6 +75,12 @@ impl TestProject {
     pub fn revealed(&self) -> Vec<PathBuf> {
         let revealed = self.revealed.lock();
         revealed.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// What the window opened in the applications of the system so far.
+    pub fn opened_outside(&self) -> Vec<PathBuf> {
+        let opened = self.opened.lock();
+        opened.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// With the plugins of a build: `webcyclone_app::register_builtin_plugins` in the tests of the application.
@@ -113,7 +122,7 @@ impl TestProject {
     /// What the window opens the project with: no network, the secrets in memory, a `PATH` of the system only, the
     /// pool of the process.
     pub fn startup(&self) -> Startup {
-        let revealed = self.revealed.clone();
+        let (revealed, opened) = (self.revealed.clone(), self.opened.clone());
         let reveal = move |file: &Path| {
             let mut revealed = revealed.lock().unwrap_or_else(PoisonError::into_inner);
             revealed.push(file.to_owned());
@@ -130,6 +139,10 @@ impl TestProject {
             user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
             runtime: None,
             reveal: Some(Arc::new(reveal)),
+            open_file: Arc::new(move |file, _| {
+                let mut opened = opened.lock().unwrap_or_else(PoisonError::into_inner);
+                opened.push(file.to_owned());
+            }),
             shared: None,
         }
     }
@@ -511,6 +524,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
         runtime: None,
         reveal: Some(Arc::new(|_: &Path| Ok(()))),
+        open_file: Arc::new(|_, _| {}),
         shared: None,
     }
 }

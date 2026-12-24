@@ -1,7 +1,10 @@
 //! The tabs of a bar: the menu of a tab, the ones that close together, the names of files that are called the same, the
 //! pinned ones, the preview, the limit (E1–E3, E23–E25, E53).
 
-use std::{collections::VecDeque, path::Path};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+};
 
 use rune::Tx;
 use webcyclone_core::api::{
@@ -19,19 +22,20 @@ use crate::{
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
         tabs::{
-            drag, menu, overlay, preview, room,
+            drag, looks, menu, overlay, pins, preview, room,
             strip::{self, Group, Rules},
         },
     },
     window::State,
 };
 
-/// Every tab of the bar, the ones at a side of the tab in front, the ones whose files have no changes (ED-03, ED-04). They
-/// have no keys, as in WebStorm.
+/// Every tab of the bar, the ones at a side of the tab in front, the ones whose files have no changes, the ones of
+/// libraries and of files that may not be written (ED-03, ED-04). They have no keys, as in WebStorm.
 pub const CLOSE_ALL_TABS: &str = "editor.close-all-tabs";
 pub const CLOSE_TABS_TO_THE_LEFT: &str = "editor.close-tabs-to-the-left";
 pub const CLOSE_TABS_TO_THE_RIGHT: &str = "editor.close-tabs-to-the-right";
 pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
+pub const CLOSE_READ_ONLY_TABS: &str = "editor.close-read-only-tabs";
 /// The list of the tabs of the bar that are out of sight (ED-01).
 pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
 
@@ -69,7 +73,7 @@ pub(super) const PART: Part = Part {
     poll: |s, _, tx| {
         let rules = rules(&s.editor);
         s.editor.parts.splits.obey(rules);
-        let changed = preview::poll(&mut s.editor);
+        let changed = preview::poll(&mut s.editor) | sort(&mut s.editor);
         room::poll(&mut s.editor, tx) | changed
     },
     opened: |editor, id| editor.parts.tabs.made_last = Some(id),
@@ -95,8 +99,14 @@ fn contributions() -> Vec<Contribution> {
             CLOSE_UNMODIFIED_TABS,
             "editor.tab.commands.close_unmodified",
         ),
+        (CLOSE_READ_ONLY_TABS, "editor.tab.commands.close_read_only"),
         (SHOW_HIDDEN_TABS, "editor.tab.commands.show_hidden"),
         (preview::KEEP, "editor.tab.commands.keep_open"),
+        (pins::PIN, "editor.tab.commands.pin"),
+        (
+            pins::CLOSE_ALL_BUT_PINNED,
+            "editor.tab.commands.close_all_but_pinned",
+        ),
     ];
     let commands = commands.into_iter().map(|(id, title_key)| {
         Command {
@@ -160,7 +170,47 @@ fn contributions() -> Vec<Contribution> {
     );
     let double_click = switch(DOUBLE_CLICK_HIDES, true, "editor.tab.settings.double_click");
     let show_chosen = switch(preview::SETTING, false, "editor.tab.settings.preview");
-    let settings = [layout, next, at_the_end, show_chosen, double_click];
+    let pinned_row = switch(pins::ROW_SETTING, false, "editor.tab.settings.pinned_row");
+    let limit = Setting {
+        key: pins::LIMIT_SETTING.into(),
+        kind: ValueKind::Integer,
+        default: Value::Integer(pins::LIMIT),
+        description_key: "editor.tab.settings.limit".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let sorted = switch(strip::SORTED, false, "editor.tab.settings.sorted");
+    let icons = switch(looks::ICONS, true, "editor.tab.settings.icons");
+    let extensions = switch(looks::EXTENSIONS, true, "editor.tab.settings.extensions");
+    let mark = switch(
+        looks::MARK_MODIFIED,
+        true,
+        "editor.tab.settings.mark_modified",
+    );
+    let cross = Setting {
+        key: looks::CROSS.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(looks::CROSSES[0].0.into()),
+        description_key: "editor.tab.settings.close_button".into(),
+        choices: looks::CROSSES
+            .map(|(value, title_key, _)| choice((value, title_key)))
+            .into(),
+        program: false,
+    };
+    let settings = [
+        layout,
+        pinned_row,
+        icons,
+        extensions,
+        mark,
+        cross,
+        next,
+        at_the_end,
+        sorted,
+        show_chosen,
+        limit,
+        double_click,
+    ];
     commands.chain(settings.map(Into::into)).collect()
 }
 
@@ -175,6 +225,26 @@ fn rules(editor: &Editor) -> Rules {
         next: next.map(|(.., next)| next).unwrap_or_default(),
         at_the_end: value(strip::AT_THE_END) == Some(Value::Boolean(true)),
     }
+}
+
+/// The bars in the order of the alphabet, when the person wants it. Whether an order changed.
+fn sort(editor: &mut Editor) -> bool {
+    let link = editor.link.as_ref();
+    let is_sorted = link.and_then(|link| link.settings.get(strip::SORTED.into()).ok());
+    if is_sorted != Some(Value::Boolean(true)) {
+        return false;
+    }
+    let groups = editor.parts.splits.layout().groups().into_iter();
+    let tabs = groups.flat_map(|group| group.tabs().iter().copied());
+    let name = |id: u64| {
+        let of_a_view = || editor.views.iter().find(|tab| tab.id == id);
+        let document = editor.tab(id).map(|tab| tab.title().to_owned());
+        let name = document.or_else(|| Some(of_a_view()?.title()));
+        name.unwrap_or_default().to_lowercase()
+    };
+    let names: HashMap<u64, String> = tabs.map(|id| (id, name(id))).collect();
+    let splits = &mut editor.parts.splits;
+    splits.sort(|id| names.get(&id).cloned().unwrap_or_default())
 }
 
 /// What the person chose for a double click on a tab.
@@ -227,12 +297,19 @@ fn run(
         CLOSE_ALL_TABS => close_together(editor, Group::All, editor.front),
         CLOSE_TABS_TO_THE_LEFT => close_together(editor, Group::ToTheLeft, editor.front),
         CLOSE_TABS_TO_THE_RIGHT => close_together(editor, Group::ToTheRight, editor.front),
+        pins::PIN => {
+            if let Some(front) = editor.front {
+                pins::turn(editor, front);
+            }
+        }
+        pins::CLOSE_ALL_BUT_PINNED => close_together(editor, Group::AllButPinned, editor.front),
         preview::KEEP => {
             if let Some(front) = editor.front {
                 editor.parts.splits.keep(front);
             }
         }
         CLOSE_UNMODIFIED_TABS => close_together(editor, Group::Unmodified, editor.front),
+        CLOSE_READ_ONLY_TABS => close_together(editor, Group::ReadOnly, editor.front),
         _ => return None,
     }
     Some(Ok(()))

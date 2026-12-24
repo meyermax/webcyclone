@@ -123,6 +123,8 @@ pub(crate) struct TabPlace {
     pub caret: Position,
     /// How far its text is scrolled, 0 or more each way.
     pub scroll: (f32, f32),
+    /// Pinned in its bar (ED-08).
+    pub is_pinned: bool,
 }
 
 /// The tabs of a project in their order, and the one in front by its path.
@@ -516,6 +518,7 @@ fn tab(table: &Table) -> Option<TabPlace> {
         path: path.to_owned(),
         caret: Position::new(number("line"), number("character")),
         scroll: (scroll(table.get("scroll-x")), scroll(table.get("scroll-y"))),
+        is_pinned: table.get("pinned").and_then(Value::as_bool) == Some(true),
     })
 }
 
@@ -535,6 +538,9 @@ fn tab_table(tab: &TabPlace) -> Table {
         "scroll-y".into(),
         Value::Float(0. - f64::from(tab.scroll.1)),
     );
+    if tab.is_pinned {
+        table.insert("pinned".into(), Value::Boolean(true));
+    }
     table
 }
 
@@ -735,6 +741,7 @@ mod tests {
                     path: "src/main.ts".into(),
                     caret: Position::new(3, 4),
                     scroll: (2., 120.5),
+                    is_pinned: true,
                 }],
                 active: Some("src/main.ts".into()),
                 splits: None,
@@ -829,6 +836,7 @@ mod tests {
             path: (*path).into(),
             caret: Position::new(at as u32 + 1, 2),
             scroll: (0., 18.5),
+            is_pinned: at == 0,
         };
         Kept::Group {
             tabs: paths.iter().enumerate().map(tab).collect(),
@@ -1069,6 +1077,7 @@ mod tests {
             ),
             caret: Position::new(1234, 56),
             scroll: (0., 45678.5),
+            is_pinned: true,
         };
         let project = |n: usize| ProjectState {
             root: format!("/Users/someone/work/clients/project-number-{n:02}").into(),

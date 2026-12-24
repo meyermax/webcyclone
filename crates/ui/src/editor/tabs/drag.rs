@@ -56,6 +56,9 @@ pub fn bar(bar: Bar, view: El) -> El {
             let target = hover.point().and_then(|at| {
                 let tab = dragged(s, hover.payload())?;
                 let gap = gap_at(&s.editor, bar, at);
+                let group = s.editor.parts.splits.layout().group(bar)?;
+                // Where it lands: the pinned tabs and the others do not mix (ED-08).
+                let gap = group.strip().nearest_gap(tab, gap);
                 goes(&s.editor, tab, bar, gap).then_some(Target {
                     bar,
                     gap: Some(gap),

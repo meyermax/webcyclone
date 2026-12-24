@@ -12,6 +12,7 @@ use rust_i18n::t;
 use webcyclone_core::api::commands::{Argument, Command};
 
 use super::{
+    pins,
     popup::{Item, Popup},
     preview,
     room::Bar,
@@ -27,9 +28,12 @@ use crate::{
         files::REVEAL_FILE,
         history,
         parts::tabs as part,
-        plugin, take_focus,
+        plugin,
+        splits::commands as splits,
+        take_focus,
     },
     navigation,
+    plugin::{SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_RIGHT},
     tool_windows::shown_keys,
     window::State,
 };
@@ -45,6 +49,10 @@ pub enum Act {
     CloseTogether(Group),
     CopyPath,
     CopyPathFromProjectRoot,
+    /// The splits of the editors with this tab (E26).
+    Split(Split),
+    Pin,
+    Unpin,
     /// The preview stays.
     KeepOpen,
     ReopenClosedTab,
@@ -55,18 +63,37 @@ pub enum Act {
     Show(u64),
 }
 
+/// What the menu does with the splits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Split {
+    Right,
+    MoveRight,
+    Down,
+    MoveDown,
+    Unsplit,
+}
+
 /// The items of the menu in the order of WebStorm, a line between two groups.
-const GROUPS: [&[Act]; 6] = [
+const GROUPS: [&[Act]; 7] = [
     &[
         Act::Close,
         Act::CloseTogether(Group::Others),
         Act::CloseTogether(Group::All),
         Act::CloseTogether(Group::Unmodified),
+        Act::CloseTogether(Group::AllButPinned),
+        Act::CloseTogether(Group::ReadOnly),
         Act::CloseTogether(Group::ToTheLeft),
         Act::CloseTogether(Group::ToTheRight),
     ],
     &[Act::CopyPath, Act::CopyPathFromProjectRoot],
-    &[Act::KeepOpen],
+    &[
+        Act::Split(Split::Right),
+        Act::Split(Split::MoveRight),
+        Act::Split(Split::Down),
+        Act::Split(Split::MoveDown),
+        Act::Split(Split::Unsplit),
+    ],
+    &[Act::Pin, Act::Unpin, Act::KeepOpen],
     &[Act::ReopenClosedTab],
     &[Act::RenameFile],
     &[Act::RevealInFinder, Act::OpenInTerminal],
@@ -96,13 +123,15 @@ impl Act {
             Self::Close => ("close", Some(plugin::CLOSE_TAB)),
             Self::CloseTogether(group) => match group {
                 Group::All => ("close-all", Some(part::CLOSE_ALL_TABS)),
-                Group::AllButPinned => ("close-all-but-pinned", None),
+                Group::AllButPinned => ("close-all-but-pinned", Some(pins::CLOSE_ALL_BUT_PINNED)),
                 Group::Others => ("close-others", Some(plugin::CLOSE_OTHER_TABS)),
                 Group::ToTheLeft => ("close-left", Some(part::CLOSE_TABS_TO_THE_LEFT)),
                 Group::ToTheRight => ("close-right", Some(part::CLOSE_TABS_TO_THE_RIGHT)),
                 Group::Unmodified => ("close-unmodified", Some(part::CLOSE_UNMODIFIED_TABS)),
-                Group::ReadOnly => ("close-read-only", None),
+                Group::ReadOnly => ("close-read-only", Some(part::CLOSE_READ_ONLY_TABS)),
             },
+            Self::Split(split) => (split.name(), Some(split.command())),
+            Self::Pin | Self::Unpin => ("pin", Some(pins::PIN)),
             Self::KeepOpen => ("keep-open", Some(preview::KEEP)),
             Self::CopyPath => ("copy-path", None),
             Self::CopyPathFromProjectRoot => ("copy-relative-path", None),
@@ -126,6 +155,15 @@ impl Act {
                 Group::Unmodified => t!("editor.tab.commands.close_unmodified"),
                 Group::ReadOnly => t!("editor.tab.commands.close_read_only"),
             },
+            Self::Split(split) => match split {
+                Split::Right => t!("editor.splits.commands.split_right"),
+                Split::MoveRight => t!("commands.split_and_move_right"),
+                Split::Down => t!("editor.splits.commands.split_down"),
+                Split::MoveDown => t!("commands.split_and_move_down"),
+                Split::Unsplit => t!("editor.splits.commands.unsplit"),
+            },
+            Self::Pin => t!("editor.tab.menu.pin"),
+            Self::Unpin => t!("editor.tab.menu.unpin"),
             Self::KeepOpen => t!("editor.tab.commands.keep_open"),
             Self::CopyPath => t!("editor.tab.menu.copy_path"),
             Self::CopyPathFromProjectRoot => t!("editor.tab.menu.copy_path_from_project_root"),
@@ -144,14 +182,26 @@ impl Act {
         // A native view, such as a difference, has no file.
         let file = s.editor.tab(of);
         let in_the_project = file.is_some_and(|tab| !Path::new(&tab.name).is_absolute());
+        let layout = s.editor.parts.splits.layout();
+        let group = layout.group_of(of).and_then(|id| layout.group(id));
         match self {
             Self::Close | Self::CloseTogether(Group::All) | Self::ReopenClosedTab => true,
+            // Without a pinned tab it is Close All Tabs.
+            Self::CloseTogether(Group::AllButPinned) => group.is_some_and(|group| {
+                let mut tabs = group.tabs().iter();
+                tabs.any(|tab| group.strip().is_pinned(*tab))
+                    && !together(&s.editor, Group::AllButPinned, Some(of)).is_empty()
+            }),
             Self::CloseTogether(group) => !together(&s.editor, group, Some(of)).is_empty(),
-            Self::KeepOpen => {
-                let layout = s.editor.parts.splits.layout();
-                let group = layout.group_of(of).and_then(|id| layout.group(id));
-                group.is_some_and(|group| group.strip().preview() == Some(of))
+            Self::Split(Split::Right | Split::Down) => true,
+            // The only tab of a split stays where it is.
+            Self::Split(Split::MoveRight | Split::MoveDown) => {
+                group.is_some_and(|group| group.tabs().len() > 1)
             }
+            Self::Split(Split::Unsplit) => layout.is_split(),
+            Self::Pin => !s.editor.parts.splits.is_pinned(of),
+            Self::Unpin => s.editor.parts.splits.is_pinned(of),
+            Self::KeepOpen => group.is_some_and(|group| group.strip().preview() == Some(of)),
             Self::CopyPath => file.is_some(),
             Self::CopyPathFromProjectRoot | Self::RevealInFinder => in_the_project,
             Self::RenameFile => in_the_project && has_command(s, RENAME),
@@ -177,6 +227,28 @@ impl Act {
                 .zip(command)
                 .and_then(|(keymap, command)| keymap.shortcuts(command).first().map(shown_keys)),
             is_available: !(is_gone && self.needs_the_file()),
+        }
+    }
+}
+
+impl Split {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Right => "split-right",
+            Self::MoveRight => "split-move-right",
+            Self::Down => "split-down",
+            Self::MoveDown => "split-move-down",
+            Self::Unsplit => "unsplit",
+        }
+    }
+
+    fn command(self) -> &'static str {
+        match self {
+            Self::Right => splits::SPLIT_RIGHT,
+            Self::MoveRight => SPLIT_AND_MOVE_RIGHT,
+            Self::Down => splits::SPLIT_DOWN,
+            Self::MoveDown => SPLIT_AND_MOVE_DOWN,
+            Self::Unsplit => splits::UNSPLIT,
         }
     }
 }
@@ -276,6 +348,16 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
     match act {
         Act::Close => ask_to_close(&mut s.editor, of),
         Act::CloseTogether(group) => close_together(&mut s.editor, group, Some(of)),
+        Act::Split(split) => {
+            // The commands are about the tab in front.
+            bring_to_front(&mut s.editor, of);
+            if let Some(Err(error)) = splits::run(&mut s.editor, split.command())
+                && let Some(project) = &s.project
+            {
+                project.messages.command_refused(error);
+            }
+        }
+        Act::Pin | Act::Unpin => pins::turn(&mut s.editor, of),
         Act::KeepOpen => {
             s.editor.parts.splits.keep(of);
         }
