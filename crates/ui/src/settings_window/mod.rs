@@ -28,6 +28,7 @@ use webcyclone_core::{
     api::{commands::Argument, errors::ApiError, values::Value},
 };
 
+pub(crate) mod exchange;
 mod fields;
 mod files;
 mod keymap_page;
@@ -124,6 +125,8 @@ pub struct SettingsWindow {
     news: (Sender<News>, Receiver<News>),
     /// The families the font of the code is chosen from, once the system named them.
     families: Vec<String>,
+    /// The page Backup (U59).
+    exchange: exchange::Exchange,
     /// The one of the project ([`crate::project::Startup::open_file`]): without a project there is no file to open.
     pub open_file: OpenFile,
 }
@@ -137,6 +140,7 @@ impl Default for SettingsWindow {
             changes: None,
             news: async_channel::unbounded(),
             families: fonts::CARRIED.map(str::to_owned).to_vec(),
+            exchange: exchange::Exchange::default(),
             open_file: Arc::new(|_, _| {}),
         }
     }
@@ -383,6 +387,9 @@ impl Open {
         if *page == Page::TRUSTED {
             return usize::from(trust::page::matches(query));
         }
+        if *page == Page::BACKUP {
+            return usize::from(exchange::matches(query));
+        }
         let found = self.found().into_iter();
         found.filter(|row| row.page == *page).count()
     }
@@ -566,7 +573,7 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
         heard |= !changes.files.drain().is_empty();
         heard |= !changes.keymap.drain().is_empty();
     }
-    let mut changed = false;
+    let mut changed = exchange::poll(s);
     while let Ok(news) = s.settings_window.news.1.try_recv() {
         match news {
             News::Families(families) => {
@@ -612,6 +619,10 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
 
 /// The commands of the settings window (UI-6, UI-1).
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
+    let args = match exchange::run(s, command, args, tx) {
+        Done::NotMine(args) => args,
+        done => return done,
+    };
     let file = match command {
         OPEN_SETTINGS => {
             open(s, tx);
@@ -917,6 +928,15 @@ pub const SCENES: &[Scene] = &[
     ("u5-settings-pages", |s| {
         show(s);
         show_page(s, Page::Own("editor"));
+    }),
+    ("u5-settings-backup", |s| {
+        show(s);
+        show_page(s, Page::BACKUP);
+    }),
+    ("u5-settings-import", |s| {
+        show(s);
+        show_page(s, Page::BACKUP);
+        exchange::scene(s);
     }),
     ("s3-settings-found", |s| {
         show(s);

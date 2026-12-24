@@ -26,9 +26,9 @@ use super::{
     KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, Open, PROBLEMS_ONLY_ID, Page, PageRow, SCOPES,
     SETTINGS_BACK_ID, SETTINGS_CLOSE_ID, SETTINGS_FORWARD_ID, SETTINGS_PAGES_ID, SETTINGS_SCOPE_ID,
     SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID, SettingRow, browse, browse_key, chevron_key,
-    choose_scope, close, commit, content_key, error_key, field_focused, field_key, fields, go,
-    keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key, reset_key,
-    setting_key, show_page, toggle,
+    choose_scope, close, commit, content_key, error_key, exchange, field_focused, field_key,
+    fields, go, keymap_page::KeymapRow, keymap_row_key, link_key, page_key, pages_key, problem_key,
+    reset_key, setting_key, show_page, toggle,
 };
 use crate::{
     color_schemes, icons,
@@ -476,6 +476,9 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     }
     if open.pages.page == Page::TRUSTED {
         return scrolled(open, content.child(trust::page::view(s)), look);
+    }
+    if open.pages.page == Page::BACKUP {
+        return scrolled(open, content.child(exchange::view(s)), look);
     }
     let rows = open.settings();
     if rows.is_empty() {

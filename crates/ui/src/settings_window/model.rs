@@ -197,7 +197,7 @@ impl Model {
 
 /// The pages with these settings, the ones without settings and the pages they are inside of.
 fn tree(rows: &[SettingRow], title: &dyn Fn(&Page) -> String) -> Vec<PageRow> {
-    let mut pages = vec![Page::KEYMAP, Page::TRUSTED];
+    let mut pages = vec![Page::KEYMAP, Page::TRUSTED, Page::BACKUP];
     pages.extend(Page::TRUSTED.parents());
     for row in rows {
         for page in row.page.parents().into_iter().chain([row.page.clone()]) {

@@ -2,12 +2,13 @@
 //! who typed on press no button (the question of trust, docs/decisions/0025; the questions before leaving, 0073). Escape
 //! and a press outside of it are the answer that changes nothing.
 
-use rune::{El, Key, KeyEvent, TextStyle, Transition, Tx, TxHandler, row, text};
+use rune::{Cursor, El, Key, KeyEvent, TextStyle, Transition, Tx, TxHandler, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, PRIVATE};
 
 use crate::{
     surface::{self, Face},
+    tool_windows::check_box,
     window::State,
 };
 
@@ -107,6 +108,36 @@ pub(crate) fn return_closes(card: El, close: impl Fn(&mut State) + 'static) -> E
 /// The layer over the window, which it dims, with the card in it.
 pub(crate) fn layer(key: &str, look: &Look, card: El) -> El {
     surface::over(key, look, card)
+}
+
+/// Something the person may want or not, for the place between the words and the buttons. Return does not press it.
+pub(crate) fn check(
+    look: &Look,
+    key: &str,
+    label: String,
+    is_on: bool,
+    pressed: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    row()
+        .key(key.to_owned())
+        .role("checkbox")
+        .says_checked(is_on)
+        .label(label.clone())
+        .gap(8.)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .no_press_on_return()
+        .on_press(TxHandler::new(pressed))
+        .child(check_box(is_on, look).a11y_hidden())
+        .child(
+            text(label)
+                .font(TextStyle::new(13., 400.))
+                .color(look.text())
+                .wrap()
+                .shrink()
+                .a11y_hidden(),
+        )
 }
 
 /// A button with a text: the filled one is the one the person is expected to press.

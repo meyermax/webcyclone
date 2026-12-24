@@ -23,6 +23,8 @@ use crate::{
     },
 };
 
+mod exchange;
+
 const SIZE: &str = "acme.font-size";
 const WRAP: &str = "acme.wrap";
 const RATIO: &str = "acme.ratio";
@@ -1140,6 +1142,7 @@ fn u45_ui116_the_pages_are_a_tree() {
         ".Search Everywhere",
         ".System Settings",
         ".Trusted Locations",
+        ".Backup",
         "Keymap",
         "Editor",
         "Tools",

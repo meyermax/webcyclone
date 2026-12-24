@@ -45,6 +45,9 @@ mod roles;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use disk::DIRECTORY;
+pub(crate) use file::is_a_name;
+
 /// The setting: the name of a scheme, empty for the colors of the theme.
 pub const SETTING: &str = "editor.color-scheme";
 

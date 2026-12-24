@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use async_channel::{Receiver, Sender};
-use rune::{Cursor, El, TextStyle, Tx, TxHandler, row, text};
+use rune::{El, TextStyle, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     ProjectTrust, TrustChange, Trusted, TrustedProjects, Updates, api::themes::ColorRole,
@@ -21,12 +21,11 @@ use webcyclone_view_api::Says as _;
 use super::{titles::name_of, welcome::small_button};
 use crate::{
     bell::Bell,
-    dialog::{self, Words, button},
+    dialog::{self, Words, button, check},
     look,
     project::Project,
     shell::title_bar::home_relative,
     surface::Face,
-    tool_windows::check_box,
     window::State as Window,
 };
 
@@ -314,30 +313,11 @@ pub(super) fn overlay(s: &Window) -> Option<El> {
     let folder = asked.folder.as_ref().map(|folder| {
         let label = t!("trust.folder", folder = home_relative(folder)).into_owned();
         let is_on = asked.is_of_the_folder;
-        row()
-            .key(TRUST_FOLDER_ID)
-            .role("checkbox")
-            .says_checked(is_on)
-            .label(label.clone())
-            .gap(8.)
-            .center_y()
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .no_press_on_return()
-            .on_press(TxHandler::new(|s: &mut Window, _: &mut Tx| {
-                if let Some(asked) = &mut s.projects.trust.question {
-                    asked.is_of_the_folder = !asked.is_of_the_folder;
-                }
-            }))
-            .child(check_box(is_on, look).a11y_hidden())
-            .child(
-                text(label)
-                    .font(BODY)
-                    .color(look.text())
-                    .wrap()
-                    .shrink()
-                    .a11y_hidden(),
-            )
+        check(look, TRUST_FOLDER_ID, label, is_on, |s, _| {
+            if let Some(asked) = &mut s.projects.trust.question {
+                asked.is_of_the_folder = !asked.is_of_the_folder;
+            }
+        })
     });
     let card = dialog::card_with(look, words, close, folder, buttons);
     let card = dialog::return_closes(card, close);

@@ -513,6 +513,21 @@ pub const CLOSED: &[Closed] = &[
         "settings.list and settings.set",
     ),
     asks(
+        "ui.export-settings",
+        "asks the person where the file with their settings goes",
+        "settings.list",
+    ),
+    asks(
+        "ui.import-settings",
+        "asks the person for a file with settings, which take the place of theirs",
+        "settings.set",
+    ),
+    asks(
+        "ui.restore-default-settings",
+        "asks the person before their settings go back to the standard",
+        "settings.reset",
+    ),
+    asks(
         "ui.open-settings-file",
         "opens the settings file of the user in the editor for a person, making it if there is none",
         "settings.set, or edit the file yourself and call changes.commit",

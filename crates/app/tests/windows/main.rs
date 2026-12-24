@@ -75,6 +75,7 @@ fn rs3_ui6_the_plugins_of_the_build_have_their_pages() {
         "Keymap",
         "System Settings",
         "Trusted Locations",
+        "Backup",
         "Editor",
         "Languages & Frameworks",
         "Git",

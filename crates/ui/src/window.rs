@@ -354,6 +354,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(find_in_files::overlay(s, cx))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
+        .children(settings_window::exchange::overlay(s))
         .children(palettes::overlay(s, cx))
         .children(schemes::overlay(s, cx))
         .children(projects::overlay(s, cx))
