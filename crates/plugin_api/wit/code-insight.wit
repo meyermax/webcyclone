@@ -1,5 +1,5 @@
 /// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
-/// places a completion leaves to fill in, the hints between the words.
+/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what.
 ///
 /// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
 /// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
@@ -8,6 +8,7 @@
 /// The rules of `languages` hold: the core asks the providers of the language that have the feature, in their order, until
 /// one has something to say; the positions of an answer belong to the version of the document in the request.
 interface code-insight {
+  use languages.{location, symbol-kind};
   use text.{position, range, span};
 
   /// A use of the name at a place, in the same document.
@@ -52,16 +53,57 @@ interface code-insight {
     /// The provider does not say.
     other,
   }
+
+  /// What a tree is of: who calls what, or what inherits from what.
+  enum hierarchy {
+    calls,
+    types,
+  }
+
+  /// A function or a type in a tree.
+  record hierarchy-item {
+    name: string,
+    kind: symbol-kind,
+    /// What the provider says beside the name, such as the class of a method.
+    detail: option<string>,
+    /// Its name where it is declared.
+    location: location,
+    /// Of the provider, for the next question about it.
+    data: string,
+  }
+
+  /// Who calls a function, or whom it calls.
+  record hierarchy-call {
+    item: hierarchy-item,
+    /// Where the calls are: of `incoming` in the file of `item`, of `outgoing` in the file that was asked about.
+    places: list<range>,
+  }
+
+  enum call-direction {
+    /// Who calls it.
+    incoming,
+    /// Whom it calls.
+    outgoing,
+  }
+
+  enum type-direction {
+    /// What it extends and implements.
+    supertypes,
+    /// What extends and implements it.
+    subtypes,
+  }
 }
 
 /// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
-/// `completion-stops` and `inlay-hints`. `provider` is the id of the contribution.
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy` and `code-action-previews`. `provider` is the id of the contribution.
 ///
 /// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
 /// the rest.
 interface code-insight-handler {
-  use code-insight.{highlight, inlay-hint, tab-stop};
-  use documents.{document};
+  use code-insight.{
+    call-direction, hierarchy, hierarchy-call, hierarchy-item, highlight, inlay-hint, tab-stop, type-direction,
+  };
+  use documents.{document, document-edits};
   use errors.{api-error};
   use languages.{place};
   use text.{range};
@@ -76,4 +118,20 @@ interface code-insight-handler {
   /// The hints whose places are in `lines`, in the order of the text. The core asks for the lines it shows and a few around
   /// them, after the text has not changed for a while.
   inlay-hints: async func(provider: string, document: document, lines: range) -> result<list<inlay-hint>, api-error>;
+
+  /// What a tree starts with: the function or the type whose name is at the place. Empty if there is none. The core asks
+  /// for `calls` a provider with the feature `call-hierarchy`, for `types` one with `type-hierarchy`.
+  prepare-hierarchy: async func(provider: string, place: place, hierarchy: hierarchy) -> result<list<hierarchy-item>, api-error>;
+
+  /// The next level of a tree of calls; `data` is the one of an item that `prepare-hierarchy` or `calls` gave.
+  calls: async func(provider: string, data: string, direction: call-direction) -> result<list<hierarchy-call>, api-error>;
+
+  /// The next level of a tree of types, only what is directly above or below; `data` is the one of an item that
+  /// `prepare-hierarchy` or `types` gave.
+  types: async func(provider: string, data: string, direction: type-direction) -> result<list<hierarchy-item>, api-error>;
+
+  /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
+  /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
+  /// not known before the action is done.
+  preview-code-action: async func(provider: string, document: document, data: string) -> result<option<list<document-edits>>, api-error>;
 }

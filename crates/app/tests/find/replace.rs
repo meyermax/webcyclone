@@ -128,12 +128,13 @@ fn n11_undo_without_a_tab() {
     window.done();
     window.change_on_disk(GUIDE, "mine\n");
     window.execute(UNDO, Vec::new());
-    window.done();
-    assert_eq!(window.on_disk(GUIDE), "mine\n");
-    assert_eq!(window.on_disk(MENU), menu);
+    // The command comes to the window by a thread of the core: what it says is its end.
     wait_until(&mut window.rt, "what is said", |s| {
         webcyclone_ui::shell::cards::lines(&s.shell.messages).contains(GUIDE)
     });
+    window.done();
+    assert_eq!(window.on_disk(GUIDE), "mine\n");
+    assert_eq!(window.on_disk(MENU), menu);
 }
 
 /// N11: Replace changes the matches of the chosen line and goes on to the next one; the lines after it in the file are

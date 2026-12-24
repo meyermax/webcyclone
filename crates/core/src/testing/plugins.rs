@@ -6,7 +6,10 @@ use crate::api::{
     BoxFuture, Handlers, Plugin,
     background::BackgroundTask,
     background_handler::BackgroundHandler,
-    code_insight::{Highlight, HighlightKind, InlayHint, InlayHintKind, TabStop},
+    code_insight::{
+        CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, HighlightKind,
+        InlayHint, InlayHintKind, TabStop, TypeDirection,
+    },
     code_insight_handler::CodeInsightHandler,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
@@ -150,6 +153,9 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::DocumentHighlights,
             Feature::CompletionStops,
             Feature::InlayHints,
+            Feature::CallHierarchy,
+            Feature::TypeHierarchy,
+            Feature::CodeActionPreviews,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -335,6 +341,17 @@ where
     }
 }
 
+/// A class whose data is its name.
+fn hierarchy_item(name: &str) -> HierarchyItem {
+    HierarchyItem {
+        name: name.into(),
+        kind: SymbolKind::Class,
+        detail: None,
+        location: location("a.ts".into()),
+        data: name.into(),
+    }
+}
+
 impl<F, R> CodeInsightHandler for Handler<F>
 where
     F: Fn(String) -> R + Send + Sync + 'static,
@@ -388,6 +405,54 @@ where
                 padding_right: true,
             }]
         })
+    }
+
+    fn prepare_hierarchy(
+        &self,
+        provider: String,
+        place: Place,
+        hierarchy: Hierarchy,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        let call = format!(
+            "prepare-hierarchy {provider} {} {hierarchy:?}",
+            described(&place)
+        );
+        self.answer(call, || vec![hierarchy_item(&provider)])
+    }
+
+    fn calls(
+        &self,
+        provider: String,
+        data: String,
+        direction: CallDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyCall>, ApiError>> {
+        self.answer(format!("calls {provider} {data} {direction:?}"), || {
+            vec![HierarchyCall {
+                item: hierarchy_item("caller"),
+                places: vec![location(String::new()).range],
+            }]
+        })
+    }
+
+    fn types(
+        &self,
+        provider: String,
+        data: String,
+        direction: TypeDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        self.answer(format!("types {provider} {data} {direction:?}"), || {
+            vec![hierarchy_item("base")]
+        })
+    }
+
+    fn preview_code_action(
+        &self,
+        provider: String,
+        document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
+        let call = format!("preview-code-action {provider} {} {data}", document.path);
+        self.answer(call, || Some(Vec::new()))
     }
 }
 
