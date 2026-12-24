@@ -5,6 +5,7 @@ use crate::{
     ACTIONS_PATIENCE,
     api::{
         Handlers,
+        code_insight::HighlightKind,
         documents::{Document, DocumentEdits, Indentation},
         language_handler::LanguageHandler,
         languages::{
@@ -125,6 +126,10 @@ fn nav2_every_feature_asks_its_function() {
     let lines = Range::new(Position::new(2, 0), Position::new(5, 0));
     let marks = calls.line_marks(&document, lines).unwrap();
     assert_eq!(wait(marks).unwrap().unwrap().value.len(), 2);
+    let highlights = calls.highlights(&document, AT).unwrap();
+    let highlights = wait(highlights).unwrap().unwrap();
+    assert_eq!(highlights.provider, "a.ts");
+    assert_eq!(highlights.value[0].kind, HighlightKind::Write);
 
     assert_eq!(
         take(&log),
@@ -147,6 +152,7 @@ fn nav2_every_feature_asks_its_function() {
             "format a.ts a.ts by 2 1:2-1:2",
             "document-symbols a.ts a.ts",
             "line-marks a.ts a.ts 2:0-5:0",
+            "highlights a.ts a.ts 7 1:2",
         ]
     );
 }

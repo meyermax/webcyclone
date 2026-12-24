@@ -119,6 +119,8 @@ impl Part {
 
 /// Every part, in the order they are asked.
 pub const PARTS: [Part; 13] = [
+    // Before the places of the templates, whose keys the new name of a refactoring has too.
+    refactor::PART,
     completion::PART,
     find::PART,
     carets::PART,
@@ -131,7 +133,6 @@ pub const PARTS: [Part; 13] = [
     source::PART,
     bookmarks::PART,
     todo::PART,
-    refactor::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
