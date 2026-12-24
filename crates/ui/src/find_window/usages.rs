@@ -57,14 +57,22 @@ fn place_in(tab: &Tab, name: &str, at: &Location) -> Option<Position> {
     Some(text::position(&tab.snapshot, now))
 }
 
-/// The name at the caret of the text in front, and where.
+/// Moves a place in a name to its beginning, if its file is open: the same name is one search wherever the caret was.
+pub fn to_the_beginning(s: &State, name: &str, at: &mut Location) {
+    let open = s.editor.named(&at.path);
+    if let Some(start) = open.and_then(|tab| place_in(tab, name, at)) {
+        at.range = Range::new(start, start);
+    }
+}
+
+/// The name at the caret of the text in front, and where it begins.
 pub fn name_at_the_caret(s: &State) -> Option<(String, Location)> {
     let tab = s.editor.front()?;
     let content = &tab.snapshot;
     let caret = content.floor_char_boundary(tab.edit.focus);
     let word = language::word_start(content, caret)..language::word_end(content, caret);
+    let at = super::caret(&tab.name, text::position(content, word.start));
     let name = &content[word];
-    let at = super::caret(&tab.name, text::position(content, caret));
     let is_a_name = name.chars().any(is_part_of_a_name);
     is_a_name.then(|| (name.to_owned(), at))
 }

@@ -46,9 +46,10 @@ const WIDEST: f32 = 200.;
 const ICON: f32 = 12.;
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 400.);
 
-/// The tabs for the title of the tool window `window`; `None`: it is another one, or there is no search.
+/// The tabs for the title of the tool window `window`; `None`: it is another one, there is no search, or a refactoring
+/// is in their place.
 pub fn tabs(s: &State, window: &str) -> Option<El> {
-    if window != FIND_WINDOW {
+    if window != FIND_WINDOW || super::has_a_refactoring(s) {
         return None;
     }
     let shared = service(s)?;
@@ -140,7 +141,7 @@ fn tab(search: &Search, is_front: bool, look: &Look) -> El {
 
 /// The button of the switches, in the title of the tool window `window`; `None`: it is another one.
 pub fn options_button(s: &State, window: &str) -> Option<El> {
-    if window != FIND_WINDOW {
+    if window != FIND_WINDOW || super::has_a_refactoring(s) {
         return None;
     }
     let look = &s.look;
@@ -163,7 +164,7 @@ pub fn options_button(s: &State, window: &str) -> Option<El> {
 /// The bar under the rows of the tool window `window`: what takes the place of the matches, and the buttons that do it.
 /// `None`: it is another window, or the search in front was not made to replace.
 pub fn below(s: &State, window: &str) -> Option<El> {
-    if window != FIND_WINDOW {
+    if window != FIND_WINDOW || super::has_a_refactoring(s) {
         return None;
     }
     let shared = service(s)?;

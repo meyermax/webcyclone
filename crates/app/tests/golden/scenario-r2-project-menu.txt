@@ -649,6 +649,21 @@
                   "name": "Rename File…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F6"
+                    }
+                  ],
+                  "description": "F6",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.move",
+                  "name": "Move…"
+                },
+                {
                   "role": "splitter"
                 },
                 {

@@ -313,6 +313,9 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         .gap(2.)
         .center_y();
     for action in actions {
+        if crate::find_window::hides(s, panel.id(), &action.command) {
+            continue;
+        }
         let Some(command) = registry.find::<Command>(&action.command) else {
             continue;
         };
@@ -507,7 +510,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
             let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
-            element_row(
+            let row = element_row(
                 window,
                 panel.is_tree(),
                 element,
@@ -519,7 +522,10 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 cut,
                 is_excluded,
                 look,
-            )
+            );
+            // A file is moved by dragging it (N17, docs/decisions/0187).
+            let path = element.path.as_deref();
+            crate::editor::refactor::dragged::row(s, window, path, element.expandable, row)
         }
         Some(RowView::Loading { depth }) => {
             let words = t!("tool_windows.loading").into_owned();

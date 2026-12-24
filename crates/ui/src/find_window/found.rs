@@ -298,7 +298,7 @@ impl Found {
 }
 
 /// A line without the indentation before it and the line break after it, and how many UTF-16 units went.
-fn trimmed(line: &str) -> (&str, u32) {
+pub fn trimmed(line: &str) -> (&str, u32) {
     let line = line.trim_end_matches(['\n', '\r']);
     let label = line.trim_start();
     (

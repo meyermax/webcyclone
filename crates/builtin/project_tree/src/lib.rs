@@ -92,6 +92,7 @@ pub fn plugin(host: Host) -> Plugin {
         not_files: Mutex::default(),
         revealing: Mutex::default(),
         copied: Mutex::default(),
+        renaming: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
@@ -267,6 +268,8 @@ struct ProjectTree {
     revealing: Mutex<Option<Revealing>>,
     /// What Cut or Copy took, until Paste moves what was cut (UI-23).
     copied: Mutex<Option<menu::Copied>>,
+    /// The row that Rename… or Move… was asked about last: it is selected under its new path.
+    renaming: Mutex<Option<String>>,
 }
 
 struct Revealing {
@@ -361,6 +364,10 @@ impl ProjectTree {
 
     fn copied(&self) -> MutexGuard<'_, Option<menu::Copied>> {
         self.copied.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn renaming(&self) -> MutexGuard<'_, Option<String>> {
+        self.renaming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn revealing(&self) -> MutexGuard<'_, Option<Revealing>> {
@@ -640,6 +647,10 @@ impl ProjectHandler for ProjectTree {
     /// change.
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            let renamed = match &event {
+                ProjectEvent::FilesChanged(files) => self.renamed(files),
+                _ => None,
+            };
             let directories: BTreeSet<Option<String>> = match event {
                 ProjectEvent::FilesChanged(files) => files
                     .into_iter()
@@ -660,7 +671,7 @@ impl ProjectHandler for ProjectTree {
             for directory in directories {
                 self.host.tool_windows.refresh(WINDOW.into(), directory)?;
             }
-            Ok(())
+            renamed.map_or(Ok(()), |path| self.reveal(&path))
         })
     }
 }

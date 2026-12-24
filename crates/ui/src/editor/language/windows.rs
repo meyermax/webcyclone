@@ -10,9 +10,12 @@ use std::{
 };
 
 use crate::{
-    editor::plugin::{
-        CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, OPEN_IN_RIGHT_SPLIT, PATH,
-        language_command,
+    editor::{
+        plugin::{
+            CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, OPEN_IN_RIGHT_SPLIT, PATH,
+            language_command,
+        },
+        refactor::asked,
     },
     find_window::{self, Found},
 };
@@ -157,7 +160,7 @@ impl LanguageWindows {
 
 /// The windows and their commands, in the manifest of the plugin.
 pub fn contributions() -> Vec<Contribution> {
-    let window = |id: &str, title_key: &str, icon, toggle: &str| {
+    let window = |id: &str, title_key: &str, icon, toggle: &str, actions| {
         ToolWindow {
             id: id.into(),
             title_key: title_key.into(),
@@ -166,10 +169,7 @@ pub fn contributions() -> Vec<Contribution> {
             toggle_command: toggle.into(),
             content: ContentKind::Tree,
             open_at_start: false,
-            actions: match id {
-                FIND_WINDOW => find_window::actions(),
-                _ => Vec::new(),
-            },
+            actions,
         }
         .into()
     };
@@ -179,12 +179,15 @@ pub fn contributions() -> Vec<Contribution> {
             "editor.windows.find",
             ActionIcon::Find,
             TOGGLE_FIND,
+            // The ones of a refactoring that waits there come first (N17).
+            [asked::preview_actions(), find_window::actions()].concat(),
         ),
         window(
             PROBLEMS_WINDOW,
             "editor.windows.problems",
             ActionIcon::Problems,
             TOGGLE_PROBLEMS,
+            Vec::new(),
         ),
         language_command(TOGGLE_FIND, "editor.windows.toggle_find", None),
         language_command(TOGGLE_PROBLEMS, "editor.windows.problems", None),
@@ -223,6 +226,11 @@ impl ToolWindowHandler for LanguageWindows {
             let Some(shared) = self.0.get() else {
                 return Ok(Vec::new());
             };
+            if window == FIND_WINDOW
+                && let Some(nodes) = shared.preview_children(parent.as_deref())
+            {
+                return Ok(nodes);
+            }
             match (window.as_str(), parent) {
                 (FIND_WINDOW, parent) => Ok(shared.find.children(parent).await),
                 (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(shared))),
@@ -263,9 +271,18 @@ impl ToolWindowHandler for LanguageWindows {
 
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if let (ToolWindowEvent::Checked(change), Some(shared)) = (&event, self.0.get()) {
+                shared.check_preview(change);
+            }
             let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.0.get()) else {
                 return Ok(());
             };
+            if window == FIND_WINDOW && shared.has_preview() {
+                if let Some(place) = shared.preview_place(&node) {
+                    shared.open(&place);
+                }
+                return Ok(());
+            }
             let location = match window.as_str() {
                 FIND_WINDOW => shared.find.opened(&node),
                 PROBLEMS_WINDOW => node.strip_prefix(PROBLEM).and_then(problem_place),

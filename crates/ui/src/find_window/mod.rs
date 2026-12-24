@@ -40,9 +40,12 @@ pub use service::Service;
 use crate::{
     bell::Inbox,
     code_preview::beside,
-    editor::language::{
-        tools,
-        windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    editor::{
+        language::{
+            tools,
+            windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+        },
+        refactor::asked,
     },
     find_in_files::{
         self,
@@ -94,7 +97,7 @@ pub const NEXT_OCCURRENCE: &str = "editor.next-occurrence";
 pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 
 /// The commands of the tabs work in the window.
-const IN_WINDOW: &str = "tool-window == editor.find-results";
+const IN_WINDOW: &str = "tool-window == editor.find-results && !refactoring-preview";
 
 /// The commands with the keys of their titles, and where they work.
 const COMMANDS: [(&str, &str, &str); 22] = [
@@ -190,6 +193,21 @@ pub fn actions() -> Vec<WindowAction> {
     buttons.map(action).into()
 }
 
+/// Whether the window shows a refactoring in place of the searches (N17).
+pub fn has_a_refactoring(s: &State) -> bool {
+    service(s).is_some_and(|shared| shared.find.has_a_refactoring())
+}
+
+/// Whether the title of a tool window goes without a button: the ones of the searches and the ones of a refactoring are
+/// not there together.
+pub fn hides(s: &State, window: &str, command: &str) -> bool {
+    if window != FIND_WINDOW || command == crate::plugin::COLLAPSE_ALL {
+        return false;
+    }
+    let is_of_a_refactoring = [asked::DO_REFACTOR, asked::CANCEL_REFACTORING].contains(&command);
+    is_of_a_refactoring != has_a_refactoring(s)
+}
+
 /// The menu of the right button on a row, by groups.
 pub fn menu_items() -> impl Iterator<Item = MenuItem> {
     const GROUPS: [&[&str]; 3] = [
@@ -211,7 +229,8 @@ pub fn menu_items() -> impl Iterator<Item = MenuItem> {
 
 /// The number of the tab in front: what the conditions of commands see as `tool-window-tab`.
 pub fn front_tab(s: &State) -> Option<String> {
-    let front = service(s)?.find.searches().front()?.id;
+    let shared = service(s).filter(|shared| !shared.find.has_a_refactoring())?;
+    let front = shared.find.searches().front()?.id;
     Some(front.to_string())
 }
 
@@ -432,6 +451,9 @@ fn show_tab(s: &mut State, tab: u64, tx: &mut Tx) {
 
 /// The tab after the one in front, or before it, comes to the front; after the last one the first one.
 pub fn step_tab(s: &mut State, by: isize, tx: &mut Tx) {
+    if has_a_refactoring(s) {
+        return;
+    }
     change(s, |searches| searches.step(by), tx);
 }
 
@@ -515,7 +537,14 @@ fn sifted(s: &State, mut found: Found, options: Options) -> Found {
 }
 
 /// What the command Find Usages found: without a usage it is said at the caret, and one may open at once.
-fn came_from_the_caret(s: &mut State, found: Found, options: Options) {
+fn came_from_the_caret(s: &mut State, mut found: Found, options: Options) {
+    if let What::Usages {
+        name, at: Some(at), ..
+    } = &mut found.what
+    {
+        // The caret may be anywhere in it.
+        usages::to_the_beginning(s, name, at);
+    }
     let found = sifted(s, found, options);
     if !options.texts
         && found.places.is_empty()

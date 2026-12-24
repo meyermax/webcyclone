@@ -13,8 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 11] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, SOURCE, RECENT,
+pub(super) const PARTS: [Part; 12] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, SOURCE,
+    RECENT,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +23,7 @@ pub(super) const PARTS: [Part; 11] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 11] = [
+pub(super) const CLASHES: [Clashes; 12] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -30,6 +31,7 @@ pub(super) const CLASHES: [Clashes; 11] = [
     CODE_VIEW_CLASHES,
     KINDS_CLASHES,
     MENU_CLASHES,
+    REFACTOR_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
     SOURCE_CLASHES,
@@ -91,6 +93,9 @@ const SPLITS_CLASHES: Clashes = &[
     (Platform::Macos, "alt-tab Typing"),
     (Platform::Macos, "alt-shift-tab Typing"),
 ];
+
+/// The part `refactor`.
+const REFACTOR_CLASHES: Clashes = &[];
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
@@ -347,6 +352,13 @@ const MENU: Part = Part {
         "ctrl-shift-c editor.copy-path",
         "ctrl-alt-shift-c editor.copy-reference",
     ],
+};
+
+/// The part `refactor`.
+const REFACTOR: Part = Part {
+    commands: &["editor.move"],
+    macos: &["f6 editor.move"],
+    windows_linux: &["f6 editor.move"],
 };
 
 /// The part `splits`.

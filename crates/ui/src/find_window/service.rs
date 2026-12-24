@@ -26,7 +26,7 @@ use super::{
     searches::{Known, Lines, Replacement, Rows, Searches, node_of},
     shows::Shows,
 };
-use crate::editor::language::windows::FIND_WINDOW;
+use crate::editor::{language::windows::FIND_WINDOW, refactor::preview::Pending};
 
 pub struct Service {
     searches: Mutex<Searches>,
@@ -36,6 +36,9 @@ pub struct Service {
     asked: AtomicU64,
     /// What Find Usages found, until the window of the project takes it.
     came: Mutex<Vec<Found>>,
+    /// The refactoring that the window shows in place of the searches (N17, docs/decisions/0187), until it is done or
+    /// cancelled, or until something new was found. The tabs wait behind it.
+    pub refactoring: Mutex<Option<Pending>>,
 }
 
 /// The file that makes a directory a module.
@@ -49,7 +52,16 @@ impl Service {
             tool_windows,
             asked: AtomicU64::new(0),
             came: Mutex::default(),
+            refactoring: Mutex::default(),
         }
+    }
+
+    /// Whether the window shows a refactoring now.
+    pub fn has_a_refactoring(&self) -> bool {
+        let refactoring = self.refactoring.lock();
+        refactoring
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     }
 
     /// Find Usages has its answer: the window of the project says what becomes of it.
@@ -80,6 +92,12 @@ impl Service {
             true => self.searches().replace(found),
             false => self.searches().add(found),
         };
+        let mut refactoring = self
+            .refactoring
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *refactoring = None;
+        drop(refactoring);
         self.redraw();
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
         self.select();
@@ -204,6 +222,9 @@ impl Service {
 
     /// Selects the node of the tab in front: the one that was selected in it, or its first place.
     pub fn select(&self) {
+        if self.has_a_refactoring() {
+            return;
+        }
         let node = self.searches().to_select();
         if let Some(node) = node {
             let _ = self.tool_windows.select(FIND_WINDOW.into(), node);

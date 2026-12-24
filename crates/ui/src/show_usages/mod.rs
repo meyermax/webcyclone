@@ -145,7 +145,7 @@ pub fn run(s: &mut State, tx: &mut Tx) -> bool {
         return false;
     }
     let record = tab.record();
-    let position = text::position(content, caret);
+    let position = text::position(content, range.start);
     let question = usages::Question::new(&project.calls, &record, position, &name);
     let mut questions = Questions::new(project.runtime.clone(), &s.bell);
     let (documents, runtime) = (project.documents.clone(), project.runtime.clone());
