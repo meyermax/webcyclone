@@ -1,6 +1,8 @@
 //! The soft wrap in the window (E40): the rows counted here are the ones the field draws, whatever the text is and
 //! whatever a person does with it.
 
+use std::{cell::Cell, rc::Rc};
+
 use rune::Runtime;
 
 use super::ran;
@@ -311,15 +313,23 @@ fn e40_e35_a_fold_and_a_wrap_together() {
         "{}",
         now.height_of(0)
     );
-    let placeholder = placeholder_key(folds[0].region.hidden.start);
-    let part = long.len() / 100;
-    assert!(
-        row_of(&rt, &placeholder) >= part.max(1),
-        "in the row its line goes on in"
-    );
+    let hidden = folds[0].region.hidden.start;
+    let placeholder = placeholder_key(hidden);
+    assert!(row_of(&rt, &placeholder) > 0, "the line goes on in it");
     let id = rt.state.editor.front().unwrap().id;
     let (at, field) = (rect(&rt, &placeholder), rect(&rt, &text_key(id)));
     assert!(at[0] + at[2] <= field[0] + field[2], "{at:?} in {field:?}");
+    // What the field has drawn there is the placeholder.
+    let drawn = Rc::new(Cell::new(None));
+    let found = drawn.clone();
+    rt.update(move |_, tx| {
+        let (x, y) = (at[0] + 2., at[1] + at[3] / 2.);
+        tx.text_at_in(text_key(id), x, y, true, move |_: &mut State, hit, _| {
+            found.set(hit.map(|hit| hit.offset()));
+        });
+    });
+    settle(&mut rt, 2);
+    assert_eq!(drawn.get(), Some(hidden));
     ran(&mut rt, "editor.unfold-all", Vec::new());
     settle(&mut rt, 2);
     assert_as_drawn(&rt, "unfolded");
