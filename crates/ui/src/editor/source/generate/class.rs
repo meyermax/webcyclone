@@ -23,8 +23,7 @@ impl Style {
     pub fn of(text: &str) -> Self {
         let count = |quote: char| text.matches(quote).count();
         let mut lines = text.lines().map(str::trim_end);
-        let is_code =
-            |line: &&str| line.ends_with(|end: char| end == ')' || end == '\'' || end == '"');
+        let is_code = |line: &&str| line.ends_with([')', '\'', '"']);
         let has_semicolons = lines.clone().any(|line| line.ends_with(';'));
         Self {
             quote: if count('"') > count('\'') { '"' } else { '\'' },

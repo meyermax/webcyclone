@@ -105,7 +105,7 @@ struct Named {
 }
 
 /// The members of the parents that a class does not have, the ones of the nearest parent first.
-pub async fn members(
+pub(in crate::editor) async fn members(
     services: &Services,
     record: &Record,
     own: Arc<Source>,
@@ -217,7 +217,8 @@ fn take(
         add(Code::Field(field), is_there, is_optional);
     }
     for method in declared.methods {
-        if is_implemented && method.is_static() {
+        // Nobody asks for one, and a call of it names its class.
+        if method.is_static() {
             continue;
         }
         // The declarations of a package have no bodies.

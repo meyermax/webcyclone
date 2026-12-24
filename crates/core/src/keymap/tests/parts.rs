@@ -302,17 +302,17 @@ const SOURCE: Part = Part {
     ],
     macos: &[
         "alt-cmd-shift-l editor.reformat-file",
-        "cmd-n editor.generate",
         "cmd-shift-t editor.go-to-test",
+        "cmd-n editor.generate",
         "ctrl-i editor.implement-members",
         "ctrl-o editor.override-methods",
     ],
     windows_linux: &[
-        "alt-insert editor.generate",
         "ctrl-alt-shift-l editor.reformat-file",
+        "ctrl-shift-t editor.go-to-test",
+        "alt-insert editor.generate",
         "ctrl-i editor.implement-members",
         "ctrl-o editor.override-methods",
-        "ctrl-shift-t editor.go-to-test",
     ],
 };
 

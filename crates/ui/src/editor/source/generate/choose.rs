@@ -188,7 +188,11 @@ pub(in crate::editor) fn view(s: &State) -> Option<El> {
         .child(
             text(choosing.title.as_str())
                 .role("heading")
+                // The focus comes here, and what has it takes the space bar before the layer of the keys does.
                 .focusable(true)
+                .on_key(|s: &mut State, event: &KeyEvent, _tx: &mut Tx| {
+                    matches!(&event.key, Key::Text(typed) if &**typed == " ") && on_key(s, event)
+                })
                 .wrap()
                 .pr(24.)
                 .font(TextStyle::new(16., 600.))
