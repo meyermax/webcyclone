@@ -344,7 +344,17 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
     ran(&mut rt, "editor.toggle-fold", Vec::new());
     assert_eq!(folds(&rt, right), [hidden]);
     assert_eq!(folds(&rt, left), [0; 0]);
-    assert_eq!((rows(&rt, left), rows(&rt, right)), (lines, lines - 4));
+    // The height of a text comes to its place in some frames.
+    let mut frames = Vec::new();
+    for _ in 0..40 {
+        frames.push(rect(&rt, &text_key(right))[3]);
+        settle(&mut rt, 1);
+    }
+    assert_eq!(
+        (rows(&rt, left), rows(&rt, right)),
+        (lines, lines - 4),
+        "{frames:?}"
+    );
     // What is typed before the fold moves it.
     select(&mut rt, 0..0);
     type_text(&mut rt, "ab");
@@ -358,7 +368,7 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
         tab.edit.set_selection(inside, inside);
         crate::editor::splits::view::enter_tab(&mut s.editor, left);
     });
-    settle(&mut rt, 3);
+    settle(&mut rt, 40);
     assert_eq!(rt.state.editor.front().unwrap().id, left);
     assert_eq!(folds(&rt, left), [0; 0]);
     assert_eq!(folds(&rt, right), [hidden + 2]);

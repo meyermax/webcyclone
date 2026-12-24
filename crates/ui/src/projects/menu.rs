@@ -13,6 +13,7 @@ use rust_i18n::t;
 use webcyclone_core::{Keymap, Keys};
 
 use super::plugin;
+use crate::editor::parts::tabs::SHOW_HIDDEN_TABS;
 
 /// What the window of a menu is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +152,13 @@ pub fn items(of: Of, is_full_screen: bool, keymap: &Keymap) -> Vec<Item> {
             has_project,
         ),
         line(Place::Window),
+        command(
+            Place::Window,
+            SHOW_HIDDEN_TABS,
+            t!("editor.tab.commands.show_hidden").into_owned(),
+            of == Of::Project,
+        ),
+        line(Place::Window),
         of_window(Act::FullScreen, full_screen.into_owned(), of != Of::Nothing),
         of_window(
             Act::MergeAll,
@@ -191,6 +199,7 @@ mod tests {
         ];
         let mut all = vec![crate::plugin::OPEN_SETTINGS];
         all.extend(of_projects);
+        all.insert(6, SHOW_HIDDEN_TABS);
         assert_eq!(enabled(Of::Project), all);
         assert_eq!(enabled(Of::Waiting), of_projects);
         let always = [plugin::OPEN_PROJECT, plugin::RECENT_PROJECTS];
@@ -212,14 +221,12 @@ mod tests {
             });
             titles.collect()
         };
-        let [next, previous] = ["Next Project", "Previous Project"];
-        assert_eq!(
-            titles(false),
-            [next, previous, "Enter Full Screen", "Merge All Windows"]
-        );
-        assert_eq!(
-            titles(true),
-            [next, previous, "Exit Full Screen", "Merge All Windows"]
-        );
+        let with = |full_screen| {
+            let of_projects = ["Next Project", "Previous Project"];
+            let others = ["Show Hidden Tabs", full_screen, "Merge All Windows"];
+            [&of_projects[..], &others].concat()
+        };
+        assert_eq!(titles(false), with("Enter Full Screen"));
+        assert_eq!(titles(true), with("Exit Full Screen"));
     }
 }
