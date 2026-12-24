@@ -9,7 +9,7 @@ use webcyclone_ui::{
 };
 
 /// Opens a file and puts the caret at the start of a line, from 0.
-fn go_to(rt: &mut Runtime<State>, path: &str, line: u32) {
+pub(crate) fn go_to(rt: &mut Runtime<State>, path: &str, line: u32) {
     let project = rt.state.project.as_ref().unwrap();
     let place = webcyclone_core::api::text::Position::new(line, 0);
     palettes::open::open_file(&project.runner, path, Some(place)).unwrap();
@@ -24,7 +24,7 @@ fn place_of(s: &State) -> Option<(String, usize)> {
 }
 
 /// Types into the editor in front.
-fn change(rt: &mut Runtime<State>, text: &str) {
+pub(crate) fn change(rt: &mut Runtime<State>, text: &str) {
     rt.update(webcyclone_ui::shell::focus_editors);
     settle(rt, 3);
     type_text(rt, text);
@@ -38,7 +38,7 @@ fn lines(count: usize) -> String {
 }
 
 /// The files one, two and three with fifty lines each.
-fn places() -> TestProject {
+pub(crate) fn places() -> TestProject {
     let project = support::project();
     ["src/one.ts", "src/two.ts", "src/three.ts"]
         .into_iter()

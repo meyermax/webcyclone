@@ -415,6 +415,11 @@ pub const CLOSED: &[Closed] = &[
         "read the file yourself; editor.open-file with `line` opens it at a place",
     ),
     asks(
+        "navigation.select-in",
+        CHOOSE,
+        "project-tree.select-path with `path` shows a file in the tree",
+    ),
+    asks(
         "app.open-project",
         "opens the window of the system where a person chooses a directory",
         ASK,

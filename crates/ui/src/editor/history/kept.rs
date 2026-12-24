@@ -77,6 +77,8 @@ impl History {
             }
         }
         self.recent = Recent::restore(recent);
+        let edited = kept.spots.iter().filter(|spot| spot.is_edited);
+        self.edits.put_back(edited.map(|spot| spot.place.clone()));
         self.spots.put_back(kept.spots);
         self.places.put_back(kept.back, kept.forward);
         if self.here.is_none() {

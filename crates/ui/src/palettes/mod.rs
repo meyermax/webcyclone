@@ -29,7 +29,7 @@ use webcyclone_core::{
 use crate::{
     bell::{Bell, Inbox, forward},
     editor::history::{File, places::Place, spots::Spot},
-    navigation::{self, file_structure::FileStructure, switcher::Switcher},
+    navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
     window::{Done, Scene, State},
@@ -60,6 +60,7 @@ pub const RECENT_FILES_ID: &str = "recent-files";
 pub const RECENT_LOCATIONS_ID: &str = "recent-locations";
 pub const SWITCHER_ID: &str = "switcher";
 pub const FILE_STRUCTURE_ID: &str = "file-structure";
+pub const SELECT_IN_ID: &str = "select-in";
 pub const TOOL_WINDOW_LIST_ID: &str = "tool-window-list";
 /// The palettes of what plugins ask: a list of choices, a field for a line of text, a question.
 pub const PICK_LIST_ID: &str = "pick-list";
@@ -158,6 +159,8 @@ pub struct Palette {
     pub(crate) switcher: Switcher,
     /// The symbols of File Structure.
     pub(crate) structure: FileStructure,
+    /// The document of Select In.
+    document: Option<String>,
     /// Changes with the rows.
     version: usize,
     /// The highlighted row has to come in sight.
@@ -205,6 +208,8 @@ pub enum Kind {
     Switcher,
     /// The symbols of the document in front (NAV-7).
     FileStructure,
+    /// Where the document in front can be shown (NV-08).
+    SelectIn,
     /// A list of choices of a plugin.
     PickList,
     /// A field of a plugin for one line of text.
@@ -223,6 +228,7 @@ impl Kind {
             Self::RecentLocations => RECENT_LOCATIONS_ID,
             Self::Switcher => SWITCHER_ID,
             Self::FileStructure => FILE_STRUCTURE_ID,
+            Self::SelectIn => SELECT_IN_ID,
             Self::ToolWindows => TOOL_WINDOW_LIST_ID,
             Self::PickList => PICK_LIST_ID,
             Self::Prompt => PROMPT_ID,
@@ -240,6 +246,7 @@ impl Kind {
             Self::Switcher => rust_i18n::t!("commands.switcher"),
             Self::FileStructure => rust_i18n::t!("commands.file_structure"),
             Self::ToolWindows => rust_i18n::t!("commands.more_tool_windows"),
+            Self::SelectIn => rust_i18n::t!("commands.select_in"),
             // Their titles are the ones of their plugins (`Palette::title`).
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
@@ -254,6 +261,7 @@ impl Kind {
             Self::RecentLocations => rust_i18n::t!("recent_locations.placeholder"),
             Self::FileStructure => rust_i18n::t!("file_structure.placeholder"),
             Self::ToolWindows => rust_i18n::t!("tool_window_list.placeholder"),
+            Self::SelectIn => rust_i18n::t!("select_in.placeholder"),
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
         .into_owned()
@@ -305,6 +313,8 @@ pub enum Target {
     Place(Place),
     /// Shows a tool window with the focus in it.
     ToolWindow(String),
+    /// Shows the document in front there.
+    SelectIn(select_in::Place),
     /// The button of a question of a plugin: runs its command.
     Confirm,
     /// Closes the question.
@@ -676,6 +686,15 @@ pub fn open_structure(s: &mut State, structure: FileStructure, tx: &mut Tx) {
     refresh(s, true);
 }
 
+/// Opens Select In for the document in front, if there is one.
+pub fn open_select_in(s: &mut State, document: Option<String>, tx: &mut Tx) {
+    open_palette(s, Kind::SelectIn, tx);
+    if let Some(palette) = &mut s.palettes.open {
+        palette.document = document;
+    }
+    refresh(s, true);
+}
+
 /// Closed files that are gone from the disk leave Recent Files and Search Everywhere; the highlighted one stays, if it is
 /// not one of them. Whether the palette changed.
 pub fn forget_files(s: &mut State, gone: &[String]) -> bool {
@@ -739,6 +758,7 @@ fn open_with(
         edited_only: false,
         switcher: Switcher::default(),
         structure: FileStructure::default(),
+        document: None,
         version: 0,
         reveal: false,
     });
@@ -803,6 +823,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
             rows
         }
         Kind::ToolWindows => tool_windows(&query, project),
+        Kind::SelectIn => select_in::rows(palette.document.as_deref(), &query, project),
         Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::rows(palette, project, &query),
     };
     let palette = s.palettes.open.as_mut().expect("the palette");
@@ -879,6 +900,13 @@ fn note(palette: &Palette, project: &Project) -> Option<String> {
             navigation::file_structure::note(&palette.structure, &palette.query.text)
         }
         Kind::ToolWindows => Some(rust_i18n::t!("tool_window_list.nothing").into_owned()),
+        Kind::SelectIn => Some(
+            match palette.document {
+                Some(_) => rust_i18n::t!("select_in.nothing"),
+                None => rust_i18n::t!("select_in.no_document"),
+            }
+            .into_owned(),
+        ),
     }
 }
 
@@ -1193,6 +1221,7 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         Target::Recent(_)
         | Target::Place(_)
         | Target::ToolWindow(_)
+        | Target::SelectIn(_)
         | Target::Confirm
         | Target::Cancel => None,
     };
@@ -1228,6 +1257,13 @@ fn open_target(s: &mut State, target: &Target, tx: &mut Tx) {
         Target::Recent(file) => open::open_file(&project.runner, &file.path, file.place),
         Target::Place(place) => open::open_file(&project.runner, &place.path, Some(place.position)),
         Target::ToolWindow(id) => project.host.tool_windows.show(id.clone(), true),
+        Target::SelectIn(place) => {
+            let palette = s.palettes.open.as_ref();
+            match palette.and_then(|palette| palette.document.as_ref()) {
+                Some(path) => select_in::select(*place, path, project),
+                None => Ok(()),
+            }
+        }
         Target::Action(_) | Target::Confirm | Target::Cancel => Ok(()),
     };
     match opened {

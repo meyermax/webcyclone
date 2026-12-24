@@ -6,6 +6,7 @@
 //! one frame — a tab that came to the front and its caret — are one. The edits of the documents move the places: the
 //! history hears each event that the plugins hear ([`Told`]).
 
+pub mod edits;
 mod kept;
 pub mod places;
 pub mod recent;
@@ -33,6 +34,7 @@ use super::{
     language::windows::open_arguments,
     plugin::{OPEN_FILE, PATH},
 };
+use edits::Edits;
 pub(crate) use kept::{KeptHistory, is_of_the_project, put_back};
 use places::{JUMP_LINES, Place, Places};
 use recent::Recent;
@@ -54,6 +56,7 @@ pub struct History {
     places: Places,
     recent: Recent,
     spots: Spots,
+    edits: Edits,
     /// Where the person is, with the version of the document it is about.
     here: Option<(Place, u32)>,
     /// What the last look saw.
@@ -107,6 +110,7 @@ impl History {
                 self.places.edited(path, edits);
                 self.recent.edited(path, edits);
                 self.spots.edited(path, edits);
+                self.edits.edited(path, edits);
                 let here = self.here.iter_mut().map(|(place, _)| place);
                 for place in here.chain(&mut self.opening) {
                     for edit in edits.iter().filter(|_| place.path == path) {
@@ -127,6 +131,7 @@ impl History {
     /// The person changed the text here.
     pub fn changed(&mut self, place: Place) {
         self.recent.changed(&place.path);
+        self.edits.changed(place.clone());
         self.spots.passed(place, true);
     }
 
@@ -211,6 +216,7 @@ impl History {
         self.places.forget(&target.path);
         self.recent.forget(&target.path);
         self.spots.forget(&target.path);
+        self.edits.forget(&target.path);
         self.here = before.here;
         self.opening = None;
         true
@@ -228,6 +234,7 @@ impl History {
         self.recent.forget(path);
         self.places.forget(path);
         self.spots.forget(path);
+        self.edits.forget(path);
     }
 
     /// A file or a directory of the project is somewhere else (`editor.move-file`): the places, the recent files and the
@@ -239,6 +246,7 @@ impl History {
         let spots = self.spots.all().iter().map(|spot| &spot.place);
         let known = places.chain(spots).map(|place| &place.path);
         let known = known.chain(self.recent.files().iter().map(|file| &file.path));
+        let known = known.chain(self.edits.paths());
         let known: BTreeSet<String> = known.chain(&self.closed).cloned().collect();
         for old in known {
             if let Some(new) = moved_name(&old, from, to) {
@@ -251,6 +259,7 @@ impl History {
         self.places.renamed(old, new);
         self.recent.renamed(old, new);
         self.spots.renamed(old, new);
+        self.edits.renamed(old, new);
         let here = self.here.iter_mut().map(|(place, _)| place);
         let places = here.chain(&mut self.seen).chain(&mut self.opening);
         for place in places.filter(|place| place.path == old) {
@@ -268,6 +277,7 @@ impl History {
         let spots = self.spots.all().iter().map(|spot| &spot.place);
         let known = places.chain(spots).map(|place| &place.path);
         let known = known.chain(self.recent.files().iter().map(|file| &file.path));
+        let known = known.chain(self.edits.paths());
         let known: BTreeSet<String> = known.cloned().collect();
         for path in known.iter().filter(|path| is_in(path, name)) {
             self.forget(path);
@@ -323,6 +333,44 @@ pub fn go(editor: &mut Editor, direction: Direction) -> Result<(), ApiError> {
     }
 }
 
+/// Goes to the place the person changed something at last; again, to the one before it; forward, back to the later ones
+/// (NV-11). Back returns to where they were. Without such a place nothing happens.
+pub fn go_to_edit(editor: &mut Editor, direction: Direction) -> Result<(), ApiError> {
+    look_now(editor);
+    let target = {
+        let mut history = editor.history.borrow_mut();
+        match direction {
+            Direction::Back => history.edits.go_back(),
+            Direction::Forward => history.edits.go_forward(),
+        }
+    };
+    let Some(target) = target else {
+        return Ok(());
+    };
+    match editor.named(&target.path).map(|tab| tab.id) {
+        Some(id) => {
+            editor.history.borrow_mut().mark_jump();
+            bring_to_front(editor, id);
+            super::place_the_caret(editor, id, Range::at(target.position));
+            Ok(())
+        }
+        None => open_at(editor, &target.path, Some(target.position)),
+    }
+}
+
+/// What was typed and where the caret went since the last frame is known to the history and to the documents.
+pub fn look_now(editor: &mut Editor) {
+    follow_the_front(editor);
+    look(editor);
+}
+
+/// Puts the caret at a place of the document in front, in sight.
+pub fn go_in_front(editor: &mut Editor, position: Position) {
+    if let Some(id) = editor.front {
+        super::place_the_caret(editor, id, Range::at(position));
+    }
+}
+
 /// The arguments of `editor.open-file` for a closed document, with the place of its caret if it is known.
 fn arguments(path: &str, caret: Option<Position>) -> Vec<Argument> {
     match caret {
@@ -375,11 +423,21 @@ pub fn reopen_closed_tab(editor: &mut Editor) -> Result<(), ApiError> {
         let mut history = editor.history.borrow_mut();
         history.last_closed(|path| editor.named(path).is_some())
     };
-    let (Some((path, caret)), Some(link)) = (found, &editor.link) else {
-        return Ok(()); // nothing was closed
+    match found {
+        Some((path, caret)) => open_at(editor, &path, caret),
+        None => Ok(()), // nothing was closed
+    }
+}
+
+/// Opens a closed document in the background; the person is told when it does not open.
+fn open_at(editor: &Editor, path: &str, caret: Option<Position>) -> Result<(), ApiError> {
+    let Some(link) = &editor.link else {
+        return Ok(());
     };
-    let arguments = arguments(&path, caret);
-    let call = link.told.calls.run_command(OPEN_FILE, arguments)?;
+    let call = link
+        .told
+        .calls
+        .run_command(OPEN_FILE, arguments(path, caret))?;
     let messages = link.messages.clone();
     link.runtime.spawn(Box::pin(async move {
         if let Err(error) = call.await {

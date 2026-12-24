@@ -307,6 +307,11 @@ const RECENT: Part = Part {
         "ui.search-words",
         "ui.search-regex",
         "navigation.recent-locations",
+        "navigation.select-in",
+        "navigation.next-method",
+        "navigation.previous-method",
+        "navigation.last-edit-location",
+        "navigation.next-edit-location",
     ],
     macos: &[
         "cmd-o ui.go-to-class",
@@ -315,6 +320,10 @@ const RECENT: Part = Part {
         "alt-w ui.search-words",
         "alt-x ui.search-regex",
         "cmd-shift-e navigation.recent-locations",
+        "alt-f1 navigation.select-in",
+        "ctrl-shift-down navigation.next-method",
+        "ctrl-shift-up navigation.previous-method",
+        "cmd-shift-backspace navigation.last-edit-location",
     ],
     windows_linux: &[
         "ctrl-n ui.go-to-class",
@@ -323,5 +332,9 @@ const RECENT: Part = Part {
         "alt-w ui.search-words",
         "alt-x ui.search-regex",
         "ctrl-shift-e navigation.recent-locations",
+        "alt-f1 navigation.select-in",
+        "alt-down navigation.next-method",
+        "alt-up navigation.previous-method",
+        "ctrl-shift-backspace navigation.last-edit-location",
     ],
 };

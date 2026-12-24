@@ -53,7 +53,7 @@ fn width(palette: &Palette) -> f32 {
         Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
         Kind::Prompt => 480.,
         Kind::Confirm => 448.,
-        Kind::ToolWindows => 420.,
+        Kind::ToolWindows | Kind::SelectIn => 420.,
     }
 }
 
