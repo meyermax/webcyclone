@@ -12,7 +12,7 @@ use super::{
     breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
     whitespaces, wraps, zoom,
 };
-use crate::{fonts::LIGATURES_SETTING, key_contexts::EDITOR};
+use crate::{editor::language::parameters, fonts::LIGATURES_SETTING, key_contexts::EDITOR};
 
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
@@ -205,6 +205,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         false,
         "editor.code_view.settings.compact_problems_widget",
     ),
+    (
+        parameters::FULL,
+        false,
+        "editor.code_view.settings.parameter_info_full",
+    ),
+    (
+        parameters::WHILE_TYPING,
+        true,
+        "editor.code_view.settings.parameter_info_while_typing",
+    ),
 ];
 
 /// A choice of a setting and its title.
@@ -251,6 +261,11 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
 
 /// The settings that are a number, with what they are at first.
 const NUMBERS: &[(&str, i64, &str)] = &[
+    (
+        parameters::DELAY,
+        parameters::DELAY_STANDARD,
+        "editor.code_view.settings.parameter_info_delay",
+    ),
     (
         sticky::LIMIT,
         sticky::LIMIT_STANDARD,

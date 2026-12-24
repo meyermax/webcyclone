@@ -12,7 +12,8 @@ use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, pick_lists, text_options,
+    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, extras, locations, pick_lists,
+    side, text_options,
 };
 use crate::{
     icons, scroll_bars,
@@ -30,6 +31,8 @@ pub fn row_key(index: usize) -> String {
 pub const LAYER_ID: &str = "palette-layer";
 /// The line that names the third-party plugin that asks.
 pub const ASKED_BY_ID: &str = "palette-asked-by";
+/// The checkbox of what the person changed.
+pub const EDITED_ONLY_ID: &str = "palette-edited-only";
 /// How far a symbol is to the right of the one it is inside of.
 const INDENT: f32 = 16.;
 /// The size of the icon of a row.
@@ -43,13 +46,14 @@ const LABEL_WIDTH: f32 = 300.;
 /// The width of a palette.
 fn width(palette: &Palette) -> f32 {
     match palette.kind {
-        Kind::Everywhere(_) => 720.,
+        Kind::Everywhere(_) | Kind::RecentLocations => 720.,
+        Kind::RecentFiles => 560. + side::WIDTH,
         Kind::FindAction => 640.,
         Kind::PickList if palette.above.is_some() => 440.,
-        Kind::RecentFiles | Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
+        Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
         Kind::Prompt => 480.,
         Kind::Confirm => 448.,
-        Kind::ToolWindows => 420.,
+        Kind::ToolWindows | Kind::SelectIn => 420.,
     }
 }
 
@@ -58,7 +62,7 @@ fn most_height(kind: Kind, window: f32) -> f32 {
     match kind {
         Kind::FindAction => 300.,
         Kind::FileStructure => 480.,
-        Kind::PickList => (window * 0.6).clamp(160., 560.),
+        Kind::PickList | Kind::RecentLocations => (window * 0.6).clamp(160., 560.),
         _ => 420.,
     }
 }
@@ -125,18 +129,39 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
             let input = field(palette, &palette.placeholder(project), look);
             let line = surface::query_row(input, look);
             card = card.child(match palette.kind {
-                Kind::Everywhere(Tab::Text) => line.child(text_options::view(s)),
+                Kind::Everywhere(tab) => line
+                    .children((tab == Tab::Text).then(|| text_options::view(s)))
+                    .child(extras::buttons(s, palette, tab)),
+                Kind::RecentFiles | Kind::RecentLocations => {
+                    line.child(edited_only(palette.edited_only, look))
+                }
                 _ => line,
             });
+            if palette.kind == Kind::RecentFiles && !palette.side.rows.is_empty() {
+                let most = most_height(palette.kind, cx.window_size().1);
+                return Some(surface::over(
+                    LAYER_ID,
+                    look,
+                    card.child(two_columns(s, palette, &title, most, look)),
+                ));
+            }
+            let code = match palette.kind {
+                Kind::Everywhere(tab) => extras::code(s, tab),
+                _ => None,
+            };
             if !palette.rows.is_empty() {
                 let sources = project.map(|project| project.registry.all::<SearchSource>());
                 let mut sources = sources.iter().flatten();
-                let most = most_height(palette.kind, cx.window_size().1);
+                let most = match code.is_some() {
+                    true => extras::LIST_HEIGHT,
+                    false => most_height(palette.kind, cx.window_size().1),
+                };
                 let is_private =
                     palette.live.is_some() && sources.any(|it| private(it.plugin.as_str()));
-                card = card.child(rows(palette, &title, most, is_private, look));
+                card = card.child(rows(s, palette, &title, most, is_private, look));
             }
             card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
+                .children(code)
         }
     };
     if let Some(item) = &palette.above {
@@ -253,8 +278,32 @@ fn field(palette: &Palette, placeholder: &str, look: &Look) -> El {
         .on_input_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| super::field_key(s, event, tx))
 }
 
+/// Recent Files: the tool windows, and beside them the files or why there is none.
+fn two_columns(s: &State, palette: &Palette, title: &str, most: f32, look: &Look) -> El {
+    let high = |rows: usize| (rows as f32 * ROW_HEIGHT + 2. * LIST_PADDING).min(most);
+    let height = high(palette.side.rows.len()).max(high(palette.rows.len()));
+    let windows = rust_i18n::t!("commands.more_tool_windows").into_owned();
+    let files = match &palette.note {
+        Some(note) => said(note, look).role("status").px(16.).py(12.),
+        None => rows(s, palette, title, height, false, look),
+    };
+    row()
+        .w_full()
+        .h(height)
+        .items_start()
+        .child(side::view(&palette.side, windows, height, look))
+        .child(col().grow(1.).min_w(0.).child(files))
+}
+
+/// The checkbox Show Edited Only at the end of the row of the query.
+fn edited_only(is_on: bool, look: &Look) -> El {
+    let title = rust_i18n::t!("recent_files.edited_only").into_owned();
+    let turn = move |s: &mut State, _: &mut Tx| super::show_edited_only(s, !is_on);
+    extras::checkbox(EDITED_ONLY_ID, title, is_on, look, TxHandler::new(turn))
+}
+
 /// The rows; what does not fit scrolls. `is_private`: no agent reads them.
-fn rows(palette: &Palette, title: &str, most: f32, is_private: bool, look: &Look) -> El {
+fn rows(s: &State, palette: &Palette, title: &str, most: f32, is_private: bool, look: &Look) -> El {
     let mut list = col().key("palette-rows-content").padding(LIST_PADDING);
     if palette.kind == Kind::FileStructure {
         // A long file has thousands of symbols: only the rows in sight are built.
@@ -275,20 +324,47 @@ fn rows(palette: &Palette, title: &str, most: f32, is_private: bool, look: &Look
                 },
             )
             .virtual_rows_version(palette.version);
-        return list_box(palette, title, most, content, is_private, look);
+        return list_box(s, palette, title, most, content, is_private, look);
     }
     for (index, found) in palette.rows.iter().enumerate() {
         if let Some(group) = &found.group {
             let heading = surface::heading(group, look);
             list = list.child(heading.key(format!("palette-group-{index}")));
         }
-        list = list.child(row_of(index, found, palette, look));
+        let line = row_of(index, found, palette, look);
+        list = list.child(match &found.decor.code {
+            Some(piece) => place(s, index, line, piece, palette, look),
+            None => line,
+        });
     }
-    list_box(palette, title, most, list, is_private, look)
+    list_box(s, palette, title, most, list, is_private, look)
+}
+
+/// A place of Recent Locations: its name over its code.
+fn place(
+    s: &State,
+    index: usize,
+    name: El,
+    piece: &locations::Piece,
+    palette: &Palette,
+    look: &Look,
+) -> El {
+    let on = palette.selected == Some(index);
+    let style = s.code_font.style();
+    let code = locations::code(piece, &palette.query.text, style, look);
+    col()
+        .w_full()
+        .radius(surface::ROW_RADIUS)
+        .fill(surface::row_ground(on, look))
+        .on_pointer_move(move |s: &mut State, _: PointerPress| super::pointed_at(s, index))
+        .on_press(move |s: &mut State, tx: &mut Tx| super::choose(s, index, tx))
+        .child(name.h(locations::HEAD).fill(Color::TRANSPARENT))
+        .child(code)
 }
 
 /// The viewport of the rows, as high as they are up to `most`.
 fn list_box(
+    s: &State,
     palette: &Palette,
     title: &str,
     most: f32,
@@ -298,8 +374,13 @@ fn list_box(
 ) -> El {
     let rows = palette.rows.iter();
     let groups = rows.filter(|found| found.group.is_some()).count();
-    let height =
-        palette.rows.len() as f32 * ROW_HEIGHT + groups as f32 * HEADING_HEIGHT + 2. * LIST_PADDING;
+    let style = s.code_font.style();
+    let high = |row: &Row| match &row.decor.code {
+        Some(piece) => locations::HEAD + locations::code_height(piece, style),
+        None => ROW_HEIGHT,
+    };
+    let lines: f32 = palette.rows.iter().map(high).sum();
+    let height = lines + groups as f32 * HEADING_HEIGHT + 2. * LIST_PADDING;
     let mut viewport = col()
         .key(ROWS_ID)
         .role("listbox")

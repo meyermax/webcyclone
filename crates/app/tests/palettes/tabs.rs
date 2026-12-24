@@ -1,4 +1,5 @@
-//! The tabs of classes and of text in Search Everywhere (N34, NV-56, NV-57, docs/decisions/0185).
+//! The tabs of classes and of text in Search Everywhere, the files of the libraries, the way to the tool window Find and
+//! the code under the list (N34, NV-56 to NV-61, docs/decisions/0185).
 
 use std::sync::Arc;
 
@@ -12,7 +13,11 @@ use webcyclone_core::api::{
     search_handler::SearchHandler,
     text::{Position, Range},
 };
-use webcyclone_ui::palettes::text_options;
+use webcyclone_ui::{
+    editor::language::windows::FIND_WINDOW,
+    palettes::{extras, text_options},
+    testing::click,
+};
 
 /// What a server would find for any query: names with their kinds, the best first.
 const SYMBOLS: [(&str, SymbolKind); 6] = [
@@ -245,4 +250,133 @@ fn n34_nv63_a_directory_is_found_and_shown_in_the_tree() {
     assert!(rt.state.palettes.open.is_none());
     let rows = rt.state.tool_windows.rows(TREE);
     assert!(rows.iter().any(|row| row.contains("cart")), "{rows:?}");
+}
+
+/// N34, NV-59: the checkbox lets the files of the libraries in, of the root and of each package, below the ones of the
+/// project; the keys of the palette pressed again take them out. The libraries are read again when their list changed.
+#[test]
+fn n34_nv59_the_files_of_the_libraries_come_in_on_demand() {
+    let project = project()
+        .file(".gitignore", "node_modules/\n")
+        .file("package.json", "{}\n")
+        .file("src/a-lodash.ts", "let own;\n")
+        .file("node_modules/lodash/lodash.js", "let lib;\n")
+        .file("packages/shop/package.json", "{}\n")
+        .file("packages/shop/node_modules/own/lodash.js", "let lib;\n");
+    let mut rt = window(&project);
+    open(&mut rt, Kind::Everywhere(Tab::Files));
+    type_at_once(&mut rt, "lodash");
+    let shows = |rt: &mut Runtime<State>, wanted: &[(&str, &str)]| {
+        wait_until(rt, "the files", |s| {
+            let rows = s.palettes.open.iter().flat_map(|palette| &palette.rows);
+            let mut rows: Vec<(&str, &str)> = rows
+                .map(|row| {
+                    (
+                        row.label.as_str(),
+                        row.detail.as_deref().unwrap_or_default(),
+                    )
+                })
+                .collect();
+            if rows.len() > 1 {
+                rows[1..].sort_unstable();
+            }
+            rows == wanted
+        });
+    };
+    let own = ("a-lodash.ts", "src");
+    shows(&mut rt, &[own]);
+    click(&mut rt, extras::OUTSIDE_ID);
+    let all = [
+        own,
+        ("lodash.js", "node_modules/lodash"),
+        ("lodash.js", "packages/shop/node_modules/own"),
+    ];
+    shows(&mut rt, &all);
+    let again = |rt: &mut Runtime<State>| {
+        rt.update(|s, tx| {
+            let command = webcyclone_ui::plugin::SEARCH_EVERYWHERE;
+            let did = palettes::run(s, command, Vec::new(), tx);
+            assert!(matches!(did, webcyclone_ui::window::Done::Did(Ok(()))));
+        });
+        settle(rt, 2);
+    };
+    again(&mut rt);
+    shows(&mut rt, &[own]);
+    assert!(palettes::is_open(&rt.state, Kind::Everywhere(Tab::Files)));
+
+    let new = project.root().join("node_modules/lodash-es");
+    std::fs::create_dir_all(&new).unwrap();
+    std::fs::write(new.join("lodash.js"), "let lib;\n").unwrap();
+    std::fs::write(project.root().join("package.json"), "{ }\n").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    // The change of the list is heard a little later than it is written.
+    while rows(&rt).len() < 4 {
+        assert!(Instant::now() < deadline, "{:?}", rows(&rt));
+        again(&mut rt);
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(5));
+            settle(&mut rt, 1);
+        }
+    }
+    press(&mut rt, Key::Escape);
+    open(&mut rt, Kind::Everywhere(Tab::Files));
+    assert!(!rt.state.palettes.open.as_ref().unwrap().with_outside);
+}
+
+/// N34, NV-60: the button hands the text over to the tool window Find, with the switches, and the palette closes.
+#[test]
+fn n34_nv60_the_text_goes_to_the_find_window() {
+    let project = project();
+    let mut rt = window(&project);
+    open(&mut rt, Kind::Everywhere(Tab::Text));
+    click(&mut rt, extras::FIND_WINDOW_ID);
+    assert!(rt.state.palettes.open.is_some(), "nothing is looked for");
+    type_at_once(&mut rt, "NEEDLE");
+    click(&mut rt, text_options::MATCH_CASE);
+    click(&mut rt, extras::FIND_WINDOW_ID);
+    assert!(rt.state.palettes.open.is_none());
+    wait_until(&mut rt, "the lines are in the window", |s| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        rows.iter().any(|row| row.contains("docs/guide.md"))
+    });
+    let rows = rt.state.tool_windows.rows(FIND_WINDOW);
+    assert!(!rows.iter().any(|row| row.contains("main.ts")), "{rows:?}");
+}
+
+/// N34, NV-61: the code of the highlighted row stands under the list once the person wants it, and follows the row; the
+/// setting keeps it.
+#[test]
+fn n34_nv61_the_code_of_the_highlighted_row_is_under_the_list() {
+    let project = project();
+    let mut rt = window(&project);
+    open(&mut rt, Kind::Everywhere(Tab::Text));
+    type_at_once(&mut rt, "needle");
+    wait_until(&mut rt, "the lines", |s| palettes::labels(s).len() == 4);
+    let has_code = |rt: &Runtime<State>| rt.presented(extras::CODE_ID).is_some();
+    assert!(!has_code(&rt));
+    click(&mut rt, extras::PREVIEW_ID);
+    let shown = |s: &State| extras::shown_code(s).map(|(path, line)| (path.to_owned(), line));
+    let place = |s: &State, index: usize| {
+        let row = &s.palettes.open.as_ref().unwrap().rows[index];
+        match &row.target {
+            Target::Found(SearchTarget::Location(found)) => {
+                Some((found.path.clone(), found.range.start.line as usize))
+            }
+            _ => None,
+        }
+    };
+    for index in 0..4 {
+        wait_until(&mut rt, "the code", |s| {
+            shown(s).is_some() && shown(s) == place(s, index)
+        });
+        press(&mut rt, Key::Down);
+    }
+    settle(&mut rt, 3);
+    assert!(has_code(&rt));
+    let text = std::fs::read_to_string(project.paths().settings()).unwrap();
+    assert!(text.contains("search-everywhere-preview = true"), "{text}");
+    click(&mut rt, extras::PREVIEW_ID);
+    wait_until(&mut rt, "it is off", |s| extras::shown_code(s).is_none());
+    settle(&mut rt, 30);
+    assert!(!has_code(&rt));
 }
