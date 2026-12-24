@@ -32,6 +32,9 @@ pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
 /// The list of the tabs of the bar that are out of sight (ED-01).
 pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
 
+/// Whether a double click on a tab hides the tool windows, or shows them again (ED-16, UI-36).
+pub const DOUBLE_CLICK_HIDES: &str = "editor.tabs-double-click-hides-tool-windows";
+
 /// The bar of the tab in front.
 const THE_BAR: room::Bar = 0;
 
@@ -101,7 +104,24 @@ fn contributions() -> Vec<Contribution> {
         choices: room::CHOICES.map(choice).into(),
         program: false,
     };
-    commands.chain([layout.into()]).collect()
+    let double_click = Setting {
+        key: DOUBLE_CLICK_HIDES.into(),
+        kind: ValueKind::Boolean,
+        default: Value::Boolean(true),
+        description_key: "editor.tab.settings.double_click".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    commands
+        .chain([layout.into(), double_click.into()])
+        .collect()
+}
+
+/// What the person chose for a double click on a tab.
+pub fn double_click_hides(editor: &Editor) -> bool {
+    let link = editor.link.as_ref();
+    let value = link.and_then(|link| link.settings.get(DOUBLE_CLICK_HIDES.into()).ok());
+    value != Some(Value::Boolean(false))
 }
 
 /// The menu of a tab goes with it.
