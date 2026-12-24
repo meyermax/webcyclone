@@ -13,6 +13,7 @@ use super::{
     menu::{self, Act, Item, Line, Menu, Place},
     settings::{self, choice, is_on},
     sticky::STICKY_LINES,
+    wraps,
 };
 use crate::window::State;
 
@@ -113,10 +114,22 @@ fn lines(s: &State) -> Vec<Line> {
         return Vec::new();
     };
     let numbers = |title: String, value: &str| menu::choice(s, title, LINE_NUMBERS, value);
+    let front = s.editor.front();
+    let is_wrapped = front.is_some_and(|tab| tab.parts.code_view.wraps.is_on());
     vec![
         menu::command(
             t!("editor.code_view.commands.configure_gutter_icons").into_owned(),
             CONFIGURE_ICONS,
+        ),
+        Line::Separator,
+        Line::Item(Item {
+            title: t!("editor.code_view.commands.toggle_soft_wrap").into_owned(),
+            is_checked: is_wrapped,
+            act: Act::Command(wraps::TOGGLE),
+        }),
+        menu::command(
+            t!("editor.code_view.commands.configure_soft_wrap").into_owned(),
+            wraps::CONFIGURE,
         ),
         Line::Separator,
         Line::Title(t!("editor.code_view.margin.appearance").into_owned()),
