@@ -1120,7 +1120,8 @@ fn e24_a_tab_is_pinned_and_unpinned() {
     let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
     let project = files(&all);
     let mut rt = with_tabs(&project, &all);
-    assert!(menu_of(&mut rt, "c.ts").contains(&"Pin Tab".to_owned()));
+    let items = menu_of(&mut rt, "c.ts");
+    assert!(items.contains(&"Pin Tab".to_owned()) && !items.contains(&"Unpin Tab".to_owned()));
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt, 2);
     choose(&mut rt, "c.ts", "pin");
