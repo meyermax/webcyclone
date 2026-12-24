@@ -11,10 +11,11 @@ use std::{
 
 use rust_i18n::t;
 use webcyclone_core::{
+    Answer as Answered,
     api::{
-        documents::Document as Record,
+        documents::{Document as Record, DocumentEdits},
         errors::ApiError,
-        languages::CodeActionKind,
+        languages::{CodeAction, CodeActionKind},
         text::{Position, Range as Place, TextEdit as Edit},
     },
     line_changes::{self, Group},
@@ -247,10 +248,7 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
     })
 }
 
-type Actions = Result<
-    Vec<webcyclone_core::call::Answer<webcyclone_core::api::languages::CodeAction>>,
-    ApiError,
->;
+type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
 
 /// The edits of the action that puts the imports in order, in this document.
 async fn organized(
@@ -263,7 +261,7 @@ async fn organized(
     };
     let calls = &services.calls;
     let request = calls.resolve_code_action(&action.provider, record, &action.value.data)?;
-    let of_this = |file: &webcyclone_core::api::documents::DocumentEdits| file.path == record.path;
+    let of_this = |file: &DocumentEdits| file.path == record.path;
     let edits = request.await?.into_iter().filter(of_this);
     Ok(edits.flat_map(|file| file.edits).collect())
 }

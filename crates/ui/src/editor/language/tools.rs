@@ -111,6 +111,8 @@ pub(in crate::editor) enum Found {
         record: Record,
         actions: Vec<Answer<CodeAction>>,
     },
+    /// The edits of the tool were made.
+    Made,
 }
 
 impl Tools {

@@ -12,6 +12,8 @@ use webcyclone_core::{
     documents::text_file::Encoding,
 };
 
+use webcyclone_view_api::CHECKED;
+
 use crate::{
     editor::{
         language::{
@@ -173,7 +175,10 @@ fn n21_the_window_reformat_file_does_what_is_chosen() {
         press_keys(&mut desk.rt, "alt-shift-cmd-l");
         settle(&mut desk.rt, 2);
     };
-    let is_on = |desk: &Desk, key: &str| element(&desk.rt, key).checked == Some(true);
+    let is_on = |desk: &Desk, key: &str| {
+        let mark = element(&desk.rt, key).test_id;
+        mark.as_deref() == Some(CHECKED)
+    };
     open(&mut desk);
     let title = element(&desk.rt, CARD).label.map(|label| label.to_string());
     assert_eq!(title.as_deref(), Some("Reformat File: a.ts"));

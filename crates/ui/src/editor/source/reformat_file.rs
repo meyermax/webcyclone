@@ -4,7 +4,7 @@
 
 use rune::{El, Key, KeyEvent, TextStyle, Tx, TxHandler, col, el, row, text};
 use rust_i18n::t;
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use super::tidy::{self, Parts, Step, Then};
 use crate::{
