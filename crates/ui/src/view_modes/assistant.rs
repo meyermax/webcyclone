@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use rune::{El, TextStyle, Tx, row, text};
-use webcyclone_core::api::{commands::Command, settings::Settings as _, values::Value};
+use rune::{El, TextStyle, Tx, WakeKey, row, text};
+use webcyclone_core::api::commands::Command;
 
-use crate::{surface, tool_windows::shown_keys, window::State};
+use crate::{editor::code_view::settings, surface, tool_windows::shown_keys, window::State};
 
 /// Command that switches it on and off.
 pub const TOGGLE: &str = "ui.toggle-presentation-assistant";
@@ -19,8 +19,9 @@ const SAID_FOR: f64 = 4.;
 const BOTTOM: f32 = 48.;
 const TITLE: TextStyle = TextStyle::new(20., 500.);
 const KEYS: TextStyle = TextStyle::new(20., 400.);
-/// The key of the message and of its wake.
+/// The key of the message.
 pub const SAID_ID: &str = "presentation-assistant";
+const WAKE: WakeKey = WakeKey::new(0x5358_0001);
 
 /// What is said now.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,8 +33,8 @@ pub struct Said {
 
 /// Whether the person wants the actions said.
 pub fn is_on(s: &State) -> bool {
-    let settings = s.project.as_ref().map(|project| &project.settings);
-    settings.is_some_and(|settings| settings.get(SETTING.into()) == Ok(Value::Boolean(true)))
+    let project = s.project.as_ref();
+    project.is_some_and(|project| settings::is_on(&project.settings, SETTING))
 }
 
 /// The person runs a command: with its keys, from a menu, from Find Action.
@@ -59,7 +60,7 @@ pub fn ran(s: &mut State, command: &str, tx: &mut Tx) {
         keys: keymap.shortcuts(command).first().map(shown_keys),
         until: tx.clock() + SAID_FOR,
     });
-    tx.wake_after_key(SAID_ID, Duration::from_secs_f64(SAID_FOR));
+    tx.wake_after_key(WAKE, Duration::from_secs_f64(SAID_FOR));
     tx.animated();
 }
 
