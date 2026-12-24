@@ -178,7 +178,10 @@ impl Importer<'_> {
             let before = all.iter().rfind(|id| !named.contains(id));
             let last = named.last().map_or(0, |last| syntax.range(*last).end);
             let close = code.text[last..].find('}').map_or(last, |at| last + at + 1);
-            before.map_or_else(Vec::new, |id| vec![syntax.range(*id).end..close])
+            before
+                .map(|id| syntax.range(*id).end..close)
+                .into_iter()
+                .collect()
         } else {
             out_of_the_list(code, named, such)
         };

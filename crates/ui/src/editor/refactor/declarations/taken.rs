@@ -414,7 +414,7 @@ pub fn moved(from: &File, to: &File, chosen: &BTreeSet<String>) -> Result<Moved,
             text: &whole_text,
             ..*to
         },
-        &[start..whole_text.len()],
+        std::slice::from_ref(&(start..whole_text.len())),
     );
 
     // What stays may need what went, and does not need its imports any more.
