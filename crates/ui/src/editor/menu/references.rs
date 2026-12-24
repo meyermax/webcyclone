@@ -41,11 +41,11 @@ impl Kind {
     /// The key of its title in the strings of the editor.
     pub fn title_key(self) -> &'static str {
         match self {
-            Self::AbsolutePath => "editor.references.absolute_path",
-            Self::FileName => "editor.references.file_name",
-            Self::ContentRoot => "editor.references.content_root",
-            Self::RepositoryRoot => "editor.references.repository_root",
-            Self::Reference => "editor.references.reference",
+            Self::AbsolutePath => "editor.menu.references.absolute_path",
+            Self::FileName => "editor.menu.references.file_name",
+            Self::ContentRoot => "editor.menu.references.content_root",
+            Self::RepositoryRoot => "editor.menu.references.repository_root",
+            Self::Reference => "editor.menu.references.reference",
         }
     }
 }
