@@ -14,14 +14,14 @@ use super::{NEEDLES, Window, window};
 
 impl Window {
     /// Looks for a text and hands what was found over to the tool window.
-    fn hand_over(&mut self, query: &str) {
+    pub(super) fn hand_over(&mut self, query: &str) {
         self.open();
         self.write(query);
         self.press("cmd-enter");
         self.until_summary(&format!("“{query}”"));
     }
 
-    fn until_summary(&mut self, part: &str) {
+    pub(super) fn until_summary(&mut self, part: &str) {
         wait_until(&mut self.rt, part, |s| {
             let rows = s.tool_windows.rows(FIND_WINDOW);
             let is_read = !rows.iter().any(|row| row.trim() == "…");
@@ -31,7 +31,7 @@ impl Window {
     }
 
     /// The tabs that are there, by their numbers, the one in front as a negative number.
-    fn tabs(&self) -> Vec<i64> {
+    pub(super) fn tabs(&self) -> Vec<i64> {
         let tabs = (1..10).filter(|tab| self.rt.find(&tab_key(*tab)).is_some());
         let numbered = tabs.map(|tab| {
             let is_front = element(&self.rt, &tab_key(tab)).test_id.as_deref()
@@ -53,7 +53,7 @@ impl Window {
         panic!("{key} does not say {part}: {:?}", self.says(key));
     }
 
-    fn secondary_click(&mut self, key: &str) {
+    pub(super) fn secondary_click(&mut self, key: &str) {
         let (x, y) = self.rt.find(key).expect("the tab");
         self.rt.secondary_down(x, y);
         self.rt.secondary_up(x, y);
@@ -65,7 +65,7 @@ impl Window {
         settle(&mut self.rt, 2);
     }
 
-    fn place(&self) -> Option<(String, usize)> {
+    pub(super) fn place(&self) -> Option<(String, usize)> {
         let tab = self.rt.state.editor.front()?;
         Some((tab.name.clone(), tab.caret_line))
     }

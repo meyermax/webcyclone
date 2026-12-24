@@ -18,7 +18,7 @@ const MENU: &str = "src/components/MainMenu.tsx";
 
 impl Window {
     /// ⇧⌘R with what to look for and what takes its place.
-    fn replacing(&mut self, old: &str, new: &str) {
+    pub(super) fn replacing(&mut self, old: &str, new: &str) {
         press_keys(&mut self.rt, "cmd-shift-r");
         settle(&mut self.rt, 2);
         assert!(self.dialog().is_open && self.dialog().replaces);
@@ -28,16 +28,16 @@ impl Window {
         self.write(new);
     }
 
-    fn on_disk(&self, path: &str) -> String {
+    pub(super) fn on_disk(&self, path: &str) -> String {
         fs::read_to_string(self.project.root().join(path)).unwrap()
     }
 
-    fn change_on_disk(&self, path: &str, text: &str) {
+    pub(super) fn change_on_disk(&self, path: &str, text: &str) {
         fs::write(self.project.root().join(path), text).unwrap();
     }
 
     /// What was asked for is done.
-    fn done(&mut self) {
+    pub(super) fn done(&mut self) {
         wait_until(&mut self.rt, "the end of the replacement", |s| {
             !s.find_in_files.replacing().is_busy()
         });
@@ -46,12 +46,12 @@ impl Window {
 
     /// What a screen reader has of an element has `what` in it.
     #[track_caller]
-    fn reads(&self, key: &str, what: &str) {
+    pub(super) fn reads(&self, key: &str, what: &str) {
         let node = element_text(&self.rt, key).unwrap_or_default();
         assert!(node.contains(what), "{key}: {node:?}");
     }
 
-    fn notifications(&self) -> Vec<String> {
+    pub(super) fn notifications(&self) -> Vec<String> {
         let project = self.rt.state.project.as_ref().unwrap();
         let shown = project.services.notifications.shown("en");
         shown.into_iter().map(|shown| shown.text).collect()

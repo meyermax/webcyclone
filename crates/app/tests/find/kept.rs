@@ -33,7 +33,7 @@ impl Window {
     }
 
     /// Whether a check box, a switch or a button is on.
-    fn is_on(&self, key: &str) -> bool {
+    pub(super) fn is_on(&self, key: &str) -> bool {
         element(&self.rt, key).test_id.as_deref() == Some(webcyclone_view_api::CHECKED)
     }
 }
