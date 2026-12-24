@@ -291,7 +291,8 @@ fn rs1_nav2_a_trigger_character_asks_and_the_setting_turns_it_off() {
     let (_project, mut rt, language) = window("user", words(&["name"]));
     typed(&mut rt, ".");
     answered(&mut rt);
-    assert_eq!(labels(&rt), ["name"]);
+    // The postfix templates come after it (E47).
+    assert_eq!(labels(&rt)[..1], ["name"]);
     assert!(
         language
             .asked()

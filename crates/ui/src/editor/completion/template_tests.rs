@@ -69,7 +69,8 @@ fn e47_the_list_has_the_postfix_templates_after_the_names() {
     }
     typed(&mut rt, "con");
     answered(&mut rt);
-    assert_eq!(labels(&rt), ["const"], "not `icon`, nor `function`");
+    // A name of the provider may have the letters inside, a template begins with them: not `function`.
+    assert_eq!(labels(&rt), ["const", "icon"]);
     let code = shown(&rt, view::DOCUMENTATION);
     assert!(code.contains("const"), "{code}");
     press(&mut rt, Key::Enter);
@@ -168,8 +169,10 @@ fn e48_the_abbreviation_and_tab_give_the_code() {
     );
 
     // Not where a statement does not begin, nor in a comment.
-    for code in ["a = fori", "// fori", "xfori"] {
-        let (_project, mut rt, _language) = window(code, Answers::default());
+    for code in ["a = fori", "// fori", "xfori", "fori|t"] {
+        let at = code.find('|').unwrap_or(code.len());
+        let (_project, mut rt, _language) = window(&code.replace('|', ""), Answers::default());
+        put_caret(&mut rt, at);
         press(&mut rt, Key::Tab);
         assert!(!text(&rt).contains("for ("), "{code}");
     }
@@ -344,6 +347,10 @@ fn e48_the_selection_is_saved_as_a_template() {
             rt.state.editor.parts.completion.user.templates.live.len(),
             1
         );
+        // What was typed is still there, to be corrected.
+        for _ in wrong.chars() {
+            press(&mut rt, Key::Backspace);
+        }
     }
     type_text(&mut rt, "cost");
     press(&mut rt, Key::Enter);

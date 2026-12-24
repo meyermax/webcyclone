@@ -165,7 +165,7 @@ pub fn live_templates(editor: &Editor, language: &str) -> Vec<Arc<Live>> {
 }
 
 /// The items of the program for the word that starts at `start`, in a list that the provider answered.
-pub fn items(editor: &Editor, start: usize) -> Vec<Item> {
+pub(crate) fn items(editor: &Editor, start: usize) -> Vec<Item> {
     let Some(tab) = editor.front() else {
         return Vec::new();
     };
@@ -209,7 +209,7 @@ fn after_the_dot(editor: &Editor, place: &Place<'_>, dot: usize) -> Vec<Item> {
 }
 
 /// The live templates for the list of Cmd+J, or, with `around`, the ones that go around it.
-pub fn live_items(editor: &Editor, around: Option<&Range<usize>>) -> Vec<Item> {
+pub(crate) fn live_items(editor: &Editor, around: Option<&Range<usize>>) -> Vec<Item> {
     let Some(tab) = editor.front() else {
         return Vec::new();
     };
@@ -226,7 +226,7 @@ pub fn live_items(editor: &Editor, around: Option<&Range<usize>>) -> Vec<Item> {
 }
 
 /// A method of a parent as an item: `origin` is the parent.
-pub fn method(name: &str, signature: String, template: String, origin: &str) -> Item {
+pub(crate) fn method(name: &str, signature: String, template: String, origin: &str) -> Item {
     let mut item = item(
         name,
         Some(signature),
@@ -298,6 +298,9 @@ pub fn typed(editor: &Editor, by: &str) -> Option<(Range<usize>, Put)> {
     }
     let place = Place::of(tab);
     let text = place.text;
+    if text[caret..].starts_with(scan::is_part_of_a_name) {
+        return None; // the middle of a longer name
+    }
     let start = scan::name_start(text, caret);
     let name = &text[start..caret];
     if !name.is_empty() && text[..start].ends_with('.') {

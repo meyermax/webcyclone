@@ -211,7 +211,9 @@ fn e21_a_function_goes_in_with_parentheses_and_its_parameters() {
 fn e21_tab_goes_out_only_from_before_the_closing_parenthesis() {
     let mut answers = items(&[("greet", SymbolKind::Function)]);
     answers.signatures = Some(takes(&["name: string"]));
-    let (_project, mut rt, _language) = window("", answers);
+    // With the setting the caret goes out of any brackets (E8).
+    let off = TestProject::new().settings("[editor]\ntab-leaves-brackets = false\n");
+    let (_project, mut rt, _language) = window_of(off, "", answers);
     chosen(&mut rt, "gr");
     typed(&mut rt, "12");
     press(&mut rt, Key::Left);
@@ -328,7 +330,8 @@ fn e41_a_character_takes_the_chosen_item_of_a_list_that_was_asked_for() {
         ("va", ",", "value,|"),
         ("va", ";", "value;|"),
         ("va", " ", "value |"),
-        ("va", "(", "value(|"),
+        // The closing one is of the pairs of brackets (E8).
+        ("va", "(", "value(|)"),
         ("gr", ".", "greet().|"),
         ("gr", "(", "greet(|)"),
         ("greet", ".", "greet.|"),

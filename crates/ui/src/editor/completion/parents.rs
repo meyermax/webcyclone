@@ -61,7 +61,7 @@ pub fn at(editor: &Editor, start: usize) -> Option<Asked> {
 
 impl Asked {
     /// The methods of the parents that the class has not yet.
-    pub async fn methods(self) -> Vec<Item> {
+    pub(crate) async fn methods(self) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         let mut names = self.class.own.clone();
         let mut left = MOST;
