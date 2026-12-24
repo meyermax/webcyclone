@@ -287,6 +287,38 @@ pub(in crate::editor) fn keep(editor: &mut Editor) {
     }
 }
 
+/// The same, for Find Usages in File without an answer of the language server (N32); the ones that are kept stay.
+pub(crate) fn keep_the_ones_at_the_caret(editor: &mut Editor) {
+    if let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) {
+        tab.parts.code_view.usages.kept = Found::default();
+    }
+    keep(editor);
+}
+
+/// Find Usages in File: these places stay marked, in the order of the text, as the ones of [`keep`] do.
+pub(crate) fn keep_these(tab: &mut Tab, places: Vec<Range<usize>>) {
+    let text = tab.snapshot.clone();
+    let structure = tab.structure().cloned();
+    let usages = places.into_iter().map(|range| Usage {
+        is_written: structure
+            .as_ref()
+            .is_some_and(|structure| structure.is_written(&text, &range)),
+        range,
+    });
+    tab.parts.code_view.usages.kept = Found::of(&text, usages.collect());
+}
+
+/// The places that stay marked in the text in front.
+#[cfg(test)]
+pub(crate) fn kept(editor: &Editor) -> Vec<Range<usize>> {
+    let tab = editor.front().expect("a text");
+    let kept = &tab.parts.code_view.usages.kept;
+    kept.usages
+        .iter()
+        .map(|usage| usage.range.clone())
+        .collect()
+}
+
 /// The caret goes to the next usage or to the previous one, round.
 pub(in crate::editor) fn go(editor: &mut Editor, forward: bool) {
     let Some((id, found)) = for_a_command(editor) else {

@@ -665,6 +665,17 @@ command = "editor.find-show-imports"
 keys = "ctrl-i"
 context = "tool-window == editor.find-results && !editor && !code-preview"
 
+# OpenIDEA, FindUsagesInFile and ShowSettingsAndFindUsages (see NOTICE).
+[[bindings]]
+command = "editor.find-usages-in-file"
+keys = "ctrl-f7"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-usages-settings"
+keys = "ctrl-alt-shift-f7"
+context = "editor"
+
 # --- The part `carets`.
 
 # Add Carets to Ends of Selected Lines (ED-62).

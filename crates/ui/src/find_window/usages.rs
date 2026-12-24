@@ -7,14 +7,15 @@ use webcyclone_core::{
         documents::Document,
         errors::ApiError,
         languages::{Location, Target},
-        text::Position,
+        text::{Position, Range},
     },
 };
 
-use super::{Found, What};
+use super::{Found, What, options::Options};
 use crate::{
+    bell::{Inbox, answer_of},
     editor::{
-        language::{completion::is_part_of_a_name, tools},
+        language::{self, completion::is_part_of_a_name, tools},
         tab::Tab,
         text,
     },
@@ -23,8 +24,8 @@ use crate::{
 
 /// How the usages of a search are asked for again.
 pub enum Again {
-    /// The answer comes to the tab.
-    Asked,
+    /// The answer comes to the window of the project.
+    Asked(Inbox<Found>),
     /// The file is not open: it has to be opened first.
     NotOpen,
     /// The name is not in the file any more.
@@ -56,32 +57,31 @@ fn place_in(tab: &Tab, name: &str, at: &Location) -> Option<Position> {
     Some(text::position(&tab.snapshot, now))
 }
 
-/// Asks for the usages of `name` again; the answer takes the place of what the tab `tab` shows, or gets a tab of its
-/// own without one.
-pub fn ask(s: &State, name: &str, at: &Location, tab: Option<u64>) -> Again {
+/// The name at the caret of the text in front, and where.
+pub fn name_at_the_caret(s: &State) -> Option<(String, Location)> {
+    let tab = s.editor.front()?;
+    let content = &tab.snapshot;
+    let caret = content.floor_char_boundary(tab.edit.focus);
+    let word = language::word_start(content, caret)..language::word_end(content, caret);
+    let name = &content[word];
+    let at = super::caret(&tab.name, text::position(content, caret));
+    let is_a_name = name.chars().any(is_part_of_a_name);
+    is_a_name.then(|| (name.to_owned(), at))
+}
+
+/// Asks for the usages of `name` from a place where it was.
+pub fn ask(s: &State, name: &str, at: &Location) -> Again {
     let Some(open) = s.editor.named(&at.path) else {
         return Again::NotOpen;
     };
     let Some(position) = place_in(open, name, at) else {
         return Again::Gone;
     };
-    let Some(shared) = s.project.as_ref().and_then(|it| it.language.shared()) else {
+    let Some(project) = &s.project else {
         return Again::Gone;
     };
-    let question = Question::new(&shared.calls, &open.record(), position, name);
-    let runtime = shared.runtime.clone();
-    runtime.spawn(Box::pin(async move {
-        let found = question.found().await;
-        match tab {
-            Some(tab) => {
-                shared.find.again(tab, found);
-            }
-            None => {
-                shared.find.show(found);
-            }
-        }
-    }));
-    Again::Asked
+    let question = Question::new(&project.calls, &open.record(), position, name);
+    Again::Asked(answer_of(project, &s.bell, question.found()))
 }
 
 type Places = Request<Option<Answer<Vec<Location>>>>;
@@ -100,10 +100,25 @@ impl Question {
             what: What::Usages {
                 name: name.to_owned(),
                 at: Some(super::caret(&record.path, position)),
+                options: Options::default(),
             },
             usages: calls.locate(record, position, Target::Usages),
             declared: calls.locate(record, position, Target::Declaration),
         }
+    }
+
+    /// The usages in a file with the declaration (N32): the ones to see in its text.
+    pub async fn found_in(self, path: String) -> Vec<Range> {
+        let mut found = Vec::new();
+        for asked in [self.usages, self.declared].into_iter().flatten() {
+            let answer = asked.await.ok().flatten();
+            found.extend(answer.into_iter().flat_map(|answer| answer.value));
+        }
+        let here = found.into_iter().filter(|place| place.path == path);
+        let mut here: Vec<Range> = here.map(|place| place.range).collect();
+        here.sort_by_key(|range| range.start);
+        here.dedup();
+        here
     }
 
     /// The usages without the declaration (docs/decisions/0037), or why there are none.

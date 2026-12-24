@@ -726,6 +726,17 @@ command = "editor.find-show-imports"
 keys = "ctrl-i"
 context = "tool-window == editor.find-results && !editor && !code-preview"
 
+# OpenIDEA, FindUsagesInFile and ShowSettingsAndFindUsages (see NOTICE).
+[[bindings]]
+command = "editor.find-usages-in-file"
+keys = "cmd-f7"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-usages-settings"
+keys = "alt-cmd-shift-f7"
+context = "editor"
+
 # OpenIDEA, NextOccurence and PreviousOccurence (see NOTICE). On Windows and Linux the reference has Ctrl+Alt+Down and
 # Ctrl+Alt+Up for them, which are the ones of the highlighted usages here.
 [[bindings]]

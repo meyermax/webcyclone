@@ -20,6 +20,8 @@ pub mod rewrite;
 mod view;
 pub mod within;
 
+pub(crate) use view::check;
+
 use std::cell::Cell;
 
 use rune::{Cx, Drag, El, Key, KeyEvent, Mods, Phase, TextEdit, Tx};

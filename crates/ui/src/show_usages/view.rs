@@ -6,7 +6,13 @@ use rune::{
     el, rich, row, text,
 };
 use rust_i18n::t;
-use webcyclone_core::{api::themes::ColorRole, language_of};
+use webcyclone_core::{
+    api::{
+        icons::{ActionIcon, Icon},
+        themes::ColorRole,
+    },
+    language_of,
+};
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
@@ -25,7 +31,7 @@ use crate::{
             view::{GAP, place_of},
         },
     },
-    icons,
+    find_window, icons,
     look::ICON_SIZE,
     scroll_bars,
     surface::{self, CONTROL_RADIUS, LIST_PADDING, ROW_PADDING, ROW_RADIUS},
@@ -37,6 +43,7 @@ pub const LIST: &str = "show-usages";
 pub const STATUS: &str = "show-usages-status";
 pub const SCOPE: &str = "show-usages-scope";
 pub const TO_FIND_WINDOW: &str = "show-usages-open-in-find-window";
+pub const SETTINGS: &str = "show-usages-settings";
 const ROWS: &str = "show-usages-rows";
 
 pub fn row_key(index: usize) -> String {
@@ -164,6 +171,14 @@ fn top(s: &State, list: &ShowUsages) -> El {
         look,
         TxHandler::new(super::to_find_window),
     );
+    let settings = picture_button(
+        SETTINGS,
+        t!("find_usages.settings").into_owned(),
+        keys_of(s, find_window::USAGES_SETTINGS).as_ref(),
+        icons::picture(&Icon::Action(ActionIcon::Settings)),
+        look,
+        TxHandler::new(super::open_settings),
+    );
     row()
         .w_full()
         .h(TOP)
@@ -176,6 +191,7 @@ fn top(s: &State, list: &ShowUsages) -> El {
         .child(says)
         .child(el().grow(1.))
         .child(chooser)
+        .child(settings)
         .child(to_window)
 }
 

@@ -447,11 +447,12 @@ pub(in crate::editor) fn find_usages(editor: &mut Editor) {
         match found {
             Ok(mut locations) => {
                 without_declarations(&mut locations, declared).await;
-                match locations.is_empty() {
+                match name.is_empty() && locations.is_empty() {
                     true => Found::Note {
                         version: None,
                         text: nothing_found(Target::Usages, &title, &name),
                     },
+                    // Without usages the name may still be in the texts (`crate::find_window::options`).
                     false => Found::Usages(Usages {
                         name,
                         at: Some(at),

@@ -4,7 +4,7 @@
 use rune::Runtime;
 use webcyclone_core::api::languages::Location;
 
-use super::{LIST, OPENS_AFTER, SCOPE, STATUS, TO_FIND_WINDOW, row_key, rows::Scope};
+use super::{LIST, OPENS_AFTER, SCOPE, SETTINGS, STATUS, TO_FIND_WINDOW, row_key, rows::Scope};
 use crate::{
     editor::{find::history, language::windows::FIND_WINDOW},
     find_window::tests::{OTHER, USER, Window, place, window},
@@ -197,4 +197,29 @@ fn n5_one_usage_opens_and_a_slow_answer_has_its_list() {
         said.iter().any(|asked| asked.starts_with("cancelled")),
         "{said:?}"
     );
+}
+
+/// N32: the gear opens Find Usages Settings for the name of the list, which goes; Escape gives the focus back to the text.
+#[test]
+fn n32_the_gear_opens_the_settings_of_find_usages() {
+    use crate::find_window::dialog::DIALOG;
+    for by_a_key in [false, true] {
+        let mut window = window();
+        window.finds(usages());
+        open(&mut window);
+        match by_a_key {
+            true => press_keys(&mut window.rt, "alt-cmd-shift-f7"),
+            false => click(&mut window.rt, SETTINGS),
+        }
+        settle(&mut window.rt, 2);
+        assert!(is_closed(&window));
+        let says = element_text(&window.rt, DIALOG).expect("the dialog");
+        assert!(says.contains("Find Usages of user"), "{says}");
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 2);
+        assert!(window.rt.find(DIALOG).is_none());
+        type_text(&mut window.rt, "x");
+        let tab = window.rt.state.editor.front().unwrap();
+        assert!(tab.edit.text.starts_with("let uxser"), "typed there");
+    }
 }

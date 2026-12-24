@@ -54,6 +54,7 @@ pub(super) const PART: Part = Part {
         let lists = [
             history::overlay(s),
             crate::find_window::menu::overlay(s),
+            crate::find_window::dialog::overlay(s),
             crate::show_usages::overlay(s, cx),
         ];
         lists.into_iter().flatten().collect()
@@ -66,7 +67,7 @@ fn contributions() -> Vec<Contribution> {
     commands
         .chain(crate::find_window::commands())
         .map(|(id, title, condition)| language_command(id, title, Some(condition)))
-        .chain(crate::find_window::shows::settings())
+        .chain(crate::find_window::settings())
         .chain(crate::find_in_files::replace::contributions())
         .chain(crate::find_window::menu_items().map(Contribution::from))
         .collect()

@@ -2,22 +2,34 @@
 //! the name is now, Recent Find Usages finds a name again, each name has its tab. The searches in files are tested with
 //! the plugin `search`, in `crates/app/tests/find`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rune::Runtime;
-use webcyclone_core::api::{
-    languages::{Location, Target},
-    text::{Position, Range},
+use webcyclone_core::{
+    SearchResults, TrustLevel,
+    api::{
+        BoxFuture,
+        errors::ApiError,
+        languages::{Location, Target},
+        search::{Search as _, SearchKind, SearchQuery, SearchResult, SearchTarget},
+        search_handler::SearchHandler,
+        text::{Position, Range, Span},
+    },
+    testing::{plugin, search_source},
 };
 
-use super::{RECENT, menu, view};
+use super::{
+    RECENT, SETTINGS, dialog, menu,
+    options::{Files, Options},
+    view,
+};
 use crate::{
     editor::language::{
         sample::{Answers, SampleLanguage},
         windows::FIND_WINDOW,
     },
     testing::{
-        TestProject, click, element_text, headless, open_file, press_keys, select, settle,
+        TestProject, click, element, element_text, headless, open_file, press_keys, select, settle,
         type_text, until_open, wait_until,
     },
     window::State,
@@ -262,4 +274,244 @@ fn n32_the_places_are_grouped_and_filtered() {
     let off = menu.items().filter(|item| !item.is_checked);
     let off: Vec<&str> = off.map(|item| item.title.as_str()).collect();
     assert_eq!(off[off.len() - 2..], ["Read Access", "Imports"]);
+}
+
+/// Not a file of code: no server says anything of it.
+const NOTES: &str = "notes.md";
+const PACKAGE: &str = "node_modules/x/index.d.ts";
+
+/// A source of text that finds the name in the line of a usage and in the notes, and remembers what it was asked.
+struct Texts {
+    results: SearchResults,
+    asked: Arc<Mutex<Vec<SearchQuery>>>,
+}
+
+impl SearchHandler for Texts {
+    fn search(&self, _: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let line = |at: Location, label: &str| SearchResult {
+                label: label.into(),
+                matches: vec![Span {
+                    start: at.range.start.character,
+                    end: at.range.end.character,
+                }],
+                detail: None,
+                icon: None,
+                rank: 0,
+                target: SearchTarget::Location(at),
+            };
+            let run = query.run;
+            self.asked.lock().unwrap().push(query);
+            let found = vec![
+                line(place(USER, 2, 0, 4), "user;"),
+                line(place(NOTES, 0, 4, 8), "The user"),
+            ];
+            self.results.add(run, found)
+        })
+    }
+}
+
+impl Window {
+    /// The texts of the project have the name too. The questions that come.
+    fn has_texts(&self) -> Arc<Mutex<Vec<SearchQuery>>> {
+        let project = self.rt.state.project.as_ref().unwrap();
+        let mut source = plugin(
+            "held",
+            vec![search_source("held.text", SearchKind::Text).into()],
+        );
+        let asked = Arc::<Mutex<Vec<SearchQuery>>>::default();
+        source.handlers.search_handler = Some(Arc::new(Texts {
+            results: project.services.search.clone(),
+            asked: asked.clone(),
+        }));
+        let registered = project.registry.register(source, TrustLevel::BuiltIn);
+        registered.unwrap();
+        asked
+    }
+
+    /// Find Usages Settings by its keys, with the caret on the name.
+    fn open_the_settings(&mut self) {
+        open_file(&mut self.rt, USER);
+        select(&mut self.rt, 5..5);
+        press_keys(&mut self.rt, "alt-cmd-shift-f7");
+        settle(&mut self.rt, 2);
+        assert!(self.rt.find(dialog::DIALOG).is_some());
+    }
+
+    fn press(&mut self, key: &str) {
+        click(&mut self.rt, key);
+        settle(&mut self.rt, 2);
+    }
+
+    /// The scope of the dialog, from its list.
+    fn choose_the_scope(&mut self, files: Files) {
+        let at = Files::ALL.iter().position(|it| *it == files).unwrap();
+        self.press(dialog::SCOPE);
+        self.press(&crate::editor::find::history::row_key(at));
+    }
+
+    fn is_checked(&self, key: &str) -> bool {
+        let says = element_text(&self.rt, key).unwrap_or_default();
+        assert!(!says.is_empty(), "{key} is not there");
+        element(&self.rt, key).test_id.as_deref() == Some(webcyclone_view_api::CHECKED)
+    }
+
+    /// What Find Usages does from now on.
+    fn until_kept(&mut self, options: Options) {
+        wait_until(&mut self.rt, &format!("{options:?}"), |s| {
+            Options::read(&s.project.as_ref().unwrap().settings) == options
+        });
+    }
+}
+
+/// N32: Find Usages Settings has the name; the choice of what is looked for and where is kept for Find Usages. The name
+/// is looked for in the texts as a word, and a line with a usage is there once.
+#[test]
+fn n32_the_settings_say_what_find_usages_looks_for() {
+    let mut window = window();
+    let asked = window.has_texts();
+    window.finds(vec![
+        place(USER, 2, 0, 4),
+        place(OTHER, 0, 0, 4),
+        place(PACKAGE, 0, 0, 4),
+    ]);
+    window.open_the_settings();
+    let says = element_text(&window.rt, dialog::DIALOG).unwrap();
+    assert!(says.contains("Find Usages of user"), "{says}");
+    assert!(window.is_checked(dialog::USAGES) && !window.is_checked(dialog::TEXTS));
+    window.press(dialog::TEXTS);
+    window.choose_the_scope(Files::Project);
+    press_keys(&mut window.rt, "enter");
+    let all = [
+        "3 usages of user in 3 files",
+        USER,
+        "user;",
+        OTHER,
+        "user;",
+        NOTES,
+        "The user",
+    ];
+    window.until_rows(&all);
+    assert!(window.rt.find(dialog::DIALOG).is_none());
+    let query = asked.lock().unwrap()[0].clone();
+    assert_eq!(query.text, "user");
+    assert!(query.options.whole_word && query.options.match_case);
+    let options = Options {
+        texts: true,
+        files: Files::Project,
+        ..Options::default()
+    };
+    window.until_kept(options);
+
+    // The keys do the same now, in the tab of the same search.
+    asked.lock().unwrap().clear();
+    open_file(&mut window.rt, USER);
+    window.find_usages(5);
+    wait_until(&mut window.rt, "the texts again", |_| {
+        !asked.lock().unwrap().is_empty()
+    });
+    window.until_rows(&all);
+    assert_eq!(window.tabs(), ["Usages of user*"]);
+
+    // The settings of the tab are the ones it was looked for with; without anything to look for there is no Find.
+    let runner = window.rt.state.project.as_ref().unwrap().runner.clone();
+    runner
+        .execute_by_person(SETTINGS.into(), Vec::new())
+        .unwrap();
+    wait_until(&mut window.rt, "the settings", |s| {
+        s.find_window.dialog.is_some()
+    });
+    settle(&mut window.rt, 2);
+    assert!(window.is_checked(dialog::TEXTS));
+    window.press(dialog::USAGES);
+    window.press(dialog::TEXTS);
+    assert!(element(&window.rt, dialog::FIND).disabled);
+    press_keys(&mut window.rt, "enter");
+    settle(&mut window.rt, 2);
+    assert!(window.rt.find(dialog::DIALOG).is_some());
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    assert!(window.rt.state.find_window.dialog.is_none());
+    window.until_kept(options);
+}
+
+/// N32: one usage opens at once if the person wants it; the searches share a tab without Open results in new tab; a scope
+/// without usages is named at the caret.
+#[test]
+fn n32_what_becomes_of_the_usages() {
+    let mut window = window();
+    window.finds(vec![place(OTHER, 0, 0, 4)]);
+    window.open_the_settings();
+    window.press(dialog::SKIPS_ONE);
+    window.press(dialog::NEW_TAB);
+    window.press(dialog::FIND);
+    let is_in =
+        |path: &'static str| move |s: &State| s.editor.front().is_some_and(|tab| tab.name == path);
+    wait_until(&mut window.rt, "the usage", is_in(OTHER));
+    assert!(window.tabs().is_empty());
+    let options = Options {
+        skips_one: true,
+        new_tab: false,
+        ..Options::default()
+    };
+    window.until_kept(options);
+
+    window.finds(vec![place(USER, 2, 0, 4), place(OTHER, 0, 0, 4)]);
+    open_file(&mut window.rt, USER);
+    window.find_usages(5);
+    window.until_rows(&["2 usages of user in 2 files", USER, "user;", OTHER, "user;"]);
+    window.finds(vec![place(USER, 1, 4, 8), place(USER, 3, 0, 4)]);
+    open_file(&mut window.rt, USER);
+    window.find_usages(19);
+    window.until_rows(&["2 usages of name in 1 file", USER, "let name = 2;", "name;"]);
+    assert_eq!(window.tabs(), ["Usages of name*"]);
+
+    window.open_the_settings();
+    let tests = Files::Set(crate::find_in_files::within::FileSet::Tests);
+    window.choose_the_scope(tests);
+    window.press(dialog::FIND);
+    window.until_kept(Options {
+        files: tests,
+        ..options
+    });
+    open_file(&mut window.rt, USER);
+    window.find_usages(5);
+    wait_until(&mut window.rt, "what is said", |s| {
+        s.editor.language.tools.note() == Some("No usages of user in Test Files")
+    });
+}
+
+/// N32: Find Usages in File marks the usages in the text in front with the declaration until Escape, and says how many
+/// there are; what the server does not know the structure of the code finds.
+#[test]
+fn n32_the_usages_in_the_file() {
+    use crate::editor::code_view::usages::kept;
+    let mut window = window();
+    window.finds(vec![place(OTHER, 0, 0, 4), place(USER, 2, 0, 4)]);
+    window.language.says(|answers| {
+        let declared = vec![place(USER, 0, 4, 8)];
+        answers.places.push((Target::Declaration, declared));
+    });
+    select(&mut window.rt, 5..5);
+    press_keys(&mut window.rt, "cmd-f7");
+    let said = |says: &'static str| move |s: &State| s.editor.language.tools.note() == Some(says);
+    wait_until(
+        &mut window.rt,
+        "how many there are",
+        said("2 usages of user in this file"),
+    );
+    assert_eq!(kept(&window.rt.state.editor), [4..8, 28..32]);
+    assert!(window.tabs().is_empty());
+    press_keys(&mut window.rt, "escape escape");
+    settle(&mut window.rt, 2);
+    assert!(kept(&window.rt.state.editor).is_empty());
+
+    window.finds(Vec::new());
+    window.language.says(|answers| answers.places.clear());
+    select(&mut window.rt, 19..19);
+    press_keys(&mut window.rt, "cmd-f7");
+    wait_until(&mut window.rt, "the ones of the code", |s| {
+        !kept(&s.editor).is_empty()
+    });
+    assert_eq!(kept(&window.rt.state.editor), [18..22, 34..38]);
 }

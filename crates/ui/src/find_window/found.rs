@@ -1,7 +1,7 @@
 //! The places a search found, and what the tool window Find says of them: a summary, the files they are in, the lines of
 //! the places. Which row is in which one is in [`super::tree`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rust_i18n::t;
 use webcyclone_core::api::{
@@ -12,7 +12,10 @@ use webcyclone_core::api::{
     tool_windows::TreeNode,
 };
 
-use super::tree::{Key, id_of};
+use super::{
+    options::Options,
+    tree::{Key, id_of},
+};
 use crate::find_in_files::live::{self, Asked};
 
 /// The id of the row with the summary.
@@ -40,6 +43,8 @@ pub enum What {
         name: String,
         /// The place of the caret when the person asked: an empty range.
         at: Option<Location>,
+        /// What was looked for besides the usages, and where (N32).
+        options: Options,
     },
     /// A text in the files.
     Text(Asked),
@@ -107,7 +112,8 @@ pub struct Found {
 impl Found {
     /// The usages of a name.
     pub fn of_usages(name: String, at: Option<Location>, locations: Vec<Location>) -> Self {
-        Self::of(What::Usages { name, at }, locations)
+        let options = Options::default();
+        Self::of(What::Usages { name, at, options }, locations)
     }
 
     /// The places of a search that has ended.
@@ -145,16 +151,42 @@ impl Found {
         }
     }
 
+    /// The usages with the lines that have the name as a text (N32), but for the ones with a usage. The numbers of the
+    /// places stay while more lines come.
+    pub fn with_texts(&self, found: &live::Found) -> Self {
+        let line = |place: &Location| (place.path.clone(), place.range.start.line);
+        let usages: HashSet<_> = self.places.iter().map(|it| line(&it.location)).collect();
+        let texts = found.lines.iter().filter_map(|text| {
+            let location = live::place_of(text)?;
+            (!usages.contains(&line(location))).then(|| Place {
+                location: location.clone(),
+                line: Some((text.label.clone(), text.matches.clone())),
+            })
+        });
+        let error = found.error.as_ref().map(|error| error.message.clone());
+        Self {
+            what: self.what.clone(),
+            places: self.places.iter().cloned().chain(texts).collect(),
+            progress: match found.has_ended {
+                true => Progress::Ended,
+                false => Progress::Searching,
+            },
+            is_cut: found.is_cut,
+            error: self.error.clone().or(error),
+        }
+    }
+
     /// Whether the person looked for the same again: for the same text in the same way, or for the usages of the same
     /// name, whose places the caret may have been on.
     pub fn is_the_search_of(&self, other: &Self) -> bool {
         match (&self.what, &other.what) {
             (What::Text(asked), What::Text(before)) => asked == before,
             (
-                What::Usages { name, at },
+                What::Usages { name, at, .. },
                 What::Usages {
                     name: before,
                     at: from,
+                    ..
                 },
             ) => {
                 let has = |found: &Self, at: &Option<Location>| {
@@ -204,9 +236,10 @@ impl Found {
         let files = paths.collect::<BTreeSet<_>>().len();
         let summary = match &self.what {
             _ if shown.is_empty() && !self.places.is_empty() => t!("find_window.nothing_left"),
-            What::Usages { name, .. } if shown.is_empty() => match &self.error {
-                Some(error) => t!("find_window.failed", text = name, reason = error),
-                None => t!("find_window.no_usages", name = name),
+            What::Usages { name, .. } if shown.is_empty() => match (&self.error, self.progress) {
+                (Some(error), _) => t!("find_window.failed", text = name, reason = error),
+                (None, Progress::Searching) => t!("find_window.looking", text = name),
+                (None, Progress::Ended) => t!("find_window.no_usages", name = name),
             },
             What::Usages { name, .. } => t!(
                 "find_window.usages_summary",

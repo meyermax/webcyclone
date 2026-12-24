@@ -18,7 +18,7 @@ pub mod rows;
 mod tests;
 mod view;
 
-pub use view::{LIST, SCOPE, STATUS, TO_FIND_WINDOW, row_key};
+pub use view::{LIST, SCOPE, SETTINGS, STATUS, TO_FIND_WINDOW, row_key};
 
 use crate::{
     editor::{
@@ -31,7 +31,7 @@ use crate::{
         },
         text,
     },
-    find_window::{Found, usages},
+    find_window::{self, Found, dialog, usages},
     palettes::keys::chord,
     window::State,
 };
@@ -372,6 +372,22 @@ fn to_find_window(s: &mut State, tx: &mut Tx) {
     }
 }
 
+/// Find Usages Settings for the same name (N32), in the place of the list.
+fn open_settings(s: &mut State, tx: &mut Tx) {
+    let Some(list) = &s.find_window.show_usages else {
+        return;
+    };
+    let front = s.editor.front().filter(|tab| tab.id == list.tab);
+    let Some(tab) = front else {
+        return;
+    };
+    let name = list.name.clone();
+    let at = find_window::caret(&tab.name, text::position(&tab.snapshot, list.range.start));
+    close(s, tx);
+    // The text gets the focus back.
+    dialog::open_for(s, name, at, None, None);
+}
+
 /// Whether the event is one of the keys of a command.
 fn is_of(s: &State, command: &str, event: &KeyEvent, tx: &Tx) -> bool {
     let Some(project) = &s.project else {
@@ -392,6 +408,10 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if is_of(s, language::FIND_USAGES, event, tx) {
         to_find_window(s, tx);
+        return true;
+    }
+    if is_of(s, find_window::USAGES_SETTINGS, event, tx) {
+        open_settings(s, tx);
         return true;
     }
     let Some(list) = &mut s.find_window.show_usages else {

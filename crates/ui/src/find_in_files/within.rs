@@ -153,7 +153,7 @@ impl FileSet {
         .into_owned()
     }
 
-    pub(super) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Everything => "everything",
             Self::Open => "open",
@@ -241,11 +241,8 @@ impl Plan {
                 plan.asks_about(options, open);
             }
             Area::Set(FileSet::Changed, _) => {
-                let statuses = s.project.as_ref().map(|it| it.services.vcs.statuses());
-                let changed = statuses.iter().flat_map(|statuses| statuses.own());
-                let changed = changed
-                    .filter(|(_, state)| !matches!(state, FileState::Deleted | FileState::Ignored));
-                let changed = changed.map(|(path, _)| format!("/{}", escaped(path)));
+                let changed = changed(s).into_iter();
+                let changed = changed.map(|path| format!("/{}", escaped(&path)));
                 plan.asks_in(options, changed.collect());
             }
         }
@@ -310,6 +307,16 @@ impl Plan {
             last: None,
         })
     }
+}
+
+/// The files that git says are changed or new.
+pub fn changed(s: &State) -> Vec<String> {
+    let statuses = s.project.as_ref().map(|it| it.services.vcs.statuses());
+    let changed = statuses.iter().flat_map(|statuses| statuses.own());
+    changed
+        .filter(|(_, state)| !matches!(state, FileState::Deleted | FileState::Ignored))
+        .map(|(path, _)| path.to_owned())
+        .collect()
 }
 
 /// The directory of the package that a file is in, by the nearest `package.json`; `None` for the project itself.

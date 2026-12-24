@@ -5,10 +5,13 @@
 //! the tabs in the title of the tool window ([`view`]) and their lists ([`menu`]), and the replacement of what was found
 //! ([`replace`]).
 
+pub mod dialog;
 mod facts;
 pub mod found;
 mod groups;
+mod in_file;
 pub mod menu;
+pub mod options;
 pub mod replace;
 pub mod searches;
 mod service;
@@ -25,6 +28,7 @@ use webcyclone_core::api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     languages::Location,
+    manifest::Contribution,
     menus::{Menu, MenuItem},
     text::{Position, Range},
     tool_windows::WindowAction,
@@ -34,8 +38,12 @@ pub use found::{Found, Place, Progress, What};
 pub use service::Service;
 
 use crate::{
+    bell::Inbox,
     code_preview::beside,
-    editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    editor::language::{
+        tools,
+        windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+    },
     find_in_files::{
         self,
         live::{self, Asked, Live},
@@ -45,6 +53,7 @@ use crate::{
     shell::{self, Focus},
     window::State,
 };
+use options::Options;
 use searches::{Replacement, Searches};
 use shows::{Shows, Switch};
 
@@ -77,6 +86,9 @@ pub const VIEW_OPTIONS: &str = "editor.find-view-options";
 /// The matches of a search of Replace in Files are replaced: all that are not excluded, or the ones of the selected row.
 pub const REPLACE_ALL: &str = "editor.find-replace-all";
 pub const REPLACE_SELECTED: &str = "editor.find-replace-selected";
+/// Asks what Find Usages looks for, and looks; the usages in the file in front, in its text (N32).
+pub const USAGES_SETTINGS: &str = "editor.find-usages-settings";
+pub const USAGES_IN_FILE: &str = "editor.find-usages-in-file";
 /// Goes through the last list of places, wherever the focus is.
 pub const NEXT_OCCURRENCE: &str = "editor.next-occurrence";
 pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
@@ -85,7 +97,7 @@ pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 const IN_WINDOW: &str = "tool-window == editor.find-results";
 
 /// The commands with the keys of their titles, and where they work.
-const COMMANDS: [(&str, &str, &str); 20] = [
+const COMMANDS: [(&str, &str, &str); 22] = [
     (RERUN, "editor.find.window_rerun", IN_WINDOW),
     (SETTINGS, "editor.find.window_settings", IN_WINDOW),
     (PIN_TAB, "editor.find.window_pin_tab", IN_WINDOW),
@@ -109,6 +121,16 @@ const COMMANDS: [(&str, &str, &str); 20] = [
     (beside::SHOW, "editor.find.preview_beside_list", IN_WINDOW),
     (beside::AUTOSCROLL, "editor.find.autoscroll", IN_WINDOW),
     (
+        USAGES_SETTINGS,
+        "editor.find.usages_settings",
+        key_contexts::EDITOR,
+    ),
+    (
+        USAGES_IN_FILE,
+        "editor.find.usages_in_file",
+        key_contexts::EDITOR,
+    ),
+    (
         RECENT,
         "editor.find.recent_usages",
         key_contexts::MAIN_WINDOW,
@@ -130,6 +152,11 @@ pub fn commands() -> impl Iterator<Item = (&'static str, &'static str, &'static 
     let switches = Switch::ALL.into_iter();
     let switches = switches.map(|switch| (switch.command(), switch.title_key(), IN_WINDOW));
     COMMANDS.into_iter().chain(switches)
+}
+
+/// How the places are shown, and what Find Usages looks for.
+pub fn settings() -> impl Iterator<Item = Contribution> {
+    shows::settings().chain(options::settings())
 }
 
 /// The lists of places that Next Occurrence goes through.
@@ -211,6 +238,12 @@ pub struct FindWindow {
     pub menu: Option<menu::Open>,
     /// Usages to ask for once their file is open.
     waiting: Option<Waiting>,
+    /// The questions about usages on their way.
+    asked: Vec<AskedUsages>,
+    /// Find Usages Settings (N32).
+    pub dialog: Option<dialog::Dialog>,
+    /// The question of Find Usages in File.
+    in_file: Option<in_file::Question>,
     /// The list of Show Usages at the caret (N5), or its question.
     pub show_usages: Option<crate::show_usages::ShowUsages>,
     /// The list of places that was used last.
@@ -222,6 +255,8 @@ pub struct FindWindow {
 struct Running {
     tab: u64,
     live: Live,
+    /// The usages that the lines with the name come to (N32).
+    usages: Option<Found>,
     /// The tab shows the lines of the search before until the first ones of this one come.
     replaces: bool,
 }
@@ -229,7 +264,15 @@ struct Running {
 struct Waiting {
     name: String,
     at: Location,
+    options: Options,
     tab: Option<u64>,
+}
+
+/// Usages that were asked for from the window; their tab, when they take the place of what it has.
+struct AskedUsages {
+    options: Options,
+    tab: Option<u64>,
+    answer: Inbox<Found>,
 }
 
 /// The searches of the project; `None` before it is open.
@@ -260,7 +303,7 @@ pub fn show(
         let nothing = Found::of_lines(asked.clone(), &nothing);
         let tab = shared.find.show_in_a_tab(nothing, reuses);
         shared.find.replaces_with(tab, replacement);
-        start(s, tab, asked, false);
+        start(s, tab, asked, false, None);
         return;
     };
     let found = Found::of_lines(asked, &found);
@@ -270,8 +313,8 @@ pub fn show(
     s.find_window.last_list = Some(FIND_WINDOW);
 }
 
-/// Looks for the lines of a tab.
-fn start(s: &mut State, tab: u64, asked: Asked, replaces: bool) {
+/// Looks for the lines of a tab. `usages`: the tab has them already, and the lines come to them.
+fn start(s: &mut State, tab: u64, asked: Asked, replaces: bool, usages: Option<Found>) {
     let plan = Plan::of(s, &asked);
     let Some(project) = &s.project else {
         return;
@@ -283,6 +326,7 @@ fn start(s: &mut State, tab: u64, asked: Asked, replaces: bool) {
     window.running.push(Running {
         tab,
         live,
+        usages,
         replaces,
     });
     window.last_list = Some(FIND_WINDOW);
@@ -296,14 +340,31 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     if let Some(waiting) = &s.find_window.waiting
         && s.editor.named(&waiting.at.path).is_some()
-        && let Some(Waiting { name, at, tab }) = s.find_window.waiting.take()
+        && let Some(waiting) = s.find_window.waiting.take()
     {
-        ask_usages(s, name, at, tab);
+        ask_usages(s, waiting.name, waiting.at, waiting.options, waiting.tab);
     }
     if let (Some(shared), Some(project)) = (service(s), &s.project) {
         shared.find.show_so(Shows::read(&project.settings));
+        let came = shared.find.take_what_came();
+        if !came.is_empty() {
+            let options = Options::read(&project.settings);
+            came.into_iter()
+                .for_each(|found| came_from_the_caret(s, found, options));
+        }
     }
-    let changed = replace::poll(s, tx);
+    let mut answers = Vec::new();
+    s.find_window.asked.retain(|asked| {
+        let answer = asked.answer.drain().pop();
+        let is_there = answer.is_some();
+        answers.extend(answer.map(|found| (found, asked.options, asked.tab)));
+        !is_there
+    });
+    for (found, options, tab) in answers {
+        show_usages(s, found, options, tab);
+    }
+    let mut changed = in_file::poll(s);
+    changed |= replace::poll(s, tx);
     if s.find_window.running.is_empty() {
         return changed;
     }
@@ -319,7 +380,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             // A tab that closed cancels its search.
             return shared.find.searches().get(running.tab).is_some();
         };
-        let found = Found::of_lines(asked.clone(), running.live.shown());
+        let found = match &running.usages {
+            Some(usages) => usages.with_texts(running.live.shown()),
+            None => Found::of_lines(asked.clone(), running.live.shown()),
+        };
         let is_there = match std::mem::take(&mut running.replaces) {
             true => shared.find.again(running.tab, found),
             false => shared.find.update(running.tab, found),
@@ -386,35 +450,124 @@ fn rerun(s: &mut State, tab: u64) {
     };
     let what = shared.find.searches().get(tab).map(|it| it.what().clone());
     match what {
-        Some(What::Text(asked)) => start(s, tab, asked, true),
-        Some(What::Usages { name, at: Some(at) }) => ask_usages(s, name, at, Some(tab)),
+        Some(What::Text(asked)) => start(s, tab, asked, true, None),
+        Some(What::Usages {
+            name,
+            at: Some(at),
+            options,
+        }) => ask_usages(s, name, at, options, Some(tab)),
         Some(What::Usages { at: None, .. }) | None => {}
     }
 }
 
 /// Asks for the usages of a name again, from where it was; a file that is not open is opened first.
-fn ask_usages(s: &mut State, name: String, at: Location, tab: Option<u64>) {
+fn ask_usages(s: &mut State, name: String, at: Location, options: Options, tab: Option<u64>) {
     let Some(shared) = service(s) else {
         return;
     };
     s.find_window.last_list = Some(FIND_WINDOW);
-    match usages::ask(s, &name, &at, tab) {
-        usages::Again::Asked => {}
+    match usages::ask(s, &name, &at) {
+        usages::Again::Asked(answer) => {
+            // The question of the same tab before is of no use any more.
+            let asked = &mut s.find_window.asked;
+            asked.retain(|asked| tab.is_none() || asked.tab != tab);
+            asked.push(AskedUsages {
+                options,
+                tab,
+                answer,
+            });
+        }
         usages::Again::NotOpen => {
             shared.open(&at);
-            s.find_window.waiting = Some(Waiting { name, at, tab });
+            s.find_window.waiting = Some(Waiting {
+                name,
+                at,
+                options,
+                tab,
+            });
         }
         usages::Again::Gone => {
-            let found = Found::of_usages(name, Some(at), Vec::new());
-            match tab {
-                Some(tab) => {
-                    shared.find.again(tab, found);
-                }
-                None => {
-                    shared.find.show(found);
-                }
-            }
+            show_usages(
+                s,
+                Found::of_usages(name, Some(at), Vec::new()),
+                options,
+                tab,
+            );
         }
+    }
+}
+
+/// The usages with what the options say of them: only the ones in the files that count.
+fn sifted(s: &State, mut found: Found, options: Options) -> Found {
+    if let What::Usages {
+        at, options: of, ..
+    } = &mut found.what
+    {
+        *of = options;
+        let admits = options
+            .files
+            .admit(s, at.as_ref().map_or("", |at| &at.path));
+        found
+            .places
+            .retain(|place| options.usages && admits(&place.location.path));
+    }
+    found
+}
+
+/// What the command Find Usages found: without a usage it is said at the caret, and one may open at once.
+fn came_from_the_caret(s: &mut State, found: Found, options: Options) {
+    let found = sifted(s, found, options);
+    if !options.texts
+        && found.places.is_empty()
+        && let What::Usages { name, .. } = &found.what
+    {
+        let is_everywhere = options.files == Options::default().files;
+        let says = match is_everywhere {
+            true => t!("editor.tools.no_usages", name = name),
+            false => t!(
+                "find_usages.none",
+                name = name,
+                scope = options.files.title()
+            ),
+        };
+        let says = says.into_owned();
+        return tools::say(&mut s.editor, says);
+    }
+    show_usages(s, found, options, None);
+}
+
+/// Shows usages in their tab, or in one as the options say, and looks for the name in the texts if they say so.
+fn show_usages(s: &mut State, found: Found, options: Options, tab: Option<u64>) {
+    let Some(shared) = service(s) else {
+        return;
+    };
+    let mut found = sifted(s, found, options);
+    if let ([one], true, false, None) = (
+        found.places.as_slice(),
+        options.skips_one,
+        options.texts,
+        tab,
+    ) {
+        return shared.open(&one.location);
+    }
+    let What::Usages { name, at, .. } = &found.what else {
+        return;
+    };
+    let current = at.as_ref().map_or("", |at| &at.path);
+    let text = options.texts.then(|| options.text(name, current));
+    if text.is_some() {
+        found.progress = Progress::Searching;
+    }
+    let tab = match tab {
+        Some(tab) => shared.find.again(tab, found.clone()).then_some(tab),
+        None => Some(shared.find.show_in_a_tab(found.clone(), !options.new_tab)),
+    };
+    s.find_window.last_list = Some(FIND_WINDOW);
+    match (tab, text) {
+        (Some(tab), Some(text)) => start(s, tab, text, false, Some(found)),
+        // The lines that the tab waited for are of the search before.
+        (Some(tab), None) => s.find_window.running.retain(|running| running.tab != tab),
+        (None, _) => {}
     }
 }
 
@@ -423,8 +576,9 @@ fn search_recent(s: &mut State, number: usize) {
         return;
     };
     let recent = shared.find.searches().recent().get(number).cloned();
-    if let Some((name, at)) = recent {
-        ask_usages(s, name, at, None);
+    let options = s.project.as_ref().map(|it| Options::read(&it.settings));
+    if let (Some((name, at)), Some(options)) = (recent, options) {
+        ask_usages(s, name, at, options, None);
     }
 }
 
@@ -437,8 +591,22 @@ fn settings(s: &mut State, tab: u64, tx: &mut Tx) {
     let search = searches.get(tab);
     let what = search.map(|it| (it.what().clone(), it.replacement.clone()));
     drop(searches);
-    if let Some((What::Text(asked), replacement)) = what {
-        find_in_files::open_with(s, &asked, replacement, tx);
+    match what {
+        Some((What::Text(asked), replacement)) => {
+            find_in_files::open_with(s, &asked, replacement, tx);
+        }
+        Some((
+            What::Usages {
+                name,
+                at: Some(at),
+                options,
+            },
+            _,
+        )) => {
+            let return_to = tx.focused().map(str::to_owned);
+            dialog::open_for(s, name, at, Some(options), return_to);
+        }
+        Some((What::Usages { at: None, .. }, _)) | None => {}
     }
 }
 
@@ -503,6 +671,8 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiEr
     match command {
         RECENT => menu::open_recent(s, tx),
         VIEW_OPTIONS => shows::open_menu(s, tx),
+        USAGES_SETTINGS => dialog::open(s, tx),
+        USAGES_IN_FILE => in_file::ask(s),
         NEXT_OCCURRENCE | PREVIOUS_OCCURRENCE => {
             go_to_occurrence(s, command == NEXT_OCCURRENCE);
         }

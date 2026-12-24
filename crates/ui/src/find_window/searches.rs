@@ -159,7 +159,10 @@ impl Searches {
     }
 
     fn remember(&mut self, what: &What) {
-        if let What::Usages { name, at: Some(at) } = what {
+        if let What::Usages {
+            name, at: Some(at), ..
+        } = what
+        {
             let is_it = |(of, from): &(String, Location)| of == name && from.path == at.path;
             self.recent.retain(|recent| !is_it(recent));
             self.recent.insert(0, (name.clone(), at.clone()));

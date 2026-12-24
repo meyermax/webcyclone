@@ -34,6 +34,8 @@ pub struct Service {
     tool_windows: Arc<dyn ToolWindows>,
     /// How often the window asked for its first rows.
     asked: AtomicU64,
+    /// What Find Usages found, until the window of the project takes it.
+    came: Mutex<Vec<Found>>,
 }
 
 /// The file that makes a directory a module.
@@ -46,7 +48,19 @@ impl Service {
             documents,
             tool_windows,
             asked: AtomicU64::new(0),
+            came: Mutex::default(),
         }
+    }
+
+    /// Find Usages has its answer: the window of the project says what becomes of it.
+    pub fn came(&self, found: Found) {
+        let mut came = self.came.lock().unwrap_or_else(PoisonError::into_inner);
+        came.push(found);
+    }
+
+    pub fn take_what_came(&self) -> Vec<Found> {
+        let mut came = self.came.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut came)
     }
 
     /// The searches, to look at or to change; [`Self::redraw`] shows the change.

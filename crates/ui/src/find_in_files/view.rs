@@ -242,7 +242,13 @@ fn edges() -> [El; 3] {
 }
 
 /// A check box with what it says.
-fn check(key: &str, says: &str, is_on: bool, look: &Look, pressed: fn(&mut State)) -> El {
+pub(crate) fn check(
+    key: &str,
+    says: &str,
+    is_on: bool,
+    look: &Look,
+    pressed: fn(&mut State),
+) -> El {
     row()
         .key(key.to_owned())
         .role("checkbox")

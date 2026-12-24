@@ -61,6 +61,20 @@ foreign = "%{file} is not your own file: open it to change it"
 read_only = "%{file} is read-only"
 line_is_gone = "The line is another one now"
 
+[find_usages]
+title = "Find Usages of %{name}"
+usages = "Usages"
+texts = "Text occurrences"
+scope = "Scope:"
+skip_one = "Skip results tab with one usage"
+new_tab = "Open results in new tab"
+find = "Find"
+cancel = "Cancel"
+none = "No usages of %{name} in %{scope}"
+settings = "Find Usages Settings…"
+in_file_one = "1 usage of %{name} in this file"
+in_file_other = "%{count} usages of %{name} in this file"
+
 [code_preview]
 title = "Preview"
 show = "Show Code Preview"

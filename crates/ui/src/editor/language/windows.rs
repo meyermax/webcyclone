@@ -78,10 +78,10 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// Shows what Find Usages found with the first usage selected: Enter opens it (NAV-3).
+    /// What Find Usages found: the window Find shows it with the first usage selected, and Enter opens it (NAV-3).
     pub fn set_usages(&self, usages: Usages) {
         let found = Found::of_usages(usages.name, usages.at, usages.locations);
-        self.find.show(found);
+        self.find.came(found);
     }
 
     /// Opens a place in the editor: the command of the core, on the thread that draws.

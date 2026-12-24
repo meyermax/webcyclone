@@ -151,6 +151,8 @@ const FIND: Part = Part {
         "editor.find-show-imports",
         "editor.find-show-reads",
         "editor.find-show-writes",
+        "editor.find-usages-in-file",
+        "editor.find-usages-settings",
         "editor.find-whole-words",
         "editor.next-occurrence",
         "editor.previous-occurrence",
@@ -185,6 +187,8 @@ const FIND: Part = Part {
         "ctrl-r editor.find-show-reads",
         "ctrl-w editor.find-show-writes",
         "ctrl-i editor.find-show-imports",
+        "cmd-f7 editor.find-usages-in-file",
+        "alt-cmd-shift-f7 editor.find-usages-settings",
         "alt-cmd-down editor.next-occurrence",
         "alt-cmd-up editor.previous-occurrence",
     ],
@@ -212,6 +216,8 @@ const FIND: Part = Part {
         "ctrl-r editor.find-show-reads",
         "ctrl-w editor.find-show-writes",
         "ctrl-i editor.find-show-imports",
+        "ctrl-f7 editor.find-usages-in-file",
+        "ctrl-alt-shift-f7 editor.find-usages-settings",
     ],
 };
 
