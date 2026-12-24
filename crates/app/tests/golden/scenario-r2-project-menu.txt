@@ -619,6 +619,17 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.find-in-directory",
+                  "name": "Find in Files…"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "children": [
                     {
                       "role": "label",

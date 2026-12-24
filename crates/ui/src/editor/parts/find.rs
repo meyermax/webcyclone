@@ -22,7 +22,12 @@ pub(super) const PART: Part = Part {
     name: "find",
     strings: include_str!("../../../locales/editor/find.en.toml"),
     contributions,
-    run: |s, command, _, _| find::run(&mut s.editor, command).map(|_| Ok(())),
+    run: |s, command, _, _| {
+        // The switches and the history are the ones of Find in Files while its window is open.
+        let there = crate::find_in_files::took(s, command).then_some(true);
+        let did = there.or_else(|| find::run(&mut s.editor, command));
+        did.map(|_| Ok(()))
+    },
     key: |s, event, _| find::key_in_the_text(&mut s.editor, event),
     poll: |s, _, _| find::poll(s),
     came_to_the_front: find::came_to_the_front,
