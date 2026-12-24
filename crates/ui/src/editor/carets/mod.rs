@@ -16,8 +16,9 @@ use std::ops::Range;
 
 use rune::{Caret, Key, KeyEvent, Mods, Tx};
 use webcyclone_core::api::{
-    manifest::{Contribution, Setting},
-    settings::{Settings as _, Value, ValueKind},
+    manifest::Contribution,
+    settings::{Setting, Settings as _},
+    values::{Value, ValueKind},
 };
 
 use self::{
@@ -47,6 +48,9 @@ pub const BLOCK_START: &str = "editor.block-start";
 pub const BLOCK_END: &str = "editor.block-end";
 pub const SELECT_TO_BLOCK_START: &str = "editor.select-to-block-start";
 pub const SELECT_TO_BLOCK_END: &str = "editor.select-to-block-end";
+
+/// So many carets are put at most: each key is an edit at every one of them.
+pub const MOST: usize = 1000;
 
 /// The setting of the words of camel case: the keys that go over words and take them stop at each part of a name.
 pub const CAMEL_HUMPS: &str = "editor.camel-humps";
@@ -205,7 +209,8 @@ fn put(
     let Some((main, others)) = carets.split_first() else {
         return false;
     };
-    tab.edit.set_carets(*main, others.iter().copied());
+    let others = others.iter().copied().take(MOST - 1);
+    tab.edit.set_carets(*main, others);
     tab.parts.carets.of_words = match of_words {
         true => tab.edit.carets(),
         false => Vec::new(),

@@ -8,6 +8,7 @@
 use rune::{InputPress, Key, KeyEvent, Mods, Tx};
 
 use super::{
+    MOST,
     columns::{Place, Step, block},
     occurrences::Carets,
 };
@@ -115,7 +116,7 @@ fn select(tab: &mut Tab, anchor: Place, head: Place, beside: &Carets) {
     let is_mode = tab.parts.carets.rectangle.is_mode;
     let carets = block(&tab.edit.text, anchor, head, tab_size, is_mode);
     if let Some((main, others)) = carets.split_first() {
-        let others = others.iter().chain(beside).copied();
+        let others = others.iter().chain(beside).copied().take(MOST - 1);
         tab.edit.set_carets(*main, others);
     }
     tab.parts.carets.rectangle.corners = Some(Corners {

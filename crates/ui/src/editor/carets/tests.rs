@@ -3,15 +3,15 @@
 
 use rune::{Caret, Key, KeyEvent, Mods, Runtime};
 
-use super::{CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, COMMANDS};
+use super::{ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, COMMANDS, MOST};
 use crate::{
     editor::{
-        edits,
+        edits, find,
         tests::{front_text, id_of, open, press, window},
         view::{PAD_X, PAD_Y, text_key},
     },
     palettes::double_tap::Modifier,
-    testing::{TestProject, press_keys, rect, select, settle, type_text},
+    testing::{TestProject, click, press_keys, rect, select, settle, type_text, wait_until},
     window::State,
 };
 
@@ -486,6 +486,31 @@ fn e32_ed45_camel_humps_are_a_setting() {
     press(&mut rt, Key::Delete, words);
     settle(&mut rt, 1);
     assert_eq!(front_text(&rt), "one x\n");
+}
+
+/// E11, E33, E34: a word that is everywhere in a long text has so many carets and no more, whoever puts them.
+#[test]
+fn e11_there_are_so_many_carets_at_most() {
+    let (_project, mut rt) = opened(&"word\n".repeat(MOST + 500));
+    select(&mut rt, 1..1);
+    does(&mut rt, ALL_OCCURRENCES);
+    assert_eq!(carets(&rt).len(), MOST);
+    select(&mut rt, 0..4);
+    press_keys(&mut rt, "cmd-f");
+    wait_until(&mut rt, "the search ended", |s| {
+        let panel = s.editor.front().and_then(|tab| find::panel(tab));
+        panel.is_some_and(|panel| !panel.session.is_searching())
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, find::view::SELECT_ALL);
+    settle(&mut rt, 2);
+    assert_eq!(carets(&rt).len(), MOST);
+    does(&mut rt, COLUMN_MODE);
+    let end = rt.state.editor.front().unwrap().edit.text.len();
+    select(&mut rt, 0..end);
+    press(&mut rt, Key::Left, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt).len(), MOST);
 }
 
 /// E11, E12, UI-1: each command has a title.

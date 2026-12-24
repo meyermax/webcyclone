@@ -561,7 +561,7 @@ fn make(editor: &mut Editor, id: u64, act: Act) {
                 .iter()
                 .map(|range| Caret::selection(range.start, range.end));
             if let Some(first) = all.next() {
-                tab.edit.set_carets(first, all);
+                tab.edit.set_carets(first, all.take(carets::MOST - 1));
             }
             // What is typed now goes to every match.
             close(editor);
