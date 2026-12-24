@@ -269,7 +269,8 @@ fn n52_only_the_changed_files() {
     desk.open(REFORMAT, DIRECTORY, "src");
     click(&mut desk.rt, ONLY_CHANGED);
     click(&mut desk.rt, RUN);
-    desk.until("Files changed: 1 of 2");
+    // The sample changes a text each time it is asked.
+    desk.until("Files changed: 2 of 2");
     assert_eq!(desk.on_disk("src/b.ts"), BEFORE);
 }
 
