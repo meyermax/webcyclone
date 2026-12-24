@@ -4,6 +4,7 @@
 
 pub mod change;
 pub mod clipboard;
+pub mod commands;
 pub mod comments;
 pub mod complete;
 pub mod copies;
@@ -13,3 +14,6 @@ pub mod lines;
 pub mod pairs;
 pub mod scan;
 pub mod smart_keys;
+
+#[cfg(test)]
+mod tests;

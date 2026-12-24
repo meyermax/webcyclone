@@ -291,7 +291,10 @@ pub fn signature(code: &Code<'_>, first: usize) -> Option<Signature> {
             .any(|&token| code.is(token, "=>"));
         // `a => a + 1` has no parentheses.
         let one = equals + 1 + usize::from(is(equals + 1, "async"));
-        if is(one + 1, "=>") {
+        let is_a_name = statement
+            .get(one)
+            .is_some_and(|&token| code.tokens[token].kind == Kind::Word);
+        if is_a_name && is(one + 1, "=>") {
             let name = code.text_of(statement[one]).to_owned();
             return Some(Signature {
                 parameters: vec![name],

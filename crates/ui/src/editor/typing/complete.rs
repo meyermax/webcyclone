@@ -77,7 +77,7 @@ pub fn statement(text: &str, caret: &Caret, language: &str, unit: &str) -> Chang
     }
     open.iter()
         .for_each(|&open| closers.push_str(closer(&code, open)));
-    let outermost = open.last().copied().unwrap_or(last);
+    let outermost = opening(&code, open.last().copied().unwrap_or(last));
     // An empty body on the line: `if (a) {}`.
     if let Some(inside) = empty_body(&code, last) {
         return Change::one(

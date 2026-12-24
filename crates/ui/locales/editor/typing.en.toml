@@ -1,2 +1,9 @@
 # The texts of the part `typing` of the editors (the edits of lines and what is typed, docs/decisions/0175): only the table below and the ones in it.
 [editor.typing]
+
+[editor.typing.commands]
+comment_line = "Comment with Line Comment"
+comment_block = "Comment with Block Comment"
+
+[editor.typing.settings]
+comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"

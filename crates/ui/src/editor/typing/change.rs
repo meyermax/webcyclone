@@ -146,7 +146,12 @@ impl Change {
         let inside: Vec<Edit> = self
             .edits
             .iter()
-            .map(|(range, new)| (range.start - span.start..range.end - span.start, new.clone()))
+            .map(|(range, new)| {
+                (
+                    range.start - span.start..range.end - span.start,
+                    new.clone(),
+                )
+            })
             .collect();
         Some((span.clone(), edited(&text[span], &inside)))
     }

@@ -118,7 +118,7 @@ pub fn shift(text: &str, carets: &[Caret], up: bool) -> Change {
             .iter()
             .find(|block| in_a_block(start, block) && start <= block.end)
             .map_or(0, |block| {
-                moved(&change.edits, block.start, true) as isize - block.start as isize
+                moved(&change.edits, block.start, !up) as isize - block.start as isize
             });
         let at = |place: usize| place.saturating_add_signed(by);
         let after = text.len();
@@ -234,7 +234,10 @@ fn one_string(code: &scan::Code<'_>, kept: usize, content: usize) -> Option<Rang
 
 /// Whether a line opens a bracket that the lines after it are in.
 fn opens(line: &str) -> bool {
-    line.trim_end().ends_with(['{', '(', '['])
+    // A comment after the bracket is not in the way, one with a bracket has none.
+    let code = line.rsplit_once(" //").map_or(line, |(code, _)| code);
+    let ends_open = |code: &str| code.trim_end().ends_with(['{', '(', '[']);
+    !line.trim_start().starts_with("//") && ends_open(code)
 }
 
 fn closes(line: &str) -> bool {
@@ -521,6 +524,8 @@ mod tests {
         let split = |text: &str, carets: &[Caret]| split(text, carets, "  ");
         assert_eq!(marked::run("  a‸bc\nd", after), "  abc\n  ‸\nd");
         assert_eq!(marked::run("‸if (a) {\n}", after), "if (a) {\n  ‸\n}");
+        assert_eq!(marked::run("f( // b‸", after), "f( // b\n  ‸");
+        assert_eq!(marked::run("// f (‸", after), "// f (\n‸");
         assert_eq!(marked::run("a\n  b‸c\n", before), "a\n  ‸\n  bc\n");
         assert_eq!(marked::run("{\n}‸", before), "{\n  ‸\n}");
         assert_eq!(marked::run("{\n  a\n}‸", before), "{\n  a\n  ‸\n}");

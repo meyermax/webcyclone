@@ -36,9 +36,6 @@ const CARETS: &[&str] = &[
 
 /// The part `typing`.
 const TYPING: &[&str] = &[
-    "editor.comment-block alt-cmd-/",
-    "editor.comment-block ctrl-?",
-    "editor.comment-line cmd-/",
     "editor.delete-line cmd-backspace",
     "editor.duplicate-line cmd-d",
     "editor.join-lines ctrl-shift-j",
