@@ -64,7 +64,7 @@ pub const ADDRESS: &str = "documentation-address";
 const WIDTH: f32 = 560.;
 const HEIGHT: f32 = 280.;
 /// The smallest and the largest size a person gives it.
-const SMALLEST: [f32; 2] = [240., 80.];
+const SMALLEST: [f32; 2] = [120., 60.];
 const GREATEST: [f32; 2] = [1200., 900.];
 const FOOTER: f32 = 24.;
 const EDGE: f32 = 5.;

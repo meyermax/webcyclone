@@ -200,7 +200,7 @@ fn n29_nv23_the_documentation_has_the_size_a_person_gave_it() {
     let (_project, mut rt, _language) = started("");
     asked_for(&mut rt);
     settle(&mut rt, 2);
-    let mut drag = |rt: &mut Runtime<State>, key: &str, by: (f32, f32)| {
+    let drag = |rt: &mut Runtime<State>, key: &str, by: (f32, f32)| {
         let [x, y, width, height] = rect(rt, key);
         let (x, y) = (x + width / 2., y + height / 2.);
         rt.pointer_move(x, y);
