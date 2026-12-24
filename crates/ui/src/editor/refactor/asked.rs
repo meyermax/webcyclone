@@ -209,7 +209,7 @@ fn update_imports(settings: &SettingsStore) -> String {
 }
 
 /// What a yes-or-no argument says; `None`: it is not among them.
-pub(super) fn said(args: &[Argument], name: &str) -> Option<bool> {
+pub(in crate::editor) fn said(args: &[Argument], name: &str) -> Option<bool> {
     let mut args = args.iter().filter(|argument| argument.name == name);
     args.find_map(|argument| match argument.value {
         Value::Boolean(value) => Some(value),

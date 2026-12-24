@@ -125,7 +125,7 @@ fn n50_nv45_the_usages_of_a_file_are_in_the_window_find() {
     let rows = rt.state.tool_windows.rows(FIND_WINDOW);
     assert!(!rows.iter().any(|row| row.contains("'./b'")), "{rows:?}");
     let missing = ran(&mut rt, FIND_FILE_USAGES, of("src/none.ts"));
-    assert_eq!(missing, Err("editor.no-such-file".into()));
+    assert_eq!(missing, Err("project.not-found".into()));
 }
 
 /// NV-152, UI-63: a file that others import stays until the person says so; the places are shown.

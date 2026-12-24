@@ -2,7 +2,9 @@
 //! directory, and what is another one in the copy: the names of other files, and the class that has the name of the file.
 
 use rust_i18n::t;
-use webcyclone_core::api::{commands::Argument, errors::ApiError, values::Value};
+use webcyclone_core::api::{
+    commands::Argument, documents::Documents as _, errors::ApiError, values::Value,
+};
 
 use super::{
     asked::{REFERENCES, join, run, why},
