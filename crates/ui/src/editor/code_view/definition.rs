@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use rune::{Align, Cursor, Cx, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Cursor, Cx, El, Key, KeyEvent, Side, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::{
     icons::ActionIcon, icons::Icon, languages::Location, languages::Target,
@@ -276,7 +276,11 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
         .role("dialog")
         .label(t!("editor.code_view.definition.title", name = open.name).into_owned())
         .w(WIDTH)
-        .on_escape(|s: &mut State, _: &mut Tx| close(s))
+        // A press in its code took the focus: the text has it again.
+        .on_escape(|s: &mut State, _: &mut Tx| {
+            close(s);
+            crate::editor::take_focus(&mut s.editor);
+        })
         // A press elsewhere closes it; the list of the places is beside it.
         .on_any_press(|s: &mut State, _button, at, _: &mut Tx| {
             let is_inside = (0. ..=at.w).contains(&at.x) && (0. ..=at.h).contains(&at.y);

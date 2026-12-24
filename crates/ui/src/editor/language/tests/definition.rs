@@ -3,7 +3,7 @@
 use webcyclone_core::api::languages::{Location, Target};
 
 use super::{
-    tools::{finds, place, press_at},
+    tools::{finds, place, point_after, press_at},
     *,
 };
 use crate::{
@@ -134,6 +134,8 @@ fn n4_nv21_more_places_are_gone_through() {
     assert!(element_text(&rt, MENU).unwrap().contains("src/b.ts:40"));
     click(&mut rt, &item_key(0));
     shows(&mut rt, "src/b.ts");
+    // It fades out.
+    settle(&mut rt, 40);
     assert!(rt.presented(MENU).is_none());
 }
 
@@ -183,9 +185,18 @@ fn n4_the_popup_goes_when_the_place_is_another_one() {
     let [x, y, width, height] = rect(&rt, POPUP);
     press_at(&mut rt, x + width / 2., y + height - 20.);
     assert!(popup(&rt).is_some(), "a press in the code");
-    press_at(&mut rt, x + width / 2., y + height + 60.);
-    assert!(popup(&rt).is_none(), "a press elsewhere");
     let at = TEXT.find("un(").unwrap();
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert!(popup(&rt).is_none());
+    press_keys(&mut rt, "right");
+    settle(&mut rt, 2);
+    assert_eq!(caret(&rt), at + 1, "the text has the keys again");
+    put_caret(&mut rt, at);
+    opened(&mut rt, "alt-space");
+    let (x, y) = point_after(&rt, "\n\nrun(name");
+    press_at(&mut rt, x, y);
+    assert!(popup(&rt).is_none(), "a press elsewhere");
     put_caret(&mut rt, at);
     opened(&mut rt, "alt-space");
     press_keys(&mut rt, "down");
