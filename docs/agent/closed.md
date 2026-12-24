@@ -131,6 +131,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.surround-with` | opens a list where a person chooses | write the code around it into the file |
 | `editor.unwrap` | opens a list where a person chooses | take the code around it away in the file |
+| `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 
 ### While a document is not saved: `dialogs.not-asked`
 
