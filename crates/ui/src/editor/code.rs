@@ -13,7 +13,10 @@
 use std::ops::Range;
 
 use rune::{Color, El, Span, rich};
-use rune_kit::syntax::{Highlighter, Paint, Syntax, SyntaxSession, SyntaxTheme};
+use rune_kit::{
+    Kit,
+    syntax::{Highlighter, Paint, Syntax, SyntaxSession, SyntaxTheme},
+};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{CodeColors, CodeKinds, Look};
 
@@ -102,6 +105,15 @@ pub const AS_TEXT: [Syntax; 6] = [
 /// the color scheme of the person over them (U44, docs/decisions/0192). An empty language has the ones for every language.
 pub fn syntax_theme(look: &Look, language: &str) -> SyntaxTheme {
     color_schemes::paint(look, language, theme_of(look))
+}
+
+/// The kit a field of code is built with: its text without a kind has the color of the scheme.
+pub fn kit(look: &Look, language: &str) -> Kit {
+    let mut kit = Kit::neutral(look.dark);
+    if let Some(color) = color_schemes::text_of(look, language) {
+        kit.c.text_base = color;
+    }
+    kit
 }
 
 /// The colors of the code that go with the theme: [`DARK`] or [`LIGHT`].

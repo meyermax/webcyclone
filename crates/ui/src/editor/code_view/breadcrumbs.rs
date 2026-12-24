@@ -16,6 +16,7 @@ use super::{
     settings::{self, choice, is_among, with},
 };
 use crate::{
+    color_schemes,
     editor::{
         Editor, Tab, follow_the_front, sight,
         splits::view::enter_tab,
@@ -207,7 +208,7 @@ pub(in crate::editor) fn view(s: &State, tab: &Tab, side: &str) -> Option<El> {
     if place(settings, &tab.language) != side {
         return None;
     }
-    let look = &s.look;
+    let look = &color_schemes::on_code(&s.look);
     let crumbs = &tab.parts.code_view.crumbs.shown;
     let last = crumbs.len().saturating_sub(1);
     let id = tab.id;

@@ -8,16 +8,25 @@
 //! difference, is built again when the scheme changes, and two windows of the program have two schemes.
 
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     hash::{DefaultHasher, Hash as _, Hasher as _},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
 };
 
 use rune::Color;
-use rune_kit::syntax::{Syntax, SyntaxTheme};
+use rune_kit::{
+    Hsva,
+    syntax::{Syntax, SyntaxTheme},
+};
 use webcyclone_core::{
     SettingsStore,
-    api::{errors::ApiError, settings::Settings as _, values::Value},
+    api::{
+        errors::ApiError,
+        settings::Settings as _,
+        themes::{self, Appearance, ColorRole, Theme, ThemeColor},
+        values::Value,
+    },
 };
 use webcyclone_view_api::Look;
 
@@ -30,36 +39,66 @@ use crate::{
 
 mod disk;
 mod file;
+mod icls;
 pub mod page;
+mod roles;
 #[cfg(test)]
 mod tests;
 
 /// The setting: the name of a scheme, empty for the colors of the theme.
 pub const SETTING: &str = "editor.color-scheme";
 
-/// The part of a scheme that has no kind of its own: the text without any other color.
+/// What a part of a scheme is the color of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    /// The text without any other color.
+    Text,
+    /// The words of a kind.
+    Words(Syntax),
+    /// The editor around the words, the same in every language: a color the theme has too.
+    Role(ColorRole),
+    /// The editor around the words, a color the theme has no role for.
+    Place,
+}
+
+impl What {
+    /// Whether a language may have its own.
+    pub fn is_of_a_language(self) -> bool {
+        matches!(self, Self::Text | Self::Words(_))
+    }
+}
+
 const TEXT: &str = "text";
+const CARET_ROW: &str = "caret-row";
+const LINE_NUMBER: &str = "line-number";
+/// How much of the color of the text the row of the caret has without a scheme.
+const CARET_ROW_SHARE: f32 = 0.06;
 
 /// What has a color in a scheme, in the order of the page, by its key in the file.
-pub const PARTS: [(&str, Option<Syntax>); 18] = [
-    (TEXT, None),
-    ("keyword", Some(Syntax::Keyword)),
-    ("string", Some(Syntax::String)),
-    ("number", Some(Syntax::Number)),
-    ("constant", Some(CONSTANT)),
-    ("comment", Some(Syntax::Comment)),
-    ("doc-comment", Some(DOC_COMMENT)),
-    ("function", Some(Syntax::Function)),
-    ("property", Some(Syntax::Property)),
-    ("type", Some(Syntax::Type)),
-    ("variable", Some(Syntax::Variable)),
-    ("parameter", Some(Syntax::Parameter)),
-    ("operator", Some(Syntax::Operator)),
-    ("punctuation", Some(Syntax::Punctuation)),
-    ("regexp", Some(Syntax::Regex)),
-    ("attribute", Some(Syntax::Attribute)),
-    ("heading", Some(Syntax::Heading)),
-    ("link", Some(Syntax::Link)),
+pub const PARTS: [(&str, What); 23] = [
+    ("background", What::Role(ColorRole::Background)),
+    (CARET_ROW, What::Place),
+    ("selection", What::Role(ColorRole::Selection)),
+    ("caret", What::Role(ColorRole::Caret)),
+    (LINE_NUMBER, What::Place),
+    (TEXT, What::Text),
+    ("keyword", What::Words(Syntax::Keyword)),
+    ("string", What::Words(Syntax::String)),
+    ("number", What::Words(Syntax::Number)),
+    ("constant", What::Words(CONSTANT)),
+    ("comment", What::Words(Syntax::Comment)),
+    ("doc-comment", What::Words(DOC_COMMENT)),
+    ("function", What::Words(Syntax::Function)),
+    ("property", What::Words(Syntax::Property)),
+    ("type", What::Words(Syntax::Type)),
+    ("variable", What::Words(Syntax::Variable)),
+    ("parameter", What::Words(Syntax::Parameter)),
+    ("operator", What::Words(Syntax::Operator)),
+    ("punctuation", What::Words(Syntax::Punctuation)),
+    ("regexp", What::Words(Syntax::Regex)),
+    ("attribute", What::Words(Syntax::Attribute)),
+    ("heading", What::Words(Syntax::Heading)),
+    ("link", What::Words(Syntax::Link)),
 ];
 
 /// The languages that may have colors of their own, by their key in the file, with the languages of the contract
@@ -139,7 +178,7 @@ impl Scheme {
 
 /// The colors of a theme with the ones of the scheme of the look over them.
 pub fn paint(look: &Look, language: &str, mut theme: SyntaxTheme) -> SyntaxTheme {
-    let Some(scheme) = of(look) else {
+    let Some(scheme) = fitting(look) else {
         return theme;
     };
     let group = group_of(language);
@@ -150,17 +189,88 @@ pub fn paint(look: &Look, language: &str, mut theme: SyntaxTheme) -> SyntaxTheme
             }
         }
     }
-    for (part, kind) in PARTS {
-        if let (Some(kind), Some(color)) = (kind, scheme.color(part, group)) {
+    for (part, what) in PARTS {
+        if let (What::Words(kind), Some(color)) = (what, scheme.color(part, group)) {
             theme = theme.with(kind, Color::srgb(color));
         }
     }
     theme
 }
 
+/// The scheme of a look, when its colors can be read on the grounds of the look: a dark one is not for the lists of a light
+/// window. The editor has the look of the scheme ([`on_code`]), so every scheme fits it.
+fn fitting(look: &Look) -> Option<Arc<Scheme>> {
+    of(look).filter(|scheme| scheme.is_dark == look.dark)
+}
+
+/// The look of the editor: the one of the window with the ground, the text, the caret and the selection of the scheme. Under
+/// a scheme made over the other appearance it is the standard look of that appearance, as the reference has a dark editor
+/// in a light window.
+pub fn on_code(look: &Look) -> Cow<'_, Look> {
+    let Some(scheme) = of(look) else {
+        return Cow::Borrowed(look);
+    };
+    let own = |(part, what): &(&str, What)| match what {
+        What::Role(role) => Some((*role, scheme.color(part, None)?)),
+        What::Text => Some((ColorRole::Foreground, scheme.color(part, None)?)),
+        What::Words(_) | What::Place => None,
+    };
+    let own: Vec<(ColorRole, u32)> = PARTS.iter().filter_map(own).collect();
+    let is_of_the_window = scheme.is_dark == look.dark;
+    if is_of_the_window && own.is_empty() {
+        return Cow::Borrowed(look);
+    }
+    let base = match is_of_the_window {
+        true => Cow::Borrowed(look),
+        false => Cow::Owned(Look::standard(scheme.is_dark)),
+    };
+    let colors = roles::ALL.iter().map(|role| {
+        let own = own.iter().find(|(known, _)| known == role);
+        let color = own.map_or_else(|| base.color(*role), |(_, color)| Color::srgb(*color));
+        let color = theme_color(color);
+        ThemeColor { role: *role, color }
+    });
+    let theme = Theme {
+        id: look.id.clone(),
+        name_key: String::new(),
+        appearance: match scheme.is_dark {
+            true => Appearance::Dark,
+            false => Appearance::Light,
+        },
+        colors: colors.collect(),
+    };
+    let mut of_the_scheme = Look::of(&theme);
+    of_the_scheme.code_family.clone_from(&look.code_family);
+    of_the_scheme.code_size = look.code_size;
+    of_the_scheme.code_line = look.code_line;
+    Cow::Owned(of_the_scheme)
+}
+
+fn theme_color(color: Color) -> themes::Color {
+    let [red, green, blue, alpha] = Hsva::from_color(color).to_srgba8();
+    themes::Color {
+        red,
+        green,
+        blue,
+        alpha,
+    }
+}
+
+/// The ground of the row of the caret over the one of the editor; `look` is the one of [`on_code`].
+pub fn caret_row(look: &Look) -> Color {
+    let own = fitting(look).and_then(|scheme| scheme.color(CARET_ROW, None));
+    own.map_or_else(|| look.text().alpha(CARET_ROW_SHARE), Color::srgb)
+}
+
+/// The number of a line; `look` is the one of [`on_code`].
+pub fn line_number(look: &Look) -> Color {
+    let own = fitting(look).and_then(|scheme| scheme.color(LINE_NUMBER, None));
+    own.map_or_else(|| look.muted(), Color::srgb)
+}
+
 /// The color the scheme of the look gives the text without any other color; `None`: the one of the theme.
 pub fn text_of(look: &Look, language: &str) -> Option<Color> {
-    let color = of(look)?.color(TEXT, group_of(language));
+    let color = fitting(look)?.color(TEXT, group_of(language));
     color.map(Color::srgb)
 }
 
@@ -256,6 +366,11 @@ impl ColorSchemes {
 
 /// Reads the schemes as soon as the window has a project, and again when their files change. Whether there are others now.
 pub(crate) fn poll(s: &mut State) -> bool {
+    let has_come = page::poll(s);
+    read_the_files(s) || has_come
+}
+
+fn read_the_files(s: &mut State) -> bool {
     let Some(project) = &s.project else {
         return false;
     };

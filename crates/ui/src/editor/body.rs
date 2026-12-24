@@ -2,14 +2,15 @@
 //! numbers of the lines, the line of the caret, the colors of the code and the font of the code (`0141`), and the marks
 //! of the changes at the right edge. What the parts of the editor add to the field comes through [`parts`].
 
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc};
 
 use rune::{
     Anim, Cursor, Curve, Easing, El, GrowthSpec, InputCause, InputPress, Key, KeyEvent, Mods,
     MultiCaretClick, PointerPress, TextStyle, Tx, col, el, row, text,
 };
-use rune_kit::{CodeEditor, Kit};
+use rune_kit::CodeEditor;
 use webcyclone_core::{SettingsStore, api::themes::ColorRole};
+use webcyclone_view_api::Look;
 
 use super::{
     Tab, changes_view, code,
@@ -34,7 +35,7 @@ pub fn view(s: &State, tab: &Tab) -> El {
     let rows = Rc::new(tab.rows());
     let line = s.code_font.style().line_px();
     let height = s.editor.height.points_of(tab.id);
-    col()
+    let body = col()
         .key("editor-body")
         .w_full()
         .grow(1.)
@@ -43,7 +44,12 @@ pub fn view(s: &State, tab: &Tab) -> El {
         .child(code(s, tab, &rows))
         .children(changes_view::ruler(tab, &rows, &s.look, line, height))
         .children(stripe::stripe(s, tab, &rows, line, height))
-        .children(corner::widget(s, tab))
+        .children(corner::widget(s, tab));
+    // The card behind it has the ground of the theme.
+    match color_schemes::on_code(&s.look) {
+        Cow::Owned(look) => body.fill(look.editor_card()),
+        Cow::Borrowed(_) => body,
+    }
 }
 
 /// The key of the code editor of a tab.
@@ -67,9 +73,6 @@ const DIGITS: usize = 3;
 /// After the numbers: the place of the arrows that fold, 18 with the gap of 6 after it less what the text keeps off its
 /// field.
 const GUTTER_RIGHT: f32 = LANE;
-
-/// How much of the color of the text lies over the line of the caret.
-const CARET_LINE_SHARE: f32 = 0.06;
 
 /// How long the line of a jump goes out, in seconds.
 const FLASH_OUT: f32 = 0.35;
@@ -144,12 +147,10 @@ impl Gutter {
 /// is one text of every number, which a keystroke builds again — 32 ms a keystroke in 10 000 lines (the probe
 /// `examples/editor_bases.rs`, docs/decisions/0158).
 fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
-    let look = &s.look;
+    let look = color_schemes::on_code(&s.look);
+    let look: &Look = &look;
     let id = tab.id;
-    let mut kit = Kit::neutral(look.dark);
-    if let Some(color) = color_schemes::text_of(look, &tab.language) {
-        kit.c.text_base = color;
-    }
+    let kit = code::kit(look, &tab.language);
     let style = s.code_font.style_of(tab.lines);
     let line = style.line_px();
     let digit = rune::text::advance("0", style);
@@ -162,7 +163,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let caret_row = rows.of(caret_line);
     let caret_height = rows.height_of(caret_line) as f32 * line;
     let shown = rows.clone();
-    let (text_color, muted) = (look.text(), look.muted());
+    let (text_color, muted) = (look.text(), color_schemes::line_number(look));
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
     let strip = changes_view::strip(tab, rows, look, line);
     let numbers = col()
@@ -208,7 +209,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 None,
             )
             .h(caret_height)
-            .fill(text_color.alpha(CARET_LINE_SHARE))
+            .fill(color_schemes::caret_row(look))
             .a11y_hidden()
     };
     let caret_band = band(format!("editor-caret-line-{id}"));

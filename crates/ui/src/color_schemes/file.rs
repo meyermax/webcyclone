@@ -110,7 +110,7 @@ pub fn parse(text: &str, name: &str, place: &str) -> (Scheme, Vec<ApiError>) {
                         "\"dark\" or \"light\"",
                     )),
                 },
-                "colors" => scheme.colors = colors(value, &mut wrong),
+                "colors" => scheme.colors = colors(value, false, &mut wrong),
                 "languages" => languages(value, &mut scheme, &mut wrong),
                 other => wrong.push((
                     key.span(),
@@ -138,10 +138,13 @@ fn table_of<'a, 'b>(value: &'b Item<'a>, wrong: &mut Vec<Wrong>) -> Option<&'b T
     table
 }
 
-fn colors(value: &Item<'_>, wrong: &mut Vec<Wrong>) -> Colors {
+/// `is_of_a_language`: only of the words, the editor around them is the same for every language.
+fn colors(value: &Item<'_>, is_of_a_language: bool, wrong: &mut Vec<Wrong>) -> Colors {
     let mut colors = Colors::new();
     for (key, value) in table_of(value, wrong).into_iter().flatten() {
-        let known = PARTS.iter().find(|(part, _)| *part == key.get_ref());
+        let known = PARTS.iter().find(|(part, what)| {
+            *part == key.get_ref() && (!is_of_a_language || what.is_of_a_language())
+        });
         let color = value.get_ref().as_str().and_then(color_of);
         match (known, color) {
             (Some((part, _)), Some(color)) => {
@@ -152,7 +155,10 @@ fn colors(value: &Item<'_>, wrong: &mut Vec<Wrong>) -> Colors {
                 wrong.push((value.span(), message, A_COLOR));
             }
             (None, _) => {
-                let message = format!("`{}` has no color in a scheme", key.get_ref());
+                let message = match is_of_a_language {
+                    true => format!("`{}` has no color of a language", key.get_ref()),
+                    false => format!("`{}` has no color in a scheme", key.get_ref()),
+                };
                 let expected = "keyword, string, number, comment, function and the like";
                 wrong.push((key.span(), message, expected));
             }
@@ -172,7 +178,7 @@ fn languages(value: &Item<'_>, scheme: &mut Scheme, wrong: &mut Vec<Wrong>) {
             wrong.push((key.span(), message, expected));
             continue;
         };
-        let colors = colors(value, wrong);
+        let colors = colors(value, true, wrong);
         if !colors.is_empty() {
             scheme.languages.insert(language, colors);
         }

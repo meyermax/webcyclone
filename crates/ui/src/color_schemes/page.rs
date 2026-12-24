@@ -2,23 +2,31 @@
 //! its buttons, the parts of the code with their colors, a piece of code in them and the colors to choose from. A color
 //! is seen in every window of the project while the pointer moves, and written when it lets go.
 
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    fs,
+    path::{Path, PathBuf},
+};
 
+use async_channel::{Receiver, Sender};
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Tx, TxHandler, col,
-    el, rich, row, text, text_input,
+    Color, Cursor, El, FileDialogOptions, FileDialogResult, Key, KeyEvent, ScrollSpec, Span,
+    TextEdit, TextStyle, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use rune_kit::{
     ColorPicker, ControlSize, Hsv, Kit, Select, SelectAppearance, SelectOption, SelectState,
 };
 use rust_i18n::t;
-use webcyclone_core::api::themes::ColorRole;
+use webcyclone_core::{api::themes::ColorRole, write_whole};
 use webcyclone_view_api::{Look, Says as _};
 
-use super::{LANGUAGES, PARTS, SETTING, Scheme, TEXT, chosen, disk, file, repaint};
+use super::{
+    LANGUAGES, PARTS, SETTING, Scheme, What, caret_row, chosen, disk, file, icls, line_number,
+    on_code, repaint,
+};
 use crate::{
     editor::code,
-    settings_window,
+    projects, settings_window,
     surface::{self, Face},
     window::State as Window,
 };
@@ -27,6 +35,8 @@ use crate::{
 pub const DUPLICATE_ID: &str = "color-scheme-duplicate";
 pub const RENAME_ID: &str = "color-scheme-rename";
 pub const DELETE_ID: &str = "color-scheme-delete";
+pub const IMPORT_ID: &str = "color-scheme-import";
+pub const EXPORT_ID: &str = "color-scheme-export";
 pub const NAME_ID: &str = "color-scheme-name";
 pub const DELETE_YES_ID: &str = "color-scheme-delete-yes";
 pub const DELETE_NO_ID: &str = "color-scheme-delete-no";
@@ -63,7 +73,13 @@ pub struct State {
     /// The scheme as it was before the color that is being chosen: what is seen is not written yet.
     before: Option<Scheme>,
     asks: Asks,
+    /// What was read from a file, or why a file was not read or written.
+    news: (Sender<News>, Receiver<News>),
+    /// Why the last import or export did not work.
+    failed: Option<String>,
 }
+
+type News = Result<Scheme, String>;
 
 /// What the page wants to know before it goes on.
 #[derive(Default)]
@@ -76,22 +92,40 @@ enum Asks {
     Delete(String),
 }
 
+impl State {
+    /// Whether the page says why an import or an export did not work: for the tests.
+    pub fn has_failed(&self) -> bool {
+        self.failed.is_some()
+    }
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {
-            part: 0,
+            // The background and the like are chosen less often than the words.
+            part: PARTS
+                .iter()
+                .position(|(_, what)| *what == What::Text)
+                .unwrap_or_default(),
             group: None,
             languages: SelectState::default(),
             hex: TextEdit::new(""),
             picked: None,
             before: None,
             asks: Asks::Nothing,
+            news: async_channel::unbounded(),
+            failed: None,
         }
     }
 }
 
 fn title_of(part: &str) -> Cow<'static, str> {
     match part {
+        "background" => t!("color_scheme.background"),
+        "caret-row" => t!("color_scheme.caret_row"),
+        "selection" => t!("color_scheme.selection"),
+        "caret" => t!("color_scheme.caret"),
+        "line-number" => t!("color_scheme.line_number"),
         "keyword" => t!("color_scheme.keyword"),
         "string" => t!("color_scheme.string"),
         "number" => t!("color_scheme.number"),
@@ -154,9 +188,17 @@ fn sample(group: Option<usize>) -> (&'static str, &'static str) {
 fn color_of(look: &Look, part: usize, group: Option<usize>) -> Color {
     // Of the languages of an entry any one: they have the same colors.
     let language = group.map_or("", |group| LANGUAGES[group].1[0]);
-    match PARTS[part].1 {
-        Some(kind) => code::syntax_theme(look, language).color(kind),
-        None => super::text_of(look, language).unwrap_or_else(|| look.text()),
+    let look = &*on_code(look);
+    match PARTS[part] {
+        (_, What::Words(kind)) => code::syntax_theme(look, language).color(kind),
+        (_, What::Text) => super::text_of(look, language).unwrap_or_else(|| look.text()),
+        (_, What::Role(role)) => look.color(role),
+        (super::LINE_NUMBER, _) => line_number(look),
+        // It may let the ground through.
+        _ => {
+            let row = caret_row(look);
+            look.editor_card().mix(row.alpha(1.), row.a)
+        }
     }
 }
 
@@ -193,7 +235,11 @@ fn choose_part(s: &mut Window, part: usize, tx: &mut Tx) {
 
 fn choose_group(s: &mut Window, choice: &str) {
     settle(s);
-    s.color_schemes.page.group = choice.parse().ok();
+    let page = &mut s.color_schemes.page;
+    page.group = choice.parse().ok();
+    if page.group.is_some() && !PARTS[page.part].1.is_of_a_language() {
+        page.part = State::default().part;
+    }
     follow(s);
     s.bell.ring();
 }
@@ -343,6 +389,136 @@ fn leave(s: &mut Window, tx: &mut Tx) {
     s.bell.ring();
 }
 
+/// Asks the system for the file of a scheme, of ours or of the reference.
+fn import(s: &mut Window, tx: &mut Tx) {
+    settle(s);
+    s.color_schemes.page.failed = None;
+    let kinds = vec!["icls".to_owned(), "toml".to_owned()];
+    let options = FileDialogOptions {
+        title: t!("color_scheme.import").into_owned(),
+        filters: vec![(t!("color_scheme.files").into_owned(), kinds)],
+        ..FileDialogOptions::default()
+    };
+    tx.open_file(options, |s: &mut Window, chosen, _tx| {
+        with_the_file(s, chosen, |path| read(&path).map(Some));
+    });
+}
+
+/// Writes the colors as the code has them now into a file the reference opens.
+fn export(s: &mut Window, tx: &mut Tx) {
+    settle(s);
+    s.color_schemes.page.failed = None;
+    let name = current(s).map(|scheme| scheme.name.clone());
+    let name = name.unwrap_or_else(|| t!("color_scheme.default").into_owned());
+    let options = FileDialogOptions {
+        title: t!("color_scheme.export").into_owned(),
+        file_name: Some(format!("{name}.icls")),
+        filters: vec![(
+            t!("color_scheme.files").into_owned(),
+            vec!["icls".to_owned()],
+        )],
+        ..FileDialogOptions::default()
+    };
+    tx.save_file(options, move |s: &mut Window, chosen, _tx| {
+        let scheme = match current(s) {
+            Some(scheme) => scheme.clone(),
+            None => Scheme::new(name, s.look.dark),
+        };
+        let seen = |part: &str, _| {
+            let at = PARTS.iter().position(|(known, _)| *known == part);
+            number_of(Hsv::from_color(color_of(
+                &s.look,
+                at.unwrap_or_default(),
+                None,
+            )))
+        };
+        let text = icls::text(&scheme, seen);
+        with_the_file(s, chosen, move |path| {
+            let mut partial = path.clone().into_os_string();
+            partial.push(".partial");
+            let written = write_whole(&path, Path::new(&partial), text.as_bytes());
+            let says = |error| {
+                let place = path.display();
+                t!("color_scheme.not_written", file = place, reason = error).into_owned()
+            };
+            written.map(|()| None).map_err(says)
+        });
+    });
+}
+
+/// Works with the file the person chose, on a thread of its own (AR-4).
+fn with_the_file(
+    s: &mut Window,
+    chosen: FileDialogResult,
+    work: impl FnOnce(PathBuf) -> Result<Option<Scheme>, String> + Send + 'static,
+) {
+    let path = match chosen {
+        Ok(Some(path)) => path,
+        Ok(None) => return,
+        Err(error) => {
+            s.color_schemes.page.failed = Some(error.to_string());
+            return;
+        }
+    };
+    let (news, bell) = (s.color_schemes.page.news.0.clone(), s.bell.clone());
+    projects::aside(move || {
+        if let Some(done) = work(path).transpose()
+            && news.try_send(done).is_ok()
+        {
+            bell.ring();
+        }
+    });
+}
+
+fn read(path: &Path) -> Result<Scheme, String> {
+    let place = path.display().to_string();
+    let not_a_scheme = || t!("color_scheme.not_a_scheme", file = place).into_owned();
+    let length = fs::metadata(path).map(|metadata| metadata.len());
+    let text = length.and_then(|length| match length {
+        ..=icls::LONGEST => fs::read_to_string(path).map(Some),
+        _ => Ok(None),
+    });
+    let text = text
+        .map_err(|error| t!("color_scheme.not_read", file = place, reason = error).into_owned())?;
+    let text = text.ok_or_else(not_a_scheme)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut scheme = match path.extension().is_some_and(|it| it == "toml") {
+        true => {
+            let (scheme, errors) = file::parse(&text, &stem, &place);
+            (errors.is_empty() || !scheme.colors.is_empty()).then_some(scheme)
+        }
+        false => icls::read(&text),
+    }
+    .ok_or_else(not_a_scheme)?;
+    // The name of the reference may be none for a file.
+    let mut names = [scheme.name.trim(), stem.trim()].into_iter();
+    let name = names.find(|name| file::is_a_name(name)).map(str::to_owned);
+    scheme.name = name.unwrap_or_else(|| t!("color_scheme.imported").into_owned());
+    Ok(scheme)
+}
+
+/// Takes the schemes that were read from files of the person. Whether there is one more.
+pub(super) fn poll(s: &mut Window) -> bool {
+    let mut has_come = false;
+    while let Ok(news) = s.color_schemes.page.news.1.try_recv() {
+        match news {
+            Ok(mut scheme) => {
+                scheme.name = free_name(s, &scheme.name);
+                let name = scheme.name.clone();
+                disk::write(s, vec![(name.clone(), Some(file::text(&scheme)))]);
+                s.color_schemes.put(scheme, "");
+                settings_window::change(s, SETTING, name.into());
+                has_come = true;
+            }
+            Err(error) => {
+                s.color_schemes.page.failed = Some(error);
+                s.bell.ring();
+            }
+        }
+    }
+    has_come
+}
+
 fn button(s: &Window, key: &str, label: Cow<'_, str>, pressed: fn(&mut Window, &mut Tx)) -> El {
     let label = label.into_owned();
     surface::small(surface::button(
@@ -369,6 +545,13 @@ pub(crate) fn view(s: &Window, kit: &Kit, lists: &mut Vec<El>) -> El {
         .pt(8.)
         .gap(12.)
         .child(actions(s, scheme))
+        .children(page.failed.as_ref().map(|error| {
+            text(error.as_str())
+                .role("alert")
+                .wrap()
+                .font(SMALL)
+                .color(s.look.color(ColorRole::Error))
+        }))
         .child(
             row()
                 .gap(16.)
@@ -442,12 +625,25 @@ fn actions(s: &Window, scheme: Option<&Scheme>) -> El {
                 leave(s, tx)
             })),
         Asks::Nothing => {
-            let line = line.child(button(
-                s,
-                DUPLICATE_ID,
-                t!("color_scheme.duplicate"),
-                |s, tx| duplicate(s, tx),
-            ));
+            let line = line
+                .child(button(
+                    s,
+                    DUPLICATE_ID,
+                    t!("color_scheme.duplicate"),
+                    |s, tx| duplicate(s, tx),
+                ))
+                .child(button(
+                    s,
+                    IMPORT_ID,
+                    t!("color_scheme.import_dots"),
+                    |s, tx| import(s, tx),
+                ))
+                .child(button(
+                    s,
+                    EXPORT_ID,
+                    t!("color_scheme.export_dots"),
+                    |s, tx| export(s, tx),
+                ));
             if scheme.is_none() {
                 return line.child(
                     text(t!("color_scheme.of_the_theme").into_owned())
@@ -501,7 +697,9 @@ fn languages(page: &State, kit: &Kit, lists: &mut Vec<El>) -> El {
 /// The parts with their colors.
 fn parts(s: &Window, scheme: Option<&Scheme>) -> El {
     let (look, page) = (&s.look, &s.color_schemes.page);
-    let lines = PARTS.iter().enumerate().map(|(at, (part, _))| {
+    let lines = PARTS.iter().enumerate();
+    let lines = lines.filter(|(_, (_, what))| page.group.is_none() || what.is_of_a_language());
+    let lines = lines.map(|(at, (part, _))| {
         let is_on = at == page.part;
         let has = scheme.is_some_and(|scheme| scheme.has(part, page.group));
         let color = color_of(look, at, page.group);
@@ -550,11 +748,17 @@ fn parts(s: &Window, scheme: Option<&Scheme>) -> El {
         .label(t!("color_scheme.parts").into_owned())
         .focusable(true)
         .on_key(|s: &mut Window, event: &KeyEvent, tx: &mut Tx| {
-            let (part, last) = (s.color_schemes.page.part, PARTS.len() - 1);
+            let page = &s.color_schemes.page;
+            // The ones of the editor are above the ones of the words.
+            let first = match page.group {
+                Some(_) => State::default().part,
+                None => 0,
+            };
+            let (part, last) = (page.part, PARTS.len() - 1);
             let next = match event.key {
-                Key::Up => part.saturating_sub(1),
+                Key::Up => first.max(part.saturating_sub(1)),
                 Key::Down => last.min(part + 1),
-                Key::Home => 0,
+                Key::Home => first,
                 Key::End => last,
                 _ => return false,
             };
@@ -566,7 +770,7 @@ fn parts(s: &Window, scheme: Option<&Scheme>) -> El {
 
 /// A piece of code in the colors of the scheme.
 fn sample_view(s: &Window, group: Option<usize>) -> El {
-    let look = &s.look;
+    let look = &*on_code(&s.look);
     let (language, sample) = sample(group);
     let spans: Vec<Span> = code::spans_of(language, sample, look);
     let color = super::text_of(look, language).unwrap_or_else(|| look.text());
@@ -577,7 +781,8 @@ fn sample_view(s: &Window, group: Option<usize>) -> El {
         .w_full()
         .padding(8.)
         .radius(surface::CONTROL_RADIUS)
-        .border(1., look.border())
+        .border(1., s.look.border())
+        .fill(look.editor_card())
         .scroll(ScrollSpec::default())
         .child(
             rich(sample, spans)
