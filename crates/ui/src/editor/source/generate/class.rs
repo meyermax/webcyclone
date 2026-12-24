@@ -86,7 +86,6 @@ impl<'a> Class<'a> {
     }
 
     /// The class or the interface whose name is at a place.
-    #[cfg(test)]
     pub fn named(text: &'a str, language: &str, name: usize) -> Option<Self> {
         let structure = Structure::of(language, text);
         let after = structure
@@ -128,6 +127,15 @@ impl<'a> Class<'a> {
             is_decorated: above.starts_with(['@', ')']),
             members: members(text, open + 1, close),
         })
+    }
+
+    /// One step of the indentation, as its members have it.
+    pub fn unit(&self) -> Option<String> {
+        let first = self.members.first()?;
+        let unit =
+            scan::indent(self.text, first.at).strip_prefix(scan::indent(self.text, self.head))?;
+        let is_alone = self.text[self.open..first.range.start].contains('\n');
+        (is_alone && !unit.is_empty()).then(|| unit.to_owned())
     }
 
     /// The fields that the parameters of its constructor declare.
@@ -280,6 +288,8 @@ mod tests {
         );
         let named = |name: &str| Class::named(SHOP, "typescript", SHOP.find(name).unwrap());
         assert_eq!(named("Shop").unwrap().members.len(), 4);
+        assert_eq!(named("Shop").unwrap().unit().as_deref(), Some("  "));
+        assert_eq!(named("Empty").unwrap().unit(), None);
         assert!(named("go").is_none());
     }
 

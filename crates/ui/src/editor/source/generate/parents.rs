@@ -284,7 +284,7 @@ async fn nearby(
     None
 }
 
-async fn file(services: &Services, path: &str) -> Option<Arc<Source>> {
+pub(super) async fn file(services: &Services, path: &str) -> Option<Arc<Source>> {
     Some(Arc::new(Source {
         path: path.to_owned(),
         language: language_of(path).to_owned(),

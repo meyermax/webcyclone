@@ -31,6 +31,16 @@ no_class = "there is no class at the caret"
 nothing_to_implement = "the class has every member its parents ask for"
 nothing_to_override = "there is no method to override"
 
+# What Alt+Enter makes of a name that nothing declares.
+[editor.source.create]
+function = "Create function '%{name}'"
+variable = "Create variable '%{name}'"
+parameter = "Create parameter '%{name}'"
+class = "Create class '%{name}'"
+interface = "Create interface '%{name}'"
+method = "Create method '%{name}' in '%{of}'"
+field = "Create field '%{name}' in '%{of}'"
+
 # Go to Test.
 [editor.source.go_to_test]
 tests = "Tests of %{name}"

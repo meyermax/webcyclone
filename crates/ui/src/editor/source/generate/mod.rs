@@ -5,7 +5,9 @@
 pub mod accessors;
 pub mod choose;
 pub mod class;
+pub mod create;
 pub mod parents;
+pub mod usage;
 
 use std::{ops::Range, sync::Arc};
 
@@ -17,7 +19,10 @@ use self::{
     class::{Class, Place, Style},
     parents::{Inherited, Source, Which},
 };
-use super::imports::carried::{self, File};
+use super::{
+    compose::composed,
+    imports::carried::{self, File},
+};
 use crate::editor::{
     Editor, Tab,
     code_view::settings::is_on,
@@ -267,7 +272,8 @@ fn inherited(
         return None;
     }
     let (edit, mut places) = class.put(&pieces, &writing.unit, Place::Caret(at), false);
-    let mut after = edited(to.text, &[edit]);
+    let mut edits = vec![edit];
+    let mut after = edited(to.text, &edits);
     let mut sources: Vec<&Arc<Source>> = Vec::new();
     for member in found {
         if member.source.path != to.path && !sources.contains(&&member.source) {
@@ -287,13 +293,22 @@ fn inherited(
             *place = change::moved(&imports, place.start, true)
                 ..change::moved(&imports, place.end, true);
         }
-        after = edited(&after, &imports);
+        edits = joined(to.text, edits, &imports);
+        after = edited(to.text, &edits);
     }
     // In the first body, else behind the first field.
     let body =
         |place: &Range<usize>| Some(place.start + first_word_of_the_body(&after[place.clone()])?);
     let caret = places.iter().find_map(body).unwrap_or(places[0].end);
-    Some((vec![accessors::difference(to.text, &after)], caret))
+    Some((edits, caret))
+}
+
+/// Edits of a text and the ones of the text after them, made at once.
+fn joined(text: &str, first: Vec<change::Edit>, second: &[change::Edit]) -> Vec<change::Edit> {
+    composed(&first, second).unwrap_or_else(|| {
+        let after = edited(&edited(text, &first), second);
+        vec![accessors::difference(text, &after)]
+    })
 }
 
 /// Where a person goes on in a method: at the first line of its body.
