@@ -443,7 +443,7 @@ impl<'a> Names<'a> {
             return None;
         }
         let new = match is_relative {
-            true => &new,
+            true => new.as_str(),
             false => new.strip_prefix("./").unwrap_or(&new),
         };
         // The `index` of `./lib/` that is a file with another name now.

@@ -6,9 +6,10 @@ use std::{ops::Range, sync::Arc};
 
 use webcyclone_core::{
     api::{
-        documents::{DocumentEdits, Documents as _, TextEdit},
+        documents::{DocumentEdits, Documents as _},
         errors::ApiError,
         positions::Lines,
+        text::TextEdit,
     },
     documents::{DiskChange, DocumentService, disk},
 };
