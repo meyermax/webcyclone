@@ -5,6 +5,7 @@ use crate::{
     api::{
         commands::Parameter,
         manifest::{Contribution, StringResource},
+        menus::TitleItem,
         values::ValueKind,
     },
     point::TrustLevel,
@@ -238,6 +239,12 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
         element,
     ]);
     let window = || Menu::ToolWindow("b.window".into());
+    let title = |window: &str, setting: Option<&str>| {
+        Menu::ToolWindowTitle(TitleItem {
+            window: window.into(),
+            setting: setting.map(str::to_owned),
+        })
+    };
     let item = |command: &str, menu, group, order| -> Contribution {
         MenuItem {
             command: command.into(),
@@ -260,6 +267,10 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
         item("a.open", window(), 1, 1),
         item("a.copy", window(), 1, 1),
         item("a.copy", Menu::ToolWindow("b.other".into()), 1, 1),
+        item("a.element", title("b.window", None), 2, 1),
+        item("a.copy", title("b.window", Some("b.mark")), 1, 1),
+        item("a.open", title("b.window", None), 1, 1),
+        item("a.find", title("b.other", None), 1, 1),
     ];
     let registry = fixture.catalog.registry();
     registry
@@ -275,6 +286,7 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
                 group,
                 is_available,
                 takes_element,
+                setting,
             } = entry;
             assert_eq!(
                 title,
@@ -286,7 +298,8 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
             );
             let inactive = if is_available { "" } else { " inactive" };
             let element = if takes_element { " element" } else { "" };
-            format!("{group} {command}{inactive}{element}")
+            let mark = setting.map_or_else(String::new, |setting| format!(" [{setting}]"));
+            format!("{group} {command}{inactive}{element}{mark}")
         });
         entries.collect::<Vec<_>>()
     };
@@ -306,6 +319,11 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
     assert_eq!(
         menu(window(), &[], "en"),
         ["1 a.copy", "5 a.element element"]
+    );
+    // The menu in the title of the window, whatever marks its items have.
+    assert_eq!(
+        menu(title("b.window", None), &[], "en"),
+        ["1 a.copy [b.mark]", "2 a.element element"]
     );
 }
 

@@ -30,6 +30,9 @@ pub const COMMAND: &str = "editor.preview-file";
 /// Whether a file that is chosen in the window Project is shown at once.
 pub const SETTING: &str = "editor.tabs-preview";
 
+/// Turns [`SETTING`]: an item of the menu "⋮" of the window Project, as in the reference (docs/decisions/0194).
+pub const TOGGLE: &str = "editor.toggle-tabs-preview";
+
 /// The tab in front is not a preview any more.
 pub const KEEP: &str = "editor.keep-tab-open";
 
