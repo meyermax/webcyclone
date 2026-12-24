@@ -719,6 +719,11 @@ impl ToJson for api::languages::Feature {
                 Self::DocumentSymbols => "document-symbols",
                 Self::LineMarks => "line-marks",
                 Self::DocumentHighlights => "document-highlights",
+                Self::CompletionStops => "completion-stops",
+                Self::InlayHints => "inlay-hints",
+                Self::CallHierarchy => "call-hierarchy",
+                Self::TypeHierarchy => "type-hierarchy",
+                Self::CodeActionPreviews => "code-action-previews",
             }
             .to_owned(),
         )
@@ -741,8 +746,13 @@ impl FromJson for api::languages::Feature {
             Some("document-symbols") => Ok(Self::DocumentSymbols),
             Some("line-marks") => Ok(Self::LineMarks),
             Some("document-highlights") => Ok(Self::DocumentHighlights),
+            Some("completion-stops") => Ok(Self::CompletionStops),
+            Some("inlay-hints") => Ok(Self::InlayHints),
+            Some("call-hierarchy") => Ok(Self::CallHierarchy),
+            Some("type-hierarchy") => Ok(Self::TypeHierarchy),
+            Some("code-action-previews") => Ok(Self::CodeActionPreviews),
             _ => Err(format!(
-                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights"
+                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights, completion-stops, inlay-hints, call-hierarchy, type-hierarchy, code-action-previews"
             )),
         }
     }

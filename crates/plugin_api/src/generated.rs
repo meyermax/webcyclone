@@ -153,7 +153,8 @@ pub mod clipboard {
     }
 }
 
-/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them.
+/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
+/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what.
 ///
 /// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
 /// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
@@ -176,10 +177,90 @@ pub mod code_insight {
         pub range: super::text::Range,
         pub kind: HighlightKind,
     }
+
+    /// A place in the text of a completion that a person fills in: Tab goes through them in the order of the numbers.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct TabStop {
+        /// The same number at several places: they have the same text and are typed at once. 0 is where the caret ends.
+        pub number: u32,
+        /// In the text that the item inserts (`languages.completion-edit.new-text`). What is there already is selected. The
+        /// places do not overlap.
+        pub place: super::text::Span,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum InlayHintKind {
+        /// The name of the parameter that an argument is for.
+        Parameter,
+        /// The type of a variable, a property, a parameter or of what a function returns.
+        Type,
+        /// The provider does not say.
+        Other,
+    }
+
+    /// What the editor may show between the words though it is not in the text: `name:` before an argument, `: string` after
+    /// a variable.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InlayHint {
+        /// The hint is before the character there.
+        pub position: super::text::Position,
+        pub label: String,
+        pub kind: InlayHintKind,
+        /// Whether there is a blank between the hint and what is before it, and after it.
+        pub padding_left: bool,
+        pub padding_right: bool,
+    }
+
+    /// What a tree is of: who calls what, or what inherits from what.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Hierarchy {
+        Calls,
+        Types,
+    }
+
+    /// A function or a type in a tree.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct HierarchyItem {
+        pub name: String,
+        pub kind: super::languages::SymbolKind,
+        /// What the provider says beside the name, such as the class of a method.
+        pub detail: Option<String>,
+        /// Its name where it is declared.
+        pub location: super::languages::Location,
+        /// Of the provider, for the next question about it.
+        pub data: String,
+    }
+
+    /// Who calls a function, or whom it calls.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct HierarchyCall {
+        pub item: HierarchyItem,
+        /// Where the calls are: of `incoming` in the file of `item`, of `outgoing` in the file that was asked about.
+        pub places: Vec<super::text::Range>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum CallDirection {
+        /// Who calls it.
+        Incoming,
+        /// Whom it calls.
+        Outgoing,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum TypeDirection {
+        /// What it extends and implements.
+        Supertypes,
+        /// What extends and implements it.
+        Subtypes,
+    }
 }
 
-/// What a built-in plugin with a `languages.language-provider` implements for the feature `document-highlights`.
-/// `provider` is the id of the contribution. The limit is 5 s: it is asked while the caret moves.
+/// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy` and `code-action-previews`. `provider` is the id of the contribution.
+///
+/// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
+/// the rest.
 pub mod code_insight_handler {
     pub trait CodeInsightHandler: Send + Sync + 'static {
         /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
@@ -190,6 +271,69 @@ pub mod code_insight_handler {
         ) -> crate::BoxFuture<
             '_,
             Result<Vec<super::code_insight::Highlight>, super::errors::ApiError>,
+        >;
+        /// The places to fill in of an item of the last answer to `language-handler.complete`, in the order of its text; `data`
+        /// is the one of the item. Empty if there are none. An item that is chosen before the answer goes in without them.
+        fn tab_stops(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            data: String,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::TabStop>, super::errors::ApiError>>;
+        /// The hints whose places are in `lines`, in the order of the text. The core asks for the lines it shows and a few around
+        /// them, after the text has not changed for a while.
+        fn inlay_hints(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            lines: super::text::Range,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::InlayHint>, super::errors::ApiError>,
+        >;
+        /// What a tree starts with: the function or the type whose name is at the place. Empty if there is none. The core asks
+        /// for `calls` a provider with the feature `call-hierarchy`, for `types` one with `type-hierarchy`.
+        fn prepare_hierarchy(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+            hierarchy: super::code_insight::Hierarchy,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::HierarchyItem>, super::errors::ApiError>,
+        >;
+        /// The next level of a tree of calls; `data` is the one of an item that `prepare-hierarchy` or `calls` gave.
+        fn calls(
+            &self,
+            provider: String,
+            data: String,
+            direction: super::code_insight::CallDirection,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::HierarchyCall>, super::errors::ApiError>,
+        >;
+        /// The next level of a tree of types, only what is directly above or below; `data` is the one of an item that
+        /// `prepare-hierarchy` or `types` gave.
+        fn types(
+            &self,
+            provider: String,
+            data: String,
+            direction: super::code_insight::TypeDirection,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::HierarchyItem>, super::errors::ApiError>,
+        >;
+        /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
+        /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
+        /// not known before the action is done.
+        fn preview_code_action(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            data: String,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Option<Vec<super::documents::DocumentEdits>>, super::errors::ApiError>,
         >;
     }
 }
@@ -1113,6 +1257,18 @@ pub mod languages {
         /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
         /// asks every server that knows them.
         DocumentHighlights,
+        /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+        CompletionStops,
+        /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+        /// `document-highlights`.
+        InlayHints,
+        /// Who calls a function and whom it calls. Built-in plugins only, as `document-highlights`.
+        CallHierarchy,
+        /// What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.
+        TypeHierarchy,
+        /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
+        /// `document-highlights`.
+        CodeActionPreviews,
     }
 
     /// What a plugin knows about the code in some languages; the core asks it with the functions of
@@ -1553,13 +1709,27 @@ pub mod manifest {
     }
 }
 
-/// Extension point "menu items": commands in the menus that the right button opens.
+/// Extension point "menu items": commands in the menus that the right button opens, and in the one of the button "⋮" in the
+/// title of a tool window.
 pub mod menus {
+    /// An item of the menu in the title of a tool window.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TitleItem {
+        /// The id of the window.
+        pub window: String,
+        /// The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting
+        /// that does not exist gives no mark.
+        pub setting: Option<String>,
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum Menu {
         Editor,
         /// The payload is the id of the window.
         ToolWindow(String),
+        /// The menu of the button "⋮" in the title of a tool window: what is about the window and not about a row of it. The
+        /// core draws the button when the menu has an item. Added in 0.4.2.
+        ToolWindowTitle(TitleItem),
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]

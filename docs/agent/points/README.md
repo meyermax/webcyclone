@@ -13,7 +13,7 @@ Only what a third-party plugin may use is declared. Names: types in upper camel 
 | [`setting`](setting.md) | contribution | Extension point "settings": the schema of what a plugin lets its user configure. | [`author.salute`](../examples/setting/) |
 | [`tool-window`](tool-window.md) | contribution | Extension point "tool windows": panels around the editor. | [`author.notes`](../examples/tool-window/) |
 | [`theme`](theme.md) | contribution | Extension point "themes": a color theme is data. | [`author.dusk`](../examples/theme/) |
-| [`menu-item`](menu-item.md) | contribution | Extension point "menu items": commands in the menus that the right button opens. | [`author.menu`](../examples/menu-item/) |
+| [`menu-item`](menu-item.md) | contribution | Extension point "menu items": commands in the menus that the right button opens, and in the one of the button "⋮" in the title of a tool window. | [`author.menu`](../examples/menu-item/) |
 | [`document-listener`](document-listener.md) | contribution | The plugin is told about the documents of some languages: opened, changed, saved, closed (`document-handler.event`). | [`author.opened`](../examples/document-listener/) |
 | [`project-listener`](project-listener.md) | contribution | The plugin is told about the project: that it is trusted or not any more, which files changed on the disk (with `file-changes`), what to look at again (`project-handler.event`). | [`author.changes`](../examples/project-listener/) |
 | [`language-provider`](language-provider.md) | contribution | What a plugin knows about the code in some languages; the core asks it with the functions of `language-handler` that its features name. | [`author.todos`](../examples/language-provider/) |
