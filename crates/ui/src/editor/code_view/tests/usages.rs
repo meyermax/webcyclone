@@ -36,11 +36,13 @@ fn shown(rt: &Runtime<State>) -> (Vec<Range<usize>>, usize) {
     let highlights = highlights(tab, &rt.state.look, std::slice::from_ref(&whole));
     let mut grounds: Vec<_> = highlights
         .iter()
-        .map(|highlight| format!("{:?}", highlight.fill))
+        .map(|highlight| format!("{:?}", highlight.bg))
         .collect();
     grounds.sort();
     grounds.dedup();
-    let places = highlights.iter().map(|highlight| highlight.range.clone());
+    let places = highlights
+        .iter()
+        .map(|highlight| highlight.start as usize..highlight.end as usize);
     (places.collect(), grounds.len())
 }
 
