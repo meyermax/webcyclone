@@ -15,10 +15,7 @@ use super::{
     },
     whole_imports::{self, CONVERT_IMPORT},
 };
-use crate::{
-    editor::edits,
-    window::State,
-};
+use crate::{editor::edits, window::State};
 
 pub struct Conversion {
     command: &'static str,

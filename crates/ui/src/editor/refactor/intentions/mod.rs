@@ -6,6 +6,7 @@ mod chains;
 mod conditions;
 mod declarations;
 mod functions;
+pub mod list;
 mod loops;
 mod promises;
 mod strings;
