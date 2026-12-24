@@ -1,0 +1,43 @@
+# The texts of the part `todo` of the editors, and of the plugin `todo` (docs/decisions/0175, 0185): only the table below and the ones in it.
+[editor.todo]
+title = "TODO"
+# The row above the files.
+looking = "Looking for TODO items…"
+nothing = "No TODO items found"
+found_one = "Found 1 TODO item in 1 file"
+found_in_one = "Found %{count} TODO items in 1 file"
+found = "Found %{count} TODO items in %{files} files"
+cut = "only the first 10 000 lines"
+wrong_pattern = "Not a pattern: %{pattern}"
+# The first row of the list of the filters, and what stands after the chosen one.
+show_all = "Show All"
+chosen = "chosen"
+
+[editor.todo.tabs]
+project = "Project"
+file = "Current File"
+scope = "Scope Based"
+changes = "Current Changelist"
+
+[editor.todo.scopes]
+open = "Open Files"
+viewed = "Recently Viewed Files"
+changed = "Recently Changed Files"
+directory = "Directory of Current File"
+
+[editor.todo.lists]
+filters = "Filter TODO Items"
+scopes = "Scope of TODO Items"
+
+[editor.todo.commands]
+toggle_window = "TODO"
+filter = "Filter TODO Items…"
+choose_scope = "Choose Scope of TODO Items…"
+group_by_folder = "Group TODO Items by Folder"
+autoscroll = "Autoscroll to TODO Item"
+refresh = "Look for TODO Items Again"
+
+[editor.todo.settings]
+patterns = "What a TODO item in a comment is: regular expressions. After ` ;; ` a pattern may have words: `case` minds the case, `important` or `question` is its icon, `#rrggbb` is its color, as in `\\bHACK\\b.* ;; case important #e0a030`."
+continued = "Whether the lines of a comment after a TODO item that are indented deeper are a part of it."
+filters = "Filters of the tool window TODO: a name, ` ;; ` and parts of the patterns it shows, as in `Urgent ;; fixme hack`."
