@@ -1,11 +1,14 @@
 //! What the part gives the program: its commands, its settings and its items of the menu of the editor (docs/decisions/0180).
 
-use webcyclone_core::api::{
-    commands::Command,
-    manifest::Contribution,
-    menus::{Menu, MenuItem},
-    settings::{Setting, SettingChoice},
-    values::{Value, ValueKind},
+use webcyclone_core::{
+    ELEMENT,
+    api::{
+        commands::{Command, Parameter},
+        manifest::Contribution,
+        menus::{Menu, MenuItem},
+        settings::{Setting, SettingChoice},
+        values::{Value, ValueKind},
+    },
 };
 
 use super::{
@@ -31,6 +34,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         definition::QUICK_DEFINITION,
         "editor.code_view.commands.quick_definition",
+    ),
+    (
+        definition::QUICK_DEFINITION_OF_FILE,
+        "editor.code_view.commands.quick_definition_of_file",
     ),
     (
         definition::QUICK_TYPE_DEFINITION,
@@ -393,9 +400,20 @@ pub fn contributions() -> Vec<Contribution> {
         Command {
             id: id.into(),
             title_key: title.into(),
-            // A tool window opens from anywhere.
-            condition: (id != documentation::window::TOGGLE).then(|| EDITOR.to_owned()),
-            parameters: Vec::new(),
+            condition: match id {
+                // A tool window opens from anywhere.
+                documentation::window::TOGGLE => None,
+                definition::QUICK_DEFINITION_OF_FILE => Some(definition::ON_A_FILE.to_owned()),
+                _ => Some(EDITOR.to_owned()),
+            },
+            parameters: match id {
+                definition::QUICK_DEFINITION_OF_FILE => vec![Parameter {
+                    name: ELEMENT.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                }],
+                _ => Vec::new(),
+            },
         }
         .into()
     });

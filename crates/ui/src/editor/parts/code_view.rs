@@ -110,9 +110,13 @@ pub(super) const PART: Part = Part {
 fn run(
     s: &mut State,
     command: &str,
-    _args: &[Argument],
+    args: &[Argument],
     tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
+    if command == definition::QUICK_DEFINITION_OF_FILE {
+        definition::show_file(s, args, tx);
+        return Some(Ok(()));
+    }
     // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
     let bar = s.editor.go_to_line.as_ref();
     let is_in_the_bar = bar.is_some_and(|bar| bar.field.focused);

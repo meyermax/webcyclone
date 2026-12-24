@@ -690,6 +690,16 @@ keys = "cmd-y"
 context = "editor"
 
 [[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "alt-space"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "cmd-y"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
 command = "editor.go-to-related-symbol"
 keys = "ctrl-cmd-up"
 context = "editor"

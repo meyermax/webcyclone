@@ -651,6 +651,11 @@ keys = "ctrl-shift-i"
 context = "editor"
 
 [[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "ctrl-shift-i"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
 command = "editor.go-to-related-symbol"
 keys = "ctrl-alt-home"
 context = "editor"

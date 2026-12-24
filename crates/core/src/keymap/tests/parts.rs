@@ -220,10 +220,13 @@ const CODE_VIEW: Part = Part {
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
         "editor.quick-definition",
+        "editor.quick-definition-of-file",
     ],
     macos: &[
         "alt-space editor.quick-definition",
+        "alt-space editor.quick-definition-of-file",
         "cmd-y editor.quick-definition",
+        "cmd-y editor.quick-definition-of-file",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-cmd-up editor.go-to-related-symbol",
         "ctrl-alt-down editor.next-highlighted-usage",
@@ -233,6 +236,7 @@ const CODE_VIEW: Part = Part {
     ],
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
+        "ctrl-shift-i editor.quick-definition-of-file",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-home editor.go-to-related-symbol",
         "ctrl-alt-down editor.next-highlighted-usage",

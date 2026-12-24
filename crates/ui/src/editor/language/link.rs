@@ -323,7 +323,7 @@ pub(super) fn go(editor: &mut Editor) {
 }
 
 /// Opens a file as every jump does: Back returns to where the caret was (NAV-7). The caret of an open file stays.
-fn open(editor: &mut Editor, file: &str) {
+pub(in crate::editor) fn open(editor: &mut Editor, file: &str) {
     open_with(editor, vec![Argument::new(PATH, file)]);
 }
 
