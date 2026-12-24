@@ -335,7 +335,7 @@ fn e26_ed5_the_last_tab_of_a_document_asks_about_its_changes() {
     settle(&mut rt, 2);
     assert!(rt.state.editor.tabs.is_empty());
     assert_eq!(shown(&rt), "");
-    assert!(documents(&rt).text("a.txt".into()).is_err());
+    assert!(documents(&rt).text("a.txt".into()).is_none());
 }
 
 /// The other tab closes: the document that was typed in stays, though the tab that has it is the one that closes.

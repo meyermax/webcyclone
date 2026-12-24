@@ -45,9 +45,15 @@ impl Height {
         }
     }
 
-    pub(super) fn points(&self, tab: u64) -> f32 {
+    /// Of the text that was drawn last.
+    pub(super) fn points(&self) -> f32 {
+        self.last.get()
+    }
+
+    /// Of the text of a tab.
+    pub(super) fn points_of(&self, tab: u64) -> f32 {
         let known = self.points.borrow().get(&tab).copied();
-        known.unwrap_or(self.last.get())
+        known.unwrap_or_else(|| self.points())
     }
 
     /// Whether other words are in sight than at the last call.

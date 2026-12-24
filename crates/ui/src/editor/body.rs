@@ -25,7 +25,7 @@ pub fn view(s: &State, tab: &Tab) -> El {
             tab,
             &s.look,
             s.code_font.style().line_px(),
-            s.editor.height.points(tab.id),
+            s.editor.height.points_of(tab.id),
         ))
 }
 
@@ -196,7 +196,7 @@ fn code(s: &State, tab: &Tab) -> El {
         tab,
         look,
         line,
-        s.editor.height.points(id),
+        s.editor.height.points_of(id),
         &problems.unused(),
     );
     words.extend(parts::highlights(s, tab));
