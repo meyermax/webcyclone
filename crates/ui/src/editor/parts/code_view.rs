@@ -40,7 +40,9 @@ use crate::{
         },
         no_editor, sight,
         structure::Structure,
-        text, words,
+        text,
+        todo::patterns::Patterns,
+        words,
     },
     projects::trust,
     window::State,
@@ -86,6 +88,8 @@ pub struct InTab {
     pub(in crate::editor) found: FoundLines,
     /// The notes TODO in the comments.
     pub(in crate::editor) todos: Vec<Todo>,
+    /// What a note is (N40).
+    pub(in crate::editor) patterns: Arc<Patterns>,
     /// The thread that reads the text, while it does.
     pub(in crate::editor) question: Option<Question>,
     /// When the text is read again: a while after the last edit.

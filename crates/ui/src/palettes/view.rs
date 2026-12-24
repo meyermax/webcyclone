@@ -12,8 +12,8 @@ use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, extras, locations, pick_lists,
-    side, text_options,
+    Kind, NOTE_ID, Palette, QUERY_ID, ROWS_ID, Row, Tab, Target, extras, filter, locations,
+    pick_lists, side, text_options,
 };
 use crate::{
     icons, scroll_bars,
@@ -85,7 +85,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
         .w(width(palette))
         .modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx));
     if let Kind::Everywhere(tab) = palette.kind {
-        card = card.child(tabs(tab, look));
+        card = card.child(tabs(tab, &Tab::shown(project), look));
     }
     // The questions of a plugin that reads the secrets or the clipboard, and what it finds (SEC-1).
     let private = |plugin: &str| project.is_some_and(|it| it.registry.may_show_private(plugin));
@@ -137,9 +137,13 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                 }
                 _ => line,
             });
-            if palette.kind == Kind::FileStructure {
-                card = card.child(crate::navigation::file_structure::options_row(s));
-            }
+            card = match palette.kind {
+                Kind::Everywhere(tab) => card.children(filter::view(s, tab)),
+                Kind::FileStructure => {
+                    card.child(crate::navigation::file_structure::options_row(s))
+                }
+                _ => card,
+            };
             if palette.kind == Kind::RecentFiles && !palette.side.rows.is_empty() {
                 let most = most_height(palette.kind, cx.window_size().1);
                 return Some(surface::over(
@@ -229,7 +233,7 @@ fn question(card: El, palette: &Palette, title: String, asked_by: Option<El>, lo
 }
 
 /// The tabs of Search Everywhere: Tab and Shift+Tab go from one to the next.
-fn tabs(current: Tab, look: &Look) -> El {
+fn tabs(current: Tab, shown: &[Tab], look: &Look) -> El {
     let mut tabs = row()
         .key("search-everywhere-tabs")
         .role("tablist")
@@ -237,7 +241,7 @@ fn tabs(current: Tab, look: &Look) -> El {
         .pt(8.)
         .gap(4.)
         .center_y();
-    for tab in Tab::ALL {
+    for &tab in shown {
         let on = tab == current;
         let (ground, color) = match on {
             true => (
@@ -420,6 +424,13 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     if let Some(detail) = &found.detail {
         label = format!("{label} {detail}");
     }
+    let state = decor.is_on.map(|is_on| match is_on {
+        true => rust_i18n::t!("search_everywhere.on").into_owned(),
+        false => rust_i18n::t!("search_everywhere.off").into_owned(),
+    });
+    if let Some(state) = &state {
+        label = format!("{label} {state}");
+    }
     let mut line = row()
         .key(row_key(index))
         .role("option")
@@ -473,6 +484,11 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
         line = line
             .child(el().grow(1.))
             .child(surface::key_plates(keys, look).key(format!("palette-row-{index}-keys")));
+    }
+    if let Some(state) = state {
+        line = line
+            .child(el().grow(1.))
+            .child(text(state).font(SMALL).color(look.muted()));
     }
     line
 }
