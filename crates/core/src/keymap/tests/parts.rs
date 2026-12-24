@@ -71,7 +71,9 @@ const TYPING: Part = Part {
 const CODE_VIEW: Part = Part {
     commands: &[
         "editor.change-highlighting-level",
+        "editor.decrease-font-size",
         "editor.highlight-usages-in-file",
+        "editor.increase-font-size",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
     ],
@@ -80,12 +82,16 @@ const CODE_VIEW: Part = Part {
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
+        "ctrl-shift-, editor.decrease-font-size",
+        "ctrl-shift-. editor.increase-font-size",
     ],
     windows_linux: &[
         "ctrl-alt-shift-h editor.change-highlighting-level",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
+        "alt-shift-, editor.decrease-font-size",
+        "alt-shift-. editor.increase-font-size",
     ],
 };
 

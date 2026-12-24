@@ -13,6 +13,7 @@ use super::{
     lines, marks, sticky,
     todo::{Todo, todos_of},
     usages::{self, Found, Of},
+    zoom,
 };
 use crate::{
     bell::Bell,
@@ -97,6 +98,7 @@ fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bo
 /// The start of a frame: what the threads read is heard, and what is behind the text of the tab in front is read. The
 /// other tabs are when they come to the front. Whether the tab in front looks another way.
 pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
+    let is_resized = zoom::follow(editor);
     let Editor {
         tabs,
         parts,
@@ -115,7 +117,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         .code_view
         .reading
         .get_or_insert_with(|| Questions::new(link.runtime.clone(), bell));
-    let mut changed = false;
+    let mut changed = is_resized;
     for (_, read) in reading.drain() {
         let (Read::Text { tab: id, .. }
         | Read::Usages { tab: id, .. }

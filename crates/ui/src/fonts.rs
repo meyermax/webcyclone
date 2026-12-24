@@ -207,6 +207,12 @@ impl CodeFont {
         }
     }
 
+    /// A size some points larger or smaller, one of those a person may choose (E50, docs/decisions/0180).
+    pub fn resized(size: f32, by: f32) -> f32 {
+        let (least, most) = (*FONT_SIZES.start() as f32, *FONT_SIZES.end() as f32);
+        (size + by).clamp(least, most)
+    }
+
     /// Puts the family behind the monospaced slot of the window; the standard one draws what the family has no letters
     /// for. Costs nothing when it is there already.
     pub fn put(&self, tx: &mut Tx) {

@@ -25,7 +25,7 @@ use crate::{
             stripe::{self, Over},
             todo::{self, Todo},
             usages::{self, Usages},
-            whitespaces,
+            whitespaces, zoom,
         },
         follow_the_front,
         language::{ask::Question, tools::super_method},
@@ -43,6 +43,8 @@ pub struct InWindow {
     pub(in crate::editor) reading: Option<Reading>,
     /// The placeholder under the pointer: its tab and what it hides.
     pub(in crate::editor) peek: Option<(u64, Range<usize>)>,
+    /// How far the wheel with Cmd was turned since the last step of the size of the font.
+    pub(in crate::editor) wheel: f32,
     /// The marks of the stripe under the pointer.
     pub(in crate::editor) over_the_stripe: Option<Over>,
     /// The menu of the corner or of the numbers of the lines, while it is open.
@@ -117,7 +119,8 @@ fn run(
     let is_done = margin::run(s, command, tx)
         || sticky::run(s, command, tx)
         || breadcrumbs::run(s, command, tx)
-        || whitespaces::run(s, command);
+        || whitespaces::run(s, command)
+        || zoom::run(s, command);
     if is_done {
         return Some(Ok(()));
     }
