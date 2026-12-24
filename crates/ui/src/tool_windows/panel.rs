@@ -638,6 +638,14 @@ impl Panel {
         }
     }
 
+    /// The path of the selected directory, when the window is a tree of files (UI-68).
+    pub(crate) fn selected_directory(&self) -> Option<String> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_directory(),
+            _ => None,
+        }
+    }
+
     /// The id of the tab of the content that is shown: what the conditions of commands see as `tool-window-tab`.
     pub(crate) fn shown_tab(&self) -> Option<String> {
         Some(self.content_tabs()?.selected)

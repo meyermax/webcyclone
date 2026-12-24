@@ -4,8 +4,10 @@
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
 mod places;
+mod recent_first;
 #[path = "../support/mod.rs"]
 mod support;
+mod tabs;
 
 use std::time::{Duration, Instant};
 

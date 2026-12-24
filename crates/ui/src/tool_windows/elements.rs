@@ -418,6 +418,13 @@ impl Elements {
         ))
     }
 
+    /// The path of the selected directory, empty for the root of the project (UI-68).
+    pub(super) fn selected_directory(&self) -> Option<String> {
+        let element = self.element_at(self.selected_row?)?;
+        let path = element.path.as_ref().filter(|_| element.expandable)?;
+        Some(path.to_string())
+    }
+
     /// The row of the root of the project (UI-13): the node with the empty path, if the tree has it.
     pub(super) fn root_row(&self) -> Option<usize> {
         (0..self.row_count()).find(|row| {

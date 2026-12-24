@@ -244,6 +244,17 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
     kinds
 }
 
+/// The words of a piece of code outside of a field in their colors, such as a line of what a search found.
+pub fn spans_of(language: &str, text: &str, look: &Look) -> Vec<Span> {
+    let theme = syntax_theme(look);
+    let kinds = kinds_of(language, text).into_iter();
+    let spans = kinds.map(|(at, kind)| {
+        let color = theme.color(KINDS[usize::from(kind)]);
+        Span::new(at.start, at.end).color(color)
+    });
+    spans.collect()
+}
+
 /// A line of code outside of a field, with its words of the kinds [`kinds_of`] found.
 pub fn line(line: String, kinds: &CodeKinds, look: &Look) -> El {
     let theme = syntax_theme(look);

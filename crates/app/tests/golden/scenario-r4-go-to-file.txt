@@ -31,6 +31,17 @@
                         "click"
                       ],
                       "states": [
+                        "unselected"
+                      ],
+                      "key": "search-everywhere-tab-classes",
+                      "name": "Classes",
+                      "role": "tab"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
                         "selected"
                       ],
                       "key": "search-everywhere-tab-files",

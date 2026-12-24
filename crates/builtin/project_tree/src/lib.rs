@@ -48,6 +48,10 @@ const NAME: &str = "project-tree.name";
 /// Select Opened File (UI-13): the file of the editor that has the focus, or had it last, selected in the tree with
 /// the directories above it expanded.
 const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
+/// Selects a file or a directory of the project by its path, with the focus in the tree: what a directory that Search
+/// Everywhere found does (NV-63, N34).
+const SELECT_PATH: &str = "project-tree.select-path";
+const PATH: &str = "path";
 /// Where the focus is in the window Project: its keys.
 const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NO_OPENED_FILE: &str = "project-tree.no-opened-file";
@@ -176,6 +180,14 @@ fn contributions() -> Vec<Contribution> {
             title_key: "commands.select_opened_file".into(),
             condition: None,
             parameters: Vec::new(),
+        }
+        .into(),
+        // The required parameter keeps it out of Find Action.
+        Command {
+            id: SELECT_PATH.into(),
+            title_key: "commands.select_path".into(),
+            condition: None,
+            parameters: vec![parameter(PATH, true)],
         }
         .into(),
         Notification {
@@ -447,6 +459,16 @@ impl ProjectTree {
         self.reveal(&active.path)
     }
 
+    fn select_path(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let path = text(args, PATH).unwrap_or_default();
+        // A file outside of the project is not in the tree.
+        if path.starts_with('/') {
+            return self.host.notifications.show(OUTSIDE.into(), Vec::new());
+        }
+        self.host.tool_windows.show(WINDOW.into(), true)?;
+        self.reveal(&path)
+    }
+
     /// Selects a node of the tree with the directories above it expanded, also ones the core has not got: the tree says
     /// they are expanded when it gives them, and selects the node again with each level on the way. The core takes
     /// the last selection of a moment, so the first one is of the directory at the top on the way: the core knows it and
@@ -539,6 +561,7 @@ impl CommandHandler for ProjectTree {
                 NEW => self.ask_name(args),
                 CREATE => self.create(args).await,
                 SELECT_OPENED_FILE => self.select_opened_file(),
+                SELECT_PATH => self.select_path(&args),
                 _ => match self.run_menu_command(&command, args).await {
                     Some(done) => done,
                     None => Err(unexpected("command", &command)),
