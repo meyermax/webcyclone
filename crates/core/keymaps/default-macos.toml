@@ -787,11 +787,11 @@ command = "editor.go-to-test"
 keys = "shift-cmd-t"
 context = "editor"
 
-# OpenIDEA, Generate (see NOTICE).
+# OpenIDEA, Generate (see NOTICE). In the window Project the keys make a file (docs/decisions/0140).
 [[bindings]]
 command = "editor.generate"
 keys = "cmd-n"
-context = "editor"
+context = "editor && !tool-window"
 
 # OpenIDEA, ImplementMethods (see NOTICE).
 [[bindings]]
