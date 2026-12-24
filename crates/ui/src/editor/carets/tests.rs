@@ -10,8 +10,10 @@ use webcyclone_core::api::{
 use super::{ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, MOST};
 use crate::{
     editor::{
-        edits, find, language,
-        tests::{front_text, id_of, open, press, window},
+        edits, find,
+        kinds::protection::FILE_ID,
+        language, plugin,
+        tests::{done, front_text, id_of, open, press, window},
         view::{PAD_X, PAD_Y, text_key},
     },
     palettes::double_tap::Modifier,
@@ -152,6 +154,30 @@ fn e11_copy_and_cut_take_every_selection() {
     settle(&mut rt, 2);
     assert_eq!(copied().as_deref(), Some("one\nthree"));
     assert_eq!(front_text(&rt), " two \n");
+}
+
+/// E11, E22: Cut with several carets asks about a file of a library, as every edit does, and is done after the answer.
+#[test]
+fn e11_e22_cut_at_several_carets_asks_first() {
+    const LIBRARY: &str = "node_modules/lib/index.js";
+    let project = TestProject::new().file(LIBRARY, "one two three\n");
+    let mut rt = window(&project);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    open(&mut rt, LIBRARY);
+    rt.update(|s, _| {
+        let edit = &mut s.editor.front_mut().unwrap().edit;
+        edit.set_carets(Caret::selection(8, 13), [Caret::selection(0, 3)]);
+        s.editor.touched();
+    });
+    done(&mut rt, plugin::CUT);
+    assert_eq!(front_text(&rt), "one two three\n");
+    // The card springs in.
+    settle(&mut rt, 30);
+    click(&mut rt, FILE_ID);
+    settle(&mut rt, 3);
+    assert_eq!(front_text(&rt), " two \n");
+    assert_eq!(carets(&rt), [(5, 5), (0, 0)]);
 }
 
 /// The modifier of the clones pressed and released, or pressed only.

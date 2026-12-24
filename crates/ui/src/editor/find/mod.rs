@@ -549,13 +549,7 @@ fn go_on(editor: &mut Editor, id: u64, after_typing: bool) {
         search(editor, id, job, after_typing && !is_awaited);
     }
     if let Some(act) = act {
-        let replaces = matches!(act, Act::Replace(_));
         make(editor, id, act);
-        // What was replaced by the same text makes no new version, which would go on.
-        let is_the_same = |tab: &Tab| *tab.edit.text == *tab.snapshot;
-        if replaces && editor.tab(id).is_some_and(is_the_same) {
-            go_on(editor, id, false);
-        }
     }
 }
 
@@ -628,7 +622,18 @@ fn replace(editor: &mut Editor, id: u64, edits: &[(Range<usize>, String)]) {
     let Some(edit) = joined(&tab.edit.text, edits) else {
         return;
     };
-    edits::make(editor, id, &[edit], Some((caret, caret)));
+    let is_made = edits::make(editor, id, &[edit], Some((caret, caret)));
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    // What was replaced by the same text makes no new version, which would go on.
+    let is_the_same = *tab.edit.text == *tab.snapshot;
+    if is_made && is_the_same {
+        go_on(editor, id, false);
+    } else if let Some(panel) = tab.parts.find.panel.as_mut().filter(|_| !is_made) {
+        // The person is asked about the file first (E22): nothing goes on to the next match behind the question.
+        panel.session.forget();
+    }
 }
 
 /// The start of a frame: the answers of the searches. Whether anything was found.

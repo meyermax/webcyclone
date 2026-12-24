@@ -392,14 +392,19 @@ fn take(editor: &mut Editor, edit: impl Fn(&Tab, usize) -> Option<(Range<usize>,
 
 /// Copy and Cut with several carets: the selection of each, a line for each. `None` for one caret: the editors copy it.
 fn copy(editor: &mut Editor, cuts: bool, tx: &mut Tx) -> Option<bool> {
-    let tab = editor.front_mut()?;
+    let tab = editor.front()?;
     if !tab.edit.has_extra_carets() || !tab.edit.has_any_selection() {
         return None;
     }
     tx.copy(tab.edit.selected_all());
-    if cuts && !tab.is_composing() {
-        tab.edit.insert("");
-        editor.touched();
+    if cuts {
+        let id = tab.id;
+        let selected = tab.edit.carets().into_iter().map(|caret| caret.range());
+        let selected = selected.filter(|(start, end)| start < end);
+        let edits: Vec<_> = selected
+            .map(|(start, end)| (start..end, String::new()))
+            .collect();
+        edits::make_with_carets(editor, id, &edits, &[]);
     }
     Some(true)
 }

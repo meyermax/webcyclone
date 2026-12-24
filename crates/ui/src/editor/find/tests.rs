@@ -15,6 +15,7 @@ use super::{
 use crate::{
     editor::{
         Tab,
+        kinds::protection::FILE_ID,
         splits::commands::SPLIT_RIGHT,
         tests::{done, front_text, id_of, open, press, run, window},
         view::text_key,
@@ -449,6 +450,29 @@ fn e14_the_same_text_goes_on() {
     found(&mut rt);
     assert_eq!(selection(&rt), (8, "cat".into()));
     assert_eq!(front_text(&rt), "cat dog cat\n");
+}
+
+/// E14, E22: in a file of a library Replace asks first, and nothing goes on behind the question; after the answer the
+/// match is replaced, and the others without a question.
+#[test]
+fn e14_e22_a_replacement_in_a_library_asks_first() {
+    const LIBRARY: &str = "node_modules/lib/index.js";
+    let project = TestProject::new().file(LIBRARY, "cat dog cat\n");
+    let mut rt = window(&project);
+    open(&mut rt, LIBRARY);
+    replacing(&mut rt, "cat", "bird");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "cat dog cat\n");
+    assert_eq!(selection(&rt).0, 0, "the match the question is about");
+    // The card springs in.
+    settle(&mut rt, 30);
+    click(&mut rt, FILE_ID);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "bird dog cat\n");
+    click(&mut rt, REPLACE_ALL);
+    found(&mut rt);
+    assert_eq!(front_text(&rt), "bird dog bird\n");
 }
 
 /// E14: Cmd+R opens the panel with the replacement; Enter there replaces the match that is selected and goes to the next
