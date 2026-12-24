@@ -19,7 +19,7 @@ use webcyclone_core::{
         tool_windows::{CellKind, ContentKind, FormContent, ToolWindow, ToolWindowEvent},
     },
 };
-use webcyclone_view_api::NativeView;
+use webcyclone_view_api::{ContentTabs, NativeView};
 
 use super::{
     elements::{Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
@@ -237,6 +237,13 @@ pub(crate) fn texts_of(registry: &Registry, plugin: &str) -> Box<Texts> {
     })
 }
 
+/// The tabs in the title of a tool window whose content is a tree (N40): a plugin of the core has them, as the contract
+/// has tabs for native views only. What the tree shows with another tab the plugin says itself.
+pub trait TabsOfTree: Send + Sync {
+    fn tabs(&self) -> ContentTabs;
+    fn select(&self, id: &str);
+}
+
 /// One tool window of a plugin and its content.
 pub(crate) struct Panel {
     pub(crate) entry: Arc<Entry<ToolWindow>>,
@@ -255,6 +262,8 @@ pub(crate) struct Panel {
     pub(crate) viewport: Option<rune::ScrollPos>,
     /// The tab of the content to show once the view is made (UI-25).
     kept_tab: Option<String>,
+    /// The tabs of a tree.
+    pub(super) tabs: Option<Arc<dyn TabsOfTree>>,
 }
 
 impl Panel {
@@ -291,6 +300,7 @@ impl Panel {
             unfold_stopped: false,
             viewport: None,
             kept_tab: None,
+            tabs: None,
         }
     }
 
@@ -627,16 +637,23 @@ impl Panel {
         }
     }
 
+    /// The tabs of the content: the ones of the native view, or of the tree.
+    pub(super) fn content_tabs(&self) -> Option<ContentTabs> {
+        match &self.tabs {
+            Some(tabs) => Some(tabs.tabs()),
+            None => self.native_view()?.content_tabs(),
+        }
+    }
+
     /// The id of the tab of the content that is shown: what the conditions of commands see as `tool-window-tab`.
     pub(crate) fn shown_tab(&self) -> Option<String> {
-        let tabs = self.native_view()?.content_tabs()?;
-        Some(tabs.selected)
+        Some(self.content_tabs()?.selected)
     }
 
     /// The tab of the content to keep for the next run (UI-25): `None` when it is the first one, which the window shows by
     /// itself.
     pub(crate) fn tab_to_keep(&self) -> Option<String> {
-        let Some(tabs) = self.native_view().and_then(|view| view.content_tabs()) else {
+        let Some(tabs) = self.content_tabs() else {
             return self.kept_tab.clone();
         };
         let is_first = tabs.tabs.first().is_some_and(|tab| tab.id == tabs.selected);
@@ -651,14 +668,18 @@ impl Panel {
                 let _ = view.select_tab(id);
             }
             Content::Native(Native::NotShown) => self.kept_tab = Some(id.to_owned()),
-            _ => {}
+            _ => {
+                if let Some(tabs) = &self.tabs {
+                    tabs.select(id);
+                }
+            }
         }
         self.version = self.version.wrapping_add(1);
     }
 
     /// Shows the next tab of the content, or the previous one, round from the last to the first (UI-25).
     pub(crate) fn step_tab(&mut self, by: isize) -> bool {
-        let Some(tabs) = self.native_view().and_then(|view| view.content_tabs()) else {
+        let Some(tabs) = self.content_tabs() else {
             return false;
         };
         let Some(now) = tabs.selected_index() else {

@@ -41,7 +41,7 @@ use crate::{
     program::{Joined, Parts, Program},
     runtime::{ProjectRuntime, ThreadPool},
     settings_window::OpenFile,
-    tool_windows::{ToolWindowRequests, tool_windows},
+    tool_windows::{TabsOfTree, ToolWindowRequests, tool_windows},
 };
 
 /// Registers plugins that are not a part of the core; returns the errors of the ones that could not be registered.
@@ -229,6 +229,11 @@ pub struct Requests {
 }
 
 impl Project {
+    /// The tabs in the title of a tool window with a tree, if it has some.
+    pub(crate) fn tabs_of_tree(&self, _window: &str) -> Option<Arc<dyn TabsOfTree>> {
+        None
+    }
+
     /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project
     /// or none. All of it begins at once; the future completes when it is over, for who can wait.
     pub fn close(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
