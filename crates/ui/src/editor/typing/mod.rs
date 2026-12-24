@@ -14,9 +14,12 @@ pub mod grammar;
 pub mod jsdoc;
 pub mod keys;
 pub mod lines;
+pub mod moving;
 pub mod pairs;
+pub mod pieces;
 pub mod scan;
 pub mod smart_keys;
+pub mod surround;
 
 #[cfg(test)]
 mod tests;

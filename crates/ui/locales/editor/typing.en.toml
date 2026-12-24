@@ -18,11 +18,27 @@ reverse_lines = "Reverse Lines"
 fix_doc_comment = "Fix Doc Comment"
 complete_statement = "Complete Current Statement"
 paste_from_history = "Paste from History…"
+move_statement_up = "Move Statement Up"
+move_statement_down = "Move Statement Down"
+move_element_left = "Move Element Left"
+move_element_right = "Move Element Right"
+surround_with = "Surround With…"
+unwrap = "Unwrap/Remove…"
 
 [editor.typing.copies]
 title = "Paste from History"
 placeholder = "Search in the last copies"
 nothing = "Nothing found"
+
+[editor.typing.surround]
+title = "Surround With"
+placeholder = "Search for what goes around the code"
+
+[editor.typing.unwrap]
+title = "Unwrap or Remove"
+placeholder = "Search for what is taken away"
+unwrap = "Unwrap %{code}"
+remove = "Remove %{code}"
 
 [editor.typing.settings]
 kept_copies = "How many of the last copies Paste from History has; they are never written to the disk"
