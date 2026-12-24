@@ -379,7 +379,17 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with `path` opens a file",
     ),
     asks(
+        "ui.go-to-class",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "ui.go-to-symbol",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
+        "ui.go-to-text",
         TYPE,
         "read the files of the project yourself; editor.open-file with `line` opens one at a place",
     ),

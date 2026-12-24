@@ -196,8 +196,7 @@ impl Window {
     }
 }
 
-/// UI-23: the menu of a file, of a directory and of the root: every item there does something. Find in Directory… is not
-/// among them while there is no window Find in Files (S6).
+/// UI-23: the menu of a file, of a directory and of the root: every item there does something.
 #[test]
 fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
@@ -209,6 +208,8 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Copy Path",
         "Copy Path From Project Root",
         "Paste File",
+        "—",
+        "Find in Files…",
         "—",
         "Rename File…",
         "Move…",

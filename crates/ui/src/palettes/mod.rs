@@ -41,6 +41,7 @@ pub mod open;
 pub mod pick_lists;
 pub mod recent;
 pub mod search;
+pub mod text_options;
 mod view;
 
 #[cfg(test)]
@@ -72,6 +73,8 @@ pub const ROWS_ID: &str = "palette-rows";
 pub struct Palettes {
     /// The palette that is open.
     pub open: Option<Palette>,
+    /// How Search Everywhere looks for a text.
+    pub text: text_options::TextOptions,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
@@ -139,7 +142,7 @@ pub struct Palette {
     answered: Option<
         async_channel::Receiver<Result<Vec<webcyclone_core::api::pick_lists::PickItem>, ApiError>>,
     >,
-    /// The files of Recent Files and of the Switcher.
+    /// The files of Recent Files and of the Switcher; for Search Everywhere the recent ones.
     files: Vec<File>,
     /// What the Switcher needs besides.
     pub(crate) switcher: Switcher,
@@ -571,10 +574,12 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     let kind = match command {
         plugin::FIND_ACTION => Kind::FindAction,
         plugin::SEARCH_EVERYWHERE => Kind::Everywhere(Tab::All),
+        plugin::GO_TO_CLASS => Kind::Everywhere(Tab::Classes),
         plugin::GO_TO_FILE => Kind::Everywhere(Tab::Files),
         plugin::GO_TO_SYMBOL => Kind::Everywhere(Tab::Symbols),
+        plugin::GO_TO_TEXT => Kind::Everywhere(Tab::Text),
         plugin::MORE_TOOL_WINDOWS => Kind::ToolWindows,
-        _ => return Done::NotMine(args),
+        _ => return text_options::run(s, command).unwrap_or(Done::NotMine(args)),
     };
     open_palette(s, kind, tx);
     Done::Did(Ok(()))
@@ -616,15 +621,16 @@ pub fn open_structure(s: &mut State, structure: FileStructure, tx: &mut Tx) {
     refresh(s, true);
 }
 
-/// Closed files that are gone from the disk leave Recent Files; the highlighted one stays, if it is not one of them.
-/// Whether the palette changed.
+/// Closed files that are gone from the disk leave Recent Files and Search Everywhere; the highlighted one stays, if it is
+/// not one of them. Whether the palette changed.
 pub fn forget_files(s: &mut State, gone: &[String]) -> bool {
-    if !is_open(s, Kind::RecentFiles) {
+    let Some(palette) = s.palettes.open.as_mut() else {
+        return false;
+    };
+    if !matches!(palette.kind, Kind::RecentFiles | Kind::Everywhere(_)) {
         return false;
     }
-    if let Some(palette) = &mut s.palettes.open {
-        palette.files.retain(|file| !gone.contains(&file.path));
-    }
+    palette.files.retain(|file| !gone.contains(&file.path));
     refresh(s, false);
     true
 }
@@ -653,6 +659,10 @@ fn open_with(
         Some(old) => (old.context, old.return_to),
         None => focus(),
     };
+    let files = match kind {
+        Kind::Everywhere(_) => crate::editor::history::recent_files(&mut s.editor),
+        _ => Vec::new(),
+    };
     s.palettes.open = Some(Palette {
         kind,
         query: TextEdit::new(""),
@@ -668,7 +678,7 @@ fn open_with(
         above: None,
         items: None,
         answered: None,
-        files: Vec::new(),
+        files,
         switcher: Switcher::default(),
         structure: FileStructure::default(),
         version: 0,
@@ -713,7 +723,11 @@ pub fn refresh(s: &mut State, fresh: bool) {
         Kind::FindAction => find_actions(&query, project, &palette.context),
         Kind::Everywhere(tab) => {
             if fresh {
-                search::start(palette, project, bell, tab, &query);
+                let options = match tab {
+                    Tab::Text => s.palettes.text.options(),
+                    _ => text_options::plain(),
+                };
+                search::start(palette, project, bell, tab, &query, &options);
             }
             search::rows(palette, project, tab, &query)
         }
@@ -847,17 +861,22 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
     rows.collect()
 }
 
+/// Whether a word starts at this character: `T` of `closeTab`, `m` of `my-menu`.
+fn starts_word(characters: &[(usize, char)], index: usize) -> bool {
+    match index.checked_sub(1).map(|before| characters[before].1) {
+        None => true,
+        Some(before) if !before.is_alphanumeric() => true,
+        Some(before) => before.is_lowercase() && characters[index].1.is_uppercase(),
+    }
+}
+
 /// Where the words of a query are in a text, as `fuzzy_score` finds them: each character of each word after the
 /// previous one, in any case, at the start of a word when there is one there. For the characters of a row that stand
 /// out.
 pub fn matched(query: &str, text: &str) -> Vec<Range<usize>> {
     let characters: Vec<(usize, char)> = text.char_indices().collect();
     let lower = |character: char| character.to_lowercase().next().unwrap_or(character);
-    let starts_word = |index: usize| match index.checked_sub(1).map(|before| characters[before].1) {
-        None => true,
-        Some(before) if !before.is_alphanumeric() => true,
-        Some(before) => before.is_lowercase() && characters[index].1.is_uppercase(),
-    };
+    let starts_word = |index: usize| starts_word(&characters, index);
     let mut taken = vec![false; characters.len()];
     for word in query.split_whitespace() {
         // The whole word side by side, at the start of a word if it is there so: `Tool` of `Jump to Last Tool Window`.
@@ -912,7 +931,11 @@ fn query_changed(s: &mut State, _tx: &mut Tx) {
 /// A key in the field of the palette, before the field: the keymap first, as it is stronger than the palette in
 /// `main` (with no key of the context there), then the keys of the list.
 fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if keymap_key(s, event, &ContextKeys::default(), tx) {
+    let mut context = ContextKeys::default();
+    if text_options::is_shown(s) {
+        context.add(text_options::CONTEXT);
+    }
+    if keymap_key(s, event, &context, tx) {
         return true;
     }
     let Some(palette) = s.palettes.open.as_mut() else {

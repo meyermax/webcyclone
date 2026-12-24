@@ -92,6 +92,13 @@ impl Pending {
     }
 }
 
+/// The directories of the project as they are known, with [`Snapshot::complete`] and the generation of the moment.
+pub(crate) struct Directories {
+    pub(crate) paths: Vec<Box<str>>,
+    pub(crate) complete: bool,
+    pub(crate) generation: u64,
+}
+
 /// A directory that was read.
 struct Listed {
     path: String,
@@ -131,6 +138,16 @@ impl Files {
             epoch: state.epoch,
             complete: state.complete,
             // Under the lock of the list: a change after this is not missed.
+            generation: self.signal.generation(),
+        }
+    }
+
+    /// The directories that were read, the root is the empty path.
+    pub(crate) fn directories(&self) -> Directories {
+        let state = lock(&self.state);
+        Directories {
+            paths: state.directories.keys().cloned().collect(),
+            complete: state.complete,
             generation: self.signal.generation(),
         }
     }

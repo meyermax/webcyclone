@@ -1,13 +1,10 @@
 //! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
-//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Rename…, Move…; Delete…; Open in Right Split, Reveal in Finder,
-//! Open in Terminal. Each item is a command of the plugin with the parameter `element`: the menu gives it the row it was
-//! opened for, its keys and Find Action the selected one (`menus.wit`). What changes the disk is a command of the core
-//! (`editor.copy-file`, `editor.move-file`, `editor.delete-file`): the plugin writes nothing itself (AR-3). Rename… and
-//! Move… are the dialogs of the core (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
-//!
-//! An item of the reference is not here (docs/decisions/0174): what it opens is not on Rune yet, and an item that cannot
-//! work is not shown. Find in Directory…, a group of its own (30) after Paste, comes back with the window Find in Files
-//! (`webcyclone-23y.2.8`), as `git show gpui-final:crates/builtin/project_tree/src/menu.rs` has it.
+//! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find in Files…; Rename…, Move…; Delete…; Open in Right
+//! Split, Reveal in Finder, Open in Terminal. Each item is a command of the plugin with the parameter `element`: the menu
+//! gives it the row it was opened for, its keys and Find Action the selected one (`menus.wit`). What changes the disk is a
+//! command of the core (`editor.copy-file`, `editor.move-file`, `editor.delete-file`): the plugin writes nothing itself
+//! (AR-3). Rename… and Move… are the dialogs of the core (`editor.rename-file`, `editor.move`): the imports change with
+//! the file (N17).
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command},
@@ -36,6 +33,8 @@ pub(crate) const PASTE: &str = "project-tree.paste";
 /// What the field of a name that is taken where Paste puts it runs.
 pub(crate) const PASTE_AS: &str = "project-tree.paste-as";
 const PASTE_NAME: &str = "project-tree.paste-name";
+/// Find in Files… in the directory of the row, of a file its directory (UI-68).
+pub(crate) const FIND_IN_DIRECTORY: &str = "project-tree.find-in-directory";
 /// The dialogs of the core for the row (N17, docs/decisions/0187).
 pub(crate) const RENAME: &str = "project-tree.rename";
 pub(crate) const MOVE: &str = "project-tree.move";
@@ -58,6 +57,7 @@ const REVEAL_FILE: &str = "editor.reveal-file";
 const RENAME_FILE: &str = "editor.rename-file";
 const MOVE_TO: &str = "editor.move";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
+const FIND_IN_FILES: &str = "ui.find-in-files";
 const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
 const SHOW_CUT: &str = "ui.show-cut";
 
@@ -76,9 +76,10 @@ const ON_A_FILE: &str = "tool-window == project-tree.project && project-element 
 const KEYS: &str = "tool-window == project-tree.project && !editor && !terminal && !view";
 
 /// The groups of the menu, in the order of the reference.
-const GROUPS: [(i32, &[&str]); 5] = [
+const GROUPS: [(i32, &[&str]); 6] = [
     (10, &[NEW]),
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
+    (30, &[FIND_IN_DIRECTORY]),
     (40, &[RENAME, MOVE]),
     (50, &[DELETE]),
     (
@@ -89,8 +90,9 @@ const GROUPS: [(i32, &[&str]); 5] = [
 
 /// The keys of the keymap data the keymap of WebCyclone is made from (see NOTICE), by the definitions of their
 /// actions there: macOS, then Windows and Linux, the first of each the one the menu shows. Copy Path From Project
-/// Root and Reveal in Finder have none there. The key that the keyboards of macOS
-/// call delete is Backspace (`⌫`), the one the menu of the reference shows; the data has Delete (`⌦`) first.
+/// Root and Reveal in Finder have none there; the ones of Find in Files are the ones of the window (`ui.find-in-files`),
+/// which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
+/// the menu of the reference shows; the data has Delete (`⌦`) first.
 const BINDINGS: [(&str, &[&str], &[&str]); 8] = [
     (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
     (COPY, &["cmd-c"], &["ctrl-c", "ctrl-insert"]),
@@ -128,6 +130,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             NOT_THE_ROOT,
         ),
         (PASTE, "commands.paste", IN_WINDOW),
+        (FIND_IN_DIRECTORY, "commands.find_in_directory", IN_WINDOW),
         (RENAME, "commands.rename", NOT_THE_ROOT),
         (MOVE, "commands.move", NOT_THE_ROOT),
         (DELETE, "commands.delete", NOT_THE_ROOT),
@@ -247,6 +250,11 @@ impl ProjectTree {
             MOVE => self.ask_where_to(args, MOVE_TO),
             DELETE => self.with_element(args, DELETE_FILE),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
+            FIND_IN_DIRECTORY => {
+                let directory = self.directory_of(text(&args, ELEMENT));
+                let args = vec![Argument::new(DIRECTORY, directory)];
+                self.host.commands.execute(FIND_IN_FILES.into(), args)
+            }
             OPEN_IN_TERMINAL => {
                 let directory = self.directory_of(text(&args, ELEMENT));
                 let args = vec![Argument::new(DIRECTORY, directory)];
