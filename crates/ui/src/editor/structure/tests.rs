@@ -564,6 +564,56 @@ a;
     assert_eq!(at("d)"), ["=const c = (^d) => {"]);
 }
 
+/// E16: the parameter of an arrow function without a block is known in its expression only, alone and in parentheses;
+/// with a block in the block.
+#[test]
+fn e16_the_parameter_of_an_arrow_function_is_its_own() {
+    let text = "\
+const a = b.map(c => c.d).filter((c) => c.e, c);
+const f = ({c}): c is g => c
+  && c;
+h(c => { return c; });
+c;
+";
+    let at = |place: &str| usages(&text.replacen(place, &format!("|{place}"), 1));
+    let line = "const a = b.map(c => c.d).filter((c) => c.e, c);";
+    let nth = |nth: usize| {
+        let (before, after) = line.split_at(line.match_indices("c").nth(nth).unwrap().0);
+        format!("{}^{after}", before)
+    };
+    // The first `c` of the line is the one of `const`.
+    assert_eq!(
+        at("c => c.d"),
+        [format!("={}", nth(1)), format!(" {}", nth(2))]
+    );
+    assert_eq!(
+        at("c) => c.e"),
+        [format!("={}", nth(3)), format!(" {}", nth(4))]
+    );
+    let of_the_second = at("c}");
+    assert_eq!(of_the_second.len(), 4, "{of_the_second:?}");
+    assert_eq!(
+        at("c => {"),
+        ["=h(^c => { return c; });", " h(c => { return ^c; });"]
+    );
+    // What no function has: the last argument of the first line and the last line.
+    assert_eq!(at("c);"), [format!(" {}", nth(5)), " ^c;".to_owned()]);
+}
+
+/// E16, NFR-1: a name with ten thousand places, each in a function of its own, is found in the time of a frame or two.
+#[test]
+fn e16_nfr1_a_name_of_many_functions_is_found_fast() {
+    let text = "function b(a: number) { return a + c; }\n".repeat(10_000);
+    let structure = Structure::of("typescript", &text);
+    let began = std::time::Instant::now();
+    let of_the_function = structure.usages_at(&text, text.find("a:").unwrap());
+    assert_eq!(of_the_function.len(), 2);
+    let of_the_file = structure.usages_at(&text, text.find("c;").unwrap());
+    assert_eq!(of_the_file.len(), 10_000);
+    let took = began.elapsed();
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
 /// E16: a member is its declaration in a class, the keys of objects and what is behind a `.`.
 #[test]
 fn e16_the_usages_of_a_member() {
