@@ -17,6 +17,7 @@ pub mod refactor;
 pub mod source;
 pub mod splits;
 pub mod tabs;
+pub mod todo;
 pub mod typing;
 
 #[cfg(test)]
@@ -117,7 +118,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 12] = [
+pub const PARTS: [Part; 13] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -131,6 +132,7 @@ pub const PARTS: [Part; 12] = [
     tabs::PART,
     source::PART,
     bookmarks::PART,
+    todo::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
@@ -147,6 +149,7 @@ pub struct OfWindow {
     pub source: source::InWindow,
     pub splits: splits::InWindow,
     pub tabs: tabs::InWindow,
+    pub todo: todo::InWindow,
     pub typing: typing::InWindow,
 }
 
@@ -164,6 +167,7 @@ pub struct OfTab {
     pub source: source::InTab,
     pub splits: splits::InTab,
     pub tabs: tabs::InTab,
+    pub todo: todo::InTab,
     pub typing: typing::InTab,
 }
 
