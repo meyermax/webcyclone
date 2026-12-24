@@ -15,6 +15,7 @@ use crate::{
             breadcrumbs::{self, Crumbs},
             contributions,
             folding::{self, COMMANDS, view as folds},
+            found::FoundLines,
             lines::{self, Lines},
             margin,
             marks::{self, Marks},
@@ -69,6 +70,8 @@ pub struct InTab {
     pub(in crate::editor) sticky: Sticky,
     /// The lines that take more rows than one.
     pub(in crate::editor) wraps: Wraps,
+    /// The lines of what is found in the file.
+    pub(in crate::editor) found: FoundLines,
     /// The notes TODO in the comments.
     pub(in crate::editor) todos: Vec<Todo>,
     /// The thread that reads the text, while it does.
