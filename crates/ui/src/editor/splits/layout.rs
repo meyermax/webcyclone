@@ -236,6 +236,24 @@ impl Node {
     }
 }
 
+/// The splits as they are kept between the runs (REL-3): the tabs are what `T` says of them, since their numbers are only
+/// of one run.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kept<T> {
+    Group {
+        tabs: Vec<T>,
+        /// The place of the tab in front among them.
+        front: usize,
+        is_current: bool,
+    },
+    Division {
+        axis: Axis,
+        share: f32,
+        first: Box<Self>,
+        second: Box<Self>,
+    },
+}
+
 /// The splits of the editors of a window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
@@ -488,6 +506,112 @@ impl Layout {
         });
         if self.root.group(current).is_none() {
             self.current = self.root.groups()[0].id;
+        }
+    }
+
+    /// What is kept of the splits; `None` without tabs that are kept. `of`: what is kept of a tab, `None` for one that is
+    /// not there in the next run.
+    pub fn keep<T>(&self, of: &dyn Fn(u64) -> Option<T>) -> Option<Kept<T>> {
+        self.keep_node(&self.root, of)
+    }
+
+    fn keep_node<T>(&self, node: &Node, of: &dyn Fn(u64) -> Option<T>) -> Option<Kept<T>> {
+        let division = match node {
+            Node::Group(group) => {
+                let mut tabs = Vec::new();
+                let mut front = 0;
+                for tab in &group.tabs {
+                    let Some(kept) = of(*tab) else {
+                        continue;
+                    };
+                    if group.front == Some(*tab) {
+                        front = tabs.len();
+                    }
+                    tabs.push(kept);
+                }
+                return (!tabs.is_empty()).then_some(Kept::Group {
+                    tabs,
+                    front,
+                    is_current: group.id == self.current,
+                });
+            }
+            Node::Division(division) => division,
+        };
+        let first = self.keep_node(&division.first, of);
+        let second = self.keep_node(&division.second, of);
+        match (first, second) {
+            (Some(first), Some(second)) => Some(Kept::Division {
+                axis: division.axis,
+                share: division.share,
+                first: Box::new(first),
+                second: Box::new(second),
+            }),
+            (one, other) => one.or(other),
+        }
+    }
+
+    /// The splits that were kept. `open`: the number of the tab for what was kept of it, `None` when it is gone. Groups
+    /// without tabs are not there.
+    pub fn restore<T>(kept: Kept<T>, open: &mut dyn FnMut(T) -> Option<u64>) -> Self {
+        let mut layout = Self::default();
+        let mut current = None;
+        let root = layout.restore_node(kept, open, &mut current);
+        layout.root = root;
+        layout.current = current.unwrap_or(FIRST);
+        layout.tidy();
+        layout
+    }
+
+    fn restore_node<T>(
+        &mut self,
+        kept: Kept<T>,
+        open: &mut dyn FnMut(T) -> Option<u64>,
+        current: &mut Option<GroupId>,
+    ) -> Node {
+        let id = self.next;
+        self.next += 1;
+        match kept {
+            Kept::Group {
+                tabs,
+                front,
+                is_current,
+            } => {
+                let mut group = Group::empty(id);
+                let mut in_front = None;
+                for (at, tab) in tabs.into_iter().enumerate() {
+                    let tab = open(tab);
+                    if let Some(tab) = tab.filter(|tab| !group.has(*tab)) {
+                        group.put(tab);
+                        in_front = in_front.or((at == front).then_some(tab));
+                    }
+                }
+                group.front = in_front.or(group.tabs.first().copied());
+                if is_current {
+                    *current = Some(id);
+                }
+                Node::Group(group)
+            }
+            Kept::Division {
+                axis,
+                share,
+                first,
+                second,
+            } => {
+                let first = self.restore_node(*first, open, current);
+                let second = self.restore_node(*second, open, current);
+                // A share that is not a number is a file somebody wrote by hand.
+                let share = match share.is_finite() {
+                    true => share.clamp(LEAST, 1. - LEAST),
+                    false => 0.5,
+                };
+                Node::Division(Box::new(Division {
+                    id,
+                    axis,
+                    share,
+                    first,
+                    second,
+                }))
+            }
         }
     }
 
@@ -772,5 +896,73 @@ mod tests {
         assert_eq!(share(&layout), (id, 1. - LEAST));
         layout.set_share(id + 50, 0.4);
         assert_eq!(share(&layout), (id, 1. - LEAST));
+    }
+
+    /// REL-3: the splits of the last run come back, without what is gone.
+    #[test]
+    fn e26_the_splits_are_kept_between_the_runs() {
+        let mut layout = with(&[1, 2, 3, 4]);
+        layout.show(2);
+        layout.split(4, Side::Right);
+        layout.split(twin(2), Side::Down);
+        let Node::Division(division) = layout.root() else {
+            panic!("a division");
+        };
+        let id = division.id;
+        layout.set_share(id, 0.7);
+        assert_eq!(shape(&layout), "[a b* c] | ([d*] / [B*!])");
+
+        let restored = |layout: &Layout, gone: &'static [u64]| {
+            let kept = layout.keep(&|tab| Some(tab)).unwrap();
+            Layout::restore(kept, &mut |tab| (!gone.contains(&tab)).then_some(tab))
+        };
+        let again = restored(&layout, &[]);
+        assert_eq!(shape(&again), shape(&layout));
+        let Node::Division(division) = again.root() else {
+            panic!("a division");
+        };
+        assert_eq!(division.share, 0.7);
+        // The numbers go on: a new group is not one of these.
+        let mut again = again;
+        let groups: Vec<_> = again.groups().iter().map(|group| group.id).collect();
+        assert!(again.split(9, Side::Up));
+        assert!(!groups.contains(&again.current().id));
+
+        // The files that are gone, with the group the person was in.
+        assert_eq!(shape(&restored(&layout, &[2, 102])), "[a*! c] | [d*]");
+        assert_eq!(shape(&restored(&layout, &[1, 2, 3, 4, 102])), "");
+        // The tabs that are not kept: the ones of files outside of the project.
+        let kept = layout.keep(&|tab| (tab != 4).then_some(tab)).unwrap();
+        let again = Layout::restore(kept, &mut |tab| Some(tab));
+        assert_eq!(shape(&again), "[a b* c] | [B*!]");
+        assert_eq!(layout.keep::<u64>(&|_| None), None);
+    }
+
+    #[test]
+    fn e26_a_kept_share_that_is_no_number_is_a_half() {
+        let group = |tab| {
+            Box::new(Kept::Group {
+                tabs: vec![tab],
+                front: 7,
+                is_current: false,
+            })
+        };
+        let share = |share| {
+            let kept = Kept::Division {
+                axis: Axis::Row,
+                share,
+                first: group(1),
+                second: group(2),
+            };
+            let layout = Layout::restore(kept, &mut |tab| Some(tab));
+            assert_eq!(shape(&layout), "[a*!] | [b*]");
+            match layout.root() {
+                Node::Division(division) => division.share,
+                Node::Group(_) => panic!("a division"),
+            }
+        };
+        assert_eq!(share(f32::NAN), 0.5);
+        assert_eq!(share(3.), 1. - LEAST);
+        assert_eq!(share(0.25), 0.25);
     }
 }
