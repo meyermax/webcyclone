@@ -509,3 +509,217 @@ context = "editor && !tool-window"
 command = "editor.revert-change"
 keys = "ctrl-alt-z"
 context = "editor"
+
+# The keys of the parts of the editors (docs/decisions/0175), a block for each: a new key goes below the name of its
+# part, and into the list of the part in crates/core/src/keymap/tests/parts.rs.
+
+# --- The part `completion`.
+
+[[bindings]]
+command = "editor.expand-word"
+keys = "alt-/"
+context = "editor"
+
+[[bindings]]
+command = "editor.expand-word-back"
+keys = "alt-shift-/"
+context = "editor"
+
+[[bindings]]
+command = "editor.insert-live-template"
+keys = "ctrl-j"
+context = "editor"
+
+[[bindings]]
+command = "editor.surround-with-live-template"
+keys = "ctrl-alt-j"
+context = "editor"
+
+# --- The part `find`.
+
+# The switches of the panel of the search in the file (ED-69). On macOS they type signs elsewhere, and in the panel too
+# when the person takes them away here.
+[[bindings]]
+command = "editor.find-match-case"
+keys = "alt-c"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-whole-words"
+keys = "alt-w"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-regex"
+keys = "alt-x"
+context = "find-in-file"
+
+# Search in Selection Only (ED-72).
+[[bindings]]
+command = "editor.find-in-selection"
+keys = "ctrl-alt-e"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-next-word-at-caret"
+keys = "ctrl-f3"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-previous-word-at-caret"
+keys = "ctrl-shift-f3"
+context = "editor"
+
+# --- The part `carets`.
+
+# Add Carets to Ends of Selected Lines (ED-62).
+[[bindings]]
+command = "editor.add-carets-to-line-ends"
+keys = "alt-shift-g"
+context = "editor"
+
+# The edges of the block around the caret (ED-66).
+[[bindings]]
+command = "editor.block-start"
+keys = "ctrl-["
+context = "editor"
+
+[[bindings]]
+command = "editor.block-end"
+keys = "ctrl-]"
+context = "editor"
+
+[[bindings]]
+command = "editor.select-to-block-start"
+keys = "ctrl-{"
+context = "editor"
+
+[[bindings]]
+command = "editor.select-to-block-end"
+keys = "ctrl-}"
+context = "editor"
+
+# --- The part `typing`.
+
+# Start New Line of the reference (E27, docs/decisions/0178).
+[[bindings]]
+command = "editor.start-new-line"
+keys = "shift-enter"
+
+# Complete Current Statement of the reference (E45, docs/decisions/0178).
+[[bindings]]
+command = "editor.complete-statement"
+keys = "ctrl-shift-enter"
+
+# Paste from History of the reference (E31, docs/decisions/0178).
+[[bindings]]
+command = "editor.paste-from-history"
+keys = "ctrl-shift-v"
+
+# Move Element Left and Right of the reference (E7, docs/decisions/0178). In a tool window the same keys change its size.
+[[bindings]]
+command = "editor.move-element-left"
+keys = "ctrl-alt-shift-left"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.move-element-right"
+keys = "ctrl-alt-shift-right"
+context = "editor && !tool-window"
+
+# Surround With and Unwrap/Remove of the reference (E28, docs/decisions/0178).
+[[bindings]]
+command = "editor.surround-with"
+keys = "ctrl-alt-t"
+
+[[bindings]]
+command = "editor.unwrap"
+keys = "ctrl-shift-delete"
+
+# --- The part `code_view`.
+
+# The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
+[[bindings]]
+command = "editor.highlight-usages-in-file"
+keys = "ctrl-shift-f7"
+context = "editor"
+
+# In a tool window the same keys make it narrower and wider.
+[[bindings]]
+command = "editor.next-highlighted-usage"
+keys = "ctrl-alt-down"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.previous-highlighted-usage"
+keys = "ctrl-alt-up"
+context = "editor && !tool-window"
+
+# The size of the code while one works (E50, docs/decisions/0180).
+[[bindings]]
+command = "editor.decrease-font-size"
+keys = "alt-shift-,"
+
+[[bindings]]
+command = "editor.increase-font-size"
+keys = "alt-shift-."
+
+# --- The part `kinds`.
+
+# OpenIDEA, Images.Editor.ZoomIn, ZoomOut, ActualSize (see NOTICE).
+[[bindings]]
+command = "editor.picture-zoom-in"
+keys = "ctrl-="
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+[[bindings]]
+command = "editor.picture-zoom-in"
+keys = "ctrl-+"
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+[[bindings]]
+command = "editor.picture-zoom-out"
+keys = "ctrl--"
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+[[bindings]]
+command = "editor.picture-actual-size"
+keys = "ctrl-/"
+context = "view == editor.picture && !editor && tool-window-content != tree"
+
+# OpenIDEA, EditSourceInExternalEditor (see NOTICE).
+[[bindings]]
+command = "editor.open-in-external-editor"
+keys = "ctrl-alt-f4"
+context = "editor || view == editor.picture"
+
+# OpenIDEA, AutoIndentLines (see NOTICE).
+[[bindings]]
+command = "editor.auto-indent-lines"
+keys = "ctrl-alt-i"
+context = "editor"
+
+# OpenIDEA, HectorPopup (see NOTICE).
+[[bindings]]
+command = "editor.highlighting-level"
+keys = "ctrl-alt-shift-h"
+context = "editor"
+
+# --- The part `menu`.
+
+# OpenIDEA, CopyAbsolutePath and CopyReference (see NOTICE).
+[[bindings]]
+command = "editor.copy-path"
+keys = "ctrl-shift-c"
+context = "editor"
+
+[[bindings]]
+command = "editor.copy-reference"
+keys = "ctrl-alt-shift-c"
+context = "editor"
+
+# --- The part `splits`.
+
+# --- The part `tabs`.
+
+# --- The part `source`.

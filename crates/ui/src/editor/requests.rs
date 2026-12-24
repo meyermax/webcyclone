@@ -8,12 +8,16 @@ use std::{ops::Range as Offsets, path::PathBuf};
 use async_channel::{Receiver, Sender};
 use webcyclone_core::{
     ErrorCode,
-    api::{BoxFuture, commands::Argument, documents::Indentation, errors::ApiError, text::Range},
+    api::{BoxFuture, commands::Argument, errors::ApiError, text::Range},
+    command_order,
     documents::{DiskChange, EditorEdits, Editors, ReadFile},
     is_for_agent,
 };
 
-use super::files::Found;
+use super::{
+    files::Found,
+    kinds::{indents, viewer},
+};
 
 /// A file read for a tab, on a thread of the core.
 #[derive(Clone, Debug)]
@@ -22,9 +26,20 @@ pub struct Opened {
     pub name: String,
     pub file: PathBuf,
     pub read: ReadFile,
-    pub indentation: Indentation,
+    /// What it says about its indentation.
+    pub indents: indents::Said,
     /// The line break `.editorconfig` asks for, when the file has none or several kinds of them.
     pub end_of_line: Option<webcyclone_core::documents::text_file::LineBreak>,
+}
+
+/// Where a document opens (E26).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Where {
+    /// In the group of tabs the person works in, though another one may have it.
+    #[default]
+    Here,
+    /// In the split at the right of it, which is made when there is none.
+    RightSplit,
 }
 
 /// The answer the window sends back.
@@ -47,12 +62,20 @@ pub enum Request {
     Select {
         name: String,
         place: Option<Range>,
+        to: Where,
         answer: Answer<bool>,
     },
     /// `editor.open-file`, second step: a tab for a file read in the background.
     Open {
         opened: Box<Opened>,
         place: Option<Range>,
+        to: Where,
+        answer: Answer<()>,
+    },
+    /// `editor.open-file` of a picture (E49).
+    Picture {
+        opened: Box<viewer::Opened>,
+        to: Where,
         answer: Answer<()>,
     },
     /// The layer of documents edits open documents (`documents.apply`).
@@ -80,6 +103,8 @@ pub struct Asked {
     /// A call of an agent of the control API asked: what the window does for it, the events of the documents too, is the
     /// agent's (docs/decisions/0102, 0165). The mark of the thread that asked does not come through the channel by itself.
     pub by_agent: bool,
+    /// The place of the command that asked among all commands: a later one may come first (docs/decisions/0184).
+    pub order: u64,
 }
 
 /// The window's end of the channel. A clone takes from the same channel.
@@ -106,8 +131,12 @@ pub fn channel() -> (Asker, Requests) {
 impl Asker {
     /// Leaves a request for the window at once; whether there is a window.
     fn leave(&self, request: Request) -> bool {
-        let by_agent = is_for_agent();
-        self.0.try_send(Asked { request, by_agent }).is_ok()
+        let asked = Asked {
+            request,
+            by_agent: is_for_agent(),
+            order: command_order(),
+        };
+        self.0.try_send(asked).is_ok()
     }
 
     /// Asks the window and waits for its answer, on a thread of the core. `place` says what asked, for the error when

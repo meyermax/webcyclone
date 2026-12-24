@@ -85,15 +85,18 @@ pub(crate) fn to_open(
 pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> ProjectState {
     let root = project.paths.real_root().unwrap_or(project.paths.root());
     let of_the_project = |name: &str| !Path::new(name).is_absolute();
-    let tabs = s.editor.tabs.iter();
-    let tabs = tabs.filter(|tab| of_the_project(&tab.name));
-    let tabs = tabs.map(|tab| TabPlace {
-        path: tab.name.clone(),
-        caret: editor::caret_of(tab),
-        scroll: tab.scroll.get().into(),
-    });
+    let place = |tab: &editor::tab::Tab| {
+        of_the_project(&tab.name).then(|| TabPlace {
+            path: tab.name.clone(),
+            caret: editor::caret_of(tab),
+            scroll: tab.scroll.get().into(),
+            is_pinned: s.editor.is_pinned(tab.id),
+        })
+    };
+    let tabs = editor::splits::kept::documents(&s.editor);
     let mut tabs = TabPlaces {
-        tabs: tabs.collect(),
+        tabs: tabs.into_iter().filter_map(place).collect(),
+        splits: editor::splits::kept::kept(&s.editor, &place),
         active: s
             .editor
             .current()
@@ -116,6 +119,11 @@ pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> Projec
             .into_iter()
             .map(|(window, tab)| file::ContentTabState { window, tab })
             .collect(),
+        file_types: editor::kinds::types::kept(&s.editor)
+            .into_iter()
+            .map(|(path, language)| file::FileTypeState { path, language })
+            .collect(),
+        history: s.editor.history.borrow().kept(s.editor.current().is_some()),
         ..ProjectState::new(root.to_owned())
     }
 }

@@ -1,0 +1,389 @@
+//! The text of a tab under its bars (RU-5, UI-16, docs/decisions/0142, 0158, 0175): the code editor of rune-kit with the
+//! numbers of the lines, the line of the caret, the colors of the code and the font of the code (`0141`), and the marks
+//! of the changes at the right edge. What the parts of the editor add to the field comes through [`parts`].
+
+use std::rc::Rc;
+
+use rune::{
+    Anim, Cursor, Curve, Easing, El, GrowthSpec, InputCause, InputPress, Key, KeyEvent, Mods,
+    MultiCaretClick, PointerPress, TextStyle, Tx, col, el, row, text,
+};
+use rune_kit::{CodeEditor, Kit};
+use webcyclone_core::{SettingsStore, api::themes::ColorRole};
+
+use super::{
+    Tab, changes_view, code,
+    code_view::{
+        corner,
+        folding::view::{LANE, arrows, placeholders},
+        lines,
+        margin::{self, Numbers},
+        marks,
+        rows::Rows,
+        settings::is_on,
+        sticky, stripe, whitespaces, wraps, zoom,
+    },
+    guides, parts,
+    splits::view::enter_tab,
+    words,
+};
+use crate::{scroll_bars, window::State};
+
+/// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
+pub fn view(s: &State, tab: &Tab) -> El {
+    let rows = Rc::new(tab.rows());
+    let line = s.code_font.style().line_px();
+    let height = s.editor.height.points_of(tab.id);
+    col()
+        .key("editor-body")
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .clip_y()
+        .child(code(s, tab, &rows))
+        .children(changes_view::ruler(tab, &rows, &s.look, line, height))
+        .children(stripe::stripe(s, tab, &rows, line, height))
+        .children(corner::widget(s, tab))
+}
+
+/// The key of the code editor of a tab.
+pub fn text_key(id: u64) -> String {
+    format!("editor-text-{id}")
+}
+
+/// The space above the first line and below the last one, and before the text.
+pub const PAD_Y: f32 = 8.;
+
+pub const PAD_X: f32 = 10.;
+
+/// Before the marks of the changes, and between them and the numbers of the lines.
+pub(super) const GUTTER_LEFT: f32 = 6.;
+
+pub(super) const STRIP_GAP: f32 = 4.;
+
+/// The numbers have room for as many digits at least.
+const DIGITS: usize = 3;
+
+/// After the numbers: the place of the arrows that fold, 18 with the gap of 6 after it less what the text keeps off its
+/// field.
+const GUTTER_RIGHT: f32 = LANE;
+
+/// How much of the color of the text lies over the line of the caret.
+const CARET_LINE_SHARE: f32 = 0.06;
+
+/// How long the line of a jump goes out, in seconds.
+const FLASH_OUT: f32 = 0.35;
+
+/// A key that the field of Rune takes with every modifier, to move the caret or to select: the keymap sees it before the
+/// field does, so that Ctrl+Right is the next tab and Ctrl+Alt+Shift+Down the next change (UI-1). What the keymap has no
+/// action for stays the field's.
+fn moves_the_caret(event: &KeyEvent) -> bool {
+    let moves = matches!(
+        event.key,
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+    );
+    let mods = event.mods;
+    moves && (mods.ctrl || mods.alt || mods.cmd || mods.logo)
+}
+
+/// The key of the scroll viewport of a tab.
+pub fn scroll_key(id: u64) -> String {
+    format!("editor-scroll-{id}")
+}
+
+/// Escape that no popup at the caret took: it closes the panel of a change (GIT-1); without one the rest of the window
+/// hears it, and the text keeps the focus, which Rune's field would give up. Several carets are the field's own Escape.
+fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let front = s.editor.front_mut();
+    if front.is_some_and(|tab| tab.changes.close_panel()) {
+        return true;
+    }
+    let front = s.editor.front();
+    if front.is_none_or(|tab| tab.edit.has_extra_carets()) {
+        return false;
+    }
+    crate::window::on_key(s, event, tx);
+    true
+}
+
+/// How wide the parts of what stands before the text of a tab are.
+pub(super) struct Gutter {
+    /// The marks of inheritance have their place before all of it.
+    marks: f32,
+    /// The marks of the changes.
+    strip: f32,
+    numbers: f32,
+}
+
+impl Gutter {
+    pub(super) fn of(settings: Option<&SettingsStore>, tab: &Tab, style: TextStyle) -> Self {
+        let digits = match settings.map(Numbers::of).unwrap_or_default() {
+            Numbers::Hidden => 0.,
+            _ => {
+                let digits = tab.lines.max(1).ilog10() as usize + 1;
+                (digits.max(DIGITS) as f32 * rune::text::advance("0", style)).ceil()
+            }
+        };
+        let when = |is_there: bool, width: f32| if is_there { width } else { 0. };
+        Self {
+            marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
+            strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
+            numbers: digits + GUTTER_RIGHT,
+        }
+    }
+
+    pub(super) fn width(&self) -> f32 {
+        GUTTER_LEFT + self.marks + self.strip + self.numbers
+    }
+}
+
+/// The text of a tab: Rune's field under the code editor of rune-kit — the brackets, the colors of the lexer of its
+/// language — beside the numbers of its lines, over the line of the caret, in one viewport that scrolls both ways.
+///
+/// The numbers are rows of their own that Rune builds only where they are seen (`virtual_rows`): the gutter of rune-kit
+/// is one text of every number, which a keystroke builds again — 32 ms a keystroke in 10 000 lines (the probe
+/// `examples/editor_bases.rs`, docs/decisions/0158).
+fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
+    let look = &s.look;
+    let id = tab.id;
+    let kit = Kit::neutral(look.dark);
+    let style = s.code_font.style_of(tab.lines);
+    let line = style.line_px();
+    let digit = rune::text::advance("0", style);
+    let settings = s.editor.link.as_ref().map(|link| &link.settings);
+    let numbered = settings.map(Numbers::of).unwrap_or_default();
+    let gutter = Gutter::of(settings, tab, style);
+    let (numbers_width, gutter_width) = (gutter.numbers, gutter.width());
+    // What a fold hides has the row of the line the fold begins on.
+    let caret_line = rows.shown(tab.caret_line);
+    let caret_row = rows.of(caret_line);
+    let caret_height = rows.height_of(caret_line) as f32 * line;
+    let shown = rows.clone();
+    let (text_color, muted) = (look.text(), look.muted());
+    // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
+    let strip = changes_view::strip(tab, rows, look, line);
+    let numbers = col()
+        .key(format!("editor-gutter-{id}"))
+        .w(numbers_width)
+        .pt(PAD_Y)
+        .pb(PAD_Y)
+        .a11y_hidden()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            rows.count(),
+            line,
+            |_: &State, at| format!("line-{at}").into(),
+            move |_: &State, at| {
+                let (at, part) = shown.line_at(at);
+                // Only the first row of a line that wraps has its number.
+                let number = match part {
+                    0 => numbered.before(at, caret_line),
+                    _ => String::new(),
+                };
+                let color = if at == caret_line { text_color } else { muted };
+                row()
+                    .h(line)
+                    .w_full()
+                    .justify_end()
+                    .pr(GUTTER_RIGHT)
+                    .child(text(number).font(style).color(color))
+            },
+        )
+        // The keys of the rows there were do not change when rows are added: without this Rune compares the key of
+        // every row on each Enter.
+        .virtual_rows_append_only()
+        .virtual_rows_prefix_version(0_u8)
+        .virtual_rows_version(rows.count());
+    // The line of the caret, behind the text: the one of rune-kit makes it plan the rows of the whole document on every
+    // build of the view (docs/decisions/0158).
+    let band = |key: String| {
+        el().key(key)
+            .pin(
+                Some(0.),
+                Some(PAD_Y + caret_row as f32 * line),
+                Some(0.),
+                None,
+            )
+            .h(caret_height)
+            .fill(text_color.alpha(CARET_LINE_SHARE))
+            .a11y_hidden()
+    };
+    let caret_band = band(format!("editor-caret-line-{id}"));
+    // What stands before the text stays when the text is scrolled sideways, over it; the line of the caret goes through.
+    let margin = row()
+        .key(format!("editor-margin-{id}"))
+        .items_start()
+        .w(gutter_width)
+        .pl(GUTTER_LEFT + gutter.marks)
+        .gap(STRIP_GAP)
+        .sticky_left(0.)
+        // The arrows that fold are seen while the pointer is here.
+        .hover_group_pointer()
+        .fill(look.editor_card())
+        .child(band(format!("editor-caret-number-{id}")))
+        .children(strip)
+        .child(numbers)
+        .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
+            enter_tab(&mut s.editor, id);
+            margin::open_menu(s, at);
+        })
+        .children(settings.map_or_else(Vec::new, |settings| {
+            marks::view(
+                settings,
+                tab,
+                rows,
+                look,
+                GUTTER_LEFT,
+                line,
+                s.editor.height.points_of(id),
+            )
+        }))
+        .children(arrows(s, tab, rows, gutter_width - GUTTER_RIGHT, line));
+    let has_guides = settings.is_none_or(|settings| is_on(settings, margin::INDENT_GUIDES));
+    let guides = has_guides.then(|| guides::view(tab, rows, look, gutter_width, digit, line));
+    // The line a jump landed on: lit at once, it goes out by itself.
+    let flash = s.editor.flash.filter(|flash| flash.tab == id).map(|flash| {
+        el().key(format!("editor-flash-{id}"))
+            .pin(
+                Some(0.),
+                Some(PAD_Y + rows.of(flash.line) as f32 * line),
+                Some(0.),
+                None,
+            )
+            .h(rows.height_of(flash.line) as f32 * line)
+            .fill(look.accent().alpha(0.42))
+            .shadow(0., 22., look.accent().alpha(0.55))
+            .transition_motion(Anim::INSTANT, Curve::tween(FLASH_OUT, Easing::EASE_OUT))
+            .a11y_hidden()
+    });
+    let height = s.editor.height.points_of(id);
+    let thin_lines = settings.and_then(|settings| {
+        let place = (gutter_width, digit, line);
+        lines::view(settings, tab, rows, look, place, height)
+    });
+    let blanks = settings
+        .and_then(whitespaces::Shown::of)
+        .map(|shown| whitespaces::view(shown, tab, rows, look, style, gutter_width));
+    let drawn = sticky::Drawn {
+        style,
+        numbers: numbered,
+        caret_line,
+        margin: gutter_width,
+        after_the_numbers: GUTTER_RIGHT,
+    };
+    let sticky = settings.map_or_else(Vec::new, |settings| {
+        sticky::view(settings, tab, rows, look, &drawn)
+    });
+    let place = super::sight::place(&s.editor, tab, rows, style, gutter_width);
+    let problems = super::splits::tabs::problems_of(&s.editor, tab);
+    // A name whose declaration a click goes to, while Cmd is held.
+    let link = s.editor.language.link.decoration(look);
+    let pointer = match link.is_some() {
+        true => Cursor::Pointer,
+        false => Cursor::Text,
+    };
+    let mut decorations = problems.decorations(&tab.snapshot, look);
+    decorations.extend(link);
+    decorations.extend(parts::decorations(s, tab));
+    let mut words = words::painted(
+        tab,
+        rows,
+        look,
+        line,
+        s.editor.height.points_of(id),
+        &problems.unused(),
+    );
+    words.extend(parts::highlights(s, tab));
+    let editor = CodeEditor::new(&tab.edit)
+        .language_opt(code::lexer_of(&tab.language).map(str::to_owned))
+        .syntax_theme(code::syntax_theme(look))
+        .style(style)
+        .plain()
+        .line_numbers(false)
+        .highlight_active_line(false)
+        .internal_scroll(false)
+        .padding(PAD_X, PAD_Y)
+        .key(text_key(id))
+        .label(tab.name.clone())
+        .caret_color(look.color(ColorRole::Caret))
+        .selection_color(look.color(ColorRole::Selection))
+        .tab_width(tab.indentation.size as usize)
+        .use_tabs(tab.indentation.tabs)
+        .on_edit_opt(move |s: &mut State| s.editor.tab_mut(id).map(|tab| &mut tab.edit))
+        .on_change(move |s: &mut State, tx: &mut Tx| {
+            s.editor.touched();
+            if tx.input_cause() == Some(InputCause::Undo) {
+                super::groups::undone(&mut s.editor, id);
+            }
+        })
+        .on_input_selection(|s: &mut State, _tx: &mut Tx| {
+            super::carets::rectangle::dragged(&mut s.editor);
+            s.editor.touched();
+        })
+        // What is shown at the caret takes its keys before the field does (NAV-2).
+        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            // The field takes Enter with every modifier, so the keymap sees it here first: Alt+Enter is Show Context
+            // Actions.
+            super::language::key(&mut s.editor, event)
+                || parts::key(s, event, tx)
+                || event.key == Key::Enter
+                    && event.mods != Mods::default()
+                    && crate::palettes::on_key(s, event, tx)
+                || event.key == Key::Escape && escape(s, event, tx)
+                || moves_the_caret(event) && crate::palettes::on_key(s, event, tx)
+        })
+        // Cmd+click goes to the declaration, so another caret is Alt+click's.
+        .multi_caret_click(MultiCaretClick::Alt)
+        .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
+            super::splits::view::enter_tab(&mut s.editor, id);
+            super::language::click(&mut s.editor, press) || parts::press(s, press, tx)
+        })
+        .text_decorations(decorations)
+        .text_highlights(words)
+        .spans(problems.spans(look))
+        .on_hover_offset(move |s: &mut State, at, tx: &mut Tx| {
+            // What a name says is asked about the text the person works in.
+            let at = at.filter(|_| s.editor.front == Some(id));
+            super::language::pointer_at(&mut s.editor, at, tx);
+        });
+    let wrapped = tab.parts.code_view.wraps.width_of_the_field();
+    let editor = match wrapped {
+        Some(width) => editor
+            .wrap_anywhere(true)
+            .wrap_width(Some(width - 2. * PAD_X)),
+        None => editor,
+    };
+    let editor = parts::field(s, tab, editor).build(&kit).cursor(pointer);
+    let editor = match wrapped {
+        Some(width) => editor.w(width).shrink_by(0.),
+        None => editor.grow(1.).min_w(0.),
+    };
+    let viewport = col()
+        .key(scroll_key(id))
+        .w_full()
+        .h_full()
+        .scroll_xy()
+        // The editor keeps the text in its place itself (`sight::keep`). Each list in here would do it once more when the
+        // lines get another height.
+        .no_scroll_anchor()
+        .on_scroll_offset(super::sight::follow(tab, &s.editor.height, line))
+        .child(
+            row()
+                .items_start()
+                .min_w_frac(1.)
+                .child(caret_band)
+                .children(flash)
+                .children(place)
+                .children(thin_lines)
+                .children(guides)
+                .children(blanks)
+                .child(margin)
+                .child(editor)
+                .children(placeholders(s, tab, rows, gutter_width, style))
+                .children(wraps::signs(tab, rows, look, style, gutter_width))
+                .children(sticky),
+        );
+    let viewport = zoom::by_the_wheel(viewport, settings);
+    // The marks at the right edge keep their presses: the bar stands before them.
+    scroll_bars::both(viewport, stripe::WIDTH, look)
+}

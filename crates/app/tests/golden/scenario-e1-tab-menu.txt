@@ -1,0 +1,152 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "actions": [
+            "focus"
+          ],
+          "states": [
+            "focused"
+          ],
+          "children": [
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "children": [
+                {
+                  "role": "label",
+                  "name": "⌘W"
+                }
+              ],
+              "description": "⌘W",
+              "key": "tab-menu-close",
+              "name": "Close"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-close-all",
+              "name": "Close All Tabs"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-close-unmodified",
+              "name": "Close Unmodified Tabs"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-copy-path",
+              "name": "Copy Path"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-copy-relative-path",
+              "name": "Copy Path From Project Root"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-split-right",
+              "name": "Split Right"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-split-down",
+              "name": "Split Down"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-pin",
+              "name": "Pin Tab"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-reopen",
+              "name": "Reopen Closed Tab"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-rename",
+              "name": "Rename File…"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-reveal",
+              "name": "Reveal in Finder"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-terminal",
+              "name": "Open in Terminal"
+            }
+          ],
+          "key": "tab-menu",
+          "name": "Tab",
+          "role": "menu"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

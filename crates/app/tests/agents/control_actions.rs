@@ -17,7 +17,10 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::{Agent, Call, Cancel, Face, Run, policy::CLOSED};
 use webcyclone_core::{Paths, api::errors::ApiError};
 
-use crate::support::{FILE, Profile, Running};
+use crate::{
+    support::{FILE, Profile, Running},
+    waiting,
+};
 
 /// The engine and the converter compiled once for the tests of a run.
 pub(crate) use crate::support::cache;
@@ -134,19 +137,9 @@ fn command<'a>(list: &'a Value, id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {id} in commands.list"))
 }
 
-/// The commands that the pages of the reference name and this build on Rune has not yet: the stations of the wave B of
-/// stage S bring them (docs/plans/stage-s.md). A station that adds one takes it from here.
-const OF_THE_WAVE_B: &[&str] = &[
-    "editor.comment-line",
-    "editor.delete-line",
-    "editor.duplicate-line",
-    "editor.find",
-    "editor.replace",
-    "editor.split-line",
-];
-
 /// AG-1, AG-5 (docs/decisions/0171): the pages an agent reads — what is closed to it, how a plugin is ported — name
-/// commands this build has, but for the ones the next stations bring.
+/// commands this build has, but for the ones the parts of the editors bring (`waiting`): a part that adds one takes it from
+/// there.
 #[test]
 fn sa_ag1_ag5_the_pages_name_commands_of_the_build() {
     let (_profile, running) = start(|_| {});
@@ -166,11 +159,13 @@ fn sa_ag1_ag5_the_pages_name_commands_of_the_build() {
     let closed = CLOSED.iter().map(|row| row.command);
     let mut missing: Vec<&str> = closed
         .chain(of_the_editor)
-        .filter(|id| !listed.contains(id))
+        .filter(|id| !listed.contains(id) && !waiting::commands().any(|waits| waits == *id))
         .collect();
     missing.sort_unstable();
     missing.dedup();
-    assert_eq!(missing, OF_THE_WAVE_B);
+    assert_eq!(missing, Vec::<&str>::new());
+    let mut there = waiting::commands().filter(|id| listed.contains(id));
+    assert_eq!(there.next(), None, "a command that is there waits no more");
 }
 
 /// AG-2, AG-5: `commands.list` names every command with its parameters, its keys, whether it is available where the

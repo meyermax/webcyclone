@@ -1,0 +1,42 @@
+//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177). What they are is in
+//! `crate::editor::menu`.
+
+use rune::{PointerPress, Tx};
+
+use super::Part;
+use crate::{editor::menu, window::State};
+
+/// What the part keeps for the window.
+#[derive(Default)]
+pub struct InWindow {
+    /// The menu while it is open.
+    pub open: Option<menu::view::Open>,
+    /// A command that waits for what the repository of the file says.
+    pub waiting: Option<menu::copy::Waiting>,
+}
+
+/// What the part keeps for the tab of a document.
+#[derive(Default)]
+pub struct InTab {}
+
+pub(super) const PART: Part = Part {
+    name: "menu",
+    strings: include_str!("../../../locales/editor/menu.en.toml"),
+    contributions: menu::items::contributions,
+    run: |s, command, _, tx| menu::copy::run(s, command, tx),
+    key: menu::view::key,
+    poll: menu::copy::poll,
+    came_to_the_front: |editor, _| editor.parts.menu.open = None,
+    // Instead of the menu of Rune, which has Cut, Copy and Paste only.
+    field: |_, tab, field| {
+        let id = tab.id;
+        field.without_field_menu().on_secondary_press(
+            move |s: &mut State, at: PointerPress, tx: &mut Tx| {
+                menu::view::open(s, id, (at.x, at.y));
+                menu::view::put_the_caret(id, (at.x, at.y), tx);
+            },
+        )
+    },
+    overlay: menu::view::overlay,
+    ..Part::NONE
+};

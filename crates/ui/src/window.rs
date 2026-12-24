@@ -330,6 +330,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     // What is at the caret of the editor (S1), over the cards too and under everything the person opens over the window.
     root.children(editor::language::view::overlay(s, cx))
+        .children(editor::parts::overlay(s, cx))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
         .children(palettes::overlay(s, cx))
@@ -589,6 +590,7 @@ pub fn scenes() -> &'static [Scene] {
             shell::SCENES,
             tool_windows::SCENES,
             editor::SCENES,
+            &editor::parts::scenes(),
             editor::views::SCENES,
             palettes::SCENES,
             terminal::SCENES,

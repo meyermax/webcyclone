@@ -1,0 +1,7 @@
+[
+  {"t": 0.4, "type": "key", "name": "f", "cmd": true},
+  {"t": 0.6, "type": "type", "text": "name", "every": 0.03},
+  {"t": 1.2, "type": "tap", "key": "find-select-all"},
+  {"t": 1.8, "type": "type", "text": "who", "every": 0.03},
+  {"t": 2.4, "type": "mark", "name": "typed at every caret"}
+]

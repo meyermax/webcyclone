@@ -104,6 +104,7 @@ modified = "modified"
 
 [editor.commands]
 open_file = "Open File"
+open_in_right_split = "Open File in Right Split"
 save = "Save"
 save_all = "Save All"
 close_tab = "Close Tab"
@@ -201,6 +202,7 @@ rename_stale = "The files changed meanwhile: nothing was renamed. Rename again."
 actions = "Context Actions"
 no_actions = "No actions here"
 imports_in_order = "The imports are in order"
+not_of_this_server = "the language server of this file cannot do it"
 action_stale = "The file changed meanwhile: the action was not made. Try again."
 no_problems = "No errors or warnings"
 no_problem_here = "No problem at the caret"
@@ -257,6 +259,12 @@ selected = "%{place} (%{count} chars)"
 caret_tooltip = "Where the caret is: the line and the column"
 line_breaks_tooltip = "The line breaks of the file"
 encoding_tooltip = "The encoding of the file"
+indentation_tooltip = "The indentation of the file"
+spaces = "%{count} spaces"
+one_space = "1 space"
+tab = "Tab"
+locked = "Read-only"
+locked_tooltip = "The file may not be written: press to clear its read-only attribute"
 
 # The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
 [operations]

@@ -47,6 +47,8 @@ const OWN: &[(&str, &str)] = &[
         SCROLL_TO_END,
         include_str!("../assets/icons/scroll-to-end.svg"),
     ),
+    (PIN, include_str!("../assets/icons/pin.svg")),
+    (EYE, include_str!("../assets/icons/eye.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -65,6 +67,10 @@ const REMOVE: &str = "webcyclone/icons/remove.svg";
 const FETCH: &str = "webcyclone/icons/fetch.svg";
 const SOFT_WRAP: &str = "webcyclone/icons/soft-wrap.svg";
 const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
+// A tab that is pinned (docs/decisions/0176).
+const PIN: &str = "webcyclone/icons/pin.svg";
+// A text nobody has looked at yet (docs/decisions/0180).
+const EYE: &str = "webcyclone/icons/eye.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -670,6 +676,16 @@ pub fn search() -> Picture {
 /// The branch of the repository of a project (UI-9).
 pub fn branch() -> Picture {
     Picture::mask(expui!("general/vcs.svg"), Tone::Plain)
+}
+
+/// The pin of a tab, in the place of its cross (ED-08).
+pub fn pin() -> Picture {
+    Picture::mask(PIN, Tone::Plain)
+}
+
+/// The eye in the corner of an editor whose text is not analyzed yet (ED-109).
+pub fn eye() -> Picture {
+    Picture::mask(EYE, Tone::Plain)
 }
 
 /// The cross of a card, of a list: closes it.

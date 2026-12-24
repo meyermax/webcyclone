@@ -507,6 +507,13 @@ fn keymap_key(s: &mut State, event: &KeyEvent, context: &ContextKeys, tx: &mut T
     matched.taken
 }
 
+/// The modifier that is held after a tap of it: the key that is pressed now goes with the pair, which is no double tap
+/// any more (E12, docs/decisions/0179).
+pub fn modifier_of_the_pair(s: &mut State) -> Option<double_tap::Modifier> {
+    let interval = double_tap_interval(s.project.as_ref()?);
+    s.palettes.keys.as_mut()?.modifier_of_the_pair(interval)
+}
+
 /// A button of the pointer went down somewhere in the window: two taps of a modifier around it are no double tap, such
 /// as two presses with Shift that extend a selection (NAV-6).
 pub fn pressed(s: &mut State, tx: &Tx) {
@@ -539,6 +546,8 @@ pub fn is_window_command(command: &str) -> bool {
         || command == crate::editor::plugin::GO_TO_LINE
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
+        // They change the text between the letters that are typed.
+        || crate::editor::parts::is_command(command)
 }
 
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the

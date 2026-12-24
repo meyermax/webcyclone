@@ -74,6 +74,10 @@ pub trait ViewHost {
     /// Rune asks the state of the window for it, which the view does not see.
     fn field(&self, key: &str, input: El) -> El;
 
+    /// What scrolls up and down, and to the sides too (`sideways`), with the bars of the window beside it. It is given
+    /// whole, with its sizes and its key.
+    fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El;
+
     /// Opens a menu at a point of the window, as the right button opens the one of a tree of the core: drawn by the
     /// window over everything, with the keys of the commands; the arrows, Enter and Escape are its own. A chosen item
     /// runs its command in the tool window of the view, with the selected element of the view.

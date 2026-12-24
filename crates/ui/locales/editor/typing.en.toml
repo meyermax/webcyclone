@@ -1,0 +1,61 @@
+# The texts of the part `typing` of the editors (the edits of lines and what is typed, docs/decisions/0175): only the table below and the ones in it.
+[editor.typing]
+
+[editor.typing.commands]
+comment_line = "Comment with Line Comment"
+comment_block = "Comment with Block Comment"
+duplicate_line = "Duplicate Line or Selection"
+delete_line = "Delete Line"
+move_line_up = "Move Line Up"
+move_line_down = "Move Line Down"
+join_lines = "Join Lines"
+start_new_line = "Start New Line"
+start_new_line_before = "Start New Line Before Current"
+split_line = "Split Line"
+toggle_case = "Toggle Case"
+sort_lines = "Sort Lines"
+reverse_lines = "Reverse Lines"
+fix_doc_comment = "Fix Doc Comment"
+complete_statement = "Complete Current Statement"
+paste_from_history = "Paste from History…"
+move_statement_up = "Move Statement Up"
+move_statement_down = "Move Statement Down"
+move_element_left = "Move Element Left"
+move_element_right = "Move Element Right"
+surround_with = "Surround With…"
+unwrap = "Unwrap/Remove…"
+
+[editor.typing.copies]
+title = "Paste from History"
+placeholder = "Search in the last copies"
+nothing = "Nothing found"
+
+[editor.typing.surround]
+title = "Surround With"
+placeholder = "Search for what goes around the code"
+
+[editor.typing.unwrap]
+title = "Unwrap or Remove"
+placeholder = "Search for what is taken away"
+unwrap = "Unwrap %{code}"
+remove = "Remove %{code}"
+
+[editor.typing.settings]
+kept_copies = "How many of the last copies Paste from History has; they are never written to the disk"
+comment_moves_caret = "Whether the caret goes to the next line after a line is commented or uncommented"
+copy_line = "Whether Copy and Cut without a selection take the line of the caret"
+select_copied_line = "Whether the line is selected after Copy without a selection"
+paste_copied_line = "Where a line that was copied without a selection is pasted"
+paste_copied_line_above = "Above the current line"
+paste_copied_line_below = "Below the current line"
+paste_copied_line_at_the_caret = "At the caret"
+pair_brackets = "Whether a closing bracket comes with the opening one"
+pair_quotes = "Whether a closing quote comes with the opening one"
+surround_selection = "Whether a bracket or a quote typed over a selection goes around it"
+tab_leaves_brackets = "Whether Tab goes past a closing bracket or quote"
+comment_continues = "Whether Enter in a comment continues it and makes the stub of the documentation of a function"
+string_becomes_template = "Whether a string becomes a template when ${ is typed in it"
+dollar_surrounds_selection = "Whether $ typed over a selection in a string puts it into ${}"
+paste_escapes_in_strings = "Whether a text pasted into a string gets the backslashes it needs"
+paste_continues_comment = "Whether the lines pasted into a documentation comment get their stars"
+paste_html_as_jsx = "Whether HTML pasted into JSX is turned into JSX"

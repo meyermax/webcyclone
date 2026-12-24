@@ -164,6 +164,7 @@ fn files(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         (model.files_version, look.id.clone(), look.dark),
         move |event, tx| on_key(&keys, event, tx),
     );
+    let list = given.scroll_bar(list, false, look);
     let place = col().w_full().grow(1.).min_h(0.).child(list);
     log.watch(Spot::Files, place)
 }
@@ -343,7 +344,7 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
         let line = text(line).color(look.muted()).w_full();
         line.wrap().selectable(true)
     });
-    col()
+    let words = col()
         .key("git-log-words")
         .w_full()
         .max_h_frac(WORDS)
@@ -363,5 +364,6 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
                 .center_y()
                 .child(id)
                 .child(copy),
-        )
+        );
+    given.scroll_bar(words, false, look)
 }

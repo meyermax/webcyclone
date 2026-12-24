@@ -1,0 +1,290 @@
+//! The keys of the parts of the editors (docs/decisions/0175): a list for each, in the order of the blocks at the end of the
+//! default keymaps, so that two themes do not write into one list. The keys that were there before the parts are in the
+//! test of the default keymaps itself.
+
+use super::Platform;
+
+/// What a part adds to the default keymaps.
+pub(super) struct Part {
+    /// Its commands that the lists below name and the test of the default keymaps does not.
+    pub(super) commands: &'static [&'static str],
+    /// The keys and the command, as `cmd-d editor.duplicate-line`, in the order of the file.
+    pub(super) macos: &'static [&'static str],
+    pub(super) windows_linux: &'static [&'static str],
+}
+
+pub(super) const PARTS: [Part; 10] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, SOURCE,
+];
+
+/// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
+/// before the parts: the platform and the clash, in the order of the file.
+type Clashes = &'static [(Platform, &'static str)];
+
+/// The lists of all the parts, in their order. A part writes into its own one below.
+pub(super) const CLASHES: [Clashes; 10] = [
+    COMPLETION_CLASHES,
+    FIND_CLASHES,
+    CARETS_CLASHES,
+    TYPING_CLASHES,
+    CODE_VIEW_CLASHES,
+    KINDS_CLASHES,
+    MENU_CLASHES,
+    SPLITS_CLASHES,
+    TABS_CLASHES,
+    SOURCE_CLASHES,
+];
+
+/// The part `completion`.
+const COMPLETION_CLASHES: Clashes = &[
+    // Cyclic Expand Word (ED-128, docs/decisions/0181).
+    (Platform::Macos, "alt-/ Typing"),
+    (Platform::Macos, "alt-shift-/ Typing"),
+];
+
+/// The part `find`.
+const FIND_CLASHES: Clashes = &[
+    // The switches of the search, while it has the focus (ED-69, docs/decisions/0179).
+    (Platform::Macos, "alt-c Typing"),
+    (Platform::Macos, "alt-w Typing"),
+    (Platform::Macos, "alt-x Typing"),
+];
+
+/// The part `carets`.
+const CARETS_CLASHES: Clashes = &[
+    // Add Carets to Ends of Selected Lines (ED-62, docs/decisions/0179).
+    (Platform::Macos, "alt-shift-g Typing"),
+];
+
+/// The part `typing`.
+const TYPING_CLASHES: Clashes = &[
+    // Start New Line (E27, docs/decisions/0178).
+    (Platform::Macos, "shift-enter Typing"),
+    (Platform::Windows, "shift-enter Typing"),
+    (Platform::Linux, "shift-enter Typing"),
+    // Surround With (E28, docs/decisions/0178).
+    (Platform::Linux, "ctrl-alt-t System(Terminal)"),
+];
+
+/// The part `code_view`.
+const CODE_VIEW_CLASHES: Clashes = &[
+    // Next and Previous Highlighted Usage (E16, docs/decisions/0180).
+    (Platform::Linux, "ctrl-alt-down System(SwitchDesktop)"),
+    (Platform::Linux, "ctrl-alt-up System(SwitchDesktop)"),
+];
+
+/// The part `kinds`.
+const KINDS_CLASHES: Clashes = &[
+    // Open in External Editor (E49, docs/decisions/0177).
+    (Platform::Linux, "ctrl-alt-f4 System(VirtualConsole)"),
+];
+
+/// The part `menu`.
+const MENU_CLASHES: Clashes = &[];
+
+/// The part `splits`.
+const SPLITS_CLASHES: Clashes = &[
+    // Between the splits, in the text only: Tab with Alt types nothing there.
+    (Platform::Macos, "alt-tab Typing"),
+    (Platform::Macos, "alt-shift-tab Typing"),
+];
+
+/// The part `tabs`.
+const TABS_CLASHES: Clashes = &[];
+
+/// The part `source`.
+const SOURCE_CLASHES: Clashes = &[];
+
+/// The part `completion`.
+const COMPLETION: Part = Part {
+    commands: &[
+        "editor.expand-word",
+        "editor.expand-word-back",
+        "editor.insert-live-template",
+        "editor.surround-with-live-template",
+    ],
+    macos: &[
+        "alt-/ editor.expand-word",
+        "alt-shift-/ editor.expand-word-back",
+        "cmd-j editor.insert-live-template",
+        "alt-cmd-j editor.surround-with-live-template",
+    ],
+    windows_linux: &[
+        "alt-/ editor.expand-word",
+        "alt-shift-/ editor.expand-word-back",
+        "ctrl-j editor.insert-live-template",
+        "ctrl-alt-j editor.surround-with-live-template",
+    ],
+};
+
+/// The part `find`.
+const FIND: Part = Part {
+    commands: &[
+        "editor.find-in-selection",
+        "editor.find-match-case",
+        "editor.find-next-word-at-caret",
+        "editor.find-previous-word-at-caret",
+        "editor.find-regex",
+        "editor.find-whole-words",
+    ],
+    macos: &[
+        "alt-c editor.find-match-case",
+        "alt-w editor.find-whole-words",
+        "alt-x editor.find-regex",
+        "ctrl-alt-e editor.find-in-selection",
+    ],
+    windows_linux: &[
+        "alt-c editor.find-match-case",
+        "alt-w editor.find-whole-words",
+        "alt-x editor.find-regex",
+        "ctrl-alt-e editor.find-in-selection",
+        "ctrl-f3 editor.find-next-word-at-caret",
+        "ctrl-shift-f3 editor.find-previous-word-at-caret",
+    ],
+};
+
+/// The part `carets`.
+const CARETS: Part = Part {
+    commands: &[
+        "editor.add-carets-to-line-ends",
+        "editor.block-end",
+        "editor.block-start",
+        "editor.select-to-block-end",
+        "editor.select-to-block-start",
+    ],
+    macos: &[
+        "alt-shift-g editor.add-carets-to-line-ends",
+        "alt-cmd-[ editor.block-start",
+        "alt-cmd-] editor.block-end",
+        "alt-cmd-{ editor.select-to-block-start",
+        "alt-cmd-} editor.select-to-block-end",
+    ],
+    windows_linux: &[
+        "alt-shift-g editor.add-carets-to-line-ends",
+        "ctrl-[ editor.block-start",
+        "ctrl-] editor.block-end",
+        "ctrl-{ editor.select-to-block-start",
+        "ctrl-} editor.select-to-block-end",
+    ],
+};
+
+/// The part `typing`.
+const TYPING: Part = Part {
+    commands: &[
+        "editor.start-new-line",
+        "editor.complete-statement",
+        "editor.paste-from-history",
+        "editor.move-element-left",
+        "editor.move-element-right",
+        "editor.surround-with",
+        "editor.unwrap",
+    ],
+    macos: &[
+        "shift-enter editor.start-new-line",
+        "cmd-shift-enter editor.complete-statement",
+        "cmd-shift-v editor.paste-from-history",
+        "alt-cmd-shift-left editor.move-element-left",
+        "alt-cmd-shift-right editor.move-element-right",
+        "alt-cmd-t editor.surround-with",
+        "cmd-shift-delete editor.unwrap",
+    ],
+    windows_linux: &[
+        "shift-enter editor.start-new-line",
+        "ctrl-shift-enter editor.complete-statement",
+        "ctrl-shift-v editor.paste-from-history",
+        "ctrl-alt-shift-left editor.move-element-left",
+        "ctrl-alt-shift-right editor.move-element-right",
+        "ctrl-alt-t editor.surround-with",
+        "ctrl-shift-delete editor.unwrap",
+    ],
+};
+
+/// The part `code_view`.
+const CODE_VIEW: Part = Part {
+    commands: &[
+        "editor.decrease-font-size",
+        "editor.highlight-usages-in-file",
+        "editor.increase-font-size",
+        "editor.next-highlighted-usage",
+        "editor.previous-highlighted-usage",
+    ],
+    macos: &[
+        "cmd-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+        "ctrl-shift-, editor.decrease-font-size",
+        "ctrl-shift-. editor.increase-font-size",
+    ],
+    windows_linux: &[
+        "ctrl-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+        "alt-shift-, editor.decrease-font-size",
+        "alt-shift-. editor.increase-font-size",
+    ],
+};
+
+/// The part `kinds`.
+const KINDS: Part = Part {
+    commands: &[
+        "editor.picture-zoom-in",
+        "editor.picture-zoom-out",
+        "editor.picture-actual-size",
+        "editor.open-in-external-editor",
+        "editor.auto-indent-lines",
+        "editor.highlighting-level",
+    ],
+    macos: &[
+        "cmd-= editor.picture-zoom-in",
+        "cmd-+ editor.picture-zoom-in",
+        "cmd-- editor.picture-zoom-out",
+        "cmd-/ editor.picture-actual-size",
+        "alt-cmd-f4 editor.open-in-external-editor",
+        "ctrl-alt-i editor.auto-indent-lines",
+        "alt-cmd-shift-h editor.highlighting-level",
+    ],
+    windows_linux: &[
+        "ctrl-= editor.picture-zoom-in",
+        "ctrl-+ editor.picture-zoom-in",
+        "ctrl-- editor.picture-zoom-out",
+        "ctrl-/ editor.picture-actual-size",
+        "ctrl-alt-f4 editor.open-in-external-editor",
+        "ctrl-alt-i editor.auto-indent-lines",
+        "ctrl-alt-shift-h editor.highlighting-level",
+    ],
+};
+
+/// The part `menu`.
+const MENU: Part = Part {
+    commands: &["editor.copy-path", "editor.copy-reference"],
+    macos: &[
+        "cmd-shift-c editor.copy-path",
+        "alt-cmd-shift-c editor.copy-reference",
+    ],
+    windows_linux: &[
+        "ctrl-shift-c editor.copy-path",
+        "ctrl-alt-shift-c editor.copy-reference",
+    ],
+};
+
+/// The part `splits`.
+const SPLITS: Part = Part {
+    // They are the window's, and the test of the default keymaps has them there.
+    commands: &[],
+    macos: &["alt-tab ui.next-split", "alt-shift-tab ui.previous-split"],
+    windows_linux: &[],
+};
+
+/// The part `tabs`.
+const TABS: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};
+
+/// The part `source`.
+const SOURCE: Part = Part {
+    commands: &[],
+    macos: &[],
+    windows_linux: &[],
+};

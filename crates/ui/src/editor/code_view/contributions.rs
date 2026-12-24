@@ -1,0 +1,373 @@
+//! What the part gives the program: its commands, its settings and its items of the menu of the editor (docs/decisions/0180).
+
+use webcyclone_core::api::{
+    commands::Command,
+    manifest::Contribution,
+    menus::{Menu, MenuItem},
+    settings::{Setting, SettingChoice},
+    values::{Value, ValueKind},
+};
+
+use super::{
+    breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
+    whitespaces, wraps, zoom,
+};
+use crate::{fonts::LIGATURES_SETTING, key_contexts::EDITOR};
+
+/// The commands that are not in a table of their module, and their titles.
+const COMMANDS: &[(&str, &str)] = &[
+    (
+        marks::GO_TO_SUPER_METHOD,
+        "editor.code_view.commands.go_to_super_method",
+    ),
+    (
+        margin::TOGGLE_LINE_NUMBERS,
+        "editor.code_view.commands.toggle_line_numbers",
+    ),
+    (
+        margin::TOGGLE_INDENT_GUIDES,
+        "editor.code_view.commands.toggle_indent_guides",
+    ),
+    (
+        margin::CONFIGURE_ICONS,
+        "editor.code_view.commands.configure_gutter_icons",
+    ),
+    (
+        sticky::TOGGLE,
+        "editor.code_view.commands.toggle_sticky_lines",
+    ),
+    (
+        sticky::CONFIGURE,
+        "editor.code_view.commands.configure_sticky_lines",
+    ),
+    (
+        breadcrumbs::TOGGLE,
+        "editor.code_view.commands.toggle_breadcrumbs",
+    ),
+    (
+        breadcrumbs::CONFIGURE,
+        "editor.code_view.commands.configure_breadcrumbs",
+    ),
+    (
+        whitespaces::TOGGLE,
+        "editor.code_view.commands.toggle_whitespaces",
+    ),
+    (wraps::TOGGLE, "editor.code_view.commands.toggle_soft_wrap"),
+    (
+        wraps::CONFIGURE,
+        "editor.code_view.commands.configure_soft_wrap",
+    ),
+    (
+        zoom::INCREASE,
+        "editor.code_view.commands.increase_font_size",
+    ),
+    (
+        zoom::DECREASE,
+        "editor.code_view.commands.decrease_font_size",
+    ),
+    (zoom::RESET, "editor.code_view.commands.reset_font_size"),
+];
+
+/// The settings that are on or off, with what they are at first.
+const SWITCHES: &[(&str, bool, &str)] = &[
+    (
+        folds::BOTTOM_ARROWS,
+        false,
+        "editor.code_view.settings.folding_bottom_arrows",
+    ),
+    (
+        folds::HEADER,
+        true,
+        "editor.code_view.settings.fold_file_header",
+    ),
+    (
+        folds::IMPORTS,
+        true,
+        "editor.code_view.settings.fold_imports",
+    ),
+    (
+        folds::DOCUMENTATION,
+        false,
+        "editor.code_view.settings.fold_documentation",
+    ),
+    (
+        folds::FUNCTIONS,
+        false,
+        "editor.code_view.settings.fold_method_bodies",
+    ),
+    (
+        folds::CUSTOMS,
+        false,
+        "editor.code_view.settings.fold_custom_regions",
+    ),
+    (
+        usages::OF_THE_NAME,
+        true,
+        "editor.code_view.settings.highlight_usages",
+    ),
+    (
+        usages::OF_THE_SELECTION,
+        true,
+        "editor.code_view.settings.highlight_selected_text",
+    ),
+    (
+        marks::MARKS,
+        true,
+        "editor.code_view.settings.inheritance_marks",
+    ),
+    (
+        margin::IMPLEMENTED,
+        true,
+        "editor.code_view.settings.gutter_implemented",
+    ),
+    (
+        margin::IMPLEMENTS,
+        true,
+        "editor.code_view.settings.gutter_implements",
+    ),
+    (
+        margin::OVERRIDDEN,
+        true,
+        "editor.code_view.settings.gutter_overridden",
+    ),
+    (
+        margin::OVERRIDES,
+        true,
+        "editor.code_view.settings.gutter_overrides",
+    ),
+    (
+        margin::INDENT_GUIDES,
+        true,
+        "editor.code_view.settings.indent_guides",
+    ),
+    (
+        sticky::STICKY_LINES,
+        true,
+        "editor.code_view.settings.sticky_lines",
+    ),
+    (
+        whitespaces::WHITESPACES,
+        false,
+        "editor.code_view.settings.show_whitespaces",
+    ),
+    (
+        whitespaces::LEADING,
+        true,
+        "editor.code_view.settings.whitespaces_leading",
+    ),
+    (
+        whitespaces::INNER,
+        true,
+        "editor.code_view.settings.whitespaces_inner",
+    ),
+    (
+        whitespaces::TRAILING,
+        true,
+        "editor.code_view.settings.whitespaces_trailing",
+    ),
+    (
+        whitespaces::SELECTED,
+        true,
+        "editor.code_view.settings.whitespaces_selected",
+    ),
+    (
+        lines::GUIDES,
+        true,
+        "editor.code_view.settings.show_visual_guides",
+    ),
+    (
+        lines::SEPARATORS,
+        false,
+        "editor.code_view.settings.method_separators",
+    ),
+    (
+        lines::SCOPE,
+        false,
+        "editor.code_view.settings.highlight_current_scope",
+    ),
+    (
+        wraps::SOFT_WRAP,
+        true,
+        "editor.code_view.settings.soft_wrap",
+    ),
+    (
+        zoom::BY_THE_WHEEL,
+        false,
+        "editor.code_view.settings.wheel_changes_font_size",
+    ),
+    (
+        LIGATURES_SETTING,
+        false,
+        "editor.code_view.settings.ligatures",
+    ),
+    (
+        corner::COMPACT,
+        false,
+        "editor.code_view.settings.compact_problems_widget",
+    ),
+];
+
+/// A choice of a setting and its title.
+type Choice = (&'static str, &'static str);
+
+/// The settings with choices; the first one is what they are at first.
+const CHOICES: &[(&str, &str, &[Choice])] = &[
+    (
+        folds::ARROWS,
+        "editor.code_view.settings.folding_arrows",
+        &[
+            (folds::ON_HOVER, "editor.code_view.choices.on_hover"),
+            (folds::ALWAYS, "editor.code_view.choices.always"),
+        ],
+    ),
+    (
+        corner::NEXT_PROBLEM,
+        "editor.code_view.settings.next_problem",
+        &[
+            (corner::BY_POSITION, "editor.code_view.choices.all"),
+            (corner::BY_SEVERITY, "editor.code_view.choices.most_severe"),
+        ],
+    ),
+    (
+        margin::LINE_NUMBERS,
+        "editor.code_view.settings.line_numbers",
+        &[
+            (margin::ABSOLUTE, "editor.code_view.choices.absolute"),
+            (margin::RELATIVE, "editor.code_view.choices.relative"),
+            (margin::HYBRID, "editor.code_view.choices.hybrid"),
+            (margin::HIDDEN, "editor.code_view.choices.hidden"),
+        ],
+    ),
+    (
+        breadcrumbs::BREADCRUMBS,
+        "editor.code_view.settings.breadcrumbs",
+        &[
+            (breadcrumbs::BOTTOM, "editor.code_view.choices.bottom"),
+            (breadcrumbs::TOP, "editor.code_view.choices.top"),
+            (breadcrumbs::HIDDEN, "editor.code_view.choices.not_shown"),
+        ],
+    ),
+];
+
+/// The settings that are a number, with what they are at first.
+const NUMBERS: &[(&str, i64, &str)] = &[
+    (
+        sticky::LIMIT,
+        sticky::LIMIT_STANDARD,
+        "editor.code_view.settings.sticky_lines_limit",
+    ),
+    (
+        lines::HARD_WRAP,
+        lines::HARD_WRAP_STANDARD,
+        "editor.code_view.settings.hard_wrap_at",
+    ),
+    (
+        wraps::LONGER_THAN,
+        wraps::LONGER_THAN_STANDARD,
+        "editor.code_view.settings.soft_wrap_longer_than",
+    ),
+];
+
+/// The settings that are a list, with what is in it at first.
+const LISTS: &[(&str, &[&str], &str)] = &[
+    (
+        wraps::MASKS,
+        wraps::MASKS_STANDARD,
+        "editor.code_view.settings.soft_wrap_files",
+    ),
+    (
+        sticky::EXCEPT,
+        &[],
+        "editor.code_view.settings.sticky_lines_except",
+    ),
+    (
+        breadcrumbs::EXCEPT,
+        &[],
+        "editor.code_view.settings.breadcrumbs_except",
+    ),
+    (
+        lines::COLUMNS,
+        &[],
+        "editor.code_view.settings.visual_guides",
+    ),
+];
+
+/// The items of the menu of the editor: the command, the group and the place in it.
+const ITEMS: &[(&str, i32, i32)] = &[
+    // After Go to Type Declaration, as in the reference.
+    (marks::GO_TO_SUPER_METHOD, 70, 40),
+    // The submenu Folding, in the order of the reference.
+    ("editor.unfold", 30, 50),
+    ("editor.fold", 30, 51),
+    ("editor.unfold-recursively", 30, 52),
+    ("editor.fold-recursively", 30, 53),
+    ("editor.unfold-all", 30, 54),
+    ("editor.fold-all", 30, 55),
+    ("editor.toggle-fold", 30, 56),
+];
+
+pub fn contributions() -> Vec<Contribution> {
+    let folding = folding::COMMANDS.iter().map(|(id, title, _)| (*id, *title));
+    let commands = folding.chain(usages::COMMANDS);
+    let commands = commands.chain(COMMANDS.iter().copied());
+    let commands = commands.map(|(id, title)| {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: Some(EDITOR.to_owned()),
+            parameters: Vec::new(),
+        }
+        .into()
+    });
+    let setting = |key: &str, default: Value, description: &str, choices: &[Choice]| {
+        let choices = choices.iter().map(|(choice, title)| SettingChoice {
+            value: Value::Text((*choice).into()),
+            title_key: (*title).into(),
+        });
+        let kind = match default {
+            Value::Boolean(_) => ValueKind::Boolean,
+            Value::Integer(_) => ValueKind::Integer,
+            Value::Texts(_) => ValueKind::Texts,
+            _ => ValueKind::Text,
+        };
+        Setting {
+            key: key.into(),
+            kind,
+            default,
+            description_key: description.into(),
+            choices: choices.collect(),
+            program: false,
+        }
+        .into()
+    };
+    let switches = SWITCHES.iter().map(|(key, default, description)| {
+        setting(key, Value::Boolean(*default), description, &[])
+    });
+    let choices = CHOICES.iter().map(|(key, description, choices)| {
+        let default = Value::Text(choices[0].0.into());
+        setting(key, default, description, choices)
+    });
+    let numbers = NUMBERS.iter().map(|(key, default, description)| {
+        setting(key, Value::Integer(*default), description, &[])
+    });
+    let lists = LISTS.iter().map(|(key, default, description)| {
+        let default = default.iter().map(|item| (*item).to_owned());
+        setting(key, Value::Texts(default.collect()), description, &[])
+    });
+    let items = ITEMS.iter().map(|(command, group, order)| {
+        MenuItem {
+            command: (*command).into(),
+            menu: Menu::Editor,
+            group: *group,
+            order: *order,
+        }
+        .into()
+    });
+    commands
+        .chain(switches)
+        .chain(choices)
+        .chain(numbers)
+        .chain(lists)
+        .chain(items)
+        .collect()
+}

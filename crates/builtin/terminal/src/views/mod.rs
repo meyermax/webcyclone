@@ -15,6 +15,7 @@
 //! view whether it changed when it polls.
 
 mod grid;
+mod history;
 pub mod keys;
 mod palette;
 mod tasks;
@@ -36,17 +37,20 @@ use alacritty_terminal::{
     index::Side, selection::SelectionType, term::TermMode, vte::ansi::CursorShape,
 };
 use rune::{
-    Drag, El, Ime, ImePurpose, Key, KeyEvent, Mods, Phase, PointerButton, PointerEvent, TextStyle,
-    Tx, TxHandler, WheelEvent, col, el, row, text,
+    Drag, El, Ime, ImePurpose, Key, KeyEvent, Mods, Phase, PointerButton, PointerEvent, ScrollPos,
+    ScrollSpec, TextStyle, Tx, TxHandler, WheelEvent, col, el, row, text,
 };
 use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
     texts::Message,
 };
-use webcyclone_view_api::{Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, not_open};
+use webcyclone_view_api::{
+    Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
+};
 
 pub use grid::{Font, Metrics};
 use grid::{MEASURE_TEXT, MEASURED, Rows};
+use history::History;
 use palette::{Palette, color};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
@@ -66,6 +70,8 @@ pub const TABS: &str = "terminal-tabs";
 pub const NEW_TAB_BUTTON: &str = "terminal-new-tab";
 /// The line under the screen ([`Terminal::status_line`]).
 pub const STATUS_ID: &str = "terminal-status";
+/// What scrolls through the scrollback, with the bar beside it: the screen stays at its top ([`history`]).
+pub const HISTORY: &str = "terminal-history";
 /// The grid of the screen, and the text the font is measured with ([`MEASURED_CHARACTERS`] wide).
 pub const GRID: &str = "terminal-grid";
 pub const MEASURE: &str = "terminal-measure";
@@ -225,6 +231,8 @@ struct Held {
 /// The state of the window Terminal, on the main thread.
 struct Terminal {
     host: Host,
+    /// The window of the project, once it gave itself to the view: the bar of the scrollback is its.
+    window: Option<Rc<dyn ViewHost>>,
     shared: Arc<Shared>,
     background: Arc<Background>,
     tabs: Vec<Tab>,
@@ -247,6 +255,8 @@ struct Terminal {
     held: Vec<Held>,
     /// The part of a line the wheel moved that is not a line yet.
     wheel: f32,
+    /// Where the bar of the scrollback stands.
+    history: History,
     /// The root of the project, for the paths of the links (RUN-3).
     root: Option<PathBuf>,
     /// The last link the core was asked about, and the file it found.
@@ -288,6 +298,7 @@ impl TerminalView {
             metrics: Metrics::estimate(font.size),
             font,
             host,
+            window: None,
             shared,
             background,
             tabs: Vec::new(),
@@ -303,6 +314,7 @@ impl TerminalView {
             selecting: false,
             held: Vec::new(),
             wheel: 0.,
+            history: History::default(),
             root: None,
             checked: None,
             marked: None,
@@ -380,6 +392,17 @@ impl NativeView for TerminalView {
                 .state
                 .try_borrow_mut()
                 .is_ok_and(|mut terminal| std::mem::take(&mut terminal.changed))
+    }
+
+    /// The bar of the scrollback goes where the screen went by the keys, the wheel, the output or another tab.
+    fn settle(&self, tx: &mut Tx) {
+        if let Some(offset) = self.guarded(None, Terminal::bar_behind) {
+            tx.scroll_to_instant(HISTORY, 0., offset);
+        }
+    }
+
+    fn host(&self, window: Rc<dyn ViewHost>) {
+        self.guarded((), |terminal| terminal.window = Some(window));
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
@@ -1318,6 +1341,36 @@ impl Terminal {
         true
     }
 
+    /// The bar of the scrollback moved. By the hand of a person: the screen goes there with it.
+    fn bar_moved(&mut self, at: ScrollPos) {
+        let height = self.metrics.cell.1;
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let Some(line) = self.history.moved(at, height, &tab.last) else {
+            return;
+        };
+        // The screen shows the line already, and nothing on its way to the view says otherwise.
+        if line == history::first_line(&tab.last) && !tab.fresh {
+            return;
+        }
+        // The end is the end of now: the program may have printed more since the last copy.
+        tab.session.change(match line < tab.last.history {
+            true => Change::ScrollTo(line),
+            false => Change::ScrollToBottom,
+        });
+        tab.fresh = true;
+        // The copy of the screen is taken when the window polls.
+        self.background.inbox.ring();
+    }
+
+    /// Where the bar has to go to show what the screen shows. While a new copy of the screen is on its way, the last one
+    /// says nothing of it.
+    fn bar_behind(&mut self) -> Option<f32> {
+        let tab = self.tabs.get(self.active).filter(|tab| !tab.fresh)?;
+        self.history.behind(self.metrics.cell.1, &tab.last)
+    }
+
     /// The focus came to the screen or left it: the cursor blinks only with it, and the input method is the screen's.
     fn focus(&mut self, focused: bool) {
         self.focused = focused;
@@ -1557,7 +1610,7 @@ impl Terminal {
             .fill(background)
             .child(self.tab_strip(look, state))
             .child(el().h(1.).w_full().fill(look.border()))
-            .child(self.screen(&palette, state));
+            .child(self.scrollback(look, &palette, state));
         if let Some(status) = self.status_line() {
             window = window.child(
                 text(status.clone())
@@ -1651,6 +1704,54 @@ impl Terminal {
             .child(el().px(4.).child(new_tab))
     }
 
+    /// The screen in the scrollback of its tab: what scrolls is as high as all the lines, and the screen stays at the top
+    /// of what is in sight, so that the bar of the window beside it says where the screen is.
+    fn scrollback(&mut self, look: &Look, palette: &Palette, state: &Rc<RefCell<Terminal>>) -> El {
+        let line_height = self.metrics.cell.1;
+        let height = match self.screen {
+            Some((_, height)) => height,
+            None => self.size.lines as f32 * line_height,
+        };
+        let above = self
+            .active_tab()
+            .map_or(0., |tab| tab.last.history as f32 * line_height);
+        let screen = self.screen(palette, state).h(height).sticky_top(0.);
+        let lines = col()
+            .key("terminal-lines")
+            .w_full()
+            .h(above + height)
+            .child(screen);
+        let bar_state = state.clone();
+        let viewport = col()
+            .key(HISTORY)
+            .w_full()
+            .h_full()
+            .min_h(0.)
+            .scroll(ScrollSpec::default())
+            .on_scroll_offset_handler(move |_, at, tx| {
+                // The view is built again when the window polls, and not for a bar that only moved.
+                tx.live_only();
+                guarded(&bar_state, (), |terminal| terminal.bar_moved(at));
+            })
+            .child(lines);
+        let viewport = match &self.window {
+            Some(window) => window.scroll_bar(viewport, false, look),
+            None => viewport,
+        };
+        let layout_state = state.clone();
+        col()
+            .key("terminal-place")
+            .grow(1.)
+            .min_h(0.)
+            .w_full()
+            .on_layout_any(move |[_, _, width, height], _tx| {
+                guarded(&layout_state, (), |terminal| {
+                    terminal.lay_out((width - LEFT).max(0.), height)
+                });
+            })
+            .child(viewport)
+    }
+
     /// The screen of the active tab: Rune's grid of its rows, the cursor and the link under the pointer over it, the
     /// caret of the input method, and the handlers of the keys, the mouse and the size.
     fn screen(&mut self, palette: &Palette, state: &Rc<RefCell<Terminal>>) -> El {
@@ -1693,8 +1794,6 @@ impl Terminal {
             .map(|tab| texts::message(&Message::new("window.screen").with("title", tab.title())));
         let mut screen = el()
             .key(SCREEN)
-            .grow(1.)
-            .min_h(0.)
             .w_full()
             .focusable(true)
             .no_focus_ring()
@@ -1791,7 +1890,6 @@ impl Terminal {
         let drag_state = state.clone();
         let move_state = state.clone();
         let wheel_state = state.clone();
-        let layout_state = state.clone();
         let focus_state = state.clone();
         screen
             .on_key_any(move |event, tx| {
@@ -1808,11 +1906,6 @@ impl Terminal {
             })
             .on_wheel_any(move |event, _tx| {
                 guarded(&wheel_state, false, |terminal| terminal.wheel(&event))
-            })
-            .on_layout_any(move |[_, _, width, height], _tx| {
-                guarded(&layout_state, (), |terminal| {
-                    terminal.lay_out((width - LEFT).max(0.), height)
-                });
             })
             .on_focus_change_any(move |focused, _tx| {
                 guarded(&focus_state, (), |terminal| terminal.focus(focused));

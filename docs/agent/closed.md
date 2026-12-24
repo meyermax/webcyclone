@@ -59,6 +59,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.rename` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
 | `project-tree.rename-to` | is the answer of the field of Rename…: it renames a file or a directory of the project | ask the person to rename it in the window Project |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
+| `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 
 ### The clipboard of the system: `control.clipboard`
 
@@ -75,6 +77,14 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path-from-content-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path-from-repository-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-path-or-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 
 ### A window where a person chooses, types or confirms: `dialogs.not-asked`
 
@@ -123,10 +133,29 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
+| `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
+| `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
+| `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
+| `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.find-history` | opens a list where a person chooses | read the file yourself |
+| `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
+| `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
+| `editor.surround-with` | opens a list where a person chooses | write the code around it into the file |
+| `editor.unwrap` | opens a list where a person chooses | take the code around it away in the file |
+| `editor.configure-gutter-icons` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.configure-sticky-lines` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.configure-breadcrumbs` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.configure-soft-wrap` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
+| `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
+| `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 
 ### While a document is not saved: `dialogs.not-asked`
 
-`editor.close-tab` and `editor.close-other-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
+`editor.close-tab`, `editor.close-other-tabs`, `editor.close-all-tabs`, `editor.close-all-but-pinned-tabs`, `editor.close-tabs-to-the-left`, `editor.close-tabs-to-the-right`, `editor.close-read-only-tabs` and `editor.close-unmodified-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
 
 ### The answers of questions: `commands.confirmation-only`
 

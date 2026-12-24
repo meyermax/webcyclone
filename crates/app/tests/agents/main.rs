@@ -15,6 +15,10 @@
 
 mod support;
 mod together;
+/// The commands that the parts of the editors bring.
+#[path = "../support/waiting.rs"]
+#[allow(dead_code)]
+mod waiting;
 
 mod acceptance;
 mod acceptance_6;

@@ -4,30 +4,51 @@
       "children": [
         {
           "actions": [
-            "click"
+            "scroll-up",
+            "scroll-down",
+            "set-scroll-offset"
           ],
           "children": [
             {
-              "name": "*greet.ts",
-              "role": "label"
-            },
-            {
               "actions": [
-                "click"
+                "click",
+                "context-menu",
+                "scroll-into-view"
               ],
-              "description": "Close the tab",
-              "key": "close-tab-1",
-              "name": "Close greet.ts",
-              "role": "button"
+              "children": [
+                {
+                  "actions": [
+                    "scroll-into-view"
+                  ],
+                  "name": "*greet.ts",
+                  "role": "label"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "scroll-into-view"
+                  ],
+                  "description": "Close the tab",
+                  "key": "close-tab-1",
+                  "name": "Close greet.ts",
+                  "role": "button"
+                }
+              ],
+              "description": "<project>/src/greet.ts",
+              "key": "tab-1",
+              "name": "src/greet.ts",
+              "role": "tab",
+              "states": [
+                "selected"
+              ],
+              "value": "modified"
             }
           ],
-          "key": "tab-1",
-          "name": "src/greet.ts",
-          "role": "tab",
+          "key": "editor-tabs-row-0",
+          "role": "scroll-view",
           "states": [
-            "selected"
-          ],
-          "value": "modified"
+            "clips"
+          ]
         }
       ],
       "key": "editor-tabs",
@@ -37,24 +58,22 @@
     {
       "children": [
         {
-          "actions": [
-            "scroll-up",
-            "scroll-down",
-            "set-scroll-offset"
-          ],
           "children": [
             {
               "actions": [
-                "scroll-into-view"
-              ],
-              "key": "editor-margin-1",
-              "role": "group"
-            },
-            {
-              "actions": [
-                "scroll-into-view"
+                "scroll-up",
+                "scroll-down",
+                "set-scroll-offset"
               ],
               "children": [
+                {
+                  "actions": [
+                    "context-menu",
+                    "scroll-into-view"
+                  ],
+                  "key": "editor-margin-1",
+                  "role": "group"
+                },
                 {
                   "actions": [
                     "scroll-into-view"
@@ -67,43 +86,61 @@
                       "children": [
                         {
                           "actions": [
-                            "click",
-                            "focus",
-                            "set-value",
-                            "replace-selected-text",
-                            "set-text-selection",
                             "scroll-into-view"
                           ],
-                          "key": "input",
-                          "name": "src/greet.ts",
-                          "role": "multiline-text-input",
-                          "states": [
-                            "focused"
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "context-menu",
+                                "set-value",
+                                "replace-selected-text",
+                                "set-text-selection",
+                                "scroll-into-view"
+                              ],
+                              "key": "input",
+                              "name": "src/greet.ts",
+                              "role": "multiline-text-input",
+                              "states": [
+                                "focused"
+                              ],
+                              "value": "// export const a = 1;\n"
+                            }
                           ],
-                          "value": "// export const a = 1;\n"
+                          "key": "code-pane",
+                          "role": "group"
                         }
                       ],
-                      "key": "code-pane",
+                      "key": "body",
                       "role": "group"
                     }
                   ],
-                  "key": "body",
+                  "key": "editor-text-1",
                   "role": "group"
                 }
               ],
-              "key": "editor-text-1",
-              "role": "group"
+              "key": "editor-scroll-1",
+              "role": "scroll-view",
+              "states": [
+                "clips"
+              ]
             }
           ],
-          "key": "editor-scroll-1",
-          "role": "scroll-view",
-          "states": [
-            "clips"
-          ]
+          "key": "editor-scroll-1-scroll-area",
+          "role": "group"
         }
       ],
       "key": "editor-body",
       "role": "group"
+    },
+    {
+      "actions": [
+        "context-menu"
+      ],
+      "key": "breadcrumbs",
+      "name": "Breadcrumbs",
+      "role": "navigation"
     }
   ],
   "key": "editors",

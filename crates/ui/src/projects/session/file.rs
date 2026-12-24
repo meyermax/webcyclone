@@ -11,10 +11,16 @@
 //! active-tab = "src/main.ts"
 //! window = { x = 240.0, y = 90.0, width = 1440.0, height = 900.0, display = "…" }
 //! tab = [{ path = "src/main.ts", line = 3, character = 4, scroll-x = 0.0, scroll-y = -120.0 }]
+//! splits = { axis = "row", share = 0.5, first = { tab = [{ … }], front = 0, current = true }, second = { … } }
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
+//! file-type = [{ path = "src/a.foo", language = "typescript" }]
+//! recent-file = [{ path = "src/main.ts", line = 3, character = 4 }]
+//! back = [{ path = "src/a.ts", line = 40, character = 0 }]
+//! forward = []
+//! here = { path = "src/main.ts", line = 3, character = 4 }
 //! ```
 //!
 //! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
@@ -40,6 +46,14 @@ use webcyclone_core::{
 };
 
 use crate::{
+    editor::{
+        history::{
+            KeptHistory, is_of_the_project,
+            places::{self, BACK_LIMIT},
+            recent::RECENT_LIMIT,
+        },
+        splits::layout::{Axis, Kept},
+    },
     shell::places::{KNOWN_WINDOWS, PlaceState},
     tool_windows::{KEPT_NODES, KeptTree},
 };
@@ -62,6 +76,12 @@ pub(crate) const REMEMBERED: usize = 50;
 
 /// How many tabs of a project are remembered.
 pub(crate) const TABS: usize = 200;
+
+/// How many files of a project are remembered with the type the person chose.
+pub(crate) const FILE_TYPES: usize = 200;
+
+/// How deep the splits in splits are that are remembered: deeper ones are read and written as if there were none.
+pub(crate) const DEPTH: usize = 16;
 
 const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
 itself; it holds no text of the documents.\n";
@@ -95,6 +115,10 @@ pub(crate) struct ProjectState {
     /// The tabs of the content that the tool windows with tabs in their titles showed, when not the first one
     /// (docs/decisions/0150).
     pub content_tabs: Vec<ContentTabState>,
+    /// The files whose type the person chose (Override File Type, E52, docs/decisions/0177), open or not.
+    pub file_types: Vec<FileTypeState>,
+    /// Recent Files and the places of Back and Forward (N3, docs/decisions/0185).
+    pub history: KeptHistory,
 }
 
 impl ProjectState {
@@ -107,6 +131,8 @@ impl ProjectState {
             window: None,
             trees: Vec::new(),
             content_tabs: Vec::new(),
+            file_types: Vec::new(),
+            history: KeptHistory::default(),
         }
     }
 }
@@ -118,6 +144,8 @@ pub(crate) struct TabPlace {
     pub caret: Position,
     /// How far its text is scrolled, 0 or more each way.
     pub scroll: (f32, f32),
+    /// Pinned in its bar (ED-08).
+    pub is_pinned: bool,
 }
 
 /// The tabs of a project in their order, and the one in front by its path.
@@ -125,6 +153,10 @@ pub(crate) struct TabPlace {
 pub(crate) struct TabPlaces {
     pub tabs: Vec<TabPlace>,
     pub active: Option<String>,
+    /// Which of them were in which split, each with a caret and a scroll of its own there (E26, docs/decisions/0177);
+    /// `None` without splits. The files of the tabs are in `tabs` all the same: a build that does not know the splits
+    /// opens them.
+    pub splits: Option<Kept<TabPlace>>,
 }
 
 /// How the tree of a tool window was left, by the id of the window.
@@ -139,6 +171,13 @@ pub(crate) struct TreeState {
 pub(crate) struct ContentTabState {
     pub window: String,
     pub tab: String,
+}
+
+/// The language the person chose for a file, by its name among the documents.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FileTypeState {
+    pub path: String,
+    pub language: String,
 }
 
 /// Where a window was: its top left corner from the top left one of its display, and the size of what it
@@ -280,14 +319,28 @@ pub(crate) fn own(file: &Path) -> Owner {
     }
 }
 
-/// The text of the file, [`LARGEST`] at most: when the set is bigger, the projects that are not open are
-/// left out, the ones closed longest ago first, then tabs of the open ones from the end of each.
+/// The text of the file, [`LARGEST`] at most: when the set is bigger, the places of Back and Forward of the projects
+/// that are not open are left out, then these projects, the ones closed longest ago first, then the places of the open
+/// ones, and their tabs, types of files and recent files from the end of each.
 pub(crate) fn text(saved: &Saved) -> String {
     let text = whole_text(saved);
     if (text.len() as u64) <= LARGEST {
         return text;
     }
     let mut smaller = saved.clone();
+    let is_open = |state: &ProjectState| saved.open.contains(&state.root);
+    let mut has_places = false;
+    for state in smaller.projects.iter_mut().filter(|state| !is_open(state)) {
+        has_places |= !(state.history.back.is_empty() && state.history.forward.is_empty());
+        state.history.back.clear();
+        state.history.forward.clear();
+    }
+    if has_places {
+        let text = whole_text(&smaller);
+        if (text.len() as u64) <= LARGEST {
+            return text;
+        }
+    }
     // The closed projects come after the open ones, the one closed longest ago last.
     while smaller.projects.len() > smaller.open.len()
         && smaller
@@ -305,13 +358,19 @@ pub(crate) fn text(saved: &Saved) -> String {
         for state in &mut smaller.projects {
             let kept = state.tabs.tabs.len() * 3 / 4;
             state.tabs.tabs.truncate(kept);
+            state.tabs.splits = None;
+            state.file_types.truncate(state.file_types.len() * 3 / 4);
+            state.history.back.clear();
+            state.history.forward.clear();
+            let kept = state.history.recent.len() * 3 / 4;
+            state.history.recent.truncate(kept);
         }
         let text = whole_text(&smaller);
-        let has_tabs = smaller
-            .projects
-            .iter()
-            .any(|state| !state.tabs.tabs.is_empty());
-        if (text.len() as u64) <= LARGEST || !has_tabs {
+        let has_more = smaller.projects.iter().any(|state| {
+            let recent = &state.history.recent;
+            !(state.tabs.tabs.is_empty() && state.file_types.is_empty() && recent.is_empty())
+        });
+        if (text.len() as u64) <= LARGEST || !has_more {
             return text;
         }
     }
@@ -391,17 +450,38 @@ fn project(table: &Table) -> Option<ProjectState> {
     let trees = trees.take(KNOWN_WINDOWS).collect();
     let content_tabs = list("content-tab").filter_map(content_tab);
     let content_tabs = content_tabs.take(KNOWN_WINDOWS).collect();
+    let file_types = list("file-type").filter_map(file_type);
+    let file_types = file_types.take(FILE_TYPES).collect();
+    let recent = list("recent-file").filter_map(place_in_file);
+    let ways = |key: &str| {
+        let mut places: Vec<_> = list(key).filter_map(place_in_file).collect();
+        // The next place is the last one.
+        places.drain(..places.len().saturating_sub(BACK_LIMIT));
+        places
+    };
+    let history = KeptHistory {
+        recent: recent.take(RECENT_LIMIT).collect(),
+        back: ways("back"),
+        forward: ways("forward"),
+        here: table
+            .get("here")
+            .and_then(Value::as_table)
+            .and_then(place_in_file),
+    };
     Some(ProjectState {
         root,
         tabs: TabPlaces {
             tabs,
             active: active.map(str::to_owned),
+            splits: splits(table.get("splits")),
         },
         places,
         windows,
         window,
         trees,
         content_tabs,
+        file_types,
+        history,
     })
 }
 
@@ -416,6 +496,10 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     }
     let tabs = state.tabs.tabs.iter().take(TABS).map(tab_table);
     table.insert("tab".into(), Value::Array(tabs.map(Value::Table).collect()));
+    let splits = state.tabs.splits.as_ref();
+    if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
+        table.insert("splits".into(), Value::Table(splits));
+    }
     let places = state.places.iter().map(place_table);
     table.insert(
         "place".into(),
@@ -431,7 +515,54 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     let content_tabs = state.content_tabs.iter().take(KNOWN_WINDOWS);
     let content_tabs = content_tabs.map(content_tab_table).map(Value::Table);
     table.insert("content-tab".into(), Value::Array(content_tabs.collect()));
+    if !state.file_types.is_empty() {
+        let types = state.file_types.iter().take(FILE_TYPES);
+        let types = types.map(file_type_table).map(Value::Table);
+        table.insert("file-type".into(), Value::Array(types.collect()));
+    }
+    let history = &state.history;
+    for (key, places) in [
+        ("recent-file", &history.recent),
+        ("back", &history.back),
+        ("forward", &history.forward),
+    ] {
+        if !places.is_empty() {
+            let places = places.iter().map(place_in_file_table).map(Value::Table);
+            table.insert(key.into(), Value::Array(places.collect()));
+        }
+    }
+    if let Some(here) = &history.here {
+        table.insert("here".into(), Value::Table(place_in_file_table(here)));
+    }
     Some(table)
+}
+
+/// A place in a file of the project: a name that is none of the project is left out.
+fn place_in_file(table: &Table) -> Option<places::Place> {
+    let path = table.get("path")?.as_str()?;
+    is_of_the_project(path).then(|| places::Place::new(path, position(table)))
+}
+
+fn place_in_file_table(place: &places::Place) -> Table {
+    let mut table = Table::new();
+    table.insert("path".into(), Value::String(place.path.clone()));
+    insert_position(&mut table, place.position);
+    table
+}
+
+/// The line and the column of an entry, 0 for one that is not there.
+fn position(table: &Table) -> Position {
+    let number = |key| {
+        let number = table.get(key).and_then(Value::as_integer).unwrap_or(0);
+        u32::try_from(number).unwrap_or(0)
+    };
+    Position::new(number("line"), number("character"))
+}
+
+fn insert_position(table: &mut Table, position: Position) {
+    for (key, number) in [("line", position.line), ("character", position.character)] {
+        table.insert(key.into(), Value::Integer(number.into()));
+    }
 }
 
 /// The tab of the content a tool window showed: a window or a tab without an id is left out.
@@ -447,6 +578,22 @@ fn content_tab_table(state: &ContentTabState) -> Table {
     let mut table = Table::new();
     table.insert("window".into(), Value::String(state.window.clone()));
     table.insert("tab".into(), Value::String(state.tab.clone()));
+    table
+}
+
+/// The type of a file: one without a name or a language is left out. A language that is not there any more colors nothing.
+fn file_type(table: &Table) -> Option<FileTypeState> {
+    let text = |key: &str| table.get(key)?.as_str().filter(|text| !text.is_empty());
+    Some(FileTypeState {
+        path: text("path")?.to_owned(),
+        language: text("language")?.to_owned(),
+    })
+}
+
+fn file_type_table(state: &FileTypeState) -> Table {
+    let mut table = Table::new();
+    table.insert("path".into(), Value::String(state.path.clone()));
+    table.insert("language".into(), Value::String(state.language.clone()));
     table
 }
 
@@ -493,25 +640,18 @@ fn tab(table: &Table) -> Option<TabPlace> {
     if path.is_empty() || Path::new(path).is_absolute() {
         return None;
     }
-    let number = |key| {
-        let number = table.get(key).and_then(Value::as_integer).unwrap_or(0);
-        u32::try_from(number).unwrap_or(0)
-    };
     Some(TabPlace {
         path: path.to_owned(),
-        caret: Position::new(number("line"), number("character")),
+        caret: position(table),
         scroll: (scroll(table.get("scroll-x")), scroll(table.get("scroll-y"))),
+        is_pinned: table.get("pinned").and_then(Value::as_bool) == Some(true),
     })
 }
 
 fn tab_table(tab: &TabPlace) -> Table {
     let mut table = Table::new();
     table.insert("path".into(), Value::String(tab.path.clone()));
-    table.insert("line".into(), Value::Integer(tab.caret.line.into()));
-    table.insert(
-        "character".into(),
-        Value::Integer(tab.caret.character.into()),
-    );
+    insert_position(&mut table, tab.caret);
     table.insert(
         "scroll-x".into(),
         Value::Float(0. - f64::from(tab.scroll.0)),
@@ -520,7 +660,96 @@ fn tab_table(tab: &TabPlace) -> Table {
         "scroll-y".into(),
         Value::Float(0. - f64::from(tab.scroll.1)),
     );
+    if tab.is_pinned {
+        table.insert("pinned".into(), Value::Boolean(true));
+    }
     table
+}
+
+/// The splits, when all of them can be read: a part of them would put the tabs together in another way.
+fn splits(value: Option<&Value>) -> Option<Kept<TabPlace>> {
+    let mut left = TABS;
+    let splits = split(value?.as_table()?, 0, &mut left)?;
+    matches!(splits, Kept::Division { .. }).then_some(splits)
+}
+
+/// A group of tabs or a room divided in two. `left`: how many tabs there may be more.
+fn split(table: &Table, depth: usize, left: &mut usize) -> Option<Kept<TabPlace>> {
+    if depth > DEPTH {
+        return None;
+    }
+    let Some(axis) = table.get("axis") else {
+        let mut tabs: Vec<TabPlace> = Vec::new();
+        let list = table.get("tab").and_then(Value::as_array)?;
+        for place in list.iter().filter_map(Value::as_table).filter_map(tab) {
+            // A group has one tab of a file.
+            if *left > 0 && !tabs.iter().any(|known| known.path == place.path) {
+                *left -= 1;
+                tabs.push(place);
+            }
+        }
+        let front = table.get("front").and_then(Value::as_integer);
+        let current = table.get("current").and_then(Value::as_bool);
+        return Some(Kept::Group {
+            tabs,
+            front: front.and_then(|at| usize::try_from(at).ok()).unwrap_or(0),
+            is_current: current.unwrap_or(false),
+        });
+    };
+    let axis = match axis.as_str()? {
+        "row" => Axis::Row,
+        "column" => Axis::Column,
+        _ => return None,
+    };
+    let mut half = |key: &str| {
+        let half = table.get(key)?.as_table()?;
+        split(half, depth + 1, left).map(Box::new)
+    };
+    Some(Kept::Division {
+        axis,
+        first: half("first")?,
+        second: half("second")?,
+        share: table.get("share").and_then(number).unwrap_or(0.5),
+    })
+}
+
+/// `None`: deeper than what is read.
+fn splits_table(splits: &Kept<TabPlace>, depth: usize) -> Option<Table> {
+    if depth > DEPTH {
+        return None;
+    }
+    let mut table = Table::new();
+    match splits {
+        Kept::Group {
+            tabs,
+            front,
+            is_current,
+        } => {
+            let tabs = tabs.iter().map(tab_table).map(Value::Table);
+            table.insert("tab".into(), Value::Array(tabs.collect()));
+            let front = i64::try_from(*front).unwrap_or(0);
+            table.insert("front".into(), Value::Integer(front));
+            table.insert("current".into(), Value::Boolean(*is_current));
+        }
+        Kept::Division {
+            axis,
+            share,
+            first,
+            second,
+        } => {
+            let axis = match axis {
+                Axis::Row => "row",
+                Axis::Column => "column",
+            };
+            table.insert("axis".into(), Value::String(axis.into()));
+            table.insert("share".into(), Value::Float(f64::from(*share)));
+            for (key, half) in [("first", first), ("second", second)] {
+                let half = splits_table(half, depth + 1)?;
+                table.insert(key.into(), Value::Table(half));
+            }
+        }
+    }
+    Some(table)
 }
 
 /// A scroll is 0 or less in the file, as the release on GPUI writes it; anything else is no scroll.
@@ -634,8 +863,10 @@ mod tests {
                     path: "src/main.ts".into(),
                     caret: Position::new(3, 4),
                     scroll: (2., 120.5),
+                    is_pinned: true,
                 }],
                 active: Some("src/main.ts".into()),
+                splits: None,
             },
             places: vec![PlaceState {
                 location: Dock::Bottom,
@@ -662,7 +893,147 @@ mod tests {
                 window: "git.log".into(),
                 tab: "console".into(),
             }],
+            file_types: vec![FileTypeState {
+                path: "src/a.foo".into(),
+                language: "typescript".into(),
+            }],
+            history: KeptHistory {
+                recent: vec![at("src/main.ts", 3, 4), at("src/a.ts", 41, 0)],
+                back: vec![at("src/b.ts", 7, 1), at("src/a.ts", 41, 0)],
+                forward: vec![at("src/c.ts", 0, 9)],
+                here: Some(at("src/main.ts", 3, 4)),
+            },
         }
+    }
+
+    fn at(path: &str, line: u32, character: u32) -> places::Place {
+        places::Place::new(path, Position::new(line, character))
+    }
+
+    /// N3, REL-3: the history is read as it was written, an entry that is no place of a file of the project is left out,
+    /// and there is no more of it than its limits: the last places, the first files.
+    #[test]
+    fn n3_rel3_the_history_is_kept() {
+        let left = state("/work/a");
+        let read = project(&text_of_project(&left).parse().unwrap());
+        assert_eq!(read.map(|read| read.history), Some(left.history));
+        let nothing = text_of_project(&ProjectState::new("/work/a".into()));
+        assert!(!nothing.contains("recent-file") && !nothing.contains("back"));
+
+        let broken = "root = \"/work/a\"\nhere = { path = \"../out.ts\" }\nforward = 3\n\
+             recent-file = [{ path = \"/etc/hosts\" }, { line = 1 }, 3, { path = \"\" }, { path = \"a/../../b\" }, \
+             { path = \"b.ts\", line = -1, character = \"x\" }]\n\
+             back = [{ path = \"a.ts\", line = 2 }, { path = 7 }]\n";
+        let read = project(&broken.parse().unwrap()).unwrap().history;
+        let expected = KeptHistory {
+            recent: vec![at("b.ts", 0, 0)],
+            back: vec![at("a.ts", 2, 0)],
+            ..KeptHistory::default()
+        };
+        assert_eq!(read, expected);
+
+        let many = |count: usize| (0..count as u32).map(|n| at("a.ts", n, 0)).collect();
+        let mut left = left_with(many(RECENT_LIMIT + 5), many(BACK_LIMIT + 5));
+        left.history.forward = many(BACK_LIMIT + 7);
+        let read = project(&text_of_project(&left).parse().unwrap());
+        let read = read.unwrap().history;
+        assert_eq!(read.recent, left.history.recent[..RECENT_LIMIT]);
+        assert_eq!(read.back, left.history.back[5..], "the next ones");
+        assert_eq!(read.forward, left.history.forward[7..]);
+    }
+
+    fn left_with(recent: Vec<places::Place>, back: Vec<places::Place>) -> ProjectState {
+        let history = KeptHistory {
+            recent,
+            back,
+            ..KeptHistory::default()
+        };
+        ProjectState {
+            history,
+            ..ProjectState::new("/work/a".into())
+        }
+    }
+
+    /// N3, REL-3: a set that is too big loses the places of the closed projects before any project, and then the ones of
+    /// the open projects before the file is given up.
+    #[test]
+    fn n3_rel3_the_places_go_first_when_the_set_is_too_big() {
+        let long = |n: usize| {
+            at(
+                &format!("packages/web-client/src/features/checkout/components/step-{n:03}.tsx"),
+                1234,
+                56,
+            )
+        };
+        let with = |n: usize| ProjectState {
+            root: format!("/work/{n:02}").into(),
+            ..left_with(
+                (0..RECENT_LIMIT).map(long).collect(),
+                (0..3 * BACK_LIMIT).map(long).collect(),
+            )
+        };
+        let mut saved = Saved {
+            open: vec![with(0).root, with(1).root],
+            active: None,
+            projects: (0..REMEMBERED).map(with).collect(),
+        };
+        assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
+        let Read::Saved(read) = parse(&text(&saved)) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED, "no project is forgotten");
+        for (at, state) in read.projects.iter().enumerate() {
+            let back = if at < 2 { BACK_LIMIT } else { 0 };
+            let history = &state.history;
+            assert_eq!((history.recent.len(), history.back.len()), (50, back));
+        }
+
+        saved.open = saved.projects.iter().map(|one| one.root.clone()).collect();
+        let written = text(&saved);
+        assert!(written.len() as u64 <= LARGEST, "{} bytes", written.len());
+        let Read::Saved(read) = parse(&written) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED);
+        assert!(!read.projects[0].history.recent.is_empty());
+    }
+
+    /// E52, REL-3: the types of the files are read as they were written, an entry without a name or a language is left out,
+    /// and there are no more of them than the limit, in the file and in the text of a set that is too big.
+    #[test]
+    fn e52_rel3_the_types_of_the_files_are_kept() {
+        let left = state("/work/a");
+        let read = project(&text_of_project(&left).parse().unwrap());
+        assert_eq!(read.map(|read| read.file_types), Some(left.file_types));
+        let nothing = ProjectState::new("/work/a".into());
+        assert!(!text_of_project(&nothing).contains("file-type"));
+        let broken = "root = \"/work/a\"\nfile-type = [{ path = \"a\" }, { language = \"css\" }, 3, \
+             { path = \"\", language = \"css\" }, { path = \"b\", language = \"css\" }]\n";
+        let read = project(&broken.parse().unwrap()).unwrap().file_types;
+        let paths: Vec<_> = read.iter().map(|one| one.path.as_str()).collect();
+        assert_eq!(paths, ["b"]);
+
+        let many = (0..FILE_TYPES + 50).map(|n| FileTypeState {
+            path: format!("packages/web-client/src/features/checkout/components/step-{n:03}.foo"),
+            language: "typescriptreact".into(),
+        });
+        let many: Vec<_> = many.collect();
+        let with = |root: String| ProjectState {
+            file_types: many.clone(),
+            ..ProjectState::new(root.into())
+        };
+        let read = project(&text_of_project(&with("/work/a".into())).parse().unwrap());
+        assert_eq!(read.map(|read| read.file_types.len()), Some(FILE_TYPES));
+        let projects: Vec<_> = (0..REMEMBERED)
+            .map(|n| with(format!("/work/{n}")))
+            .collect();
+        let saved = Saved {
+            open: projects.iter().map(|state| state.root.clone()).collect(),
+            active: None,
+            projects,
+        };
+        assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
+        assert!(text(&saved).len() as u64 <= LARGEST);
     }
 
     /// UI-25, REL-3 (docs/decisions/0150): the tab of the content a window showed is kept by the ids of the window and
@@ -720,6 +1091,105 @@ mod tests {
     fn text_of_project(state: &ProjectState) -> String {
         let table = project_table(state).unwrap();
         toml::to_string(&table).unwrap()
+    }
+
+    fn group(paths: &[&str], front: usize, is_current: bool) -> Kept<TabPlace> {
+        let tab = |(at, path): (usize, &&str)| TabPlace {
+            path: (*path).into(),
+            caret: Position::new(at as u32 + 1, 2),
+            scroll: (0., 18.5),
+            is_pinned: at == 0,
+        };
+        Kept::Group {
+            tabs: paths.iter().enumerate().map(tab).collect(),
+            front,
+            is_current,
+        }
+    }
+
+    fn division(axis: Axis, share: f32, halves: [Kept<TabPlace>; 2]) -> Kept<TabPlace> {
+        let [first, second] = halves.map(Box::new);
+        Kept::Division {
+            axis,
+            share,
+            first,
+            second,
+        }
+    }
+
+    /// E26, REL-3: the splits are read as they were written, with a caret and a scroll for each tab; without them the file
+    /// says nothing of them.
+    #[test]
+    fn e26_rel3_the_splits_are_read_back_as_they_were_written() {
+        let below = division(
+            Axis::Column,
+            0.25,
+            [
+                group(&["b.ts"], 0, true),
+                group(&["a.ts", "c.ts"], 1, false),
+            ],
+        );
+        let splits = division(Axis::Row, 0.5, [group(&["a.ts"], 0, false), below]);
+        let mut left = state("/work/a");
+        assert!(!text_of_project(&left).contains("splits"));
+        left.tabs.splits = Some(splits);
+        let read = project(&text_of_project(&left).parse().unwrap());
+        assert_eq!(read, Some(left));
+    }
+
+    /// E26: splits that somebody broke by hand are none, and the tabs open without them; what can be a mistake of one tab
+    /// is left out.
+    #[test]
+    fn e26_rel3_broken_splits_are_none() {
+        let read = |splits: &str| {
+            let text =
+                format!("root = \"/work/a\"\ntab = [{{ path = \"a.ts\" }}]\nsplits = {splits}\n");
+            let read = project(&text.parse().unwrap()).expect("the project is read");
+            assert_eq!(read.tabs.tabs.len(), 1);
+            read.tabs.splits
+        };
+        let half = "{ tab = [{ path = \"a.ts\" }, { path = \"a.ts\" }, { path = \"/etc/x\" }, 3], front = -1 }";
+        let whole = format!("{{ axis = \"row\", first = {half}, second = {half} }}");
+        let Some(Kept::Division { share, first, .. }) = read(&whole) else {
+            panic!("the splits are read");
+        };
+        assert_eq!(share, 0.5);
+        let Kept::Group { tabs, front, .. } = *first else {
+            panic!("a group");
+        };
+        let paths: Vec<_> = tabs.iter().map(|tab| tab.path.as_str()).collect();
+        assert_eq!((paths, front), (vec!["a.ts"], 0));
+        for broken in [
+            "3".to_owned(),
+            half.to_owned(),
+            format!("{{ axis = \"row\", first = {half} }}"),
+            format!("{{ axis = \"depth\", first = {half}, second = {half} }}"),
+            format!("{{ axis = \"row\", first = {{}}, second = {half} }}"),
+        ] {
+            assert_eq!(read(&broken), None, "{broken}");
+        }
+    }
+
+    /// E26: splits deeper than what is read are not written, and a file with them does not make the reading go deep.
+    #[test]
+    fn e26_rel3_the_depth_of_the_splits_has_a_limit() {
+        let nested = |depth: usize| {
+            (0..depth).fold(group(&["a.ts"], 0, true), |inner, _| {
+                division(Axis::Row, 0.5, [group(&["b.ts"], 0, false), inner])
+            })
+        };
+        assert!(splits_table(&nested(DEPTH), 0).is_some());
+        assert_eq!(splits_table(&nested(DEPTH + 1), 0), None);
+        let leaf = "{ tab = [{ path = \"a.ts\" }] }";
+        let written = |depth: usize| {
+            let text = (0..depth).fold(leaf.to_owned(), |inner, _| {
+                format!("{{ axis = \"row\", first = {leaf}, second = {inner} }}")
+            });
+            let table: Table = format!("splits = {text}").parse().unwrap();
+            splits(table.get("splits")).is_some()
+        };
+        assert!(written(DEPTH));
+        assert!(!written(DEPTH + 1));
     }
 
     /// REL-3: what is written is read back the same.
@@ -869,12 +1339,14 @@ mod tests {
             ),
             caret: Position::new(1234, 56),
             scroll: (0., 45678.5),
+            is_pinned: true,
         };
         let project = |n: usize| ProjectState {
             root: format!("/Users/someone/work/clients/project-number-{n:02}").into(),
             tabs: TabPlaces {
                 tabs: (0..TABS).map(tab).collect(),
                 active: Some(tab(7).path),
+                splits: None,
             },
             ..state("/work/x")
         };

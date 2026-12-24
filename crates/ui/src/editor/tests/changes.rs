@@ -36,6 +36,7 @@ use crate::{
     editor::{
         changes::{self, LONGEST_WAIT, PANEL_LINES, TYPING_PAUSE},
         changes_view::{self, PANEL, REVERT, RULER, RULER_MARKS, SHOW_DIFF, STRIP, bar_key},
+        code_view::rows::Rows,
         plugin::{NEXT_CHANGE, PREVIOUS_CHANGE, REVERT_CHANGE, UNDO},
         view,
     },
@@ -414,7 +415,7 @@ fn rs2_git1_a_bar_is_as_high_as_its_lines() {
             new: 12..13,
         },
     ];
-    let pieces = changes_view::pieces(&groups, 10., 40);
+    let pieces = changes_view::pieces(&groups, 10., &Rows::new(40, [], []));
     let shown: Vec<_> = pieces
         .iter()
         .map(|piece| (piece.height, piece.group))
@@ -1083,7 +1084,10 @@ fn sa_git1_nav7_a_revert_moves_the_places_of_back() {
 #[test]
 fn sa_nav7_git1_a_jump_sideways_shows_the_place_beside_the_marks() {
     let long = format!("{}end\n", "word ".repeat(200));
-    let project = TestProject::new().file(NOTES, &format!("added\n{long}"));
+    // The files of notes wrap by the settings: nothing is to the right then.
+    let project = TestProject::new()
+        .file(NOTES, &format!("added\n{long}"))
+        .settings("[editor]\nsoft-wrap = false\n");
     let mut rt = window(&project);
     SampleVcs::with(NOTES, long.as_bytes()).register(&rt, true);
     open(&mut rt, NOTES);

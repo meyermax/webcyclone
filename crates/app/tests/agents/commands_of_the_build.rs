@@ -5,7 +5,7 @@
 //! menus, keys, buttons of the tool windows, fields, questions, notifications — and the ones their code runs.
 //!
 //! The keys of the default keymap whose command comes with a later stage have a list of their own
-//! (`tests/palettes/places.rs`, `golden/keys-without-an-action.txt`).
+//! (`tests/palettes/places.rs`, `tests/support/waiting.rs`).
 
 use std::{
     collections::BTreeSet,
@@ -188,7 +188,7 @@ fn rs13_the_code_of_the_plugins_names_only_what_the_others_have() {
 }
 
 /// RS-13: a command of the window that is registered and that the window on Rune does not do yet answers `ui.no-window`:
-/// the splits of the editor and Find in Files, of the stage S6. No built-in plugin names one, in its menus or in its code:
+/// Find in Files, of the stage S6. No built-in plugin names one, in its menus or in its code:
 /// an item that cannot work is not shown.
 #[test]
 fn rs13_no_plugin_names_what_the_window_does_not_do_yet() {
@@ -226,17 +226,7 @@ fn rs13_no_plugin_names_what_the_window_does_not_do_yet() {
 }
 
 /// The commands of the window that the station S6 brings (docs/plans/stage-s.md). It takes them from here.
-const OF_THE_STAGE_S6: &[&str] = &[
-    "ui.find-in-files",
-    "ui.move-to-next-split",
-    "ui.next-split",
-    "ui.open-in-find-window",
-    "ui.previous-split",
-    "ui.split-and-move-down",
-    "ui.split-and-move-left",
-    "ui.split-and-move-right",
-    "ui.split-and-move-up",
-];
+const OF_THE_STAGE_S6: &[&str] = &["ui.find-in-files", "ui.open-in-find-window"];
 
 /// Whether a plugin contributes something with this id.
 fn has(registry: &Registry, id: &str) -> bool {

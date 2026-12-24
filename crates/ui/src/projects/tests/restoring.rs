@@ -77,6 +77,81 @@ fn rs3_rel3_ui8_two_projects_open_again_as_they_were_left() {
     assert_eq!(person.recent(), [b.root(), a.root()]);
 }
 
+/// E26, REL-3: the splits come back with the tabs of each, a document that was in two of them in both, each tab with its
+/// caret, and the person works where they did.
+#[test]
+fn e26_rel3_the_splits_come_back() {
+    let person = Person::new();
+    let a = Directory::new("a")
+        .file("one.ts", "let one = 1;\nlet two = 2;\nlet three = 3;\n")
+        .file("two.ts", &"let line;\n".repeat(200))
+        .file("three.ts", "let three;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open_file("three.ts");
+    desk.open_file("one.ts");
+    put_caret(&mut desk.front().rt, 2, 4);
+    // The window does a command after the core: what comes next waits for the splits.
+    let run = |desk: &mut Desk, command: &str, after: &str| {
+        let project = desk.front().rt.state.project.clone().unwrap();
+        project
+            .host
+            .commands
+            .execute(command.into(), Vec::new())
+            .unwrap();
+        desk.wait(after, |desk| {
+            desk.front().rt.state.editor.groups_shown() == after
+        });
+        crate::testing::settle(&mut desk.front().rt, 3);
+    };
+    run(
+        &mut desk,
+        editor::splits::commands::SPLIT_RIGHT,
+        "[three.ts one.ts*] | [one.ts*!]",
+    );
+    put_caret(&mut desk.front().rt, 1, 1);
+    desk.open_file("two.ts");
+    desk.open_file("one.ts");
+    run(
+        &mut desk,
+        editor::splits::commands::SPLIT_DOWN,
+        "[three.ts one.ts*] | ([one.ts* two.ts] / [one.ts*!])",
+    );
+    put_caret(&mut desk.front().rt, 0, 3);
+    let shape = "[three.ts one.ts*] | ([one.ts*! two.ts] / [one.ts*])";
+    run(&mut desk, crate::plugin::PREVIOUS_SPLIT, shape);
+    // The caret of each tab in front, in the order of the groups.
+    let carets = |rt: &Runtime<State>| -> Vec<Position> {
+        let editor = &rt.state.editor;
+        let groups = editor::splits::kept::kept(editor, &|tab| Some(editor::caret_of(tab)));
+        let mut carets = Vec::new();
+        groups
+            .expect("splits")
+            .each(&mut |caret| carets.push(*caret));
+        carets
+    };
+    assert_eq!(desk.front().rt.state.editor.groups_shown(), shape);
+    let at = |line, character| Position::new(line, character);
+    let left = [at(0, 0), at(2, 4), at(1, 1), at(0, 0), at(0, 3)];
+    assert_eq!(carets(&desk.front().rt), left);
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the splits", |desk| {
+        desk.front().rt.state.editor.groups_shown() == shape
+    });
+    let window = &mut desk.front().rt;
+    crate::testing::settle(window, 3);
+    assert_eq!(window.state.editor.groups_shown(), shape);
+    assert_eq!(carets(window), left);
+    assert_eq!(window.state.editor.tabs.len(), 3, "one document for a file");
+    let front = window.state.editor.front().unwrap();
+    assert_eq!(
+        (front.name.as_str(), editor::caret_of(front)),
+        ("one.ts", at(1, 1))
+    );
+    assert_eq!(messages(window), Vec::<String>::new());
+}
+
 /// REL-3: the person goes to another application while the tab of the last run is on its way to its scroll: the set gets
 /// the scroll it had, not the top of the text.
 #[test]
@@ -562,4 +637,131 @@ fn rs3_rel3_rel1_a_refused_set_is_said_once_and_written_when_it_can_be() {
         let text = std::fs::read_to_string(person.set()).unwrap_or_default();
         text.contains("/b\"")
     });
+}
+
+/// ED-08, REL-3: the pinned tabs are pinned after a start too; with splits, in the split where they were.
+#[test]
+fn e24_rel3_the_pinned_tabs_come_back() {
+    let person = Person::new();
+    let a = Directory::new("a")
+        .file("one.ts", "let one;\n")
+        .file("two.ts", "let two;\n")
+        .file("three.ts", "let three;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    for name in ["one.ts", "two.ts", "three.ts"] {
+        desk.open_file(name);
+    }
+    // The tabs of every split, one after another, `^` is a pinned one.
+    let pins = |rt: &Runtime<State>| -> Vec<String> {
+        let editor = &rt.state.editor;
+        let name = |tab: &editor::tab::Tab| {
+            let pin = if editor.is_pinned(tab.id) { "^" } else { "" };
+            format!("{}{pin}", tab.name)
+        };
+        let mut names = Vec::new();
+        match editor::splits::kept::kept(editor, &|tab| Some(name(tab))) {
+            Some(mut splits) => splits.each(&mut |tab| names.push(tab.clone())),
+            None => {
+                let tabs = editor::splits::kept::documents(editor).into_iter();
+                names.extend(tabs.map(name));
+            }
+        }
+        names
+    };
+    desk.front().rt.update(|s, _| {
+        for name in ["three.ts", "two.ts"] {
+            let id = s.editor.named(name).expect("a tab").id;
+            s.editor.pin(id);
+        }
+    });
+    let left = ["three.ts^", "two.ts^", "one.ts"];
+    assert_eq!(pins(&desk.front().rt), left);
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the pins", |desk| pins(&desk.front().rt) == left);
+    // The same file in two splits, pinned in the second one only.
+    desk.front().rt.update(|s, _| {
+        for name in ["three.ts", "two.ts"] {
+            let id = s.editor.named(name).expect("a tab").id;
+            editor::tabs::pins::turn(&mut s.editor, id);
+        }
+    });
+    let project = desk.front().rt.state.project.clone().unwrap();
+    let split = editor::splits::commands::SPLIT_RIGHT.to_owned();
+    project.host.commands.execute(split, Vec::new()).unwrap();
+    desk.wait("two splits", |desk| pins(&desk.front().rt).len() == 4);
+    desk.front().rt.update(|s, _| {
+        let front = s.editor.front().expect("a tab in front").id;
+        s.editor.pin(front);
+    });
+    let left = pins(&desk.front().rt);
+    let of_the_first = left[..3].join(" ");
+    assert!(
+        !of_the_first.contains('^') && left[3] == "three.ts^",
+        "{left:?}"
+    );
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the pins of the splits", |desk| {
+        pins(&desk.front().rt) == left
+    });
+}
+
+/// E52, REL-3: Override File Type holds after a start, for a tab that comes back and for a file that opens later; a file
+/// whose name says its type again has it from the name.
+#[test]
+fn e52_rel3_the_type_the_person_chose_comes_back() {
+    use crate::editor::{kinds::lists, menu::view::item_key};
+    let person = Person::new();
+    let a = Directory::new("a")
+        .file("one.foo", "let one;\n")
+        .file("two.foo", "let two;\n")
+        .file("three.foo", "let three;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let choose = |desk: &mut Desk, file: &str, row: &str, language: &str| {
+        desk.open_file(file);
+        let project = desk.front().rt.state.project.clone().unwrap();
+        let command = lists::OVERRIDE_FILE_TYPE.to_owned();
+        project.host.commands.execute(command, Vec::new()).unwrap();
+        desk.wait("the list", |desk| {
+            desk.front().rt.state.editor.parts.menu.open.is_some()
+        });
+        crate::testing::settle(&mut desk.front().rt, 3);
+        click(&mut desk.front().rt, &item_key(row));
+        desk.wait("the type", |desk| language_of(&desk.front().rt) == language);
+    };
+    let css = lists::type_row("css");
+    choose(&mut desk, "three.foo", &css, "css");
+    choose(&mut desk, "three.foo", "by-the-name", "plaintext");
+    choose(&mut desk, "two.foo", &css, "css");
+    desk.front().rt.update(|s, _| {
+        for name in ["two.foo", "three.foo"] {
+            let id = s.editor.named(name).expect("a tab").id;
+            editor::ask_to_close(&mut s.editor, id);
+        }
+    });
+    choose(
+        &mut desk,
+        "one.foo",
+        &lists::type_row("typescript"),
+        "typescript",
+    );
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the tab", |desk| {
+        desk.front().rt.state.editor.front().is_some()
+    });
+    assert_eq!(tabs(&desk.front().rt).0.len(), 1, "the others are closed");
+    assert_eq!(language_of(&desk.front().rt), "typescript");
+    desk.open_file("two.foo");
+    assert_eq!(language_of(&desk.front().rt), "css");
+    desk.open_file("three.foo");
+    assert_eq!(language_of(&desk.front().rt), "plaintext");
+}
+
+fn language_of(rt: &Runtime<State>) -> &str {
+    &rt.state.editor.front().expect("a tab in front").language
 }

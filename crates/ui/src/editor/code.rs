@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use rune::Color;
+use rune::{Color, El, Span, rich};
 use rune_kit::syntax::{Highlighter, Paint, Syntax, SyntaxSession, SyntaxTheme};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{CodeColors, CodeKinds, Look};
@@ -213,7 +213,7 @@ pub fn code_colors() -> CodeColors {
 
 /// The kinds of the tokens of a whole text. A session of Rune reads it, not the highlighter of the editor, which colors
 /// the first 128 KiB of a text only.
-fn kinds_of(language: &str, text: &str) -> CodeKinds {
+pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
     let Some(lexer) = lexer_of(language) else {
         return Vec::new();
     };
@@ -242,6 +242,17 @@ fn kinds_of(language: &str, text: &str) -> CodeKinds {
         }
     }
     kinds
+}
+
+/// A line of code outside of a field, with its words of the kinds [`kinds_of`] found.
+pub fn line(line: String, kinds: &CodeKinds, look: &Look) -> El {
+    let theme = syntax_theme(look);
+    let spans = kinds.iter().map(|(at, kind)| {
+        let color = theme.color(KINDS[usize::from(*kind)]);
+        Span::new(at.start, at.end).color(color)
+    });
+    let spans = spans.collect();
+    rich(line, spans).color(look.text())
 }
 
 #[cfg(test)]

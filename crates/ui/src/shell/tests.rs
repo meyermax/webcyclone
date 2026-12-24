@@ -10,6 +10,7 @@ use rune::{Color, Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::{
     HIDES_AFTER, ShownOperation, ShownText,
     api::{
+        documents::Indentation,
         errors::ApiError,
         notifications::Notifications as _,
         status_bar::{Status, StatusBar as _, StatusLevel},
@@ -737,6 +738,11 @@ fn ru8_ui7_the_items_of_the_status_bar_are_on_their_sides_by_their_order() {
             carets: 1,
             encoding: "UTF-8".into(),
             line_breaks: "LF".into(),
+            indentation: Indentation {
+                size: 4,
+                tabs: false,
+            },
+            is_locked: false,
         });
     });
     settle(&mut rt, 2);
@@ -830,6 +836,11 @@ fn ru8_ui7_the_caret_says_where_it_is_what_is_selected_and_how_many_carets() {
         carets,
         encoding: "UTF-8".into(),
         line_breaks: "LF".into(),
+        indentation: Indentation {
+            size: 4,
+            tabs: false,
+        },
+        is_locked: false,
     };
     assert_eq!(status(0, 1).caret_text(), "12:5");
     assert_eq!(status(1, 1).caret_text(), "12:5 (1 char)");

@@ -1,0 +1,258 @@
+//! The menus of the view of the code (E17, E36, docs/decisions/0180): of the problems in the corner, of the numbers of the
+//! lines. An item runs a command, turns a setting or sets one of its choices, and has a check beside what is so now. The
+//! text keeps the focus, so the keys of the menu come through the keys of the text ([`key`]).
+
+use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
+use webcyclone_core::api::values::Value;
+use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
+
+use super::settings;
+use crate::{
+    editor::kinds::level::{self, Level},
+    icons,
+    tool_windows::shown_keys,
+    window::State,
+};
+
+/// The key of the open menu.
+pub const MENU: &str = "code-view-menu";
+const WIDTH: f32 = 240.;
+const ROW: f32 = 26.;
+const CHECK: f32 = 14.;
+
+/// The key of an item by its place among the items, from zero.
+pub fn item_key(at: usize) -> String {
+    format!("{MENU}-{at}")
+}
+
+/// What an item does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Command(&'static str),
+    /// Writes a value of a setting.
+    Set(&'static str, Value),
+    /// How many of the problems the file in front shows.
+    Highlight(Level),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub title: String,
+    pub is_checked: bool,
+    pub act: Act,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Line {
+    Separator,
+    /// The name of the items below it.
+    Title(String),
+    Item(Item),
+}
+
+/// Where a menu hangs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// A point of the window.
+    At(f32, f32),
+    /// Under an element.
+    Under(String),
+}
+
+/// The menu while it is open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Menu {
+    pub place: Place,
+    pub lines: Vec<Line>,
+    /// The item the keys moved to, by its place among the items.
+    pub highlighted: Option<usize>,
+}
+
+impl Menu {
+    pub fn new(place: Place, lines: Vec<Line>) -> Self {
+        Self {
+            place,
+            lines,
+            highlighted: None,
+        }
+    }
+
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.lines.iter().filter_map(|line| match line {
+            Line::Item(item) => Some(item),
+            _ => None,
+        })
+    }
+}
+
+/// An item that turns a setting.
+pub fn switch(s: &State, title: String, key: &'static str) -> Line {
+    let link = s.editor.link.as_ref();
+    let is_on = link.is_some_and(|link| settings::is_on(&link.settings, key));
+    Line::Item(Item {
+        title,
+        is_checked: is_on,
+        act: Act::Set(key, Value::Boolean(!is_on)),
+    })
+}
+
+/// An item that sets one of the choices of a setting.
+pub fn choice(s: &State, title: String, key: &'static str, value: &str) -> Line {
+    let link = s.editor.link.as_ref();
+    let now = link.map(|link| settings::choice(&link.settings, key));
+    Line::Item(Item {
+        title,
+        is_checked: now.as_deref() == Some(value),
+        act: Act::Set(key, Value::Text(value.to_owned())),
+    })
+}
+
+/// An item that runs a command.
+pub fn command(title: String, id: &'static str) -> Line {
+    Line::Item(Item {
+        title,
+        is_checked: false,
+        act: Act::Command(id),
+    })
+}
+
+fn close(s: &mut State) {
+    s.editor.parts.code_view.menu = None;
+}
+
+/// An item was chosen: the menu closes, then what the item says is done.
+fn choose(s: &mut State, at: usize, tx: &mut Tx) {
+    let Some(menu) = s.editor.parts.code_view.menu.take() else {
+        return;
+    };
+    let act = menu.items().nth(at).map(|item| item.act.clone());
+    match act {
+        Some(Act::Command(command)) => {
+            crate::editor::take_focus(&mut s.editor);
+            let context = crate::palettes::place_keys(s, tx);
+            crate::palettes::run_bound(s, command, &context, tx);
+        }
+        Some(Act::Set(key, value)) => settings::set(s, key, value),
+        Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
+        None => {}
+    }
+}
+
+/// The keys of the open menu: Escape closes it, the arrows go over its items, round, Enter chooses one. The other keys are
+/// not the text's either while it is open.
+pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(menu) = &mut s.editor.parts.code_view.menu else {
+        return false;
+    };
+    // A menu has an item at least.
+    let count = menu.items().count().max(1);
+    match event.key {
+        Key::Escape => close(s),
+        Key::Down => menu.highlighted = Some(menu.highlighted.map_or(0, |at| (at + 1) % count)),
+        Key::Up => {
+            menu.highlighted = Some(
+                menu.highlighted
+                    .unwrap_or(0)
+                    .checked_sub(1)
+                    .unwrap_or(count - 1),
+            )
+        }
+        Key::Enter => {
+            if let Some(at) = menu.highlighted {
+                choose(s, at, tx);
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+/// The open menu, over the window.
+pub fn overlay(s: &State) -> Option<El> {
+    let open = s.editor.parts.code_view.menu.as_ref()?;
+    let look = &s.look;
+    let menu = col()
+        .key(MENU)
+        .role("menu")
+        .min_w(WIDTH)
+        .padding(4.)
+        .radius(8.)
+        .fill(look.popup())
+        .border(1., look.border())
+        .instant_changes()
+        .on_escape(|s: &mut State, _: &mut Tx| close(s))
+        // A press elsewhere closes it.
+        .on_any_press(|s: &mut State, _button, at, _: &mut Tx| {
+            if !(0. ..=at.w).contains(&at.x) || !(0. ..=at.h).contains(&at.y) {
+                close(s);
+            }
+        });
+    let menu = match &open.place {
+        Place::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
+        Place::Under(element) => menu.anchored(element.as_str(), Side::Bottom, Align::End, 4.),
+    };
+    let mut at = 0;
+    let lines = open.lines.iter().map(|line| match line {
+        Line::Separator => el()
+            .role("separator")
+            .h(1.)
+            .my(4.)
+            .mx(4.)
+            .fill(look.border()),
+        Line::Title(title) => row().h(ROW).px(8.).center_y().child(
+            text(title.clone())
+                .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+                .color(look.muted()),
+        ),
+        Line::Item(item) => {
+            let made = item_row(s, item, at, open.highlighted == Some(at), look);
+            at += 1;
+            made
+        }
+    });
+    Some(menu.anchored_margin(8.).children(lines))
+}
+
+fn item_row(s: &State, item: &Item, at: usize, is_highlighted: bool, look: &Look) -> El {
+    let check = match item.is_checked {
+        true => icons::glyph(Glyph::Check).element(look.dark, CHECK, Some(look.text())),
+        false => el().size(CHECK, CHECK),
+    };
+    let keys = match (&item.act, &s.project) {
+        (Act::Command(command), Some(project)) => {
+            let keymap = project.keymap.keymap();
+            keymap.shortcuts(command).first().map(shown_keys)
+        }
+        _ => None,
+    };
+    let title = text(item.title.clone())
+        .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+        .color(look.text());
+    let mut row = row()
+        .key(item_key(at))
+        .role("menuitem")
+        .label(item.title.clone())
+        .says_checked(item.is_checked)
+        .w_full()
+        .h(ROW)
+        .px(8.)
+        .gap(8.)
+        .center_y()
+        .radius(4.)
+        .hover(look.hover())
+        .preserve_focus_on_press(true)
+        .on_press(move |s: &mut State, tx: &mut Tx| choose(s, at, tx))
+        .child(check)
+        .child(title.grow(1.).truncate());
+    if let Some(keys) = keys {
+        row = row.description(keys.clone()).child(
+            text(keys)
+                .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+                .color(look.muted()),
+        );
+    }
+    match is_highlighted {
+        true => row.fill(look.selected_row()),
+        false => row,
+    }
+}

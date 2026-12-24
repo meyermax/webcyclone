@@ -2,14 +2,20 @@
 //! under the new name of its file, with its text, the changes that are not saved and the history of undo; the tabs of
 //! what the person deleted close without another question.
 
-use std::path::Path;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use webcyclone_core::api::{
     documents::DocumentEvent,
     project::{ChangeKind, FileChange, ProjectEvent},
 };
 
-use super::super::{Editor, close, follow_the_front, language, look_at_the_file};
+use super::super::{
+    Editor, Link, Tab, close, follow_the_front, kinds::types::language_of, language,
+    look_at_the_file, splits,
+};
 
 /// Whether a document is a file or is in a directory with this name, both from the root.
 pub fn is_in(document: &str, name: &str) -> bool {
@@ -42,45 +48,75 @@ pub(super) fn unsaved_in(editor: &Editor, name: &str) -> usize {
 pub(in crate::editor) fn follow_the_move(editor: &mut Editor, from: &str, to: &str) {
     let moved = tabs_in(editor, from);
     editor.history.borrow_mut().moved(from, to);
+    let chosen = &mut editor.parts.kinds.chosen;
+    chosen.moved(|name| moved_name(name, from, to));
+    let mut names = HashMap::new();
+    for id in moved {
+        let name = editor.tab(id).map(|tab| tab.name.clone());
+        let Some((name, new)) =
+            name.and_then(|name| moved_name(&name, from, to).map(|new| (name, new)))
+        else {
+            continue;
+        };
+        editor.parts.kinds.levels.moved(&name, &new);
+        let language = language_of(editor, &new);
+        names.insert(id, (new, language));
+    }
     let Some(link) = &editor.link else {
         return;
     };
     let front = editor.front;
     let mut is_front = false;
-    for tab in editor.tabs.iter_mut().filter(|tab| moved.contains(&tab.id)) {
-        let Some(name) = moved_name(&tab.name, from, to) else {
+    for tab in &mut editor.tabs {
+        let Some((name, language)) = names.remove(&tab.id) else {
             continue;
         };
         let Ok(file) = link.paths.absolute(&name) else {
             continue;
         };
         is_front |= front == Some(tab.id);
-        let language = link.calls.registry().language_of(&name);
-        link.store.remove(&tab.name);
-        // Not through the history: the document is not one that Reopen Closed Tab opens.
-        let closed = DocumentEvent::Closed(tab.name.clone());
-        link.calls.document_event(&tab.language, closed);
-        tab.moved_to(name, file, language, link.store.next_version());
-        tab.publish(&link.store);
-        let opened = DocumentEvent::Opened(tab.record());
-        link.calls.document_event(&tab.language, opened);
+        opens_as(link, tab, name, file, language);
         // What another program did to it at its old place.
         look_at_the_file(link, tab);
     }
     if is_front {
-        // What is at the caret came from the provider of the old name.
-        editor.language.close();
-        language::tools::close(editor);
-        language::problems::mark(editor);
-        // What was typed since the last frame is a version under the new name, which `documents.active` gives from now on.
-        follow_the_front(editor);
+        front_is_another(editor);
     }
     editor.dirty = true;
+}
+
+/// The document has another name or another language: for the plugins it closes, and one like it opens.
+pub(in crate::editor) fn opens_as(
+    link: &Link,
+    tab: &mut Tab,
+    name: String,
+    file: PathBuf,
+    language: String,
+) {
+    link.store.remove(&tab.name);
+    // Not through the history: the document is not one that Reopen Closed Tab opens.
+    let closed = DocumentEvent::Closed(tab.name.clone());
+    link.calls.document_event(&tab.language, closed);
+    tab.moved_to(name, file, language, link.store.next_version());
+    tab.publish(&link.store);
+    let opened = DocumentEvent::Opened(tab.record());
+    link.calls.document_event(&tab.language, opened);
+}
+
+/// The document in front was one of them.
+pub(in crate::editor) fn front_is_another(editor: &mut Editor) {
+    // What is at the caret came from the provider of the old name.
+    editor.language.close();
+    language::tools::close(editor);
+    language::problems::mark(editor);
+    // What was typed since the last frame is a version under the new name, which `documents.active` gives from now on.
+    follow_the_front(editor);
 }
 
 /// A file or a directory went to the Trash after the person said so, with the changes of its open documents.
 pub(in crate::editor) fn close_the_deleted(editor: &mut Editor, name: &str) {
     for id in tabs_in(editor, name) {
+        splits::tabs::close_twins(editor, id);
         close(editor, id);
     }
     editor.history.borrow_mut().deleted(name);

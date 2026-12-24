@@ -98,6 +98,10 @@ impl ViewHost for FakeHost {
             .on_input_change_handler(TxHandler::new(typed))
     }
 
+    fn scroll_bar(&self, viewport: El, _sideways: bool, _look: &Look) -> El {
+        viewport
+    }
+
     fn open_menu(&self, _at: (f32, f32), lines: Vec<MenuLine>) {
         *self.menu.borrow_mut() = lines;
     }

@@ -660,8 +660,9 @@ fn ru6_ui4_the_query_finds_the_best_match_and_enter_runs_it() {
     assert!(rt.find(super::FIND_ACTION_ID).is_some());
     let context = &rt.state.palettes.open.as_ref().unwrap().context;
     assert!(context.contains("main-window"), "the context of the window");
+    // The letters are in the titles of other commands too, far from each other.
     type_text(&mut rt, "test oth");
-    assert_eq!(labels(&rt.state), ["Test.other"]);
+    assert_eq!(labels(&rt.state)[0], "Test.other");
     press(&mut rt, "enter");
     ran(&mut rt, &log, &["run test.other"]);
     assert_eq!(open_kind(&rt), None);
@@ -815,10 +816,10 @@ fn ru6_ui4_the_palette_opens_with_an_empty_query_and_only_once() {
     let mut rt = window(&project);
     press(&mut rt, "cmd-shift-a");
     settle(&mut rt, 2);
-    type_text(&mut rt, "find");
+    type_text(&mut rt, "find a");
     press(&mut rt, "cmd-shift-a");
     let palette = rt.state.palettes.open.as_ref().unwrap();
-    assert_eq!(palette.query.text, "find");
+    assert_eq!(palette.query.text, "find a");
     assert_eq!(
         labels(&rt.state).first().map(String::as_str),
         Some("Find Action")
@@ -1671,10 +1672,7 @@ fn ru6_ui4_what_is_typed_right_after_the_keys_of_the_palette_is_its_query() {
         .as_ref()
         .expect("the palette is open");
     assert_eq!(palette.query.text, "fin");
-    assert_eq!(
-        labels(&rt.state).first().map(String::as_str),
-        Some("Find Action")
-    );
+    assert_eq!(labels(&rt.state).first().map(String::as_str), Some("Find"));
 }
 
 /// UI-4 (`main`: `ui4_an_action_is_available_where_the_focus_was`, `ui4_an_action_from_the_palette_sees_the_focus_that_was`):

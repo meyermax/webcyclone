@@ -1,0 +1,58 @@
+# The texts of the part `kinds` of the editors (the kinds of the files, docs/decisions/0175): only the table below and the ones in it.
+[editor.kinds]
+
+[editor.kinds.protection]
+title = "Edit a file that is not of the project?"
+detail = "%{name} is outside of the project or belongs to a library, so a change may be lost with the next update. What do you want to edit?"
+file = "This File"
+directory = "This Directory"
+any = "Any Such File"
+cancel = "Cancel"
+locked_title = "Clear the read-only attribute?"
+locked_detail = "The disk does not let %{name} be written. The edit clears its read-only attribute."
+clear = "Clear and Edit"
+
+[editor.kinds.commands]
+zoom_in = "Picture: Zoom In"
+zoom_out = "Picture: Zoom Out"
+actual_size = "Picture: Actual Size"
+fit = "Picture: Fit Zoom to Window"
+grid = "Picture: Show Grid"
+chessboard = "Picture: Show Transparency Chessboard"
+show_picture = "Show Picture"
+open_in_external_editor = "Open in External Editor"
+choose_indentation = "Choose Indentation…"
+convert_to_spaces = "Convert Indents to Spaces"
+convert_to_tabs = "Convert Indents to Tabs"
+auto_indent_lines = "Auto-Indent Lines"
+override_file_type = "Override File Type…"
+associate_with_file_type = "Associate with File Type…"
+highlighting_level = "Highlighting Level…"
+toggle_read_only = "Toggle Read-Only Attribute"
+
+[editor.kinds.level]
+none = "None"
+syntax = "Syntax"
+essential = "Essential"
+all = "All Problems"
+
+[editor.kinds.lists]
+now = "current"
+by_the_name = "Detect by the Name"
+not_associated = "No Type for %{pattern}"
+
+[editor.kinds.settings]
+file_types = "The types of files by their names, with commas between them: *.foo = typescript, Jakefile = javascript"
+indent_size = "How many spaces a level of the indentation is, or how wide a tab is shown, from 1 to 16, in the files that say nothing about it; the standard one is 4"
+indent_with_tabs = "Indent the files that say nothing about it with tabs"
+detect_indents = "Take the indentation from the text of a file when `.editorconfig` does not say it"
+code_lens = "Show the code around a mark at the right edge when the pointer is over it and its line is out of sight"
+
+[editor.kinds.picture]
+zoom_in = "Zoom In"
+zoom_out = "Zoom Out"
+actual_size = "1:1"
+fit = "Fit"
+grid = "Grid"
+chessboard = "Chessboard"
+failed = "The picture cannot be shown: %{reason}"

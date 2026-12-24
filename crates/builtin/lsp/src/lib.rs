@@ -30,7 +30,7 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command},
     diagnostics::Severity,
     document_handler::DocumentHandler,
-    documents::{DocumentEvent, Indentation},
+    documents::DocumentEvent,
     downloads::{Download, DownloadContent},
     errors::ApiError,
     languages::{Feature, LanguageProvider},
@@ -52,6 +52,7 @@ mod diagnostics;
 mod features;
 mod framing;
 mod glob;
+mod imports;
 mod locate;
 mod marks;
 mod navigation;
@@ -357,6 +358,7 @@ fn contributions() -> Vec<Contribution> {
         };
         contributions.push(download.into());
     }
+    contributions.extend(imports::contributions());
     contributions
 }
 
@@ -496,8 +498,8 @@ pub(crate) struct State {
     writer: Option<Waker>,
     /// The version of each document that the server has.
     sent: BTreeMap<String, u32>,
-    /// How the server was told that files are indented.
-    told: Option<Indentation>,
+    /// How the server was told that files are indented and imports are written.
+    told: Option<conversation::Told>,
     last_id: i64,
     waiting: HashMap<i64, Waiting>,
     /// The file watchers of the server, by the id of the registration.
@@ -524,21 +526,12 @@ pub(crate) struct State {
     held: std::collections::BTreeSet<String>,
     /// What the server said is wrong with each open document, as it said it, with the version.
     diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
-    /// The code actions of the last answer, with the versions the server had then.
-    actions: Actions,
+    /// The code actions of the last answers, with the versions the server had then.
+    actions: navigation::Actions,
     /// The pull of the diagnostics (NAV-5).
     pull: diagnostics::Pull,
     /// What was asked for the marks of the lines (NAV-8).
     marks: marks::Memory,
-}
-
-/// The code actions of the last answer to `code-actions`: `data` is the number of the answer and the
-/// index of the action.
-#[derive(Default)]
-pub(crate) struct Actions {
-    answer: u64,
-    actions: Vec<Value>,
-    versions: BTreeMap<String, u32>,
 }
 
 #[derive(Clone)]

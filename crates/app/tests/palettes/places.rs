@@ -10,7 +10,7 @@ use webcyclone_ui::{
     State,
     palettes::Kind,
     shell::Focus,
-    testing::{click, golden, open_file, press_keys, settle, wait_until},
+    testing::{click, open_file, press_keys, settle, wait_until},
 };
 
 use super::{place, project, rows, support, type_at_once, window};
@@ -128,7 +128,7 @@ fn ru6_nav7_recent_files_go_back_to_the_document_before() {
 }
 
 /// UI-1, RU-6: the bindings of the default keymap whose command this branch does not have yet, as `main` has them all:
-/// what the next stage brings back. A binding whose command is there needs no parameter.
+/// what the next stage brings back (`support::waiting`). A binding whose command is there needs no parameter.
 #[test]
 fn ru6_ui1_the_default_keys_without_an_action_yet_are_known() {
     let project = support::project();
@@ -149,17 +149,13 @@ fn ru6_ui1_the_default_keys_without_an_action_yet_are_known() {
             }
             None => {
                 let keys = binding["keys"].as_str().unwrap();
-                without.insert(format!("{command} {keys}\n"));
+                without.insert(format!("{command} {keys}"));
             }
         }
     }
     assert!(with > 20, "{with}");
-    let listed: String = without.into_iter().collect();
-    golden(
-        env!("CARGO_MANIFEST_DIR"),
-        "keys-without-an-action",
-        &listed,
-    );
+    let waiting: BTreeSet<String> = support::waiting::lines().map(str::to_owned).collect();
+    assert_eq!(without, waiting);
 }
 
 /// UI-1, RUN-1 (`main`: `ui1_run1_no_binding_writes_from_the_terminal`): while the focus is in the terminal no binding

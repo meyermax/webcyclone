@@ -2,7 +2,11 @@
 //! used (NAV-3), its new name and the code actions (NAV-4), the symbols of a document and of the project
 //! (NAV-6), the formatting of the server (ED-6). Who decides what: `docs/decisions/0033`.
 
-use std::{collections::BTreeMap, future::poll_fn, task::Poll};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    future::poll_fn,
+    task::Poll,
+};
 
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
@@ -78,6 +82,69 @@ const KEYWORDS: [&str; 46] = [
     "public",
     "await",
 ];
+
+/// How many answers to `code-actions` are remembered: the editor asks by itself about the unknown names while a person
+/// looks at a list (N24, docs/decisions/0183).
+const KEPT_ANSWERS: usize = 32;
+
+/// The code actions of the last answers to `code-actions`: `data` is the number of the answer and the index of the action.
+#[derive(Default)]
+pub(crate) struct Actions {
+    last: u64,
+    answers: VecDeque<Answered>,
+}
+
+struct Answered {
+    number: u64,
+    actions: Vec<Value>,
+    /// The versions of the documents the server had then.
+    versions: BTreeMap<String, u32>,
+}
+
+impl Actions {
+    /// Remembers an answer of the server, and says it as the editor hears it.
+    fn keep(&mut self, actions: Vec<Value>, versions: BTreeMap<String, u32>) -> Vec<CodeAction> {
+        self.last += 1;
+        let number = self.last;
+        let said = actions.iter().enumerate().filter_map(|(index, action)| {
+            if action.get("disabled").is_some() {
+                return None;
+            }
+            let kind = action["kind"]
+                .as_str()
+                .map_or(CodeActionKind::QuickFix, action_kind);
+            Some(CodeAction {
+                title: action["title"].as_str()?.to_owned(),
+                kind,
+                preferred: action["isPreferred"].as_bool() == Some(true),
+                data: format!("{number}:{index}"),
+            })
+        });
+        let said = said.collect();
+        if self.answers.len() == KEPT_ANSWERS {
+            self.answers.pop_front();
+        }
+        self.answers.push_back(Answered {
+            number,
+            actions,
+            versions,
+        });
+        said
+    }
+
+    /// The server ended: what it said is of no use to the next one, whose answers have other numbers.
+    pub(crate) fn forget(&mut self) {
+        self.answers.clear();
+    }
+
+    /// An action by its `data`, with the versions of its answer.
+    fn get(&self, data: (u64, usize)) -> Option<(Value, BTreeMap<String, u32>)> {
+        let (number, index) = data;
+        let answer = self.answers.iter().find(|answer| answer.number == number)?;
+        let action = answer.actions.get(index)?;
+        Some((action.clone(), answer.versions.clone()))
+    }
+}
 
 impl Lsp {
     /// Waits for the server to answer `initialize`, starting it if no document did. An error when there is
@@ -431,27 +498,7 @@ impl Lsp {
             })
             .await?;
         let found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
-        let mut state = self.state();
-        state.actions.answer += 1;
-        let number = state.actions.answer;
-        let actions = found.iter().enumerate().filter_map(|(index, action)| {
-            if action.get("disabled").is_some() {
-                return None;
-            }
-            let kind = action["kind"]
-                .as_str()
-                .map_or(CodeActionKind::QuickFix, action_kind);
-            Some(CodeAction {
-                title: action["title"].as_str()?.to_owned(),
-                kind,
-                preferred: action["isPreferred"].as_bool() == Some(true),
-                data: format!("{number}:{index}"),
-            })
-        });
-        let actions = actions.collect();
-        state.actions.actions = found;
-        state.actions.versions = versions;
-        Ok(actions)
+        Ok(self.state().actions.keep(found, versions))
     }
 
     pub(crate) async fn resolve_action(
@@ -459,21 +506,17 @@ impl Lsp {
         document: Document,
         data: String,
     ) -> Result<Vec<DocumentEdits>, ApiError> {
-        let (number, index) = data
+        let data = data
             .split_once(':')
             .and_then(|(number, index)| {
                 Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))
             })
             .ok_or_else(|| self.unexpected("code action data"))?;
-        let (action, versions) = {
-            let state = self.state();
-            let action = state.actions.actions.get(index).cloned();
-            let action = action.filter(|_| state.actions.answer == number);
-            let action = action
-                .ok_or_else(|| answer_error("code action", "the actions were asked again"))?;
-            (action, state.actions.versions.clone())
-        };
-        let mut action = action;
+        let (mut action, versions) = self
+            .state()
+            .actions
+            .get(data)
+            .ok_or_else(|| answer_error("code action", "the actions were asked again"))?;
         // Without its edit, if the server can tell it.
         if action.get("edit").is_none()
             && action.get("command").is_none()
@@ -828,6 +871,40 @@ mod tests {
         );
         assert_eq!(matches("😀Круг", "кр"), [Span { start: 2, end: 4 }]);
         assert_eq!(matches("Круг", "кх"), Vec::<Span>::new());
+    }
+
+    /// N24: the editor asks about the unknown names by itself, and the list a person looks at still works; after many
+    /// answers the old ones go.
+    #[test]
+    fn n24_the_actions_of_the_last_answers_are_remembered() {
+        let mut actions = Actions::default();
+        let versions = |version| BTreeMap::from([("a.ts".to_owned(), version)]);
+        let answer = |title: &str| {
+            vec![
+                json!({"title": "off", "disabled": {"reason": "no"}}),
+                json!({"title": title, "kind": "quickfix"}),
+            ]
+        };
+        let first = actions.keep(answer("one"), versions(1));
+        let said: Vec<_> = first
+            .iter()
+            .map(|action| (&*action.title, &*action.data))
+            .collect();
+        assert_eq!(said, [("one", "1:1")], "what is off is not said");
+        let second = actions.keep(answer("two"), versions(2));
+        assert_eq!(second[0].data, "2:1");
+        let (kept, of) = actions.get((1, 1)).expect("the first answer");
+        assert_eq!((&kept["title"], of), (&json!("one"), versions(1)));
+        assert!(actions.get((1, 2)).is_none());
+        for _ in 0..KEPT_ANSWERS - 1 {
+            actions.keep(answer("more"), versions(3));
+        }
+        assert!(actions.get((1, 1)).is_none(), "the oldest one went");
+        assert!(actions.get((2, 1)).is_some());
+        actions.forget();
+        assert!(actions.get((2, 1)).is_none());
+        let next = actions.keep(answer("next"), versions(4));
+        assert_ne!(next[0].data, "1:1", "no number twice");
     }
 
     #[test]

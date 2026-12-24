@@ -1,3 +1,5 @@
+mod parts;
+
 use super::{
     file::{KeymapFile, ParsedFile},
     resolve::{Layers, default_keymap, resolve},
@@ -774,6 +776,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The tabs and the tool windows by the keyboard (step 13 of stage 2).
     ui.push(command("ui.next-tab", Some("editor")));
     ui.push(command("ui.previous-tab", Some("editor")));
+    // The splits (E26, docs/decisions/0177).
+    ui.push(command("ui.next-split", Some("editor")));
+    ui.push(command("ui.previous-split", Some("editor")));
     ui.push(command("ui.hide-active-tool-window", None));
     ui.push(command("ui.hide-all-tool-windows", None));
     ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));
@@ -867,7 +872,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The actions of the editor have the condition `editor` (docs/decisions/0029): the keys of the trees are the
     // same where the focus is not in an editor (docs/decisions/0140).
     let editor = editor.into_iter().map(|id| command(id, None));
-    let actions = actions.into_iter().map(|id| command(id, Some("editor")));
+    let of_the_parts = parts::PARTS.iter().flat_map(|part| part.commands).copied();
+    let actions = actions.into_iter().chain(of_the_parts);
+    let actions = actions.map(|id| command(id, Some("editor")));
     register(&registry, "editor", editor.chain(actions).collect());
     // Navigation (step 9 of stage 2): a plugin of the core.
     let navigation = [
@@ -1096,6 +1103,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
             user_file: "",
         };
         let keymap = resolve(&layers, &registry);
+        let of_the_parts = parts::PARTS.iter().flat_map(|part| match platform {
+            Platform::Macos => part.macos,
+            Platform::Windows | Platform::Linux => part.windows_linux,
+        });
+        let expected: Vec<&str> = expected.iter().chain(of_the_parts).copied().collect();
         assert_eq!(list(&keymap), expected, "{platform:?}");
         assert_eq!(keymap.bindings().len(), default.bindings.len());
         assert_eq!(keymap.conflicts(), []);
@@ -1283,8 +1295,8 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
-/// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 9] = [
+/// Linux; 0033). The ones of the parts of the editors are in `parts::CLASHES`, a list for each.
+const ACCEPTED_CLASHES: &[(Platform, &str)] = &[
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     // The same keys of the tabs of a tool window (UI-25, docs/decisions/0150).
@@ -1327,7 +1339,9 @@ fn ui1_the_default_keymaps_do_not_clash() {
             default.bindings.len(),
             "{platform:?}"
         );
-        let accepted = ACCEPTED_CLASHES.iter();
+        // The blocks of the parts are at the end of the keymaps, in the order of the parts.
+        let of_the_parts = parts::CLASHES.iter().copied().flatten();
+        let accepted = ACCEPTED_CLASHES.iter().chain(of_the_parts);
         let accepted = accepted.filter(|(on, _)| *on == platform);
         let accepted: Vec<_> = accepted.map(|(_, clash)| clash.to_string()).collect();
         assert_eq!(clashes(&keymap), accepted, "{platform:?}");

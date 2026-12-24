@@ -170,6 +170,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -181,7 +182,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 84] = [
+pub const CLOSED: &[Closed] = &[
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -546,11 +547,128 @@ pub const CLOSED: [Closed; 84] = [
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
+    // --- The part `completion`.
+    asks(
+        "editor.type-matching-completion",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.insert-live-template",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.surround-with-live-template",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.save-as-live-template",
+        "opens a field where a person types the abbreviation, and writes into the templates of the user",
+        ASK,
+    ),
+    asks(
+        "editor.edit-live-templates",
+        "opens the file of the templates of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    // --- The part `find`.
+    asks("editor.find-history", CHOOSE, "read the file yourself"),
+    asks(
+        "editor.replace-match",
+        BY_THE_PANEL,
+        "edit the file yourself",
+    ),
+    asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
+    // --- The part `carets`.
+    // --- The part `typing`.
+    clipboard("editor.paste-from-history"),
+    asks(
+        "editor.surround-with",
+        CHOOSE,
+        "write the code around it into the file",
+    ),
+    asks(
+        "editor.unwrap",
+        CHOOSE,
+        "take the code around it away in the file",
+    ),
+    // --- The part `code_view`.
+    asks(
+        "editor.configure-gutter-icons",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-sticky-lines",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-breadcrumbs",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.configure-soft-wrap",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    // --- The part `kinds`.
+    person(
+        "editor.open-in-external-editor",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    asks(
+        "editor.choose-indentation",
+        CHOOSE,
+        "editor.convert-indents-to-spaces or editor.convert-indents-to-tabs",
+    ),
+    asks("editor.override-file-type", CHOOSE, ASK),
+    asks("editor.highlighting-level", CHOOSE, ASK),
+    person(
+        "editor.toggle-read-only",
+        "changes whether a file may be written",
+        ASK,
+    ),
+    asks(
+        "editor.associate-with-file-type",
+        CHOOSE,
+        "settings.set with `editor.file-types`",
+    ),
+    // --- The part `menu`.
+    clipboard("editor.copy-path"),
+    clipboard("editor.copy-file-name"),
+    clipboard("editor.copy-path-from-content-root"),
+    clipboard("editor.copy-path-from-repository-root"),
+    clipboard("editor.copy-reference"),
+    clipboard("editor.copy-hosting-link"),
+    clipboard("editor.copy-path-or-reference"),
+    // --- The part `splits`.
+    // --- The part `tabs`.
+    asks(
+        "editor.show-hidden-tabs",
+        "opens a list where a person chooses a tab",
+        "editor.open-file with the `path` of the file",
+    ),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
 /// without a window otherwise (docs/decisions/0097).
-pub const WHEN_UNSAVED: [&str; 2] = ["editor.close-tab", "editor.close-other-tabs"];
+pub const WHEN_UNSAVED: [&str; 8] = [
+    "editor.close-tab",
+    "editor.close-other-tabs",
+    // --- The part `tabs`.
+    "editor.close-all-tabs",
+    "editor.close-all-but-pinned-tabs",
+    "editor.close-tabs-to-the-left",
+    "editor.close-tabs-to-the-right",
+    "editor.close-read-only-tabs",
+    "editor.close-unmodified-tabs",
+];
 
 /// What [`closed`] needs to know about the project of the call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

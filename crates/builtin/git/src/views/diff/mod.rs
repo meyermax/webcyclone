@@ -37,6 +37,7 @@ use crate::{
     },
 };
 
+mod across;
 mod draw;
 mod read;
 pub mod rows;
@@ -144,6 +145,8 @@ pub(super) struct Core {
     /// How far the code is moved to the left, and how far it may be.
     across: Live<[f32; 2]>,
     across_most: Cell<f32>,
+    /// The bars of the two sides; the second one is of the only column too.
+    bars: [across::Bar; 2],
 }
 
 /// The view of the tab.
@@ -208,6 +211,7 @@ impl DiffView {
             line: Cell::new(0.),
             across: Live::new([0., 0.]),
             across_most: Cell::new(0.),
+            bars: Default::default(),
         };
         Self {
             core: Rc::new(core),
@@ -399,6 +403,7 @@ impl Core {
             inner.lay_out();
         }
         self.across.set([0., 0.]);
+        self.place_the_bars();
         {
             let mut data = self.shared.data();
             data.key = key;
@@ -794,6 +799,7 @@ impl Core {
         let now = -self.across.get()[0];
         let to = (now + points).clamp(0., self.across_most.get());
         self.across.set([-to, 0.]);
+        self.place_the_bars();
     }
 }
 

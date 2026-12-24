@@ -7,6 +7,7 @@
 
 use std::{
     collections::VecDeque,
+    rc::Rc,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -15,11 +16,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{App, AppSpec, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col};
+use rune::{App, AppSpec, Color, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col, el};
 use webcyclone_builtin_terminal::WINDOW;
-use webcyclone_core::{ClipboardRequest, api::commands::Argument};
-use webcyclone_ui::{Project, editor::requests::Request, testing::TestProject, tool_windows::Move};
-use webcyclone_view_api::{Look, MainThreadRequest, NativeView};
+use webcyclone_core::{
+    ClipboardRequest,
+    api::{commands::Argument, icons::Icon},
+};
+use webcyclone_ui::{
+    Project,
+    editor::{code, requests::Request},
+    scroll_bars,
+    testing::TestProject,
+    tool_windows::Move,
+};
+use webcyclone_view_api::{
+    CodeColors, Glyph, Look, MainThreadRequest, MenuLine, NativeView, ViewHost,
+};
 
 /// The size of the window of the tests, in points: about 115 columns and 18 lines of the terminal.
 pub const SIZE: (f32, f32) = (900., 400.);
@@ -51,6 +63,40 @@ pub struct Host {
     opened: Arc<Mutex<Vec<String>>>,
     mail: Arc<Mutex<Mail>>,
     waker: Arc<Mutex<Option<rune::Waker>>>,
+}
+
+/// The window as the terminal sees it: of all that the window does for views it takes the bars only.
+struct Window;
+
+impl ViewHost for Window {
+    fn icon(&self, _icon: &Icon, _size: f32, _dark: bool, _tint: Option<Color>) -> El {
+        el()
+    }
+
+    fn glyph(&self, _glyph: Glyph, _size: f32, _dark: bool, _tint: Option<Color>) -> El {
+        el()
+    }
+
+    fn run(&self, _command: &str) {}
+
+    fn shortcut(&self, _command: &str) -> Option<String> {
+        None
+    }
+
+    fn code_colors(&self) -> CodeColors {
+        code::code_colors()
+    }
+
+    fn field(&self, _key: &str, input: El) -> El {
+        input
+    }
+
+    fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El {
+        assert!(!sideways, "the lines of the terminal wrap");
+        scroll_bars::down(viewport, look)
+    }
+
+    fn open_menu(&self, _at: (f32, f32), _lines: Vec<MenuLine>) {}
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -151,6 +197,7 @@ impl Host {
                         name,
                         place,
                         answer,
+                        ..
                     } = asked.request
                     {
                         let place = place.map_or_else(String::new, |place| {
@@ -166,6 +213,7 @@ impl Host {
         let view = factory("");
         // The window gives the view its waker once the view is made (the seam of R2).
         view.connect(ring);
+        view.host(Rc::new(Window));
         let look = look_of(&opened, dark);
         Self {
             project: opened,
@@ -249,7 +297,7 @@ fn view(host: &Host, _cx: &mut Cx<Host>) -> El {
         .child(host.view.view(&host.look))
 }
 
-fn poll(host: &mut Host, now: f64, _tx: &mut Tx) -> bool {
+fn poll(host: &mut Host, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     let mail = std::mem::take(&mut *host.mail.lock().unwrap());
     for request in mail.commands {
@@ -270,6 +318,7 @@ fn poll(host: &mut Host, now: f64, _tx: &mut Tx) -> bool {
     }
     host.moves.extend(mail.moves);
     changed |= host.view.poll(now);
+    host.view.settle(tx);
     changed
 }
 

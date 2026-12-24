@@ -724,6 +724,68 @@ fn rs2_git3_the_wheel_moves_the_code_to_a_side() {
     assert_eq!(view.core.across.get(), [0., 0.]);
 }
 
+/// Where the thumb under a side is; `None`: the code of the side is in sight whole.
+fn across_thumb(rt: &Runtime<Stage>, old: bool) -> Option<[f32; 4]> {
+    let path = format!("{}/thumb", across::bar_key(old));
+    let mut elements = rt.elements().into_iter();
+    let thumb = elements.find(|element| element.path.ends_with(&path))?;
+    (thumb.rect[2] > 0.).then_some(thumb.rect)
+}
+
+/// E18, GT-140: each side has a bar at the lower edge of its code; they go together with the code, whichever is dragged, and
+/// a press beside a thumb brings it there. Without a long line there is none.
+#[test]
+fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
+    let long = "x".repeat(400);
+    let source = Fake::new(&format!("{long}\nb\n"), &format!("{long}\nc\n"));
+    let (mut rt, view, _) = open(&source, &DiffKey::working(PATH));
+    settle(&mut rt, 3);
+    let thumbs = |rt: &Runtime<Stage>| {
+        [true, false].map(|old| across_thumb(rt, old).expect("the code goes on to the right"))
+    };
+    let body = element(&rt, BODY).rect;
+    let before = thumbs(&rt);
+    let numbers = element(&rt, "diff-numbers").rect;
+    assert!(before[0][0] < numbers[0] && before[1][0] >= numbers[0] + numbers[2] - 1.);
+    for thumb in before {
+        let bottom = body[1] + body[3];
+        assert!(thumb[1] + thumb[3] <= bottom && thumb[1] > bottom - 20.);
+    }
+    let [x, y, width, height] = before[1];
+    let (x, y) = (x + width / 2., y + height / 2.);
+    rt.pointer_down(x, y);
+    settle(&mut rt, 1);
+    assert_eq!(
+        view.core.across.get(),
+        [0., 0.],
+        "a press on the thumb moves nothing"
+    );
+    rt.pointer_move(x + 40., y);
+    rt.pointer_up(x + 40., y);
+    settle(&mut rt, 30);
+    let moved = thumbs(&rt);
+    assert!((moved[1][0] - before[1][0] - 40.).abs() < 1., "{moved:?}");
+    assert!(moved[0][0] > before[0][0] + 20., "both go: {moved:?}");
+    let shown = -view.core.across.get()[0];
+    assert!(shown > 40., "{shown}");
+    // The wheel moves the thumbs too.
+    rt.wheel_xy(200., body[1] + 10., 100_000., 0.);
+    settle(&mut rt, 30);
+    assert_eq!(thumbs(&rt), before);
+    // The end of the track.
+    let [left, ..] = before[1];
+    let end = SIZE.0 - 3.;
+    assert!(left + width < end);
+    rt.pointer_down(end, y);
+    rt.pointer_up(end, y);
+    settle(&mut rt, 30);
+    let most = view.core.across_most.get();
+    assert_eq!(view.core.across.get(), [-most, 0.]);
+    let short = Fake::new("a\n", "b\n");
+    let (rt, ..) = open(&short, &DiffKey::working(PATH));
+    assert_eq!([true, false].map(|old| across_thumb(&rt, old)), [None; 2]);
+}
+
 /// RS-2: a selection over the lines of a side is copied as the text of that side, without the numbers and the other
 /// side, and with the lines of the folds it goes over.
 #[test]

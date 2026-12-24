@@ -40,6 +40,7 @@ use crate::{
     navigation,
     program::{Joined, Parts, Program},
     runtime::{ProjectRuntime, ThreadPool},
+    settings_window::OpenFile,
     tool_windows::{ToolWindowRequests, tool_windows},
 };
 
@@ -72,6 +73,9 @@ pub struct Startup {
     /// How the editor shows a file in the file manager (`editor.reveal-file`); `None`: the one of the system. The tests
     /// open none.
     pub reveal: Option<editor::files::Reveal>,
+    /// How a file opens in the application the system has for it: the files of the person, Open in External Editor. The
+    /// tests start none.
+    pub open_file: OpenFile,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
     pub shared: Option<Shared>,
 }
@@ -143,6 +147,10 @@ impl Startup {
             user_path: None,
             runtime: None,
             reveal: None,
+            open_file: Arc::new(|file, project| {
+                // What the system says goes nowhere: the person sees that nothing opened.
+                let _ = webcyclone_core::open_with_the_system(file, project);
+            }),
             shared: None,
         }
     }
@@ -193,6 +201,8 @@ pub struct Project {
     /// The files of the person, when there is a directory for them: the list of recent projects of the shell (R1,
     /// docs/decisions/0156).
     pub user: Option<Paths>,
+    /// How a file opens outside the program ([`Startup::open_file`]).
+    pub open_file: OpenFile,
 }
 
 /// What the core asks the window to do; the window takes it on the main thread when it polls. Not `Clone`: one window
@@ -268,6 +278,7 @@ pub fn open(
         user_path,
         runtime,
         reveal,
+        open_file,
         shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
@@ -507,6 +518,7 @@ pub fn open(
         own,
         program: None,
         user: paths,
+        open_file,
     };
     project.program = joining.map(|joining| joining.joined(&project));
     let requests = Requests {

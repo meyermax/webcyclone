@@ -44,6 +44,10 @@ pub struct Answers {
     pub renamed: Vec<DocumentEdits>,
     pub actions: Vec<CodeAction>,
     pub action_edits: Vec<DocumentEdits>,
+    /// The quick fixes of a place, by its range: `3:0-3:5`. With any of them the ones of other places are none.
+    pub fixes: BTreeMap<String, Vec<CodeAction>>,
+    /// The edits of an action by its `data`, before [`Self::action_edits`].
+    pub edits_of: BTreeMap<String, Vec<DocumentEdits>>,
     pub formatted: Option<Vec<TextEdit>>,
     /// The formatter fails with this message.
     pub format_fails: Option<String>,
@@ -103,7 +107,8 @@ impl SampleLanguage {
                 contributions: vec![provider.into()],
                 strings: vec![StringResource {
                     locale: "en".into(),
-                    toml: "name = \"Sample Language\"\nrefused = \"%{name} cannot be renamed\"\n"
+                    toml: "name = \"Sample Language\"\nrefused = \"%{name} cannot be renamed\"\n\
+                           mark = \"%{text}\"\n"
                         .into(),
                 }],
                 implementation: None,
@@ -128,7 +133,19 @@ impl SampleLanguage {
     /// the version of the document. One that was
     /// cancelled before its answer is followed by `cancelled` and its text.
     pub fn asked(&self) -> Vec<String> {
-        lock(&self.asked).clone()
+        self.asked_of(false)
+    }
+
+    /// The same about the marks of inheritance, `line-marks a.ts 0:0-49:0`: nobody asks for them by a word, so they are not
+    /// among the others.
+    pub fn asked_for_marks(&self) -> Vec<String> {
+        self.asked_of(true)
+    }
+
+    fn asked_of(&self, marks: bool) -> Vec<String> {
+        let mut asked = lock(&self.asked).clone();
+        asked.retain(|question| question.contains("line-marks ") == marks);
+        asked
     }
 
     pub fn forget_the_questions(&self) {
@@ -291,7 +308,13 @@ impl LanguageHandler for SampleLanguage {
         kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         let question = format!("code-actions {} {range} {kind:?}", document.path);
-        self.answer(question, |answers| answers.actions.clone())
+        self.answer(question, |answers| {
+            match kind == Some(CodeActionKind::QuickFix) && !answers.fixes.is_empty() {
+                true => answers.fixes.get(&range.to_string()).cloned(),
+                false => Some(answers.actions.clone()),
+            }
+            .unwrap_or_default()
+        })
     }
 
     fn resolve_code_action(
@@ -301,7 +324,8 @@ impl LanguageHandler for SampleLanguage {
         data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         self.answer(format!("resolve-action {data}"), |answers| {
-            answers.action_edits.clone()
+            let edits = answers.edits_of.get(&data);
+            edits.unwrap_or(&answers.action_edits).clone()
         })
     }
 
@@ -358,7 +382,7 @@ impl LanguageHandler for SampleLanguage {
 pub fn item(label: &str) -> CompletionItem {
     CompletionItem {
         label: label.into(),
-        kind: SymbolKind::Function,
+        kind: SymbolKind::Variable,
         detail: None,
         origin: None,
         filter_text: None,

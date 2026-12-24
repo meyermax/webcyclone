@@ -279,7 +279,7 @@ fn rs2_ui3_the_tabs_of_views_stand_among_the_documents() {
     assert!(rt.state.editor.front().unwrap().edit.focused);
     next(&mut rt, crate::plugin::NEXT_TAB);
     assert_eq!(rt.state.editor.front_view().unwrap().key, "one");
-    // The one after it comes when it closes, by its name as `editor.close-tab` takes it.
+    // The one at its left comes when it closes, by its name as `editor.close-tab` takes it (ED-10).
     let project = rt.state.project.clone().unwrap();
     let named = Argument::new(crate::editor::plugin::PATH, "pad.sheet:one");
     project
@@ -287,7 +287,7 @@ fn rs2_ui3_the_tabs_of_views_stand_among_the_documents() {
         .execute_by_person(crate::editor::plugin::CLOSE_TAB.into(), vec![named])
         .expect("closed");
     wait_until(&mut rt, "the tab closed", |s| s.editor.views.is_empty());
-    assert_eq!(rt.state.editor.front().unwrap().name, "b.ts");
+    assert_eq!(rt.state.editor.front().unwrap().name, "a.ts");
     assert!(rt.state.editor.front().unwrap().edit.focused);
 }
 

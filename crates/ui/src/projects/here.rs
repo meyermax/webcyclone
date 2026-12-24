@@ -1,7 +1,7 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{path::Path, sync::Arc};
+use std::{cell::RefCell, path::Path, sync::Arc};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     bell::{Inbox, forward},
-    editor,
+    editor::{self, splits::layout::Kept},
     leaving::{self, After},
     messages::{Message, MessageKind},
     palettes::{self, Bindings},
@@ -107,6 +107,8 @@ struct Restored {
     tabs: Vec<Tab>,
     /// The place of the current one among them.
     active: Option<usize>,
+    /// The splits they were in.
+    splits: Option<Kept<TabPlace>>,
 }
 
 impl Here {
@@ -197,7 +199,7 @@ pub(super) fn follow_the_person(s: &mut State) {
     });
 }
 
-/// The project of the window as it was left (REL-3): its places, its trees, its tabs. Until the tabs are open again the
+/// The project of the window as it was left (REL-3): its places, its trees, the types of its files, its history, its tabs. Until the tabs are open again the
 /// set keeps the state they come from: quitting, closing the project or a write meanwhile do not replace it with what is
 /// open so far (docs/decisions/0044).
 pub(super) fn put_back(s: &mut State, left: ProjectState) {
@@ -212,6 +214,10 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     for state in left.content_tabs {
         tool_windows::restore_content_tab(s, &state.window, &state.tab);
     }
+    let types = left.file_types.into_iter();
+    let types = types.map(|state| (state.path, state.language));
+    editor::kinds::types::put_back(&mut s.editor, types);
+    editor::history::put_back(&s.editor, left.history);
     if left.tabs.tabs.is_empty() {
         return;
     }
@@ -225,11 +231,16 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
     let (paths, configuration) = (project.paths.clone(), project.configuration_read.clone());
     project.runtime.spawn(Box::pin(async move {
         paths.find_real_root();
-        let TabPlaces { tabs, active } = places;
+        let TabPlaces {
+            tabs,
+            active,
+            splits,
+        } = places;
         let active = active.and_then(|active| tabs.iter().position(|tab| tab.path == active));
         let restored = Restored {
             tabs: session::read_tabs(&paths, tabs),
             active,
+            splits,
         };
         // Closed when they are read; nothing is ever sent.
         let _ = configuration.recv().await;
@@ -244,7 +255,9 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
 /// as it is.
 fn restored(s: &mut State, restored: Restored) {
     let had = s.editor.front().map(|tab| tab.id);
+    let of_the_person: Vec<u64> = s.editor.tabs.iter().map(|tab| tab.id).collect();
     let mut opened = Vec::new();
+    let mut pinned = Vec::new();
     for (at, tab) in restored.tabs.into_iter().enumerate() {
         let (file, place) = match tab {
             Tab::Read(file, place) => (file, place),
@@ -258,19 +271,48 @@ fn restored(s: &mut State, restored: Restored) {
             continue;
         }
         let id = editor::open(&mut s.editor, *file);
-        editor::put_caret(&mut s.editor, id, place.caret);
-        // The text goes there when the tab is in front for the first time, as one that comes back does.
-        if let Some(tab) = s.editor.tab(id) {
-            tab.scroll.set(place.scroll.into());
-        }
+        look_at(&mut s.editor, id, &place);
         opened.push((at, id));
+        if place.is_pinned {
+            pinned.push(id);
+        }
+    }
+    let pinned_in_the_splits = RefCell::new(Vec::new());
+    let look = |editor: &mut editor::Editor, id: u64, place: &TabPlace| {
+        if !of_the_person.contains(&id) {
+            look_at(editor, id, place);
+            if place.is_pinned {
+                pinned_in_the_splits.borrow_mut().push(id);
+            }
+        }
+    };
+    let splits = restored.splits;
+    let in_the_splits = splits.and_then(|splits| {
+        editor::splits::kept::put_back(&mut s.editor, splits, &|place| &place.path, &look)
+    });
+    // With the splits a file is pinned where it was, which may be another tab of it.
+    if in_the_splits.is_some() {
+        pinned = pinned_in_the_splits.into_inner();
+    }
+    for id in pinned {
+        s.editor.pin(id);
     }
     let places: Vec<usize> = opened.iter().map(|(at, _)| *at).collect();
     let current = session::current_of(&places, restored.active);
     let current = opened.iter().find(|(at, _)| Some(*at) == current);
     // A file the person opened meanwhile stays in front.
-    if let Some(front) = had.or(current.map(|(_, id)| *id)) {
+    let current = in_the_splits.or(current.map(|(_, id)| *id));
+    if let Some(front) = had.or(current) {
         editor::bring_to_front(&mut s.editor, front);
+    }
+}
+
+/// The caret and the scroll of a tab as they were.
+fn look_at(editor: &mut editor::Editor, id: u64, place: &TabPlace) {
+    editor::put_caret(editor, id, place.caret);
+    // The text goes there when the tab is in front for the first time, as one that comes back does.
+    if let Some(tab) = editor.tab(id) {
+        tab.scroll.set(place.scroll.into());
     }
 }
 

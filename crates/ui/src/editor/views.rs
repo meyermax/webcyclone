@@ -4,8 +4,8 @@
 //! (`webcyclone_view_api::NativeView`); the tab is shown, selected and closed as the tab of a document, and is not
 //! opened again when the application starts.
 //!
-//! The tabs of documents and of views have their numbers from one count, so the order of the bar is the order of the
-//! numbers ([`Editor::order`]).
+//! The tabs of documents and of views have their numbers from one count, and the splits have the order of all of them
+//! ([`super::splits`]).
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -124,24 +124,6 @@ impl Editor {
         let id = self.front?;
         self.views.iter().find(|tab| tab.id == id)
     }
-
-    /// The numbers of every tab in the order of the bar: the documents and the views as they were opened.
-    pub fn order(&self) -> Vec<u64> {
-        let documents = self.tabs.iter().map(|tab| tab.id);
-        let mut order: Vec<u64> = documents
-            .chain(self.views.iter().map(|tab| tab.id))
-            .collect();
-        order.sort_unstable();
-        order
-    }
-
-    /// The tab that comes to the front when the tab `id` closes: the one after it, the last one without it.
-    pub(super) fn neighbor_of(&self, id: u64) -> Option<u64> {
-        let order = self.order();
-        let at = order.iter().position(|tab| *tab == id)?;
-        let next = order.get(at + 1).or_else(|| order.get(at.checked_sub(1)?));
-        next.copied()
-    }
 }
 
 /// Does what the plugins asked for since the last frame, asks the views whether they changed and lets the one in front
@@ -156,12 +138,7 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         match request {
             ViewRequest::Open { view, key, focus } => open(s, &view, &key, focus),
             ViewRequest::Close { view, key } => {
-                let tabs = s.editor.views.iter();
-                let found = tabs
-                    .filter(|tab| tab.view == view && tab.key == key)
-                    .map(|tab| tab.id)
-                    .next();
-                if let Some(id) = found {
+                if let Some(id) = find(&s.editor, &view, &key) {
                     close(&mut s.editor, id);
                 }
             }
@@ -215,12 +192,7 @@ pub fn focus(s: &mut State, tx: &mut Tx) -> bool {
 /// Opens the tab of a view for a key, or brings the one there is to the front. Without `focus` the focus stays where it
 /// was, unless it was in the tab that is covered now.
 fn open(s: &mut State, view: &str, key: &str, focus: bool) {
-    let found = s.editor.views.iter();
-    let found = found
-        .filter(|tab| tab.view == view && tab.key == key)
-        .map(|tab| tab.id)
-        .next();
-    let id = match found {
+    let id = match find(&s.editor, view, key) {
         Some(id) => id,
         None => {
             let Some(maker) = ViewMaker::of(s) else {
@@ -231,15 +203,7 @@ fn open(s: &mut State, view: &str, key: &str, focus: bool) {
                 return;
             };
             let native = maker.make(view, key, entry.plugin.as_str());
-            s.editor.next_id += 1;
-            let id = s.editor.next_id;
-            s.editor.views.push(ViewTab {
-                id,
-                view: view.to_owned(),
-                key: key.to_owned(),
-                native,
-            });
-            id
+            add(&mut s.editor, view, key, native)
         }
     };
     let was_in_the_editors = *s.shell.places.focus() == Focus::Editors;
@@ -247,9 +211,29 @@ fn open(s: &mut State, view: &str, key: &str, focus: bool) {
     s.editor.focus_the_view = focus || was_in_the_editors;
 }
 
+/// The tab of a view that was opened with `key`.
+pub(super) fn find(editor: &Editor, view: &str, key: &str) -> Option<u64> {
+    let mut tabs = editor.views.iter();
+    let found = tabs.find(|tab| tab.view == view && tab.key == key);
+    found.map(|tab| tab.id)
+}
+
+/// A tab for a view that was made; it is not in front yet.
+pub(super) fn add(editor: &mut Editor, view: &str, key: &str, native: Native) -> u64 {
+    editor.next_id += 1;
+    let id = editor.next_id;
+    editor.views.push(ViewTab {
+        id,
+        view: view.to_owned(),
+        key: key.to_owned(),
+        native,
+    });
+    id
+}
+
 /// The tab of a view goes, and its view with it.
 pub(super) fn close(editor: &mut Editor, id: u64) {
-    let next = editor.neighbor_of(id);
+    let next = super::splits::tabs::left(editor, id);
     editor.views.retain(|tab| tab.id != id);
     if editor.front == Some(id) {
         editor.front = None;

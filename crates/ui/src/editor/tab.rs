@@ -18,7 +18,7 @@ use webcyclone_core::{
 
 use super::{
     changes::Changes,
-    guides, language,
+    code_view, guides, language, parts,
     requests::Opened,
     text::{self, Snapshot},
 };
@@ -104,21 +104,29 @@ pub struct Tab {
     pub changes: Changes,
     /// A place of [`Self::snapshot`] whose line is known — the caret, as the tab last looked — so that the line of a
     /// place near it is counted from there, not from the start of a long text.
-    anchor: (usize, usize),
+    pub(super) anchor: (usize, usize),
     /// A line of [`Self::snapshot`] whose start is known, for the guides of the indentation.
     pub near: guides::Near,
+    /// What the parts of the editors keep for the tab.
+    pub parts: parts::OfTab,
     /// Where the plugins heard the caret was last (PL-6).
-    told_selection: Option<(usize, usize)>,
+    pub(super) told_selection: Option<(usize, usize)>,
 }
 
 impl Tab {
     /// A tab for a file that was read, as version `version`.
-    pub fn new(id: u64, opened: Opened, language: String, version: u32) -> Self {
+    pub fn new(
+        id: u64,
+        opened: Opened,
+        language: String,
+        indentation: Indentation,
+        version: u32,
+    ) -> Self {
         let Opened {
             name,
             file,
             read,
-            indentation,
+            indents: _,
             end_of_line,
         } = opened;
         let ReadFile {
@@ -156,6 +164,7 @@ impl Tab {
             changes: Changes::default(),
             anchor: (0, 0),
             near: guides::Near::default(),
+            parts: parts::OfTab::default(),
             told_selection: None,
         }
         .measured()
@@ -237,7 +246,7 @@ impl Tab {
         let previous_version = self.version;
         self.version = store.next_version();
         self.snapshot = Arc::from(self.edit.text.as_str());
-        let edit = change.map(|change| {
+        let edit = change.as_ref().map(|change| {
             // The anchor moves with the text around it; one in the replaced text goes to its start.
             let (at, line) = self.anchor;
             let start = change.edit.range.start.line as usize;
@@ -250,9 +259,12 @@ impl Tab {
                 (change.replaced.start, start)
             };
             self.lines = self.lines.saturating_add_signed(change.lines).max(1);
-            change.edit
+            change.edit.clone()
         });
         self.find_the_caret();
+        if let Some(change) = &change {
+            parts::edited(self, change);
+        }
         if let Some(edit) = &edit {
             self.changes.edited(std::slice::from_ref(edit));
         }
@@ -275,10 +287,14 @@ impl Tab {
         if *self.edit.text == *self.snapshot {
             return None;
         }
+        let change = text::change(&self.snapshot, &self.edit.text, self.anchor);
         let previous_version = self.version;
         self.version = store.next_version();
         self.snapshot = Arc::from(self.edit.text.as_str());
         self.measure();
+        if let Some(change) = &change {
+            parts::edited(self, change);
+        }
         self.changes.edited(&in_sequence);
         self.publish(store);
         Some(DocumentEvent::Changed(DocumentChange {
@@ -389,9 +405,11 @@ impl Tab {
             line: self.caret_line as u32 + 1,
             column: column as u32 + 1,
             selected,
-            carets: 1,
+            carets: self.edit.carets().len(),
             encoding: self.format.encoding.name().into(),
             line_breaks: self.format.line_break.name().into(),
+            indentation: self.indentation,
+            is_locked: false,
         }
     }
 
@@ -420,6 +438,8 @@ pub fn apply(edit: &mut TextEdit, edits: &[(std::ops::Range<usize>, String)]) {
     if edits.is_empty() {
         return;
     }
+    // The field would replace all of what a fold hides by an edit in it.
+    code_view::folding::reveal_edits(edit, edits);
     let (anchor, focus) = (edit.anchor, edit.focus);
     let mut ascending = edits.to_vec();
     ascending.sort_by_key(|(range, _)| (range.start, range.end));
@@ -478,11 +498,17 @@ mod tests {
             name: "a.ts".into(),
             file: "/a.ts".into(),
             read,
-            indentation: DEFAULT_INDENTATION,
+            indents: Default::default(),
             end_of_line: None,
         };
         let store = DocumentStore::new();
-        let mut tab = Tab::new(1, opened, "typescript".into(), store.next_version());
+        let mut tab = Tab::new(
+            1,
+            opened,
+            "typescript".into(),
+            DEFAULT_INDENTATION,
+            store.next_version(),
+        );
         tab.publish(&store);
         tab.anchor = (end, 1000);
         tab.edit.set_selection(end, end);

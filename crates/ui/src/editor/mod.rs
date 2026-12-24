@@ -25,7 +25,7 @@ use webcyclone_core::{
         text::Range, values::Value, vcs::FileState,
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
-    for_agent, is_for_agent,
+    for_agent, is_for_agent, with_command_order,
     writes::Patience,
 };
 
@@ -39,10 +39,11 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+pub mod carets;
 pub mod changes;
 pub mod changes_view;
 pub mod code;
-pub mod files;
+pub mod find;
 mod flash;
 pub mod go_to_line;
 mod groups;
@@ -55,14 +56,64 @@ pub mod requests;
 pub mod sample;
 mod sight;
 pub mod tab;
+pub mod tabs;
 pub mod text;
+pub mod typing;
 pub(crate) mod view;
 pub mod views;
 mod words;
 
+// What the editors are put together from, and the parts that add to them (docs/decisions/0175).
+mod bar;
+mod body;
+mod closing;
+pub mod edits;
+pub mod files;
+mod front;
+pub mod parts;
+
+// The directories of the parts: a line goes below the name of its part, with an empty line around the block, so that two
+// themes do not write at one place.
+
+// --- The part `completion`.
+pub mod completion;
+pub mod templates;
+
+// --- The part `find`.
+
+// --- The part `carets`.
+
+// --- The part `typing`.
+
+// --- The part `code_view`.
+
+pub mod code_view;
+pub mod structure;
+
+// --- The part `kinds`.
+
+pub mod kinds;
+
+// --- The part `menu`.
+
+pub mod menu;
+
+// --- The part `splits`.
+
+pub mod splits;
+
+// --- The part `tabs`.
+
+// --- The part `source`.
+
+pub mod source;
+
 #[cfg(test)]
 mod tests;
 
+pub(crate) use closing::stay;
+pub use closing::{Unsaved, answer_close, ask_to_close, close, unsaved};
+pub use front::{bring_to_front, take_focus};
 pub(crate) use plugin::read;
 pub use plugin::{EditorPlugin, plugin};
 pub(crate) use requests::Opened;
@@ -71,6 +122,7 @@ pub use requests::Requests;
 pub(crate) use view::scroll_key;
 pub use view::view;
 
+use closing::Leaving;
 use history::Direction;
 use language::windows::LanguageWindows;
 use requests::{Answer, Asked, Request};
@@ -79,12 +131,15 @@ use tab::{Conflict, OnDisk, Tab};
 /// The state of the editors of the window.
 #[derive(Default)]
 pub struct Editor {
-    /// In the order of the tab bar.
+    /// The documents, each by the tab that has it; the splits have the other tabs of the same documents
+    /// ([`splits::tabs`]) and the order of all of them.
     pub tabs: Vec<Tab>,
     /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
     pub views: Vec<views::ViewTab>,
     /// The id of the tab in front: of a document or of a view.
     pub front: Option<u64>,
+    /// What the parts of the editors keep for the window ([`parts`]).
+    pub parts: parts::OfWindow,
     /// The tab whose close waits for the person's answer: save the changes or not (ED-5).
     pub closing: Option<u64>,
     /// The tabs that close when their writes end.
@@ -127,28 +182,6 @@ pub struct Editor {
     link: Option<Link>,
 }
 
-/// What was done about the tabs with changes before the window leaves its documents.
-#[derive(Default)]
-struct Leaving {
-    /// The ones whose writes began.
-    written: Vec<u64>,
-    /// The one the person is asked about.
-    asked: Option<u64>,
-    /// The ones whose changes the person lets go, at their versions: what is typed since is asked about.
-    let_go: Vec<(u64, u32)>,
-}
-
-/// Whether the window may leave its documents.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unsaved {
-    /// Every document is on the disk, or the person gave its changes up.
-    Nothing,
-    /// The disk writes, or the person is asked.
-    Waits,
-    /// The person answered Cancel, or Save did not work: the document stays.
-    Kept,
-}
-
 /// What the editors work with in the project of the window.
 struct Link {
     store: DocumentStore,
@@ -186,6 +219,8 @@ type Written = Result<Result<Stamp, Box<Now>>, Box<disk::Unwritten>>;
 
 /// What a thread of the core found for a tab.
 enum News {
+    /// Whether the disk lets the file of a document be written (E57).
+    Locked { name: String, is_locked: bool },
     /// The end of a write of the text `text`, whose bytes have the hash `hash`; `None`: a newer write took its place.
     Written {
         tab: u64,
@@ -232,6 +267,22 @@ enum News {
         version: u64,
         groups: Vec<webcyclone_core::line_changes::Group>,
     },
+}
+
+impl News {
+    /// The number of the tab it is about.
+    fn tab_mut(&mut self) -> Option<&mut u64> {
+        match self {
+            Self::Written { tab, .. }
+            | Self::Disk { tab, .. }
+            | Self::Base { tab, .. }
+            | Self::Paused { tab, .. }
+            | Self::Compared { tab, .. } => Some(tab),
+            Self::Locked { .. } | Self::Trashed { .. } | Self::NotOpened { .. } | Self::Gone(_) => {
+                None
+            }
+        }
+    }
 }
 
 impl Editor {
@@ -281,14 +332,16 @@ impl Editor {
         let view_requests = forward(&*project.runtime, bell, view_tabs, |requests| {
             Box::pin(async move { requests.recv().await.ok() })
         });
-        Self {
+        let mut editor = Self {
             language: language::Language::new(link.runtime.clone(), bell),
             history,
             link: Some(link),
             view_requests: Some(view_requests),
             height: sight::Height::of(bell),
             ..Self::default()
-        }
+        };
+        editor.parts.kinds.open_outside = project.open_file.clone();
+        editor
     }
 
     /// The document in front; `None` when a view is ([`Editor::front_view`]) or no tab is open.
@@ -305,12 +358,15 @@ impl Editor {
         })
     }
 
+    /// A tab by its number: the one that has its document, or another one of it (E26).
     pub fn tab(&self, id: u64) -> Option<&Tab> {
-        self.tabs.iter().find(|tab| tab.id == id)
+        let document = self.tabs.iter().find(|tab| tab.id == id);
+        document.or_else(|| self.parts.splits.twin(id))
     }
 
     pub fn tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
-        self.tabs.iter_mut().find(|tab| tab.id == id)
+        let document = self.tabs.iter_mut().find(|tab| tab.id == id);
+        document.or_else(|| self.parts.splits.twin_mut(id))
     }
 
     fn front_mut(&mut self) -> Option<&mut Tab> {
@@ -364,13 +420,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let vcs_news = link.vcs_news.drain();
     let mut changed = false;
     for asked in requests {
-        changed |= match asked.by_agent {
-            true => answer_an_agent(s, asked.request, tx),
-            false => {
-                answer(s, asked.request, tx);
-                true
-            }
-        };
+        changed |= take(s, asked, tx);
     }
     for news in news {
         changed |= heard(s, news);
@@ -385,8 +435,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if front.is_some_and(|name| diagnosed.iter().any(|paths| paths.contains(&name))) {
         changed |= language::problems::mark(&mut s.editor);
     }
+    if !diagnosed.is_empty() {
+        let is_about = |name: &str| diagnosed.iter().any(|paths| paths.contains(name));
+        splits::tabs::diagnosed(&mut s.editor, is_about);
+    }
     changed |= language::tick(&mut s.editor, now);
     changed |= views::poll(s, now, tx);
+    changed |= parts::poll(s, now, tx);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
         let was_shown = s.editor.language.is_shown();
@@ -396,11 +451,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= changes::poll(&mut s.editor, vcs_news);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
+    changed |= splits::view::tick(&mut s.editor, tx);
     changed |= s.editor.height.take_moved();
     if touched || changed {
         history::look(&s.editor);
         // Beside a tab that a plugin draws, the document that was in front last (UI-7).
-        let status = s.editor.current().map(Tab::status);
+        let status = s.editor.current().map(|tab| DocumentStatus {
+            is_locked: s.editor.parts.kinds.locked.has(&tab.name),
+            ..tab.status()
+        });
         if status != s.editor.status {
             s.shell.status.document = status.clone();
             s.editor.status = status;
@@ -410,28 +469,16 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The focus goes to the text of the document in front; whether there is one.
-pub fn take_focus(editor: &mut Editor) -> bool {
-    let tab = editor.front.and_then(|id| editor.tab_mut(id));
-    match tab {
-        Some(tab) => {
-            tab.edit.focused = true;
-            true
-        }
-        None => false,
-    }
-}
-
 /// The keys of the editors that the field does not take. The keymap of the core (R4) comes first; the field of Rune
 /// does typing, the caret, the selection, the clipboard and undo itself.
 pub fn on_key(_s: &mut State, _event: &KeyEvent, _tx: &mut Tx) -> bool {
     false
 }
 
-/// The commands of the editors that the window does in the keystroke that runs them: the next and the previous tab of the
-/// plugin `ui`, the commands of the language, whose question is about the text of that moment. The splits are the next
-/// stage's.
-pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> Done {
+/// The commands of the editors that the window does in the keystroke that runs them: the commands of the language, whose
+/// question is about the text of that moment, the ones of the parts ([`parts`]) and the ones of the plugin `ui` that they
+/// do, such as the next and the previous tab.
+pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
     let bar = s.editor.go_to_line.as_ref();
     if bar.is_some_and(|bar| bar.field.focused) && language::is_command(command) {
@@ -448,60 +495,21 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
         REOPEN_CLOSED_TAB => return Done::Did(history::reopen_closed_tab(editor)),
         _ => {}
     }
-    let step: isize = match command {
-        crate::plugin::NEXT_TAB => 1,
-        crate::plugin::PREVIOUS_TAB => -1,
-        _ => return Done::NotMine(args),
-    };
-    let editor = &mut s.editor;
-    let order = editor.order();
-    let at = editor
-        .front
-        .and_then(|front| order.iter().position(|id| *id == front));
-    if let Some(at) = at {
-        let next = (at as isize + step).rem_euclid(order.len() as isize) as usize;
-        bring_to_front(editor, order[next]);
+    match parts::run(s, command, &args, tx) {
+        Some(result) => Done::Did(result),
+        None => Done::NotMine(args),
     }
-    Done::Did(Ok(()))
 }
 
-/// The tab of `id` in front, its field with the focus; the tab it covers is saved if the person wants it (ED-5).
-pub fn bring_to_front(editor: &mut Editor, id: u64) {
-    editor.dirty = true;
-    let previous = editor.front.replace(id);
-    if previous != Some(id) {
-        // What is at the caret is about the document that was in front.
-        editor.language.close();
-        language::tools::close(editor);
-        language::problems::mark(editor);
-        editor.go_to_line = None;
-    }
-    if previous != Some(id)
-        && let Some(previous) = previous
-    {
-        if let Some(tab) = editor.tab_mut(previous) {
-            tab.edit.focused = false;
-            tab.changes.close_panel();
+/// Does a request of the core as a part of the command that asked. Whether something changed.
+fn take(s: &mut State, asked: requests::Asked, tx: &mut Tx) -> bool {
+    with_command_order(asked.order, || match asked.by_agent {
+        true => answer_an_agent(s, asked.request, tx),
+        false => {
+            answer(s, asked.request, tx);
+            true
         }
-        if autosaves(editor) {
-            save(editor, previous, None);
-        }
-    }
-    let Some(link) = &editor.link else {
-        return;
-    };
-    let store = link.store.clone();
-    let told = link.told.clone();
-    editor.focus_the_view = editor.front_view().is_some();
-    if let Some(tab) = editor.tab_mut(id) {
-        match previous == Some(id) {
-            true => tab.edit.focused = true,
-            false => tab.comes_to_the_front(),
-        }
-        if let Some(active) = tab.selection(&store) {
-            told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
-        }
-    }
+    })
 }
 
 /// Answers a request a call of an agent made: the plugins hear of what it changed as of a part of that call
@@ -524,10 +532,12 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Select {
             name,
             place,
+            to,
             answer,
         } => {
             let found = editor.named(&name).map(|tab| tab.id);
             if let Some(id) = found {
+                let id = splits::tabs::place(editor, id, to, false);
                 bring_to_front(editor, id);
                 select(editor, id, place);
             }
@@ -536,11 +546,18 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Open {
             opened,
             place,
+            to,
             answer,
         } => {
+            let is_new = editor.named(&opened.name).is_none();
             let id = open(editor, *opened);
+            let id = splits::tabs::place(editor, id, to, is_new);
             bring_to_front(editor, id);
             select(editor, id, place);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Picture { opened, to, answer } => {
+            kinds::viewer::open(s, *opened, to);
             let _ = answer.try_send(Ok(()));
         }
         Request::Edit {
@@ -578,26 +595,25 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     }
     editor.next_id += 1;
     let id = editor.next_id;
-    let (language, version) = match &editor.link {
-        Some(link) => (
-            link.calls.registry().language_of(&opened.name),
-            link.store.next_version(),
-        ),
-        None => (webcyclone_core::language_of(&opened.name).to_owned(), 1),
-    };
-    let tab = Tab::new(id, opened, language, version);
+    let language = kinds::types::language_of(editor, &opened.name);
+    let link = editor.link.as_ref();
+    let version = link.map_or(1, |link| link.store.next_version());
+    let indentation = kinds::settings::indentation_of(editor, opened.indents);
+    let tab = Tab::new(id, opened, language, indentation, version);
     if let Some(link) = &editor.link {
         tab.publish(&link.store);
         link.told
             .document_event(&tab.language, DocumentEvent::Opened(tab.record()));
     }
     editor.tabs.push(tab);
+    parts::opened(editor, id);
     id
 }
 
-/// Selects a place of the text of a tab the person asked for (`editor.open-file` with a line): a jump, however short
-/// (NAV-7).
+/// The tab of a file that somebody opened is in front: the parts hear of it, and the place that came with the file
+/// (`editor.open-file` with a line) is selected. That is a jump, however short (NAV-7).
 fn select(editor: &mut Editor, id: u64, place: Option<Range>) {
+    parts::asked_for(editor, id);
     if let Some(place) = place {
         editor.history.borrow_mut().mark_jump();
         place_the_caret(editor, id, place);
@@ -612,7 +628,7 @@ fn place_the_caret(editor: &mut Editor, id: u64, place: Range) {
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
     // The caret is where the place starts: at the name a jump goes to, not after it.
-    tab.edit.set_selection(end.max(start), start);
+    tab.select(end.max(start), start);
     flash::start(editor, id, start);
     sight::want(editor, id);
     editor.dirty = true;
@@ -647,9 +663,11 @@ fn follow_the_front(editor: &mut Editor) -> bool {
     let title_changed = tab.is_modified() != was_modified;
     // The questions come after the plugins heard of the change they are about.
     if is_new {
-        language::text_changed(editor, typed);
+        language::text_changed(editor, typed.as_deref());
+        parts::text_changed(editor, id, typed.as_deref());
     } else {
         language::caret_moved(editor);
+        parts::caret_moved(editor, id);
     }
     title_changed
 }
@@ -827,8 +845,12 @@ fn heard(s: &mut State, news: News) -> bool {
     }
 }
 
-fn take_news(s: &mut State, news: News) -> bool {
+fn take_news(s: &mut State, mut news: News) -> bool {
     let editor = &mut s.editor;
+    if let Some(tab) = news.tab_mut() {
+        // The person may have gone over to another tab of the document since.
+        *tab = editor.parts.splits.document_of(*tab);
+    }
     match news {
         News::Written {
             tab: id,
@@ -918,6 +940,7 @@ fn take_news(s: &mut State, news: News) -> bool {
             changes::paused(editor, tab, question);
             false
         }
+        News::Locked { name, is_locked } => kinds::lock::heard(editor, name, is_locked),
         News::Compared {
             tab,
             question,
@@ -994,17 +1017,21 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
     let Some(link) = &editor.link else {
         return;
     };
-    for tab in &editor.tabs {
-        let is_named = changes.files.iter().any(|file| file.path == tab.name);
+    let is_touched = |name: &str| {
+        let is_named = changes.files.iter().any(|file| file.path == name);
         let in_rescan = changes
             .rescan
             .iter()
-            .any(|dir| dir.is_empty() || tab.name.starts_with(&format!("{dir}/")));
-        if !(changes.everything || changes.begins || is_named || in_rescan) {
-            continue;
+            .any(|dir| dir.is_empty() || name.starts_with(&format!("{dir}/")));
+        changes.everything || changes.begins || is_named || in_rescan
+    };
+    for tab in &editor.tabs {
+        if is_touched(&tab.name) {
+            look_at_the_file(link, tab);
+            kinds::lock::look(link, tab.name.clone());
         }
-        look_at_the_file(link, tab);
     }
+    kinds::viewer::look_again(editor, is_touched);
 }
 
 /// A tab looks at its file, on a thread of the core ([`News::Disk`]).
@@ -1068,6 +1095,10 @@ fn command_of_the_plugin(
     answer: Answer<()>,
     tx: &mut Tx,
 ) {
+    if let Some(result) = parts::run(s, command, &args, tx) {
+        let _ = answer.try_send(result);
+        return;
+    }
     let editor = &mut s.editor;
     let front = editor.front;
     let result = match command {
@@ -1084,41 +1115,6 @@ fn command_of_the_plugin(
                 answers.push(answered);
             }
             return all_answers(editor, answers, answer);
-        }
-        plugin::CLOSE_TAB => {
-            let named = args
-                .iter()
-                .find_map(|argument| match (&*argument.name, &argument.value) {
-                    (plugin::PATH, Value::Text(path)) => Some(path.clone()),
-                    _ => None,
-                });
-            let id = match named {
-                Some(path) => {
-                    let document = editor
-                        .tabs
-                        .iter()
-                        .find(|tab| tab.name == path || tab.file == Path::new(&path))
-                        .map(|tab| tab.id);
-                    let mut views = editor.views.iter();
-                    document.or_else(|| views.find(|tab| tab.name() == path).map(|tab| tab.id))
-                }
-                None => front,
-            };
-            match id {
-                Some(id) => {
-                    ask_to_close(editor, id);
-                    Ok(())
-                }
-                None => Err(no_editor(command)),
-            }
-        }
-        plugin::CLOSE_OTHER_TABS => {
-            let mut others = editor.order();
-            others.retain(|id| Some(*id) != front);
-            for id in others {
-                ask_to_close(editor, id);
-            }
-            Ok(())
         }
         plugin::KEEP_CHANGES => match front {
             Some(id) => {
@@ -1280,155 +1276,6 @@ pub fn save_all_by_itself(editor: &mut Editor) {
     }
 }
 
-/// Goes on with leaving the documents: writes the ones with changes when the person wants the documents saved by
-/// themselves, and asks about the others one by one, in their tabs. `first`: the window was asked to leave just now.
-pub fn unsaved(editor: &mut Editor, first: bool) -> Unsaved {
-    if first {
-        editor.leaving = Leaving::default();
-    }
-    if editor.closing.is_some() {
-        return Unsaved::Waits;
-    }
-    let by_itself = autosaves(editor);
-    let mut waits = false;
-    let mut ask = None;
-    for tab in editor.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>() {
-        let Some(found) = editor.tab(tab) else {
-            continue;
-        };
-        if found.saving {
-            waits = true;
-            continue;
-        }
-        if !found.is_modified() || editor.leaving.let_go.contains(&(tab, found.version)) {
-            continue;
-        }
-        if editor.leaving.asked == Some(tab) {
-            stay(editor);
-            return Unsaved::Kept;
-        }
-        let can_be_written = found.conflict.is_none() && !found.is_deleted();
-        // What was typed while the disk wrote is written after it; what the disk refused is asked about.
-        let refused = found.unwritten.is_some() && editor.leaving.written.contains(&tab);
-        if by_itself && can_be_written && !refused {
-            editor.leaving.written.push(tab);
-            save(editor, tab, None);
-            waits = true;
-        } else if ask.is_none() {
-            ask = Some(tab);
-        }
-    }
-    match ask {
-        _ if waits => Unsaved::Waits,
-        Some(tab) => {
-            editor.leaving.asked = Some(tab);
-            bring_to_front(editor, tab);
-            // The question stands even if covering another tab saved something.
-            editor.closing = Some(tab);
-            Unsaved::Waits
-        }
-        None => Unsaved::Nothing,
-    }
-}
-
-/// The window does not leave its documents after all: its tabs close as they did.
-pub(crate) fn stay(editor: &mut Editor) {
-    editor.leaving = Leaving::default();
-}
-
-/// Closes a tab, as its button does: a tab with changes is saved first when the person wants the documents saved by
-/// themselves, otherwise asked about (ED-5).
-pub fn ask_to_close(editor: &mut Editor, id: u64) {
-    let Some(tab) = editor.tab(id) else {
-        views::close(editor, id);
-        return;
-    };
-    if !tab.is_modified() {
-        close(editor, id);
-        return;
-    }
-    if autosaves(editor) && tab.conflict.is_none() && !tab.is_deleted() {
-        save_and_close(editor, id);
-        return;
-    }
-    editor.closing = Some(id);
-    bring_to_front(editor, id);
-}
-
-/// The tab goes; the next one comes to the front.
-pub fn close(editor: &mut Editor, id: u64) {
-    let Some(at) = editor.tabs.iter().position(|tab| tab.id == id) else {
-        return;
-    };
-    let next = editor.neighbor_of(id);
-    let tab = editor.tabs.remove(at);
-    if editor.closing == Some(id) {
-        editor.closing = None;
-    }
-    editor.closing_after_save.retain(|closing| *closing != id);
-    if let Some(link) = &mut editor.link {
-        link.store.remove(&tab.name);
-        link.waiting.remove(&id);
-        link.told
-            .document_event(&tab.language, DocumentEvent::Closed(tab.name.clone()));
-    }
-    if editor.front == Some(id) {
-        editor.front = next;
-        editor.dirty = true;
-        editor.language.close();
-        language::tools::close(editor);
-        language::problems::mark(editor);
-        editor.go_to_line = None;
-        editor.focus_the_view = editor.front_view().is_some();
-        if let Some(front) = editor.front
-            && let Some(tab) = editor.tab_mut(front)
-        {
-            tab.comes_to_the_front();
-        }
-    }
-}
-
-/// Writes a tab and closes it when that worked; a tab in conflict with the disk stays, its bar says why.
-fn save_and_close(editor: &mut Editor, id: u64) {
-    save(editor, id, None);
-    if editor.tab(id).is_some_and(|tab| tab.saving) {
-        editor.closing_after_save.push(id);
-    }
-}
-
-/// The answer to the question before a tab with changes closes: `save` — written, then closed; not — closed with the
-/// changes lost; `None` — the person keeps working.
-pub fn answer_close(editor: &mut Editor, save_it: Option<bool>) {
-    let Some(id) = editor.closing.take() else {
-        return;
-    };
-    if editor.leaving.asked == Some(id) {
-        // The window leaves, not the tab: it stays for the next run (REL-3), or for the person when another document or
-        // another window keeps the program.
-        match save_it {
-            Some(true) => save(editor, id, None),
-            Some(false) => {
-                let version = editor.tab(id).map(|tab| tab.version);
-                editor
-                    .leaving
-                    .let_go
-                    .extend(version.map(|version| (id, version)));
-            }
-            None => {}
-        }
-        // The button that was pressed goes with the question.
-        take_focus(editor);
-        return;
-    }
-    match save_it {
-        Some(true) => {
-            save_and_close(editor, id);
-        }
-        Some(false) => close(editor, id),
-        None => {}
-    }
-}
-
 /// Where the caret of a tab is, for the next run of the program (REL-3).
 pub(crate) fn caret_of(tab: &Tab) -> webcyclone_core::api::text::Position {
     text::position(&tab.edit.text, tab.edit.focus)
@@ -1438,7 +1285,7 @@ pub(crate) fn caret_of(tab: &Tab) -> webcyclone_core::api::text::Position {
 pub(crate) fn put_caret(editor: &mut Editor, id: u64, caret: webcyclone_core::api::text::Position) {
     if let Some(tab) = editor.tab_mut(id) {
         let at = text::offset(&tab.edit.text, caret);
-        tab.edit.set_selection(at, at);
+        tab.select(at, at);
         editor.touched();
     }
 }
