@@ -222,6 +222,12 @@ fn said(refused: &Refused) -> String {
             line = line
         ),
         Refused::NothingToDestructure => t!("editor.refactor.refused.nothing_to_destructure"),
+        Refused::NotAFunction => t!("editor.refactor.refused.not_a_function"),
+        Refused::NoParameters => t!("editor.refactor.refused.no_parameters"),
+        Refused::NotPlainParameters => t!("editor.refactor.refused.not_plain_parameters"),
+        Refused::HasSignatures(name) => {
+            t!("editor.refactor.refused.has_signatures", name = name)
+        }
         Refused::MayBeUndefined(name) => {
             t!("editor.refactor.refused.may_be_undefined", name = name)
         }

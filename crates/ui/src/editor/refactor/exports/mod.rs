@@ -9,7 +9,7 @@ use webcyclone_core::api::{
     documents::Documents as _,
     errors::ApiError,
     positions::Lines,
-    text::Range as TextRange,
+    text::{Position, Range as TextRange},
     values::{Value, ValueKind},
 };
 
@@ -43,8 +43,8 @@ pub const CONVERT_EXPORT: &str = "editor.convert-export";
 /// The same for a place of a document: `path`, `line`, `character`.
 pub const CHANGE_EXPORT: &str = "editor.change-export";
 
-/// The parameters of [`CHANGE_EXPORT`].
-pub fn parameters() -> Vec<Parameter> {
+/// The parameters of a command about a place of a document.
+pub fn parameters_of_a_place() -> Vec<Parameter> {
     let parameter = |name: &str, kind| Parameter {
         name: name.into(),
         kind,
@@ -54,6 +54,16 @@ pub fn parameters() -> Vec<Parameter> {
         parameter(PATH, ValueKind::Text),
         parameter(LINE, ValueKind::Integer),
         parameter(CHARACTER, ValueKind::Integer),
+    ]
+}
+
+/// Its arguments.
+pub fn arguments_of_a_place(path: &str, position: Position) -> Vec<Argument> {
+    let number = |name: &str, value: u32| Argument::new(name, Value::Integer(value.into()));
+    vec![
+        Argument::new(PATH, path),
+        number(LINE, position.line),
+        number(CHARACTER, position.character),
     ]
 }
 
@@ -334,13 +344,7 @@ pub fn convert(s: &mut State) -> Result<(), ApiError> {
         return Ok(());
     }
     let position = text::position(&code.text, caret);
-    let number = |name: &str, value: u32| Argument::new(name, Value::Integer(value.into()));
-    let args = vec![
-        Argument::new(PATH, path.as_str()),
-        number(LINE, position.line),
-        number(CHARACTER, position.character),
-    ];
-    asked::run(editor, CHANGE_EXPORT, args);
+    asked::run(editor, CHANGE_EXPORT, arguments_of_a_place(&path, position));
     Ok(())
 }
 

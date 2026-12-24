@@ -46,6 +46,7 @@ use super::{
         paths::{Move, last},
         plan::{self, Plan},
         preview::Pending,
+        signature::object::CHANGE_PARAMETERS,
         symbol::{RENAME_SYMBOL, Rename},
     },
     requests::{Asker, Request},
@@ -196,6 +197,12 @@ impl Files {
                 let (files, args) = (self.clone(), args.to_vec());
                 let work = async move { files.change_export(&args).await };
                 let done = self.to_the_end(CHANGE_EXPORT, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            CHANGE_PARAMETERS => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.change_parameters(&args).await };
+                let done = self.to_the_end(CHANGE_PARAMETERS, Box::pin(work)).await;
                 self.told_to_the_person(done)
             }
             asked::CANCEL_REFACTORING => {
@@ -450,6 +457,17 @@ impl Files {
         };
         match services.changing_an_export(args).await? {
             Some(pending) => self.do_or_ask(CHANGE_EXPORT, pending).await,
+            None => Ok(()),
+        }
+    }
+
+    /// `editor.change-parameters` (N48).
+    async fn change_parameters(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        match services.changing_parameters(&self.calls, args).await? {
+            Some(pending) => self.do_or_ask(CHANGE_PARAMETERS, pending).await,
             None => Ok(()),
         }
     }

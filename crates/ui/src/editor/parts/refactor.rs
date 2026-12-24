@@ -22,6 +22,7 @@ use crate::{
             inline,
             introduce::{self, Becomes},
             server_types::Waiting,
+            signature::object,
             symbol::Besides,
             this, view, whole_imports,
         },
@@ -71,6 +72,7 @@ pub(super) const PART: Part = Part {
         }
         match command {
             exports::CONVERT_EXPORT => return Some(exports::convert(s)),
+            object::CONVERT_PARAMETERS => return Some(object::convert(s)),
             extract::METHOD => return Some(extract::method(s)),
             this::REFACTOR_THIS => return Some(this::this(s)),
             delete::SAFE_DELETE => return Some(delete::symbol(s)),
@@ -184,6 +186,10 @@ fn contributions() -> Vec<Contribution> {
         (
             destructure::DESTRUCTURE,
             "editor.refactor.commands.introduce_destructuring",
+        ),
+        (
+            object::CONVERT_PARAMETERS,
+            "editor.refactor.commands.convert_parameters",
         ),
     ];
     let conversions = conversions.map(|(id, title)| {

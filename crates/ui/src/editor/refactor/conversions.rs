@@ -9,6 +9,10 @@ use super::{
     destructure::{self, DESTRUCTURE},
     exports::{self, CONVERT_EXPORT},
     introduce::{code_in_front, refuse, unit_in},
+    signature::{
+        function_at,
+        object::{CONVERT_PARAMETERS, object_of},
+    },
     whole_imports::{self, CONVERT_IMPORT},
 };
 use crate::{
@@ -50,6 +54,11 @@ pub(super) fn possible(tab: &Tab, code: Option<&Code>) -> Vec<(&'static str, Str
     if exports::export_at(code, caret, &tab.name).is_ok() {
         let title = t!("editor.refactor.commands.convert_export");
         found.push((CONVERT_EXPORT, title.into_owned()));
+    }
+    let function = function_at(code, caret);
+    if function.is_ok_and(|function| object_of(code, &function).is_ok()) {
+        let title = t!("editor.refactor.commands.convert_parameters");
+        found.push((CONVERT_PARAMETERS, title.into_owned()));
     }
     let possible = ALL
         .iter()

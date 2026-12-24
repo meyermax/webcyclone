@@ -71,6 +71,13 @@ pub enum Refused {
     IsUsedAsAWhole(String, usize),
     /// The caret is in no variable whose parts the code uses.
     NothingToDestructure,
+    /// The caret is in the head of no function that has a name.
+    NotAFunction,
+    NoParameters,
+    /// A parameter is a pattern already, or declares a property of its class.
+    NotPlainParameters,
+    /// The function has several signatures, or no body.
+    HasSignatures(String),
     /// The code asks whether the variable has a value.
     MayBeUndefined(String),
 }

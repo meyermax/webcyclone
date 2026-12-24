@@ -83,7 +83,7 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 /// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 44] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 45] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -131,6 +131,7 @@ pub const PERSON_ONLY_COMMANDS: [&str; 44] = [
     "editor.safe-delete-file",
     "editor.delete-symbol",
     "editor.change-export",
+    "editor.change-parameters",
     "project-tree.cut",
     "project-tree.paste",
     "project-tree.paste-as",

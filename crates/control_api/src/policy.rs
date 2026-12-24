@@ -354,6 +354,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "editor.change-parameters",
+        "makes one object of the parameters of a function in all of its calls, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "project-tree.cut",
         "is Cut of the window Project: Paste moves what it took",
         "ask the person to move it in the window Project",

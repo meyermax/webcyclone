@@ -1,5 +1,6 @@
 # The texts of the part `refactor` of the editors (docs/decisions/0187): only the table below and the ones in it.
 [editor.refactor]
+usages_not_known = "The language server does not say who uses %{name}: nothing was changed"
 
 [editor.refactor.commands]
 rename_file = "Rename File…"
@@ -21,6 +22,8 @@ convert_export = "Convert Between Default and Named Export"
 change_export = "Convert an Export of a File"
 convert_import = "Convert Between Import of the Module and Its Names"
 introduce_destructuring = "Introduce Destructuring"
+convert_parameters = "Convert Parameters to Destructured Object"
+change_parameters = "Convert the Parameters of a Function"
 safe_delete = "Safe Delete…"
 safe_delete_file = "Safe Delete of a File or Directory"
 delete_symbol = "Delete What the Code Declares"
@@ -85,6 +88,7 @@ says_another = "%{name} would be another declaration here"
 is_taken = "%{name} is something else here and would be the renamed one"
 as_a_whole = "The module is used as a whole here: check how it takes %{name}"
 not_read = "This file imports the module and is not changed"
+not_changed = "%{name} is used here in a way that is not changed: check it"
 go_on = "Continue"
 show = "Show in View"
 
@@ -176,5 +180,9 @@ is_exported = "This file exports %{name}"
 exports_several = "This export declares several names"
 is_used_as_a_whole = "Line %{line} uses %{name} as a whole"
 nothing_to_destructure = "Put the caret on a variable whose properties or elements the code uses"
+not_a_function = "Put the caret on the name or the parameters of a function that has a name"
+no_parameters = "The function has no parameters"
+not_plain_parameters = "A parameter is a pattern already or declares a property of the class"
+has_signatures = "%{name} is declared by several signatures or has no body"
 may_be_undefined = "The code allows %{name} to have no value: destructuring would fail then"
 not_a_script = "This works in TypeScript and JavaScript"
