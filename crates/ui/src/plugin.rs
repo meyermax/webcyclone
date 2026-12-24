@@ -21,7 +21,7 @@ use webcyclone_core::{
 
 use webcyclone_view_api::MainThreadCommands;
 
-use crate::{key_contexts, palettes::text_options, theme::THEME_SETTING};
+use crate::{key_contexts, palettes::text_options, schemes, theme::THEME_SETTING};
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
 /// look.
@@ -305,6 +305,7 @@ pub fn plugin(
         ]
         .into_iter()
         .chain(search_contributions())
+        .chain(schemes::contributions())
         .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -361,7 +362,11 @@ impl CommandHandler for Ui {
         Box::pin(async move {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
-                command if MAIN_THREAD.contains(&command) || is_search_command(command) => {
+                command
+                    if MAIN_THREAD.contains(&command)
+                        || is_search_command(command)
+                        || schemes::COMMANDS.contains(&command) =>
+                {
                     self.main_thread.run(command.to_owned(), args).await
                 }
                 _ => Err(error(

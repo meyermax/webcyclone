@@ -162,7 +162,17 @@ impl Schemes {
     }
 }
 
-/// The zoom of the window for `Cx::zoom`.
+/// Gives the window its size. Where the window draws the title row over the frame of the system, the buttons of the system
+/// are as high as the row.
+pub fn put_zoom(s: &State, cx: &mut Cx<State>) {
+    let zoom = zoom(s);
+    cx.zoom(zoom);
+    if cfg!(not(target_os = "macos")) {
+        cx.titlebar_height(crate::look::TITLE_BAR_HEIGHT * zoom.max(1.));
+    }
+}
+
+/// How many times bigger the window is than its points.
 pub fn zoom(s: &State) -> f32 {
     s.schemes.zoom.unwrap_or(NO_ZOOM) as f32 / 100.
 }
@@ -215,8 +225,16 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     match command {
         QUICK_SWITCH if s.schemes.is_open() => close(s, tx),
         QUICK_SWITCH => open(s, tx),
-        ZOOM_IN => write(s, ZOOM_SETTING, Value::Integer(stepped(chosen_zoom(s), true))),
-        ZOOM_OUT => write(s, ZOOM_SETTING, Value::Integer(stepped(chosen_zoom(s), false))),
+        ZOOM_IN => write(
+            s,
+            ZOOM_SETTING,
+            Value::Integer(stepped(chosen_zoom(s), true)),
+        ),
+        ZOOM_OUT => write(
+            s,
+            ZOOM_SETTING,
+            Value::Integer(stepped(chosen_zoom(s), false)),
+        ),
         ZOOM_RESET => write(s, ZOOM_SETTING, Value::Integer(NO_ZOOM)),
         _ => return Done::NotMine(args),
     }
@@ -314,7 +332,9 @@ fn show(s: &mut State, group: Option<Group>, tx: &mut Tx) {
         (Some(Group::Theme), _) => Some(Choice::Theme(chosen_theme(s))),
         (Some(Group::Zoom), _) => Some(Choice::Zoom(chosen_zoom(s))),
     };
-    let selected = lines.iter().position(|line| Some(&line.choice) == now.as_ref());
+    let selected = lines
+        .iter()
+        .position(|line| Some(&line.choice) == now.as_ref());
     if let Some(open) = &mut s.schemes.open {
         open.group = group;
         open.lines = lines;
@@ -341,7 +361,7 @@ fn themes(s: &State) -> Vec<Line> {
     let mut lines = vec![as_the_system];
     if let Some(project) = &s.project {
         let registry = &project.registry;
-        lines.extend(registry.list::<Theme>().into_iter().map(|entry| Line {
+        lines.extend(registry.all::<Theme>().into_iter().map(|entry| Line {
             title: registry.text(entry.plugin.as_str(), &entry.value.name_key, "en"),
             choice: Choice::Theme(entry.value.id.clone()),
         }));
@@ -388,9 +408,11 @@ fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             leave_the_tried(s);
             show(s, None, tx);
         }
-        Key::Char(digit @ '1'..='9') => {
-            choose(s, digit as usize - '1' as usize, tx);
-        }
+        // The number of a line.
+        Key::Text(ref typed) => match typed.parse::<usize>() {
+            Ok(number @ 1..=NUMBERED) => choose(s, number - 1, tx),
+            _ => return false,
+        },
         _ => return false,
     }
     true

@@ -28,6 +28,7 @@ pub mod program;
 pub mod project;
 pub mod projects;
 pub mod runtime;
+pub mod schemes;
 pub mod scroll_bars;
 pub mod seen;
 pub mod settings_window;

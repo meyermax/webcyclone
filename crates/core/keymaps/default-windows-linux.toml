@@ -829,3 +829,25 @@ keys = "alt-up"
 [[bindings]]
 command = "navigation.last-edit-location"
 keys = "ctrl-shift-backspace"
+
+# --- The schemes and the zoom of the window (docs/decisions/0192).
+
+# OpenIDEA, QuickChangeScheme (see NOTICE).
+[[bindings]]
+command = "ui.quick-switch-scheme"
+keys = "ctrl-`"
+
+# OpenIDEA, ZoomInIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-in"
+keys = "alt-shift-="
+
+# OpenIDEA, ZoomOutIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-out"
+keys = "alt-shift--"
+
+# OpenIDEA, ResetIdeScaleAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-reset"
+keys = "alt-shift-0"

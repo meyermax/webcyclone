@@ -10,7 +10,10 @@ use webcyclone_core::{
 pub use webcyclone_view_api::Look;
 use webcyclone_view_api::theme::UI_TEXT_SIZE;
 
-use crate::bell::{Bell, Inbox, forward};
+use crate::{
+    bell::{Bell, Inbox, forward},
+    window::State,
+};
 
 /// Key of the setting: the id of the current theme, empty for the standard look.
 pub const THEME_SETTING: &str = "ui.theme";
@@ -31,7 +34,12 @@ pub fn current(registry: &Registry, settings: &SettingsStore, system_dark: bool)
         Ok(Value::Text(id)) => id,
         _ => String::new(),
     };
-    let id = match (chosen.as_str(), system_dark) {
+    named(registry, &chosen, system_dark)
+}
+
+/// The look of the theme with this id; of an empty one, the theme of the appearance of the system.
+pub fn named(registry: &Registry, chosen: &str, system_dark: bool) -> Look {
+    let id = match (chosen, system_dark) {
         ("", true) => DARK_THEME,
         ("", false) => LIGHT_THEME,
         (chosen, _) => chosen,
@@ -39,6 +47,16 @@ pub fn current(registry: &Registry, settings: &SettingsStore, system_dark: bool)
     match registry.find::<Theme>(id) {
         Some(entry) => Look::of(&entry.value),
         None => Look::standard(system_dark),
+    }
+}
+
+/// The look the settings give a window now: the ones of its project, else the ones of the person.
+pub(crate) fn of_window(s: &State) -> Look {
+    let system_dark = s.system_dark.get().unwrap_or_default();
+    match (&s.project, s.projects.of_the_person()) {
+        (Some(project), _) => current(&project.registry, &project.settings, system_dark),
+        (None, Some((registry, settings))) => current(registry, settings, system_dark),
+        (None, None) => Look::standard(system_dark),
     }
 }
 

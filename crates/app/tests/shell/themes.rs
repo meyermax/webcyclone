@@ -142,8 +142,8 @@ fn ru3_ui5_there_is_a_light_and_a_dark_theme() {
 
     let points = registry.contributions("themes").into_iter();
     let points: Vec<_> = points.map(|(_, point)| point).collect();
-    use ExtensionPoint::{Commands, KeyBindings, Themes};
-    assert_eq!(points, [Themes, Themes, Commands, KeyBindings]);
+    use ExtensionPoint::{Commands, Themes};
+    assert_eq!(points, [Themes, Themes, Commands]);
 }
 
 #[test]

@@ -152,7 +152,7 @@ type Group = (&'static str, &'static [&'static str]);
 
 /// The settings of each page, in the order they are shown.
 const PLACES: &[(&str, &[Group])] = &[
-    ("appearance", &[("", &["ui.theme"])]),
+    ("appearance", &[("", &["ui.theme", "ui.zoom"])]),
     (
         "search-everywhere",
         &[(

@@ -52,7 +52,8 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     let insets = cx.chrome_insets();
     window = window.child(title_bar::view(s, insets.leading));
     if let Some(height) = s.projects.tab_bar() {
-        // The system draws the tabs of the projects there.
+        // The system draws the tabs of the projects there, as high at every zoom.
+        let height = height / crate::schemes::zoom(s);
         window = window.child(el().key("system-tabs").h(height).w_full());
     }
     let body = match &s.project {

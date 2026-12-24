@@ -174,13 +174,7 @@ webcyclone ctl commands.list --json '{"plugin": "themes"}'
       "action": true,
       "available": true,
       "id": "themes.toggle",
-      "keys": [
-        {
-          "keys": "ctrl-`",
-          "layer": "plugin",
-          "plugin": "themes"
-        }
-      ],
+      "keys": [],
       "parameters": [],
       "plugin": "themes",
       "title": "Toggle Light and Dark Theme"
@@ -204,34 +198,23 @@ webcyclone ctl keymap.bind --json '{"command": "themes.toggle", "keys": "cmd-alt
       "keys": "alt-cmd-shift-t",
       "layer": "user",
       "line": 1
-    },
-    {
-      "keys": "ctrl-`",
-      "layer": "plugin",
-      "plugin": "themes"
     }
   ],
   "notes": []
 }
 ```
 
-`keymap.unbind` takes keys away; keys of the default keymap or of a plugin are turned off by a line in the keymap of the user:
+`keymap.unbind` takes keys away: a line of the keymap of the user goes; keys of the default keymap or of a plugin are turned off by a line there.
 
 ```sh
-webcyclone ctl keymap.unbind --json '{"command": "themes.toggle", "keys": "ctrl-`"}'
+webcyclone ctl keymap.unbind --json '{"command": "themes.toggle", "keys": "alt-cmd-shift-t"}'
 ```
 
 ```json
 {
   "change": "25abd781a150c231f73c88a5718ecff58b577498",
   "command": "themes.toggle",
-  "keys": [
-    {
-      "keys": "alt-cmd-shift-t",
-      "layer": "user",
-      "line": 1
-    }
-  ],
+  "keys": [],
   "notes": []
 }
 ```
@@ -247,13 +230,7 @@ webcyclone ctl commands.list --json '{"plugin": "themes"}'
       "action": true,
       "available": true,
       "id": "themes.toggle",
-      "keys": [
-        {
-          "keys": "alt-cmd-shift-t",
-          "layer": "user",
-          "line": 1
-        }
-      ],
+      "keys": [],
       "parameters": [],
       "plugin": "themes",
       "title": "Toggle Light and Dark Theme"
@@ -297,13 +274,7 @@ webcyclone ctl commands.list --json '{"plugin": "themes"}'
       "action": true,
       "available": true,
       "id": "themes.toggle",
-      "keys": [
-        {
-          "keys": "ctrl-`",
-          "layer": "plugin",
-          "plugin": "themes"
-        }
-      ],
+      "keys": [],
       "parameters": [],
       "plugin": "themes",
       "title": "Toggle Light and Dark Theme"

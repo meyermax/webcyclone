@@ -65,6 +65,7 @@ file_structure = "File Structure"
 
 [settings_names]
 ui_theme = "Theme"
+ui_zoom = "Zoom"
 ui_double_tap_interval = "Double-press interval of a modifier, ms"
 ui_recent_files_first = "Show recent files first"
 ui_search_everywhere_preview = "Show the preview of the code"

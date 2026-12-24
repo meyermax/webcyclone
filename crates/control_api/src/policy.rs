@@ -446,6 +446,11 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "ui.quick-switch-scheme",
+        CHOOSE,
+        "ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window",
+    ),
+    asks(
         "ui.open-settings",
         "opens the window Settings for a person",
         "settings.list and settings.set",
