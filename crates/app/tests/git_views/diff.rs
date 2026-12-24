@@ -16,6 +16,8 @@ use crate::kit::{
 };
 
 const SHOW_DIFF: &str = "git.show-diff";
+/// The document is not saved, and Enter in the comment that a test types before the code does not make the code a comment.
+const WRITTEN_AS_TYPED: &str = "[editor]\nautosave = false\ncomment-continues = false\n";
 
 fn show_the_diff(rt: &mut Runtime<State>, path: &str) {
     execute(rt, SHOW_DIFF, vec![Argument::new("path", path)]);
@@ -74,7 +76,7 @@ fn with_two_groups() -> (TestProject, String) {
 /// not saved against HEAD, the focus in it; the tab follows the typing.
 #[test]
 fn rs2_git3_show_diff_compares_the_document_with_head() {
-    let project = repository().settings("[editor]\nautosave = false\n");
+    let project = repository().settings(WRITTEN_AS_TYPED);
     let mut rt = window(&project);
     open_file(&mut rt, FILE);
     type_text(&mut rt, "// mine\n");
@@ -103,7 +105,7 @@ fn rs2_git3_show_diff_compares_the_document_with_head() {
 #[test]
 fn rs2_git3_a_revert_in_an_open_document_is_one_step_of_undo() {
     // The document keeps its changes that are not saved: the revert edits the version it was compared with.
-    let project = repository().settings("[editor]\nautosave = false\n");
+    let project = repository().settings(WRITTEN_AS_TYPED);
     let mut rt = window(&project);
     open_file(&mut rt, FILE);
     type_text(&mut rt, "// mine\n");
