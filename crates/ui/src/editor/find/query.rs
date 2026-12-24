@@ -15,7 +15,7 @@ use std::{
 };
 
 use super::template;
-use crate::editor::language::completion::is_part_of_a_name;
+use crate::editor::{language::completion::is_part_of_a_name, text};
 
 /// What is searched for.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -212,18 +212,28 @@ pub struct Moved {
 }
 
 impl Moved {
-    /// One more edit: the bytes `replaced` of the text now became `inserted` bytes.
-    pub fn edited(&mut self, replaced: Range<usize>, inserted: usize) {
-        let (start, old_end, new_end) =
-            self.edit
-                .unwrap_or((replaced.start, replaced.start, replaced.start));
-        // What lies between two edits belongs to neither of them, and has no match while both are one.
-        let end = new_end.max(replaced.end);
-        self.edit = Some((
-            start.min(replaced.start),
-            old_end + (end - new_end),
-            end - replaced.len() + inserted,
-        ));
+    pub fn between(before: &str, after: &str) -> Self {
+        let edit = text::difference(before, after);
+        Self {
+            edit: edit.map(|(old, new)| (old.start, old.end, old.start + new.len())),
+        }
+    }
+
+    /// Where a part of the text is now, such as the one that is searched in: it grows with what is typed inside of it.
+    pub fn part(&self, part: &Range<usize>) -> Range<usize> {
+        let Some((start, old_end, new_end)) = self.edit else {
+            return part.clone();
+        };
+        let moved = |at: usize, inside: usize| match at {
+            at if at < start => at,
+            at if at >= old_end => at - old_end + new_end,
+            _ => inside,
+        };
+        let from = match part.start == start {
+            true => start,
+            false => moved(part.start, start),
+        };
+        from..moved(part.end, new_end).max(from)
     }
 
     /// Where a match of the search is now; `None` when the text of it changed.
@@ -419,12 +429,11 @@ mod tests {
             vec![(6..6, "abc"), (6..9, "")],
             vec![(5..6, ""), (2..3, ""), (0..0, "\n")],
         ] {
-            let mut moved = Moved::default();
             let mut text = before.clone();
             for (range, new) in edits.clone() {
-                moved.edited(range.clone(), new.len());
                 text.replace_range(range, new);
             }
+            let moved = Moved::between(&before, &text);
             let places = moved.within(&matches, &(0..text.len()));
             assert!(
                 places.iter().all(|place| text[place.clone()] == *"ab"),
@@ -433,12 +442,30 @@ mod tests {
             let kept: Vec<_> = matches.iter().filter_map(|m| moved.place(m)).collect();
             assert_eq!(places, kept, "{edits:?}: all of them are within the text");
         }
-        let mut moved = Moved::default();
-        moved.edited(4..4, 1);
+        let moved = Moved::between(&before, "ab axb ab ab");
         assert_eq!(moved.within(&matches, &(0..12)), [0..2, 7..9, 10..12]);
         // Only the ones that are asked for.
         assert_eq!(moved.within(&matches, &(3..8)), [7..9]);
         assert_eq!(moved.within(&matches, &(0..3)), [0..2]);
         assert_eq!(Moved::default().within(&matches, &(4..7)), [3..5, 6..8]);
+    }
+
+    /// E34: the part that is searched in goes with the edits: before it, inside of it, over its edges.
+    #[test]
+    fn e34_the_part_that_is_searched_goes_with_the_edits() {
+        let before = "one [two] three";
+        let part = 4..9;
+        for (after, expected) in [
+            (before, "[two]"),
+            ("o [two] three", "[two]"),
+            ("one [two] 3", "[two]"),
+            ("one [t--wo] three", "[t--wo]"),
+            ("one [] three", "[]"),
+            ("one <two> three", "<two>"),
+            ("one (t three", "(t"),
+        ] {
+            let moved = Moved::between(before, after).part(&part);
+            assert_eq!(&after[moved], expected, "{after}");
+        }
     }
 }
