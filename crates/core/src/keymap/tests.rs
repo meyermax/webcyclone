@@ -897,6 +897,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     let navigation = navigation.into_iter().chain(of_the_parts("navigation"));
     let navigation = navigation.map(|id| command(id, None)).collect();
     register(&registry, "navigation", navigation);
+    // The bookmarks (N39, docs/decisions/0185): another plugin of the core.
+    let bookmarks = of_the_parts("bookmarks").map(|id| command(id, None));
+    register(&registry, "bookmarks", bookmarks.collect());
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
         "ctrl-alt-s ui.open-settings",
