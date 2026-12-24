@@ -6,7 +6,6 @@ use std::fmt::Write as _;
 
 use webcyclone_core::documents::{
     ReadFile, Stamp, disk,
-    editorconfig::DEFAULT_INDENTATION,
     text_file::{Encoding, LineBreak, TextFile},
 };
 
@@ -32,7 +31,7 @@ pub fn open_sample(s: &mut State, dark: bool) {
         name: SAMPLE_FILE.into(),
         file,
         read,
-        indentation: DEFAULT_INDENTATION,
+        indents: Default::default(),
         end_of_line: None,
     };
     let id = super::open(&mut s.editor, opened);
@@ -71,7 +70,7 @@ pub fn open_text(s: &mut State, name: &str, text: String) {
         file: project.root.join(name),
         name: name.into(),
         read,
-        indentation: DEFAULT_INDENTATION,
+        indents: Default::default(),
         end_of_line: None,
     };
     if let Some(link) = &s.editor.link {

@@ -8,12 +8,15 @@ use std::{ops::Range as Offsets, path::PathBuf};
 use async_channel::{Receiver, Sender};
 use webcyclone_core::{
     ErrorCode,
-    api::{BoxFuture, commands::Argument, documents::Indentation, errors::ApiError, text::Range},
+    api::{BoxFuture, commands::Argument, errors::ApiError, text::Range},
     documents::{DiskChange, EditorEdits, Editors, ReadFile},
     is_for_agent,
 };
 
-use super::{files::Found, kinds::viewer};
+use super::{
+    files::Found,
+    kinds::{indents, viewer},
+};
 
 /// A file read for a tab, on a thread of the core.
 #[derive(Clone, Debug)]
@@ -22,7 +25,8 @@ pub struct Opened {
     pub name: String,
     pub file: PathBuf,
     pub read: ReadFile,
-    pub indentation: Indentation,
+    /// What it says about its indentation.
+    pub indents: indents::Said,
     /// The line break `.editorconfig` asks for, when the file has none or several kinds of them.
     pub end_of_line: Option<webcyclone_core::documents::text_file::LineBreak>,
 }

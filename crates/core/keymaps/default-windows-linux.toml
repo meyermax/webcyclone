@@ -537,7 +537,67 @@ context = "editor"
 
 # --- The part `find`.
 
+# The switches of the panel of the search in the file (ED-69). On macOS they type signs elsewhere, and in the panel too
+# when the person takes them away here.
+[[bindings]]
+command = "editor.find-match-case"
+keys = "alt-c"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-whole-words"
+keys = "alt-w"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-regex"
+keys = "alt-x"
+context = "find-in-file"
+
+# Search in Selection Only (ED-72).
+[[bindings]]
+command = "editor.find-in-selection"
+keys = "ctrl-alt-e"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-next-word-at-caret"
+keys = "ctrl-f3"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-previous-word-at-caret"
+keys = "ctrl-shift-f3"
+context = "editor"
+
 # --- The part `carets`.
+
+# Add Carets to Ends of Selected Lines (ED-62).
+[[bindings]]
+command = "editor.add-carets-to-line-ends"
+keys = "alt-shift-g"
+context = "editor"
+
+# The edges of the block around the caret (ED-66).
+[[bindings]]
+command = "editor.block-start"
+keys = "ctrl-["
+context = "editor"
+
+[[bindings]]
+command = "editor.block-end"
+keys = "ctrl-]"
+context = "editor"
+
+[[bindings]]
+command = "editor.select-to-block-start"
+keys = "ctrl-{"
+context = "editor"
+
+[[bindings]]
+command = "editor.select-to-block-end"
+keys = "ctrl-}"
+context = "editor"
 
 # --- The part `typing`.
 

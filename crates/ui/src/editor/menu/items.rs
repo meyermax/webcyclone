@@ -16,6 +16,7 @@ use super::{
     copy,
     model::Theme,
 };
+use crate::plugin::FIND_IN_FILES;
 
 /// Show Context Actions.
 const ACTIONS: i32 = 0;
@@ -29,7 +30,7 @@ const REFACTORING: i32 = 30;
 pub const OPENING: i32 = 60;
 
 /// The command, its group and its order there. The orders leave room for the items of the others.
-const ITEMS: [(&str, i32, i32); 12] = [
+const ITEMS: [(&str, i32, i32); 13] = [
     (language::SHOW_INTENTIONS, ACTIONS, 10),
     (plugin::CUT, CLIPBOARD, 10),
     (plugin::COPY, CLIPBOARD, 20),
@@ -40,6 +41,7 @@ const ITEMS: [(&str, i32, i32); 12] = [
     (language::GO_TO_DECLARATION, PLACES, 20),
     (language::GO_TO_IMPLEMENTATION, PLACES, 21),
     (language::GO_TO_TYPE_DECLARATION, PLACES, 22),
+    (FIND_IN_FILES, PLACES, 30),
     (language::RENAME, REFACTORING, 10),
     (SHOW_IN_RIGHT_SPLIT, OPENING, 10),
 ];

@@ -7,12 +7,12 @@
 | Задача | Написано | Проверено сборкой | Влито |
 | --- | --- | --- | --- |
 | E26 Разделения | да | да, 3182 теста | `fc79dfb5` |
-| E19 Меню редактора | да | идёт | нет |
-| E9 Copy Path/Reference… | да | идёт | нет |
-| E22 Защита файлов библиотек | да | идёт | нет |
-| E49 Просмотр картинок | да | идёт | нет |
-| E52 Отступы и тип файла | да | идёт | нет |
-| E57 Редкое | частично | идёт | нет |
+| E19 Меню редактора | да | да | `f75c03da` |
+| E9 Copy Path/Reference… | да | да | `f75c03da` |
+| E22 Защита файлов библиотек | да | да | `f75c03da` |
+| E49 Просмотр картинок | да | да | `f75c03da` |
+| E52 Отступы и тип файла | да | да | `f75c03da`, настройки отступа — позже |
+| E57 Редкое | частично | да | `f75c03da` |
 
 ## E26. Разделения
 
@@ -30,9 +30,9 @@
 
 ## E19. Меню правой кнопки
 
-Сделано: Show Context Actions, Cut, Copy, Paste, Copy / Paste Special (Copy Path/Reference…, Paste from History), Find Usages, Go To (Declaration or Usages, Implementation(s), Type Declaration), Rename…, Open in Right Split, Show Picture; стрелки, Enter, Escape и подменю работают с клавиатуры.
+Сделано: Show Context Actions, Cut, Copy, Paste, Copy / Paste Special (Copy Path/Reference…, Paste from History), Find Usages, Find in Files, Go To (Declaration or Usages, Implementation(s), Type Declaration), Rename…, Open in Right Split, Show Picture; стрелки, Enter, Escape и подменю работают с клавиатуры.
 
-Нет в меню, потому что таких команд в программе ещё нет: Folding, Refactor, Generate…, Paste as Plain Text, Column Selection Mode, Super Method, Related Symbol, Test, Local History, Git, Compare with Clipboard, Find in Files из редактора. Появится команда — её часть добавит `MenuItem` с нужной группой (номера групп — `0177`, раздел 2). Подменю Folding уже знает будущие команды E5 по их именам.
+Нет в меню, потому что таких команд в программе ещё нет: Folding, Refactor, Generate…, Paste as Plain Text, Column Selection Mode, Super Method, Related Symbol, Test, Local History, Git, Compare with Clipboard. Появится команда — её часть добавит `MenuItem` с нужной группой (номера групп — `0177`, раздел 2). Подменю Folding уже знает будущие команды E5 по их именам.
 
 Щелчок правой кнопкой ставит каретку под указатель; щелчок в выделении его сохраняет.
 
@@ -60,7 +60,7 @@
 
 ## E52. Отступы и тип файла
 
-Сделано: отступ определяется по тексту, если его не задаёт `.editorconfig`; он виден в строке состояния и меняется там же; Convert Indents to Spaces/Tabs, Auto-Indent Lines (⌃⌥I); Override File Type и Associate with File Type….
+Сделано: отступ определяется по тексту, если его не задаёт `.editorconfig`; для остальных файлов — настройки `editor.indent-size`, `editor.indent-with-tabs`, `editor.detect-indents` (действуют на файлы, открытые после этого); он виден в строке состояния и меняется там же; Convert Indents to Spaces/Tabs, Auto-Indent Lines (⌃⌥I); Override File Type и Associate with File Type….
 
 - Override File Type забывается, когда окно закрыто. У эталона он сохраняется.
 - Auto-Indent Lines считает по скобкам, а не по правилам языка: `case` внутри `switch` и продолжение длинного выражения могут встать иначе, чем в эталоне.
