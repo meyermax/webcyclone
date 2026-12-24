@@ -3,12 +3,15 @@
 //! that closes it. It is given the order of the tabs and the one in front, so a window with several bars draws each one
 //! with it.
 
-use rune::{Color, El, TextStyle, Tx, el, row, text};
+use rune::{Color, El, PointerPress, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
-use super::{Tab, tabs::titles};
+use super::{
+    Tab,
+    tabs::{menu, titles},
+};
 use crate::{icons, look, shell::title_bar::home_relative, surface::CONTROL_RADIUS, window::State};
 
 /// The keys of the elements of a tab, for the tests and the scenarios: by its id, since a key with `/` is a path of keys
@@ -127,6 +130,9 @@ fn tab_element(
         .fill(ground)
         .border_sides([0., 1., 0., 1.], border)
         .on_press(move |s: &mut State, _tx: &mut Tx| super::bring_to_front(&mut s.editor, id))
+        .on_secondary_press(move |s: &mut State, press: PointerPress, tx: &mut Tx| {
+            menu::open(s, id, (press.x, press.y), tx);
+        })
         .child(
             picture
                 .element(look.dark, look::TAB_ICON, None)

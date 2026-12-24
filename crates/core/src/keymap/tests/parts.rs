@@ -17,9 +17,24 @@ pub(super) const PARTS: [Part; 9] = [
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.expand-word",
+        "editor.expand-word-back",
+        "editor.insert-live-template",
+        "editor.surround-with-live-template",
+    ],
+    macos: &[
+        "alt-/ editor.expand-word",
+        "alt-shift-/ editor.expand-word-back",
+        "cmd-j editor.insert-live-template",
+        "alt-cmd-j editor.surround-with-live-template",
+    ],
+    windows_linux: &[
+        "alt-/ editor.expand-word",
+        "alt-shift-/ editor.expand-word-back",
+        "ctrl-j editor.insert-live-template",
+        "ctrl-alt-j editor.surround-with-live-template",
+    ],
 };
 
 /// The part `find`.

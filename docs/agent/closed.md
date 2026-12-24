@@ -124,6 +124,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
+| `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
+| `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
+| `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
+| `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
 | `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
@@ -132,7 +137,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 ### While a document is not saved: `dialogs.not-asked`
 
-`editor.close-tab` and `editor.close-other-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
+`editor.close-tab`, `editor.close-other-tabs`, `editor.close-all-tabs`, `editor.close-tabs-to-the-left`, `editor.close-tabs-to-the-right` and `editor.close-unmodified-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
 
 ### The answers of questions: `commands.confirmation-only`
 

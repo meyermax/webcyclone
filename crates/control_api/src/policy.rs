@@ -549,6 +549,31 @@ pub const CLOSED: &[Closed] = &[
     ),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
+    asks(
+        "editor.type-matching-completion",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.insert-live-template",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.surround-with-live-template",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.save-as-live-template",
+        "opens a field where a person types the abbreviation, and writes into the templates of the user",
+        ASK,
+    ),
+    asks(
+        "editor.edit-live-templates",
+        "opens the file of the templates of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
     asks("editor.replace-match", BY_THE_PANEL, "edit the file yourself"),
@@ -575,7 +600,15 @@ pub const CLOSED: &[Closed] = &[
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
 /// without a window otherwise (docs/decisions/0097).
-pub const WHEN_UNSAVED: [&str; 2] = ["editor.close-tab", "editor.close-other-tabs"];
+pub const WHEN_UNSAVED: [&str; 6] = [
+    "editor.close-tab",
+    "editor.close-other-tabs",
+    // --- The part `tabs`.
+    "editor.close-all-tabs",
+    "editor.close-tabs-to-the-left",
+    "editor.close-tabs-to-the-right",
+    "editor.close-unmodified-tabs",
+];
 
 /// What [`closed`] needs to know about the project of the call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1,0 +1,8 @@
+[
+  {"t": 0.4, "type": "type", "text": "show", "every": 0.03},
+  {"t": 1.2, "type": "key", "name": "Enter"},
+  {"t": 1.6, "type": "type", "text": "1", "every": 0.03},
+  {"t": 1.9, "type": "key", "name": "Tab"},
+  {"t": 2.1, "type": "type", "text": ";", "every": 0.03},
+  {"t": 2.4, "type": "mark", "name": "after the call"}
+]

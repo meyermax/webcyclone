@@ -17,6 +17,7 @@ mod files;
 mod played;
 #[path = "../support/mod.rs"]
 mod support;
+mod tabs;
 
 use std::{path::Path, process::Command as Process};
 
