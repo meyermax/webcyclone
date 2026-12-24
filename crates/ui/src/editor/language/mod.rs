@@ -382,7 +382,7 @@ pub(super) fn typed(
 
 /// The text of the document in front is another one: the questions about the one before are dropped, the list is refined
 /// or asked for, the signature follows.
-pub(super) fn text_changed(editor: &mut Editor, typed: Option<String>) {
+pub(super) fn text_changed(editor: &mut Editor, typed: Option<&str>) {
     let Some(here) = here(editor) else {
         editor.language.close();
         return;
@@ -396,12 +396,9 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<String>) {
     let completion_triggers = here.calls.triggers(language, Feature::Completion);
     let signature_triggers = here.calls.triggers(language, Feature::Signatures);
     let last = typed
-        .as_deref()
         .and_then(|typed| typed.chars().last())
         .map(String::from);
-    let goes_on = typed
-        .as_deref()
-        .is_some_and(|typed| typed.chars().all(is_part_of_a_name));
+    let goes_on = typed.is_some_and(|typed| typed.chars().all(is_part_of_a_name));
 
     // The list.
     if editor.language.list.is_some() {

@@ -749,6 +749,87 @@ fn rs1_nav4_rename_takes_the_new_name_at_the_caret_and_edits_every_file_at_once(
     assert_eq!(note(&rt).as_deref(), Some(nothing));
 }
 
+/// RS-13, NAV-4: Cmd+Z after Rename and after a fix of the list of Alt+Enter takes back every file they changed: the
+/// document, the one in the background, the one of the disk.
+#[test]
+fn rs13_nav4_undo_after_rename_and_after_a_fix_takes_every_file_back() {
+    const THIRD: &str = "src/third.ts";
+    const THIRD_TEXT: &str = "user;\n";
+    let project = TestProject::new().file(THIRD, THIRD_TEXT);
+    let (project, mut rt, language) = started_in(project);
+    open_file(&mut rt, THIRD);
+    open_file(&mut rt, FILE);
+    let edits = |rt: &Runtime<State>| {
+        let edit = |path: &str, at: Range| {
+            let tab = rt.state.editor.named(path);
+            DocumentEdits {
+                path: path.into(),
+                version: tab.map(|tab| tab.version),
+                edits: vec![TextEdit::new(at, "client")],
+            }
+        };
+        vec![
+            edit(FILE, range((1, 4), (1, 8))),
+            edit(OTHER, range((0, 9), (0, 13))),
+            edit(THIRD, range((0, 0), (0, 4))),
+        ]
+    };
+    let on_disk = |path: &str| std::fs::read_to_string(project.root().join(path)).unwrap();
+    let in_the_background = |rt: &Runtime<State>| {
+        let tab = rt.state.editor.named(THIRD).expect("the tab");
+        tab.edit.text.clone()
+    };
+    let changed = |rt: &Runtime<State>| {
+        assert_eq!(text(rt), TEXT.replacen("user", "client", 1));
+        assert_eq!(on_disk(OTHER), OTHER_TEXT.replacen("user", "client", 1));
+        assert_eq!(in_the_background(rt), "client;\n");
+    };
+    let taken_back = |rt: &mut Runtime<State>| {
+        undo(rt);
+        assert_eq!(text(rt), TEXT);
+        assert_eq!(in_the_background(rt), THIRD_TEXT);
+        wait_until(rt, "the file of the disk", |_| on_disk(OTHER) == OTHER_TEXT);
+    };
+
+    let possible = RenameCheck::Possible(RenameTarget {
+        range: range((1, 4), (1, 8)),
+        placeholder: "user".into(),
+    });
+    let renamed = edits(&rt);
+    language.says(|answers| {
+        answers.rename_check = Some(possible);
+        answers.renamed = renamed;
+    });
+    press_keys(&mut rt, "shift-f6");
+    answered(&mut rt);
+    type_text(&mut rt, "client");
+    press(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the field is gone", |s| {
+        s.editor.language.tools.renaming().is_none()
+    });
+    settle(&mut rt, 1);
+    changed(&rt);
+    taken_back(&mut rt);
+
+    let fixed = edits(&rt);
+    language.says(|answers| {
+        answers.actions = vec![CodeAction {
+            title: "Fix everywhere".into(),
+            kind: CodeActionKind::QuickFix,
+            preferred: true,
+            data: "fix".into(),
+        }];
+        answers.action_edits = fixed;
+    });
+    press_keys(&mut rt, "alt-enter");
+    answered(&mut rt);
+    assert_eq!(pick(&rt), ["> Fix everywhere"]);
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    changed(&rt);
+    taken_back(&mut rt);
+}
+
 /// NAV-4: Alt+Enter lists what can be done at the caret, the fixes first, and Enter makes the chosen action; Optimize
 /// Imports makes the action of its kind at once, or says that there is nothing to do.
 #[test]
