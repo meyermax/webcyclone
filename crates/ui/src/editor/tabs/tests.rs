@@ -4,7 +4,9 @@
 use std::fs;
 
 use rune::{Key, Mods, PhysicalInput, PointerButton, Runtime};
-use webcyclone_core::{ContextKeys, api::commands::Argument};
+use webcyclone_core::{
+    ContextKeys, api::commands::Argument, documents::editorconfig::EditorConfigs,
+};
 
 use super::{
     drag::{GAP_KEY, SPLIT_KEY},
@@ -14,9 +16,11 @@ use super::{
 };
 use crate::{
     editor::{
+        bring_to_front,
         closing::ask_to_close,
         parts, plugin,
-        splits::{commands::SPLIT_RIGHT, view::group_key},
+        requests::Where,
+        splits::{commands::SPLIT_RIGHT, tabs::place, view::group_key},
         tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
@@ -948,11 +952,18 @@ fn e23_the_next_preview_takes_the_place_of_the_one_before() {
     assert!(is_italic(&rt, "d.ts"));
 }
 
-/// ED-07: the person goes on where they were: the text of the preview does not get the focus.
+/// ED-07: the person goes on where they were: the text of the preview does not get the focus, unless they are in the text
+/// that it covers.
 #[test]
 fn e23_the_preview_does_not_take_the_focus() {
-    let project = files(&["a.ts", "b.ts"]);
+    let project = files(&["a.ts", "b.ts", "c.ts"]);
     let mut rt = with_tabs(&project, &["a.ts"]);
+    // As with the focus in the window Project.
+    rt.update(|s, _| {
+        let front = s.editor.front_mut().expect("a document in front");
+        front.edit.focused = false;
+    });
+    settle(&mut rt, 2);
     preview(&mut rt, "b.ts");
     typed(&mut rt, "1");
     settle(&mut rt, 1);
@@ -963,8 +974,9 @@ fn e23_the_preview_does_not_take_the_focus() {
         is_italic(&rt, "b.ts"),
         "a click only brings it to the front"
     );
+    preview(&mut rt, "c.ts");
     typed(&mut rt, "1");
-    assert_eq!(front_text(&rt), "1text\n");
+    assert_eq!((front(&rt), front_text(&rt)), ("c.ts", "1text\n".into()));
 }
 
 /// ED-07: an edit, a double click, the item and the command Keep Tab Open, a drag and opening the file keep the tab: the
@@ -1060,6 +1072,39 @@ fn e23_only_the_file_that_was_chosen_last_is_shown() {
     open(&mut rt, "d.ts");
     settle(&mut rt, 10);
     assert_eq!(names(&rt), ["a.ts", "c.ts", "d.ts"]);
+}
+
+/// ED-07: a double click in the window Project selects a file and opens it: the preview before it goes, also when the file
+/// opens before it was read for the preview.
+#[test]
+fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts"]);
+    let opens = |rt: &mut Runtime<State>, selected: &str, name: &str| {
+        let selected = Argument::new(plugin::PATH, selected);
+        rt.update(|s, _| {
+            preview::run(s, &[selected]).unwrap();
+            let paths = &s.project.as_ref().expect("the project").paths;
+            let opened = plugin::read(paths, &EditorConfigs::new(), name).unwrap();
+            let id = crate::editor::open(&mut s.editor, opened);
+            let id = place(&mut s.editor, id, Where::Here, true);
+            bring_to_front(&mut s.editor, id);
+            preview::asked_for(&mut s.editor, id);
+        });
+        settle(rt, 10);
+    };
+    preview(&mut rt, "b.ts");
+    opens(&mut rt, "c.ts", "c.ts");
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts c.ts".into(), "c.ts")
+    );
+    assert!(!is_italic(&rt, "c.ts"));
+    // Another file than the one that was selected says nothing of the preview.
+    preview(&mut rt, "b.ts");
+    opens(&mut rt, "c.ts", "d.ts");
+    assert_eq!(names(&rt), ["a.ts", "c.ts", "b.ts", "d.ts"]);
+    assert!(is_italic(&rt, "b.ts"));
 }
 
 /// ED-07: the person only goes past a file that cannot be read: nothing comes, and what was in front stays.

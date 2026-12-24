@@ -33,6 +33,7 @@ pub const KEEP: &str = "editor.keep-tab-open";
 
 /// The file that is read for the preview.
 pub(in crate::editor) struct Reading {
+    name: String,
     read: Inbox<Opened>,
     /// The plugins hear of the document as of a part of the call that asked for it (docs/decisions/0102).
     by_agent: bool,
@@ -59,6 +60,7 @@ pub(in crate::editor) fn run(s: &mut State, args: &[Argument]) -> Result<(), Api
     }
     let (sent, read) = async_channel::bounded(1);
     let paths = project.paths.clone();
+    let asked = name.clone();
     project.runtime.spawn(Box::pin(async move {
         // The person only went past a file that cannot be read: opening it says what is wrong.
         if let Ok(opened) = plugin::read(&paths, &EditorConfigs::new(), &name) {
@@ -69,6 +71,7 @@ pub(in crate::editor) fn run(s: &mut State, args: &[Argument]) -> Result<(), Api
         Box::pin(async move { read.recv().await.ok() })
     });
     s.editor.parts.tabs.reading = Some(Reading {
+        name: asked,
         read,
         by_agent: is_for_agent(),
     });
@@ -85,12 +88,14 @@ fn no_path() -> ApiError {
 }
 
 /// The tab of a document comes to the front of the group the person works in, as the preview when it is made for this
-/// (`is_new`); the focus stays where it was.
+/// (`is_new`). The focus stays where it was: in the window Project, or in the text in front, if the person is there —
+/// without a text to be in it would go to another split, and they would work in that one.
 fn show(editor: &mut Editor, id: u64, is_new: bool) {
+    let is_in_the_text = editor.front().is_some_and(|tab| tab.edit.focused);
     let (id, replaced) = splits::tabs::preview(editor, id, is_new);
     bring_to_front(editor, id);
     if let Some(tab) = editor.tab_mut(id) {
-        tab.edit.focused = false;
+        tab.edit.focused = is_in_the_text;
     }
     if let Some(replaced) = replaced {
         ask_to_close(editor, replaced);
@@ -100,8 +105,19 @@ fn show(editor: &mut Editor, id: u64, is_new: bool) {
 /// Somebody opened the file of a tab: it is not a preview any more, and the file that is still read does not come over
 /// it.
 pub(in crate::editor) fn asked_for(editor: &mut Editor, id: u64) {
-    editor.parts.tabs.reading = None;
+    let reading = editor.parts.tabs.reading.take();
     editor.parts.splits.keep(id);
+    let name = editor.tab(id).map(|tab| &tab.name);
+    if reading.is_none_or(|reading| Some(&reading.name) != name) {
+        return;
+    }
+    // The first press of a double click selects the file and the second one opens it, maybe before it was read for the
+    // preview: the one before it goes all the same.
+    keep_the_edited(editor);
+    let strip = editor.parts.splits.layout().current().strip();
+    if let Some(before) = strip.preview() {
+        ask_to_close(editor, before);
+    }
 }
 
 /// The start of a frame: the file that was read is shown, and a preview with an edit is a tab as any other. Whether
