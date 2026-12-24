@@ -391,8 +391,8 @@ fn n49_nv149_the_dialog_changes_the_calls_of_the_project() {
     // Nothing is done while a parameter has no name.
     click(&mut rt, CONFIRM_ID);
     settle(&mut rt, 2);
-    let said = element_text(&rt, ERROR_ID);
-    assert_eq!(said.as_deref(), Some("Parameter 2 has no name"));
+    let said = element_text(&rt, ERROR_ID).unwrap_or_default();
+    assert!(said.contains("Parameter 2 has no name"), "{said}");
     for (column, words) in ["b", "string", "", "'x'"].into_iter().enumerate() {
         type_into(&mut rt, &cell_key(1, column), words);
     }

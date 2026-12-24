@@ -34,6 +34,9 @@ pub fn function_at(code: &Code, caret: usize) -> Result<Function, Refused> {
             Some(value) => syntax.bare(value),
             None => node,
         });
+        // The name of a field says the function that it holds.
+        let is_a_key = syntax.role(id) == Role::Key;
+        let said = said.or_else(|| declared_function(code, id).filter(|_| is_a_key));
         let said = said.filter(|id| syntax.kind(*id).is_a_function());
         let around = syntax
             .from(id)
