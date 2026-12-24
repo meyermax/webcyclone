@@ -3,7 +3,6 @@
 use webcyclone_core::{
     TrustLevel,
     api::{
-        settings::Settings as _,
         themes::{Appearance, Color, ColorRole, Theme, ThemeColor},
         values::Value,
     },
