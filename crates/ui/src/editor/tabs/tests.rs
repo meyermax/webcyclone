@@ -492,6 +492,14 @@ fn e1_each_split_lists_its_own_hidden_tabs() {
     let second = rt.state.editor.parts.splits.layout().current().id;
     assert_ne!(first, second);
     assert!(rt.find(&room::button_key(second)).is_none(), "one tab fits");
+    let layout = rt.state.editor.parts.splits.layout();
+    let front = layout.group(first).and_then(|group| group.front());
+    let tab = element(&rt, &tab_key(front.expect("the tab in front"))).rect;
+    let row = element(&rt, &room::row_key(first)).rect;
+    assert!(
+        tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.,
+        "the tab in front of the narrower split is in sight: {tab:?} in {row:?}"
+    );
     run(&rt, parts::tabs::SHOW_HIDDEN_TABS, Vec::new());
     settle(&mut rt, 10);
     assert!(
