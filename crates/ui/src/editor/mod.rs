@@ -110,6 +110,10 @@ pub mod splits;
 
 pub mod source;
 
+// --- The part `bookmarks`.
+
+pub mod bookmarks;
+
 #[cfg(test)]
 mod tests;
 
@@ -310,7 +314,8 @@ impl Editor {
     pub fn of(project: &Project, view_tabs: views::ViewRequests, bell: &Bell) -> Self {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
-        let history = Rc::<RefCell<history::History>>::default();
+        let bookmarks = project.bookmarks.bookmarks.clone();
+        let history = Rc::new(RefCell::new(history::History::with(bookmarks)));
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),

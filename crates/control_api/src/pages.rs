@@ -112,6 +112,7 @@ fn area_title(area: &str) -> &'static str {
         "api" => "The contract of plugins",
         "app" => "The application",
         "background" => "Background work",
+        "bookmarks" => "Bookmarks",
         "call" => "Calls of plugins and their limits",
         "changes" => "The repository of the configuration and its rollback",
         "clipboard" => "The clipboard (service of plugins)",
