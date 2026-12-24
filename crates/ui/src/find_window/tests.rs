@@ -349,6 +349,15 @@ impl Window {
         let at = Files::ALL.iter().position(|it| *it == files).unwrap();
         self.press(dialog::SCOPE);
         self.press(&crate::editor::find::history::row_key(at));
+        let dialog = self.rt.state.find_window.dialog.as_ref();
+        let chosen = dialog.expect("the dialog is still there").options().files;
+        assert_eq!(chosen, files);
+    }
+
+    /// Find of the dialog.
+    fn press_find(&mut self) {
+        self.press(dialog::FIND);
+        assert!(self.rt.state.find_window.dialog.is_none());
     }
 
     fn is_checked(&self, key: &str) -> bool {
@@ -359,9 +368,15 @@ impl Window {
 
     /// What Find Usages does from now on.
     fn until_kept(&mut self, options: Options) {
-        wait_until(&mut self.rt, &format!("{options:?}"), |s| {
-            Options::read(&s.project.as_ref().unwrap().settings) == options
-        });
+        let read = |s: &State| Options::read(&s.project.as_ref().unwrap().settings);
+        for _ in 0..400 {
+            settle(&mut self.rt, 1);
+            if read(&self.rt.state) == options {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(read(&self.rt.state), options);
     }
 }
 
@@ -445,7 +460,7 @@ fn n32_what_becomes_of_the_usages() {
     window.open_the_settings();
     window.press(dialog::SKIPS_ONE);
     window.press(dialog::NEW_TAB);
-    window.press(dialog::FIND);
+    window.press_find();
     let is_in =
         |path: &'static str| move |s: &State| s.editor.front().is_some_and(|tab| tab.name == path);
     wait_until(&mut window.rt, "the usage", is_in(OTHER));
@@ -470,7 +485,7 @@ fn n32_what_becomes_of_the_usages() {
     window.open_the_settings();
     let tests = Files::Set(crate::find_in_files::within::FileSet::Tests);
     window.choose_the_scope(tests);
-    window.press(dialog::FIND);
+    window.press_find();
     window.until_kept(Options {
         files: tests,
         ..options
