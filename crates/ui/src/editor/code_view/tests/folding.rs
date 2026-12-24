@@ -15,7 +15,9 @@ use crate::{
             self, Command,
             view::{PEEK, arrow_key, bottom_arrow_key, placeholder_key},
         },
-        edits, plugin, sight,
+        edits,
+        menu::view::{item_key, submenu_key},
+        plugin, sight,
         tests::{answer_of, documents, front_text, id_of, open, window},
         view::{PAD_Y, scroll_key, text_key},
     },
@@ -381,7 +383,7 @@ fn e35_e26_each_split_of_a_document_has_its_folds() {
 fn e17_e26_a_press_beside_the_other_text_goes_over_to_it() {
     let (_project, mut rt) = started(UNFOLDED);
     ran(&mut rt, "editor.split-right", Vec::new());
-    let [_, left] = rt.state.editor.texts_in_sight()[..] else {
+    let [right, left] = rt.state.editor.texts_in_sight()[..] else {
         panic!("two texts");
     };
     let [x, y, width, _] = rect(&rt, &format!("editor-gutter-{left}"));
@@ -390,4 +392,38 @@ fn e17_e26_a_press_beside_the_other_text_goes_over_to_it() {
     settle(&mut rt, 2);
     assert_eq!(rt.state.editor.front, Some(left));
     assert!(rt.state.editor.parts.code_view.menu.is_some());
+    press_keys(&mut rt, "escape");
+    // The size of the letters is the same in both, and each text stays where it was.
+    let height = |rt: &Runtime<State>, id: u64| rect(rt, &text_key(id))[3];
+    let before = height(&rt, right);
+    ran(&mut rt, "editor.increase-font-size", Vec::new());
+    settle(&mut rt, 3);
+    assert_eq!(height(&rt, right), height(&rt, left));
+    assert!(height(&rt, right) > before);
+}
+
+/// E35, E19: the menu of the right button over the text has the commands of the folding in a submenu.
+#[test]
+fn e35_e19_the_menu_of_the_text_folds() {
+    let (_project, mut rt) = started(UNFOLDED);
+    let id = rt.state.editor.front().unwrap().id;
+    let [x, y, ..] = rect(&rt, &text_key(id));
+    let line = rt.state.code_font.style().line_px();
+    let line = TEXT[..TEXT.find("  if").unwrap()].matches('\n').count() as f32 * line + line / 2.;
+    let (x, y) = (x + 40., y + PAD_Y + line);
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt, 2);
+    let (x, y) = rt.find(&submenu_key("folding")).expect("the submenu");
+    rt.pointer_move(x, y);
+    settle(&mut rt, 2);
+    for (command, _, _) in folding::COMMANDS {
+        assert!(rt.find(&item_key(command)).is_some(), "{command}");
+    }
+    click(&mut rt, &item_key("editor.fold"));
+    crate::testing::wait_until(&mut rt, "the fold", |s| {
+        !s.editor.front_folding().folds().seen().is_empty()
+    });
+    settle(&mut rt, 2);
+    assert_eq!(folded(&rt), [4], "the block of the place that was pressed");
 }

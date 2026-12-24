@@ -126,6 +126,8 @@ pub(in crate::editor) fn put_the_caret(tab: u64, (x, y): (f32, f32), tx: &mut Tx
         });
         if !is_selected {
             tab.edit.set_caret(at);
+            // The commands of the menu ask for the line of the caret.
+            s.editor.touched();
         }
     });
 }

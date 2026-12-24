@@ -365,6 +365,54 @@ fn e40_the_rows_follow_the_width_of_the_window() {
     assert_eq!(top(&rt), 120);
 }
 
+/// E40, E50: larger letters break the lines in other places; what stood at the top stays there, in a tab that was behind
+/// too.
+#[test]
+fn e40_e50_the_rows_follow_the_size_of_the_letters() {
+    let filler: String = (0..200)
+        .map(|at| format!("{at} {}\n", "word ".repeat(40)))
+        .collect();
+    let project = TestProject::new()
+        .file("notes.md", &filler)
+        .file("other.md", &filler);
+    let mut rt = window(&project);
+    open(&mut rt, "notes.md");
+    settle(&mut rt, 3);
+    let top = |rt: &Runtime<State>| {
+        let id = rt.state.editor.front().unwrap().id;
+        let scrolled = rect(rt, &scroll_key(id))[1] - rect(rt, &text_key(id))[1];
+        let row = (scrolled - PAD_Y) / line_px(rt);
+        rows(rt).line_at((row + 0.5) as usize)
+    };
+    let y = PAD_Y + rows(&rt).of(120) as f32 * line_px(&rt);
+    rt.update(move |s, _| {
+        s.editor.front().unwrap().scroll.set([0., y]);
+        s.editor.seen = None;
+        s.editor.touched();
+    });
+    settle(&mut rt, 3);
+    assert_eq!(top(&rt), (120, 0));
+    let before = rows(&rt).count();
+    for _ in 0..3 {
+        ran(&mut rt, "editor.increase-font-size", Vec::new());
+        settle(&mut rt, 4);
+        assert_as_drawn(&rt, "larger letters");
+        assert_eq!(top(&rt), (120, 0));
+    }
+    assert!(rows(&rt).count() > before);
+    open(&mut rt, "other.md");
+    settle(&mut rt, 2);
+    for _ in 0..3 {
+        ran(&mut rt, "editor.decrease-font-size", Vec::new());
+        settle(&mut rt, 2);
+    }
+    open(&mut rt, "notes.md");
+    settle(&mut rt, 4);
+    assert_as_drawn(&rt, "it was behind");
+    assert_eq!(top(&rt), (120, 0));
+    assert_eq!(rows(&rt).count(), before);
+}
+
 /// E40, E26: each split has its own width, and the rows of both are the ones that are drawn while a person types in one and
 /// goes over to the other.
 #[test]

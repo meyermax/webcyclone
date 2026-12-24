@@ -32,6 +32,9 @@ configure_breadcrumbs = "Configure Breadcrumbs…"
 toggle_whitespaces = "Show Whitespaces"
 toggle_soft_wrap = "Soft-Wrap"
 configure_soft_wrap = "Configure Soft Wraps…"
+increase_font_size = "Increase Font Size in All Editors"
+decrease_font_size = "Decrease Font Size in All Editors"
+reset_font_size = "Reset Font Size in All Editors"
 
 # The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
 [editor.code_view.sticky]
@@ -115,6 +118,7 @@ highlight_current_scope = "Highlight the braces of the block the caret is in (cu
 soft_wrap = "Soft-wrap the files of the list: a line that does not fit goes on in the next row"
 soft_wrap_files = "The files whose long lines wrap (soft-wrap), such as *.md, *.txt"
 soft_wrap_longer_than = "Soft-wrap a text with a line longer than this many characters, whatever its name is; 0: never"
+wheel_changes_font_size = "Change the size of the font of the code with the wheel while Cmd is held (Ctrl on Windows and Linux)"
 ligatures = "Enable ligatures: signs such as => and !== are drawn as one if the font has them, in files of 2000 lines at most; the standard font has none"
 sticky_lines_except = "Languages without sticky lines, such as json"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
