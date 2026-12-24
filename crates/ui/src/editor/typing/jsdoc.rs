@@ -57,8 +57,8 @@ pub fn enter(text: &str, caret: &Caret, language: &str) -> Option<Change> {
     let code = place.code(text, at..at, scan::NEAR)?;
     let after = text[at..line.end].trim();
     if let Some((comment, mark)) = opened_before(&code, at, before)
-        && (after.is_empty() || after == "*/")
-        && is_open(&code, comment)
+        // `/** */` is whole, but has nothing yet.
+        && (after.is_empty() && is_open(&code, comment) || after == "*/")
     {
         let rest = code.tokens[comment].start + mark.len()..line.end;
         return Some(stub(text, &code, comment, rest, place.language));
