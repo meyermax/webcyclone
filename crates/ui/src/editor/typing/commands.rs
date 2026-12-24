@@ -13,7 +13,7 @@ use webcyclone_core::api::{
 
 use super::{
     change::Change,
-    chooser,
+    chooser::{self, Purpose},
     clipboard::LineGoes,
     comments::{self, Comments},
     complete, copies,
@@ -26,7 +26,7 @@ use super::{
         COMMENT_CONTINUES, DOLLAR_SURROUNDS, PAIR_BRACKETS, PAIR_QUOTES, STRING_BECOMES_TEMPLATE,
         SURROUND_SELECTION, TAB_LEAVES_BRACKETS,
     },
-    lines,
+    lines, moving,
     scan::{Family, Place},
 };
 use crate::{
@@ -40,6 +40,19 @@ pub const COMMENT_MOVES_CARET: &str = "editor.comment-moves-caret";
 
 /// Opens the list of the last copies ([`copying::ask_to_choose`]).
 pub const PASTE_FROM_HISTORY: &str = "editor.paste-from-history";
+/// Open the lists of [`surround`](super::surround).
+pub const SURROUND_WITH: &str = "editor.surround-with";
+pub const UNWRAP: &str = "editor.unwrap";
+
+/// The commands that ask with a list, and the keys of their titles.
+const ASKING: [(&str, &str); 3] = [
+    (
+        PASTE_FROM_HISTORY,
+        "editor.typing.commands.paste_from_history",
+    ),
+    (SURROUND_WITH, "editor.typing.commands.surround_with"),
+    (UNWRAP, "editor.typing.commands.unwrap"),
+];
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
 const SWITCHES: [(&str, bool, &str); 13] = [
@@ -174,7 +187,7 @@ struct Edits {
     change: fn(&Here<'_>) -> Change,
 }
 
-const COMMANDS: [Edits; 15] = [
+const COMMANDS: [Edits; 19] = [
     Edits {
         id: "editor.comment-line",
         title_key: "editor.typing.commands.comment_line",
@@ -250,6 +263,26 @@ const COMMANDS: [Edits; 15] = [
         title_key: "editor.typing.commands.complete_statement",
         change: complete_statement,
     },
+    Edits {
+        id: "editor.move-statement-up",
+        title_key: "editor.typing.commands.move_statement_up",
+        change: |here| moving::statement(here.text, &here.carets, here.language, &here.unit, true),
+    },
+    Edits {
+        id: "editor.move-statement-down",
+        title_key: "editor.typing.commands.move_statement_down",
+        change: |here| moving::statement(here.text, &here.carets, here.language, &here.unit, false),
+    },
+    Edits {
+        id: "editor.move-element-left",
+        title_key: "editor.typing.commands.move_element_left",
+        change: |here| moving::element(here.text, &here.carets, here.language, true),
+    },
+    Edits {
+        id: "editor.move-element-right",
+        title_key: "editor.typing.commands.move_element_right",
+        change: |here| moving::element(here.text, &here.carets, here.language, false),
+    },
 ];
 
 /// The commands and the settings of the part, for the manifest.
@@ -300,14 +333,17 @@ pub fn contributions() -> Vec<Contribution> {
         choices: Vec::new(),
         program: false,
     };
-    let paste_from_history = Command {
-        id: PASTE_FROM_HISTORY.into(),
-        title_key: "editor.typing.commands.paste_from_history".into(),
-        parameters: Vec::new(),
-        condition: Some(key_contexts::EDITOR.into()),
-    };
+    let asking = ASKING.into_iter().map(|(id, title_key)| {
+        Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            parameters: Vec::new(),
+            condition: Some(key_contexts::EDITOR.into()),
+        }
+        .into()
+    });
     commands
-        .chain([paste_from_history.into()])
+        .chain(asking)
         .chain(switches)
         .chain([paste_copied_line.into(), kept_copies.into()])
         .collect()
@@ -321,9 +357,9 @@ pub fn run(
     tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     let edits = COMMANDS.iter().find(|edits| edits.id == command);
-    let of_the_clipboard = [plugin::COPY, plugin::CUT, plugin::PASTE, PASTE_FROM_HISTORY];
-    let is_of_the_clipboard = of_the_clipboard.contains(&command);
-    if edits.is_none() && !is_of_the_clipboard {
+    let is_of_the_clipboard = [plugin::COPY, plugin::CUT, plugin::PASTE].contains(&command);
+    let asks = ASKING.iter().any(|(id, _)| *id == command);
+    if edits.is_none() && !is_of_the_clipboard && !asks {
         return None;
     }
     // The keys typed into the bar of Go to Line and into our list are not about the text behind it (ED-3).
@@ -341,6 +377,8 @@ pub fn run(
         }
         (None, plugin::PASTE) => copying::ask_to_paste(&s.editor, tx),
         (None, PASTE_FROM_HISTORY) => copying::ask_to_choose(&mut s.editor, tx),
+        (None, SURROUND_WITH) => chooser::ask(&mut s.editor, Purpose::Surround),
+        (None, UNWRAP) => chooser::ask(&mut s.editor, Purpose::Unwrap),
         (None, _) => {
             copying::copy(s, command == plugin::CUT, tx);
         }
