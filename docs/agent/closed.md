@@ -116,6 +116,32 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `navigation.structure-view-options` | opens a list where a person chooses | read the file yourself: the menu sorts what a person sees in the window Structure |
 | `navigation.structure-rename` | opens a field where a person types the new name | edit the files yourself |
 | `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
+| `bookmarks.show` | opens a list where a person chooses | editor.open-file with `line` opens a file at a place |
+| `bookmarks.toggle-with-mnemonic` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `bookmarks.move-to` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `bookmarks.edit-description` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.new-list` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.toggle` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-0` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-1` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-2` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-3` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-4` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-5` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-6` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-7` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-8` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-9` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.delete` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.make-default` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.move-up` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.move-down` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.sort` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.group-by-file` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.describe-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |

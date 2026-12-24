@@ -170,6 +170,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const MARKS: &str = "changes the bookmarks of the person";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
@@ -474,6 +475,37 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "project-tree.select-path with `path` shows a file in the tree",
     ),
+    // The bookmarks of the person (docs/decisions/0185).
+    asks(
+        "bookmarks.show",
+        CHOOSE,
+        "editor.open-file with `line` opens a file at a place",
+    ),
+    asks("bookmarks.toggle-with-mnemonic", CHOOSE, ASK),
+    asks("bookmarks.move-to", CHOOSE, ASK),
+    asks("bookmarks.edit-description", TYPE, ASK),
+    asks("bookmarks.new-list", TYPE, ASK),
+    asks("bookmarks.toggle", MARKS, ASK),
+    asks("bookmarks.toggle-0", MARKS, ASK),
+    asks("bookmarks.toggle-1", MARKS, ASK),
+    asks("bookmarks.toggle-2", MARKS, ASK),
+    asks("bookmarks.toggle-3", MARKS, ASK),
+    asks("bookmarks.toggle-4", MARKS, ASK),
+    asks("bookmarks.toggle-5", MARKS, ASK),
+    asks("bookmarks.toggle-6", MARKS, ASK),
+    asks("bookmarks.toggle-7", MARKS, ASK),
+    asks("bookmarks.toggle-8", MARKS, ASK),
+    asks("bookmarks.toggle-9", MARKS, ASK),
+    asks("bookmarks.delete", MARKS, ASK),
+    asks("bookmarks.make-default", MARKS, ASK),
+    asks("bookmarks.move-up", MARKS, ASK),
+    asks("bookmarks.move-down", MARKS, ASK),
+    asks("bookmarks.sort", MARKS, ASK),
+    asks("bookmarks.group-by-file", MARKS, ASK),
+    asks("bookmarks.describe-as", MARKS, ASK),
+    asks("bookmarks.add-list-as", MARKS, ASK),
+    asks("bookmarks.rename-list-as", MARKS, ASK),
+    asks("bookmarks.move-to-list", MARKS, ASK),
     asks(
         "app.open-project",
         "opens the window of the system where a person chooses a directory",
