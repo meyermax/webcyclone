@@ -488,6 +488,16 @@ mod tests {
             after,
             "class A {\n  protected _a = 1;\n  b = 2;\n\n  |get a() {\n    return this._a;\n  }\n}"
         );
+        // A caret in the text of a field: the accessor does not come between the fields.
+        let after = access(
+            "class A {\n  private _a = |1;\n  b = 2;\n\n  go() {}\n}",
+            &["_a"],
+            What::Getter,
+        );
+        assert_eq!(
+            after,
+            "class A {\n  private _a = 1;\n  b = 2;\n\n  go() {}\n\n  |get a() {\n    return this._a;\n  }\n}"
+        );
         let after = access("class A {\n  readonly a = 1;|\n}", &["a"], What::Getter);
         assert_eq!(
             after,

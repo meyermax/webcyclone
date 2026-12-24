@@ -854,6 +854,14 @@ mod tests {
             lower("(b) => { a(nov); }"),
             [What::Variable, What::Function, What::Parameter]
         );
+        assert_eq!(lower("a = { b: nov(1) };"), [What::Function]);
+        assert!(usage("this.nov();", "nov").is_of_this());
+        assert!(!usage("b.nov();", "nov").is_of_this());
+        assert!(!usage("nov();", "nov").is_of_this());
+        assert_eq!(
+            lower("function a(b): nov { return b; }"),
+            [What::Interface, What::Class]
+        );
         let of = |text: &str, language: &str| {
             let at = text.find("Nov").unwrap();
             Usage::at(text, language, at..at + 3).is_some()
@@ -927,6 +935,7 @@ mod tests {
             ),
             ("const a = (b): C => { return nov(); }", known("C"), false),
             ("function a() { return nov(); }", Typed::Unknown, false),
+            ("b(c); { return nov(); }", Typed::Unknown, false),
             ("await this.nov();", known("void"), true),
             ("this.nov = 'a';", known("string"), false),
             (
