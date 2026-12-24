@@ -153,7 +153,8 @@ pub fn overlay(s: &State) -> Option<El> {
         .label(t!("editor.find.history").into_owned())
         .min_w(view::FIELD_WIDTH)
         .max_w(480.)
-        .p(LIST_PADDING)
+        .px(LIST_PADDING)
+        .py(LIST_PADDING)
         .children(rows);
     Some(list.anchored(field, Side::Bottom, Align::Start, 6.))
 }

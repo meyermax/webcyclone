@@ -2,8 +2,8 @@
 //! the text.
 
 use rune::{
-    Color, El, KeyEvent, TextEdit, TextHighlight, TextStyle, Tx, TxHandler, col, row, text,
-    text_input,
+    Color, El, KeyEvent, ScrollSpec, TextEdit, TextHighlight, TextStyle, Tx, TxHandler, col, row,
+    text, text_input,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -213,7 +213,7 @@ fn field_box(edit: &TextEdit, field: El, is_wrong: bool, look: &Look) -> El {
     // Many lines are scrolled within the box.
     let field_box = match lines(edit) {
         1 => field_box.center_y(),
-        _ => field_box.items_start().py(3.).scroll_y(),
+        _ => field_box.items_start().py(3.).scroll(ScrollSpec::default()),
     };
     field_box
         .radius(CONTROL_RADIUS)
