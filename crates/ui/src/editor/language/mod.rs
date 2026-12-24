@@ -146,7 +146,7 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
 /// The caret goes to a byte of the text in front, as a move of the person.
 fn put_caret(editor: &mut Editor, at: usize) {
     if let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) {
-        tab.edit.set_caret(at);
+        tab.select(at, at);
     }
     editor.language.caret = at;
     editor.touched();
@@ -374,8 +374,10 @@ struct Here {
     record: Record,
     text: Arc<str>,
     caret: usize,
-    /// Not several carets: the list is for one (docs/decisions/0025).
-    one_caret: bool,
+    /// One caret, or several with nothing selected: the list is of the main one, and what is chosen goes in at each
+    /// (E42, docs/decisions/0179).
+    has_a_list: bool,
+    has_more_carets: bool,
     calls: Calls,
 }
 
@@ -393,7 +395,8 @@ fn here(editor: &Editor) -> Option<Here> {
         record: tab.record(),
         text: tab.snapshot.clone(),
         caret,
-        one_caret: !tab.edit.has_extra_carets(),
+        has_a_list: !tab.edit.has_extra_carets() || !tab.edit.has_any_selection(),
+        has_more_carets: tab.edit.has_extra_carets(),
         calls,
     })
 }
@@ -571,7 +574,7 @@ fn drop_old_question(editor: &mut Editor, here: &Here) {
 /// Asks for the list at the caret, `is_asked` by the command. The answer replaces the list if the text is still the one
 /// asked about.
 pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>, is_asked: bool) {
-    let Some(here) = here(editor).filter(|here| here.one_caret) else {
+    let Some(here) = here(editor).filter(|here| here.has_a_list) else {
         return;
     };
     let (version, position) = (here.record.version, here.position());
@@ -688,7 +691,7 @@ fn show_as_it_is(editor: &mut Editor, here: &Here, mut list: Shown) -> bool {
 /// The list of the live templates that a command asked for (E48): for the word before the caret, or, with `around`, for
 /// what the templates go around.
 pub(super) fn show_templates(editor: &mut Editor, items: Vec<Item>, around: bool) {
-    let Some(here) = here(editor).filter(|here| here.one_caret) else {
+    let Some(here) = here(editor).filter(|here| here.has_a_list) else {
         return;
     };
     editor.language.close();
@@ -707,7 +710,7 @@ pub(super) fn show_templates(editor: &mut Editor, items: Vec<Item>, around: bool
 
 /// Type-Matching Completion (E44): the names whose type is the one the place expects.
 pub(super) fn ask_matching(editor: &mut Editor) {
-    let Some(here) = here(editor).filter(|here| here.one_caret) else {
+    let Some(here) = here(editor).filter(|here| here.has_a_list) else {
         return;
     };
     let version = here.record.version;
@@ -737,9 +740,13 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
     let Some(list) = editor.language.list.as_mut() else {
         return false;
     };
+    // What is typed at the carets before this one moves the start of the name.
+    if here.has_more_carets {
+        list.start = word_start(&here.text, here.caret);
+    }
     // What a template goes around is a range of the text as it was.
     let is_old = list.is_around() && list.version != here.record.version;
-    if here.caret < list.start || !here.one_caret || is_old {
+    if here.caret < list.start || !here.has_a_list || is_old {
         return false;
     }
     let query = &here.text[list.start..here.caret];

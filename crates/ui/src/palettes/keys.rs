@@ -180,6 +180,11 @@ impl Bindings {
         matched
     }
 
+    /// The modifier that is held after a tap of it ([`Recognizer::key_of_the_pair`]).
+    pub fn modifier_of_the_pair(&mut self, interval: f64) -> Option<Modifier> {
+        self.recognizer.key_of_the_pair(interval)
+    }
+
     /// Something else than a key came between two taps of a modifier.
     pub fn interrupt(&mut self, now: f64, interval: f64) {
         self.recognizer.feed(Input::Other, now, interval);

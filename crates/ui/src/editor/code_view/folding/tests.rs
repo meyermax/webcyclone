@@ -268,9 +268,22 @@ e();
         }),
         [13]
     );
-    let documentation = "/** One.\n * two\n */\na();\n";
-    let first = Folded::new(documentation, header);
-    assert_eq!(first.folded(), [0], "a header may be a documentation");
+    // A header may be a documentation; what stands right before a declaration is about it, and a comment alone in its
+    // file is all there is to read.
+    let comment = "/** One.\n * two\n */\n";
+    for (after, expected) in [
+        ("\na();\n", &[0][..]),
+        ("import a from 'a';\n", &[0]),
+        ("a();\n", &[]),
+        ("", &[]),
+        ("\n", &[]),
+    ] {
+        let first = Folded::new(&format!("{comment}{after}"), header);
+        assert_eq!(first.folded(), expected, "{after:?}");
+    }
+    // Nobody has ended the comment yet.
+    let open = Folded::new("/** One.\n\na();\n", header);
+    assert!(open.folding.regions().is_empty());
     // The person unfolded them: another reading does not fold them again.
     let mut tab = Folded::new(text, imports);
     tab.run(Command::UnfoldAll);
@@ -325,4 +338,32 @@ fn e35_an_arrow_knows_its_region() {
     assert_eq!(arrow(0), Some((10, false)));
     assert_eq!(arrow(2), Some((6, true)));
     assert_eq!(arrow(1), None);
+}
+
+/// E35: a file opened at a place that would be folded shows it.
+#[test]
+fn e35_the_place_a_file_opens_at_is_seen() {
+    let text = "import a from 'a';\nimport b from 'b';\n\nc();\n";
+    let imports = AtFirst {
+        imports: true,
+        ..AtFirst::default()
+    };
+    let mut tab = Folded::new(text, AtFirst::default());
+    tab.folding = Folding::default();
+    tab.field.set_caret(text.find("b from").unwrap());
+    tab.folding.read(document(text, 1), imports, &mut tab.field);
+    assert_eq!(tab.folded(), [0; 0]);
+    assert_eq!(tab.field.focus, text.find("b from").unwrap());
+}
+
+/// E35: Backspace unfolds beside each of several carets.
+#[test]
+fn e35_backspace_unfolds_beside_every_caret() {
+    let mut tab = Folded::new("a {\n  b();\n}\nc {\n  d();\n}\n", AtFirst::default());
+    tab.run(Command::FoldAll);
+    let ends: Vec<_> = tab.text.match_indices('}').map(|(at, _)| at + 1).collect();
+    let caret = |at: usize| Caret::caret(at);
+    tab.field.set_carets(caret(ends[0]), [caret(ends[1])]);
+    assert!(tab.folding.unfold_beside(&mut tab.field, false));
+    assert_eq!(tab.folded(), [0; 0]);
 }

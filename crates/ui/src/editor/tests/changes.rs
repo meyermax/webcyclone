@@ -36,6 +36,7 @@ use crate::{
     editor::{
         changes::{self, LONGEST_WAIT, PANEL_LINES, TYPING_PAUSE},
         changes_view::{self, PANEL, REVERT, RULER, RULER_MARKS, SHOW_DIFF, STRIP, bar_key},
+        code_view::rows::Rows,
         plugin::{NEXT_CHANGE, PREVIOUS_CHANGE, REVERT_CHANGE, UNDO},
         view,
     },
@@ -414,7 +415,7 @@ fn rs2_git1_a_bar_is_as_high_as_its_lines() {
             new: 12..13,
         },
     ];
-    let pieces = changes_view::pieces(&groups, 10., 40);
+    let pieces = changes_view::pieces(&groups, 10., &Rows::new(40, [], []));
     let shown: Vec<_> = pieces
         .iter()
         .map(|piece| (piece.height, piece.group))

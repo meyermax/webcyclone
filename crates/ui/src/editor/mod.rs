@@ -328,14 +328,16 @@ impl Editor {
         let view_requests = forward(&*project.runtime, bell, view_tabs, |requests| {
             Box::pin(async move { requests.recv().await.ok() })
         });
-        Self {
+        let mut editor = Self {
             language: language::Language::new(link.runtime.clone(), bell),
             history,
             link: Some(link),
             view_requests: Some(view_requests),
             height: sight::Height::of(bell),
             ..Self::default()
-        }
+        };
+        editor.parts.kinds.open_outside = project.open_file.clone();
+        editor
     }
 
     /// The document in front; `None` when a view is ([`Editor::front_view`]) or no tab is open.
@@ -617,7 +619,7 @@ fn place_the_caret(editor: &mut Editor, id: u64, place: Range) {
     let start = text::offset(&tab.edit.text, place.start);
     let end = text::offset(&tab.edit.text, place.end);
     // The caret is where the place starts: at the name a jump goes to, not after it.
-    tab.edit.set_selection(end.max(start), start);
+    tab.select(end.max(start), start);
     flash::start(editor, id, start);
     sight::want(editor, id);
     editor.dirty = true;
@@ -1274,7 +1276,7 @@ pub(crate) fn caret_of(tab: &Tab) -> webcyclone_core::api::text::Position {
 pub(crate) fn put_caret(editor: &mut Editor, id: u64, caret: webcyclone_core::api::text::Position) {
     if let Some(tab) = editor.tab_mut(id) {
         let at = text::offset(&tab.edit.text, caret);
-        tab.edit.set_selection(at, at);
+        tab.select(at, at);
         editor.touched();
     }
 }

@@ -5681,6 +5681,7 @@ version = "0.3.0"
 dependencies = [
  "async-channel",
  "futures-lite",
+ "regex",
  "rune",
  "rune-kit",
  "rust-i18n",

@@ -753,6 +753,11 @@ fn ag2_ar4_reading_changes_nothing_a_person_sees() {
         None,
         vec![diagnostic(0, Severity::Error, "e")],
     );
+    // The problem and the marks of the lines come a moment later.
+    running.until("what the providers say is shown", |running| {
+        let shown = running.state();
+        ["Errors: 1", "line-mark-1-0"].map(|part| shown.contains(part)) == [true; 2]
+    });
     let before = running.state();
     let plugins_before = running.app.plugins.statuses();
     for face in Face::ALL {

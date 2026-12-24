@@ -103,7 +103,8 @@ impl SampleLanguage {
                 contributions: vec![provider.into()],
                 strings: vec![StringResource {
                     locale: "en".into(),
-                    toml: "name = \"Sample Language\"\nrefused = \"%{name} cannot be renamed\"\n"
+                    toml: "name = \"Sample Language\"\nrefused = \"%{name} cannot be renamed\"\n\
+                           mark = \"%{text}\"\n"
                         .into(),
                 }],
                 implementation: None,
@@ -128,7 +129,19 @@ impl SampleLanguage {
     /// the version of the document. One that was
     /// cancelled before its answer is followed by `cancelled` and its text.
     pub fn asked(&self) -> Vec<String> {
-        lock(&self.asked).clone()
+        self.asked_of(false)
+    }
+
+    /// The same about the marks of inheritance, `line-marks a.ts 0:0-49:0`: nobody asks for them by a word, so they are not
+    /// among the others.
+    pub fn asked_for_marks(&self) -> Vec<String> {
+        self.asked_of(true)
+    }
+
+    fn asked_of(&self, marks: bool) -> Vec<String> {
+        let mut asked = lock(&self.asked).clone();
+        asked.retain(|question| question.contains("line-marks ") == marks);
+        asked
     }
 
     pub fn forget_the_questions(&self) {

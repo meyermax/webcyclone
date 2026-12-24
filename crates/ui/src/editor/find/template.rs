@@ -129,6 +129,13 @@ fn code_of(characters: &mut Peekable<Chars<'_>>) -> Option<char> {
 }
 
 impl Template {
+    /// A text that is put as it is.
+    pub fn of(text: &str) -> Self {
+        Self {
+            pieces: vec![Piece::Text(text.to_owned())],
+        }
+    }
+
     /// The text with the groups of a match; a group that took no part in it is empty.
     pub fn expand<'t>(&self, group: impl Fn(usize) -> Option<&'t str>) -> String {
         let mut written = Written::default();

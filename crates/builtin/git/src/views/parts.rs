@@ -86,6 +86,14 @@ impl Given {
         }
     }
 
+    /// What scrolls with the bar of the window beside it (E18).
+    pub(super) fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El {
+        match &self.host {
+            Some(host) => host.scroll_bar(viewport, sideways, look),
+            None => viewport,
+        }
+    }
+
     /// The title of a button with the keys of its command, as Find Action writes them.
     pub(super) fn tooltip(&self, title: &str, command: &str) -> String {
         let keys = self.host.as_ref().and_then(|host| host.shortcut(command));

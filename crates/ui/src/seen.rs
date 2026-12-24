@@ -14,8 +14,9 @@ use crate::window::State;
 /// The least part of an element the person can see: less is on its way out.
 const LEAST_OPACITY: f32 = 0.05;
 
-/// The start of the key of the text of an editor (`editor::view::text_key`).
-const DOCUMENT: &str = "editor-text-";
+/// The start of the key of what shows the text of a document: the field of an editor (`editor::view::text_key`), its lines
+/// that stay at the top, what a fold hides. An agent reads the text by the methods of the documents, not here.
+pub(crate) const DOCUMENT: &str = "editor-text-";
 
 /// A rectangle in points from the corner of the window: left, top, width, height.
 pub type Rect = [f32; 4];
@@ -73,13 +74,15 @@ struct Around {
     private: bool,
     /// In the text of an editor.
     document: bool,
+    /// In a field, or one itself.
+    field: bool,
     /// The index of the nearest element given, and the depth of what is in it.
     given: Option<usize>,
     depth: u32,
 }
 
 impl Seen {
-    fn of(all: &[ElementInfo], visible: bool) -> Self {
+    pub(crate) fn of(all: &[ElementInfo], visible: bool) -> Self {
         let mut seen = Self {
             size: all
                 .first()
@@ -100,12 +103,17 @@ impl Seen {
                 .as_deref()
                 .is_some_and(|key| key.starts_with(DOCUMENT));
             here.private |= element.test_id.as_deref() == Some(PRIVATE);
+            let is_field = is_field(element);
+            here.field |= is_field;
             let rect = in_the_window(element.visible, seen.size);
             let on_screen = rect[2] > 0.
                 && rect[3] > 0.
                 && element.opacity * element.layer_opacity >= LEAST_OPACITY;
-            if on_screen && !outer.private {
-                let typed = is_field(element) && !here.document;
+            // Rune tells a place of a text on a ground of its own as an element with its words: of a field too.
+            // What shows the text and is no field — a popup — is named by its words.
+            let is_of_the_text = here.document && !is_field || outer.field && element.role == MARK;
+            if on_screen && !outer.private && !is_of_the_text {
+                let typed = is_field && !here.document;
                 if here.private || typed {
                     seen.withheld.push(rect);
                 }
@@ -146,8 +154,15 @@ fn in_the_window([x, y, w, h]: Rect, [width, height]: [f32; 2]) -> Rect {
     [left, top, right - left, bottom - top]
 }
 
-/// Whether the person types into the element: what it has is theirs.
+/// The role of a place of a text on a ground of its own.
+const MARK: &str = "mark";
+
+/// Whether the person types into the element: what it has is theirs. A place of a field says the caret and the selection
+/// of the field, and is none.
 fn is_field(element: &ElementInfo) -> bool {
+    if element.role == MARK {
+        return false;
+    }
     let role = matches!(
         element.role,
         "textbox" | "searchbox" | "combobox" | "spinbutton"

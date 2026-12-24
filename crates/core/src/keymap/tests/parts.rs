@@ -42,10 +42,18 @@ const COMPLETION_CLASHES: Clashes = &[
 ];
 
 /// The part `find`.
-const FIND_CLASHES: Clashes = &[];
+const FIND_CLASHES: Clashes = &[
+    // The switches of the search, while it has the focus (ED-69, docs/decisions/0179).
+    (Platform::Macos, "alt-c Typing"),
+    (Platform::Macos, "alt-w Typing"),
+    (Platform::Macos, "alt-x Typing"),
+];
 
 /// The part `carets`.
-const CARETS_CLASHES: Clashes = &[];
+const CARETS_CLASHES: Clashes = &[
+    // Add Carets to Ends of Selected Lines (ED-62, docs/decisions/0179).
+    (Platform::Macos, "alt-shift-g Typing"),
+];
 
 /// The part `typing`.
 const TYPING_CLASHES: Clashes = &[
@@ -58,7 +66,11 @@ const TYPING_CLASHES: Clashes = &[
 ];
 
 /// The part `code_view`.
-const CODE_VIEW_CLASHES: Clashes = &[];
+const CODE_VIEW_CLASHES: Clashes = &[
+    // Next and Previous Highlighted Usage (E16, docs/decisions/0180).
+    (Platform::Linux, "ctrl-alt-down System(SwitchDesktop)"),
+    (Platform::Linux, "ctrl-alt-up System(SwitchDesktop)"),
+];
 
 /// The part `kinds`.
 const KINDS_CLASHES: Clashes = &[
@@ -103,16 +115,53 @@ const COMPLETION: Part = Part {
 
 /// The part `find`.
 const FIND: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.find-in-selection",
+        "editor.find-match-case",
+        "editor.find-next-word-at-caret",
+        "editor.find-previous-word-at-caret",
+        "editor.find-regex",
+        "editor.find-whole-words",
+    ],
+    macos: &[
+        "alt-c editor.find-match-case",
+        "alt-w editor.find-whole-words",
+        "alt-x editor.find-regex",
+        "ctrl-alt-e editor.find-in-selection",
+    ],
+    windows_linux: &[
+        "alt-c editor.find-match-case",
+        "alt-w editor.find-whole-words",
+        "alt-x editor.find-regex",
+        "ctrl-alt-e editor.find-in-selection",
+        "ctrl-f3 editor.find-next-word-at-caret",
+        "ctrl-shift-f3 editor.find-previous-word-at-caret",
+    ],
 };
 
 /// The part `carets`.
 const CARETS: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.add-carets-to-line-ends",
+        "editor.block-end",
+        "editor.block-start",
+        "editor.select-to-block-end",
+        "editor.select-to-block-start",
+    ],
+    macos: &[
+        "alt-shift-g editor.add-carets-to-line-ends",
+        "alt-cmd-[ editor.block-start",
+        "alt-cmd-] editor.block-end",
+        "alt-cmd-{ editor.select-to-block-start",
+        "alt-cmd-} editor.select-to-block-end",
+    ],
+    windows_linux: &[
+        "alt-shift-g editor.add-carets-to-line-ends",
+        "ctrl-[ editor.block-start",
+        "ctrl-] editor.block-end",
+        "ctrl-{ editor.select-to-block-start",
+        "ctrl-} editor.select-to-block-end",
+    ],
 };
 
 /// The part `typing`.
@@ -148,9 +197,27 @@ const TYPING: Part = Part {
 
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.decrease-font-size",
+        "editor.highlight-usages-in-file",
+        "editor.increase-font-size",
+        "editor.next-highlighted-usage",
+        "editor.previous-highlighted-usage",
+    ],
+    macos: &[
+        "cmd-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+        "ctrl-shift-, editor.decrease-font-size",
+        "ctrl-shift-. editor.increase-font-size",
+    ],
+    windows_linux: &[
+        "ctrl-shift-f7 editor.highlight-usages-in-file",
+        "ctrl-alt-down editor.next-highlighted-usage",
+        "ctrl-alt-up editor.previous-highlighted-usage",
+        "alt-shift-, editor.decrease-font-size",
+        "alt-shift-. editor.increase-font-size",
+    ],
 };
 
 /// The part `kinds`.

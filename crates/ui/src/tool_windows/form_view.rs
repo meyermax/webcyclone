@@ -12,7 +12,7 @@ use super::{
     panel::{Content, FormState},
     view::{check_box, message},
 };
-use crate::{look::PADDING, theme::TEXT_SIZE, window::State};
+use crate::{look::PADDING, scroll_bars, theme::TEXT_SIZE, window::State};
 
 /// The key of a field of a form.
 pub fn field_key(window: &str, field: &str) -> String {
@@ -85,7 +85,7 @@ pub(super) fn form(panel: &Panel, state: &FormState, look: &Look) -> El {
     if can_submit {
         button = button.on_press(move |s: &mut State, _tx: &mut Tx| submit(s, &submitted));
     }
-    fields.child(button)
+    scroll_bars::down(fields.child(button), look)
 }
 
 fn error() -> webcyclone_core::api::themes::ColorRole {

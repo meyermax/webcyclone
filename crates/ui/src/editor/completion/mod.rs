@@ -22,7 +22,9 @@ use webcyclone_core::api::{documents::DocumentEvent, languages::SymbolKind};
 use webcyclone_view_api::Look;
 
 use super::{
-    Editor, Tab, edits, language,
+    Editor, Tab,
+    carets::chosen::{at_every_caret, leave_the_empty_calls},
+    edits, language,
     templates::{
         call::{self, Callee, PARENTHESES},
         stops::{Go, Kind, Stops},
@@ -40,7 +42,7 @@ pub enum Put {
 }
 
 impl Put {
-    fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         match self {
             Self::Text(text) => text,
             Self::Places(_, out) => &out.text,
@@ -57,6 +59,12 @@ pub fn put(
     put: &Put,
     others: Vec<(Range<usize>, String)>,
 ) -> bool {
+    let Some(tab) = editor.tab(id) else {
+        return false;
+    };
+    if tab.edit.has_extra_carets() {
+        return at_every_caret(editor, id, range, put, others);
+    }
     // Where the text goes, moved by what the other edits do before it.
     let before: isize = others
         .iter()
@@ -88,7 +96,7 @@ pub fn put(
 
 /// The text of the tab is a version at once and the plugins hear of it, so that the next frame does not take the edit
 /// for what the person typed.
-fn heard(editor: &mut Editor, id: u64) {
+pub fn heard(editor: &mut Editor, id: u64) {
     let Some(link) = &editor.link else {
         return;
     };
@@ -170,6 +178,9 @@ pub fn leave_the_empty_call(editor: &mut Editor, id: u64) -> bool {
     let Some(tab) = editor.tab_mut(id) else {
         return false;
     };
+    if tab.edit.has_extra_carets() {
+        return leave_the_empty_calls(editor, id);
+    }
     let caret = tab.edit.focus;
     let is_empty = caret > 0 && tab.snapshot.get(caret - 1..caret + 1) == Some("()");
     if !is_empty {

@@ -16,6 +16,10 @@ use super::{
     super::{kinds::level, tab::Tab, text},
     Editor, sight, tools,
 };
+use crate::editor::code_view::{
+    corner::{BY_SEVERITY, NEXT_PROBLEM},
+    settings::choice,
+};
 
 /// The problems the text shows.
 #[derive(Default)]
@@ -44,6 +48,22 @@ impl Problems {
         let mut here = self.found.iter();
         here.find(|(_, range)| range.start <= offset && offset <= range.end)
             .map(|(_, range)| range.clone())
+    }
+
+    /// How many errors, warnings and weaker problems there are, for the corner of the editor (ED-109); the hints are none.
+    pub fn counts(&self) -> [usize; 3] {
+        let mut counts = [0; 3];
+        for (found, _) in &self.found {
+            if let Some(count) = counts.get_mut(rank(found.severity)) {
+                *count += 1;
+            }
+        }
+        counts
+    }
+
+    /// The problems with their places in bytes, in the order the providers gave them.
+    pub fn found(&self) -> &[(Diagnostic, Offsets<usize>)] {
+        &self.found
     }
 
     /// The places, the severities and the messages: for the tests.
@@ -113,7 +133,7 @@ fn visible(content: &str, range: &Offsets<usize>) -> Offsets<usize> {
 }
 
 /// What the person reads of a problem: its message, and the places it names.
-fn message_of(found: &Diagnostic) -> String {
+pub fn message_of(found: &Diagnostic) -> String {
     let mut message = found.message.clone();
     for related in &found.related {
         let line = related.location.range.start.line + 1;
@@ -173,6 +193,7 @@ pub(in crate::editor) fn of(editor: &Editor, tab: &Tab) -> Option<Problems> {
 }
 
 /// Next and Previous Highlighted Error: errors and warnings, around the end of the document; the message is shown there.
+/// With the setting only the errors, while there are some.
 pub(in crate::editor) fn next(editor: &mut Editor, forward: bool) {
     let Some(caret) = editor.front().map(|tab| tab.edit.focus) else {
         return;
@@ -183,6 +204,10 @@ pub(in crate::editor) fn next(editor: &mut Editor, forward: bool) {
         .found
         .iter()
         .filter(|(found, _)| matches!(found.severity, Severity::Error | Severity::Warning));
+    let worst = serious.clone().map(|(found, _)| rank(found.severity)).min();
+    let link = editor.link.as_ref();
+    let only_worst = link.is_some_and(|link| choice(&link.settings, NEXT_PROBLEM) == BY_SEVERITY);
+    let serious = serious.filter(|(found, _)| !only_worst || Some(rank(found.severity)) == worst);
     let mut found: Vec<(usize, String)> = serious
         .map(|(found, range)| (range.start, found.message.clone()))
         .collect();
@@ -222,16 +247,20 @@ pub(in crate::editor) fn describe(editor: &mut Editor) {
     tools::say(editor, said);
 }
 
-/// The parts of the ranges of diagnostics that the text underlines, in the order of the text: where they overlap, the
-/// more severe one stays, so an error is not hidden under the hint of unreachable code (NAV-5). The less severe one is
-/// cut around the more severe one. Each part is the index of its diagnostic and a range; an empty range stays as it is.
-fn by_severity(ranges: &[Offsets<usize>], severities: &[Severity]) -> Vec<(usize, Offsets<usize>)> {
-    let rank = |severity: Severity| match severity {
+/// The more severe, the less.
+fn rank(severity: Severity) -> usize {
+    match severity {
         Severity::Error => 0,
         Severity::Warning => 1,
         Severity::Information => 2,
         Severity::Hint => 3,
-    };
+    }
+}
+
+/// The parts of the ranges of diagnostics that the text underlines, in the order of the text: where they overlap, the
+/// more severe one stays, so an error is not hidden under the hint of unreachable code (NAV-5). The less severe one is
+/// cut around the more severe one. Each part is the index of its diagnostic and a range; an empty range stays as it is.
+fn by_severity(ranges: &[Offsets<usize>], severities: &[Severity]) -> Vec<(usize, Offsets<usize>)> {
     let mut order: Vec<usize> = (0..ranges.len()).collect();
     order.sort_by_key(|&index| rank(severities[index]));
     let mut taken: Vec<Offsets<usize>> = Vec::new();

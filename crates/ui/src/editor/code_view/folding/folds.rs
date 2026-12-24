@@ -322,7 +322,7 @@ mod tests {
         for order in orders {
             let mut folds = folds(&order.map(|at| of[at].clone()));
             assert_eq!(all(&folds), of, "{order:?}");
-            assert_eq!(seen(&folds), [10..90], "{order:?}");
+            assert_eq!(seen(&folds), std::slice::from_ref(&(10..90)), "{order:?}");
             // The inner one unfolds behind the outer one.
             assert!(folds.unfold(&(20..40)));
             assert!(folds.unfold(&(10..90)));
@@ -348,7 +348,7 @@ mod tests {
         let mut folds = folds(&of);
         assert!(!folds.reveal(10) && !folds.reveal(90));
         assert!(folds.reveal(30));
-        assert_eq!(seen(&folds), [50..60]);
+        assert_eq!(seen(&folds), [Range { start: 50, end: 60 }]);
     }
 
     /// E35: the folds stay with their placeholders in the field of Rune through every edit, those inside of others too; an

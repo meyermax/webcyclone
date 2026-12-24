@@ -286,28 +286,22 @@ impl ConsoleTab {
             .virtual_rows_version((self.version.get(), look.id.clone(), look.dark));
         let list = col()
             .key(PLACE)
-            .min_w_frac(1.)
+            .w_full()
             .h_full()
             .min_h(0.)
             .py(4.)
-            .scroll(ScrollSpec::stick_bottom())
-            .child(shown);
-        match wrap {
-            true => place.child(list.w_full()),
+            .scroll(ScrollSpec::stick_bottom());
+        let list = match wrap {
+            true => list.child(shown),
+            // Both ways in one viewport: the bar of the lines stands at the edge of the window, not of the longest line.
             false => {
                 let signs = self.widest.get() as f32;
                 let width = signs * UI_TEXT_SIZE * SIGN + 2. * PADDING;
-                place.child(
-                    row()
-                        .key("git-console-sideways")
-                        .w_full()
-                        .h_full()
-                        .min_h(0.)
-                        .scroll_x()
-                        .child(list.w(width).shrink_by(0.)),
-                )
+                let shown = shown.w(width).min_w_frac(1.).shrink_by(0.);
+                list.scroll_xy().child(shown)
             }
-        }
+        };
+        place.child(given.scroll_bar(list, !wrap, look))
     }
 
     fn line(&self, index: usize, wrap: bool, given: &Given, look: &Look) -> El {

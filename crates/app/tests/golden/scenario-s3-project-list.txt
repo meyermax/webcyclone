@@ -27,40 +27,46 @@
               ]
             },
             {
-              "actions": [
-                "scroll-up",
-                "scroll-down",
-                "set-scroll-offset"
-              ],
-              "states": [
-                "clips"
-              ],
+              "role": "group",
               "children": [
                 {
                   "actions": [
-                    "scroll-into-view"
+                    "scroll-up",
+                    "scroll-down",
+                    "set-scroll-offset"
                   ],
-                  "role": "group",
+                  "states": [
+                    "clips"
+                  ],
                   "children": [
                     {
                       "actions": [
-                        "click",
                         "scroll-into-view"
                       ],
-                      "states": [
-                        "selected"
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "click",
+                            "scroll-into-view"
+                          ],
+                          "states": [
+                            "selected"
+                          ],
+                          "key": "project-list-line-0",
+                          "name": "sample — <sample> (this window)",
+                          "role": "list-box-option"
+                        }
                       ],
-                      "key": "project-list-line-0",
-                      "name": "sample — <sample> (this window)",
-                      "role": "list-box-option"
+                      "key": "project-list-content"
                     }
                   ],
-                  "key": "project-list-content"
+                  "key": "project-list-rows",
+                  "name": "Recent Projects",
+                  "role": "list-box"
                 }
               ],
-              "key": "project-list-rows",
-              "name": "Recent Projects",
-              "role": "list-box"
+              "key": "project-list-rows-scroll-area"
             }
           ],
           "key": "project-list",

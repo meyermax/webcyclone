@@ -171,6 +171,7 @@ mod tests {
                 path: format!("{at}.ts"),
                 caret: Position::new(line, 0),
                 scroll: (0., 0.),
+                is_pinned: false,
             })
             .collect();
         Saved {

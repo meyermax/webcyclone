@@ -553,7 +553,9 @@ pub(crate) const SETTINGS: &str = "# mine\n[editor]\nautosave = false\n";
 /// settings, the history of the configuration, the information of the application — and each refuses alike.
 #[test]
 fn ag1_ag2_what_reads_answers_alike_by_each_face() {
-    let (profile, running) = start(SETTINGS, |_| {});
+    // The marks of the lines ask the plugin of the language in their own time, and its account would differ.
+    let settings = format!("{SETTINGS}inheritance-marks = false\n");
+    let (profile, running) = start(&settings, |_| {});
     let faces = Faces::start(&profile, &running);
     running.open_file(FILE);
     let commands = faces.faces("commands.list", json!({})).unwrap();

@@ -59,8 +59,8 @@ pub fn make_with_carets(
     };
     tab::apply(&mut tab.edit, edits);
     let carets = if moved.is_empty() { carets } else { &moved };
-    if let [main, others @ ..] = carets {
-        tab.edit.set_carets(*main, others.iter().copied());
+    if !carets.is_empty() {
+        tab.select_each(carets);
     }
     sight::want(editor, id);
     editor.touched();

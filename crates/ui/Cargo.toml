@@ -18,6 +18,7 @@ testing = ["dep:tempfile", "webcyclone-core/testing"]
 [dependencies]
 async-channel.workspace = true
 futures-lite.workspace = true
+regex.workspace = true
 rune.workspace = true
 rune-kit = { workspace = true, features = ["markdown"] }
 rust-i18n.workspace = true

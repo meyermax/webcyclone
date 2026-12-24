@@ -1,7 +1,7 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{path::Path, sync::Arc};
+use std::{cell::RefCell, path::Path, sync::Arc};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
@@ -253,6 +253,7 @@ fn restored(s: &mut State, restored: Restored) {
     let had = s.editor.front().map(|tab| tab.id);
     let of_the_person: Vec<u64> = s.editor.tabs.iter().map(|tab| tab.id).collect();
     let mut opened = Vec::new();
+    let mut pinned = Vec::new();
     for (at, tab) in restored.tabs.into_iter().enumerate() {
         let (file, place) = match tab {
             Tab::Read(file, place) => (file, place),
@@ -268,16 +269,30 @@ fn restored(s: &mut State, restored: Restored) {
         let id = editor::open(&mut s.editor, *file);
         look_at(&mut s.editor, id, &place);
         opened.push((at, id));
+        if place.is_pinned {
+            pinned.push(id);
+        }
     }
+    let pinned_in_the_splits = RefCell::new(Vec::new());
     let look = |editor: &mut editor::Editor, id: u64, place: &TabPlace| {
         if !of_the_person.contains(&id) {
             look_at(editor, id, place);
+            if place.is_pinned {
+                pinned_in_the_splits.borrow_mut().push(id);
+            }
         }
     };
     let splits = restored.splits;
     let in_the_splits = splits.and_then(|splits| {
         editor::splits::kept::put_back(&mut s.editor, splits, &|place| &place.path, &look)
     });
+    // With the splits a file is pinned where it was, which may be another tab of it.
+    if in_the_splits.is_some() {
+        pinned = pinned_in_the_splits.into_inner();
+    }
+    for id in pinned {
+        s.editor.pin(id);
+    }
     let places: Vec<usize> = opened.iter().map(|(at, _)| *at).collect();
     let current = session::current_of(&places, restored.active);
     let current = opened.iter().find(|(at, _)| Some(*at) == current);

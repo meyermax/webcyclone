@@ -280,6 +280,7 @@ fn tree(log: &Rc<Log>, given: &Given, look: &Look) -> El {
             )
         }
     };
+    let list = given.scroll_bar(list, false, look);
     let place = col().w_full().grow(1.).min_h(0.).child(list);
     log.watch(Spot::Branches, place)
 }

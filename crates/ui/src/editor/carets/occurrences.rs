@@ -62,7 +62,8 @@ pub fn add_next(text: &str, carets: &[Caret], whole_words: bool) -> Added {
         return select_words(text, carets).map_or(Added::Nothing, Added::Words);
     }
     let selected = range_of(primary);
-    let Some(matcher) = Query::exact(&text[selected.clone()], whole_words).matcher() else {
+    let query = Query::exact(&text[selected.clone()], whole_words);
+    let Ok(Some(matcher)) = query.matcher() else {
         return Added::Nothing;
     };
     // The selections in the order of the text: what is found is compared with the one it may be.
@@ -115,7 +116,8 @@ pub fn all(text: &str, primary: &Caret, whole_words: bool) -> Option<Carets> {
         true => (word_at(text, primary.focus), true),
         false => (range_of(primary), whole_words),
     };
-    let matcher = Query::exact(&text[selected.clone()], whole_words).matcher()?;
+    let query = Query::exact(&text[selected.clone()], whole_words);
+    let matcher = query.matcher().ok()??;
     // Occurrences do not overlap: they are counted from the selected one both ways, so that it is one of them.
     let around = [0..selected.start, selected.end..text.len()];
     let others = matcher.find_all(text, &around, &AtomicBool::new(false))?;

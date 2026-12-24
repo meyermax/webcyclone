@@ -583,7 +583,57 @@ context = "editor"
 
 # --- The part `find`.
 
+# The switches of the panel of the search in the file (ED-69). On macOS they type signs elsewhere, and in the panel too
+# when the person takes them away here.
+[[bindings]]
+command = "editor.find-match-case"
+keys = "alt-c"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-whole-words"
+keys = "alt-w"
+context = "find-in-file"
+
+[[bindings]]
+command = "editor.find-regex"
+keys = "alt-x"
+context = "find-in-file"
+
+# Search in Selection Only (ED-72).
+[[bindings]]
+command = "editor.find-in-selection"
+keys = "ctrl-alt-e"
+context = "find-in-file"
+
 # --- The part `carets`.
+
+# Add Carets to Ends of Selected Lines (ED-62).
+[[bindings]]
+command = "editor.add-carets-to-line-ends"
+keys = "alt-shift-g"
+context = "editor"
+
+# The edges of the block around the caret (ED-66).
+[[bindings]]
+command = "editor.block-start"
+keys = "alt-cmd-["
+context = "editor"
+
+[[bindings]]
+command = "editor.block-end"
+keys = "alt-cmd-]"
+context = "editor"
+
+[[bindings]]
+command = "editor.select-to-block-start"
+keys = "alt-cmd-{"
+context = "editor"
+
+[[bindings]]
+command = "editor.select-to-block-end"
+keys = "alt-cmd-}"
+context = "editor"
 
 # --- The part `typing`.
 
@@ -621,6 +671,32 @@ command = "editor.unwrap"
 keys = "cmd-shift-delete"
 
 # --- The part `code_view`.
+
+# The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
+[[bindings]]
+command = "editor.highlight-usages-in-file"
+keys = "cmd-shift-f7"
+context = "editor"
+
+# In a tool window the same keys make it narrower and wider.
+[[bindings]]
+command = "editor.next-highlighted-usage"
+keys = "ctrl-alt-down"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.previous-highlighted-usage"
+keys = "ctrl-alt-up"
+context = "editor && !tool-window"
+
+# The size of the code while one works (E50, docs/decisions/0180).
+[[bindings]]
+command = "editor.decrease-font-size"
+keys = "ctrl-shift-,"
+
+[[bindings]]
+command = "editor.increase-font-size"
+keys = "ctrl-shift-."
 
 # --- The part `kinds`.
 
