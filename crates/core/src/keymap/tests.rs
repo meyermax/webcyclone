@@ -1292,27 +1292,18 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
-/// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 15] = [
+/// Linux; 0033). The ones of the parts of the editors are in `parts::CLASHES`, a list for each.
+const ACCEPTED_CLASHES: &[(Platform, &str)] = &[
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     // The same keys of the tabs of a tool window (UI-25, docs/decisions/0150).
     (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
     (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     (Platform::Macos, "alt-enter Typing"),
-    // Cyclic Expand Word (ED-128, docs/decisions/0181).
-    (Platform::Macos, "alt-/ Typing"),
-    (Platform::Macos, "alt-shift-/ Typing"),
-    // Start New Line (E27, docs/decisions/0178).
-    (Platform::Macos, "shift-enter Typing"),
-    (Platform::Windows, "shift-enter Typing"),
     (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-f7 System(VirtualConsole)"),
     (Platform::Linux, "ctrl-alt-l System(LockScreen)"),
-    (Platform::Linux, "shift-enter Typing"),
-    // Surround With (E28, docs/decisions/0178).
-    (Platform::Linux, "ctrl-alt-t System(Terminal)"),
 ];
 
 /// The default keymaps take no keys from the system or from typing, except the accepted ones.
@@ -1345,7 +1336,9 @@ fn ui1_the_default_keymaps_do_not_clash() {
             default.bindings.len(),
             "{platform:?}"
         );
-        let accepted = ACCEPTED_CLASHES.iter();
+        // The blocks of the parts are at the end of the keymaps, in the order of the parts.
+        let of_the_parts = parts::CLASHES.iter().copied().flatten();
+        let accepted = ACCEPTED_CLASHES.iter().chain(of_the_parts);
         let accepted = accepted.filter(|(on, _)| *on == platform);
         let accepted: Vec<_> = accepted.map(|(_, clash)| clash.to_string()).collect();
         assert_eq!(clashes(&keymap), accepted, "{platform:?}");
