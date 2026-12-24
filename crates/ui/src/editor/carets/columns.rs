@@ -186,11 +186,11 @@ mod tests {
         assert_eq!(selected(text, &block), ["b", "a", "a"]);
         let inside = |column| at(text, 2, column).offset(text, 4) - at(text, 2, 0).line;
         assert_eq!([inside(1), inside(2), inside(3), inside(4)], [1, 1, 2, 2]);
-        for (offset, _) in TEXT.char_indices() {
-            let place = Place::of(TEXT, offset, 4);
-            let back = place.offset(TEXT, 4);
-            assert!(back <= offset, "{offset}: {back}");
-            assert_eq!(Place::of(TEXT, back, 4).line, place.line);
+        assert_eq!(at(text, 0, 2).offset(text, 4), 0, "in the middle of a tab");
+        let past_the_end = Place { line: 0, column: 9 };
+        assert_eq!(past_the_end.offset("ab\r\nabcd", 4), 2, "before the break");
+        for (offset, _) in segmenter::grapheme_indices(TEXT) {
+            assert_eq!(Place::of(TEXT, offset, 4).offset(TEXT, 4), offset);
         }
         assert_eq!(Place::of(TEXT, 0, 4), Place { line: 0, column: 0 });
         let x = TEXT.find("xyz").unwrap();
