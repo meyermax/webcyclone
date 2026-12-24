@@ -1,0 +1,14 @@
+--- a/src/greet.ts
++++ b/src/greet.ts
+@@ -1,3 +1,5 @@
++// TODO greet in the language of the person
+ export function greet(name: string): string {
++  // FIXME a name of spaces
+   return `Hello, ${name}`;
+ }
+--- /dev/null
++++ b/src/menu.ts
+@@ -0,0 +1,3 @@
++const items = ["TODO is no note in a string"];
++// TODO sort the items
++//   as the person did
