@@ -51,6 +51,8 @@ pub struct InWindow {
     pub room: room::Room,
     /// The file that is read for the preview.
     pub(in crate::editor) reading: Option<preview::Reading>,
+    /// The order of the last command that chose a file, to look at or to open: an earlier one may come after it.
+    pub(in crate::editor) chosen: u64,
     /// The tab that was made last, until somebody asks for its file.
     pub(in crate::editor) made_last: Option<u64>,
     /// A new tab whose file somebody opened, while it is in front: the choice of the file may still come.

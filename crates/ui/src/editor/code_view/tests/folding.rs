@@ -8,7 +8,7 @@ use webcyclone_core::api::{
     values::Value,
 };
 
-use super::ran;
+use super::{ran, searched};
 use crate::{
     editor::{
         code_view::folding::{
@@ -428,14 +428,17 @@ fn e35_e19_the_menu_of_the_text_folds() {
     assert_eq!(folded(&rt), [4], "the block of the place that was pressed");
 }
 
-/// Waits until the search in the file has its answer, and the window shows it.
-fn searched(rt: &mut Runtime<State>) {
-    settle(rt, 2);
-    wait_until(rt, "the search ended", |s| {
-        let panel = find::panel(s.editor.front().unwrap());
-        panel.is_none_or(|panel| !panel.session.is_searching())
-    });
-    settle(rt, 2);
+/// E35: a field that lost the folds of its tab gets them back in the next frame.
+#[test]
+fn e35_the_field_gets_the_folds_of_its_tab_again() {
+    let (_project, mut rt) = started("");
+    assert_eq!(folded(&rt), [0]);
+    let tab = rt.state.editor.front_mut().unwrap();
+    tab.edit
+        .set_replacements(Vec::<(std::ops::Range<usize>, String)>::new());
+    rt.state.editor.touched();
+    settle(&mut rt, 2);
+    assert_eq!(folded(&rt), [0]);
 }
 
 /// E35, E13: the search in the file unfolds what hides the match it goes to.
