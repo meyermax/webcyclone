@@ -8,8 +8,8 @@
 //! pinned download (SEC-3) run by itself or by its runner — with its arguments; `initializationOptions` and the
 //! settings are the JSON of the description, and `workspace/configuration` answers from them; the server says
 //! the diagnostics when it wants (`publishDiagnostics`), and is asked for them only if it says it can be; it is
-//! asked only what it says it can do (`initialize`); snippets of completion are inserted as their text. It
-//! starts when the first document of its languages is open, not when it is registered. A program of the
+//! asked only what it says it can do (`initialize`); snippets of completion are inserted with the places
+//! that Tab goes through (`snippet.rs`, docs/decisions/0194). It starts when the first document of its languages is open, not when it is registered. A program of the
 //! project runs only while the project is trusted (SEC-2). Before a program starts and before a download, the
 //! application is asked ([`Permit`]): step 5 of stage 4 checks the permissions of the plugin there.
 
