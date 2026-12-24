@@ -12,6 +12,7 @@ use super::{
 };
 use crate::{
     editor::{
+        closing::ask_to_close,
         parts,
         tests::{front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
@@ -373,7 +374,7 @@ fn many() -> Vec<String> {
 fn with_many_tabs(settings: &str) -> (TestProject, Runtime<State>) {
     let names = many();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let project = files(&names).settings(settings);
+    let project = files(&names).file("a.ts", "text\n").settings(settings);
     let mut rt = with_tabs(&project, &names);
     settle(&mut rt, 60);
     (project, rt)
@@ -509,17 +510,25 @@ fn e1_the_tabs_of_a_squeezed_row_get_narrower_first() {
     let (_project, rt) = with_many_tabs("");
     let whole = width(&rt, "file-20.ts");
     let (_project, mut rt) = with_many_tabs("[editor]\ntabs-layout = \"squeeze\"\n");
+    open(&mut rt, "a.ts");
+    settle(&mut rt, 60);
     let squeezed = width(&rt, "file-20.ts");
     assert!(
         (84. ..whole - 1.).contains(&squeezed),
         "{squeezed} of {whole}"
     );
+    assert!(width(&rt, "a.ts") > 83.9, "a short name has as much");
     let tab = element(&rt, &tab_key(id_of(&rt, "file-20.ts"))).rect;
     let cross = element(&rt, &close_key(id_of(&rt, "file-20.ts"))).rect;
     assert!(cross[0] + cross[2] <= tab[0] + tab[2], "the cross is in it");
-    for name in &many()[4..19] {
-        choose(&mut rt, name, "close");
-    }
+    assert!(is_in_sight(&rt, "a.ts"), "the row scrolls");
+    assert!(rt.find(&room::button_key(0)).is_some());
+    let closing: Vec<u64> = many()[4..19].iter().map(|name| id_of(&rt, name)).collect();
+    rt.update(|s, _| {
+        for id in closing {
+            ask_to_close(&mut s.editor, id);
+        }
+    });
     settle(&mut rt, 4);
     assert_eq!(width(&rt, "file-20.ts"), whole, "there is room");
     assert!(rt.find(&room::button_key(0)).is_none());

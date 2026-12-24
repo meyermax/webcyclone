@@ -134,8 +134,10 @@ pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
         return vec![row().w_full().pl(inset).flex_wrap().children(tabs)];
     }
     let mut content = row().h_full().pl(inset).children(tabs);
-    if layout == Layout::Squeeze {
-        content = content.w_full().min_w(inset + NARROWEST * count as f32);
+    // What scrolls is as wide as its tabs are, unless it is given a width: the one the row had when it was laid out last.
+    let known = s.editor.parts.tabs.room.rows.get(&bar);
+    if let Some(row) = known.filter(|_| layout == Layout::Squeeze) {
+        content = content.w(row[2].max(inset + NARROWEST * count as f32));
     }
     let has_button = s.editor.parts.tabs.room.overfull.contains(&bar);
     let scroll = row()
@@ -146,8 +148,11 @@ pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
         .scroll_x()
         .scroll_x_wheel(true)
         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
-            s.editor.parts.tabs.room.rows.insert(bar, rect);
-            tx.live_only();
+            let before = s.editor.parts.tabs.room.rows.insert(bar, rect);
+            let is_as_wide = before.is_some_and(|before| before[2] == rect[2]);
+            if is_as_wide || layout != Layout::Squeeze {
+                tx.live_only();
+            }
         })
         .on_scroll_offset_state(move |s: &mut State, at: ScrollPos, tx: &mut Tx| {
             measured(s, bar, at, has_button, tx);
