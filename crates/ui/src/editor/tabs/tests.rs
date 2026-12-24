@@ -1454,14 +1454,17 @@ fn e24_the_tabs_over_the_limit_close() {
     assert_eq!(names(&rt), ["c.ts", "a.ts", "f.ts", "b.ts"]);
 }
 
-/// ED-09: without a setting of the person a bar has ten tabs at most.
+/// ED-09: without a setting of the person a bar has thirty tabs at most.
 #[test]
-fn e24_ten_tabs_are_the_limit_by_default() {
-    let names_of_all = many();
-    let all: Vec<&str> = names_of_all.iter().map(String::as_str).collect();
+fn e24_thirty_tabs_are_the_limit_by_default() {
+    let all: Vec<String> = (1..=32).map(|at| format!("file-{at:02}.ts")).collect();
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
     let project = files(&all);
-    let rt = with_tabs(&project, &all[..12]);
-    assert_eq!(names(&rt), all[2..12]);
+    let mut rt = with_tabs(&project, &all[..30]);
+    assert_eq!(names(&rt), all[..30], "none of them closes");
+    open(&mut rt, all[30]);
+    open(&mut rt, all[31]);
+    assert_eq!(names(&rt), all[2..]);
 }
 
 /// The name that is painted in the tab of a document.

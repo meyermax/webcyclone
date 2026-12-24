@@ -16,6 +16,7 @@
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
+//! file-type = [{ path = "src/a.foo", language = "typescript" }]
 //! ```
 //!
 //! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
@@ -65,6 +66,9 @@ pub(crate) const REMEMBERED: usize = 50;
 /// How many tabs of a project are remembered.
 pub(crate) const TABS: usize = 200;
 
+/// How many files of a project are remembered with the type the person chose.
+pub(crate) const FILE_TYPES: usize = 200;
+
 /// How deep the splits in splits are that are remembered: deeper ones are read and written as if there were none.
 pub(crate) const DEPTH: usize = 16;
 
@@ -100,6 +104,8 @@ pub(crate) struct ProjectState {
     /// The tabs of the content that the tool windows with tabs in their titles showed, when not the first one
     /// (docs/decisions/0150).
     pub content_tabs: Vec<ContentTabState>,
+    /// The files whose type the person chose (Override File Type, E52, docs/decisions/0177), open or not.
+    pub file_types: Vec<FileTypeState>,
 }
 
 impl ProjectState {
@@ -112,6 +118,7 @@ impl ProjectState {
             window: None,
             trees: Vec::new(),
             content_tabs: Vec::new(),
+            file_types: Vec::new(),
         }
     }
 }
@@ -150,6 +157,13 @@ pub(crate) struct TreeState {
 pub(crate) struct ContentTabState {
     pub window: String,
     pub tab: String,
+}
+
+/// The language the person chose for a file, by its name among the documents.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FileTypeState {
+    pub path: String,
+    pub language: String,
 }
 
 /// Where a window was: its top left corner from the top left one of its display, and the size of what it
@@ -292,7 +306,7 @@ pub(crate) fn own(file: &Path) -> Owner {
 }
 
 /// The text of the file, [`LARGEST`] at most: when the set is bigger, the projects that are not open are
-/// left out, the ones closed longest ago first, then tabs of the open ones from the end of each.
+/// left out, the ones closed longest ago first, then tabs and types of files of the open ones from the end of each.
 pub(crate) fn text(saved: &Saved) -> String {
     let text = whole_text(saved);
     if (text.len() as u64) <= LARGEST {
@@ -317,13 +331,14 @@ pub(crate) fn text(saved: &Saved) -> String {
             let kept = state.tabs.tabs.len() * 3 / 4;
             state.tabs.tabs.truncate(kept);
             state.tabs.splits = None;
+            state.file_types.truncate(state.file_types.len() * 3 / 4);
         }
         let text = whole_text(&smaller);
-        let has_tabs = smaller
+        let has_more = smaller
             .projects
             .iter()
-            .any(|state| !state.tabs.tabs.is_empty());
-        if (text.len() as u64) <= LARGEST || !has_tabs {
+            .any(|state| !state.tabs.tabs.is_empty() || !state.file_types.is_empty());
+        if (text.len() as u64) <= LARGEST || !has_more {
             return text;
         }
     }
@@ -403,6 +418,8 @@ fn project(table: &Table) -> Option<ProjectState> {
     let trees = trees.take(KNOWN_WINDOWS).collect();
     let content_tabs = list("content-tab").filter_map(content_tab);
     let content_tabs = content_tabs.take(KNOWN_WINDOWS).collect();
+    let file_types = list("file-type").filter_map(file_type);
+    let file_types = file_types.take(FILE_TYPES).collect();
     Some(ProjectState {
         root,
         tabs: TabPlaces {
@@ -415,6 +432,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         window,
         trees,
         content_tabs,
+        file_types,
     })
 }
 
@@ -448,6 +466,11 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     let content_tabs = state.content_tabs.iter().take(KNOWN_WINDOWS);
     let content_tabs = content_tabs.map(content_tab_table).map(Value::Table);
     table.insert("content-tab".into(), Value::Array(content_tabs.collect()));
+    if !state.file_types.is_empty() {
+        let types = state.file_types.iter().take(FILE_TYPES);
+        let types = types.map(file_type_table).map(Value::Table);
+        table.insert("file-type".into(), Value::Array(types.collect()));
+    }
     Some(table)
 }
 
@@ -464,6 +487,22 @@ fn content_tab_table(state: &ContentTabState) -> Table {
     let mut table = Table::new();
     table.insert("window".into(), Value::String(state.window.clone()));
     table.insert("tab".into(), Value::String(state.tab.clone()));
+    table
+}
+
+/// The type of a file: one without a name or a language is left out. A language that is not there any more colors nothing.
+fn file_type(table: &Table) -> Option<FileTypeState> {
+    let text = |key: &str| table.get(key)?.as_str().filter(|text| !text.is_empty());
+    Some(FileTypeState {
+        path: text("path")?.to_owned(),
+        language: text("language")?.to_owned(),
+    })
+}
+
+fn file_type_table(state: &FileTypeState) -> Table {
+    let mut table = Table::new();
+    table.insert("path".into(), Value::String(state.path.clone()));
+    table.insert("language".into(), Value::String(state.language.clone()));
     table
 }
 
@@ -771,7 +810,49 @@ mod tests {
                 window: "git.log".into(),
                 tab: "console".into(),
             }],
+            file_types: vec![FileTypeState {
+                path: "src/a.foo".into(),
+                language: "typescript".into(),
+            }],
         }
+    }
+
+    /// E52, REL-3: the types of the files are read as they were written, an entry without a name or a language is left out,
+    /// and there are no more of them than the limit, in the file and in the text of a set that is too big.
+    #[test]
+    fn e52_rel3_the_types_of_the_files_are_kept() {
+        let left = state("/work/a");
+        let read = project(&text_of_project(&left).parse().unwrap());
+        assert_eq!(read.map(|read| read.file_types), Some(left.file_types));
+        let nothing = ProjectState::new("/work/a".into());
+        assert!(!text_of_project(&nothing).contains("file-type"));
+        let broken = "root = \"/work/a\"\nfile-type = [{ path = \"a\" }, { language = \"css\" }, 3, \
+             { path = \"\", language = \"css\" }, { path = \"b\", language = \"css\" }]\n";
+        let read = project(&broken.parse().unwrap()).unwrap().file_types;
+        let paths: Vec<_> = read.iter().map(|one| one.path.as_str()).collect();
+        assert_eq!(paths, ["b"]);
+
+        let many = (0..FILE_TYPES + 50).map(|n| FileTypeState {
+            path: format!("packages/web-client/src/features/checkout/components/step-{n:03}.foo"),
+            language: "typescriptreact".into(),
+        });
+        let many: Vec<_> = many.collect();
+        let with = |root: String| ProjectState {
+            file_types: many.clone(),
+            ..ProjectState::new(root.into())
+        };
+        let read = project(&text_of_project(&with("/work/a".into())).parse().unwrap());
+        assert_eq!(read.map(|read| read.file_types.len()), Some(FILE_TYPES));
+        let projects: Vec<_> = (0..REMEMBERED)
+            .map(|n| with(format!("/work/{n}")))
+            .collect();
+        let saved = Saved {
+            open: projects.iter().map(|state| state.root.clone()).collect(),
+            active: None,
+            projects,
+        };
+        assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
+        assert!(text(&saved).len() as u64 <= LARGEST);
     }
 
     /// UI-25, REL-3 (docs/decisions/0150): the tab of the content a window showed is kept by the ids of the window and

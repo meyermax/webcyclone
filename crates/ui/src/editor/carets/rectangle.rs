@@ -39,8 +39,6 @@ struct Drag {
     /// The carets that stay beside the rectangle: Ctrl+Alt+Shift makes one more.
     beside: Carets,
     is_one_more: bool,
-    /// The pointer left the place of the press: back at it, there is still a rectangle.
-    is_moved: bool,
     /// The carets before a press with Alt, which adds one to them if no drag comes of it ([`click`]).
     before: Option<Carets>,
 }
@@ -80,7 +78,6 @@ pub fn press(tab: &mut Tab, press: &InputPress) {
         from,
         beside,
         is_one_more,
-        is_moved: false,
         before,
     });
 }
@@ -139,15 +136,12 @@ pub fn dragged(editor: &mut Editor) {
     if !is_text || !drag.is_one_more && !(start..=end).contains(&drag.from) {
         return;
     }
-    // A press alone is the field's: it put the caret there, or one more.
-    drag.is_moved |= main.focus != drag.from || drag.is_one_more;
-    if drag.is_moved {
-        drag.before = None;
-        let tab_size = tab.indentation.size as usize;
-        let anchor = Place::of(text, drag.from, tab_size);
-        let head = Place::of(text, main.focus, tab_size);
-        select(tab, anchor, head, &drag.beside);
-    }
+    // The field says nothing of a press with Alt alone, so this is no click: [`click`] adds no caret.
+    drag.before = None;
+    let tab_size = tab.indentation.size as usize;
+    let anchor = Place::of(text, drag.from, tab_size);
+    let head = Place::of(text, main.focus, tab_size);
+    select(tab, anchor, head, &drag.beside);
     tab.parts.carets.rectangle.drag = Some(drag);
 }
 

@@ -15,7 +15,7 @@ pub const ROW_SETTING: &str = "editor.tabs-pinned-row";
 
 /// How many tabs a bar has at most, without the pinned ones; 0: as many as there are.
 pub const LIMIT_SETTING: &str = "editor.tabs-limit";
-pub const LIMIT: i64 = 10;
+pub const LIMIT: i64 = 30;
 
 impl Editor {
     pub fn is_pinned(&self, tab: u64) -> bool {
