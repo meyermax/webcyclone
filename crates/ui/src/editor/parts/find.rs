@@ -6,6 +6,7 @@ use super::Part;
 use crate::editor::{
     find::{self, Finding, Panel, history, view},
     language::SHOW_USAGES,
+    no_editor,
     plugin::language_command,
 };
 
@@ -19,11 +20,21 @@ pub struct InTab {
     pub panel: Option<Panel>,
 }
 
+/// The commands about the name at the caret: without a text in front they are refused by name (AG-6).
+const OF_A_NAME: [&str; 3] = [
+    SHOW_USAGES,
+    crate::find_window::USAGES_SETTINGS,
+    crate::find_window::USAGES_IN_FILE,
+];
+
 pub(super) const PART: Part = Part {
     name: "find",
     strings: include_str!("../../../locales/editor/find.en.toml"),
     contributions,
     run: |s, command, args, tx| {
+        if OF_A_NAME.contains(&command) && s.editor.front().is_none() {
+            return Some(Err(no_editor(command)));
+        }
         if command == SHOW_USAGES {
             crate::show_usages::run(s, tx);
             return Some(Ok(()));
@@ -71,4 +82,33 @@ fn contributions() -> Vec<Contribution> {
         .chain(crate::find_in_files::replace::contributions())
         .chain(crate::find_window::menu_items().map(Contribution::from))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::ErrorCode;
+
+    use super::*;
+    use crate::{
+        editor::tests::{answer_of, window},
+        testing::TestProject,
+    };
+
+    /// AG-6, N5, N32: without a text in front there is no name at a caret, and the commands say so.
+    #[test]
+    fn n32_ag6_the_commands_of_a_name_are_refused_without_a_text() {
+        let project = TestProject::new().file("a.ts", "1;\n");
+        let mut rt = window(&project);
+        let calls = rt.state.project.as_ref().expect("a project").calls.clone();
+        for command in OF_A_NAME {
+            let call = calls.run_command_by_person(command, Vec::new());
+            let answer = answer_of(&mut rt, call.expect("a command"));
+            let error = answer.expect_err(command);
+            assert_eq!(
+                error.code,
+                ErrorCode::DocumentsNotOpen.as_str(),
+                "{command}"
+            );
+        }
+    }
 }
