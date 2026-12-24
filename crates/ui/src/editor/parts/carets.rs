@@ -37,5 +37,6 @@ fn contributions() -> Vec<Contribution> {
     let commands = carets::COMMANDS.iter();
     commands
         .map(|(id, title, condition)| language_command(id, title, Some(condition)))
+        .chain(carets::settings())
         .collect()
 }

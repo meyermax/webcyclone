@@ -19,11 +19,7 @@ pub fn commands() -> impl Iterator<Item = &'static str> {
 const FIND: &[&str] = &[];
 
 /// The part `carets`.
-const CARETS: &[&str] = &[
-    "editor.extend-selection alt-up",
-    "editor.match-brace ctrl-m",
-    "editor.shrink-selection alt-down",
-];
+const CARETS: &[&str] = &[];
 
 /// The part `typing`.
 const TYPING: &[&str] = &[

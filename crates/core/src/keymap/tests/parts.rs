@@ -47,9 +47,27 @@ const FIND: Part = Part {
 
 /// The part `carets`.
 const CARETS: Part = Part {
-    commands: &["editor.add-carets-to-line-ends"],
-    macos: &["alt-shift-g editor.add-carets-to-line-ends"],
-    windows_linux: &["alt-shift-g editor.add-carets-to-line-ends"],
+    commands: &[
+        "editor.add-carets-to-line-ends",
+        "editor.block-end",
+        "editor.block-start",
+        "editor.select-to-block-end",
+        "editor.select-to-block-start",
+    ],
+    macos: &[
+        "alt-shift-g editor.add-carets-to-line-ends",
+        "alt-cmd-[ editor.block-start",
+        "alt-cmd-] editor.block-end",
+        "alt-cmd-{ editor.select-to-block-start",
+        "alt-cmd-} editor.select-to-block-end",
+    ],
+    windows_linux: &[
+        "alt-shift-g editor.add-carets-to-line-ends",
+        "ctrl-[ editor.block-start",
+        "ctrl-] editor.block-end",
+        "ctrl-{ editor.select-to-block-start",
+        "ctrl-} editor.select-to-block-end",
+    ],
 };
 
 /// The part `typing`.

@@ -7,3 +7,13 @@ clone_above = "Clone Caret Above"
 clone_below = "Clone Caret Below"
 ends_of_lines = "Add Carets to Ends of Selected Lines"
 column_mode = "Column Selection Mode"
+extend = "Extend Selection"
+shrink = "Shrink Selection"
+match_brace = "Move Caret to Matching Brace"
+block_start = "Move Caret to Code Block Start"
+block_end = "Move Caret to Code Block End"
+select_to_block_start = "Move Caret to Code Block Start with Selection"
+select_to_block_end = "Move Caret to Code Block End with Selection"
+
+[editor.carets.settings]
+camel_humps = "Words of camel case: the caret stops at each part of a name"

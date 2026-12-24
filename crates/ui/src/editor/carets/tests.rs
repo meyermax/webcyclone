@@ -330,6 +330,164 @@ fn e33_ed63_the_mode_selects_rectangles() {
     );
 }
 
+const CODE: &str = "function f(a) {\n  if (a) {\n    call(oneWord);\n  }\n}\n";
+
+/// What the main caret selects.
+fn selected(rt: &Runtime<State>) -> String {
+    rt.state.editor.front().unwrap().edit.selected().to_owned()
+}
+
+/// E10, ED-59: Alt+Up grows the selection by the structure of the code, Alt+Down goes back to the caret.
+#[test]
+#[cfg(target_os = "macos")]
+fn e10_ed59_alt_and_the_arrows_grow_and_shrink_the_selection() {
+    let (_project, mut rt) = opened(CODE);
+    let caret = CODE.find("Word").unwrap() + 1;
+    select(&mut rt, caret..caret);
+    let mut steps = Vec::new();
+    while steps.last().is_none_or(|last| last != CODE) {
+        press_keys(&mut rt, "alt-up");
+        settle(&mut rt, 1);
+        steps.push(selected(&rt));
+        assert!(steps.len() < 20, "{steps:?}");
+    }
+    assert_eq!(steps[0], "oneWord");
+    assert!(steps.contains(&"call(oneWord);".to_owned()), "{steps:?}");
+    for step in steps.iter().rev().skip(1) {
+        press_keys(&mut rt, "alt-down");
+        settle(&mut rt, 1);
+        assert_eq!(selected(&rt), *step);
+    }
+    press_keys(&mut rt, "alt-down");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(caret, caret)]);
+}
+
+/// E32, ED-45: Home goes to the code of the line, then to its start, with every caret; with Shift it selects. Cmd+Left
+/// does the same on macOS.
+#[test]
+fn e32_ed45_home_goes_to_the_code_first() {
+    let (_project, mut rt) = opened("  one\n  two\n");
+    rt.update(|s, _| {
+        let edit = &mut s.editor.front_mut().unwrap().edit;
+        edit.set_carets(Caret::caret(5), [Caret::caret(11)]);
+    });
+    press(&mut rt, Key::Home, Mods::NONE);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(2, 2), (8, 8)]);
+    press(&mut rt, Key::Home, Mods::NONE);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(0, 0), (6, 6)]);
+    select(&mut rt, 5..5);
+    press(&mut rt, Key::Home, Mods::SHIFT);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(5, 2)]);
+    if cfg!(target_os = "macos") {
+        select(&mut rt, 5..5);
+        let cmd = Mods {
+            cmd: true,
+            logo: true,
+            ..Mods::NONE
+        };
+        press(&mut rt, Key::Left, cmd);
+        settle(&mut rt, 1);
+        assert_eq!(carets(&rt), [(2, 2)]);
+    }
+}
+
+/// E32, ED-46: Backspace among the blanks of an indentation takes all that is too much at once, one step of undo; after
+/// code it takes a sign as ever.
+#[test]
+fn e32_ed46_backspace_takes_the_indentation() {
+    let (_project, mut rt) = opened("{\n        one\n}\n");
+    select(&mut rt, 10..10);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt, 1);
+    let front = rt.state.editor.front().unwrap();
+    let level = front.indentation.size as usize;
+    let first = format!("{{\n{}one\n}}\n", " ".repeat(level));
+    assert_eq!(front_text(&rt), first);
+    assert_eq!(carets(&rt), [(2 + level, 2 + level)]);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "{ one\n}\n", "the line goes up");
+    select(&mut rt, 5..5);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "{ on\n}\n");
+}
+
+/// E32, ED-65, ED-66: the keys go to the matching brace and to the edges of the block; with Shift they select.
+#[test]
+#[cfg(target_os = "macos")]
+fn e32_ed65_ed66_the_keys_go_to_the_braces() {
+    let (_project, mut rt) = opened(CODE);
+    let (open, close) = (
+        CODE.find("{\n    call").unwrap(),
+        CODE.find("}\n}").unwrap(),
+    );
+    let word = CODE.find("oneWord").unwrap();
+    select(&mut rt, open..open);
+    press_keys(&mut rt, "ctrl-m");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(close + 1, close + 1)]);
+    press_keys(&mut rt, "ctrl-m");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(open, open)]);
+    select(&mut rt, word..word);
+    press_keys(&mut rt, "alt-cmd-[");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(open, open)]);
+    select(&mut rt, word..word);
+    press_keys(&mut rt, "alt-cmd-}");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(word, close + 1)]);
+}
+
+/// E32, ED-45: with the setting the keys of words stop at each part of a name and take a part; without it they do not.
+#[test]
+fn e32_ed45_camel_humps_are_a_setting() {
+    let (_project, mut rt) = opened("oneTwoThree x\n");
+    let words = match cfg!(target_os = "macos") {
+        true => Mods::ALT,
+        false => Mods {
+            ctrl: true,
+            cmd: true,
+            ..Mods::NONE
+        },
+    };
+    select(&mut rt, 0..0);
+    press(&mut rt, Key::Right, words);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(11, 11)], "a whole word");
+    let project = TestProject::new()
+        .settings("[editor]\ncamel-humps = true\n")
+        .file("a.ts", "oneTwoThree x\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    select(&mut rt, 0..0);
+    press(&mut rt, Key::Right, words);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(3, 3)]);
+    let selecting = Mods {
+        shift: true,
+        ..words
+    };
+    press(&mut rt, Key::Right, selecting);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(3, 6)]);
+    select(&mut rt, 11..11);
+    press(&mut rt, Key::Left, words);
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(6, 6)]);
+    press(&mut rt, Key::Backspace, words);
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "oneThree x\n");
+    press(&mut rt, Key::Delete, words);
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "one x\n");
+}
+
 /// E11, E12, UI-1: each command has a title.
 #[test]
 fn e11_ui1_the_commands_have_titles() {
