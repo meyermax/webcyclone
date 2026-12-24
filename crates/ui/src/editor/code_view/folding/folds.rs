@@ -4,11 +4,13 @@
 //! the text before does not touch it.
 //!
 //! The field moves its placeholders with every edit, undo too, and drops the one an edit goes into: such a region is
-//! unfolded. [`Folds::moved`] does the same with what is kept here.
+//! unfolded, with what was folded in it. [`Folds::follow`] takes what the field has after an edit, so the two never
+//! differ, however many carets typed.
 
 use std::ops::Range;
 
 use super::regions::Region;
+use crate::editor::text;
 
 /// A folded region with the ones that are folded inside of it. The places of an inner one are counted from the first
 /// byte and the first line of the one around it.
@@ -19,7 +21,7 @@ pub struct Fold {
     inner: Vec<Fold>,
 }
 
-/// What an edit did to the text.
+/// What an edit did to the text: the one difference between the text before and after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     /// The bytes of the text before it that went.
@@ -28,6 +30,16 @@ pub struct Change {
     pub inserted: usize,
     /// How many lines the text has more, fewer than zero: less.
     pub lines: isize,
+}
+
+impl From<&text::Change> for Change {
+    fn from(change: &text::Change) -> Self {
+        Self {
+            replaced: change.replaced.clone(),
+            inserted: change.inserted,
+            lines: change.lines,
+        }
+    }
 }
 
 /// What is folded, in the order of the text.
@@ -113,6 +125,22 @@ fn fold(folds: &mut Vec<Fold>, region: Region, placeholder: String) {
     );
 }
 
+fn has(folds: &[Fold], hidden: &Range<usize>) -> bool {
+    // The folds of a level are in their order and do not overlap.
+    let after = folds.partition_point(|fold| fold.region.hidden.start <= hidden.start);
+    let Some(fold) = after.checked_sub(1).map(|at| &folds[at]) else {
+        return false;
+    };
+    let around = &fold.region.hidden;
+    if around == hidden {
+        return true;
+    }
+    is_in(hidden, around) && {
+        let start = around.start;
+        has(&fold.inner, &(hidden.start - start..hidden.end - start))
+    }
+}
+
 fn unfold(folds: &mut Vec<Fold>, hidden: &Range<usize>) -> bool {
     let Some(at) = folds
         .iter()
@@ -137,6 +165,11 @@ fn unfold(folds: &mut Vec<Fold>, hidden: &Range<usize>) -> bool {
 impl Folds {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Whether a region is folded, seen or not.
+    pub fn has(&self, hidden: &Range<usize>) -> bool {
+        has(&self.0, hidden)
     }
 
     /// The ones whose placeholders are seen.
@@ -181,18 +214,40 @@ impl Folds {
         revealed
     }
 
-    /// The text changed: the folds after the edit move with the text, one the edit goes into is unfolded, with what is
-    /// folded in it. As the field does with its placeholders.
-    pub fn moved(&mut self, change: &Change) {
-        let bytes = change.inserted as isize - change.replaced.len() as isize;
-        self.0.retain_mut(|fold| {
-            let hidden = &fold.region.hidden;
-            if hidden.start >= change.replaced.end {
-                fold.region = shifted(&fold.region, bytes, change.lines);
-                return true;
-            }
-            hidden.end <= change.replaced.start
-        });
+    /// The text is `text` now, by the edit `change`, and the field shows `shown`: the folds are where their placeholders
+    /// are, and the ones the field dropped are unfolded.
+    pub fn follow(&mut self, shown: &[(Range<usize>, String)], change: &Change, text: &str) {
+        let mut before = std::mem::take(&mut self.0).into_iter();
+        let edited_to = change.replaced.start + change.inserted;
+        // A place of the text whose line is known.
+        let mut known = (0, 0);
+        for (hidden, placeholder) in shown {
+            // The field keeps the order, so the next one that looks the same is it.
+            let is_it = |fold: &Fold| {
+                fold.region.hidden.len() == hidden.len() && fold.placeholder == *placeholder
+            };
+            let Some(mut fold) = before.find(is_it) else {
+                return;
+            };
+            let old = &fold.region;
+            let height = old.last - old.first;
+            let first = if hidden.end <= change.replaced.start {
+                old.first
+            } else if hidden.start >= edited_to && old.hidden.start >= change.replaced.end {
+                old.first.saturating_add_signed(change.lines)
+            } else {
+                // Between two of the places that several carets typed at.
+                text::line_near(text, hidden.start, known)
+            };
+            known = (hidden.start, first);
+            fold.region = Region {
+                kind: old.kind,
+                hidden: hidden.clone(),
+                first,
+                last: first + height,
+            };
+            self.0.push(fold);
+        }
     }
 
     /// What the field shows: the bytes of each placeholder and its text.
@@ -296,37 +351,68 @@ mod tests {
         assert_eq!(seen(&folds), [50..60]);
     }
 
-    /// E35: the folds move with the edits before them, those inside of others too; an edit in a folded region unfolds
-    /// it, one at its edge does not.
+    /// E35: the folds stay with their placeholders in the field of Rune through every edit, those inside of others too; an
+    /// edit in a folded region unfolds it, one at its edge does not; several carets and undo go the same way.
     #[test]
-    fn e35_the_folds_move_with_the_text() {
-        let of = [(10..30, 1, 3), (15..20, 2, 3), (40..60, 5, 7)];
-        let change = |replaced: Range<usize>, inserted, lines| Change {
-            replaced,
-            inserted,
-            lines,
+    fn e35_the_folds_are_where_the_field_shows_them() {
+        const TEXT: &str = "a {\n  b {\n  }\n}\nc();\nd {\n  e();\n}\nf {\n}\n";
+        let regions = super::super::regions::regions("typescript", TEXT);
+        let after = |edit_the_field: &dyn Fn(&mut rune::TextEdit)| {
+            let mut folds = Folds::default();
+            for (index, region) in regions.iter().enumerate() {
+                folds.fold(region.clone(), format!("{{{index}}}"));
+            }
+            let mut field = rune::TextEdit::new(TEXT);
+            field.set_replacements(folds.placeholders());
+            edit_the_field(&mut field);
+            if let Some(change) = text::change(TEXT, &field.text, (0, 0)) {
+                folds.follow(field.replacements(), &Change::from(&change), &field.text);
+            }
+            assert_eq!(
+                folds.placeholders(),
+                field.replacements(),
+                "the two are one"
+            );
+            // Each fold is a region of the new text, on its lines.
+            let now = super::super::regions::regions("typescript", &field.text);
+            let all = folds.all();
+            for fold in &all {
+                assert!(now.contains(fold), "{fold:?} of {now:?}");
+            }
+            let all = all.iter();
+            all.map(|fold| (fold.first, fold.last)).collect::<Vec<_>>()
         };
-        let after = |change: Change| {
-            let mut folds = folds(&of);
-            folds.moved(&change);
-            all(&folds)
+        let insert = |at: usize, new: &'static str| {
+            move |field: &mut rune::TextEdit| {
+                field.set_caret(at);
+                field.insert(new);
+            }
+        };
+        let whole = [(0, 3), (1, 2), (5, 7), (8, 9)];
+        assert_eq!(after(&|_| {}), whole);
+        let moved = [(1, 4), (2, 3), (6, 8), (9, 10)];
+        assert_eq!(after(&insert(0, "x();\n")), moved, "before all of them");
+        let call = TEXT.find("c()").unwrap();
+        let between = [(0, 3), (1, 2), (7, 9), (10, 11)];
+        assert_eq!(after(&insert(call, "x();\n\n")), between);
+        let block = TEXT.find("d {").unwrap() + 2;
+        assert_eq!(after(&insert(block, "{")), whole, "at the edge of one");
+        let end = TEXT.find("c()").unwrap() - 1;
+        assert_eq!(after(&insert(end, "\n")), [(0, 3), (1, 2), (6, 8), (9, 10)]);
+        let over = |field: &mut rune::TextEdit| {
+            field.set_selection(call, TEXT.find("f {").unwrap());
+            field.insert("");
+        };
+        assert_eq!(after(&over), [(0, 3), (1, 2), (4, 5)], "one is gone");
+        let two = |field: &mut rune::TextEdit| {
+            field.set_carets(rune::Caret::caret(0), [rune::Caret::caret(call)]);
+            field.insert("\n");
         };
         assert_eq!(
-            after(change(2..4, 5, 1)),
-            [(13..33, 2, 4), (18..23, 3, 4), (43..63, 6, 8)]
+            after(&two),
+            [(1, 4), (2, 3), (7, 9), (10, 11)],
+            "two carets"
         );
-        assert_eq!(
-            after(change(30..40, 0, -1)),
-            [(10..30, 1, 3), (15..20, 2, 3), (30..50, 4, 6)],
-            "between two of them"
-        );
-        assert_eq!(after(change(12..12, 1, 0)), [(41..61, 5, 7)], "inside");
-        assert_eq!(
-            after(change(59..65, 0, 0)),
-            of[..2].to_vec(),
-            "over an edge"
-        );
-        assert_eq!(after(change(60..60, 3, 1)), of.to_vec(), "behind the last");
     }
 
     /// E35: the arrows stay beside the regions while the person types in them, until the text is read again.

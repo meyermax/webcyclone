@@ -115,6 +115,8 @@ const GOES_ON_WITH: [&str; 11] = [
     "of",
     "satisfies",
 ];
+/// How many nodes the type of what a function returns may have between the parameters and the block.
+const TYPE_NODES: usize = 8;
 /// The words before the parentheses of a head whose statement follows.
 const HEADS: [&str; 4] = ["for", "if", "while", "with"];
 /// The words before braces that have names or properties in them.
@@ -299,6 +301,64 @@ impl Structure {
             }
             Some((last, _)) => matches!(last, "=>" | ";"),
         }
+    }
+
+    /// Whether a node is the block of a function or of a method: behind its parameters, with the type of what it returns
+    /// between them, or behind `=>`.
+    pub fn is_a_function(&self, text: &str, node: usize) -> bool {
+        let braces = &self.nodes[node];
+        let parent = self.parent(node);
+        let is_script = self.code_in(Some(node)).is_some_and(|code| code.script);
+        if braces.kind != Kind::Braces || !is_script {
+            return false;
+        }
+        let from = parent.map_or(0, |parent| self.nodes[parent].inside().start);
+        let start = braces.range().start;
+        let before = text[from..start].trim_end();
+        if before.ends_with("=>") {
+            return true;
+        }
+        // The node right before, the parameters or a part of the type.
+        let behind = from..from + before.len();
+        let mut last = None;
+        let mut at = behind.end;
+        for _ in 0..TYPE_NODES {
+            let near = at.saturating_sub(1).max(behind.start)..at;
+            let Some(child) = self.child_before(parent, near) else {
+                break;
+            };
+            last = Some(child);
+            if self.nodes[child].kind == Kind::Parentheses {
+                break;
+            }
+            at = self.nodes[child].range().start;
+        }
+        let Some(parameters) = last.filter(|at| self.nodes[*at].kind == Kind::Parentheses) else {
+            return false;
+        };
+        let parameters = self.nodes[parameters].range();
+        // `if (a) b = {`, `for (…) {`: neither a type nor a name before the parentheses.
+        let returned = &text[parameters.end..start];
+        let is_a_type = returned.trim().is_empty() || returned.trim_start().starts_with(':');
+        let head = text[from..parameters.start].trim_end();
+        let name = head.rsplit(|letter: char| !letter.is_alphanumeric()).next();
+        let is_a_head = matches!(
+            name,
+            Some("if" | "for" | "while" | "switch" | "catch" | "with")
+        );
+        is_a_type && !returned.contains([';', '=']) && !is_a_head
+    }
+
+    /// The last node right inside of `parent` that begins before the end of `near`.
+    fn child_before(&self, parent: Option<usize>, near: Range<usize>) -> Option<usize> {
+        let before = self
+            .nodes
+            .partition_point(|node| (node.start as usize) < near.end);
+        let mut at = before.checked_sub(1)?;
+        while self.parent(at) != parent {
+            at = self.parent(at)?;
+        }
+        Some(at)
     }
 
     /// The parts of a node, or of the whole text, in their order.

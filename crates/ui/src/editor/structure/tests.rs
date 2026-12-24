@@ -157,6 +157,7 @@ fn e10_ed59_a_selection_grows_by_the_expressions() {
             "!a.b.c(1) * 2 + d",
             "!a.b.c(1) * 2 + d && e",
             "!a.b.c(1) * 2 + d && e ? f : g",
+            "x = !a.b.c(1) * 2 + d && e ? f : g",
             "const x = !a.b.c(1) * 2 + d && e ? f : g;",
         ]
     );
@@ -216,11 +217,12 @@ fn e10_ed2_an_embedded_code_is_selected_by_its_own_structure() {
         "<p>a</p>\n<script>\nconst x = [1, 2|2];\n</script>\n",
     );
     assert_eq!(
-        chain[..6],
+        chain[..7],
         [
             "22",
             "1, 22",
             "[1, 22]",
+            "x = [1, 22]",
             "const x = [1, 22];",
             "<script>\nconst x = [1, 22];\n</script>",
             "<p>a</p>\n<script>\nconst x = [1, 22];\n</script>",
@@ -396,6 +398,34 @@ fn e4_e8_what_is_at_a_place() {
         context("markdown", "a|"),
         (Context::Text, "markdown".into())
     );
+}
+
+/// E35, E16, E37: the block of a function, of a method and of an arrow, unlike the one of a condition, of a class and an
+/// object.
+#[test]
+fn e35_the_block_of_a_function() {
+    let text = "\
+function a(b = {c: 1}) {1}
+class D<E> {
+  f(): Promise<{g: 1}> {2}
+  get h() {3}
+}
+const i = async (j) => {4};
+if (k) {5} else {6}
+for (;;) {7}
+switch (l) {8}
+try {9} catch (m) {10}
+const n = {o() {11}, p: {q: 12}};
+r(function (s): t is u {13});
+";
+    let structure = Structure::of("typescript", text);
+    let nodes = structure.nodes().iter().enumerate();
+    let bodies = nodes.filter(|(at, _)| structure.is_a_function(text, *at));
+    let bodies = texts(text, bodies.map(|(_, node)| node.range()));
+    assert_eq!(bodies, ["{1}", "{2}", "{3}", "{4}", "{11}", "{13}"]);
+    // A style has no functions.
+    let style = Structure::of("scss", "@mixin a($b) {c: d}");
+    assert!(!style.is_a_function("@mixin a($b) {c: d}", 1));
 }
 
 /// E10, NFR-1: a selection grows in a long file as in a short one, once the file was read.

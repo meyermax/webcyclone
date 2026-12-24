@@ -11,6 +11,8 @@ use crate::editor::structure::{self, Custom, Structure, custom};
 pub enum Kind {
     /// `{` to `}`.
     Block,
+    /// The block of a function or of a method.
+    Body,
     /// `[` to `]`.
     List,
     Comment,
@@ -95,7 +97,13 @@ fn of_the_code(structure: &Structure, text: &str) -> Vec<(Kind, Range<usize>)> {
     for (at, node) in structure.nodes().iter().enumerate() {
         let range = node.range();
         match node.kind {
-            structure::Kind::Braces => found.push((Kind::Block, range)),
+            structure::Kind::Braces => {
+                let kind = match structure.is_a_function(text, at) {
+                    true => Kind::Body,
+                    false => Kind::Block,
+                };
+                found.push((kind, range));
+            }
             structure::Kind::Brackets => found.push((Kind::List, range)),
             structure::Kind::BlockComment => {
                 let is_documentation = text[range.clone()].starts_with("/**");
@@ -128,7 +136,7 @@ const LONGEST: usize = 80;
 pub fn placeholder(region: &Region, text: &str) -> String {
     let hidden = text.get(region.hidden.clone()).unwrap_or_default();
     match region.kind {
-        Kind::Block => "{...}".into(),
+        Kind::Block | Kind::Body => "{...}".into(),
         Kind::List => "[...]".into(),
         Kind::Comment if hidden.starts_with("<!--") => "<!--...-->".into(),
         Kind::Comment => "/*...*/".into(),
