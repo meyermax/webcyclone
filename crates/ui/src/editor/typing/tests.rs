@@ -290,10 +290,10 @@ fn e29_enter_makes_the_stub_of_the_documentation() {
     assert!(now.starts_with("/**\n * b\n * ‸\n"), "{now}");
 
     let off = "[editor]\ncomment-continues = false\n";
-    let (_project, mut rt) = with("a.ts", "/**‸\nf()", off);
+    let (_project, mut rt) = with("a.ts", "a;\n/**‸\nf()", off);
     press_keys(&mut rt, "enter");
     settle(&mut rt, 2);
-    assert_eq!(front_text(&rt), "/**\n\nf()");
+    assert_eq!(front_text(&rt), "a;\n/**\n\nf()");
 }
 
 /// E29: Enter outside of a comment is the one of the field; Fix Doc Comment adds what the documentation lacks.
@@ -346,10 +346,10 @@ fn e30_what_is_pasted_suits_the_place() {
     assert_eq!(string(""), "a = 'it\\'s‸';");
     let off = "[editor]\npaste-escapes-in-strings = false\n";
     assert_eq!(string(off), "a = 'it's‸';");
-    let comment = |settings: &str| pasted("a.ts", "/**\n * ‸\n */", settings, "a\nb");
-    assert_eq!(comment(""), "/**\n * a\n * b‸\n */");
+    let comment = |settings: &str| pasted("a.ts", "c;\n/**\n * ‸\n */", settings, "a\nb");
+    assert_eq!(comment(""), "c;\n/**\n * a\n * b‸\n */");
     let off = "[editor]\npaste-continues-comment = false\n";
-    assert_eq!(comment(off), "/**\n * a\nb‸\n */");
+    assert_eq!(comment(off), "c;\n/**\n * a\nb‸\n */");
     let jsx = |settings: &str| pasted("a.tsx", "a = <b>‸</b>;", settings, "<br>");
     assert_eq!(jsx(""), "a = <b><br />‸</b>;");
     let off = "[editor]\npaste-html-as-jsx = false\n";

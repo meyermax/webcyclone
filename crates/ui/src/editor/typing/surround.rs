@@ -8,7 +8,7 @@ use rune::Caret;
 
 use super::{
     change::{Change, indentation, indentation_at, line_end, line_start, lines_of, range_of},
-    pieces::{CONTROL, Shifted, first_word, whole_lines},
+    pieces::{CONTROL, Shifted, whole_lines},
 };
 use crate::editor::structure::{Context, Kind, Separated, Structure, TokenKind};
 
@@ -330,7 +330,9 @@ fn branches(
         };
         return if is_all { vec![block] } else { Vec::new() };
     }
-    if !CONTROL.contains(&word(0)) {
+    // `do a(); while (b);` without braces is two statements for the structure: `while (b);` alone would go round for ever.
+    let is_cut = word(0) == "do" && !(1..tokens.len()).any(|at| word(at) == "while");
+    if !CONTROL.contains(&word(0)) || is_cut {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -666,13 +668,10 @@ mod tests {
             unwrapped("if (a) if (b) c‸(); else d();"),
             rows(&[("unwrap if", "if (b) c‸(); else d();")])
         );
+        assert_eq!(unwrapped("do a‸(); while (b);"), []);
         assert_eq!(
-            unwrapped("do a‸(); while (b);"),
-            rows(&[("unwrap do", "a‸();")])
-        );
-        assert_eq!(
-            unwrapped("do if (a) b‸(); while (c);"),
-            rows(&[("unwrap do", "if (a) b‸();")])
+            unwrapped("do a‸() while (b);"),
+            rows(&[("unwrap do", "a‸()")])
         );
     }
 
