@@ -280,6 +280,7 @@ fn e48_a_template_goes_around_the_selection() {
     assert_eq!(text(&rt), format!("one();\nif (true) {{\n{step}two();\n}}"));
     // The indentation of the line stays before the template.
     let (_project, mut rt, _language) = window("{\n  two();\n}", Answers::default());
+    let step = unit(&rt);
     put_caret(&mut rt, "{\n  two".len());
     press_keys(&mut rt, "alt-cmd-j");
     settle(&mut rt, 2);
