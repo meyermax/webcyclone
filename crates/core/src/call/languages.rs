@@ -6,6 +6,8 @@ use super::{Calls, Request, Started, running::Handle};
 use crate::{
     api::{
         BoxFuture, Handlers,
+        code_insight::Highlight,
+        code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
         language_handler::LanguageHandler,
@@ -60,17 +62,42 @@ impl Reply for CompletionList {
     }
 }
 
+/// A handler that the questions about a language go to.
+trait Answers: Send + Sync + 'static {
+    fn of(handlers: &Handlers) -> Option<&Self>;
+}
+
+impl Answers for dyn LanguageHandler {
+    fn of(handlers: &Handlers) -> Option<&Self> {
+        handlers.language_handler.as_deref()
+    }
+}
+
+impl Answers for dyn CodeInsightHandler {
+    fn of(handlers: &Handlers) -> Option<&Self> {
+        handlers.code_insight_handler.as_deref()
+    }
+}
+
 /// Asks a handler, possibly several times: one provider after another.
-type Ask<T> = Arc<
-    dyn for<'a> Fn(&'a dyn LanguageHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
-        + Send
-        + Sync,
->;
+type Ask<T, H = dyn LanguageHandler> =
+    Arc<dyn for<'a> Fn(&'a H, String) -> BoxFuture<'a, Result<T, ApiError>> + Send + Sync>;
 
 /// Makes a closure one that answers for any lifetime of the handler.
 fn ask<T, F>(ask: F) -> Ask<T>
 where
     F: for<'a> Fn(&'a dyn LanguageHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
+        + Send
+        + Sync
+        + 'static,
+{
+    Arc::new(ask)
+}
+
+/// The same for what only built-in plugins answer.
+fn ask_insight<T, F>(ask: F) -> Ask<T, dyn CodeInsightHandler>
+where
+    F: for<'a> Fn(&'a dyn CodeInsightHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
         + Send
         + Sync
         + 'static,
@@ -386,6 +413,21 @@ impl Calls {
         })))
     }
 
+    /// The uses of the name at a position in its document.
+    pub fn highlights(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<Vec<Highlight>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::DocumentHighlights,
+            self.limits.suggestion,
+            ask_insight(move |handler, provider| handler.highlights(provider, place.clone())),
+        )
+    }
+
     /// What the user reads of a provider: the text of its plugin in a language.
     pub fn provider_text(&self, provider: &str, message: &Message, locale: &str) -> String {
         self.refusal(provider, message, locale)
@@ -405,22 +447,22 @@ impl Calls {
     }
 
     /// Asks the providers until one has something to say. An error of one does not hide the next one.
-    fn ask_in_turn<T: Reply>(
+    fn ask_in_turn<T: Reply, H: Answers + ?Sized>(
         &self,
         document: &Document,
         feature: Feature,
         limit: Duration,
-        ask: Ask<T>,
+        ask: Ask<T, H>,
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
         self.ask_until(document, feature, limit, ask, AfterError::AskTheNext)
     }
 
-    fn ask_until<T: Reply>(
+    fn ask_until<T: Reply, H: Answers + ?Sized>(
         &self,
         document: &Document,
         feature: Feature,
         limit: Duration,
-        ask: Ask<T>,
+        ask: Ask<T, H>,
         after_error: AfterError,
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
         let mut providers = self.providers(&document.language, feature).into_iter();
@@ -463,19 +505,19 @@ impl Calls {
         Ok(question.request())
     }
 
-    fn question<T: Send + 'static>(
+    fn question<T: Send + 'static, H: Answers + ?Sized>(
         &self,
         provider: Found<LanguageProvider>,
         limit: Duration,
-        ask: &Ask<T>,
+        ask: &Ask<T, H>,
     ) -> (String, Started<T>) {
         let Found { entry, record } = provider;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, language provider {id}", entry.plugin);
         let (ask, provider) = (ask.clone(), id.clone());
         let handle: Handle<T> = Box::new(move |handlers: &Handlers| {
-            let handler = handlers.language_handler.as_ref()?;
-            Some(ask(&**handler, provider))
+            let handler = H::of(handlers)?;
+            Some(ask(handler, provider))
         });
         (id, self.started_after_events(record, place, limit, handle))
     }

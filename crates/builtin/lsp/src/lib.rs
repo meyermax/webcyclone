@@ -53,6 +53,7 @@ mod features;
 mod framing;
 mod glob;
 mod imports;
+mod insight;
 mod locate;
 mod marks;
 mod navigation;
@@ -194,6 +195,7 @@ pub fn plugin(host: Host) -> Plugin {
             document_handler: Some(lsp.clone()),
             project_handler: Some(lsp.clone()),
             language_handler: Some(lsp.clone()),
+            code_insight_handler: Some(lsp.clone()),
             search_handler: Some(lsp.clone()),
             background_handler: Some(lsp),
             ..Handlers::default()
@@ -279,6 +281,7 @@ fn contributions() -> Vec<Contribution> {
                 Feature::Formatting,
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
+                Feature::DocumentHighlights,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).
