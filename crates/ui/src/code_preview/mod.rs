@@ -72,7 +72,7 @@ enum Shown {
     Reading,
     /// Why the file cannot be shown.
     Failed(String),
-    File(File),
+    File(Box<File>),
 }
 
 /// The file that is shown.
@@ -150,7 +150,7 @@ impl Preview {
         let path = self.reading.take().map(|reading| reading.path);
         let path = path.unwrap_or_default();
         self.shown = match read {
-            Ok(text) => Shown::File(File::new(path, text)),
+            Ok(text) => Shown::File(Box::new(File::new(path, text))),
             Err(error) => {
                 Shown::Failed(t!("code_preview.unreadable", reason = error.message).into_owned())
             }

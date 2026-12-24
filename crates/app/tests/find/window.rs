@@ -106,7 +106,8 @@ fn n9_a_row_is_its_line_with_the_file_and_the_number_on_the_right() {
         assert!(place[0] > middle(row).0 && right(place) <= right(row));
         let read = window.says(&row_key(index)).unwrap();
         assert!(read.ends_with(says), "{read}");
-        let is_selected = element(&window.rt, &row_key(index)).test_id.as_deref();
+        let row = element(&window.rt, &row_key(index));
+        let is_selected = row.test_id.as_deref();
         assert_eq!(
             is_selected == Some(webcyclone_view_api::SELECTED),
             index == 0,

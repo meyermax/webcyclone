@@ -1,0 +1,7 @@
+[
+  {"t": 0.4, "type": "key", "name": "f", "cmd": true, "shift": true},
+  {"t": 0.6, "type": "type", "text": "name", "every": 0.03},
+  {"t": 1.6, "type": "mark", "name": "found"},
+  {"t": 1.8, "type": "key", "name": "Down"},
+  {"t": 2.6, "type": "mark", "name": "another line"}
+]

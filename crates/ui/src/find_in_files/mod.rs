@@ -73,7 +73,7 @@ pub struct FindInFiles {
     version: usize,
     /// The chosen line has to come in sight.
     reveal: bool,
-    preview: Preview,
+    pub(crate) preview: Preview,
     /// Why the chosen line could not be opened.
     refusal: Option<String>,
     /// Where the person put the window; `None`: in the middle.
