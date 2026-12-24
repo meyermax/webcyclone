@@ -19,6 +19,11 @@ pub(super) const PART: Part = Part {
     contributions: splits::commands::contributions,
     run,
     key,
+    poll: |s, _, _| {
+        let is_even = splits::settings::wants(&s.editor, splits::settings::EVEN);
+        s.editor.parts.splits.stay_even(is_even);
+        false
+    },
     opened: |editor, id| editor.parts.splits.opened(id),
     closed: splits::tabs::closed,
     ..Part::NONE

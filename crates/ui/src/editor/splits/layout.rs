@@ -169,6 +169,31 @@ pub struct Division {
 /// The least share of a room a half has.
 pub const LEAST: f32 = 0.1;
 
+/// How much of the room of a division a group gets when it is stretched once (ED-21).
+const STEP: f32 = 0.05;
+
+impl Division {
+    /// The share with which the parts that lie the way of the division are even.
+    fn even_share(&self) -> f32 {
+        let first = self.first.parts(self.axis);
+        let all = first + self.second.parts(self.axis);
+        (first as f32 / all as f32).clamp(LEAST, 1. - LEAST)
+    }
+
+    /// Makes the parts even, the ones of the divisions in it that lie the same way too.
+    fn make_even(&mut self) {
+        self.share = self.even_share();
+        let axis = self.axis;
+        for half in [&mut self.first, &mut self.second] {
+            if let Node::Division(division) = half
+                && division.axis == axis
+            {
+                division.make_even();
+            }
+        }
+    }
+}
+
 impl Node {
     fn group(&self, id: GroupId) -> Option<&Group> {
         match self {
@@ -204,6 +229,37 @@ impl Node {
         let mut groups = Vec::new();
         self.collect(&mut groups);
         groups
+    }
+
+    /// How many parts lie along an axis: a division in a division that lies the same way adds its own.
+    fn parts(&self, axis: Axis) -> usize {
+        match self {
+            Self::Division(division) if division.axis == axis => {
+                division.first.parts(axis) + division.second.parts(axis)
+            }
+            _ => 1,
+        }
+    }
+
+    /// Does something with each division that a group is in, the outer ones first, and whether it is in the first half.
+    fn each_around(&mut self, id: GroupId, does: &mut dyn FnMut(&mut Division, bool)) {
+        let mut node = self;
+        while let Self::Division(division) = node {
+            let is_in_first = division.first.group(id).is_some();
+            does(division, is_in_first);
+            node = match is_in_first {
+                true => &mut division.first,
+                false => &mut division.second,
+            };
+        }
+    }
+
+    fn each_division(&mut self, does: &mut dyn FnMut(&mut Division)) {
+        if let Self::Division(division) = self {
+            does(division);
+            division.first.each_division(does);
+            division.second.each_division(does);
+        }
     }
 
     fn is_group(&self, id: GroupId) -> bool {
@@ -300,6 +356,8 @@ pub struct Layout {
     next: GroupId,
     /// What the person chose for every bar.
     pub rules: Rules,
+    /// The parts of divisions in divisions are even after one is made or goes (ED-22).
+    pub is_even: bool,
 }
 
 impl Default for Layout {
@@ -309,6 +367,7 @@ impl Default for Layout {
             current: FIRST,
             next: FIRST + 1,
             rules: Rules::default(),
+            is_even: false,
         }
     }
 }
@@ -460,6 +519,7 @@ impl Layout {
             })
         });
         self.current = id;
+        self.even_around(id, side.axis());
         true
     }
 
@@ -471,12 +531,17 @@ impl Layout {
         if from == Some(to) || self.group(to).is_none() {
             return false;
         }
+        let row = from.and_then(|from| self.row_of(from));
         if let Some(from) = from.and_then(|from| self.root.group_mut(from)) {
             from.take(tab, rules.next);
         }
         self.current = to;
         self.current_mut().put(tab, rules);
         self.tidy();
+        let is_gone = from.is_some_and(|from| self.group(from).is_none());
+        if let Some((beside, axis)) = row.filter(|_| is_gone) {
+            self.even_around(beside, axis);
+        }
         true
     }
 
@@ -499,17 +564,20 @@ impl Layout {
         let Some(id) = self.group_of(tab) else {
             return;
         };
-        let beside = self.beside(id);
+        let row = self.row_of(id);
         let next = self.rules.next;
         let group = self.root.group_mut(id).expect("the group of the tab");
         group.take(tab, next);
-        if group.is_empty()
-            && id == self.current
-            && let Some(beside) = beside
+        let gone = row.filter(|_| group.is_empty());
+        if id == self.current
+            && let Some((beside, _)) = gone
         {
             self.current = beside;
         }
         self.tidy();
+        if let Some((beside, axis)) = gone {
+            self.even_around(beside, axis);
+        }
     }
 
     /// The group `step` groups after the current one in the order of the tree, around the end; `None` when there is no
@@ -527,6 +595,12 @@ impl Layout {
     /// The group on the other half of the division of the current one: the first of them when that half is divided too.
     pub fn opposite(&self) -> Option<GroupId> {
         self.beside(self.current)
+    }
+
+    /// The group that takes the room of this one when it goes, and how the two lie.
+    fn row_of(&self, id: GroupId) -> Option<(GroupId, Axis)> {
+        let axis = self.root.parent_of(id)?.axis;
+        Some((self.beside(id)?, axis))
     }
 
     fn beside(&self, id: GroupId) -> Option<GroupId> {
@@ -562,7 +636,7 @@ impl Layout {
         let Some(division) = self.root.parent_of(self.current) else {
             return false;
         };
-        let id = division.id;
+        let (id, axis) = (division.id, division.axis);
         let mut joined = self.current().clone();
         let halves = [&division.first, &division.second].into_iter();
         let others = halves.flat_map(Node::groups);
@@ -575,6 +649,7 @@ impl Layout {
                 _ => node,
             })
         });
+        self.even_around(self.current, axis);
         true
     }
 
@@ -595,6 +670,74 @@ impl Layout {
                 true
             }
             None => false,
+        }
+    }
+
+    /// The edge of the current group at a side goes that way, so that the group has more of the room (ED-21). Whether it has
+    /// an edge there that could go.
+    pub fn stretch(&mut self, side: Side) -> bool {
+        let mut nearest = None;
+        self.root
+            .each_around(self.current, &mut |division, is_in_first| {
+                // The edge is after the first half and before the second one.
+                if division.axis == side.axis() && is_in_first != side.is_before() {
+                    nearest = Some(division.id);
+                }
+            });
+        let Some(division) = nearest.and_then(|id| self.root.division_mut(id)) else {
+            return false;
+        };
+        let by = match side.is_before() {
+            true => -STEP,
+            false => STEP,
+        };
+        let share = (division.share + by).clamp(LEAST, 1. - LEAST);
+        std::mem::replace(&mut division.share, share) != share
+    }
+
+    /// The current group has all the room that the others can leave it (ED-21). Whether it had less.
+    pub fn maximize(&mut self) -> bool {
+        let mut had_less = false;
+        self.root
+            .each_around(self.current, &mut |division, is_in_first| {
+                let most = match is_in_first {
+                    true => 1. - LEAST,
+                    false => LEAST,
+                };
+                had_less |= std::mem::replace(&mut division.share, most) != most;
+            });
+        had_less
+    }
+
+    /// The halves of every division are even, or the parts of the ones in each other when the person wants that.
+    pub fn normalize(&mut self) {
+        let is_even = self.is_even;
+        self.root.each_division(&mut |division| {
+            division.share = match is_even {
+                true => division.even_share(),
+                false => 0.5,
+            };
+        });
+    }
+
+    /// A part of the row along `axis` that the group is in came or went: the others are even, when the person wants that
+    /// (ED-22). The divisions that lie the other way stay as they are.
+    fn even_around(&mut self, group: GroupId, axis: Axis) {
+        if !self.is_even {
+            return;
+        }
+        // The outermost division of the innermost row that lies so.
+        let mut row = None;
+        let mut goes_on = false;
+        self.root.each_around(group, &mut |division, _| {
+            let is_along = division.axis == axis;
+            if is_along && !goes_on {
+                row = Some(division.id);
+            }
+            goes_on = is_along;
+        });
+        if let Some(division) = row.and_then(|id| self.root.division_mut(id)) {
+            division.make_even();
         }
     }
 
@@ -1119,6 +1262,89 @@ mod tests {
         assert_eq!(share(&layout), (id, 1. - LEAST));
         layout.set_share(id + 50, 0.4);
         assert_eq!(share(&layout), (id, 1. - LEAST));
+    }
+
+    /// The shares of the divisions in hundredths, the outer ones first.
+    fn shares(layout: &mut Layout) -> Vec<u32> {
+        let mut shares = Vec::new();
+        let mut take =
+            |division: &mut Division| shares.push((division.share * 100.).round() as u32);
+        layout.root.each_division(&mut take);
+        shares
+    }
+
+    #[test]
+    fn e53_ed21_the_edge_at_a_side_of_the_group_goes_that_way() {
+        // `[a] | ([A] / [A!])`
+        let mut layout = with(&[1]);
+        layout.split(twin(1), Side::Right);
+        layout.split(twin(2), Side::Down);
+        assert!(layout.stretch(Side::Left));
+        assert_eq!(shares(&mut layout), [45, 50]);
+        assert!(layout.stretch(Side::Up));
+        assert_eq!(shares(&mut layout), [45, 45]);
+        for without_an_edge in [Side::Right, Side::Down] {
+            assert!(!layout.stretch(without_an_edge));
+        }
+        assert_eq!(shares(&mut layout), [45, 45]);
+        for _ in 0..20 {
+            layout.stretch(Side::Left);
+        }
+        assert_eq!(shares(&mut layout), [10, 45], "the other one stays");
+        assert!(!layout.stretch(Side::Left));
+        // In the middle of a row each side has the edge that is nearest.
+        let mut layout = with(&[1]);
+        layout.split(twin(1), Side::Right);
+        let middle = layout.current().id;
+        layout.split(twin(2), Side::Right);
+        layout.enter(middle);
+        layout.stretch(Side::Left);
+        assert_eq!(shares(&mut layout), [45, 50]);
+        layout.stretch(Side::Right);
+        assert_eq!(shares(&mut layout), [45, 55]);
+        assert!(!with(&[1]).stretch(Side::Right), "without splits");
+    }
+
+    #[test]
+    fn e53_ed21_the_group_gets_the_room_and_gives_it_back() {
+        let mut layout = with(&[1]);
+        assert!(!layout.maximize(), "without splits");
+        layout.split(twin(1), Side::Right);
+        layout.split(twin(2), Side::Up);
+        assert!(layout.maximize());
+        assert_eq!(shares(&mut layout), [10, 90]);
+        assert!(!layout.maximize(), "it has all of it");
+        layout.normalize();
+        assert_eq!(shares(&mut layout), [50, 50]);
+    }
+
+    #[test]
+    fn e53_ed22_the_parts_of_nested_splits_are_even() {
+        let mut layout = with(&[1]);
+        layout.split(twin(1), Side::Right);
+        layout.split(twin(2), Side::Right);
+        assert_eq!(shares(&mut layout), [50, 50], "not without the setting");
+        layout.is_even = true;
+        layout.normalize();
+        assert_eq!(shares(&mut layout), [33, 50]);
+        layout.split(twin(3), Side::Right);
+        assert_eq!(shares(&mut layout), [25, 33, 50]);
+        // One that lies the other way is one part, and what a person dragged there stays.
+        layout.split(twin(4), Side::Down);
+        assert_eq!(shares(&mut layout), [25, 33, 50, 50]);
+        layout.stretch(Side::Up);
+        layout.close(twin(1));
+        assert_eq!(shares(&mut layout), [33, 50, 45], "one of the row closed");
+        let first = layout.groups()[0].id;
+        layout.send(twin(2), first);
+        assert_eq!(shares(&mut layout), [50, 45], "one of the row went over");
+        let mut layout = with(&[1]);
+        layout.is_even = true;
+        for tab in 1..4 {
+            layout.split(twin(tab), Side::Right);
+        }
+        layout.unsplit();
+        assert_eq!(shares(&mut layout), [33, 50], "two of the row are one");
     }
 
     /// REL-3: the splits of the last run come back, without what is gone.
