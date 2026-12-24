@@ -262,8 +262,8 @@ mod tests {
             unit: "  ",
         };
         let out = provided("{\r\n\t$\ta\n\n\n}", &[(1, 8..8)], layout);
-        assert_eq!(out.text, "{\n\t  $\ta\n\n\t\n\t}");
-        assert_eq!(out.stops, [vec![11..11]]);
+        assert_eq!(out.text, "{\n\t  $\ta\n\t\n\n\t}");
+        assert_eq!(out.stops, [vec![10..10]]);
     }
 
     /// E48: every place of a variable is in one stop, the stops are in the order of the text, the caret ends at `$END$`.

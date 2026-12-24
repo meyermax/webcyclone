@@ -528,7 +528,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 .map(|project| project.services.vcs.statuses());
             let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
-            element_row(
+            let row = element_row(
                 window,
                 panel.is_tree(),
                 element,
@@ -539,7 +539,10 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 statuses.as_deref(),
                 cut,
                 look,
-            )
+            );
+            // A file is moved by dragging it (N17, docs/decisions/0187).
+            let path = element.path.as_deref();
+            crate::editor::refactor::dragged::row(s, window, path, element.expandable, row)
         }
         Some(RowView::Loading { depth }) => {
             let words = t!("tool_windows.loading").into_owned();

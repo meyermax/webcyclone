@@ -59,6 +59,10 @@ impl ProjectElement {
     }
 }
 
+/// The window Find has the preview of a refactoring (N17, docs/decisions/0187): Do Refactor and Cancel work. A key of the
+/// core for its own commands; not one that `keymap.wit` lists for plugins.
+pub const REFACTORING_PREVIEW: &str = "refactoring-preview";
+
 /// The tab of the content a tool window shows, when its view has tabs in the title of the window (UI-25,
 /// docs/decisions/0150): the id of the tab, such as `console` of the window Git. A key of the core for its built-in
 /// plugins, whose views alone have such tabs: the commands of the next and the previous tab of a window and the
