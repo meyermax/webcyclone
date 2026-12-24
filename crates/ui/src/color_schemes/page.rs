@@ -92,8 +92,9 @@ enum Asks {
     Delete(String),
 }
 
+#[cfg(test)]
 impl State {
-    /// Whether the page says why an import or an export did not work: for the tests.
+    /// Whether the page says why an import or an export did not work.
     pub fn has_failed(&self) -> bool {
         self.failed.is_some()
     }
@@ -437,7 +438,7 @@ fn export(s: &mut Window, tx: &mut Tx) {
             let mut partial = path.clone().into_os_string();
             partial.push(".partial");
             let written = write_whole(&path, Path::new(&partial), text.as_bytes());
-            let says = |error| {
+            let says = |error: std::io::Error| {
                 let place = path.display();
                 t!("color_scheme.not_written", file = place, reason = error).into_owned()
             };

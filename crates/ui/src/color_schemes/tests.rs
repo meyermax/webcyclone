@@ -38,6 +38,12 @@ struct Window {
 }
 
 impl Window {
+    /// Whether the page shows the color of this part.
+    fn is_chosen(&self, part: &str) -> bool {
+        let chosen = crate::surface::row_ground(true, &self.rt.state.look);
+        element(&self.rt, &part_key(part)).fill == chosen
+    }
+
     /// The window of a project with a file of the code; the person has these schemes and settings.
     fn new(schemes: &[(&str, &str)], settings: &str) -> Self {
         let project = TestProject::new()
@@ -306,9 +312,9 @@ fn u44_ui110_a_color_is_chosen_for_a_part() {
     let mut window = Window::new(&[("Mine", "")], "[editor]\ncolor-scheme = \"Mine\"\n");
     window.page();
     let before = window.color("html", Syntax::Keyword);
-    assert!(element(&window.rt, &part_key("text")).selected);
+    assert!(window.is_chosen("text"));
     window.press(&part_key("keyword"));
-    assert!(element(&window.rt, &part_key("keyword")).selected);
+    assert!(window.is_chosen("keyword"));
     window.type_a_color("#123456");
     assert_eq!(window.color("html", Syntax::Keyword), "#123456");
     let has =
@@ -457,10 +463,8 @@ fn u44_ui110_the_editor_has_the_ground_of_the_scheme() {
     assert!(!look.dark && on_code(&look).dark);
     assert_eq!(hex(line_number(&on_code(&look))), "#303132");
     assert_eq!(window.color("css", Syntax::Keyword), "#404142");
-    let of_the_theme = Look {
-        id: String::new(),
-        ..look.clone()
-    };
+    let mut of_the_theme = look.clone();
+    of_the_theme.id.clear();
     for kind in [Syntax::Keyword, Syntax::String] {
         let in_a_list = code_theme(&look, "css").color(kind);
         assert_eq!(in_a_list, code_theme(&of_the_theme, "css").color(kind));

@@ -276,7 +276,7 @@ pub fn read(text: &str) -> Option<Scheme> {
     for (language, _) in LANGUAGES {
         let own = OF_LANGUAGES.iter().filter(|(of, ..)| *of == language);
         let own = own.filter_map(|(_, part, name)| {
-            let color = of(&found.words, &[name])?;
+            let color = of(&found.words, &[*name])?;
             // The same color as in every language is no color of its own.
             let is_other = scheme.colors.get(part) != Some(&color);
             is_other.then_some((*part, color))

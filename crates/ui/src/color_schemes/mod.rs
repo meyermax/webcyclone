@@ -16,7 +16,7 @@ use std::{
 
 use rune::Color;
 use rune_kit::{
-    Hsva,
+    Hsv,
     syntax::{Syntax, SyntaxTheme},
 };
 use webcyclone_core::{
@@ -247,7 +247,8 @@ pub fn on_code(look: &Look) -> Cow<'_, Look> {
 }
 
 fn theme_color(color: Color) -> themes::Color {
-    let [red, green, blue, alpha] = Hsva::from_color(color).to_srgba8();
+    let [red, green, blue] = Hsv::from_color(color).to_srgb8();
+    let alpha = (color.a.clamp(0., 1.) * 255.).round() as u8;
     themes::Color {
         red,
         green,

@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use rust_i18n::t;
 use webcyclone_core::{
     Change, ExtensionPoint, SettingsLayer, SettingsSeverity,
     api::{
