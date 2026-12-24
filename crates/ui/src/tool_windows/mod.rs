@@ -568,6 +568,11 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(tab) = panel.shown_tab() {
         keys.set(key_contexts::TOOL_WINDOW_TAB, tab);
     }
+    if id == crate::editor::language::windows::FIND_WINDOW
+        && crate::editor::refactor::preview::is_shown(s)
+    {
+        keys.add(key_contexts::REFACTORING_PREVIEW);
+    }
     keys
 }
 

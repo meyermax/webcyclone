@@ -360,6 +360,8 @@ pub fn open(
         runtime: runtime.clone(),
         messages: messages.clone(),
         reveal,
+        settings: settings.clone(),
+        search: services.search.clone(),
     });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
