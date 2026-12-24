@@ -254,7 +254,8 @@ fn u51_ui181_the_trust_is_taken_back_on_the_page() {
         assert!(says.contains(text), "{text}: {says}");
     }
     let of_this = "The open project is trusted by it";
-    assert_eq!(says.matches(of_this).count(), 1, "{says}");
+    // One line: a screen reader has it in the description and in the text.
+    assert_eq!(says.matches(of_this).count(), 2, "{says}");
     // The lines are the projects and then the folders.
     let at = kept(&person)
         .iter()

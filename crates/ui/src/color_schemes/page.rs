@@ -331,10 +331,11 @@ fn duplicate(s: &mut Window, tx: &mut Tx) {
 }
 
 fn ask_the_name(s: &mut Window, name: String, tx: &mut Tx) {
-    let edit = TextEdit::new(&name);
+    // What is typed takes the place of the name.
+    let mut edit = TextEdit::new(&name);
+    edit.set_selection(0, name.len());
     s.color_schemes.page.asks = Asks::Name(name, Box::new(edit), None);
     tx.focus(NAME_ID, false);
-    tx.select_all_text(NAME_ID);
 }
 
 /// Gives the scheme the name of the field, or says why it cannot have it.
@@ -514,7 +515,8 @@ pub(super) fn poll(s: &mut Window) -> bool {
             }
             Err(error) => {
                 s.color_schemes.page.failed = Some(error);
-                s.bell.ring();
+                // The page is drawn again.
+                s.color_schemes.is_news = true;
             }
         }
     }
