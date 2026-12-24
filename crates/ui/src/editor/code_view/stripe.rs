@@ -13,7 +13,7 @@ use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 use super::rows::Rows;
 use crate::{
     editor::{
-        Tab, changes_view, find,
+        Tab, bookmarks, changes_view, find,
         language::problems,
         sight,
         splits::{tabs::problems_of, view::enter_tab},
@@ -49,6 +49,8 @@ pub enum Kind {
     Written,
     /// What Find in the file found.
     Found,
+    /// A line that the person marked (N39).
+    Bookmark,
     Todo,
     Weak,
     Warning,
@@ -62,6 +64,7 @@ impl Kind {
             Self::Usage => look.muted(),
             Self::Written => Tone::Pink.color(look.dark),
             Self::Found => Tone::Teal.color(look.dark),
+            Self::Bookmark => Tone::Yellow.color(look.dark),
             Self::Todo => Tone::Blue.color(look.dark),
             Self::Weak => look.color(ColorRole::Info),
             Self::Warning => look.color(ColorRole::Warning),
@@ -108,6 +111,9 @@ pub(in crate::editor) fn marks(s: &State, tab: &Tab) -> Vec<Mark> {
     // The lines may be the ones of a longer text, until the search has its answer.
     let found = found.iter().filter(|(line, _)| *line < tab.lines);
     marks.extend(found.map(|(line, index)| mark(Kind::Found, *line..line + 1, *index)));
+    let lines = bookmarks::margin::of(s, tab);
+    let lines = lines.keys().enumerate();
+    marks.extend(lines.map(|(index, line)| mark(Kind::Bookmark, *line..line + 1, index)));
     let todos = of_the_tab.todos.iter().enumerate();
     marks.extend(todos.map(|(index, todo)| mark(Kind::Todo, todo.line..todo.line + 1, index)));
     let problems = problems_of(&s.editor, tab).found().iter().enumerate();
@@ -261,6 +267,7 @@ fn press(s: &mut State, id: u64, y: f32, edge: f32) {
             let found = matches.and_then(|matches| matches.get(mark.index));
             found.map(|found| found.start)
         }
+        Kind::Bookmark => Some(tab.start_of(mark.lines.start)),
         Kind::Todo => of_the_tab
             .todos
             .get(mark.index)
@@ -302,6 +309,12 @@ fn said(s: &State, tab: &Tab, marks: &[Mark]) -> (Vec<String>, Vec<String>) {
             let todos = todos.filter_map(|mark| tab.parts.code_view.todos.get(mark.index));
             let said = todos.map(|todo| todo.text.clone());
             (said.take(MESSAGES).collect(), Vec::new())
+        }
+        Kind::Bookmark => {
+            let line = first.lines.start;
+            let said = bookmarks::margin::of(s, tab);
+            let said = said.get(&line).map(bookmarks::tooltip_of);
+            (said.into_iter().collect(), vec![line_of(line)])
         }
         Kind::Usage | Kind::Written | Kind::Found => (Vec::new(), vec![line_of(first.lines.start)]),
         Kind::Change => {
