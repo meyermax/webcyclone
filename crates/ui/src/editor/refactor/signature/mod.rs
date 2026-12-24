@@ -2,6 +2,10 @@
 //! is, what the places that say it are, and new arguments for its calls.
 
 pub mod calls;
+pub mod change;
+#[cfg(test)]
+mod change_tests;
+pub mod changing;
 pub mod object;
 #[cfg(test)]
 mod tests;
@@ -30,6 +34,9 @@ pub fn function_at(code: &Code, caret: usize) -> Result<Function, Refused> {
             Some(value) => syntax.bare(value),
             None => node,
         });
+        // The name of a field says the function that it holds.
+        let is_a_key = syntax.role(id) == Role::Key;
+        let said = said.or_else(|| declared_function(code, id).filter(|_| is_a_key));
         let said = said.filter(|id| syntax.kind(*id).is_a_function());
         let around = syntax
             .from(id)
@@ -116,8 +123,21 @@ fn with_a_name(code: &Code, node: Id) -> Option<Function> {
     })
 }
 
+/// The function that a name declares: the one of a statement or a member, the value of a variable or a field, the type of
+/// a member of an interface.
+pub fn declared_function(code: &Code, name: Id) -> Option<Id> {
+    let syntax = &code.syntax;
+    let node = syntax.parent(name)?;
+    let value = syntax
+        .child(node, Role::Value)
+        .map(|value| syntax.bare(value));
+    let all = [Some(node), value, syntax.child(node, Role::Type)];
+    let mut all = all.into_iter().flatten();
+    all.find(|id| syntax.child(*id, Role::Parameters).is_some())
+}
+
 /// Whether other signatures with the same name stand beside a function.
-fn has_signatures(code: &Code, node: Id) -> bool {
+pub fn has_signatures(code: &Code, node: Id) -> bool {
     let syntax = &code.syntax;
     let own = |id: Id| {
         let name = syntax.child(id, Role::Name);

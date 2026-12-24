@@ -1,15 +1,18 @@
 //! How a dialog of [`super::form`] looks: as the ones of Rename and Move of a file.
 
 use rune::{
-    El, KeyEvent, ScrollSpec, TextStyle, Transition, Tx, TxHandler, col, row, text, text_input,
+    El, Key, KeyEvent, ScrollSpec, TextStyle, Transition, Tx, TxHandler, col, row, text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_core::api::themes::ColorRole;
+use webcyclone_core::api::{
+    icons::{ActionIcon, Icon},
+    themes::ColorRole,
+};
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
-use super::form::{self, Field, Form, Tick};
+use super::form::{self, Choice, Field, Form, Line, Table, Tick};
 use crate::{
-    dialog, scroll_bars,
+    dialog, icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
     window::State,
 };
@@ -22,6 +25,7 @@ pub const TICKS_ID: &str = "refactor-form-ticks";
 pub const CANCEL_ID: &str = "refactor-form-cancel";
 pub const PREVIEW_ID: &str = "refactor-form-preview";
 pub const CONFIRM_ID: &str = "refactor-form-confirm";
+pub const ADD_ID: &str = "refactor-form-add";
 
 /// The key of a field.
 pub fn field_key(at: usize) -> String {
@@ -33,7 +37,25 @@ pub fn offer_key(field: usize, at: usize) -> String {
     format!("refactor-form-offer-{field}-{at}")
 }
 
+/// The keys of a radio button, of a field in the table, and of the buttons behind a row.
+pub fn option_key(choice: usize, at: usize) -> String {
+    format!("refactor-form-option-{choice}-{at}")
+}
+
+pub fn cell_key(row: usize, column: usize) -> String {
+    format!("refactor-form-cell-{row}-{column}")
+}
+
+pub fn row_key(what: &str, row: usize) -> String {
+    format!("refactor-form-row-{what}-{row}")
+}
+
 const WIDTH: f32 = 480.;
+/// A field of the table, and the dialog that has one.
+const CELL: f32 = 150.;
+const WIDTH_WITH_A_TABLE: f32 = 760.;
+/// The buttons behind a row.
+const BUTTON: f32 = 24.;
 const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
 /// The list of what was found, or of the check boxes, is as high as this at most; more scrolls.
 const LINES_HEIGHT: f32 = 200.;
@@ -52,7 +74,8 @@ fn close(s: &mut State) {
 fn answer(s: &mut State, tx: &mut Tx, previews: bool) {
     form::answer(&mut s.editor, previews);
     let form = s.editor.parts.refactor.form.as_ref();
-    if form.is_some_and(|form| form.stays() && !form.fields.is_empty()) {
+    let first = form.filter(|form| form.stays() && !form.fields.is_empty());
+    if first.is_some() {
         tx.focus(field_key(0), false);
     }
 }
@@ -61,6 +84,12 @@ fn card(form: &Form, look: &Look) -> El {
     let mut body = col().gap(10.);
     for (at, field) in form.fields.iter().enumerate() {
         body = body.child(field_view(field, at, form.error.is_some(), look));
+    }
+    for (at, choice) in form.choices.iter().enumerate() {
+        body = body.child(choice_view(choice, at, look));
+    }
+    if let Some(table) = &form.table {
+        body = body.child(table_view(table, form.fields.is_empty(), look));
     }
     if let Some(error) = &form.error {
         let error = text(error.as_str())
@@ -112,6 +141,10 @@ fn card(form: &Form, look: &Look) -> El {
             answer(s, tx, true);
         }));
     }
+    let has_rows = form
+        .table
+        .as_ref()
+        .is_some_and(|table| !table.rows.is_empty());
     let confirm = form.confirm.clone();
     let confirm = dialog::button(look, CONFIRM_ID, confirm, true, |s, tx| {
         answer(s, tx, false);
@@ -129,7 +162,10 @@ fn card(form: &Form, look: &Look) -> El {
     .key(FORM)
     .role("dialog")
     .label(form.title.clone())
-    .w(WIDTH)
+    .w(match form.table {
+        Some(_) => WIDTH_WITH_A_TABLE,
+        None => WIDTH,
+    })
     .padding(16.)
     .gap(12.)
     .modal(true, close)
@@ -138,7 +174,7 @@ fn card(form: &Form, look: &Look) -> El {
             .key(TITLE_ID)
             .role("heading")
             // Space and Return of somebody who typed on press no button of a question.
-            .focusable(form.fields.is_empty())
+            .focusable(form.fields.is_empty() && !has_rows)
             .font(TextStyle::new(16., 600.))
             .color(look.text()),
     )
@@ -215,4 +251,145 @@ fn tick_view(tick: &Tick, at: usize, look: &Look) -> El {
                 .a11y_hidden(),
         )
         .on_press(move |s: &mut State, _tx: &mut Tx| form::turn(&mut s.editor, at))
+}
+
+/// One of several, side by side behind their label.
+fn choice_view(choice: &Choice, at: usize, look: &Look) -> El {
+    let label = text(choice.label.as_str())
+        .font(TEXT)
+        .color(look.muted())
+        .a11y_hidden();
+    let options = choice.options.iter().enumerate();
+    let options = options.map(|(option, words)| {
+        let is_on = choice.chosen == option;
+        row()
+            .key(option_key(at, option))
+            .role("radio")
+            .label(words.clone())
+            .says_checked(is_on)
+            .h(24.)
+            .px(10.)
+            .center()
+            .radius(CONTROL_RADIUS)
+            .fill(surface::row_ground(is_on, look))
+            .focusable(true)
+            .press_on_return()
+            .on_press(move |s: &mut State, _tx: &mut Tx| form::choose(&mut s.editor, at, option))
+            .child(
+                text(words.as_str())
+                    .font(TEXT)
+                    .color(look.text())
+                    .a11y_hidden(),
+            )
+    });
+    row().gap(8.).center_y().child(label).child(
+        row()
+            .role("radiogroup")
+            .label(choice.label.clone())
+            .gap(4.)
+            .children(options),
+    )
+}
+
+/// The rows of fields under their heads, and the button that adds one.
+fn table_view(table: &Table, takes_the_focus: bool, look: &Look) -> El {
+    let heads = table.columns.iter().map(|head| {
+        text(head.as_str())
+            .font(TEXT)
+            .color(look.muted())
+            .w(CELL)
+            .a11y_hidden()
+    });
+    let rows = table.rows.iter().enumerate();
+    let rows = rows.map(|(at, line)| line_view(table, line, at, takes_the_focus && at == 0, look));
+    let rows = col()
+        .role("list")
+        .label(table.label.clone())
+        .max_h(LINES_HEIGHT)
+        .gap(6.)
+        .scroll(ScrollSpec::default())
+        .children(rows);
+    let add = dialog::button(look, ADD_ID, table.add.clone(), false, |s, tx| {
+        if let Some(at) = form::add_a_row(&mut s.editor) {
+            tx.focus(cell_key(at, 0), false);
+        }
+    });
+    let mut view = col().gap(6.);
+    if !table.rows.is_empty() {
+        view = view
+            .child(row().gap(8.).children(heads))
+            .child(scroll_bars::down(rows, look));
+    }
+    view.child(row().child(add))
+}
+
+fn line_view(table: &Table, line: &Line, at: usize, takes_the_focus: bool, look: &Look) -> El {
+    let cells = line.cells.iter().enumerate().map(|(column, cell)| {
+        let input = text_input(cell, TEXT)
+            .key(cell_key(at, column))
+            .label(table.columns[column].clone())
+            .single_line()
+            .grow(1.)
+            .caret_color(look.color(ColorRole::Caret))
+            .color(look.popup_text())
+            .on_edit_opt(move |s: &mut State| {
+                let form = s.editor.parts.refactor.form.as_mut()?;
+                form.table.as_mut()?.rows.get_mut(at)?.cells.get_mut(column)
+            })
+            .on_input_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                match event.key {
+                    Key::Enter => answer(s, tx, false),
+                    Key::Up | Key::Down if event.mods.alt => {
+                        let is_down = event.key == Key::Down;
+                        if let Some(to) = form::move_the_row(&mut s.editor, at, is_down) {
+                            tx.focus(cell_key(to, column), false);
+                        }
+                    }
+                    _ => return false,
+                }
+                true
+            });
+        let input = match takes_the_focus && column == 0 {
+            true => input.autofocus(),
+            false => input,
+        };
+        surface::field_box(false, look).w(CELL).child(input)
+    });
+    let button = |what: &str, label: String, icon, pressed: TxHandler| {
+        row()
+            .key(row_key(what, at))
+            .role("button")
+            .label(label)
+            .size(BUTTON, BUTTON)
+            .center()
+            .radius(CONTROL_RADIUS)
+            .hover(look.button_hover())
+            .focusable(true)
+            .press_on_return()
+            .on_press(pressed)
+            .child(icons::element(&Icon::Action(icon), look.dark, 16.).a11y_hidden())
+    };
+    let moves = |down: bool| {
+        TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            form::move_the_row(&mut s.editor, at, down);
+        })
+    };
+    let removes = TxHandler::new(move |s: &mut State, tx: &mut Tx| {
+        match form::remove_the_row(&mut s.editor, at) {
+            Some(next) => tx.focus(cell_key(next, 0), false),
+            None => tx.focus(ADD_ID, false),
+        }
+    });
+    let label = t!("editor.refactor.form.up").into_owned();
+    let up = button("up", label, ActionIcon::Previous, moves(false));
+    let label = t!("editor.refactor.form.down").into_owned();
+    let down = button("down", label, ActionIcon::Next, moves(true));
+    let label = t!("editor.refactor.form.remove").into_owned();
+    let remove = button("remove", label, ActionIcon::Close, removes);
+    row()
+        .role("listitem")
+        .gap(8.)
+        .center_y()
+        .children(cells)
+        .child(row().children([up, down, remove]))
 }

@@ -125,6 +125,21 @@ impl Edited {
     }
 }
 
+/// What stands between parentheses: in one line, or each part in its own as the one at `first` does. `owner` is what the
+/// line with the closing one is indented as.
+pub fn laid(code: &Code, first: Option<usize>, owner: usize, parts: &[String]) -> String {
+    match first {
+        _ if parts.is_empty() => String::new(),
+        Some(first) => {
+            let indent = code.indentation_at(first);
+            let behind = code.indentation_at(owner);
+            let lines = parts.iter().map(|it| format!("\n{indent}{it},"));
+            format!("{}\n{behind}", lines.collect::<String>())
+        }
+        None => parts.join(", "),
+    }
+}
+
 /// Gives calls other arguments: `make` has the texts of the ones a call gives; `None`: it does not know what to do. The
 /// places of the calls that stay as they are come back.
 pub fn changed(
@@ -181,16 +196,7 @@ pub fn changed(
         let new = make(&given).unwrap_or(same);
         let first = arguments.first().map(|id| syntax.range(*id).start);
         let first = first.filter(|start| code.begins_its_line(*start));
-        let text = match (first, new.is_empty()) {
-            (_, true) => String::new(),
-            (Some(first), false) => {
-                let indent = code.indentation_at(first);
-                let behind = code.indentation_at(own.start);
-                let lines = new.iter().map(|it| format!("\n{indent}{it},"));
-                format!("{}\n{behind}", lines.collect::<String>())
-            }
-            (None, false) => new.join(", "),
-        };
+        let text = laid(code, first, own.start, &new);
         edited.edits.push(match open {
             Some(_) => (inside, text),
             None => (inside, format!("({text})")),

@@ -92,6 +92,26 @@ pub fn follows(file: &str, old: &str, new: &str) -> Option<String> {
     (!after.eq_ignore_ascii_case(stem)).then(|| format!("{after}.{end}"))
 }
 
+/// The name of the file `file` when it is called after `name`, written in the way of its name now; `None`: it has the name
+/// already.
+pub fn called_after(file: &str, name: &str) -> Option<String> {
+    let (stem, end) = file.rsplit_once('.')?;
+    let begins_small = stem.starts_with(char::is_lowercase);
+    let last_word = stem.rsplit_once('.').map(|(_, last)| last);
+    let last_is_there =
+        last_word.is_some_and(|last| words(name).last().is_some_and(|word| word == last));
+    let manner = match stem {
+        _ if last_is_there => Manner::Dotted(1),
+        _ if stem.contains('-') => Manner::Kebab,
+        _ if stem.contains('_') => Manner::Snake,
+        _ if begins_small && stem.contains(char::is_uppercase) => Manner::Camel,
+        _ => Manner::AsItIs,
+    };
+    let after = manner.written(name)?;
+    let is_other = !has_the_name(file, name) && !after.eq_ignore_ascii_case(stem);
+    is_other.then(|| format!("{after}.{end}"))
+}
+
 /// The new name of what the file `from` declares as `name`, when the file is called `to`; `None`: the file has not the
 /// name of it, or the new one cannot be a name.
 pub fn declared_in(from: &str, to: &str, name: &str) -> Option<String> {
@@ -180,6 +200,23 @@ mod tests {
         assert_eq!(words("HTMLParser2"), ["html", "parser2"]);
         assert_eq!(words("user_id"), ["user", "id"]);
         assert_eq!(words("$a"), ["a"]);
+    }
+
+    #[test]
+    fn n45_nv140_the_file_is_called_after_the_class() {
+        for (file, name, expected) in [
+            ("utils.ts", "CartService", Some("CartService.ts")),
+            ("old-name.ts", "CartService", Some("cart-service.ts")),
+            ("old_name.ts", "CartService", Some("cart_service.ts")),
+            ("oldName.ts", "CartService", Some("cartService.ts")),
+            ("old.service.ts", "CartService", Some("cart.service.ts")),
+            ("cart.service.ts", "CartService", None),
+            ("cart-service.ts", "CartService", None),
+            ("cart.ts", "Cart", None),
+        ] {
+            let after = called_after(file, name);
+            assert_eq!(after.as_deref(), expected, "{file} {name}");
+        }
     }
 
     #[test]

@@ -359,6 +359,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "editor.change-function",
+        "gives a function another signature and its calls other arguments, as the dialog Change Signature of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "project-tree.cut",
         "is Cut of the window Project: Paste moves what it took",
         "ask the person to move it in the window Project",
@@ -624,6 +629,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.inline",
         "asks which of the usages get the value of the name at the caret",
         "edit the file yourself",
+    ),
+    asks(
+        "editor.change-signature",
+        "asks for the name, the type and the parameters of the function at the caret",
+        "edit the files yourself",
     ),
     asks(
         "editor.show-intentions",

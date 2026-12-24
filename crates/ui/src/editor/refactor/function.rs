@@ -162,7 +162,7 @@ pub fn always_leaves(code: &Code, statement: Id) -> bool {
 }
 
 /// Where `break` or `continue` goes.
-fn goes_to(code: &Code, jump: Id) -> Option<Id> {
+pub fn goes_to(code: &Code, jump: Id) -> Option<Id> {
     let syntax = &code.syntax;
     let label = syntax.child(jump, Role::Label).map(|label| code.of(label));
     let around = syntax
@@ -422,7 +422,8 @@ fn given(code: &Code, flow: &Flow, target: Target) -> Vec<usize> {
     .collect()
 }
 
-/// A piece of the text with edits in it, whose lines are indented by `to` in place of what they have.
+/// A piece of the text with edits in it, whose lines are indented by `to` in place of what they have. A line that begins
+/// in one of the edits is the matter of that edit.
 pub fn rewritten(
     code: &Code,
     range: Range<usize>,
@@ -437,8 +438,13 @@ pub fn rewritten(
         .map(|id| syntax.range(id))
         .filter(|own| own.start < range.end && range.start < own.end)
         .collect();
+    let given = edits.len();
     for (feed, _) in code.text[range.clone()].match_indices('\n') {
         let start = range.start + feed + 1;
+        let mut given = edits[..given].iter();
+        if given.any(|(own, _)| own.start < start && start < own.end) {
+            continue;
+        }
         let line = code.text[start..].split('\n').next().unwrap_or_default();
         let is_text = as_they_are
             .iter()

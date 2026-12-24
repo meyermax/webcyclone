@@ -303,6 +303,7 @@ const REFACTOR: Part = Part {
         "editor.copy-to",
         "editor.safe-delete",
         "editor.inline",
+        "editor.change-signature",
     ],
     macos: &[
         "f6 editor.move",
@@ -315,6 +316,7 @@ const REFACTOR: Part = Part {
         "f5 editor.copy-to",
         "cmd-delete editor.safe-delete",
         "alt-cmd-n editor.inline",
+        "cmd-f6 editor.change-signature",
     ],
     windows_linux: &[
         "f6 editor.move",
@@ -327,6 +329,7 @@ const REFACTOR: Part = Part {
         "f5 editor.copy-to",
         "alt-delete editor.safe-delete",
         "ctrl-alt-n editor.inline",
+        "ctrl-f6 editor.change-signature",
     ],
 };
 

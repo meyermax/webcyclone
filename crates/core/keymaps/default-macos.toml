@@ -831,6 +831,12 @@ command = "editor.inline"
 keys = "alt-cmd-n"
 context = "editor"
 
+# The key of the reference (N49, docs/decisions/0187).
+[[bindings]]
+command = "editor.change-signature"
+keys = "cmd-f6"
+context = "editor"
+
 # --- The part `splits`.
 
 # OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.

@@ -110,7 +110,7 @@ fn is_a_word(code: &Code, id: Id) -> bool {
 }
 
 /// Whether nothing happens when a value is made: a function that is only made does nothing.
-fn does_nothing(code: &Code, id: Id) -> bool {
+pub fn does_nothing(code: &Code, id: Id) -> bool {
     let syntax = &code.syntax;
     match syntax.kind(id) {
         Kind::Function | Kind::Arrow | Kind::Method => true,
