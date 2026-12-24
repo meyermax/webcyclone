@@ -1,15 +1,18 @@
 //! Several carets in the window of a project (E10, E11, E12, E32, E33, E42; docs/decisions/0179): the commands, the keys
 //! and the text. Where the carets go is tested next to the functions that say it.
 
-use rune::{Caret, Key, KeyEvent, Mods, Runtime};
+use rune::{Caret, Ime, Key, KeyEvent, Mods, Runtime};
 use webcyclone_core::api::{
     languages::{Signature, SignatureHelp, SignatureParameter, SymbolKind},
     text::Span,
 };
 
-use super::{ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, MOST};
+use super::{
+    ALL_OCCURRENCES, CLONE_ABOVE, CLONE_BELOW, CLONES, COLUMN_MODE, MOST, NEXT_OCCURRENCE,
+};
 use crate::{
     editor::{
+        completion::{self, Put},
         edits, find,
         kinds::protection::FILE_ID,
         language,
@@ -60,11 +63,18 @@ fn e11_the_edits_of_a_command_keep_every_caret() {
     type_text(&mut rt, "x");
     settle(&mut rt, 2);
     assert_eq!(front_text(&rt), "// - x\nxtwo\nsix\n");
+    // Nothing is put into a text that an input method is writing.
+    rt.ime(Ime::Preedit("に".into(), Some((3, 3)), Vec::new()));
+    settle(&mut rt, 2);
+    rt.update(move |s, _| {
+        let edits = [(0..0, "- ".to_owned())];
+        assert!(!edits::make(&mut s.editor, id, &edits, None));
+    });
 }
 
 /// Runs a command of the carets, as its keys do.
 fn does(rt: &mut Runtime<State>, command: &'static str) {
-    rt.update(move |s, tx| assert_eq!(super::run(s, command, tx), Some(true)));
+    rt.update(move |s, _| assert_eq!(super::run(&mut s.editor, command), Some(true)));
     settle(rt, 1);
 }
 
@@ -81,7 +91,7 @@ fn opened(text: &str) -> (TestProject, Runtime<State>) {
 #[test]
 #[cfg(target_os = "macos")]
 fn e11_ed60_ctrl_g_adds_the_next_occurrence() {
-    let (_project, mut rt) = opened("id idea id; id\n");
+    let (_project, mut rt) = opened("id idea id; idea id\n");
     select(&mut rt, 1..1);
     press_keys(&mut rt, "ctrl-g");
     settle(&mut rt, 1);
@@ -91,23 +101,23 @@ fn e11_ed60_ctrl_g_adds_the_next_occurrence() {
     assert_eq!(carets(&rt), [(8, 10), (0, 2)], "a whole word, not `idea`");
     press_keys(&mut rt, "ctrl-g");
     settle(&mut rt, 1);
-    assert_eq!(carets(&rt), [(12, 14), (0, 2), (8, 10)]);
+    assert_eq!(carets(&rt), [(17, 19), (0, 2), (8, 10)]);
     press_keys(&mut rt, "ctrl-shift-g");
     settle(&mut rt, 1);
     assert_eq!(carets(&rt), [(8, 10), (0, 2)]);
     press_keys(&mut rt, "ctrl-g");
     settle(&mut rt, 1);
-    assert_eq!(carets(&rt), [(12, 14), (0, 2), (8, 10)], "still words");
+    assert_eq!(carets(&rt), [(17, 19), (0, 2), (8, 10)], "still words");
     type_text(&mut rt, "key");
     settle(&mut rt, 1);
-    assert_eq!(front_text(&rt), "key idea key; key\n");
+    assert_eq!(front_text(&rt), "key idea key; idea key\n");
     // One undo gives all of them back.
     rt.update(|s, _| {
         s.editor.front_mut().unwrap().edit.undo();
         s.editor.touched();
     });
     settle(&mut rt, 1);
-    assert_eq!(front_text(&rt), "id idea id; id\n");
+    assert_eq!(front_text(&rt), "id idea id; idea id\n");
 }
 
 /// E11: a selection that the person made has its occurrences inside of words too; Ctrl+Cmd+G selects all of them at once.
@@ -131,6 +141,46 @@ fn e11_the_occurrences_of_a_selection_are_anywhere() {
     press_keys(&mut rt, "ctrl-cmd-g");
     settle(&mut rt, 1);
     assert_eq!(carets(&rt), [(0, 2), (8, 10)]);
+    // The word that Ctrl+G selected is one too.
+    select(&mut rt, 1..1);
+    press_keys(&mut rt, "ctrl-g");
+    press_keys(&mut rt, "ctrl-cmd-g");
+    settle(&mut rt, 1);
+    assert_eq!(carets(&rt), [(0, 2), (8, 10)]);
+}
+
+/// E11: the window goes to the occurrence that got a caret; all of them at once leave it where it is.
+#[test]
+fn e11_the_window_goes_to_the_next_occurrence() {
+    let text = format!("word\n{}word\n", "line\n".repeat(400));
+    let (_project, mut rt) = opened(&text);
+    let scroll = |s: &State| s.editor.front().expect("a tab").scroll.get()[1];
+    select(&mut rt, 1..1);
+    does(&mut rt, ALL_OCCURRENCES);
+    settle(&mut rt, 30);
+    assert_eq!((carets(&rt).len(), scroll(&rt.state)), (2, 0.));
+    select(&mut rt, 1..1);
+    does(&mut rt, NEXT_OCCURRENCE);
+    does(&mut rt, NEXT_OCCURRENCE);
+    assert_eq!(carets(&rt).len(), 2);
+    wait_until(&mut rt, "the window is at the occurrence", |s| {
+        scroll(s) > 0.
+    });
+}
+
+/// E11, E13, ED-3: the keys that are typed into the bar of Go to Line do nothing with the text behind it.
+#[test]
+fn e11_e13_the_bar_of_go_to_line_has_its_keys() {
+    let (_project, mut rt) = opened("one one\n");
+    select(&mut rt, 1..1);
+    press_keys(&mut rt, "cmd-l");
+    settle(&mut rt, 2);
+    assert!(super::is_going_to_a_line(&rt.state.editor));
+    rt.update(|s, _| {
+        assert_eq!(super::run(&mut s.editor, NEXT_OCCURRENCE), Some(false));
+        assert_eq!(find::run(&mut s.editor, find::FIND_NEXT), Some(false));
+    });
+    assert_eq!(carets(&rt), [(1, 1)]);
 }
 
 /// E11: Copy with several carets takes the text of each, a line for each; Cut takes them out of the text.
@@ -151,6 +201,13 @@ fn e11_copy_and_cut_take_every_selection() {
     settle(&mut rt, 2);
     assert_eq!(copied().as_deref(), Some("one\nthree"));
     assert_eq!(front_text(&rt), "one two three\n");
+    // The menu does it as the key does.
+    clipboard.set_text("");
+    done(&mut rt, plugin::COPY);
+    settle(&mut rt, 2);
+    assert_eq!(copied().as_deref(), Some("one\nthree"));
+    let copies = &rt.state.editor.parts.typing.copies;
+    assert_eq!(copies.found("one").len(), 1, "Paste from History has it");
     clipboard.set_text("");
     press_keys(&mut rt, "cmd-x");
     settle(&mut rt, 2);
@@ -343,6 +400,62 @@ fn e33_ed63_one_more_rectangle() {
     drag(&mut rt, Mods::ALT, &[(0, 0), (1, 1)]);
     drag(&mut rt, one_more, &[(2, 2), (3, 4)]);
     assert_eq!(selections(&rt), "a\ne\nkl\nop");
+    // Back at the place of the press there is a caret beside the rectangle before.
+    drag(&mut rt, Mods::ALT, &[(0, 0), (1, 1)]);
+    drag(&mut rt, one_more, &[(2, 2), (3, 4), (2, 2)]);
+    assert_eq!(carets(&rt), [(12, 12), (0, 1), (5, 6)]);
+    // Upwards from another place than the field selects from with Shift.
+    drag(&mut rt, Mods::ALT, &[(2, 0), (3, 1)]);
+    drag(&mut rt, one_more, &[(0, 2), (1, 4)]);
+    assert_eq!(selections(&rt), "cd\ngh\ni\nm");
+}
+
+/// E33: a hand is not as exact as the test: a click with Alt that moves by a point adds a caret, and a drag that begins
+/// before the next frame is a rectangle alone.
+#[test]
+fn e33_ed63_a_click_that_moves_and_a_fast_drag() {
+    let (_project, mut rt) = opened("abcd\nefgh\nijkl\n");
+    let press_and_go = |rt: &mut Runtime<State>, by: (f32, f32)| {
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::ALT));
+        let (x, y) = point(rt, 0, 1);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + by.0, y + by.1);
+        rt.frame(1. / 60.);
+        rt.pointer_up(x + by.0, y + by.1);
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
+        // Past a double click.
+        rt.frame(1.);
+    };
+    select(&mut rt, 10..10);
+    press_and_go(&mut rt, (1., 0.));
+    assert_eq!(carets(&rt), [(1, 1), (10, 10)]);
+    select(&mut rt, 10..10);
+    let (from, to) = (point(&rt, 0, 1), point(&rt, 1, 3));
+    press_and_go(&mut rt, (to.0 - from.0, to.1 - from.1));
+    assert_eq!(selections(&rt), "bc\nfg");
+}
+
+/// E33: in the mode a double click selects a word and drags by words, as ever, and an arrow without Shift moves the caret.
+#[test]
+fn e33_ed63_the_mode_leaves_the_words_and_the_arrows() {
+    let (_project, mut rt) = opened("abcd efgh\nijkl mnop\n");
+    does(&mut rt, COLUMN_MODE);
+    let (from, to) = (point(&rt, 0, 1), point(&rt, 1, 6));
+    rt.pointer_move(from.0, from.1);
+    rt.pointer_down(from.0, from.1);
+    rt.pointer_up(from.0, from.1);
+    rt.frame(1. / 60.);
+    rt.pointer_down(from.0, from.1);
+    rt.frame(1. / 60.);
+    rt.pointer_move(to.0, to.1);
+    rt.frame(1. / 60.);
+    rt.pointer_up(to.0, to.1);
+    rt.frame(1.);
+    assert_eq!(selections(&rt), "abcd efgh\nijkl mnop");
+    select(&mut rt, 1..1);
+    press(&mut rt, Key::Down, Mods::NONE);
+    assert_eq!(carets(&rt), [(11, 11)]);
 }
 
 /// E33, ED-63: the mode makes a rectangle of what is selected, of a drag and of Shift with the arrows, with the columns
@@ -481,6 +594,21 @@ fn e32_ed46_backspace_takes_the_indentation() {
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt, 1);
     assert_eq!(front_text(&rt), "{ on\n}\n{\n  two\n}\n");
+    // What is selected goes and no more; two carets among the same blanks take one sign each.
+    let (_project, mut rt) = opened("{\n        one\n}\n{\n  two\n}\n");
+    select(&mut rt, 4..6);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "{\n      one\n}\n{\n  two\n}\n");
+    rt.update(|s, _| {
+        let edit = &mut s.editor.front_mut().unwrap().edit;
+        edit.set_carets(Caret::caret(4), [Caret::caret(6)]);
+        s.editor.touched();
+    });
+    settle(&mut rt, 1);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt, 1);
+    assert_eq!(front_text(&rt), "{\n    one\n}\n{\n  two\n}\n");
 }
 
 /// E32, ED-65, ED-66: the keys go to the matching brace and to the edges of the block; with Shift they select.
@@ -638,6 +766,22 @@ fn e42_ed123_the_chosen_item_goes_in_at_every_caret() {
     settle(&mut rt, 2);
     complete(&mut rt);
     assert!(labels(&rt).is_empty(), "no list over selections");
+}
+
+/// E42: what is chosen is a version of the text at once, as with one caret: the next frame does not take it for typing.
+#[test]
+fn e42_the_choice_is_a_version_at_once() {
+    let (_project, mut rt) = opened("a\nb\n");
+    let id = id_of(&rt, "a.ts");
+    rt.update(move |s, _| {
+        let edit = &mut s.editor.front_mut().unwrap().edit;
+        edit.set_carets(Caret::caret(1), [Caret::caret(3)]);
+        let put = Put::Text("xy".into());
+        assert!(completion::put(&mut s.editor, id, 0..1, &put, Vec::new()));
+        let tab = s.editor.tab(id).unwrap();
+        assert_ne!(*tab.edit.text, *"a\nb\n");
+        assert_eq!(*tab.snapshot, *tab.edit.text);
+    });
 }
 
 /// E42, E21: a function goes in with its parentheses at every caret, and the carets are between them; after them when

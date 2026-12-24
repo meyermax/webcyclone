@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use rune::{Align, El, Key, KeyEvent, Mods, Side, TextStyle, Tx, row, text};
 use rust_i18n::t;
-use webcyclone_view_api::UI_TEXT_SIZE;
+use webcyclone_view_api::{Says, UI_TEXT_SIZE};
 
 use super::{Panel, open_panel, panel, view};
 use crate::{
@@ -107,7 +107,7 @@ fn take(editor: &mut Editor, history: History, at: usize) {
         false => &mut panel.query,
     };
     field.set_selection(0, field.text.len());
-    super::insert_lines(field, &new);
+    field.insert(&new);
 }
 
 /// The list under its field.
@@ -121,10 +121,12 @@ pub fn overlay(s: &State) -> Option<El> {
     let rows = seen.clone().zip(&texts[seen]).map(|(at, used)| {
         // The breaks of a text of several lines are seen as signs.
         let says = used.replace('\n', " ⏎ ");
+        let is_on = at == history.selected;
         let line = row()
             .key(row_key(at))
             .role("option")
             .label(says.clone())
+            .says_selected(is_on)
             .h(ROW)
             .px(8.)
             .center_y()
@@ -138,7 +140,7 @@ pub fn overlay(s: &State) -> Option<El> {
                     .color(look.text())
                     .a11y_hidden(),
             );
-        match at == history.selected {
+        match is_on {
             true => line.fill(look.selected_row()),
             false => line,
         }
