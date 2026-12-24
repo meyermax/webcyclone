@@ -277,12 +277,30 @@ impl Structure {
     /// before them says it.
     fn is_a_block(&self, text: &str, around: Option<usize>, start: usize) -> bool {
         let from = around.map_or(0, |node| self.nodes[node].inside().start);
-        // Far enough for the head of what the braces belong to, near enough for a file of any length.
-        let mut near = start.saturating_sub(512).max(from);
-        while !text.is_char_boundary(near) {
-            near += 1;
+        let read = |bytes: usize| {
+            let mut near = start.saturating_sub(bytes).max(from);
+            while !text.is_char_boundary(near) {
+                near += 1;
+            }
+            self.tokens(text, around, near..start)
+        };
+        // Two words say it, mostly; the arguments of a type may begin far before their `>`.
+        let mut before = read(64);
+        let ends_a_type = |last: &Token| text[last.range.clone()].starts_with('>');
+        if before.len() < 3 || before.last().is_some_and(ends_a_type) {
+            before = read(512);
         }
-        let before = self.tokens(text, around, near..start);
+        self.is_a_block_behind(text, around, &before, start)
+    }
+
+    /// The same by the tokens before the braces, the last two at least.
+    fn is_a_block_behind(
+        &self,
+        text: &str,
+        around: Option<usize>,
+        before: &[Token],
+        start: usize,
+    ) -> bool {
         let word = |back: usize| {
             let at = before.len().checked_sub(back)?;
             Some((&text[before[at].range.clone()], before[at].kind))
@@ -468,7 +486,7 @@ impl Structure {
                 Some(next) if next.kind == TokenKind::Operator && word(next) == ";" => false,
                 Some(next) if kind_of(token) == Some(Kind::Braces) => {
                     let apart = is_a_line_apart(token, next);
-                    let is_a_block = !script || self.is_a_block_token(text, token);
+                    let is_a_block = !script || self.is_a_block_token(text, &tokens[..=at]);
                     let goes_on = script && goes_on_after_braces(word(next), next.kind, apart);
                     let is_the_end_of_do = word(next) == "while" && word(&tokens[first]) == "do";
                     (is_a_block || apart) && !goes_on && !is_the_end_of_do
@@ -494,11 +512,19 @@ impl Structure {
         found
     }
 
-    fn is_a_block_token(&self, text: &str, token: &Token) -> bool {
+    /// Whether the last of the tokens is a block. What was read before it is not read again.
+    fn is_a_block_token(&self, text: &str, tokens: &[Token]) -> bool {
+        let Some((token, before)) = tokens.split_last() else {
+            return false;
+        };
         let TokenKind::Node(node) = token.kind else {
             return false;
         };
-        self.is_a_block(text, self.parent(node), token.range.start)
+        let (around, start) = (self.parent(node), token.range.start);
+        match before.len() {
+            0..3 => self.is_a_block(text, around, start),
+            _ => self.is_a_block_behind(text, around, before, start),
+        }
     }
 
     /// The parts around a place, the innermost first: the statement or the element it is in, the one that one is in, and
