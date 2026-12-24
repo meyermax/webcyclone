@@ -115,12 +115,18 @@ pub struct Tab {
 
 impl Tab {
     /// A tab for a file that was read, as version `version`.
-    pub fn new(id: u64, opened: Opened, language: String, version: u32) -> Self {
+    pub fn new(
+        id: u64,
+        opened: Opened,
+        language: String,
+        indentation: Indentation,
+        version: u32,
+    ) -> Self {
         let Opened {
             name,
             file,
             read,
-            indentation,
+            indents: _,
             end_of_line,
         } = opened;
         let ReadFile {
@@ -492,11 +498,17 @@ mod tests {
             name: "a.ts".into(),
             file: "/a.ts".into(),
             read,
-            indentation: DEFAULT_INDENTATION,
+            indents: Default::default(),
             end_of_line: None,
         };
         let store = DocumentStore::new();
-        let mut tab = Tab::new(1, opened, "typescript".into(), store.next_version());
+        let mut tab = Tab::new(
+            1,
+            opened,
+            "typescript".into(),
+            DEFAULT_INDENTATION,
+            store.next_version(),
+        );
         tab.publish(&store);
         tab.anchor = (end, 1000);
         tab.edit.set_selection(end, end);

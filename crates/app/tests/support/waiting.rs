@@ -16,23 +16,10 @@ pub fn commands() -> impl Iterator<Item = &'static str> {
 }
 
 /// The part `find`.
-const FIND: &[&str] = &[
-    "editor.find cmd-f",
-    "editor.find-next cmd-g",
-    "editor.find-previous cmd-shift-g",
-    "editor.replace cmd-r",
-];
+const FIND: &[&str] = &[];
 
 /// The part `carets`.
-const CARETS: &[&str] = &[
-    "editor.extend-selection alt-up",
-    "editor.match-brace ctrl-m",
-    "editor.select-all-occurrences ctrl-cmd-g",
-    "editor.select-next-occurrence ctrl-g",
-    "editor.shrink-selection alt-down",
-    "editor.toggle-column-selection cmd-*",
-    "editor.unselect-occurrence ctrl-shift-g",
-];
+const CARETS: &[&str] = &[];
 
 /// The part `typing`.
 const TYPING: &[&str] = &[];

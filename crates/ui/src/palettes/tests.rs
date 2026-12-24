@@ -816,10 +816,10 @@ fn ru6_ui4_the_palette_opens_with_an_empty_query_and_only_once() {
     let mut rt = window(&project);
     press(&mut rt, "cmd-shift-a");
     settle(&mut rt, 2);
-    type_text(&mut rt, "find");
+    type_text(&mut rt, "find a");
     press(&mut rt, "cmd-shift-a");
     let palette = rt.state.palettes.open.as_ref().unwrap();
-    assert_eq!(palette.query.text, "find");
+    assert_eq!(palette.query.text, "find a");
     assert_eq!(
         labels(&rt.state).first().map(String::as_str),
         Some("Find Action")
@@ -1672,10 +1672,7 @@ fn ru6_ui4_what_is_typed_right_after_the_keys_of_the_palette_is_its_query() {
         .as_ref()
         .expect("the palette is open");
     assert_eq!(palette.query.text, "fin");
-    assert_eq!(
-        labels(&rt.state).first().map(String::as_str),
-        Some("Find Action")
-    );
+    assert_eq!(labels(&rt.state).first().map(String::as_str), Some("Find"));
 }
 
 /// UI-4 (`main`: `ui4_an_action_is_available_where_the_focus_was`, `ui4_an_action_from_the_palette_sees_the_focus_that_was`):

@@ -298,7 +298,10 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 super::groups::undone(&mut s.editor, id);
             }
         })
-        .on_input_selection(|s: &mut State, _tx: &mut Tx| s.editor.touched())
+        .on_input_selection(|s: &mut State, _tx: &mut Tx| {
+            super::carets::rectangle::dragged(&mut s.editor);
+            s.editor.touched();
+        })
         // What is shown at the caret takes its keys before the field does (NAV-2).
         .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
             // The field takes Enter with every modifier, so the keymap sees it here first: Alt+Enter is Show Context

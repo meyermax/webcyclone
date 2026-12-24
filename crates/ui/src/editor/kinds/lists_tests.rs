@@ -71,6 +71,31 @@ fn e52_a_file_is_typed_on_with_its_own_indentation() {
     assert_eq!(indentation(&rt), "3 spaces");
 }
 
+/// The settings are about the files that say nothing, and may keep the text of a file from saying it.
+#[test]
+fn e52_the_settings_say_the_indentation_of_the_other_files() {
+    let project = |settings: &str| {
+        let project = TestProject::new()
+            .settings(&format!("[editor]\nautosave = false\n{settings}"))
+            .file(".editorconfig", "[*.css]\nindent_style = space\n")
+            .file("a.css", "a\n")
+            .file("none.ts", "one\n")
+            .file("two.ts", "if (a) {\n  b();\n}\n");
+        let mut rt = window(&project);
+        let said = ["none.ts", "two.ts", "a.css"].map(|name| {
+            open(&mut rt, name);
+            indentation(&rt)
+        });
+        (project, said)
+    };
+    let (_project, said) = project("indent-size = 3\nindent-with-tabs = true\n");
+    assert_eq!(said, ["Tab", "2 spaces", "3 spaces"]);
+    let (_project, said) = project("indent-size = 8\ndetect-indents = false\n");
+    assert_eq!(said, ["8 spaces", "8 spaces", "8 spaces"]);
+    let (_project, said) = project("indent-size = 99\n");
+    assert_eq!(said, ["4 spaces", "2 spaces", "4 spaces"]);
+}
+
 #[test]
 fn e52_the_item_of_the_status_bar_changes_the_indentation() {
     let (_project, mut rt) = started(&[("two.ts", "if (a) {\n  b();\n}\n")]);
