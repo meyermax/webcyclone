@@ -79,7 +79,7 @@ struct Around {
 }
 
 impl Seen {
-    fn of(all: &[ElementInfo], visible: bool) -> Self {
+    pub(crate) fn of(all: &[ElementInfo], visible: bool) -> Self {
         let mut seen = Self {
             size: all
                 .first()
