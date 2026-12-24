@@ -328,7 +328,7 @@ fn open(editor: &mut Editor, file: &str) {
 }
 
 /// Opens a file at a place, as every jump does.
-pub(super) fn open_place(editor: &mut Editor, place: &Location) {
+pub(in crate::editor) fn open_place(editor: &mut Editor, place: &Location) {
     open_with(editor, open_arguments(place));
 }
 
@@ -426,7 +426,7 @@ pub(super) fn hint(s: &State) -> Option<(Offsets<usize>, El)> {
 
 /// The path of a file as a person reads it: one in a package from the name of the package, another one outside of the
 /// project by its name.
-fn shown_path(path: &str) -> &str {
+pub(in crate::editor) fn shown_path(path: &str) -> &str {
     const PACKAGES: &str = "node_modules/";
     if let Some(at) = path.rfind(PACKAGES) {
         return &path[at + PACKAGES.len()..];

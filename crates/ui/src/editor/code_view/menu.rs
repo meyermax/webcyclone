@@ -6,7 +6,7 @@ use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
 use webcyclone_core::api::values::Value;
 use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
-use super::settings;
+use super::{definition, settings};
 use crate::{
     editor::{
         kinds::level::{self, Level},
@@ -36,6 +36,8 @@ pub enum Act {
     Set(&'static str, Value),
     /// How many of the problems the file in front shows.
     Highlight(Level),
+    /// A place of Quick Definition is shown.
+    Definition(usize),
     /// What a button of Quick Documentation does.
     Documentation(documentation::Button),
 }
@@ -139,6 +141,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         }
         Some(Act::Set(key, value)) => settings::set(s, key, value),
         Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
+        Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
         None => {}
     }

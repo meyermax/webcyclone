@@ -9,8 +9,8 @@ use webcyclone_core::api::{
 };
 
 use super::{
-    breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
-    whitespaces, wraps, zoom,
+    breadcrumbs, corner, definition, folding, folding::view as folds, lines, margin, marks, sticky,
+    usages, whitespaces, wraps, zoom,
 };
 use crate::{
     editor::language::{documentation, parameters},
@@ -20,6 +20,14 @@ use crate::{
 
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
+    (
+        definition::QUICK_DEFINITION,
+        "editor.code_view.commands.quick_definition",
+    ),
+    (
+        definition::QUICK_TYPE_DEFINITION,
+        "editor.code_view.commands.quick_type_definition",
+    ),
     (
         marks::GO_TO_SUPER_METHOD,
         "editor.code_view.commands.go_to_super_method",
