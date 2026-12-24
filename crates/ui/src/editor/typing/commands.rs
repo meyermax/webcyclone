@@ -175,19 +175,22 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    let choices = LineGoes::CHOICES.map(|choice| SettingChoice {
+    let titles = [
+        "editor.typing.settings.paste_copied_line_above",
+        "editor.typing.settings.paste_copied_line_below",
+        "editor.typing.settings.paste_copied_line_at_the_caret",
+    ];
+    let choices = LineGoes::CHOICES.into_iter().zip(titles);
+    let choices = choices.map(|(choice, title_key)| SettingChoice {
         value: Value::Text(choice.into()),
-        title_key: format!(
-            "editor.typing.settings.paste_copied_line_{}",
-            choice.replace('-', "_")
-        ),
+        title_key: title_key.into(),
     });
     let paste_copied_line = Setting {
         key: PASTE_COPIED_LINE.into(),
         kind: ValueKind::Text,
         default: Value::Text(LineGoes::CHOICES[0].into()),
         description_key: "editor.typing.settings.paste_copied_line".into(),
-        choices: choices.into(),
+        choices: choices.collect(),
         program: false,
     };
     commands
