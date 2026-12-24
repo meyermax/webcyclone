@@ -54,6 +54,11 @@ impl Stops {
         self.ways.is_empty()
     }
 
+    /// The text the places are of.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     pub fn clear(&mut self) {
         self.ways.clear();
     }

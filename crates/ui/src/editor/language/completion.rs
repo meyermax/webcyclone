@@ -29,6 +29,14 @@ pub(crate) struct Shown {
     first: usize,
     /// What was typed since `start`.
     pub query: String,
+    /// The person asked for it by the command, it did not open by itself (E41).
+    pub is_asked: bool,
+    /// The person moved through it: the chosen item is theirs (E41).
+    pub is_moved: bool,
+    /// The names in the order of the letters, not in the one of the provider (E20).
+    pub by_name: bool,
+    /// Whether the menu of the button of the options is open (E20).
+    pub options: bool,
 }
 
 pub(crate) struct Item {
@@ -91,6 +99,10 @@ impl Shown {
             selected: 0,
             first: 0,
             query: String::new(),
+            is_asked: false,
+            is_moved: false,
+            by_name: false,
+            options: false,
         }
     }
 
@@ -101,11 +113,16 @@ impl Shown {
         self.query = query.to_owned();
         // On every letter, over every item the provider sent (hundreds, thousands with the names for
         // automatic imports): the ranks borrow the texts of the items, nothing is copied (step 13).
+        let by_name = self.by_name;
+        let rank = |item| {
+            let rank = rank(query, item)?;
+            Some(if by_name { rank.by_name() } else { rank })
+        };
         let mut visible: Vec<(Rank<'_>, usize)> = self
             .items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| rank(query, &item.item).map(|rank| (rank, index)))
+            .filter_map(|(index, item)| rank(&item.item).map(|rank| (rank, index)))
             .collect();
         // The index is the last key: no two are equal, the unstable sort gives the order of a stable one.
         visible.sort_unstable();
@@ -135,6 +152,7 @@ impl Shown {
         if count == 0 {
             return;
         }
+        self.is_moved = true;
         let selected = self.selected as isize + step;
         self.selected = selected.rem_euclid(count as isize) as usize;
         self.keep_in_sight();
@@ -191,6 +209,16 @@ struct Rank<'a> {
     fit: u8,
     sort_text: &'a str,
     label: &'a str,
+}
+
+impl Rank<'_> {
+    /// Without the order of the provider: what fits better is still first.
+    fn by_name(self) -> Self {
+        Self {
+            sort_text: "",
+            ..self
+        }
+    }
 }
 
 fn rank<'a>(query: &str, item: &'a CompletionItem) -> Option<Rank<'a>> {
@@ -288,6 +316,27 @@ mod tests {
             incomplete: false,
         };
         Shown::new("p".into(), 1, 10, list, |_| 0..0)
+    }
+
+    /// E20: by name the order of the provider does not count, what fits better is first all the same.
+    #[test]
+    fn e20_the_list_is_in_the_order_of_the_names() {
+        let mut list = shown(vec![
+            item("sum", Some("1")),
+            item("size", Some("2")),
+            item("Sort", Some("0")),
+        ]);
+        let labels = |list: &Shown| {
+            let labels = list.visible.iter();
+            labels
+                .map(|index| list.items[*index].item.label.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(list.refine("s"));
+        assert_eq!(labels(&list), ["sum", "size", "Sort"]);
+        list.by_name = true;
+        assert!(list.refine("s"));
+        assert_eq!(labels(&list), ["size", "sum", "Sort"]);
     }
 
     /// Step 13 of stage 2: an answer has hundreds of items with the same two ranges; each is counted in

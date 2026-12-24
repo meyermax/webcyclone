@@ -15,7 +15,7 @@ pub mod prose;
 pub mod sample;
 pub mod scenes;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 pub mod tools;
 pub mod view;
 pub mod windows;
@@ -24,7 +24,7 @@ use std::{ops::Range as Offsets, sync::Arc, time::Duration};
 
 use rune::{InputPress, Key, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{
-    Answer, Calls, Runtime,
+    Answer, Calls, Runtime, SettingsLayer,
     api::{
         documents::{Document as Record, DocumentEvent},
         errors::ApiError,
@@ -43,11 +43,16 @@ use self::{
     ask::{Question, Questions},
     completion::{Shown, is_part_of_a_name},
 };
-use super::{Editor, sight, tab, text};
-use crate::bell::Bell;
+use super::{Editor, completion::Put, sight, templates, text};
+use crate::{bell::Bell, window::State};
 
 /// The setting: whether the list comes by itself while a name or a trigger character is typed.
 pub const COMPLETE_WHILE_TYPING: &str = "editor.complete-while-typing";
+/// The setting: whether `.`, `(`, `,`, `;` and a space take the chosen item of a list that opened by itself (E41).
+pub const ACCEPT_BY_CHARACTERS: &str = "editor.complete-by-characters";
+/// The settings of the button under the list (E20): the names in the order of the letters, the documentation beside.
+pub const SORT_BY_NAME: &str = "editor.completion-sort-by-name";
+pub const SHOW_DOCUMENTATION: &str = "editor.completion-documentation";
 /// The setting: whether Save and Save All format the document first (ED-6).
 pub const FORMAT_ON_SAVE: &str = "editor.format-on-save";
 
@@ -108,7 +113,7 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
     super::follow_the_front(editor);
     editor.language.tools.note = None;
     match command {
-        COMPLETE => ask_completion(editor, None),
+        COMPLETE => ask_completion(editor, None, true),
         PARAMETER_INFO => ask_signature(editor, SignatureReason::Asked),
         QUICK_DOCUMENTATION => ask_hover(editor, None),
         GO_TO_DECLARATION => tools::go_to(editor, Target::Declaration),
@@ -160,6 +165,7 @@ pub(super) enum Said {
     Completion {
         version: u32,
         word_start: usize,
+        is_asked: bool,
         answer: Result<Option<Answer<CompletionList>>, ApiError>,
     },
     Details {
@@ -202,6 +208,9 @@ pub struct Language {
     resolving: Option<(usize, u32, Question)>,
     signature: Option<SignatureHelp>,
     asking_signature: Option<(u32, Question)>,
+    /// The version with the parentheses that the list put and nothing in them yet: without parameters the caret leaves
+    /// them (E21).
+    called: Option<u32>,
     hover: Option<Hover>,
     asking_hover: Option<Question>,
     /// The byte under the pointer, asked about when the pointer has rested there until the time.
@@ -305,6 +314,11 @@ impl Language {
         self.asking_signature = None;
         self.link.forget();
         shown
+    }
+
+    /// The program moved the caret: it is not a move of the person.
+    pub(super) fn caret_is_at(&mut self, caret: usize) {
+        self.caret = caret;
     }
 
     fn close_list(&mut self) {
@@ -413,7 +427,9 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<String>) {
             .as_ref()
             .is_some_and(|list| list.incomplete)
         {
-            ask_completion(editor, None);
+            let is_asked = editor.language.list.as_ref();
+            let is_asked = is_asked.is_some_and(|list| list.is_asked);
+            ask_completion(editor, None, is_asked);
         } else {
             drop_old_question(editor, &here);
         }
@@ -424,7 +440,7 @@ pub(super) fn text_changed(editor: &mut Editor, typed: Option<String>) {
             .clone()
             .filter(|last| completion_triggers.contains(last));
         if by_itself && (trigger.is_some() || goes_on) {
-            ask_completion(editor, trigger);
+            ask_completion(editor, trigger, false);
         } else {
             drop_old_question(editor, &here);
         }
@@ -466,11 +482,49 @@ pub(super) fn caret_moved(editor: &mut Editor) {
 }
 
 fn completes_while_typing(editor: &Editor) -> bool {
-    let Some(link) = &editor.link else {
-        return false;
+    is_on(editor, COMPLETE_WHILE_TYPING)
+}
+
+/// Whether a setting of the editor that is yes or no is on.
+pub(super) fn is_on(editor: &Editor, setting: &str) -> bool {
+    let link = editor.link.as_ref();
+    let value = link.map(|link| link.settings.get(setting.into()));
+    matches!(value, Some(Ok(Value::Boolean(true))))
+}
+
+/// The button under the list opens the menu of its options, or closes it.
+fn toggle_options(editor: &mut Editor) {
+    if let Some(list) = editor.language.list.as_mut() {
+        list.options = !list.options;
+    }
+}
+
+/// A press in the menu of the options: the setting of the person is the other one, the list follows at once.
+fn toggle_option(s: &mut State, setting: &'static str) {
+    let is_on = !is_on(&s.editor, setting);
+    if let Some(list) = s.editor.language.list.as_mut() {
+        list.options = false;
+        if setting == SORT_BY_NAME {
+            list.by_name = is_on;
+            let query = list.query.clone();
+            list.refine(&query);
+        }
+    }
+    let Some(project) = &s.project else {
+        return;
     };
-    let value = link.settings.get(COMPLETE_WHILE_TYPING.into());
-    !matches!(value, Ok(Value::Boolean(false)))
+    let messages = project.messages.clone();
+    match project
+        .settings
+        .set(SettingsLayer::User, setting, Value::Boolean(is_on))
+    {
+        Ok(call) => project.runtime.spawn(Box::pin(async move {
+            if let Err(error) = call.await {
+                messages.command_failed(error);
+            }
+        })),
+        Err(error) => messages.command_failed(error),
+    }
 }
 
 /// The answer to a question about a text that is gone is of no use: the question is cancelled.
@@ -484,8 +538,9 @@ fn drop_old_question(editor: &mut Editor, here: &Here) {
     }
 }
 
-/// Asks for the list at the caret. The answer replaces the list if the text is still the one asked about.
-pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>) {
+/// Asks for the list at the caret, `is_asked` by the command. The answer replaces the list if the text is still the one
+/// asked about.
+pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>, is_asked: bool) {
     let Some(here) = here(editor).filter(|here| here.one_caret) else {
         return;
     };
@@ -500,6 +555,7 @@ pub(super) fn ask_completion(editor: &mut Editor, trigger: Option<String>) {
         Said::Completion {
             version,
             word_start,
+            is_asked,
             answer: request.await,
         }
     });
@@ -690,12 +746,14 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
         return false;
     };
     let now = here.record.version;
+    let by_name = is_on(editor, SORT_BY_NAME);
     let waits = |question: Option<&Question>| question.is_some_and(|question| question.is(id));
     let language = &mut editor.language;
     match said {
         Said::Completion {
             version,
             word_start,
+            is_asked,
             answer,
         } => {
             if !waits(language.asking.as_ref().map(|(_, question)| question)) {
@@ -713,7 +771,12 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             let offsets = |range: webcyclone_core::api::text::Range| {
                 text::offset(&here.text, range.start)..text::offset(&here.text, range.end)
             };
-            let list = Shown::new(answer.provider, version, word_start, answer.value, offsets);
+            let mut list = Shown::new(answer.provider, version, word_start, answer.value, offsets);
+            list.by_name = by_name;
+            list.is_asked = is_asked;
+            // The rest of a list that came in parts: the person is in it still.
+            let last = language.list.as_ref();
+            list.is_moved = last.is_some_and(|last| last.start == list.start && last.is_moved);
             language.list = Some(list);
             // Refined for the word before the caret; the chosen item is asked about.
             if !refine(editor, &here) {
@@ -756,6 +819,19 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 return false;
             }
             let help = answer.ok().flatten().map(|answer| answer.value);
+            let takes_nothing = help.as_ref().is_some_and(|help| {
+                let mut signatures = help.signatures.iter();
+                signatures.all(|signature| signature.parameters.is_empty())
+            });
+            if language.called.take() == Some(now)
+                && takes_nothing
+                && let Some(id) = editor.front
+                && super::completion::leave_the_empty_call(editor, id)
+            {
+                editor.language.signature = None;
+                return true;
+            }
+            let language = &mut editor.language;
             let changed = language.signature != help;
             language.signature = help;
             changed
@@ -796,12 +872,24 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
 /// Whether it was taken.
 pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     let mods = event.mods;
+    if let Key::Text(typed) = &event.key
+        && !(mods.ctrl || mods.cmd)
+    {
+        return accept_by(editor, typed);
+    }
     let plain = !(mods.shift || mods.ctrl || mods.alt || mods.cmd);
     if !plain {
         return false;
     }
     match event.key {
-        Key::Escape => editor.language.close() | tools::close(editor),
+        Key::Escape => {
+            // The menu of the options is over the list: it goes first.
+            if let Some(list) = editor.language.list.as_mut().filter(|list| list.options) {
+                list.options = false;
+                return true;
+            }
+            editor.language.close() | tools::close(editor)
+        }
         Key::Up if tools::move_pick(editor, -1) => true,
         Key::Down if tools::move_pick(editor, 1) => true,
         Key::Up | Key::Down if editor.language.list.is_some() => {
@@ -814,8 +902,8 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
             }
             true
         }
-        Key::Enter => tools::choose(editor) || accept(editor, false),
-        Key::Tab => accept(editor, true),
+        Key::Enter => tools::choose(editor) || accept(editor, false, Call::Inside),
+        Key::Tab => accept(editor, true, Call::Inside),
         _ => false,
     }
 }
@@ -826,14 +914,61 @@ pub(super) fn press_item(editor: &mut Editor, row: usize) {
         && row < list.visible.len()
     {
         list.selected = row;
-        accept(editor, false);
+        accept(editor, false, Call::Inside);
     }
+}
+
+/// What the parentheses of a function that is chosen are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Call {
+    /// The caret goes into them.
+    Inside,
+    /// The person goes on after them: `.` was typed.
+    After,
+    /// None: the whole name was typed.
+    No,
+}
+
+/// The characters that take the chosen item and go after it (E41).
+const TAKING: [&str; 5] = [".", "(", ",", ";", " "];
+
+/// A character that ends a name takes the chosen item first (E41): in a list the person asked for, and with the setting
+/// in one that opened by itself. Something of the name must be typed, or an item chosen by the arrows. Whether the
+/// character is not to be typed: the `(` that came with the function.
+fn accept_by(editor: &mut Editor, typed: &str) -> bool {
+    if editor.language.list.is_none() || !TAKING.contains(&typed) {
+        return false;
+    }
+    // What was typed since the last frame refines the list first.
+    super::follow_the_front(editor);
+    let by_itself = is_on(editor, ACCEPT_BY_CHARACTERS);
+    let Some(list) = &editor.language.list else {
+        return false;
+    };
+    if !(list.is_asked || by_itself) || list.query.is_empty() && !list.is_moved {
+        return false;
+    }
+    let is_whole = list
+        .chosen()
+        .is_some_and(|item| item.item.label == list.query);
+    let call = match typed {
+        "(" => Call::Inside,
+        _ if is_whole => Call::No,
+        _ => Call::After,
+    };
+    accept(editor, false, call);
+    let front = editor.front();
+    let is_inside = front.is_some_and(|tab| {
+        let caret = tab.edit.focus;
+        tab.edit.text.get(caret.saturating_sub(1)..caret + 1) == Some("()")
+    });
+    typed == "(" && is_inside
 }
 
 /// Enter inserts the chosen item, Tab puts it in the place of the word, with the imports it adds in one step of undo. The
 /// details are asked for when an item is chosen; if they are not there yet, the item goes in without its imports: the
 /// keystroke does not wait. `false` when there is no list.
-pub(super) fn accept(editor: &mut Editor, replace: bool) -> bool {
+pub(super) fn accept(editor: &mut Editor, replace: bool, call: Call) -> bool {
     if editor.language.list.is_none() {
         return false;
     }
@@ -848,48 +983,53 @@ pub(super) fn accept(editor: &mut Editor, replace: bool) -> bool {
     let Some((range, new_text)) = list.edit(version, here.caret, end, replace) else {
         return false;
     };
-    let mut edits = vec![(range.clone(), new_text.clone())];
     let details = list.chosen().and_then(|item| item.details.as_ref());
     // Only what is about the text as it is now.
-    if let Some((_, details)) = details.filter(|(about, _)| *about == version) {
-        for edit in &details.additional_edits {
+    let details = details.filter(|(about, _)| *about == version);
+    let others = details.into_iter().flat_map(|(_, details)| {
+        let edits = details.additional_edits.iter();
+        edits.map(|edit| {
             let offsets = text::offset(&here.text, edit.range.start)
                 ..text::offset(&here.text, edit.range.end);
-            edits.push((offsets, edit.new_text.clone()));
-        }
-    }
-    // Where the caret goes: after the new text, moved by what the other edits did before it.
-    let before: isize = edits[1..]
-        .iter()
-        .filter(|(offsets, _)| offsets.end <= range.start)
-        .map(|(offsets, text)| text.len() as isize - offsets.len() as isize)
-        .sum();
-    let caret = (range.start as isize + before) as usize + new_text.len();
-    let Some(link) = &editor.link else {
+            (offsets, edit.new_text.clone())
+        })
+    });
+    let kind = list.chosen().map(|item| item.item.kind);
+    // An argument that is a function itself is given by its name (E21).
+    let gives_a_function = editor.language.signature().is_some_and(|(label, active)| {
+        active.is_some_and(|active| templates::call::takes_a_function(&label[active]))
+    });
+    let has_call = call != Call::No && !gives_a_function;
+    let parentheses = kind.filter(|_| has_call).and_then(|kind| {
+        let language = &here.record.language;
+        super::completion::with_parentheses(&here.text, language, &range, &new_text, kind)
+    });
+    let is_a_call = parentheses.is_some();
+    let put = parentheses.unwrap_or(Put::Text(new_text));
+    let others = others.collect();
+    let Some(id) = editor.front else {
         return true;
     };
-    let (store, told) = (link.store.clone(), link.told.clone());
-    let Some(tab) = editor.front.and_then(|id| editor.tab_mut(id)) else {
+    if !super::completion::put(editor, id, range, &put, others) {
         return true;
-    };
-    let id = tab.id;
-    tab::apply(&mut tab.edit, &edits);
-    tab.edit.set_caret(caret);
-    if let Some(event) = tab.follow(&store) {
-        told.document_event(&tab.language, event);
     }
-    if let Some(active) = tab.selection(&store) {
-        told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
+    if is_a_call && call == Call::After {
+        super::completion::leave_the_empty_call(editor, id);
+    } else if is_a_call {
+        ask_signature(editor, SignatureReason::Typed("(".into()));
+        editor.language.called = here_version(editor);
+        return true;
     }
-    editor.language.caret = caret;
-    // The new text may have lines, and an import moves every line below it.
-    sight::want(editor, id);
-    editor.touched();
     // The signature of the call that the item may have started.
     if editor.language.signature.is_some() {
         ask_signature(editor, SignatureReason::Moved);
     }
     true
+}
+
+/// The version of the text in front.
+fn here_version(editor: &Editor) -> Option<u32> {
+    editor.front().map(|tab| tab.version)
 }
 
 /// The bytes where the word at the caret starts and ends.
