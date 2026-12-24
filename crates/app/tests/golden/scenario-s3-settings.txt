@@ -241,6 +241,44 @@
                                 "scroll-into-view"
                               ],
                               "role": "label",
+                              "name": "ui.git-in-search-everywhere"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "Default: true"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "checked"
+                              ],
+                              "key": "setting-field-ui.git-in-search-everywhere",
+                              "name": "Show the tab Git in Search Everywhere: branches, tags and commits by their messages and hashes",
+                              "role": "switch"
+                            }
+                          ],
+                          "description": "Show the tab Git in Search Everywhere: branches, tags and commits by their messages and hashes",
+                          "key": "setting-ui.git-in-search-everywhere",
+                          "name": "ui.git-in-search-everywhere"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
                               "name": "ui.search-everywhere-preview"
                             },
                             {

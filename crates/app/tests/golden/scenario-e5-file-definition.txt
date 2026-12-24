@@ -155,6 +155,17 @@
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-todo.window",
+                      "name": "TODO",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-bottom"
@@ -229,6 +240,20 @@
                                       ],
                                       "key": "tool-window-actions-project-tree.project",
                                       "name": "Project"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "role": "button",
+                                      "children": [
+                                        {
+                                          "role": "label",
+                                          "name": "⋮"
+                                        }
+                                      ],
+                                      "key": "tool-window-options-project-tree.project",
+                                      "name": "Options"
                                     },
                                     {
                                       "actions": [
