@@ -256,7 +256,9 @@ fn choose_the_scheme(row: &mut SettingRow, schemes: &[String]) {
         Value::Text(name) => name.clone(),
         _ => String::new(),
     };
-    let known = schemes.iter().find(|name| name.eq_ignore_ascii_case(&current));
+    let known = schemes
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(&current));
     let is_known = current.is_empty() || known.is_some();
     if let Some(known) = known {
         row.value = Value::Text(known.clone());

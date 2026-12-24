@@ -87,9 +87,8 @@ impl Desk {
             let mut written = wanted.iter().filter(|(_, text)| text.is_some());
             written.any(|(other, _)| other.to_lowercase() == name.to_lowercase())
         };
-        let (twins, gone): (Vec<_>, Vec<_>) = gone
-            .map(|(name, _)| name)
-            .partition(|name| is_a_twin(name));
+        let (twins, gone): (Vec<_>, Vec<_>) =
+            gone.map(|(name, _)| name).partition(|name| is_a_twin(name));
         for name in twins {
             remove(name)?;
         }
@@ -153,7 +152,9 @@ fn not_written(directory: &Path, error: &io::Error) -> ApiError {
             "change the color scheme again in a minute",
             "quit WebCyclone, start it again and change the color scheme again",
         ),
-        _ => "allow to write the directory and its files, then change the color scheme again".into(),
+        _ => {
+            "allow to write the directory and its files, then change the color scheme again".into()
+        }
     };
     ErrorCode::SettingsUnwritableFile.error(
         format!("directory {}", directory.display()),

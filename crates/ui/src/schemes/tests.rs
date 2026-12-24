@@ -94,7 +94,10 @@ fn u43_ui108_the_list_goes_into_the_themes_and_back() {
     let mut window = Window::new("");
     let before = focused(&mut window.rt);
     window.press("ctrl-`");
-    assert_eq!(window.list().titles(), ["Theme", "Editor Color Scheme", "Zoom IDE"]);
+    assert_eq!(
+        window.list().titles(),
+        ["Theme", "Editor Color Scheme", "Zoom IDE"]
+    );
     assert_eq!(window.list().highlighted(), Some("Theme"));
     assert_eq!(focused(&mut window.rt).as_deref(), Some(LIST_ID));
     window.press("right");

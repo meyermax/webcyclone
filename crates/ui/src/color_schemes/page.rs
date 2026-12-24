@@ -438,12 +438,9 @@ fn actions(s: &Window, scheme: Option<&Scheme>) -> El {
                 t!("color_scheme.delete"),
                 |s, tx| delete(s, tx),
             ))
-            .child(button(
-                s,
-                DELETE_NO_ID,
-                t!("color_scheme.keep"),
-                |s, tx| leave(s, tx),
-            )),
+            .child(button(s, DELETE_NO_ID, t!("color_scheme.keep"), |s, tx| {
+                leave(s, tx)
+            })),
         Asks::Nothing => {
             let line = line.child(button(
                 s,
@@ -460,17 +457,12 @@ fn actions(s: &Window, scheme: Option<&Scheme>) -> El {
                         .color(look.muted()),
                 );
             }
-            line.child(button(
-                s,
-                RENAME_ID,
-                t!("color_scheme.rename"),
-                |s, tx| {
-                    settle(s);
-                    if let Some(name) = current(s).map(|scheme| scheme.name.clone()) {
-                        ask_the_name(s, name, tx);
-                    }
-                },
-            ))
+            line.child(button(s, RENAME_ID, t!("color_scheme.rename"), |s, tx| {
+                settle(s);
+                if let Some(name) = current(s).map(|scheme| scheme.name.clone()) {
+                    ask_the_name(s, name, tx);
+                }
+            }))
             .child(button(
                 s,
                 DELETE_ID,
