@@ -35,10 +35,7 @@ const CARETS: &[&str] = &[
 ];
 
 /// The part `typing`.
-const TYPING: &[&str] = &[
-    "editor.move-statement-down cmd-shift-down",
-    "editor.move-statement-up cmd-shift-up",
-];
+const TYPING: &[&str] = &[];
 
 /// The part `code_view`.
 const CODE_VIEW: &[&str] = &[];
