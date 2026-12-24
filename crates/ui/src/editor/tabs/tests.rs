@@ -163,7 +163,7 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "Copy Path From Project Root",
         "—",
         "Split Right",
-        "Split and Move Right",
+        "Split and Move Right ⌘\\",
         "Split Down",
         "Split and Move Down",
         "—",
@@ -583,7 +583,7 @@ fn e2_the_menu_splits_the_editors_with_its_tab() {
             assert_eq!(rt.state.editor.groups_shown(), "[b.ts*! c.ts a.ts]");
             assert_eq!(
                 of_the_splits(&mut rt, "b.ts"),
-                "Split Right, Split and Move Right, Split Down, Split and Move Down"
+                "Split Right, Split and Move Right ⌘\\, Split Down, Split and Move Down"
             );
         }
     }
