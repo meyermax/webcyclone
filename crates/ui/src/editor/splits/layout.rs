@@ -451,9 +451,9 @@ impl Layout {
         let id = division.id;
         let mut joined = self.current().clone();
         let halves = [&division.first, &division.second].into_iter();
-        let groups = halves.flat_map(Node::groups);
-        for group in groups.filter(|group| group.id != joined.id) {
-            joined.join(group);
+        let others = halves.flat_map(Node::groups);
+        for other in others.filter(|group| group.id != self.current) {
+            joined.join(other);
         }
         self.edit(|root| {
             root.map(&mut |node| match &node {
