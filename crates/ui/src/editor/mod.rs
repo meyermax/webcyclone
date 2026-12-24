@@ -54,6 +54,7 @@ pub mod sample;
 mod sight;
 pub mod tab;
 pub mod text;
+pub mod typing;
 pub(crate) mod view;
 pub mod views;
 mod words;

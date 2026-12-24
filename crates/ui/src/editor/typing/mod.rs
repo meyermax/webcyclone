@@ -1,0 +1,8 @@
+//! The edits of lines and the typing of code (docs/decisions/0178, the station E3): comments, whole lines, pairs of brackets and
+//! quotes. Everything that changes a text is a pure function of the text and its carets that gives a [`change::Change`]; the
+//! commands and the keys only call it.
+
+pub mod change;
+pub mod comments;
+pub mod lines;
+pub mod scan;
