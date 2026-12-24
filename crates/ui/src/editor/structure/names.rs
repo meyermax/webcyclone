@@ -147,6 +147,27 @@ fn word_before(text: &str, to: usize) -> &str {
     &before[before.len() - start.count()..]
 }
 
+/// Whether a part of the text lies in another one.
+fn is_in(part: &Range<usize>, of: &Range<usize>) -> bool {
+    of.start <= part.start && part.end <= of.end
+}
+
+/// The place behind the `=>` that follows a place; `with_a_type`: the type of what is returned may stand before it.
+fn behind_an_arrow(text: &str, from: usize, with_a_type: bool) -> Option<usize> {
+    let after = text[from..].trim_start();
+    let at = text.len() - after.len();
+    if after.starts_with("=>") {
+        return Some(at + 2);
+    }
+    if !with_a_type || !after.starts_with(':') {
+        return None;
+    }
+    let mut letters = after.char_indices();
+    let near = letters.nth(200).map_or(after.len(), |(at, _)| at);
+    let arrow = after[..near].find("=>")?;
+    (!after[..arrow].contains([';', '\n'])).then_some(at + arrow + 2)
+}
+
 impl Structure {
     /// The places of what is at the caret: of a name, of the ways out of a function for `return` and `throw`, of the
     /// places it waits for `await`. Nothing for the other words, in a string and in a comment.
@@ -166,12 +187,17 @@ impl Structure {
             let members = all(0..text.len()).filter(|place| self.is_member(text, place));
             members.take(MOST).collect()
         } else {
-            let block = self.block_that_declares(text, word, name.start);
-            let range = block.map_or(0..text.len(), |node| self.reach(text, node));
-            let names = all(range).filter(|place| !self.is_member(text, place));
-            // Another variable of the same name in a block inside.
-            names
-                .filter(|place| self.block_that_declares(text, word, place.start) == block)
+            let names = |range| all(range).filter(|place| !self.is_member(text, place));
+            let (range, others) = self.known_around(text, &name, &names);
+            // Another variable of the same name is known in a part of the text inside.
+            let is_another = |place: &Range<usize>| {
+                let after = others.partition_point(|other| other.end <= place.start);
+                others
+                    .get(after)
+                    .is_some_and(|other| other.start <= place.start)
+            };
+            names(range)
+                .filter(|place| !is_another(place))
                 .take(MOST)
                 .collect()
         };
@@ -261,8 +287,10 @@ impl Structure {
         if DECLARES.contains(&word) || word == "catch" {
             return true;
         }
-        // `function* name`.
-        if before(text, name.start).ends_with("function*") {
+        // `function* name`, `name => …`.
+        if before(text, name.start).ends_with("function*")
+            || behind_an_arrow(text, name.end, false).is_some()
+        {
             return true;
         }
         let Some(mut holder) = self.holder(name) else {
@@ -323,18 +351,7 @@ impl Structure {
     /// nor a default value.
     fn are_parameters(&self, text: &str, node: usize, name: &Range<usize>) -> bool {
         let range = self.nodes[node].range();
-        let after = text[range.end..].trim_start();
-        let is_an_arrow = after.starts_with("=>")
-            || after.starts_with(':') && {
-                let near = after
-                    .char_indices()
-                    .nth(200)
-                    .map_or(after.len(), |(at, _)| at);
-                let after = &after[..near];
-                after
-                    .find("=>")
-                    .is_some_and(|arrow| !after[..arrow].contains([';', '\n']))
-            };
+        let is_an_arrow = behind_an_arrow(text, range.end, true).is_some();
         let begins_a_body = {
             let parent = self.parent(node);
             let mut next = self.children(parent, range.end..text.len().min(range.end + 512));
@@ -361,28 +378,113 @@ impl Structure {
             .any(|token| matches!(&text[token.range.clone()], ":" | "="))
     }
 
-    /// The innermost block around a place that declares a name; `None`: the text, or nothing here does.
-    fn block_that_declares(&self, text: &str, word: &str, place: usize) -> Option<usize> {
-        let mut at = self.around(&(place..place + word.len()));
-        while let Some(node) = at {
-            if self.nodes[node].kind == Kind::Braces
-                && self.separated(text, Some(node)) == Some(Separated::AsStatements)
-            {
-                let reach = self.reach(text, node);
-                let mut inside = words(text, word, reach.clone());
-                let is_declared = inside.any(|name| {
-                    self.is_code(name.start)
-                        && self.block_of(text, &name) == Some(node)
-                        && !self.is_member(text, &name)
-                        && self.is_declared_at(text, &name)
-                });
-                if is_declared {
-                    return Some(node);
-                }
+    /// The part of the text where the variable at a place is known, and the parts inside of it, in their order, where
+    /// another one of the same name is. `names`: its places in a part of the text. The blocks around the place are looked
+    /// through from the innermost one, so that a short name of a function does not cost a look through the whole file.
+    fn known_around<Names: Iterator<Item = Range<usize>>>(
+        &self,
+        text: &str,
+        place: &Range<usize>,
+        names: &impl Fn(Range<usize>) -> Names,
+    ) -> (Range<usize>, Vec<Range<usize>>) {
+        let mut at = self.block_of(text, place);
+        loop {
+            let is_a_block = |node| {
+                self.nodes[node].kind == Kind::Braces
+                    && self.separated(text, Some(node)) == Some(Separated::AsStatements)
+            };
+            while let Some(node) = at.filter(|node| !is_a_block(*node)) {
+                at = self.parent(node);
             }
-            at = self.parent(node);
+            let whole = 0..text.len();
+            let reach = at.map_or(whole.clone(), |node| self.reach(text, node));
+            let declared = names(reach).filter(|name| self.is_declared_at(text, name));
+            let mut known: Vec<_> = declared.map(|name| self.known_in(text, &name)).collect();
+            let around = known.iter().filter(|of| is_in(place, of));
+            let here = around.min_by_key(|of| of.len()).cloned();
+            if let (None, Some(node)) = (&here, at) {
+                at = self.parent(node);
+                continue;
+            }
+            let here = here.unwrap_or(whole);
+            known.retain(|of| is_in(of, &here) && *of != here);
+            known.sort_by_key(|of| (of.start, std::cmp::Reverse(of.end)));
+            // The parts lie one in another or apart: the outer ones are enough.
+            let mut end = 0;
+            known.retain(|of| {
+                let is_outer = of.start >= end;
+                end = end.max(of.end);
+                is_outer
+            });
+            return (here, known);
         }
-        None
+    }
+
+    /// The part of the text where a name is known that is declared at a place: the expression of an arrow function, the
+    /// block around the place or behind the parameters it is in, the whole text.
+    fn known_in(&self, text: &str, name: &Range<usize>) -> Range<usize> {
+        let of_an_arrow = self.expression_of(text, name);
+        of_an_arrow.unwrap_or_else(|| {
+            let block = self.block_of(text, name);
+            block.map_or(0..text.len(), |node| self.reach(text, node))
+        })
+    }
+
+    /// The arrow function without a block that has a name among its parameters: `(name) => …`, `name => …`.
+    fn expression_of(&self, text: &str, name: &Range<usize>) -> Option<Range<usize>> {
+        let mut level = self.around(name);
+        let mut start = name.start;
+        let mut behind = behind_an_arrow(text, name.end, false);
+        while behind.is_none() {
+            let node = level?;
+            level = self.parent(node);
+            match self.nodes[node].kind {
+                Kind::Parentheses => {
+                    let range = self.nodes[node].range();
+                    start = range.start;
+                    behind = Some(behind_an_arrow(text, range.end, true)?);
+                }
+                // A name taken out of an object or of a list.
+                Kind::Braces | Kind::Brackets
+                    if self.separated(text, Some(node)) == Some(Separated::ByCommas) => {}
+                _ => return None,
+            }
+        }
+        if next_byte(text, behind?) == b'{' {
+            return None;
+        }
+        Some(start..self.end_of_a_part(text, level, start))
+    }
+
+    /// Where the statement or the element of a list ends that begins at a place right in a node.
+    fn end_of_a_part(&self, text: &str, level: Option<usize>, start: usize) -> usize {
+        let end = level.map_or(text.len(), |node| self.nodes[node].inside().end);
+        let is_a_list = self.separated(text, level) != Some(Separated::AsStatements);
+        let mut near = 512;
+        loop {
+            let mut limit = (start + near).min(end);
+            while !text.is_char_boundary(limit) {
+                limit -= 1;
+            }
+            let tokens = self.tokens(text, level, start..limit);
+            let found = if is_a_list {
+                let mut signs = tokens.iter();
+                signs
+                    .find(|token| matches!(&text[token.range.clone()], "," | ";"))
+                    .map(|token| token.range.start)
+            } else {
+                // The last one may go on behind the limit.
+                let statements = self.statements(text, &tokens, true);
+                (statements.len() > 1).then(|| statements[0].end)
+            };
+            if let Some(found) = found {
+                return found;
+            }
+            if start + near >= end {
+                return end;
+            }
+            near *= 4;
+        }
     }
 
     /// The text where the names of a block are known: the block, the parameters before it too.
@@ -420,6 +522,12 @@ impl Structure {
     /// The block whose names a place declares: the one around it, or the one behind the parameters it is in.
     fn block_of(&self, text: &str, name: &Range<usize>) -> Option<usize> {
         let mut at = self.around(name);
+        // `name => {`.
+        let behind = behind_an_arrow(text, name.end, false);
+        if let Some(behind) = behind.filter(|behind| next_byte(text, *behind) == b'{') {
+            let mut next = self.children(at, behind..text.len().min(behind + 512));
+            return next.next();
+        }
         while let Some(node) = at {
             if self.nodes[node].kind == Kind::Braces
                 && self.separated(text, Some(node)) == Some(Separated::AsStatements)
