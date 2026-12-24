@@ -966,14 +966,14 @@ fn rs3_ui6_the_pages_are_chosen_by_the_keyboard() {
     assert_eq!(window.view().page(), Some(&outer), "the first one");
     let whole = window.tree();
     press_keys(&mut window.rt, "left");
-    assert_eq!(window.tree().len() + 3, whole.len(), "its pages are hidden");
+    assert_eq!(window.tree().len() + 4, whole.len(), "its pages are hidden");
     press_keys(&mut window.rt, "right");
     assert_eq!(window.tree(), whole);
     press_keys(&mut window.rt, "right");
     assert_eq!(window.view().page(), Some(&Page::FIRST), "into it");
     press_keys(&mut window.rt, "left");
     assert_eq!(window.view().page(), Some(&outer), "out of it");
-    for _ in 0..4 {
+    for _ in 0..5 {
         press_keys(&mut window.rt, "down");
     }
     assert_eq!(window.view().page(), Some(&Page::KEYMAP));
