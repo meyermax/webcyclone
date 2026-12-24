@@ -326,6 +326,16 @@ mod tests {
         }
     }
 
+    /// E44: each comparison expects the type of its other side.
+    #[test]
+    fn e44_a_comparison_expects_the_other_side() {
+        for sign in ["==", "===", "!=", "!==", "<", ">", "<=", ">="] {
+            let code = format!("if (kind {sign} |");
+            assert_eq!(at(&code), Some(Expected::OfName(4)), "{code}");
+        }
+        assert_eq!(at("if (1 + (a) === |"), None, "the other side is no name");
+    }
+
     /// E44: `return` expects the result of its function, over the blocks between them; what an async one promises.
     #[test]
     fn e44_a_return_expects_the_result_of_its_function() {
@@ -348,6 +358,7 @@ mod tests {
         for (words, is, gives) in [
             ("```tsx\nconst a: string\n```\nIts name", "string", None),
             ("(property) Shape.area: number", "number", None),
+            ("(local var) a: string", "string", None),
             ("(parameter) go: (a: A) => B", "(a: A) => B", Some("B")),
             (
                 "(method) Map<string, A>.get(key: string): A | undefined",
@@ -418,5 +429,6 @@ mod tests {
         assert_eq!(place_of(&text, "late", start), text.find("late"));
         assert_eq!(place_of(&text, "x", start), text.find("x."));
         assert_eq!(place_of(&text, "nobody", start), None);
+        assert_eq!(place_of("go(); 'a'", "a", 3), None, "only in a string");
     }
 }

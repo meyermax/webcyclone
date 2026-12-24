@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(value("user()"), known("ann"));
         assert_eq!(value("fileName()"), known("Card.view.tsx"));
         assert_eq!(value("fileNameWithoutExtension()"), known("Card"));
-        for text in ["item", "a (b)", "date(1)", ""] {
+        for text in ["item", "a (b)", "date(1)", "", "()", "go there(\"a\")"] {
             assert_eq!(value(text), Value::Asked(text.into()), "{text}");
             assert_eq!(unknown_function(text), None, "{text}");
         }
@@ -391,6 +391,14 @@ mod tests {
         }
         let out = named("iter").expanded(PLAIN, "", &around());
         assert_eq!(out.text, "for (const item of items) {\n  \n}");
+        for (name, first) in [
+            ("fori", "for (let i = 0; i < count; i++) {"),
+            ("itar", "for (let i = 0; i < items.length; i++) {"),
+            ("ritar", "for (let i = items.length - 1; i >= 0; i--) {"),
+        ] {
+            let out = named(name).expanded(PLAIN, "", &around());
+            assert_eq!(out.text.lines().next(), Some(first), "{name}");
+        }
         let out = named("rafce").expanded(PLAIN, "", &around());
         assert!(out.text.starts_with("const Card = () => {") && out.stops.is_empty());
     }

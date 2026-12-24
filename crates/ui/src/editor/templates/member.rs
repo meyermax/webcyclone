@@ -581,6 +581,7 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
         ];
         assert_eq!(base.parents, parents);
         assert_eq!(declaration_of(PARENT, "Bas"), None);
+        assert_eq!(declaration_of("classBase; class Base {}", "Base"), Some(17));
         assert_eq!(declaration_of(PARENT, "Named"), None, "only named there");
     }
 
@@ -666,11 +667,15 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
   @Input() first(): { a: 1 } { return x; }
   @lib.bound second<F extends () => void>(run: F): () => void { return run; }
   [Symbol.iterator]() { return 1; }
-  "quoted"() { return 2; }
+  "quoted"() {
+    return 2;
+  }
   field: { now: string }
   third(): void {}
   list = [1, 2]
   fourth() { return 4; }
+  fifth(): () => { a: A } { return 5; }
+  sixth(): A | { b: B } { return 6; }
 }"#;
         let found = declared(text, "class ".len()).expect("its body");
         let all: Vec<String> = found
@@ -685,6 +690,8 @@ export abstract class Base<T, K extends string = "a;b"> extends lib.Root<T[]> im
                 "second<F extends () => void>(run: F): () => void",
                 "third(): void",
                 "fourth()",
+                "fifth(): () => { a: A }",
+                "sixth(): A | { b: B }",
             ]
         );
         assert!(

@@ -134,7 +134,7 @@ fn statement_of(text: &str, expression: &Range<usize>) -> Option<Range<usize>> {
     let is_a_part = {
         // `a` and, on the next line, `+ b`: the statement began above.
         let above = text[..start].trim_end();
-        let is_above = above.len() < start && text[above.len()..start].contains('\n');
+        let is_above = text[above.len()..start].contains('\n');
         is_above && above.ends_with(['+', '-', '*', '%', '=', '&', '|', '?', ':', ',', '(', '['])
     };
     (is_an_expression && !is_a_part).then_some(start..expression.end)
@@ -318,6 +318,7 @@ mod tests {
                 "list.fori|",
                 "for (let «i» = 0; i < list.length; i++) {\n  \n}",
             ),
+            ("a.null|", "if (a === null) {\n  |\n}"),
             ("a.notnull|", "if (a !== null) {\n  |\n}"),
             ("a.undefined|", "if (a === undefined) {\n  |\n}"),
             ("x = a.b.not|;", "x = !a.b|;"),
@@ -394,6 +395,8 @@ mod tests {
             ("\"a b\"", "b"),
             ("[1]", "value"),
             ("list.total", "total"),
+            ("getTrue()", "value"),
+            ("getDefault()", "value"),
         ] {
             assert_eq!(name_for(code), name, "{code}");
         }

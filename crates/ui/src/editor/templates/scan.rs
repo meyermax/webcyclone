@@ -120,6 +120,8 @@ pub fn chain(text: &str, end: usize) -> Option<Range<usize>> {
                 break;
             }
             b'`' if joined => string_start(text, start - 1)?,
+            // The dots of a spread are no part of what is spread.
+            b'.' if text[..start].ends_with("...") => break,
             b'.' if start < end => {
                 let dot = start - 1;
                 let dot = dot - usize::from(dot > 0 && bytes[dot - 1] == b'?');
@@ -141,20 +143,18 @@ pub fn chain(text: &str, end: usize) -> Option<Range<usize>> {
             start = next;
             break;
         }
-        // `if (a)`, `return [b]`: the word before a bracket is no part of the expression.
-        if joined && last != b'.' && is_a_keyword(&text[next..start]) {
-            break;
-        }
         start = next;
     }
-    if start == end || is_a_keyword(&text[start..end]) {
+    if start == end {
         return None;
     }
+    // `if(a)`, `return[b]`: the word before a bracket is no part of the expression.
     let first = name_end(text, start);
     if is_a_keyword(&text[start..first]) {
-        let rest = &text[first..end];
-        start = first + rest.len() - rest.trim_start().len();
+        start = first;
     }
+    let rest = &text[start..end];
+    start += rest.len() - rest.trim_start().len();
     for word in ["new", "await"] {
         let before = text[..start].trim_end_matches(' ');
         let from = name_start(before, before.len());
@@ -316,11 +316,21 @@ mod tests {
             ("return new Shape(a, b)", "new Shape(a, b)"),
             ("return (a)", "(a)"),
             ("return a", "a"),
+            ("return[a]", "[a]"),
+            ("f(...items", "items"),
+            ("x = .5", ".5"),
+            (".5", ".5"),
+            ("x = !(a)", "(a)"),
+            ("if (x) {}(a)", "(a)"),
             ("if (await load(`${a}`)", "await load(`${a}`)"),
             ("f(\"it's\"", "\"it's\""),
             ("say user!", "user!"),
             ("const привет", "привет"),
             ("({ a: 1 }", "{ a: 1 }"),
+            ("x = 'it\\'s'", "'it\\'s'"),
+            ("x = `a\nb`", "`a\nb`"),
+            ("x = tag`a`.b", "tag`a`.b"),
+            ("x = _a.$b", "_a.$b"),
             (
                 "b\nlist\n  .map(f)\n  .sort()",
                 "list\n  .map(f)\n  .sort()",
@@ -328,7 +338,7 @@ mod tests {
         ] {
             assert_eq!(chain_of(code), Some(found), "{code}");
         }
-        for code in ["", "a + ", "return", "a)"] {
+        for code in ["", "a + ", "return", "a)", "a.", "b'", "x = 'a\nb'"] {
             assert_eq!(chain_of(code), None, "{code}");
         }
         // A name goes on after the place that is asked about.
@@ -361,6 +371,7 @@ mod tests {
         for (code, is_in) in [
             ("a = 'b|c'", true),
             ("a = 'b|", true),
+            ("a = '|", true),
             ("a = 'b'|", false),
             ("a // b|", true),
             ("a /* b */|", false),
@@ -372,6 +383,40 @@ mod tests {
             let at = code.find('|').unwrap();
             assert_eq!(is_in_words(&code.replace('|', ""), at), is_in, "{code}");
         }
+    }
+
+    /// E47: a string ends at its quote that has no backslash before it, or with its line; a comment at its own end.
+    #[test]
+    fn e47_the_end_of_a_string_and_of_a_comment() {
+        for (code, end) in [
+            ("'a\\'b' c", 6),
+            ("'a\nb'", 2),
+            ("`a\nb` c", 5),
+            ("'a", 2),
+            ("'a\\", 3),
+            ("// a\nb", 4),
+            ("// a", 4),
+            ("/* a */b", 7),
+            ("/* a", 4),
+            ("/ a", 1),
+            ("привет", 2),
+        ] {
+            assert_eq!(after(code, 0), end, "{code}");
+        }
+    }
+
+    /// E47: only the near text is looked at, and it begins with a whole character.
+    #[test]
+    fn e47_a_long_text_is_looked_at_near_the_caret() {
+        let line = "€".repeat(6000);
+        assert!(!is_in_words(&line, line.len()));
+        let lines = "€aa\n".repeat(4000);
+        assert!(!is_in_words(&lines, lines.len()));
+        let comment = format!("{line} // a");
+        assert!(is_in_words(&comment, comment.len()));
+        // What was opened further away is not known.
+        let far = format!("/*\n{lines}");
+        assert!(!is_in_words(&far, far.len()));
     }
 
     /// E46: a character is found outside of brackets, strings and comments, and not after the end of the block.
