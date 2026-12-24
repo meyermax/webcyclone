@@ -138,6 +138,7 @@ pub(in crate::editor) enum Found {
         range: Range,
         actions: Vec<Answer<CodeAction>>,
         created: Vec<Create>,
+        all: Option<FixAll>,
     },
     /// What was made of an unknown name, for the text in front (N15).
     Written(generate::create::Written),
@@ -647,6 +648,9 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let unknown = (wanted == Wanted::List && is_here)
         .then(|| generate::create::unknown(editor))
         .flatten();
+    let such = (wanted == Wanted::List)
+        .then(|| intentions::such_places(editor, range))
+        .flatten();
     ask(editor, move |_| async move {
         let version = asked.record.version;
         let created = match unknown {
@@ -667,12 +671,18 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`). The editor may have
             // more to offer than none.
             Ok(actions) if wanted == Wanted::List => {
+                let (calls, record) = (&services.calls, asked.record);
+                let all = match such {
+                    Some(places) => intentions::fix_all(calls, &record, &actions, places).await,
+                    None => None,
+                };
                 return Found::Actions {
                     version,
-                    record: asked.record,
+                    record,
                     range,
                     actions,
                     created,
+                    all,
                 };
             }
             Err(_) if !created.is_empty() => {
@@ -682,6 +692,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
                     range,
                     actions: Vec::new(),
                     created,
+                    all: None,
                 };
             }
             Ok(mut actions) if !actions.is_empty() => {
@@ -1085,12 +1096,13 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             range,
             actions,
             created,
+            all,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let entries = intentions::entries(editor, actions, created, range);
+            let entries = intentions::entries(editor, actions, created, all, range);
             if entries.is_empty() {
                 say(editor, t!("editor.tools.no_actions").into_owned());
                 return true;

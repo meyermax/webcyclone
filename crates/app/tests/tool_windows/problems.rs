@@ -11,7 +11,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_ui::{
     State,
-    editor::language::windows::PROBLEMS_WINDOW,
+    editor::{language::windows::PROBLEMS_WINDOW, problems::intentions::PREVIEW_CARD},
     testing::{TestProject, click, open_file, press_keys, select, settle, wait_until},
     tool_windows::{action_key, content_tab_key},
 };
@@ -430,6 +430,15 @@ fn n44_inspect_code_runs_eslint_of_the_project() {
     });
     let pick = rt.state.editor.language.tools.pick().expect("the list");
     assert_eq!(pick.rows[0].0, "ESLint: fix 'prefer-const'");
+    // What the fix changes is beside the list before it is chosen.
+    for _ in 0..2_000 {
+        if rt.find(PREVIEW_CARD).is_some() {
+            break;
+        }
+        settle(&mut rt, 1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(rt.find(PREVIEW_CARD).is_some());
     let answer = project.root().join("node_modules/eslint/bin/answer");
     std::fs::write(answer, "[]").expect("written");
     press_keys(&mut rt, "enter");

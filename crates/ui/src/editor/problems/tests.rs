@@ -587,7 +587,7 @@ fn n14_the_bulb_beside_the_line_of_the_caret() {
     assert!(rt.find(BULB).is_none());
 }
 
-/// An action whose edits the provider only says.
+/// A quick fix.
 fn fix(title: &str, data: &str) -> CodeAction {
     CodeAction {
         title: title.into(),
@@ -613,10 +613,10 @@ fn n14_the_preview_of_the_chosen_action() {
     let edits = constant(&rt, 0);
     language.says(|answers| {
         answers.actions = vec![
-            fix("Make it a constant", "edits:constant"),
+            fix("Make it a constant", "constant"),
             fix("Run a command", "command"),
         ];
-        answers.edits_of = [("edits:constant".to_owned(), edits)].into();
+        answers.previews = [("constant".to_owned(), edits)].into();
     });
     list(&mut rt);
     let lines = |s: &State| {
@@ -673,15 +673,21 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     wrong_in_front(&mut rt, vec![such(0), other, such(2)]);
     let (first, last) = (constant(&rt, 0), constant(&rt, 2));
     language.says(|answers| {
-        answers.actions = vec![fix("Make it a constant", "edits:{range}")];
-        answers.edits_of = [
-            ("edits:0:0-0:1".to_owned(), first.clone()),
-            ("edits:2:0-2:1".to_owned(), last),
+        answers.actions = vec![fix("Make it a constant", "{range}")];
+    });
+    let all = "Fix All Such Problems in the File (2)";
+    // The provider does not say what the fix changes: it may do more than edit.
+    list(&mut rt);
+    assert!(!titles(&rt).contains(&all.to_owned()), "{:?}", titles(&rt));
+    press_keys(&mut rt, "escape");
+    language.says(|answers| {
+        answers.previews = [
+            ("0:0-0:1".to_owned(), first.clone()),
+            ("2:0-2:1".to_owned(), last),
         ]
         .into();
     });
     list(&mut rt);
-    let all = "Fix All Such Problems in the File (2)";
     assert_eq!(titles(&rt)[..2], ["Make it a constant", all]);
     press_keys(&mut rt, "down enter");
     until_text(&mut rt, "const a\nlet b\nconst c\n");
@@ -694,9 +700,9 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     wrong_in_front(&mut rt, vec![such(0), such(2)]);
     let first = constant(&rt, 0);
     language.says(|answers| {
-        answers.edits_of = [
-            ("edits:0:0-0:1".to_owned(), first.clone()),
-            ("edits:2:0-2:1".to_owned(), {
+        answers.previews = [
+            ("0:0-0:1".to_owned(), first.clone()),
+            ("2:0-2:1".to_owned(), {
                 let mut meets = first;
                 meets[0].edits[0].range.start.character = 1;
                 meets

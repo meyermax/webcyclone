@@ -20,7 +20,7 @@ use webcyclone_plugin_api::{
     values::Value as SettingValue,
 };
 
-use crate::{Lsp, navigation::ONLY_EDITS, prettier::NODE};
+use crate::{Lsp, prettier::NODE};
 
 /// The command that looks at the files. The editor looks for a command of this name in every plugin.
 pub const INSPECT: &str = "lsp.inspect-code";
@@ -409,7 +409,7 @@ impl Lsp {
             ),
             kind: CodeActionKind::QuickFix,
             preferred: true,
-            data: format!("{ONLY_EDITS}{number}"),
+            data: number.to_string(),
         });
         actions.collect()
     }
@@ -421,8 +421,7 @@ impl Lsp {
         data: &str,
     ) -> Result<Vec<DocumentEdits>, ApiError> {
         let path = &document.path;
-        let number = data.strip_prefix(ONLY_EDITS).unwrap_or(data);
-        let number: usize = number.parse().map_err(|_| self.stale(path))?;
+        let number: usize = data.parse().map_err(|_| self.stale(path))?;
         let fix = {
             let state = self.state();
             let problems = state.inspection.found.get(path);
