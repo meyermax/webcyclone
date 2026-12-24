@@ -61,7 +61,7 @@ pub fn bar(bar: Bar, view: El) -> El {
                     gap: Some(gap),
                 })
             });
-            aim(s, target, tx);
+            aim(s, target, hover, tx);
         })
         .on_payload_drop(
             move |s: &mut State, payload: &DragPayload, at: PointerEvent, _tx: &mut Tx| {
@@ -83,7 +83,7 @@ pub fn split(s: &State, bar: Bar, view: El) -> El {
         .accepts_payload(move |s: &State, payload| from_another(s, payload).is_some())
         .on_payload_hover(move |s: &mut State, hover: &PayloadHover, tx: &mut Tx| {
             let target = hover.over().then_some(Target { bar, gap: None });
-            aim(s, target, tx);
+            aim(s, target, hover, tx);
         })
         .on_payload_drop(
             move |s: &mut State, payload: &DragPayload, _at: PointerEvent, _tx: &mut Tx| {
@@ -128,9 +128,11 @@ pub fn mark(s: &State, bar: Bar, at: usize, count: usize, tab: El) -> El {
     tab.child(line)
 }
 
-fn aim(s: &mut State, target: Option<Target>, tx: &mut Tx) {
+fn aim(s: &mut State, target: Option<Target>, hover: &PayloadHover, tx: &mut Tx) {
     let before = std::mem::replace(&mut s.editor.parts.tabs.target, target);
-    if before == target {
+    // What the pointer left and what it came to hear it in one event, and what one of them says of the view holds for both.
+    let is_only_moved = !hover.entered() && !hover.left();
+    if is_only_moved && before == target {
         tx.live_only();
     }
 }
