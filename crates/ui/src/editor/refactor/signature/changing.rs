@@ -106,11 +106,14 @@ fn wanted(args: &[Argument], before: &Signature) -> Signature {
             }
             (RETURNS, Value::Text(of)) => after.returns.clone_from(of),
             (PARAMETERS, Value::Texts(parts)) => {
-                let parts = parts.chunks_exact(PARTS).map(|parts| Parameter {
-                    from: parts[0].parse().ok(),
-                    cells: [1, 2, 3].map(|at| parts[at].clone()),
-                    value: parts[4].clone(),
-                });
+                let (parts, _) = parts.as_chunks::<PARTS>();
+                let parts = parts
+                    .iter()
+                    .map(|[from, name, of, default, value]| Parameter {
+                        from: from.parse().ok(),
+                        cells: [name, of, default].map(Clone::clone),
+                        value: value.clone(),
+                    });
                 after.parameters = parts.collect();
             }
             _ => {}
