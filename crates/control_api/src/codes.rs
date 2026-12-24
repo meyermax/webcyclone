@@ -442,6 +442,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "bookmarks.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the bookmarks were called for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "bookmarks.newer",
+        from: From::BuiltIn,
+        meaning: "a newer WebCyclone wrote the bookmarks of the project, so this one neither shows nor changes them",
+        fix: "ask the person to open the project with the newer WebCyclone",
+    },
+    OtherCode {
         code: "navigation.unexpected-call",
         from: From::BuiltIn,
         meaning: "navigation was called for something it does not contribute",
