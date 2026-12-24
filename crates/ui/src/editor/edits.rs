@@ -68,7 +68,7 @@ pub fn make_with_carets(
 }
 
 /// Where the carets are after the edits.
-fn moved(carets: &[Caret], edits: &[(Range<usize>, String)]) -> Vec<Caret> {
+pub(super) fn moved(carets: &[Caret], edits: &[(Range<usize>, String)]) -> Vec<Caret> {
     let mut edits = edits.to_vec();
     edits.sort_by_key(|(range, _)| (range.start, range.end));
     let at = |offset: usize| tab::moved(offset, &edits);

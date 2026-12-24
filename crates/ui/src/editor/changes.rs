@@ -104,6 +104,17 @@ impl Changes {
         self.base.is_some()
     }
 
+    /// The text of the base.
+    pub fn base_text(&self) -> Option<&str> {
+        self.base.as_deref().map(Base::text)
+    }
+
+    /// A base without a provider, for the tests of the others.
+    #[cfg(test)]
+    pub(super) fn put_base(&mut self, text: &str) {
+        self.base = Some(Arc::new(Base::new(text.to_owned(), String::new())));
+    }
+
     /// Whether the provider did not answer yet.
     pub fn is_asking(&self) -> bool {
         self.asking.is_some()
