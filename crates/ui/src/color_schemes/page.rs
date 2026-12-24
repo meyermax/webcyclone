@@ -492,8 +492,9 @@ fn read(path: &Path) -> Result<Scheme, String> {
     }
     .ok_or_else(not_a_scheme)?;
     // The name of the reference may be none for a file.
-    let mut names = [scheme.name.trim(), stem.trim()].into_iter();
-    let name = names.find(|name| file::is_a_name(name)).map(str::to_owned);
+    let names = [scheme.name.trim(), stem.trim()];
+    let name = names.into_iter().find(|name| file::is_a_name(name));
+    let name = name.map(str::to_owned);
     scheme.name = name.unwrap_or_else(|| t!("color_scheme.imported").into_owned());
     Ok(scheme)
 }
