@@ -27,6 +27,7 @@ use super::{
 };
 use crate::editor::{
     plugin::OPEN_FILE,
+    refactor::rename,
     source::{
         generate::{self, create::Create},
         go_to_test,
@@ -134,6 +135,8 @@ pub(in crate::editor) enum Found {
     Written(generate::create::Written),
     /// The edits of the tool were made.
     Made,
+    /// The edits of a rename came (N46).
+    Renamed(rename::After),
     /// Of Go to Test (N2).
     Tests {
         version: u32,
@@ -551,13 +554,16 @@ fn finish_rename(editor: &mut Editor) {
         &renaming.field.text,
     );
     let provider = renaming.provider.clone();
+    let Some(in_place) = rename::InPlace::of(editor) else {
+        return;
+    };
     ask(editor, move |_| async move {
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
         };
         let applied = match answer {
-            Ok(RenameAnswer::Edits(edits)) => shared.documents.apply(edits).await,
+            Ok(RenameAnswer::Edits(edits)) => in_place.apply(&shared.documents, edits).await,
             Ok(RenameAnswer::Refused(refused)) => {
                 return Found::Note {
                     version: None,
@@ -567,7 +573,7 @@ fn finish_rename(editor: &mut Editor) {
             Err(error) => Err(error),
         };
         let text = match applied {
-            Ok(()) => return Found::Made,
+            Ok(after) => return Found::Renamed(after),
             // The person typed meanwhile: nothing was changed.
             Err(error) if error.code == STALE => t!("editor.tools.rename_stale").into_owned(),
             Err(error) => failed(&t!("editor.commands.rename"), &error.message),
@@ -1028,6 +1034,11 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         Found::Made => {
             tools.note = None;
             close_rename(editor);
+        }
+        Found::Renamed(after) => {
+            tools.note = None;
+            close_rename(editor);
+            rename::after(editor, after);
         }
         Found::Waiting(_) | Found::Definitions(_) => {}
     }

@@ -5,7 +5,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::{
     choice::{CHOICE, choice_key, highlights},
-    in_place::{WORDS, Word, word_key},
+    in_place::{WORDS, word_key},
     introduce::VARIABLE,
 };
 use crate::{
@@ -171,7 +171,7 @@ fn n18_nv142_the_word_is_const_or_let() {
     assert_eq!(selected(&rt), ["b", "b"]);
     typed(&mut rt, "c");
     settle(&mut rt, 1);
-    click(&mut rt, &word_key(Word::Const));
+    click(&mut rt, &word_key("const"));
     settle(&mut rt, 1);
     assert_eq!(front_text(&rt), "const c = a.b;\nlog(c);\n");
     typed(&mut rt, "d");

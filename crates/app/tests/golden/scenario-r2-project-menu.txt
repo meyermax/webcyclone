@@ -644,6 +644,21 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥F7"
+                    }
+                  ],
+                  "description": "⌥F7",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.find-usages",
+                  "name": "Find Usages"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-project-tree.find-in-directory",
                   "name": "Find in Files…"
                 },
@@ -679,6 +694,21 @@
                   "description": "F6",
                   "key": "tool-window-menu-item-project-tree.project-project-tree.move",
                   "name": "Move…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F5"
+                    }
+                  ],
+                  "description": "F5",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.copy-to",
+                  "name": "Copy File To…"
                 },
                 {
                   "role": "splitter"
@@ -730,6 +760,21 @@
                   "description": "⌫",
                   "key": "tool-window-menu-item-project-tree.project-project-tree.delete",
                   "name": "Delete…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌘⌦"
+                    }
+                  ],
+                  "description": "⌘⌦",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.safe-delete",
+                  "name": "Safe Delete…"
                 },
                 {
                   "role": "splitter"

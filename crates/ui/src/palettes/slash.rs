@@ -172,7 +172,7 @@ pub(super) fn choose_setting(s: &mut State, key: &str, tx: &mut Tx) {
         return;
     }
     close(s, tx);
-    settings_window::open_at(s, key, tx);
+    settings_window::open_with(s, key, tx);
 }
 
 /// The rows of the settings follow their values. Whether one of them changed.
