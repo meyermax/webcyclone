@@ -37,7 +37,11 @@ pub fn split(here: &Here) -> Option<Offer> {
     let words = words_before(here, statement, items[0]);
     let indent = here.indentation_of(statement);
     let own = syntax.range(statement);
-    let end = if code.of(statement).ends_with(';') { ";" } else { "" };
+    let end = if code.of(statement).ends_with(';') {
+        ";"
+    } else {
+        ""
+    };
     let all = items.iter();
     let all = all.map(|item| format!("{words}{}{end}", text_at(code, *item, indent)));
     let mut draft = Draft::default();
@@ -62,7 +66,11 @@ pub fn split_off_the_value(here: &Here) -> Option<Offer> {
     let said = said.filter(|_| code.is_typed);
     let said = said.map_or_else(String::new, |of| format!(": {of}"));
     let start = syntax.range(own.unwrap_or(name)).end;
-    let end = if code.of(statement).ends_with(';') { ";" } else { "" };
+    let end = if code.of(statement).ends_with(';') {
+        ";"
+    } else {
+        ""
+    };
     let indent = here.indentation_of(statement);
     let name = code.of(name);
     let mut draft = Draft::default();
@@ -85,7 +93,9 @@ pub fn join(here: &Here) -> Option<Offer> {
     let name = syntax.child(item, Role::Name)?;
     let of = code.names.declared(name)?;
     let list = syntax.parent(statement)?;
-    let mut next = syntax.all(list, Role::Item).skip_while(|id| *id != statement);
+    let mut next = syntax
+        .all(list, Role::Item)
+        .skip_while(|id| *id != statement);
     let next = next.nth(1)?;
     let assigned = syntax.child(next, Role::Value)?;
     let (left, right) = (

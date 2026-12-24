@@ -162,7 +162,7 @@ pub fn always_leaves(code: &Code, statement: Id) -> bool {
 }
 
 /// Where `break` or `continue` goes.
-fn goes_to(code: &Code, jump: Id) -> Option<Id> {
+pub fn goes_to(code: &Code, jump: Id) -> Option<Id> {
     let syntax = &code.syntax;
     let label = syntax.child(jump, Role::Label).map(|label| code.of(label));
     let around = syntax

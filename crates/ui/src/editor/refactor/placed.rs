@@ -1,7 +1,10 @@
 //! An expression in the place of another one (N48, docs/decisions/0187): whether it needs parentheses there, and whether it
 //! still says the same.
 
-use super::code::{Code, Refused};
+use super::{
+    code::{Code, Refused},
+    expressions::without_parentheses,
+};
 use crate::editor::syntax::{Id, Kind, Role, strength};
 
 /// How strongly the parts of an expression hold together: a place that needs more puts parentheses around it.
@@ -70,6 +73,37 @@ fn needed(code: &Code, place: Id) -> u8 {
         | (Kind::Return | Kind::Throw | Kind::If | Kind::While | Kind::DoWhile, _)
         | (Kind::Switch | Kind::Case | Kind::For | Kind::Attribute | Kind::Sequence, _) => SEQUENCE,
         _ => ASSIGNMENT,
+    }
+}
+
+/// Whether an arrow function can stand in the place of an expression without parentheses.
+pub fn holds_an_arrow(code: &Code, place: Id) -> bool {
+    needed(code, place) <= ASSIGNMENT
+}
+
+/// What an expression comes beside.
+#[derive(Clone, Copy, Debug)]
+pub enum Beside {
+    Operator(&'static str),
+    /// `!`.
+    Not,
+    /// `.a`, which a number would take for its own.
+    Dot,
+}
+
+/// The text of an expression beside something new, in the parentheses that it needs there.
+pub fn beside(code: &Code, id: Id, what: Beside) -> String {
+    let id = without_parentheses(code, id);
+    let own = strength_of(code, id);
+    let is_weak = match what {
+        Beside::Operator(operator) => own < of_an_operator(operator),
+        Beside::Not => own < UNARY,
+        Beside::Dot => own < CHAIN || code.syntax.kind(id) == Kind::Number,
+    };
+    let text = code.of(id);
+    match is_weak {
+        true => format!("({text})"),
+        false => text.to_owned(),
     }
 }
 

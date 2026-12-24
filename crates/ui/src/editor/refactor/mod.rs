@@ -37,6 +37,7 @@ pub mod form_view;
 pub mod function;
 pub mod in_place;
 pub mod inline;
+pub mod intentions;
 pub mod interface;
 pub mod introduce;
 mod json;

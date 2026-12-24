@@ -117,7 +117,7 @@ fn with_a_name(code: &Code, node: Id) -> Option<Function> {
 }
 
 /// Whether other signatures with the same name stand beside a function.
-fn has_signatures(code: &Code, node: Id) -> bool {
+pub fn has_signatures(code: &Code, node: Id) -> bool {
     let syntax = &code.syntax;
     let own = |id: Id| {
         let name = syntax.child(id, Role::Name);

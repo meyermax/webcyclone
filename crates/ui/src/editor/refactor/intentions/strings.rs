@@ -4,7 +4,10 @@ use rust_i18n::t;
 
 use super::{Here, Offer, offer};
 use crate::editor::{
-    refactor::{code::{Code, Draft}, expressions::without_parentheses},
+    refactor::{
+        code::{Code, Draft},
+        expressions::without_parentheses,
+    },
     syntax::{Id, Kind, Role},
 };
 
@@ -93,7 +96,9 @@ pub fn to_a_template(here: &Here) -> Option<Offer> {
         // The whole of it.
         let longer = std::iter::successors(Some(sum), |id| {
             let is_longer = syntax.role(*id) == Role::Left;
-            syntax.parent(*id).filter(|around| is_longer && is_a_sum(code, *around))
+            syntax
+                .parent(*id)
+                .filter(|around| is_longer && is_a_sum(code, *around))
         });
         let sum = longer.last()?;
         let all = operands(code, sum)?;
@@ -134,7 +139,11 @@ pub fn to_a_string(here: &Here) -> Option<Offer> {
     let strings = strings.filter(|id| syntax.kind(*id) == Kind::String);
     let (double, single): (Vec<Id>, Vec<Id>) =
         strings.partition(|id| code.of(*id).starts_with('"'));
-    let quote = if double.len() > single.len() { '"' } else { '\'' };
+    let quote = if double.len() > single.len() {
+        '"'
+    } else {
+        '\''
+    };
     let mut words = String::from(quote);
     let mut letters = text[1..text.len() - 1].chars().peekable();
     while let Some(letter) = letters.next() {

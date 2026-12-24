@@ -18,7 +18,11 @@ fn parts_of(here: &Here, id: Id) -> Vec<Id> {
         Kind::If => {
             let other = syntax.child(id, Role::Else);
             let other = other.filter(|other| syntax.kind(*other) != Kind::If);
-            syntax.child(id, Role::Then).into_iter().chain(other).collect()
+            syntax
+                .child(id, Role::Then)
+                .into_iter()
+                .chain(other)
+                .collect()
         }
         Kind::For | Kind::ForEach | Kind::While | Kind::DoWhile => {
             syntax.child(id, Role::Body).into_iter().collect()
@@ -130,7 +134,11 @@ pub fn remove_from_an_arrow(here: &Here) -> Option<Offer> {
     let value = syntax.child(only, Role::Value)?;
     let text = text_at(code, value, here.indentation_of(arrow));
     let needs_them = text.starts_with('{') || syntax.kind(value) == Kind::Sequence;
-    let text = if needs_them { format!("({text})") } else { text };
+    let text = if needs_them {
+        format!("({text})")
+    } else {
+        text
+    };
     let mut draft = Draft::default();
     draft.put(syntax.range(body), text);
     offer(

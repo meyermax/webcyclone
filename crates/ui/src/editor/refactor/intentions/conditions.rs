@@ -147,10 +147,7 @@ fn without_an_else(
     let word = leaves(code, block)?;
     let own = syntax.range(then);
     let rest = syntax.all(block, Role::Item);
-    let rest: Vec<Id> = rest
-        .skip_while(|id| *id != statement)
-        .skip(1)
-        .collect();
+    let rest: Vec<Id> = rest.skip_while(|id| *id != statement).skip(1).collect();
     let Some(first) = rest.first() else {
         // The end of the function or of the loop.
         let is_apart = here.has_comments(own.end..syntax.range(block).end - 1);
@@ -196,8 +193,7 @@ fn without_an_else(
 /// `if (a) { if (b) { c(); } }` becomes `if (a && b) { c(); }`.
 pub fn merge(here: &Here) -> Option<Offer> {
     let (code, syntax) = (here.code, &here.code.syntax);
-    let is_alone =
-        |id: Id| syntax.kind(id) == Kind::If && syntax.child(id, Role::Else).is_none();
+    let is_alone = |id: Id| syntax.kind(id) == Kind::If && syntax.child(id, Role::Else).is_none();
     let outer = here.find(is_alone)?;
     let then = syntax.child(outer, Role::Then)?;
     let inner = here.only_statement(then).filter(|id| is_alone(*id))?;
@@ -222,9 +218,8 @@ pub fn split(here: &Here) -> Option<Offer> {
     let statement = here.find(|id| syntax.kind(id) == Kind::If)?;
     let child = |role| syntax.child(statement, role);
     let test = without_parentheses(code, child(Role::Test)?);
-    let is_and = |id: &Id| {
-        syntax.kind(*id) == Kind::Binary && syntax.operator(&code.text, *id) == "&&"
-    };
+    let is_and =
+        |id: &Id| syntax.kind(*id) == Kind::Binary && syntax.operator(&code.text, *id) == "&&";
     // `a && b && c` is `(a && b) && c`.
     let left = |id: &Id| syntax.child(*id, Role::Left).filter(is_and);
     let all = std::iter::successors(Some(test).filter(is_and), left);
@@ -240,7 +235,10 @@ pub fn split(here: &Here) -> Option<Offer> {
     if child(Role::Else).is_some() {
         return None;
     }
-    let (first, second) = (syntax.child(at, Role::Left)?, syntax.child(at, Role::Right)?);
+    let (first, second) = (
+        syntax.child(at, Role::Left)?,
+        syntax.child(at, Role::Right)?,
+    );
     let text = |id: Id| code.of(without_parentheses(code, id)).to_owned();
     let rest = match at == test {
         true => text(second),
