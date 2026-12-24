@@ -8,7 +8,10 @@ use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
 use super::settings;
 use crate::{
-    editor::kinds::level::{self, Level},
+    editor::{
+        kinds::level::{self, Level},
+        language::documentation,
+    },
     icons,
     tool_windows::shown_keys,
     window::State,
@@ -33,6 +36,8 @@ pub enum Act {
     Set(&'static str, Value),
     /// How many of the problems the file in front shows.
     Highlight(Level),
+    /// What a button of Quick Documentation does.
+    Documentation(documentation::Button),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,6 +139,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         }
         Some(Act::Set(key, value)) => settings::set(s, key, value),
         Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
+        Some(Act::Documentation(button)) => documentation::press(s, button),
         None => {}
     }
 }

@@ -302,10 +302,18 @@ pub(super) fn go(editor: &mut Editor) {
 
 /// Opens a file as every jump does: Back returns to where the caret was (NAV-7). The caret of an open file stays.
 fn open(editor: &mut Editor, file: &str) {
+    open_with(editor, vec![Argument::new(PATH, file)]);
+}
+
+/// Opens a file at a place, as every jump does.
+pub(super) fn open_place(editor: &mut Editor, place: &Location) {
+    open_with(editor, open_arguments(place));
+}
+
+fn open_with(editor: &mut Editor, arguments: Vec<Argument>) {
     let Some(link) = &editor.link else {
         return;
     };
-    let arguments = vec![Argument::new(PATH, file)];
     if let Ok(call) = link.calls.run_command(OPEN_FILE, arguments) {
         link.runtime.spawn(Box::pin(async move {
             let _ = call.await;
@@ -344,11 +352,17 @@ fn open_page(s: &mut State, at: usize, tx: &mut Tx) -> bool {
     let Some(page) = page else {
         return false;
     };
+    open_address(s, &page, tx);
+    true
+}
+
+/// A person opens a page.
+pub(super) fn open_address(s: &mut State, page: &str, tx: &mut Tx) {
     let failed = |s: &mut State, error: OpenUrlError| {
         let said = t!("editor.code_view.link.not_opened", error = error);
         tools::say(&mut s.editor, said.into_owned());
     };
-    let refused = tx.open_url_then(&page, move |s: &mut State, opened, _: &mut Tx| {
+    let refused = tx.open_url_then(page, move |s: &mut State, opened, _: &mut Tx| {
         if let Err(error) = opened {
             failed(s, error);
         }
@@ -356,7 +370,6 @@ fn open_page(s: &mut State, at: usize, tx: &mut Tx) -> bool {
     if let Err(error) = refused {
         failed(s, error);
     }
-    true
 }
 
 /// What is said over the name a click goes from, and its place in the text.

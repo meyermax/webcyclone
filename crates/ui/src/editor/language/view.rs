@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{super::view as editor_view, completion, parameters, prose};
+use super::{super::view as editor_view, completion, documentation, parameters, prose};
 use crate::{
     icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
@@ -63,7 +63,7 @@ pub fn pick_key(row: usize) -> String {
 pub const GAP: f32 = 4.;
 /// The height of a row of the list.
 const ROW: f32 = 22.;
-/// The documentation is as high as the list of twelve rows; more scrolls.
+/// The documentation of an item is as high as the list of twelve rows; more scrolls.
 const DOCUMENTATION_HEIGHT: f32 = 280.;
 
 /// What lies over the window at the caret of the document in front.
@@ -98,21 +98,9 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     if let Some(hover) = &language.hover
         && let Some(name) = place_of(s, cx, hover.range.clone())
     {
-        let card = card(HOVER, look)
-            .role("tooltip")
-            .max_w(560.)
-            .max_h(DOCUMENTATION_HEIGHT)
-            .px(10.)
-            .py(8.)
-            .scroll(ScrollSpec::default())
-            .on_hover_change(|s: &mut State, over, tx: &mut Tx| {
-                super::over_the_hover(&mut s.editor, over, tx);
-            })
-            .gap(6.)
-            .children(hover.problems.iter().map(|problem| said(problem, look)))
-            .child(prose::view(&hover.markdown, look));
-        let card = scroll_bars::down(card, look);
-        popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
+        let drawn = cx.window_layout(HOVER);
+        popups.push(documentation::popup(s, hover, name, drawn));
+        popups.extend(documentation::address(s));
     }
     if let Some((name, hint)) = super::link::hint(s)
         && let Some(name) = place_of(s, cx, name)
@@ -157,7 +145,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
 }
 
 /// A sentence in a popup.
-fn said(what: &str, look: &Look) -> El {
+pub(super) fn said(what: &str, look: &Look) -> El {
     text(what)
         .font(TextStyle::new(UI_TEXT_SIZE, 420.))
         .color(look.popup_text())
