@@ -25,7 +25,7 @@ use rune::{Cx, El, InputPress, KeyEvent, TextDecoration, TextHighlight, Tx};
 use rune_kit::CodeEditor;
 use webcyclone_core::api::{commands::Argument, errors::ApiError, manifest::Contribution};
 
-use super::{Editor, Tab};
+use super::{Editor, Tab, text::Change};
 use crate::window::{Scene, State};
 
 /// What a theme of the editors adds to them.
@@ -55,6 +55,9 @@ pub struct Part {
     pub closed: fn(&mut Editor, u64),
     /// Another tab came to the front; with the one that was there before, if it is still open.
     pub came_to_the_front: fn(&mut Editor, Option<u64>),
+    /// The text of a tab, in front or not, is a new version, and its field, its lines and its caret are the ones of it:
+    /// what the part keeps by the places of the text moves with them.
+    pub edited: fn(&mut Tab, &Change),
     /// The text of the tab in front is a new version; with what was typed at the caret, if it was typed.
     pub text_changed: fn(&mut Editor, u64, Option<&str>),
     /// The caret or the selection of the tab in front may have moved without a change of the text.
@@ -93,6 +96,7 @@ impl Part {
         opened: |_, _| {},
         closed: |_, _| {},
         came_to_the_front: |_, _| {},
+        edited: |_, _| {},
         text_changed: |_, _, _| {},
         caret_moved: |_, _| {},
         bar: |_, _| None,
@@ -216,6 +220,12 @@ pub(super) fn closed(editor: &mut Editor, id: u64) {
 pub(super) fn came_to_the_front(editor: &mut Editor, before: Option<u64>) {
     for part in &PARTS {
         (part.came_to_the_front)(editor, before);
+    }
+}
+
+pub(super) fn edited(tab: &mut Tab, change: &Change) {
+    for part in &PARTS {
+        (part.edited)(tab, change);
     }
 }
 

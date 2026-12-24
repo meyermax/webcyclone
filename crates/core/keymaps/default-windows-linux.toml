@@ -521,6 +521,41 @@ context = "editor"
 
 # --- The part `typing`.
 
+# Start New Line of the reference (E27, docs/decisions/0178).
+[[bindings]]
+command = "editor.start-new-line"
+keys = "shift-enter"
+
+# Complete Current Statement of the reference (E45, docs/decisions/0178).
+[[bindings]]
+command = "editor.complete-statement"
+keys = "ctrl-shift-enter"
+
+# Paste from History of the reference (E31, docs/decisions/0178).
+[[bindings]]
+command = "editor.paste-from-history"
+keys = "ctrl-shift-v"
+
+# Move Element Left and Right of the reference (E7, docs/decisions/0178). In a tool window the same keys change its size.
+[[bindings]]
+command = "editor.move-element-left"
+keys = "ctrl-alt-shift-left"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.move-element-right"
+keys = "ctrl-alt-shift-right"
+context = "editor && !tool-window"
+
+# Surround With and Unwrap/Remove of the reference (E28, docs/decisions/0178).
+[[bindings]]
+command = "editor.surround-with"
+keys = "ctrl-alt-t"
+
+[[bindings]]
+command = "editor.unwrap"
+keys = "ctrl-shift-delete"
+
 # --- The part `code_view`.
 
 # --- The part `kinds`.
