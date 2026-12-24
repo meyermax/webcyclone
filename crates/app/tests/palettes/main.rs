@@ -4,6 +4,7 @@
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
 mod bookmarks;
+mod everywhere;
 mod places;
 mod recent_first;
 mod recent_places;
