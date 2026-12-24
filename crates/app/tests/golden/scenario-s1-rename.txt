@@ -803,6 +803,14 @@
               "states": [
                 "focused"
               ]
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "refactor-rename-more",
+              "name": "More options of Rename"
             }
           ],
           "key": "rename",

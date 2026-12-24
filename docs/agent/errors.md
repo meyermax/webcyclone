@@ -168,6 +168,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `editor.exists`: `editor.create-file`, `editor.create-directory` or `editor.copy-file` was given the path of a file or a directory the project has: nothing is written over. Fix: choose another path; project.readDirectory lists what a directory has.
 - `editor.into-itself`: a directory is not copied or moved into itself or into a directory it has. Fix: choose a place outside of the directory.
 - `editor.no-window`: the editor command needs a window of the project, and there is none. Fix: call again when the project is open in a window; app.info lists the open projects.
+- `editor.not-renamed`: Rename did nothing: the place says no name that the project declares, or the language server refused the new one. Fix: put the caret on the name of something the project declares, or give another new name.
 - `editor.not-trashed`: the file or the directory did not go to the Trash of the system, so it is where it was: the system has no Trash there or refused. Fix: delete it in the Finder, or with the shell when the disk has no Trash.
 - `editor.partly-done`: a directory was copied in part: the message says how much is there and why the rest is not; what is there stays. Fix: look at the copy, delete what is not needed and copy again when the reason is gone.
 - `editor.project-root`: the root of the project is not moved, renamed, deleted or copied: the command was given the empty path. Fix: pass the path of a file or a directory inside the project.
