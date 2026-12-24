@@ -6,7 +6,7 @@ Every error an agent meets has a `code` that never changes its meaning, and with
 
 The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 336 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -191,6 +191,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `git.no-working-file`: Jump to Source of a difference found no file of the project in the working tree for its side. Fix: the file was deleted or is outside of the project: open the revision with git yourself.
 - `git.not-committed`: the file is not in the last commit, so it has no history yet. Fix: commit the file first.
 - `git.outside`: the file is not in the working tree of the repository. Fix: name a file of the repository of the project.
+- `git.search-failed`: the branches, the tags or the commits could not be read for the search. Fix: check the repository of the project with git yourself, then search again.
 - `git.timeout`: git took longer than its time limit. Fix: call again; a large repository may need the command run by git itself.
 - `git.unexpected-call`: the built-in plugin git was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
 - `git.unreadable`: git could not read what the command needs: the branches, the stashes, a file of the last commit or its history. Fix: check the repository of the project with git yourself, then run the command again.
@@ -475,6 +476,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 ## `themes` — Themes
 
 - `themes.unexpected-call`: the built-in plugin of themes was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
+
+## `todo` — TODO items
+
+- `todo.unexpected-call`: the list of the TODO items was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `tool-windows` — Tool windows
 
