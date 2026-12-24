@@ -143,7 +143,7 @@ fn commit_of(commit: &Commit, author: &str, text: &str) -> SearchResult {
     let id = commit.id.to_string();
     let short = &id[..SHORT.min(id.len())];
     let day = jiff::Timestamp::from_second(commit.time)
-        .map(|time| time.to_zoned(TimeZone::system()).date().to_string());
+        .map(|time| TimeZone::system().to_datetime(time).date());
     let detail = match day {
         Ok(day) => format!("{short} {author}, {day}"),
         Err(_) => format!("{short} {author}"),

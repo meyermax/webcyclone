@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use rune::Tx;
 use webcyclone_core::{
-    SettingsLayer,
+    ContextKeys, SettingsLayer,
     api::{
         icons::{ActionIcon, Icon},
         settings::{Setting, Settings as _},
@@ -17,7 +17,7 @@ use webcyclone_core::{
 };
 
 use super::{Decor, Row, Target, close, find_actions, matched, refresh};
-use crate::{ContextKeys, project::Project, settings_window, window::State};
+use crate::{project::Project, settings_window, window::State};
 
 /// The group of the settings, before the ones of the plugins.
 const SETTINGS: &str = "settings";
