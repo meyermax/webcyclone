@@ -22,7 +22,11 @@ use crate::{
         closing::ask_to_close,
         parts, plugin,
         requests::Where,
-        splits::{commands::SPLIT_RIGHT, tabs::place, view::group_key},
+        splits::{
+            commands::{SPLIT_DOWN, SPLIT_RIGHT},
+            tabs::place,
+            view::group_key,
+        },
         tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
@@ -456,6 +460,15 @@ fn is_in_sight(rt: &Runtime<State>, name: &str) -> bool {
     tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.
 }
 
+/// The same of the tab in front of a bar.
+fn is_the_front_in_sight(rt: &Runtime<State>, bar: room::Bar) -> bool {
+    let layout = rt.state.editor.parts.splits.layout();
+    let front = layout.group(bar).and_then(|group| group.front());
+    let tab = element(rt, &tab_key(front.expect("a tab in front"))).rect;
+    let row = element(rt, &room::row_key(bar)).rect;
+    tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.
+}
+
 /// The titles in the open list.
 fn listed(rt: &Runtime<State>) -> Vec<String> {
     let open = rt.state.editor.parts.tabs.open.as_ref();
@@ -557,14 +570,7 @@ fn e1_each_split_lists_its_own_hidden_tabs() {
     let second = rt.state.editor.parts.splits.layout().current().id;
     assert_ne!(first, second);
     assert!(rt.find(&room::button_key(second)).is_none(), "one tab fits");
-    let layout = rt.state.editor.parts.splits.layout();
-    let front = layout.group(first).and_then(|group| group.front());
-    let tab = element(&rt, &tab_key(front.expect("the tab in front"))).rect;
-    let row = element(&rt, &room::row_key(first)).rect;
-    assert!(
-        tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.,
-        "the tab in front of the narrower split is in sight: {tab:?} in {row:?}"
-    );
+    assert!(is_the_front_in_sight(&rt, first), "of the narrower split");
     done(&mut rt, parts::tabs::SHOW_HIDDEN_TABS);
     assert!(
         rt.find(MENU).is_none(),
@@ -584,6 +590,21 @@ fn e1_each_split_lists_its_own_hidden_tabs() {
         layout.group(second).map(|group| group.tabs().len()),
         Some(1)
     );
+}
+
+/// ED-01, E26: a split below takes no width, but the row is at another place of the tree then: its tab in front stays in
+/// sight.
+#[test]
+fn e1_a_split_below_leaves_the_tab_in_front_in_sight() {
+    let (_project, mut rt) = with_many_tabs("");
+    let first = rt.state.editor.parts.splits.layout().current().id;
+    let width = element(&rt, &room::row_key(first)).rect[2];
+    done(&mut rt, SPLIT_DOWN);
+    settle(&mut rt, 60);
+    assert_ne!(rt.state.editor.parts.splits.layout().current().id, first);
+    let row = element(&rt, &room::row_key(first)).rect;
+    assert_eq!(row[2], width, "as wide as before");
+    assert!(is_the_front_in_sight(&rt, first));
 }
 
 /// ED-01: when a tab closes while the list is open, by a command of an agent for example, the list goes: it may have it.
