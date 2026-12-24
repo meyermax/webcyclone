@@ -330,7 +330,7 @@ mod tests {
             let (code, selection) = read(marked);
             let value = candidates(&code, selection).unwrap()[0];
             let mut draft = Draft::default();
-            put_the_name(&mut draft, &code, value);
+            put_the_name(&mut draft, &code, value, "", false);
             let [(range, text)] = &draft.named("x").edits[..] else {
                 panic!("one edit: {marked}");
             };

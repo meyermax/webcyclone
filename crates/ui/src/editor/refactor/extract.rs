@@ -187,7 +187,7 @@ pub(super) fn interface_of(editor: &mut Editor, id: u64, code: Arc<Code>, class:
                 Ok(draft) => {
                     let edits = draft.named("").edits;
                     let at = edits.first().map_or(0, |(range, _)| range.start);
-                    edits::make(editor, id, &edits, (at, at));
+                    edits::make(editor, id, &edits, Some((at, at)));
                 }
                 Err(refused) => refuse(editor, &refused),
             }
