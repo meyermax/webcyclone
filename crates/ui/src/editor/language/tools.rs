@@ -28,7 +28,10 @@ use super::{
 use crate::editor::{
     plugin::OPEN_FILE,
     problems::intentions::{self, Entry, FixAll, Preview},
-    source::go_to_test,
+    source::{
+        generate::{self, create::Create},
+        go_to_test,
+    },
 };
 
 /// Quick Definition (N4).
@@ -67,7 +70,7 @@ impl Pick {
     pub fn providers(&self) -> impl Iterator<Item = &str> {
         let entries = match &self.chosen {
             Chosen::Actions { entries, .. } => entries.as_slice(),
-            Chosen::Places(_) | Chosen::Tests(_) => &[],
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => &[],
         };
         entries.iter().filter_map(Entry::provider)
     }
@@ -76,7 +79,7 @@ impl Pick {
     pub(in crate::editor) fn entry(&self, row: usize) -> Option<(&Record, &Entry)> {
         match &self.chosen {
             Chosen::Actions { record, entries } => Some((record, entries.get(row)?)),
-            Chosen::Places(_) | Chosen::Tests(_) => None,
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => None,
         }
     }
 }
@@ -85,7 +88,9 @@ enum Chosen {
     Places(Vec<Location>),
     /// Of Go to Test (N2).
     Tests(Vec<go_to_test::Row>),
-    /// Of all the providers, each with its own (PL-8), and the ones of the editor (N14).
+    /// Of Generate (N51).
+    Generated(Vec<generate::Item>),
+    /// Of all the providers, each with its own (PL-8), and the ones of the editor (N14, N15).
     Actions {
         record: Record,
         entries: Vec<Entry>,
@@ -131,7 +136,10 @@ pub(in crate::editor) enum Found {
         record: Record,
         range: Range,
         actions: Vec<Answer<CodeAction>>,
+        created: Vec<Create>,
     },
+    /// What was made of an unknown name, for the text in front (N15).
+    Written(generate::create::Written),
     /// The edits of the tool were made.
     Made,
     /// Of Go to Test (N2).
@@ -139,6 +147,8 @@ pub(in crate::editor) enum Found {
         version: u32,
         tests: go_to_test::Tests,
     },
+    /// The window of the members to generate (N20).
+    ToChoose(Box<generate::choose::Choosing>),
 }
 
 impl Tools {
@@ -623,8 +633,20 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
         Wanted::List | Wanted::FirstFix => None,
     };
     let request = services.calls.code_actions(&asked.record, range, kind);
+    // A name nothing declares is looked for at the caret, and the window Problems may ask about another place.
+    let caret = editor
+        .front()
+        .map(|tab| text::position(&tab.snapshot, tab.edit.focus));
+    let is_here = caret.is_some_and(|caret| range.start <= caret && caret <= range.end);
+    let unknown = (wanted == Wanted::List && is_here)
+        .then(|| generate::create::unknown(editor))
+        .flatten();
     ask(editor, move |_| async move {
         let version = asked.record.version;
+        let created = match unknown {
+            Some(unknown) => unknown.offers(&services).await,
+            None => Vec::new(),
+        };
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
@@ -644,6 +666,16 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
                     record: asked.record,
                     range,
                     actions,
+                    created,
+                };
+            }
+            Err(_) if !created.is_empty() => {
+                return Found::Actions {
+                    version,
+                    record: asked.record,
+                    range,
+                    actions: Vec::new(),
+                    created,
                 };
             }
             Ok(mut actions) if !actions.is_empty() => {
@@ -760,14 +792,20 @@ pub(in crate::editor) fn make_action(
 
 /// Makes what a row of the list says.
 fn make_entry(editor: &mut Editor, record: Record, entry: Entry) {
-    if let Some(services) = services(editor) {
-        ask(editor, move |_| async move {
-            match entry {
-                Entry::Action(action) => made(&services, action, &record, None).await,
-                Entry::FixAll(all) => made_for_all(&services, all, &record).await,
-                Entry::Edits { edits, .. } => changed(&services, Ok(edits)).await,
-            }
-        });
+    let Some(services) = services(editor) else {
+        return;
+    };
+    match entry {
+        Entry::Action(action) => ask(editor, move |_| async move {
+            made(&services, action, &record, None).await
+        }),
+        Entry::FixAll(all) => ask(editor, move |_| async move {
+            made_for_all(&services, all, &record).await
+        }),
+        Entry::Edits { edits, .. } => ask(editor, move |_| async move {
+            changed(&services, Ok(edits)).await
+        }),
+        Entry::Create(create) => generate::create::create(editor, create),
     }
 }
 
@@ -806,6 +844,24 @@ pub(in crate::editor) fn list_actions(
     });
 }
 
+/// The list of Generate.
+pub(in crate::editor) fn list_generated(
+    editor: &mut Editor,
+    title: String,
+    rows: Vec<String>,
+    items: Vec<generate::Item>,
+) {
+    editor.language.tools.note = None;
+    editor.language.tools.pick = Some(Pick {
+        title,
+        rows: rows.into_iter().map(|row| (row, None)).collect(),
+        selected: 0,
+        chosen: Chosen::Generated(items),
+        preview: None,
+    });
+    editor.touched();
+}
+
 pub(super) fn move_pick(editor: &mut Editor, step: isize) -> bool {
     let Some(pick) = editor.language.tools.pick.as_mut() else {
         return false;
@@ -824,6 +880,11 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
         Chosen::Places(places) => {
             if let Some(place) = places.get(pick.selected) {
                 jump(editor, place);
+            }
+        }
+        Chosen::Generated(items) => {
+            if let Some(item) = items.get(pick.selected) {
+                generate::choose(editor, *item);
             }
         }
         Chosen::Tests(mut rows) => {
@@ -965,6 +1026,18 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 });
             }
         }
+        Found::Written(written) => {
+            tools.note = None;
+            if is_current(written.version) {
+                generate::create::write(editor, written);
+            }
+        }
+        Found::ToChoose(choosing) => {
+            tools.note = None;
+            if is_current(choosing.version) {
+                generate::choose::open(editor, *choosing);
+            }
+        }
         Found::Usages(usages) => {
             tools.note = None;
             if let Some(shared) = editor.link.as_ref().and_then(|link| link.windows.shared()) {
@@ -1005,12 +1078,13 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             record,
             range,
             actions,
+            created,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let entries = intentions::entries(editor, actions, range);
+            let entries = intentions::entries(editor, actions, created, range);
             if entries.is_empty() {
                 say(editor, t!("editor.tools.no_actions").into_owned());
                 return true;

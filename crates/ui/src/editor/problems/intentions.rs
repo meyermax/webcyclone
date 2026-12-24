@@ -29,6 +29,7 @@ use crate::{
             ask::{Question, Questions},
             windows::Shared,
         },
+        source::generate::create::Create,
         text,
     },
     window::State,
@@ -54,7 +55,7 @@ const GROUND: f32 = 0.16;
 pub const PREVIEW_CARD: &str = "intention-preview";
 
 /// A row of the list.
-pub enum Entry {
+pub(in crate::editor) enum Entry {
     /// Of a provider.
     Action(Answer<CodeAction>),
     FixAll(FixAll),
@@ -63,6 +64,8 @@ pub enum Entry {
         title: String,
         edits: Vec<DocumentEdits>,
     },
+    /// A declaration of the name at the caret, which nothing declares (N15).
+    Create(Create),
 }
 
 /// The same fix for every problem of the file with the same code.
@@ -81,6 +84,7 @@ impl Entry {
                 t!("editor.problems.fix_all", count = all.places.len()).into_owned()
             }
             Self::Edits { title, .. } => title.clone(),
+            Self::Create(create) => create.title.clone(),
         }
     }
 
@@ -88,7 +92,7 @@ impl Entry {
     pub fn provider(&self) -> Option<&str> {
         match self {
             Self::Action(action) => Some(&action.provider),
-            Self::FixAll(_) | Self::Edits { .. } => None,
+            Self::FixAll(_) | Self::Edits { .. } | Self::Create(_) => None,
         }
     }
 }
@@ -97,11 +101,16 @@ fn only_edits(action: &CodeAction) -> bool {
     action.data.starts_with(ONLY_EDITS)
 }
 
-/// The rows of the list for a range of the document in front: the quick fixes, the one for all, the other actions, the
-/// comments.
-pub fn entries(editor: &Editor, actions: Vec<Answer<CodeAction>>, range: Range) -> Vec<Entry> {
+/// The rows of the list for a range of the document in front: the quick fixes, the one for all, the declarations that
+/// may be made, the other actions, the comments.
+pub(in crate::editor) fn entries(
+    editor: &Editor,
+    actions: Vec<Answer<CodeAction>>,
+    created: Vec<Create>,
+    range: Range,
+) -> Vec<Entry> {
     let Some(tab) = editor.front() else {
-        return actions.into_iter().map(Entry::Action).collect();
+        return Vec::new();
     };
     let found: Vec<&Diagnostic> = editor
         .language
@@ -118,6 +127,7 @@ pub fn entries(editor: &Editor, actions: Vec<Answer<CodeAction>>, range: Range) 
     let (fixes, others): (Vec<_>, Vec<_>) = actions.into_iter().partition(is_fix);
     let mut entries: Vec<Entry> = fixes.into_iter().map(Entry::Action).collect();
     entries.extend(all.map(Entry::FixAll));
+    entries.extend(created.into_iter().map(Entry::Create));
     entries.extend(others.into_iter().map(Entry::Action));
     entries.extend(suppressions(&tab.record(), &tab.snapshot, &found, range));
     entries
@@ -388,7 +398,7 @@ pub fn follow(editor: &mut Editor, bell: &Bell) -> bool {
                 (record.clone(), Edits::Of(action.clone()))
             }
             Entry::Edits { edits, .. } => (record.clone(), Edits::Known(edits.clone())),
-            Entry::Action(_) | Entry::FixAll(_) => return None,
+            Entry::Action(_) | Entry::FixAll(_) | Entry::Create(_) => return None,
         })
     });
     let link = editor.link.as_ref();

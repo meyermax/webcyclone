@@ -566,6 +566,10 @@ fn rs1_nav4_shift_f6_renames_beside_a_tool_window() {
         s.shell.places.has_focus(STRUCTURE)
     });
     open_file(&mut rt, FILE);
+    // The tab is open already: only the focus says that the editor has the keys.
+    wait_until(&mut rt, "the editor has the focus", |s| {
+        !s.shell.places.has_focus(STRUCTURE)
+    });
     settle(&mut rt, 2);
     let possible = RenameCheck::Possible(RenameTarget {
         range: range((1, 4), (1, 8)),
@@ -596,9 +600,11 @@ fn rs1_ed3_the_keys_of_the_editor_in_a_field_over_the_text_leave_the_document() 
             placeholder: "user".into(),
         });
         language.says(|answers| answers.rename_check = Some(possible));
-        // Something to undo, and something undone to make again.
-        type_text(&mut rt, "xy");
+        // Something to undo, and something undone to make again. Blanks: a letter asks for completions, and a question that
+        // nobody waits for any more may still reach the provider while the field is open.
+        type_text(&mut rt, "  ");
         press_keys(&mut rt, "cmd-z");
+        answered(&mut rt);
         let open = |rt: &mut Runtime<State>| {
             press_keys(rt, opens);
             answered(rt);
