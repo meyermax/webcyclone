@@ -81,6 +81,7 @@ pub fn put(
     if let Put::Places(kind, out) = put {
         let goes = stops.begin(*kind, out, start, snapshot);
         go(editor, id, goes);
+        put_there(editor, id);
     }
     true
 }
@@ -101,8 +102,15 @@ fn heard(editor: &mut Editor, id: u64) {
     if let Some(active) = tab.selection(&store) {
         told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
     }
-    let caret = tab.edit.focus;
-    editor.language.caret_is_at(caret);
+    put_there(editor, id);
+}
+
+/// The caret is where the program put it: what is shown for its place stays.
+fn put_there(editor: &mut Editor, id: u64) {
+    if let Some(tab) = editor.tab_mut(id) {
+        let caret = tab.edit.focus;
+        editor.language.caret_is_at(caret);
+    }
 }
 
 /// Moves the caret, or the carets of a variable that has several places.
@@ -121,8 +129,6 @@ fn go(editor: &mut Editor, id: u64, goes: Go) {
             }
         }
     }
-    let caret = tab.edit.focus;
-    editor.language.caret_is_at(caret);
     super::sight::want(editor, id);
     editor.touched();
 }
@@ -173,6 +179,7 @@ pub fn leave_the_empty_call(editor: &mut Editor, id: u64) -> bool {
         return false;
     };
     go(editor, id, Go::End(end));
+    put_there(editor, id);
     true
 }
 
@@ -241,6 +248,7 @@ pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     let Some(goes) = goes else {
         return false;
     };
+    // The person moved the caret: the parameters are asked about once more, they may be of a call that is left.
     go(editor, id, goes);
     true
 }

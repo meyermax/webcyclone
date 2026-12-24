@@ -199,8 +199,15 @@ fn e21_a_function_goes_in_with_parentheses_and_its_parameters() {
     assert_eq!(labels(&rt), [""; 0], "the program typed it, not the person");
     typed(&mut rt, "1");
     answered(&mut rt);
+    let before = language.asked().len();
     press(&mut rt, Key::Tab);
+    answered(&mut rt);
     assert_eq!(with_caret(&rt), "run(); greet(1)|");
+    let asked = &language.asked()[before..];
+    assert!(
+        asked.iter().any(|question| question.ends_with("moved")),
+        "the call is left, so are its parameters: {asked:?}"
+    );
     undo(&mut rt);
     undo(&mut rt);
     assert_eq!(text(&rt), "run(); gr", "one step for the choice");
