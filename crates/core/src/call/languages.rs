@@ -80,7 +80,7 @@ impl Answers for dyn CodeInsightHandler {
 }
 
 /// Asks a handler, possibly several times: one provider after another.
-type Ask<T, H: ?Sized = dyn LanguageHandler> =
+type Ask<T, H = dyn LanguageHandler> =
     Arc<dyn for<'a> Fn(&'a H, String) -> BoxFuture<'a, Result<T, ApiError>> + Send + Sync>;
 
 /// Makes a closure one that answers for any lifetime of the handler.
