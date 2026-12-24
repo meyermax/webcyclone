@@ -262,16 +262,15 @@
                                           "actions": [
                                             "click",
                                             "focus",
+                                            "set-value",
+                                            "replace-selected-text",
                                             "set-text-selection",
                                             "scroll-into-view"
                                           ],
                                           "value": "export function greet(name: string): string {\n  return `Hello, ${name}`;\n}\n",
                                           "key": "input",
                                           "name": "src/greet.ts",
-                                          "role": "multiline-text-input",
-                                          "states": [
-                                            "read-only"
-                                          ]
+                                          "role": "multiline-text-input"
                                         }
                                       ],
                                       "key": "code-pane"

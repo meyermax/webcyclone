@@ -44,8 +44,18 @@ impl Window {
         self.ended();
     }
 
-    fn reads(&self, key: &str, what: &str) -> bool {
-        element_text(&self.rt, key).is_some_and(|node| node.contains(what))
+    /// What a screen reader has of an element has `what` in it.
+    #[track_caller]
+    fn reads(&self, key: &str, what: &str) {
+        let node = element_text(&self.rt, key).unwrap_or_default();
+        let dialog = &self.rt.state.find_in_files;
+        let (is_open, is_asking) = (dialog.is_open, dialog.replacing().is_asking());
+        assert!(
+            node.contains(what),
+            "{key}: {node:?}, open {is_open}, asking {is_asking}, status {:?}, found {:?}",
+            self.status(),
+            self.rt.find(key)
+        );
     }
 
     fn notifications(&self) -> Vec<String> {
@@ -69,8 +79,8 @@ fn n11_replace_all_changes_every_file_and_one_undo_takes_it_back() {
     window.replacing("needle", "pin");
     assert_eq!(window.lines(), NEEDLES);
     window.press("alt-shift-enter");
-    assert!(window.reads(QUESTION, "Replace 5 matches in 4 files?"));
-    assert!(window.reads(DETAIL, "“needle” becomes “pin”."));
+    window.reads(QUESTION, "Replace 5 matches in 4 files?");
+    window.reads(DETAIL, "“needle” becomes “pin”.");
     window.press("escape");
     assert!(window.rt.find(QUESTION).is_none());
     assert!(window.dialog().is_open, "only the question is closed");

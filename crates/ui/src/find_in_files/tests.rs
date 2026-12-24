@@ -344,8 +344,18 @@ impl Window {
         settle(&mut self.rt, 2);
     }
 
-    fn reads(&self, key: &str, what: &str) -> bool {
-        element_text(&self.rt, key).is_some_and(|node| node.contains(what))
+    /// What a screen reader has of an element has `what` in it.
+    #[track_caller]
+    fn reads(&self, key: &str, what: &str) {
+        let node = element_text(&self.rt, key).unwrap_or_default();
+        let dialog = &self.rt.state.find_in_files;
+        let (is_open, is_asking) = (dialog.is_open, dialog.replacing().is_asking());
+        assert!(
+            node.contains(what),
+            "{key}: {node:?}, open {is_open}, asking {is_asking}, status {:?}, found {:?}",
+            self.says(),
+            self.rt.find(key)
+        );
     }
 
     fn on_disk(&self, path: &str) -> String {
@@ -364,7 +374,7 @@ fn n11_replace_all_waits_for_every_match() {
     assert_eq!(window.says(), "Counting the matches…");
     assert!(window.rt.find(QUESTION).is_none());
     window.counted();
-    assert!(window.reads(QUESTION, "Replace 2 matches in 2 files?"));
+    window.reads(QUESTION, "Replace 2 matches in 2 files?");
     press_keys(&mut window.rt, "enter");
     wait_until(&mut window.rt, "the end", |s| !s.find_in_files.is_open);
     assert_eq!(window.on_disk("first.ts"), "a\nb\nc\n  const made = 1;\n");
@@ -395,8 +405,8 @@ fn n11_a_library_is_left_alone() {
         // The end of the search came after its last line.
         window.counted();
     }
-    assert!(window.reads(QUESTION, "Replace 2 matches in 2 files?"));
-    assert!(window.reads(DETAIL, "Not your own and left as they are: 1 file."));
+    window.reads(QUESTION, "Replace 2 matches in 2 files?");
+    window.reads(DETAIL, "Not your own and left as they are: 1 file.");
     press_keys(&mut window.rt, "escape");
     settle(&mut window.rt, 2);
     assert!(window.dialog().is_open);

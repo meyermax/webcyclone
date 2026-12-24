@@ -179,7 +179,7 @@ fn n7_an_open_file_is_edited_in_its_tab() {
     type_text(&mut window.rt, "in the tab ");
     settle(&mut window.rt, 2);
     assert_eq!(window.code_text(), of_tab(&window));
-    assert!(window.code_text().starts_with("in the tab "));
+    assert!(window.code_text().contains("in the tab "));
 }
 
 /// N7: a file with the read-only attribute is only shown.

@@ -50,6 +50,8 @@ const PAGE: isize = 10;
 struct Answer {
     found: Arc<Found>,
     rows: Vec<Row>,
+    /// Nothing comes after it.
+    is_last: bool,
 }
 
 /// The usages of a name, awaited or shown.
@@ -151,15 +153,16 @@ pub fn run(s: &mut State, tx: &mut Tx) -> bool {
     let asking = questions.ask(move |say| async move {
         let found = Arc::new(question.found().await);
         let texts = Mutex::default();
-        let answer = |texts: &Texts| Answer {
+        let answer = |texts: &Texts, is_last: bool| Answer {
             found: found.clone(),
             rows: rows::rows(&found.locations(), &lock(texts), &current),
+            is_last,
         };
         if !read_within(&found, &documents, &*runtime, &texts).await {
-            say.say(answer(&texts));
+            say.say(answer(&texts, false));
             read(&found, &documents, &texts).await;
         }
-        answer(&texts)
+        answer(&texts, true)
     });
     s.find_window.show_usages = Some(ShowUsages {
         name,
@@ -239,6 +242,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     for (id, answer) in list.questions.drain() {
         if list.asking.as_ref().is_some_and(|asking| asking.is(id)) {
             changed = true;
+            if answer.is_last {
+                list.asking = None;
+            }
             list.rows = answer.rows;
             list.found = Some(answer.found);
         }
