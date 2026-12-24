@@ -626,7 +626,7 @@ fn n27_nv10_the_caret_goes_from_method_to_method() {
     let (_project, mut rt, language) = window();
     rt.update(crate::shell::focus_editors);
     click_at(&mut rt, 0, 0);
-    let mut goes = |rt: &mut Runtime<State>, keys: &str, line: u32, character: u32| {
+    let goes = |rt: &mut Runtime<State>, keys: &str, line: u32, character: u32| {
         press_keys(rt, keys);
         wait_until(rt, "the caret is at the name", |s| {
             let store = s.project.as_ref().unwrap().documents.store();
