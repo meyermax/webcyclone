@@ -131,6 +131,10 @@ fn n39_nv94_the_lists_of_the_person() {
         });
     };
     note(&mut rt, "Type a name");
+    // The first list has the name of the project.
+    let taken = tree(&rt.state)[0].clone();
+    answer(&mut rt, &taken);
+    note(&mut rt, "There is a list with this name");
     answer(&mut rt, "Later");
     until_rows(&mut rt, &["const line11 = 11;", "Later"]);
     select(&mut rt, "const line11 = 11;");

@@ -143,7 +143,7 @@ pub(super) fn view(s: &State, tab: Tab) -> Option<El> {
             extras::checkbox(key, title, filter.has(group), look, TxHandler::new(turn))
         })));
     }
-    let languages = s.project.as_ref().map(|project| languages(project));
+    let languages = s.project.as_ref().map(languages);
     let languages = languages.into_iter().flatten().map(|(id, title)| {
         let is_on = !filter.languages.contains(&id);
         let key = key_of(&id);
