@@ -408,6 +408,31 @@ fn n17_ui61_move_in_the_tree_changes_the_imports_of_the_project() {
     assert_eq!(window.cards(), [""; 0]);
 }
 
+/// N17: Undo in the tree takes back the move with the imports, and leaves alone what was typed in a tab behind it.
+#[test]
+fn n17_undo_in_the_tree_moves_the_file_back() {
+    let import = "import '../src/a/deep';\n";
+    let project = support::project().file("lib/uses.ts", import);
+    let mut window = window_of(project);
+    open_file(&mut window.rt, "notes.txt");
+    type_text(&mut window.rt, "!");
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "f6");
+    window.answer_the_dialog("lib");
+    window.until_selected("lib/deep.ts");
+    window.until_read("lib/uses.ts", "import './deep';\n");
+    window.select("lib/deep.ts");
+    press_keys(&mut window.rt, "cmd-z");
+    window.until_read("src/a/deep.ts", "let d;\n");
+    window.until_read("lib/uses.ts", import);
+    assert!(!window.exists("lib/deep.ts"));
+    // Nothing is left to take back.
+    press_keys(&mut window.rt, "cmd-z");
+    settle(&mut window.rt, 5);
+    assert_eq!(window.text_of("notes.txt"), "!n\n");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
 /// LG-033: Cut and Paste asks about the imports, and the row is selected after the answer.
 #[test]
 fn n17_lg033_paste_of_a_cut_file_asks_about_the_imports() {

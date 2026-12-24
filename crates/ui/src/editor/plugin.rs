@@ -223,6 +223,8 @@ fn manifest() -> Manifest {
     // What a document is for, where there is one: in an editor, or in a tool window next to them.
     let in_editor = Some(key_contexts::EDITOR);
     let with_documents = Some("editor || tool-window");
+    // In the window Project Undo takes back the move of a file (N17, docs/decisions/0187).
+    let with_undo = Some("editor || tool-window == project-tree.project");
     // Any tab of the editor area: a document, or a native view such as a difference (docs/decisions/0052).
     let in_a_tab = Some("editor || view");
     let mut contributions = vec![
@@ -264,7 +266,7 @@ fn manifest() -> Manifest {
             in_editor,
             Vec::new(),
         ),
-        command(UNDO, "editor.actions.undo", in_editor, Vec::new()),
+        command(UNDO, "editor.actions.undo", with_undo, Vec::new()),
         command(REDO, "editor.actions.redo", in_editor, Vec::new()),
         command(
             SELECT_ALL,
