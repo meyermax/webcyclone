@@ -15,6 +15,7 @@ pub mod details;
 pub mod graph;
 pub mod history;
 pub mod paths;
+pub mod search;
 pub(crate) mod source;
 
 use std::{

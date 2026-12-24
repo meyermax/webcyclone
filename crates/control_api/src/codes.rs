@@ -352,6 +352,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "rename by editing the files yourself",
     },
     OtherCode {
+        code: "git.search-failed",
+        from: From::BuiltIn,
+        meaning: "the branches, the tags or the commits could not be read for the search",
+        fix: "check the repository of the project with git yourself, then search again",
+    },
+    OtherCode {
         code: "git.unexpected-call",
         from: From::BuiltIn,
         meaning: "the built-in plugin git was called for a command it does not have",
@@ -433,6 +439,24 @@ pub const OTHER: &[OtherCode] = &[
         code: "editor.unexpected-call",
         from: From::BuiltIn,
         meaning: "the editor was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "bookmarks.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the bookmarks were called for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "bookmarks.newer",
+        from: From::BuiltIn,
+        meaning: "a newer WebCyclone wrote the bookmarks of the project, so this one neither shows nor changes them",
+        fix: "ask the person to open the project with the newer WebCyclone",
+    },
+    OtherCode {
+        code: "todo.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the list of the TODO items was called for something it does not contribute",
         fix: REPORT,
     },
     OtherCode {

@@ -24,18 +24,19 @@ use webcyclone_core::{
     },
 };
 
-use super::{Kind, Palette, Row, Target, find_actions, recent, refresh, text_options};
+use super::{
+    Kind, Palette, Row, Target, calculator, filter::Filter, find_actions, groups, recent, refresh,
+    text_options,
+};
 use crate::{
     bell::{Bell, Inbox, forward},
-    plugin::{RECENT_FILES_FIRST_SETTING, TEXT_IN_ALL_SETTING},
+    plugin::{GIT_TAB_SETTING, RECENT_FILES_FIRST_SETTING, TEXT_IN_ALL_SETTING},
     project::Project,
     window::State,
 };
 
 /// How long the results of the previous query stay when the new ones are slow, in seconds.
 pub const KEEP: f64 = 0.08;
-/// On the tab "all", so many of each kind.
-const IN_ALL: usize = 8;
 /// On the tab "all", so many recent files at most above the other ones.
 const RECENT_IN_ALL: usize = 5;
 /// On a tab of one kind.
@@ -47,8 +48,11 @@ const TEXT_AFTER: f64 = 0.3;
 const LIBRARIES: &str = "node_modules";
 /// The files of the libraries stand under every file of the project, however good they are.
 const BELOW_THE_PROJECT: i32 = 1 << 29;
-/// So many symbols are looked through for the classes.
-const AMONG_SYMBOLS: u32 = 1000;
+/// So many symbols are looked through for the classes, and so many results when the filter leaves some of them out.
+const AMONG: u32 = 1000;
+/// The source of the tab Git, which its plugin gives, and the directory in the options that says it is wanted.
+const GIT_SOURCE: &str = "git.search";
+const GIT: &str = ".git";
 
 /// The tabs, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,17 +64,31 @@ pub enum Tab {
     Symbols,
     Actions,
     Text,
+    /// The branches, the tags and the commits (NV-67).
+    Git,
 }
 
 impl Tab {
-    pub const ALL: [Self; 6] = [
+    const EVERY: [Self; 7] = [
         Self::All,
         Self::Classes,
         Self::Files,
         Self::Symbols,
         Self::Actions,
         Self::Text,
+        Self::Git,
     ];
+
+    /// The tabs of a project: Git is there while its plugin is and the person wants it.
+    pub fn shown(project: Option<&Project>) -> Vec<Self> {
+        let has_git = project.is_some_and(|project| {
+            let setting = project.settings.get(GIT_TAB_SETTING.to_owned());
+            let is_there = project.registry.find::<SearchSource>(GIT_SOURCE).is_some();
+            is_there && setting != Ok(Value::Boolean(false))
+        });
+        let tabs = Self::EVERY.into_iter();
+        tabs.filter(|tab| *tab != Self::Git || has_git).collect()
+    }
 
     pub fn title(self) -> String {
         match self {
@@ -80,6 +98,7 @@ impl Tab {
             Self::Symbols => rust_i18n::t!("search_everywhere.symbols"),
             Self::Actions => rust_i18n::t!("search_everywhere.actions"),
             Self::Text => rust_i18n::t!("search_everywhere.text"),
+            Self::Git => rust_i18n::t!("search_everywhere.git"),
         }
         .into_owned()
     }
@@ -93,6 +112,7 @@ impl Tab {
             Self::Symbols => "search-everywhere-tab-symbols",
             Self::Actions => "search-everywhere-tab-actions",
             Self::Text => "search-everywhere-tab-text",
+            Self::Git => "search-everywhere-tab-git",
         }
     }
 
@@ -102,33 +122,46 @@ impl Tab {
             Self::All => &[SearchKind::Files, SearchKind::Symbols, SearchKind::Actions],
             Self::Files => &[SearchKind::Files],
             Self::Classes | Self::Symbols => &[SearchKind::Symbols],
-            Self::Actions => &[SearchKind::Actions],
+            // The contract has no kind for Git.
+            Self::Actions | Self::Git => &[SearchKind::Actions],
             Self::Text => &[SearchKind::Text],
         }
     }
 
     /// How many results the sources of a kind are asked for. The classes are chosen among the symbols that come.
-    fn limit(self, kind: SearchKind) -> u32 {
-        match (self, kind) {
-            (Self::Classes, _) => AMONG_SYMBOLS,
-            (Self::All, SearchKind::Symbols) => ON_A_TAB,
-            (Self::All, _) => IN_ALL as u32,
+    fn limit(self, kind: SearchKind, groups: &groups::Shown, filter: &Filter) -> u32 {
+        match self {
+            Self::All => groups.asked(kind),
+            Self::Classes => AMONG,
+            _ if filter.is_on(self) => AMONG,
             _ => ON_A_TAB,
         }
+    }
+
+    /// Whether something the sources of a kind find is shown.
+    fn wants(self, kind: SearchKind, filter: &Filter) -> bool {
+        self != Self::All
+            || match kind {
+                SearchKind::Files => filter.has(Self::Files),
+                SearchKind::Symbols => filter.has(Self::Classes) || filter.has(Self::Symbols),
+                SearchKind::Actions => filter.has(Self::Actions),
+                SearchKind::Text => filter.has(Self::Text),
+            }
     }
 
     fn shows_actions(self) -> bool {
         matches!(self, Self::All | Self::Actions)
     }
 
-    pub fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
+    /// The tab after this one among the ones that are shown.
+    pub fn next(self, tabs: &[Self]) -> Self {
+        let at = tabs.iter().position(|tab| *tab == self).unwrap_or(0);
+        tabs[(at + 1) % tabs.len()]
     }
 
-    pub fn previous(self) -> Self {
-        let at = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
-        Self::ALL[(at + Self::ALL.len() - 1) % Self::ALL.len()]
+    pub fn previous(self, tabs: &[Self]) -> Self {
+        let at = tabs.iter().position(|tab| *tab == self).unwrap_or(0);
+        tabs[(at + tabs.len() - 1) % tabs.len()]
     }
 }
 
@@ -186,7 +219,11 @@ impl Found {
         let Some(found) = self.found(kind) else {
             return;
         };
+        let is_of_another = |source: &str| origin == Origin::Git && source != GIT_SOURCE;
         match update {
+            // The tab Git shows nothing of the other sources of actions.
+            Some(SearchUpdate::Results { source, .. } | SearchUpdate::Ended { source, .. })
+                if is_of_another(&source) => {}
             Some(SearchUpdate::Results { mut results, .. }) => {
                 if origin == Origin::Libraries {
                     for result in &mut results {
@@ -282,9 +319,15 @@ pub fn start(
     tab: Tab,
     query: &str,
     options: &SearchOptions,
+    filter: &Filter,
 ) {
     let live = palette.live.get_or_insert_with(Live::default);
-    let mut coming = Found::new(tab.kinds());
+    // The text comes with the others once the person asked for all of its lines.
+    let has_text = tab == Tab::All && palette.groups.has_text();
+    let text = has_text.then_some(SearchKind::Text);
+    let kinds = tab.kinds().iter().copied().chain(text);
+    let kinds: Vec<SearchKind> = kinds.filter(|&kind| tab.wants(kind, filter)).collect();
+    let mut coming = Found::new(&kinds);
     live.inboxes.clear();
     let question = Question {
         project,
@@ -292,11 +335,28 @@ pub fn start(
         query,
         options,
     };
-    for &kind in tab.kinds() {
-        let asked = (kind, Origin::Project);
-        question.ask(live, &mut coming, asked, tab.limit(kind));
+    let of_git = SearchOptions {
+        directory: Some(GIT.to_owned()),
+        ..options.clone()
+    };
+    let (question, origin) = match tab {
+        Tab::Git => {
+            let options = &of_git;
+            (
+                Question {
+                    options,
+                    ..question
+                },
+                Origin::Git,
+            )
+        }
+        _ => (question, Origin::Project),
+    };
+    for &kind in &kinds {
+        let limit = tab.limit(kind, &palette.groups, filter);
+        question.ask(live, &mut coming, (kind, origin), limit);
     }
-    if palette.with_outside && tab.kinds().contains(&SearchKind::Files) {
+    if palette.with_outside && kinds.contains(&SearchKind::Files) {
         let options = SearchOptions {
             directory: Some(LIBRARIES.to_owned()),
             ..options.clone()
@@ -306,14 +366,16 @@ pub fn start(
             ..question
         };
         let asked = (SearchKind::Files, Origin::Libraries);
-        question.ask(live, &mut coming, asked, tab.limit(SearchKind::Files));
+        let limit = tab.limit(SearchKind::Files, &palette.groups, filter);
+        question.ask(live, &mut coming, asked, limit);
     }
     live.asked_at = None;
     let looks_for_text = || {
         let setting = project.settings.get(TEXT_IN_ALL_SETTING.to_owned());
         setting != Ok(Value::Boolean(false)) && query.trim().chars().count() >= TEXT_FROM
     };
-    live.text = (tab == Tab::All && looks_for_text()).then(|| query.to_owned());
+    let is_later = tab == Tab::All && !has_text && tab.wants(SearchKind::Text, filter);
+    live.text = (is_later && looks_for_text()).then(|| query.to_owned());
     live.coming = Some(coming);
     let nothing_shown = live
         .shown
@@ -332,6 +394,8 @@ enum Origin {
     Project,
     /// The files of the libraries of the project (NV-59).
     Libraries,
+    /// The history of the project (NV-67).
+    Git,
 }
 
 /// What a search is for.
@@ -372,8 +436,9 @@ impl Question<'_> {
 fn look_for_the_text(palette: &mut Palette, project: &Project, bell: &Bell, now: f64) -> bool {
     let rows = palette.rows.iter();
     // The letters of a query are in the names of many actions.
-    let found = rows.filter(|row| !matches!(row.target, Target::Action(_)));
-    let few = found.count() < IN_ALL;
+    let found = rows.filter(|row| !matches!(row.target, Target::Action(_) | Target::More(_)));
+    let few = found.count() < groups::FIRST;
+    let most = palette.groups.asked(SearchKind::Text);
     let Some(live) = palette.live.as_mut() else {
         return false;
     };
@@ -395,7 +460,7 @@ fn look_for_the_text(palette: &mut Palette, project: &Project, bell: &Bell, now:
             options: &text_options::plain(),
         };
         let asked = (SearchKind::Text, Origin::Project);
-        question.ask(live, &mut found, asked, IN_ALL as u32);
+        question.ask(live, &mut found, asked, most);
         live.shown.kinds.append(&mut found.kinds);
     }
     true
@@ -415,6 +480,13 @@ fn next(run: &mut (SearchRun, bool)) -> BoxFuture<'_, Option<Option<SearchUpdate
             }
         }
     })
+}
+
+/// Asks again for the tab "all" after a group was asked for all it has. What is shown stays until the answers come.
+pub(super) fn ask_again(palette: &mut Palette, project: &Project, bell: &Bell, filter: &Filter) {
+    let query = palette.query.text.clone();
+    let options = text_options::plain();
+    start(palette, project, bell, Tab::All, &query, &options, filter);
 }
 
 /// Switches the palette to another tab; the query stays.
@@ -462,12 +534,25 @@ fn path_of(target: &Target) -> Option<String> {
 }
 
 /// The rows of the tab: by kinds on the tab "all".
-pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<Row> {
-    if query.trim().is_empty() && matches!(tab, Tab::All | Tab::Files) && !palette.files.is_empty()
-    {
+pub fn rows(
+    palette: &Palette,
+    project: &Project,
+    tab: Tab,
+    query: &str,
+    filter: &Filter,
+) -> Vec<Row> {
+    let is_taken = |row: &Row| filter.takes(tab, path_of(&row.target).as_deref(), project);
+    let has_recent = match tab {
+        Tab::All => filter.has(Tab::Files),
+        tab => tab == Tab::Files,
+    };
+    if query.trim().is_empty() && has_recent && !palette.files.is_empty() {
         let mut rows = recent::rows(&palette.files, "", false);
-        if tab == Tab::All {
-            rows[0].group = Some(rust_i18n::t!("commands.recent_files").into_owned());
+        rows.retain(is_taken);
+        if tab == Tab::All
+            && let Some(first) = rows.first_mut()
+        {
+            first.group = Some(rust_i18n::t!("commands.recent_files").into_owned());
         }
         return rows;
     }
@@ -483,46 +568,41 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
         let found = found.filter(move |result| is_a_class(result) == classes);
         found.cloned().map(result_row)
     };
-    let groups: Vec<(Option<Tab>, Vec<Row>)> = match tab {
-        Tab::All => vec![
-            (
-                Some(Tab::Files),
-                files(palette, project, found, tab, query)
-                    .into_iter()
-                    .take(IN_ALL)
-                    .collect(),
-            ),
-            (Some(Tab::Classes), symbols(true).take(IN_ALL).collect()),
-            (Some(Tab::Symbols), symbols(false).take(IN_ALL).collect()),
-            (
-                Some(Tab::Actions),
-                actions
-                    .into_iter()
-                    .chain(results(SearchKind::Actions))
-                    .take(IN_ALL)
-                    .collect(),
-            ),
-            (Some(Tab::Text), results(SearchKind::Text).collect()),
-        ],
-        Tab::Actions => vec![(
-            None,
-            actions
-                .into_iter()
-                .chain(results(SearchKind::Actions))
-                .collect(),
-        )],
-        Tab::Files => vec![(None, files(palette, project, found, tab, query))],
-        Tab::Classes => vec![(None, symbols(true).take(ON_A_TAB as usize).collect())],
-        Tab::Symbols | Tab::Text => vec![(None, results(tab.kinds()[0]).collect())],
-    };
-    let mut rows = Vec::new();
-    for (title, group) in groups {
-        for (index, mut row) in group.into_iter().enumerate() {
-            if index == 0 {
-                row.group = title.map(Tab::title);
+    let of = |shown: Tab| -> Vec<Row> {
+        match shown {
+            Tab::Files => files(palette, project, found, tab, query),
+            Tab::Classes => symbols(true).collect(),
+            // On a tab of their own the classes are among the symbols.
+            Tab::Symbols if tab == Tab::All => symbols(false).collect(),
+            Tab::Actions => {
+                let found = results(SearchKind::Actions);
+                actions.iter().cloned().chain(found).collect()
             }
-            rows.push(row);
+            shown => results(shown.kinds()[0]).collect(),
         }
+    };
+    if tab != Tab::All {
+        let mut rows = of(tab);
+        rows.retain(is_taken);
+        if tab != Tab::Actions && tab != Tab::Files {
+            rows.truncate(ON_A_TAB as usize);
+        }
+        return rows;
+    }
+    let mut rows: Vec<Row> = calculator::row(query).into_iter().collect();
+    let groups = [
+        Tab::Files,
+        Tab::Classes,
+        Tab::Symbols,
+        Tab::Actions,
+        Tab::Text,
+    ];
+    for group in groups.into_iter().filter(|group| filter.has(*group)) {
+        let mut shown = palette.groups.cut(group, of(group));
+        if let Some(first) = shown.first_mut() {
+            first.group = Some(group.title());
+        }
+        rows.extend(shown);
     }
     rows
 }
@@ -692,13 +772,15 @@ mod tests {
         );
     }
 
+    /// The tab Git is one of them only when it is shown (N56, NV-67).
     #[test]
     fn ru6_nav6_the_tabs_go_around() {
+        let tabs = Tab::shown(None);
         let mut tab = Tab::All;
         let mut seen = Vec::new();
         for _ in 0..7 {
             seen.push(tab);
-            tab = tab.next();
+            tab = tab.next(&tabs);
         }
         assert_eq!(
             seen,
@@ -712,6 +794,8 @@ mod tests {
                 Tab::All
             ]
         );
-        assert_eq!(Tab::All.previous().previous(), Tab::Actions);
+        let before = |tab: Tab, tabs: &[Tab]| tab.previous(tabs);
+        assert_eq!(before(before(Tab::All, &tabs), &tabs), Tab::Actions);
+        assert_eq!(before(Tab::All, &Tab::EVERY), Tab::Git);
     }
 }

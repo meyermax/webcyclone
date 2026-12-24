@@ -35,8 +35,11 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+mod calculator;
 pub mod double_tap;
 pub mod extras;
+pub mod filter;
+mod groups;
 pub mod keys;
 pub mod locations;
 pub mod open;
@@ -44,6 +47,7 @@ pub mod pick_lists;
 pub mod recent;
 pub mod search;
 pub mod side;
+mod slash;
 pub mod text_options;
 mod view;
 
@@ -81,6 +85,8 @@ pub struct Palettes {
     pub open: Option<Palette>,
     /// How Search Everywhere looks for a text.
     pub text: text_options::TextOptions,
+    /// What Search Everywhere leaves out.
+    pub filter: filter::Filter,
     /// The code under the list of Search Everywhere.
     code: extras::Code,
     keys: Option<Bindings>,
@@ -160,6 +166,8 @@ pub struct Palette {
     pub edited_only: bool,
     /// Search Everywhere: the files of the libraries too (NV-59).
     pub with_outside: bool,
+    /// Search Everywhere: the groups of the tab "all" that show all they have (NV-64).
+    groups: groups::Shown,
     /// What the Switcher needs besides.
     pub(crate) switcher: Switcher,
     /// The symbols of File Structure.
@@ -301,6 +309,8 @@ pub struct Decor {
     pub faint: bool,
     /// Its file is not on the disk any more.
     pub struck: bool,
+    /// Whether the setting it stands for is on; `None`: it is no such setting.
+    pub is_on: Option<bool>,
     /// The code under the name of a place.
     pub code: Option<std::rc::Rc<locations::Piece>>,
 }
@@ -324,6 +334,14 @@ pub enum Target {
     Confirm,
     /// Closes the question.
     Cancel,
+    /// Shows the other rows of a group of Search Everywhere (NV-64).
+    More(Tab),
+    /// Puts the text on the clipboard: the result of the calculator (NV-66).
+    Copy(String),
+    /// Puts a group of commands into the field: `/git ` (NV-66).
+    Group(String),
+    /// Turns a setting, or shows it in its window (NV-66).
+    Setting(String),
 }
 
 impl Row {
@@ -456,6 +474,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.wake_at(until);
     }
     changed |= search::poll(s, now, tx);
+    changed |= slash::poll(s);
     changed |= extras::poll(s, tx);
     changed |= poll_requests(s, tx);
     let palette = s.palettes.open.as_mut();
@@ -594,6 +613,7 @@ pub fn is_window_command(command: &str) -> bool {
     (command.starts_with("ui.") && command != plugin::SELECT_THEME)
         || command.starts_with("app.")
         || navigation::is_window_command(command)
+        || crate::editor::bookmarks::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
@@ -764,6 +784,7 @@ fn open_with(
         locations: locations::Locations::default(),
         edited_only: false,
         with_outside: false,
+        groups: groups::Shown::default(),
         switcher: Switcher::default(),
         structure: FileStructure::default(),
         document: None,
@@ -808,14 +829,28 @@ pub fn refresh(s: &mut State, fresh: bool) {
     let rows = match palette.kind {
         Kind::FindAction => find_actions(&query, project, &palette.context),
         Kind::Everywhere(tab) => {
-            if fresh {
-                let options = match tab {
-                    Tab::Text => s.palettes.text.options(),
-                    _ => text_options::plain(),
-                };
-                search::start(palette, project, bell, tab, &query, &options);
+            // `/` asks for a group of commands, and nothing else is looked for.
+            let commands = (tab == Tab::All)
+                .then(|| slash::rows(&query, project, &palette.context))
+                .flatten();
+            match commands {
+                Some(rows) => {
+                    palette.live = None;
+                    rows
+                }
+                None => {
+                    let filter = &s.palettes.filter;
+                    if fresh {
+                        palette.groups = groups::Shown::default();
+                        let options = match tab {
+                            Tab::Text => s.palettes.text.options(),
+                            _ => text_options::plain(),
+                        };
+                        search::start(palette, project, bell, tab, &query, &options, filter);
+                    }
+                    search::rows(palette, project, tab, &query, filter)
+                }
             }
-            search::rows(palette, project, tab, &query)
         }
         Kind::RecentFiles => {
             let rows = recent::rows(&palette.files, &query, palette.edited_only);
@@ -1065,6 +1100,10 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let is_plain = event.mods == Mods::NONE;
+    if let Some(is_forward) = groups::direction(palette, event) {
+        groups::step(palette, is_forward, tx);
+        return true;
+    }
     match event.key {
         Key::Left | Key::Right if is_plain && palette.kind == Kind::RecentFiles => {
             side::cross(palette, event.key == Key::Left, tx);
@@ -1078,9 +1117,10 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             let Kind::Everywhere(tab) = palette.kind else {
                 return false;
             };
+            let tabs = Tab::shown(s.project.as_ref());
             let next = match event.mods.shift {
-                true => tab.previous(),
-                false => tab.next(),
+                true => tab.previous(&tabs),
+                false => tab.next(&tabs),
             };
             open_palette(s, Kind::Everywhere(next), tx);
         }
@@ -1205,6 +1245,16 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         return;
     }
     let context = palette.context.clone();
+    match &row.target {
+        Target::More(group) => return groups::show_all(s, *group, index, tx),
+        Target::Group(group) => return slash::choose_group(s, group),
+        Target::Setting(key) => return slash::choose_setting(s, key, tx),
+        Target::Copy(text) => {
+            tx.copy(text.clone());
+            return close(s, tx);
+        }
+        _ => {}
+    }
     if matches!(palette.kind, Kind::PickList | Kind::Confirm) {
         let Some(project) = &s.project else {
             return;
@@ -1231,7 +1281,11 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         | Target::ToolWindow(_)
         | Target::SelectIn(_)
         | Target::Confirm
-        | Target::Cancel => None,
+        | Target::Cancel
+        | Target::More(_)
+        | Target::Copy(_)
+        | Target::Group(_)
+        | Target::Setting(_) => None,
     };
     if let Some(action) = action {
         // Where the focus was, the action runs; a palette it opens gives the focus back there too.
@@ -1272,7 +1326,14 @@ fn open_target(s: &mut State, target: &Target, tx: &mut Tx) {
                 None => Ok(()),
             }
         }
-        Target::Action(_) | Target::Confirm | Target::Cancel => Ok(()),
+        // Done by `choose`.
+        Target::Action(_)
+        | Target::Confirm
+        | Target::Cancel
+        | Target::More(_)
+        | Target::Copy(_)
+        | Target::Group(_)
+        | Target::Setting(_) => Ok(()),
     };
     match opened {
         Ok(()) => close(s, tx),

@@ -3,6 +3,8 @@
 //! soon the list follows the last key. The tests of `main` they carry over: `crates/app/tests/application/search.rs`,
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
+mod bookmarks;
+mod everywhere;
 mod places;
 mod recent_first;
 mod recent_places;
@@ -10,6 +12,7 @@ mod select_in;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;
+mod todo;
 
 use std::time::{Duration, Instant};
 
