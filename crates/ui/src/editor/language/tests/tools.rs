@@ -588,9 +588,11 @@ fn rs1_ed3_the_keys_of_the_editor_in_a_field_over_the_text_leave_the_document() 
             placeholder: "user".into(),
         });
         language.says(|answers| answers.rename_check = Some(possible));
-        // Something to undo, and something undone to make again.
-        type_text(&mut rt, "xy");
+        // Something to undo, and something undone to make again. Blanks: a letter asks for completions, and a question that
+        // nobody waits for any more may still reach the provider while the field is open.
+        type_text(&mut rt, "  ");
         press_keys(&mut rt, "cmd-z");
+        answered(&mut rt);
         let open = |rt: &mut Runtime<State>| {
             press_keys(rt, opens);
             answered(rt);
