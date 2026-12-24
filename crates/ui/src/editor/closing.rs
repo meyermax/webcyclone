@@ -5,7 +5,7 @@ use webcyclone_core::api::documents::DocumentEvent;
 
 use super::{
     Editor, autosaves, bring_to_front, language, parts, save, splits,
-    tabs::strip::{Facts, Group, Opening, Strip},
+    tabs::strip::{Facts, Group},
     take_focus, views,
 };
 
@@ -129,12 +129,9 @@ fn needs_an_answer(editor: &Editor, id: u64) -> bool {
 /// The tabs that close together (ED-03, ED-04), counted from the tab `of`, of the bar it is in: its menu opens in a split
 /// where the person does not work too (E26).
 pub(super) fn together(editor: &Editor, group: Group, of: Option<u64>) -> Vec<u64> {
-    let mut strip = Strip::default();
     let layout = editor.parts.splits.layout();
     let bar = of.and_then(|of| layout.group(layout.group_of(of)?));
-    for id in bar.unwrap_or(layout.current()).tabs().iter().copied() {
-        strip.open(id, Opening::default());
-    }
+    let strip = bar.unwrap_or(layout.current()).strip();
     strip.group(group, of, |id| Facts {
         // Version control says nothing of a file that is as it has it.
         is_changed: editor

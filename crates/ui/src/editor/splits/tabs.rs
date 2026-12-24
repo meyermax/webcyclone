@@ -15,7 +15,7 @@ use super::{
 };
 use crate::editor::{
     Conflict, Editor, Tab, bring_to_front, changes::Changes, follow_the_front, language, parts,
-    requests::Where,
+    requests::Where, tabs::strip::Rules,
 };
 
 /// What the splits keep for the window.
@@ -89,9 +89,20 @@ impl Splits {
     /// The splits of the last run instead of the only group there is; its tabs that they do not have come after theirs.
     pub(super) fn replace(&mut self, layout: Layout) {
         let was = mem::replace(&mut self.layout, layout);
+        self.layout.rules = was.rules;
         for tab in was.current().tabs() {
             self.layout.add(*tab);
         }
+    }
+
+    /// What the person chose for the bars.
+    pub(in crate::editor) fn obey(&mut self, rules: Rules) {
+        self.layout.rules = rules;
+    }
+
+    /// The tab is not a preview any more. Whether it was.
+    pub(in crate::editor) fn keep(&mut self, tab: u64) -> bool {
+        self.layout.keep_tab(tab)
     }
 
     /// The tab of a document was made: it comes to the end of the group the person works in.
@@ -303,6 +314,10 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     let current = layout.current().id;
     let to_the_right = layout.right_of_current();
     let there = match (to, to_the_right) {
+        (Where::Here, _) if is_new => {
+            editor.parts.splits.layout.show_new(id);
+            return id;
+        }
         (Where::Here, _) => return in_group(editor, current, id),
         (Where::RightSplit, Some(right)) if !is_new => return in_group(editor, right, id),
         (Where::RightSplit, Some(right)) => {
@@ -315,6 +330,21 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     // The first tab of a window has nothing to be at the right of.
     editor.parts.splits.layout.split(there, Side::Right);
     there
+}
+
+/// The tab of a document in the group the person works in, as the preview when it is made for this, and the preview whose
+/// place it took: that one closes when this one is in front.
+pub(in crate::editor) fn preview(editor: &mut Editor, id: u64, is_new: bool) -> (u64, Option<u64>) {
+    let splits = &editor.parts.splits;
+    let current = splits.layout.current().id;
+    if !is_new && let Some(there) = splits.tab_in(current, id) {
+        return (there, None);
+    }
+    let there = match is_new {
+        true => id,
+        false => twin(editor, id).unwrap_or(id),
+    };
+    (there, editor.parts.splits.layout.show_preview(there))
 }
 
 /// The tab of the document of `id` in a group, made when there is none. A view, which has one tab, comes there.

@@ -13,6 +13,7 @@ use webcyclone_core::api::commands::{Argument, Command};
 
 use super::{
     popup::{Item, Popup},
+    preview,
     room::Bar,
     strip::Group,
     titles,
@@ -44,6 +45,8 @@ pub enum Act {
     CloseTogether(Group),
     CopyPath,
     CopyPathFromProjectRoot,
+    /// The preview stays.
+    KeepOpen,
     ReopenClosedTab,
     RenameFile,
     RevealInFinder,
@@ -53,7 +56,7 @@ pub enum Act {
 }
 
 /// The items of the menu in the order of WebStorm, a line between two groups.
-const GROUPS: [&[Act]; 5] = [
+const GROUPS: [&[Act]; 6] = [
     &[
         Act::Close,
         Act::CloseTogether(Group::Others),
@@ -63,6 +66,7 @@ const GROUPS: [&[Act]; 5] = [
         Act::CloseTogether(Group::ToTheRight),
     ],
     &[Act::CopyPath, Act::CopyPathFromProjectRoot],
+    &[Act::KeepOpen],
     &[Act::ReopenClosedTab],
     &[Act::RenameFile],
     &[Act::RevealInFinder, Act::OpenInTerminal],
@@ -99,6 +103,7 @@ impl Act {
                 Group::Unmodified => ("close-unmodified", Some(part::CLOSE_UNMODIFIED_TABS)),
                 Group::ReadOnly => ("close-read-only", None),
             },
+            Self::KeepOpen => ("keep-open", Some(preview::KEEP)),
             Self::CopyPath => ("copy-path", None),
             Self::CopyPathFromProjectRoot => ("copy-relative-path", None),
             Self::ReopenClosedTab => ("reopen", Some(navigation::REOPEN_CLOSED_TAB)),
@@ -121,6 +126,7 @@ impl Act {
                 Group::Unmodified => t!("editor.tab.commands.close_unmodified"),
                 Group::ReadOnly => t!("editor.tab.commands.close_read_only"),
             },
+            Self::KeepOpen => t!("editor.tab.commands.keep_open"),
             Self::CopyPath => t!("editor.tab.menu.copy_path"),
             Self::CopyPathFromProjectRoot => t!("editor.tab.menu.copy_path_from_project_root"),
             Self::ReopenClosedTab => t!("commands.reopen_closed_tab"),
@@ -141,6 +147,11 @@ impl Act {
         match self {
             Self::Close | Self::CloseTogether(Group::All) | Self::ReopenClosedTab => true,
             Self::CloseTogether(group) => !together(&s.editor, group, Some(of)).is_empty(),
+            Self::KeepOpen => {
+                let layout = s.editor.parts.splits.layout();
+                let group = layout.group_of(of).and_then(|id| layout.group(id));
+                group.is_some_and(|group| group.strip().preview() == Some(of))
+            }
             Self::CopyPath => file.is_some(),
             Self::CopyPathFromProjectRoot | Self::RevealInFinder => in_the_project,
             Self::RenameFile => in_the_project && has_command(s, RENAME),
@@ -265,6 +276,9 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
     match act {
         Act::Close => ask_to_close(&mut s.editor, of),
         Act::CloseTogether(group) => close_together(&mut s.editor, group, Some(of)),
+        Act::KeepOpen => {
+            s.editor.parts.splits.keep(of);
+        }
         Act::CopyPath => tx.copy(path),
         Act::CopyPathFromProjectRoot => tx.copy(name.clone()),
         Act::ReopenClosedTab => {
