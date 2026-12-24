@@ -177,15 +177,14 @@ pub fn convert(s: &mut State) -> Result<(), ApiError> {
 }
 
 /// The calls of a file that a plan about a function has, and what it does not change.
-pub(super) struct InAFile<'a> {
-    pub code: &'a Code,
+pub(super) struct InAFile {
     pub edited: Edited,
     pub left: Vec<Range<usize>>,
 }
 
-impl<'a> InAFile<'a> {
+impl InAFile {
     pub fn of(
-        code: &'a Code,
+        code: &Code,
         ranges: &[Range<usize>],
         is_a_constructor: bool,
         make: impl Fn(&[String]) -> Option<Vec<String>>,
@@ -201,7 +200,7 @@ impl<'a> InAFile<'a> {
         let mut edited = Edited::default();
         left.extend(changed(code, &calls, &mut edited, make));
         left.sort_by_key(|range| range.start);
-        Self { code, edited, left }
+        Self { edited, left }
     }
 }
 
