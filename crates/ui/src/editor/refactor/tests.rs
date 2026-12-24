@@ -87,9 +87,9 @@ fn n17_nv138_the_imports_move_with_the_file_and_one_undo_takes_all_back() {
     let mut rt = window(&project);
     open(&mut rt, "src/user.ts");
     open(&mut rt, "src/main.ts");
-    typed(&mut rt, "/");
+    typed(&mut rt, ";");
     assert_eq!(moved(&mut rt, "src/user.ts", "src/deep/client.ts"), Ok(()));
-    let main = format!("/{}", MAIN.replace("./user'", "./deep/client'"));
+    let main = format!(";{}", MAIN.replace("./user'", "./deep/client'"));
     assert_eq!(text(&rt, "src/main.ts"), main);
     assert_eq!(disk(&project, "src/main.ts"), MAIN, "not saved");
     let other = OTHER.replace("src/user.js", "src/deep/client.js");
@@ -103,7 +103,7 @@ fn n17_nv138_the_imports_move_with_the_file_and_one_undo_takes_all_back() {
         s.editor.named("src/user.ts").is_some()
     });
     until_disk(&mut rt, &project, "lib/other.ts", OTHER);
-    assert_eq!(text(&rt, "src/main.ts"), format!("/{MAIN}"));
+    assert_eq!(text(&rt, "src/main.ts"), format!(";{MAIN}"));
     assert_eq!(text(&rt, "src/user.ts"), USER);
     assert_eq!(disk(&project, "src/user.ts"), USER);
     assert_eq!(
