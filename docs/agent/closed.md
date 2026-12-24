@@ -144,6 +144,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
 | `ui.quick-switch-scheme` | opens a list where a person chooses | ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window |
 | `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |
+| `ui.export-settings` | asks the person where the file with their settings goes | settings.list |
+| `ui.import-settings` | asks the person for a file with settings, which take the place of theirs | settings.set |
+| `ui.restore-default-settings` | asks the person before their settings go back to the standard | settings.reset |
 | `ui.open-settings-file` | opens the settings file of the user in the editor for a person, making it if there is none | settings.set, or edit the file yourself and call changes.commit |
 | `ui.open-keymap-file` | opens the keymap file of the user in the editor for a person, making it if there is none | keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit |
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
