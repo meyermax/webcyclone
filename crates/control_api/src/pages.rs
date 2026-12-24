@@ -161,6 +161,7 @@ fn area_title(area: &str) -> &'static str {
         "terminals" => "Terminals for plugins",
         "text" => "Positions in texts",
         "themes" => "Themes",
+        "todo" => "TODO items",
         "tool-windows" => "Tool windows",
         "trust" => "Trust of projects",
         "typescript" => "TypeScript of a plugin",

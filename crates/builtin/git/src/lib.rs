@@ -45,6 +45,8 @@ use webcyclone_plugin_api::{
     processes::Process,
     project::ProjectEvent,
     project_handler::ProjectHandler,
+    search::{SearchKind, SearchQuery, SearchSource},
+    search_handler::SearchHandler,
     settings::Setting,
     settings_handler::SettingsHandler,
     texts::MessageArgument,
@@ -169,6 +171,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
+        search: Worker::new("git.search"),
     });
     let plugin = Plugin {
         manifest: Manifest {
@@ -193,6 +196,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
             pick_list_handler: Some(git.clone()),
             document_handler: Some(git.clone()),
             project_handler: Some(git.clone()),
+            search_handler: Some(git.clone()),
             settings_handler: Some(git.clone()),
             vcs_handler: Some(git.clone()),
             ..Handlers::default()
@@ -251,6 +255,14 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
+    // The tab Git of Search Everywhere (N56, docs/decisions/0185).
+    contributions.push(
+        SearchSource {
+            id: log::search::SOURCE.into(),
+            kind: SearchKind::Actions,
+        }
+        .into(),
+    );
     // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
@@ -293,6 +305,8 @@ pub struct Git {
     log: Arc<log::LogState>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
+    /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
+    search: Worker,
 }
 
 /// What the handlers share. The lock is never held across an `await`.
@@ -831,6 +845,12 @@ impl BackgroundHandler for Git {
                 _ => Ok(()),
             }
         })
+    }
+}
+
+impl SearchHandler for Git {
+    fn search(&self, _source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(log::search::search(self, query))
     }
 }
 
