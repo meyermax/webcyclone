@@ -71,6 +71,12 @@ command = "ui.open-in-find-window"
 keys = "alt-f7"
 context = "find-in-files && !editor"
 
+# The window of the reference shows it beside its button Open in Find Window.
+[[bindings]]
+command = "ui.open-in-find-window"
+keys = "ctrl-enter"
+context = "find-in-files && !editor"
+
 # OpenIDEA, code.completion (see NOTICE).
 [[bindings]]
 command = "editor.complete"
@@ -542,17 +548,17 @@ context = "editor"
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 [[bindings]]
 command = "editor.find-whole-words"
 keys = "alt-w"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 [[bindings]]
 command = "editor.find-regex"
 keys = "alt-x"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 # Search in Selection Only (ED-72).
 [[bindings]]

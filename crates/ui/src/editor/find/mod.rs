@@ -35,6 +35,8 @@ use crate::{bell::Bell, key_contexts, window::State};
 
 /// The key context of the panel: the keys of its switches work in it only, since they are letters of the text.
 pub const CONTEXT: &str = "find-in-file";
+/// The switches that Find in Files has too ([`crate::find_in_files`]).
+const IN_BOTH: &str = "find-in-file || find-in-files";
 
 /// The commands of the search in the file.
 pub const FIND: &str = "editor.find";
@@ -62,9 +64,9 @@ pub const COMMANDS: [(&str, &str, &str); 16] = [
     (FIND, "editor.find.command", key_contexts::EDITOR),
     (FIND_NEXT, "editor.find.next", key_contexts::EDITOR),
     (FIND_PREVIOUS, "editor.find.previous", key_contexts::EDITOR),
-    (MATCH_CASE, "editor.find.match_case", CONTEXT),
-    (WHOLE_WORDS, "editor.find.whole_words", CONTEXT),
-    (REGEX, "editor.find.regex", CONTEXT),
+    (MATCH_CASE, "editor.find.match_case", IN_BOTH),
+    (WHOLE_WORDS, "editor.find.whole_words", IN_BOTH),
+    (REGEX, "editor.find.regex", IN_BOTH),
     (REPLACE, "editor.find.replace", key_contexts::EDITOR),
     (REPLACE_MATCH, "editor.find.replace_match", CONTEXT),
     (REPLACE_ALL, "editor.find.replace_all", CONTEXT),
@@ -86,7 +88,7 @@ pub const COMMANDS: [(&str, &str, &str); 16] = [
 ];
 
 /// The title of a command, for its button.
-fn title(command: &str) -> String {
+pub(crate) fn title(command: &str) -> String {
     let title = match command {
         FIND_NEXT => t!("editor.find.next"),
         FIND_PREVIOUS => t!("editor.find.previous"),
@@ -155,7 +157,7 @@ pub enum Switch {
 
 impl Switch {
     /// The command that turns it.
-    fn command(self) -> &'static str {
+    pub(crate) fn command(self) -> &'static str {
         match self {
             Self::MatchCase => MATCH_CASE,
             Self::WholeWords => WHOLE_WORDS,
@@ -166,7 +168,7 @@ impl Switch {
     }
 
     /// What its button shows, as the reference has it.
-    fn sign(self) -> &'static str {
+    pub(crate) fn sign(self) -> &'static str {
         match self {
             Self::MatchCase => "Cc",
             Self::WholeWords => "W",

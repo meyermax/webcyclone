@@ -89,16 +89,37 @@ pub(super) fn painted(
     height: f32,
     faded: &[Range<usize>],
 ) -> Vec<TextHighlight> {
-    let Some(lexer) = code::lexer_of(&tab.language) else {
-        return Vec::new();
-    };
     let text = &*tab.snapshot;
     // Between a key and the next frame the text is newer than its snapshot.
     if tab.edit.text.len() != text.len() {
         return Vec::new();
     }
+    of_parts(
+        text,
+        &tab.language,
+        in_sight(tab, rows, line, height),
+        look,
+        |at| {
+            let is_in = |range: &Range<usize>| range.start < at.end && at.start < range.end;
+            faded.iter().any(is_in)
+        },
+    )
+}
+
+/// The words of `parts` of a text in `language`, in their colors, but the ones to `skip`: also for a text that is no tab
+/// (`crate::code_preview`).
+pub(crate) fn of_parts(
+    text: &str,
+    language: &str,
+    parts: Vec<Range<usize>>,
+    look: &Look,
+    skip: impl Fn(&Range<usize>) -> bool,
+) -> Vec<TextHighlight> {
+    let Some(lexer) = code::lexer_of(language) else {
+        return Vec::new();
+    };
     let theme = code::syntax_theme(look);
-    let parts = in_sight(tab, rows, line, height).into_iter().enumerate();
+    let parts = parts.into_iter().enumerate();
     parts
         .flat_map(|(at, part)| {
             // What a fold hides ends with its bracket or its comment, so the code after it begins anew.
@@ -112,10 +133,7 @@ pub(super) fn painted(
             words.filter(move |(at, _)| at.end > part.start)
         })
         .filter(|(_, word)| theme.color(word.kind) != theme.color(word.of_rune))
-        .filter(|(at, _)| {
-            let is_in = |range: &Range<usize>| range.start < at.end && at.start < range.end;
-            !faded.iter().any(is_in)
-        })
+        .filter(|(at, _)| !skip(at))
         .map(|(at, word)| {
             TextHighlight::new(at, Color::TRANSPARENT)
                 .color(theme.color(word.kind))

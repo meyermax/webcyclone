@@ -187,20 +187,19 @@ fn rs13_the_code_of_the_plugins_names_only_what_the_others_have() {
     assert_eq!(unknown, BTreeSet::new());
 }
 
-/// RS-13: a command of the window that is registered and that the window on Rune does not do yet answers `ui.no-window`:
-/// Find in Files, of the stage S6. No built-in plugin names one, in its menus or in its code:
-/// an item that cannot work is not shown.
+/// RS-13: the window does each command that the plugin `ui` registers: none answers `ui.no-window`.
 #[test]
-fn rs13_no_plugin_names_what_the_window_does_not_do_yet() {
+fn rs13_the_window_does_each_of_its_commands() {
     let (_profile, running) = start(|_| {});
-    let not_yet: BTreeSet<String> = OF_THE_STAGE_S6.iter().map(|id| (*id).to_owned()).collect();
     let mut found = BTreeSet::new();
+    let mut asked = 0;
     for id in running.app.registry.all::<Command>() {
         let id = id.value.id.clone();
         // The choice of a theme is not a command of the window: the plugin `ui` does it on a thread of the core.
         if !id.starts_with("ui.") || id == webcyclone_ui::plugin::SELECT_THEME {
             continue;
         }
+        asked += 1;
         let mut answer = Ok(());
         running.rt.borrow_mut().update(|s, tx| {
             answer = webcyclone_ui::window::run_command(s, &id, Vec::new(), tx);
@@ -209,24 +208,9 @@ fn rs13_no_plugin_names_what_the_window_does_not_do_yet() {
             found.insert(id);
         }
     }
-    assert_eq!(found, not_yet);
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for entry in std::fs::read_dir(crates.join("builtin")).unwrap() {
-        let directory = entry.unwrap().path().join("src");
-        if !directory.is_dir() {
-            continue;
-        }
-        for file in sources(&directory) {
-            let source = std::fs::read_to_string(&file).unwrap();
-            let mut named = ids(&source).into_iter();
-            let named = named.find(|id| not_yet.contains(*id));
-            assert_eq!(named, None, "{}", file.display());
-        }
-    }
+    assert!(asked > 0);
+    assert_eq!(found, BTreeSet::new());
 }
-
-/// The commands of the window that the station S6 brings (docs/plans/stage-s.md). It takes them from here.
-const OF_THE_STAGE_S6: &[&str] = &["ui.find-in-files", "ui.open-in-find-window"];
 
 /// Whether a plugin contributes something with this id.
 fn has(registry: &Registry, id: &str) -> bool {
