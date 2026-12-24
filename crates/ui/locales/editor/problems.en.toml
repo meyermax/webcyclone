@@ -1,0 +1,6 @@
+# The texts of the part `problems` of the editors (the window Problems, docs/decisions/0184): only the table below and the ones
+# in it.
+[editor.problems]
+# The tabs of the window; the number of the problems follows.
+file = "File"
+project = "Project Errors"

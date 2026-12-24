@@ -98,6 +98,10 @@ pub mod kinds;
 
 pub mod menu;
 
+// --- The part `problems`.
+
+pub mod problems;
+
 // --- The part `splits`.
 
 pub mod splits;

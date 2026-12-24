@@ -65,6 +65,7 @@ use crate::{
     shell::Focus,
     window::{Done, Scene, State},
 };
+pub use panel::DataTabs;
 use panel::{Answer, Panel, Requester};
 
 #[cfg(test)]
@@ -79,6 +80,8 @@ pub struct ToolWindows {
     answers: Option<async_channel::Receiver<Answer>>,
     /// The factories of the views the built-in plugins draw themselves, by plugin (docs/decisions/0052).
     pub native_views: Vec<NativeViews>,
+    /// The tabs of the windows of the core that show data, by window.
+    data_tabs: Vec<(&'static str, std::rc::Rc<dyn DataTabs>)>,
     /// The commands the handlers of the plugins pass to their views.
     view_requests: Vec<native::ViewRequests>,
     /// Rings the window: the waker the native views get.
@@ -107,6 +110,7 @@ impl ToolWindows {
                 |updates| Box::pin(updates.next()),
             )),
             native_views,
+            data_tabs: crate::editor::problems::data_tabs(&project.language),
             bell: bell.clone(),
             host: Some(host::Host::of(project, bell)),
             requester: Some(requester),
@@ -308,9 +312,12 @@ fn panel_of<'a>(
         .get(id)
         .is_some_and(|panel| std::sync::Arc::ptr_eq(&panel.entry, &entry));
     if !current {
-        tool_windows
-            .panels
-            .insert(id.to_owned(), Panel::new(entry, &project.registry));
+        let mut panel = Panel::new(entry, &project.registry);
+        let mut tabs = tool_windows.data_tabs.iter();
+        panel.data_tabs = tabs
+            .find(|(window, _)| *window == id)
+            .map(|(_, tabs)| tabs.clone());
+        tool_windows.panels.insert(id.to_owned(), panel);
     }
     tool_windows.panels.get_mut(id)
 }
