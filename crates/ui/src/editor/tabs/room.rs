@@ -60,6 +60,8 @@ pub struct Room {
     tabs: HashMap<u64, Rect>,
     /// The tabs that came to the front of their bars: they scroll into sight.
     pub(in crate::editor) reveal: BTreeSet<u64>,
+    /// The bars of the last frame, in the order of the splits.
+    bars: Vec<Bar>,
 }
 
 impl Room {
@@ -155,9 +157,10 @@ pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
         .scroll_x_wheel(true)
         .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
             let before = s.editor.parts.tabs.room.rows.insert(bar, rect);
-            let is_as_wide = before.is_some_and(|before| before[2] == rect[2]);
-            if is_as_wide || layout != Layout::Squeeze {
-                tx.live_only();
+            match before {
+                Some(before) if before[2] != rect[2] => reveal_the_front(s, bar),
+                None if layout == Layout::Squeeze => {}
+                _ => tx.live_only(),
             }
         })
         .on_scroll_offset_state(move |s: &mut State, at: ScrollPos, tx: &mut Tx| {
@@ -184,7 +187,11 @@ fn measured(s: &mut State, bar: Bar, at: ScrollPos, has_button: bool, tx: &mut T
         true => room.overfull.insert(bar),
         false => room.overfull.remove(&bar),
     };
-    // The button takes the room of what was at the right end: maybe of the tab in front.
+    reveal_the_front(s, bar);
+}
+
+/// The row has another width, or the button takes the room at its right end: the tab in front may be out of sight.
+fn reveal_the_front(s: &mut State, bar: Bar) {
     let group = s.editor.parts.splits.layout().group(bar);
     let front = group.and_then(|group| group.front());
     s.editor.parts.tabs.room.reveal.extend(front);
@@ -234,6 +241,15 @@ pub fn under_the_button(list: El, bar: Bar) -> El {
 
 /// The start of a frame: the tabs that came to the front scroll into sight.
 pub fn poll(editor: &mut Editor, tx: &mut Tx) -> bool {
+    let groups = editor.parts.splits.layout().groups();
+    let bars: Vec<Bar> = groups.iter().map(|group| group.id).collect();
+    let fronts: Vec<u64> = groups.iter().filter_map(|group| group.front()).collect();
+    let room = &mut editor.parts.tabs.room;
+    if room.bars != bars {
+        // With a split more or less a row is somewhere else in the tree, and Rune forgets how far it was scrolled.
+        room.bars = bars;
+        room.reveal.extend(fronts);
+    }
     let tabs = std::mem::take(&mut editor.parts.tabs.room.reveal);
     for tab in &tabs {
         tx.scroll_into_view(tab_key(*tab));
