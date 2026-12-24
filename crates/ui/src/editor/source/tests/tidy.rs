@@ -100,7 +100,9 @@ impl Desk {
         let file = self.project.root().join(FILE);
         wait_until(&mut self.rt, "saved", |s| {
             let tab = s.editor.front().unwrap();
-            let is_written = std::fs::read_to_string(&file).unwrap() == tab.edit.text;
+            let written = std::fs::read_to_string(&file).unwrap();
+            // The mark of the encoding is of the file, not of the text.
+            let is_written = written.trim_start_matches('\u{feff}') == tab.edit.text;
             is_written && !tab.saving && !tab.is_modified()
         });
         settle(&mut self.rt, 2);

@@ -20,7 +20,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    super::{Editor, requests, tab, text},
+    super::{Editor, tab, text},
     Said,
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},

@@ -116,6 +116,7 @@ pub(in crate::editor) fn start(
 }
 
 /// Whether a document is on its way.
+#[cfg(test)]
 pub(in crate::editor) fn is_busy(editor: &Editor) -> bool {
     !editor.parts.source.tidying.is_empty()
 }
