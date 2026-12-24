@@ -13,8 +13,9 @@ use webcyclone_core::api::{
 
 use super::{
     commands::{
-        CHANGE_SPLITTER_ORIENTATION, MOVE_TO_OPPOSITE_GROUP, OPEN_IN_OPPOSITE_GROUP, SPLIT_DOWN,
-        SPLIT_RIGHT, UNSPLIT, UNSPLIT_ALL,
+        CHANGE_SPLITTER_ORIENTATION, MAXIMIZE, MOVE_TO_OPPOSITE_GROUP, NORMALIZE,
+        OPEN_IN_OPPOSITE_GROUP, SPLIT_DOWN, SPLIT_RIGHT, STRETCH_BOTTOM, STRETCH_LEFT,
+        STRETCH_RIGHT, STRETCH_TOP, UNSPLIT, UNSPLIT_ALL,
     },
     view::{edge_key, group_key},
 };
@@ -524,6 +525,87 @@ fn e26_the_edge_of_a_split_is_dragged() {
     let [one, other] = widths(&rt);
     let share = other / (one + other);
     assert!((share - super::layout::LEAST).abs() < 0.01, "{share}");
+}
+
+/// The part of the room each group has along an axis (0 across, 1 down), in hundredths.
+fn room(rt: &Runtime<State>, axis: usize) -> Vec<u32> {
+    let groups = rt.state.editor.parts.splits.layout().groups();
+    let sizes = groups
+        .iter()
+        .map(|group| rect(rt, &group_key(group.id))[2 + axis]);
+    let sizes: Vec<f32> = sizes.collect();
+    let all: f32 = sizes.iter().sum();
+    let parts = sizes.iter().map(|size| (size / all * 100.).round() as u32);
+    parts.collect()
+}
+
+/// E53, ED-21: the commands give the split in which the person works more of the room, all of it, and an even part again.
+#[test]
+fn e53_ed21_the_commands_change_the_room_of_a_split() {
+    let project = project();
+    let mut rt = started(&project, &["a.txt"]);
+    does(&mut rt, SPLIT_RIGHT);
+    let mut after = |command: &str, axis: usize| {
+        does(&mut rt, command);
+        settle(&mut rt, 3);
+        room(&rt, axis)
+    };
+    assert_eq!(after(STRETCH_LEFT, 0), [45, 55]);
+    assert_eq!(after(STRETCH_RIGHT, 0), [45, 55], "no edge there");
+    assert_eq!(after(MAXIMIZE, 0), [10, 90]);
+    assert_eq!(after(MAXIMIZE, 0), [50, 50], "a second time");
+    assert_eq!(after(PREVIOUS_SPLIT, 0), [50, 50]);
+    assert_eq!(after(STRETCH_RIGHT, 0), [55, 45]);
+    assert_eq!(after(NORMALIZE, 0), [50, 50]);
+    after(CHANGE_SPLITTER_ORIENTATION, 1);
+    assert_eq!(after(STRETCH_BOTTOM, 1), [55, 45]);
+    after(NEXT_SPLIT, 1);
+    after(STRETCH_TOP, 1);
+    assert_eq!(after(STRETCH_TOP, 1), [45, 55]);
+}
+
+/// E53, ED-22: with the setting a third split beside the others takes as much from both; without it a half of one.
+#[test]
+fn e53_ed22_the_setting_makes_nested_splits_even() {
+    for (setting, expected) in [("", [50, 25, 25]), ("splits-even = true\n", [33, 33, 33])] {
+        let settings = format!("[editor]\nautosave = false\n{setting}");
+        let project = project().settings(&settings);
+        let mut rt = started(&project, &["a.txt"]);
+        does(&mut rt, SPLIT_RIGHT);
+        does(&mut rt, SPLIT_RIGHT);
+        settle(&mut rt, 3);
+        assert_eq!(room(&rt, 0), expected, "{setting}");
+    }
+}
+
+/// E53, ED-22: with the setting a file goes to its tab in another split, in front there rather than behind; one that the
+/// split of the person has too stays there, and a new one opens there.
+#[test]
+fn e53_ed22_the_setting_goes_to_the_open_tab_of_another_split() {
+    let settings = "[editor]\nautosave = false\nsplits-go-to-open-tab = true\n";
+    let project = project().settings(settings);
+    let mut rt = started(&project, &["a.txt", "b.txt"]);
+    does(&mut rt, SPLIT_AND_MOVE_RIGHT);
+    open(&mut rt, "a.txt");
+    assert_eq!(shown(&rt), "[a.txt*!] | [b.txt*]", "it goes there");
+    open(&mut rt, "c.txt");
+    assert_eq!(shown(&rt), "[a.txt c.txt*!] | [b.txt*]", "a new one");
+    does(&mut rt, OPEN_IN_OPPOSITE_GROUP);
+    assert_eq!(shown(&rt), "[a.txt c.txt*] | [b.txt c.txt*!]");
+    open(&mut rt, "c.txt");
+    assert_eq!(shown(&rt), "[a.txt c.txt*] | [b.txt c.txt*!]", "it is here");
+    // The first split has the file behind another one, the second one in front.
+    open(&mut rt, "a.txt");
+    does(&mut rt, NEXT_SPLIT);
+    open(&mut rt, "b.txt");
+    does(&mut rt, SPLIT_AND_MOVE_DOWN);
+    assert_eq!(shown(&rt), "[a.txt* c.txt] | ([c.txt*] / [b.txt*!])");
+    open(&mut rt, "c.txt");
+    assert_eq!(shown(&rt), "[a.txt* c.txt] | ([c.txt*!] / [b.txt*])");
+    // The file that is only looked at goes there too.
+    let id = rt.state.editor.named("a.txt").unwrap().id;
+    let (there, _) = super::tabs::preview(&mut rt.state.editor, id, false);
+    assert_eq!(fronts(&rt)[0], there);
 }
 
 /// A text is where it was scrolled to when the tree of the splits changes around it: Rune forgets the scroll of an

@@ -11,6 +11,7 @@ use std::{collections::HashMap, mem};
 
 use super::{
     layout::{GroupId, Layout, Side},
+    settings::{self, wants},
     twin::View,
 };
 use crate::editor::{
@@ -90,6 +91,7 @@ impl Splits {
     pub(super) fn replace(&mut self, layout: Layout) {
         let was = mem::replace(&mut self.layout, layout);
         self.layout.rules = was.rules;
+        self.layout.is_even = was.is_even;
         for tab in was.current().tabs() {
             self.layout.add(*tab);
         }
@@ -98,6 +100,11 @@ impl Splits {
     /// What the person chose for the bars.
     pub(in crate::editor) fn obey(&mut self, rules: Rules) {
         self.layout.rules = rules;
+    }
+
+    /// Whether the parts of nested splits are even from now on, after one is made or goes (ED-22).
+    pub(in crate::editor) fn stay_even(&mut self, is_even: bool) {
+        self.layout.is_even = is_even;
     }
 
     /// The tabs of every bar in the order of their names. Whether an order changed.
@@ -325,18 +332,36 @@ fn renumber(editor: &mut Editor, from: u64, to: u64) {
     }
 }
 
+/// The group where the file of a tab opens: the one the person works in; another one that has a tab of it, in front rather
+/// than behind, when they want to go there (ED-22).
+fn group_for(editor: &Editor, id: u64) -> GroupId {
+    let splits = &editor.parts.splits;
+    let current = splits.layout.current().id;
+    if splits.tab_in(current, id).is_some() || !wants(editor, settings::TO_THE_OPEN_TAB) {
+        return current;
+    }
+    let groups = splits.layout.groups().into_iter();
+    let having = groups.filter_map(|group| Some((group, splits.tab_in(group.id, id)?)));
+    let having: Vec<_> = having.collect();
+    let in_front = having
+        .iter()
+        .find(|(group, tab)| group.front() == Some(*tab));
+    in_front
+        .or(having.first())
+        .map_or(current, |(group, _)| group.id)
+}
+
 /// The tab of a document that comes to the front when it is asked for: the one of the group the person works in, as in
-/// WebStorm, made when there is none, or the one of the split at the right. `is_new`: the tab was made for this.
+/// WebStorm, made when there is none ([`group_for`]), or the one of the split at the right. `is_new`: the tab was made for
+/// this.
 pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: bool) -> u64 {
-    let layout = &editor.parts.splits.layout;
-    let current = layout.current().id;
-    let to_the_right = layout.right_of_current();
+    let to_the_right = editor.parts.splits.layout.right_of_current();
     let there = match (to, to_the_right) {
         (Where::Here, _) if is_new => {
             editor.parts.splits.layout.show_new(id);
             return id;
         }
-        (Where::Here, _) => return in_group(editor, current, id),
+        (Where::Here, _) => return in_group(editor, group_for(editor, id), id),
         (Where::RightSplit, Some(right)) if !is_new => return in_group(editor, right, id),
         (Where::RightSplit, Some(right)) => {
             editor.parts.splits.layout.send(id, right);
@@ -350,12 +375,11 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     there
 }
 
-/// The tab of a document in the group the person works in, as the preview when it is made for this, and the preview whose
+/// The tab of a document in the group where its file opens ([`group_for`]), as the preview when it is made for this, and the preview whose
 /// place it took: that one closes when this one is in front.
 pub(in crate::editor) fn preview(editor: &mut Editor, id: u64, is_new: bool) -> (u64, Option<u64>) {
-    let splits = &editor.parts.splits;
-    let current = splits.layout.current().id;
-    if !is_new && let Some(there) = splits.tab_in(current, id) {
+    let group = group_for(editor, id);
+    if !is_new && let Some(there) = editor.parts.splits.tab_in(group, id) {
         return (there, None);
     }
     let there = match is_new {

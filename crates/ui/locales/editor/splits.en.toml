@@ -11,3 +11,13 @@ show_in_right_split = "Open in Right Split"
 unsplit = "Unsplit"
 unsplit_all = "Unsplit All"
 change_splitter_orientation = "Change Splitter Orientation"
+stretch_left = "Stretch Editor to Left"
+stretch_right = "Stretch Editor to Right"
+stretch_top = "Stretch Editor to Top"
+stretch_bottom = "Stretch Editor to Bottom"
+maximize = "Maximize Editor"
+normalize = "Normalize Splits"
+
+[editor.splits.settings]
+to_the_open_tab = "When a file opens and only another split has a tab of it, go to that tab"
+even = "Keep the parts of nested splits even when a split is made or closes"
