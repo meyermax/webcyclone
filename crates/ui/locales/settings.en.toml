@@ -69,6 +69,7 @@ file_structure = "File Structure"
 [settings_names]
 ui_theme = "Theme"
 ui_zoom = "Zoom"
+ui_presentation_zoom = "Zoom in Presentation Mode"
 ui_status_bar = "Show the status bar"
 ui_hidden_status_widgets = "Widgets the status bar does not show"
 ui_double_tap_interval = "Double-press interval of a modifier, ms"

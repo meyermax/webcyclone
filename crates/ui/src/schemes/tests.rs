@@ -96,7 +96,7 @@ fn u43_ui108_the_list_goes_into_the_themes_and_back() {
     window.press("ctrl-`");
     assert_eq!(
         window.list().titles(),
-        ["Theme", "Editor Color Scheme", "Zoom IDE"]
+        ["Theme", "Editor Color Scheme", "Zoom IDE", "View Mode"]
     );
     assert_eq!(window.list().highlighted(), Some("Theme"));
     assert_eq!(focused(&mut window.rt).as_deref(), Some(LIST_ID));
@@ -107,9 +107,10 @@ fn u43_ui108_the_list_goes_into_the_themes_and_back() {
     window.press("up");
     assert_eq!(
         window.list().highlighted(),
-        Some("Zoom IDE"),
+        Some("View Mode"),
         "around the end"
     );
+    window.press("up");
     window.press("enter");
     assert_eq!(window.list().highlighted(), Some("100%"));
     window.press("left");

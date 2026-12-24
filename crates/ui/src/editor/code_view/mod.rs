@@ -3,6 +3,7 @@
 //! the path to the caret, the blanks, the wrap of long lines and the size of the font.
 
 pub mod breadcrumbs;
+pub mod centered;
 pub mod contributions;
 pub mod corner;
 pub mod definition;

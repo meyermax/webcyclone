@@ -342,7 +342,7 @@ impl Item {
 pub fn view(s: &State) -> El {
     let look = &s.look;
     let bar = &s.shell.status;
-    let hidden = Hidden::of(s.project.as_ref());
+    let hidden = Hidden::of(s);
     let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
     if let Some(document) = &bar.document {
         items.extend([

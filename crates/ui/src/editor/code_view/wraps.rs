@@ -343,6 +343,8 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
         let style = font.style_of(tab.lines);
         let gutter = Gutter::of(Some(settings), tab, style).width();
         let width = across - gutter - stripe::WIDTH - 2. * PAD_X;
+        let centered = tab.parts.code_view.centered;
+        let width = centered.map_or(width, |centered| width.min(centered.width));
         let tab_size = tab.indentation.size.max(1) as usize;
         (width.max(LEAST), style, tab_size)
     });

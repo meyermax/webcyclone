@@ -21,6 +21,7 @@ use crate::{
     color_schemes, icons, scroll_bars,
     surface::{self, LIST_PADDING, ROW_PADDING},
     theme::{self, THEME_SETTING},
+    view_modes::{self, Mode},
     window::{Done, Scene, State},
 };
 
@@ -39,6 +40,9 @@ pub const COMMANDS: [&str; 4] = [QUICK_SWITCH, ZOOM_IN, ZOOM_OUT, ZOOM_RESET];
 /// The size of the whole window, in percent.
 pub const ZOOM_SETTING: &str = "ui.zoom";
 const NO_ZOOM: i64 = 100;
+/// The same while the window is in Presentation Mode (U58).
+pub const PRESENTATION_SETTING: &str = "ui.presentation-zoom";
+const PRESENTATION_ZOOM: i64 = 175;
 /// The sizes with the keys of their names.
 const ZOOMS: [(i64, &str); 9] = [
     (70, "settings.zoom_70"),
@@ -71,18 +75,29 @@ const NUMBERED: usize = 9;
 
 /// The setting and the commands, for the plugin `ui`.
 pub fn contributions() -> impl Iterator<Item = Contribution> {
-    let choices = ZOOMS.iter().map(|(percent, title)| SettingChoice {
-        value: Value::Integer(*percent),
-        title_key: (*title).into(),
-    });
-    let zoom = Setting {
-        key: ZOOM_SETTING.into(),
-        kind: ValueKind::Integer,
-        default: Value::Integer(NO_ZOOM),
-        description_key: "settings.zoom".into(),
-        choices: choices.collect(),
-        program: false,
+    let zoom = |key: &str, default, description: &str| {
+        let choices = ZOOMS.iter().map(|(percent, title)| SettingChoice {
+            value: Value::Integer(*percent),
+            title_key: (*title).into(),
+        });
+        Setting {
+            key: key.into(),
+            kind: ValueKind::Integer,
+            default: Value::Integer(default),
+            description_key: description.into(),
+            choices: choices.collect(),
+            program: false,
+        }
+        .into()
     };
+    let zooms = [
+        zoom(ZOOM_SETTING, NO_ZOOM, "settings.zoom"),
+        zoom(
+            PRESENTATION_SETTING,
+            PRESENTATION_ZOOM,
+            "settings.presentation_zoom",
+        ),
+    ];
     let commands = [
         (QUICK_SWITCH, "commands.quick_switch_scheme"),
         (ZOOM_IN, "commands.zoom_in"),
@@ -98,7 +113,7 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
         }
         .into()
     });
-    std::iter::once(zoom.into()).chain(commands)
+    zooms.into_iter().chain(commands)
 }
 
 /// What the window keeps of the schemes.
@@ -124,6 +139,7 @@ enum Group {
     Theme,
     Colors,
     Zoom,
+    View,
 }
 
 struct Line {
@@ -139,6 +155,7 @@ enum Choice {
     /// The name of a color scheme; empty: the colors of the theme.
     Colors(String),
     Zoom(i64),
+    View(Mode),
 }
 
 impl Schemes {
@@ -180,15 +197,24 @@ pub fn zoom(s: &State) -> f32 {
     s.schemes.zoom.unwrap_or(NO_ZOOM) as f32 / 100.
 }
 
+/// The setting that says how big the window is now, and what it is without a word of the person.
+fn zoom_setting(s: &State) -> (&'static str, i64) {
+    match s.view_modes.is_for_others() {
+        true => (PRESENTATION_SETTING, PRESENTATION_ZOOM),
+        false => (ZOOM_SETTING, NO_ZOOM),
+    }
+}
+
 /// The zoom of the settings: of the project, or of the person in a window without one.
 fn chosen_zoom(s: &State) -> i64 {
     let settings = match &s.project {
         Some(project) => Some(&project.settings),
         None => s.projects.of_the_person().map(|(_, settings)| settings),
     };
-    match settings.map(|settings| settings.get(ZOOM_SETTING.into())) {
+    let (setting, standard) = zoom_setting(s);
+    match settings.map(|settings| settings.get(setting.into())) {
         Some(Ok(Value::Integer(percent))) => percent,
-        _ => NO_ZOOM,
+        _ => standard,
     }
 }
 
@@ -233,20 +259,16 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     match command {
         QUICK_SWITCH if s.schemes.is_open() => close(s, tx),
         QUICK_SWITCH => open(s, tx),
-        ZOOM_IN => write(
-            s,
-            ZOOM_SETTING,
-            Value::Integer(stepped(chosen_zoom(s), true)),
-        ),
-        ZOOM_OUT => write(
-            s,
-            ZOOM_SETTING,
-            Value::Integer(stepped(chosen_zoom(s), false)),
-        ),
-        ZOOM_RESET => write(s, ZOOM_SETTING, Value::Integer(NO_ZOOM)),
+        ZOOM_IN => write_zoom(s, stepped(chosen_zoom(s), true)),
+        ZOOM_OUT => write_zoom(s, stepped(chosen_zoom(s), false)),
+        ZOOM_RESET => write_zoom(s, zoom_setting(s).1),
         _ => return Done::NotMine(args),
     }
     Done::Did(Ok(()))
+}
+
+fn write_zoom(s: &State, percent: i64) {
+    write(s, zoom_setting(s).0, Value::Integer(percent));
 }
 
 /// The next size; the last one stays.
@@ -324,6 +346,10 @@ fn show(s: &mut State, group: Option<Group>, tx: &mut Tx) {
                 title: t!("quick_switch.zoom").into_owned(),
                 choice: Choice::Group(Group::Zoom),
             },
+            Line {
+                title: t!("quick_switch.view_mode").into_owned(),
+                choice: Choice::Group(Group::View),
+            },
         ],
         Some(Group::Theme) => themes(s),
         Some(Group::Colors) => colors(s),
@@ -334,6 +360,7 @@ fn show(s: &mut State, group: Option<Group>, tx: &mut Tx) {
             };
             ZOOMS.iter().map(line).collect()
         }
+        Some(Group::View) => modes(),
     };
     let Some(open) = &s.schemes.open else {
         return;
@@ -345,6 +372,7 @@ fn show(s: &mut State, group: Option<Group>, tx: &mut Tx) {
         (Some(Group::Theme), _) => Some(Choice::Theme(chosen_theme(s))),
         (Some(Group::Colors), _) => Some(Choice::Colors(color_schemes::chosen(s))),
         (Some(Group::Zoom), _) => Some(Choice::Zoom(chosen_zoom(s))),
+        (Some(Group::View), _) => Some(Choice::View(s.view_modes.mode())),
     };
     let selected = lines
         .iter()
@@ -396,6 +424,21 @@ fn colors(s: &State) -> Vec<Line> {
     std::iter::once(of_the_theme).chain(own).collect()
 }
 
+/// The view modes. They are not tried by the highlight: the full screen comes and goes with a movement of the system.
+fn modes() -> Vec<Line> {
+    let line = |mode: Mode| Line {
+        title: match mode {
+            Mode::Normal => t!("quick_switch.normal"),
+            Mode::DistractionFree => t!("quick_switch.distraction_free"),
+            Mode::Zen => t!("quick_switch.zen"),
+            Mode::Presentation => t!("quick_switch.presentation"),
+        }
+        .into_owned(),
+        choice: Choice::View(mode),
+    };
+    Mode::ALL.map(line).into()
+}
+
 /// Moves the highlight; around the ends.
 fn step(s: &mut State, by: isize, tx: &mut Tx) {
     if let Some(open) = &mut s.schemes.open {
@@ -416,7 +459,11 @@ fn choose(s: &mut State, line: usize, tx: &mut Tx) {
         Choice::Group(group) => return show(s, Some(group), tx),
         Choice::Theme(id) => write(s, THEME_SETTING, Value::Text(id)),
         Choice::Colors(name) => write(s, color_schemes::SETTING, Value::Text(name)),
-        Choice::Zoom(percent) => write(s, ZOOM_SETTING, Value::Integer(percent)),
+        Choice::Zoom(percent) => write_zoom(s, percent),
+        Choice::View(mode) => {
+            close(s, tx);
+            return view_modes::enter(s, mode, tx);
+        }
     }
     close(s, tx);
 }
@@ -464,6 +511,7 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
         Some(Group::Theme) => t!("quick_switch.theme"),
         Some(Group::Colors) => t!("quick_switch.color_scheme"),
         Some(Group::Zoom) => t!("quick_switch.zoom"),
+        Some(Group::View) => t!("quick_switch.view_mode"),
     };
     let lines = open.lines.iter().enumerate();
     let lines = lines.map(|(at, line)| line_view(line, at, open.selected == at, look));
@@ -551,6 +599,7 @@ pub const SCENES: &[Scene] = &[("u5-quick-switch", |s| {
             line(t!("quick_switch.theme"), Group::Theme),
             line(t!("quick_switch.color_scheme"), Group::Colors),
             line(t!("quick_switch.zoom"), Group::Zoom),
+            line(t!("quick_switch.view_mode"), Group::View),
         ],
         selected: 0,
         return_to: None,

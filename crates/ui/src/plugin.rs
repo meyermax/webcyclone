@@ -23,6 +23,7 @@ use webcyclone_view_api::MainThreadCommands;
 
 use crate::{
     key_contexts, palettes::text_options, schemes, shell::status_widgets, theme::THEME_SETTING,
+    view_modes,
 };
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
@@ -309,6 +310,7 @@ pub fn plugin(
         .chain(search_contributions())
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
+        .chain(view_modes::contributions())
         .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -369,7 +371,8 @@ impl CommandHandler for Ui {
                     if MAIN_THREAD.contains(&command)
                         || is_search_command(command)
                         || schemes::COMMANDS.contains(&command)
-                        || status_widgets::COMMANDS.contains(&command) =>
+                        || status_widgets::COMMANDS.contains(&command)
+                        || view_modes::COMMANDS.contains(&command) =>
                 {
                     self.main_thread.run(command.to_owned(), args).await
                 }

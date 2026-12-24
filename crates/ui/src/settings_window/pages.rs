@@ -163,7 +163,7 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "appearance",
         &[
-            ("", &["ui.theme", "ui.zoom"]),
+            ("", &["ui.theme", "ui.zoom", "ui.presentation-zoom"]),
             ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
         ],
     ),

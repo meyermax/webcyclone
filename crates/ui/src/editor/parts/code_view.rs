@@ -13,6 +13,7 @@ use crate::{
         Editor, Tab,
         code_view::{
             breadcrumbs::{self, Crumbs},
+            centered::{self, Centered},
             contributions,
             definition::{self, Definition},
             encoding,
@@ -80,6 +81,8 @@ pub struct InTab {
     pub(in crate::editor) lines: Lines,
     /// The lines that stay at the top.
     pub(in crate::editor) sticky: Sticky,
+    /// The text stands in the middle of its place (U58).
+    pub(in crate::editor) centered: Option<Centered>,
     /// The lines that take more rows than one.
     pub(in crate::editor) wraps: Wraps,
     /// The lines of what is found in the file.
@@ -103,7 +106,7 @@ pub(super) const PART: Part = Part {
     text_changed: |editor, id, _| sticky::uncover(editor, id),
     caret_moved: sticky::uncover,
     bar,
-    footer: |s, tab| breadcrumbs::view(s, tab, breadcrumbs::BOTTOM),
+    footer: |s, tab| crumbs(s, tab, breadcrumbs::BOTTOM),
     highlights,
     overlay,
     ..Part::NONE
@@ -236,16 +239,26 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let is_shown = definition::poll(s, tx) | documentation::window::poll(s);
     let is_marked = trust::poll(s);
-    wraps::follow(s, tx) || is_read || is_shown || is_marked
+    // Before the wrapping, which is as wide as the text in the middle.
+    let is_moved = centered::follow(s);
+    wraps::follow(s, tx) || is_read || is_shown || is_marked || is_moved
 }
 
 /// The strip about a project that is not trusted, and the breadcrumbs.
 fn bar(s: &State, tab: &Tab) -> Option<El> {
-    let crumbs = breadcrumbs::view(s, tab, breadcrumbs::TOP);
+    let crumbs = crumbs(s, tab, breadcrumbs::TOP);
     match trust::strip(s, tab.id) {
         Some(strip) => Some(col().w_full().child(strip).children(crumbs)),
         None => crumbs,
     }
+}
+
+/// The breadcrumbs, unless only the text is wanted (U58).
+fn crumbs(s: &State, tab: &Tab, place: &str) -> Option<El> {
+    let has_crumbs = !s.view_modes.is_quiet();
+    has_crumbs
+        .then(|| breadcrumbs::view(s, tab, place))
+        .flatten()
 }
 
 fn edited(tab: &mut Tab, change: &text::Change) {

@@ -96,10 +96,11 @@ pub(super) struct Hidden {
 }
 
 impl Hidden {
-    pub(super) fn of(project: Option<&Project>) -> Self {
-        let settings = project.map(|project| &project.settings);
+    pub(super) fn of(s: &State) -> Self {
+        let settings = s.project.as_ref().map(|project| &project.settings);
+        let is_hidden = settings.is_some_and(|it| !settings::is_on(it, SHOWN_SETTING));
         Self {
-            is_bar: settings.is_some_and(|settings| !settings::is_on(settings, SHOWN_SETTING)),
+            is_bar: is_hidden || s.view_modes.is_quiet(),
             names: settings.map(names).unwrap_or_default(),
         }
     }
@@ -208,7 +209,9 @@ pub(super) fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
     match command {
         WIDGETS => open(s, None, tx),
         TOGGLE => {
-            let is_shown = !Hidden::of(s.project.as_ref()).is_bar;
+            let project = s.project.as_ref();
+            let is_shown =
+                project.is_none_or(|project| settings::is_on(&project.settings, SHOWN_SETTING));
             settings::set(s, SHOWN_SETTING, Value::Boolean(!is_shown));
         }
         _ => return false,

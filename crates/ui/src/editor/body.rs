@@ -111,6 +111,8 @@ fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// How wide the parts of what stands before the text of a tab are.
 pub(super) struct Gutter {
+    /// Before all of it, when the text stands in the middle of its place (U58).
+    lead: f32,
     /// The marks of inheritance have their place before all of it.
     marks: f32,
     /// The marks of the changes.
@@ -120,7 +122,7 @@ pub(super) struct Gutter {
 
 impl Gutter {
     pub(super) fn of(settings: Option<&SettingsStore>, tab: &Tab, style: TextStyle) -> Self {
-        let digits = match settings.map(Numbers::of).unwrap_or_default() {
+        let digits = match Self::numbers_of(settings, tab) {
             Numbers::Hidden => 0.,
             _ => {
                 let digits = tab.lines.max(1).ilog10() as usize + 1;
@@ -128,7 +130,9 @@ impl Gutter {
             }
         };
         let when = |is_there: bool, width: f32| if is_there { width } else { 0. };
+        let centered = tab.parts.code_view.centered;
         Self {
+            lead: centered.map_or(0., |centered| centered.lead),
             marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
             strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
             numbers: digits + GUTTER_RIGHT,
@@ -136,7 +140,15 @@ impl Gutter {
     }
 
     pub(super) fn width(&self) -> f32 {
-        GUTTER_LEFT + self.marks + self.strip + self.numbers
+        self.lead + GUTTER_LEFT + self.marks + self.strip + self.numbers
+    }
+
+    /// The numbers the lines have; a text in the middle of its place has none.
+    fn numbers_of(settings: Option<&SettingsStore>, tab: &Tab) -> Numbers {
+        match tab.parts.code_view.centered {
+            Some(_) => Numbers::Hidden,
+            None => settings.map(Numbers::of).unwrap_or_default(),
+        }
     }
 }
 
@@ -155,7 +167,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let line = style.line_px();
     let digit = rune::text::advance("0", style);
     let settings = s.editor.link.as_ref().map(|link| &link.settings);
-    let numbered = settings.map(Numbers::of).unwrap_or_default();
+    let numbered = Gutter::numbers_of(settings, tab);
     let gutter = Gutter::of(settings, tab, style);
     let (numbers_width, gutter_width) = (gutter.numbers, gutter.width());
     // What a fold hides has the row of the line the fold begins on.
@@ -221,7 +233,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .key(format!("editor-margin-{id}"))
         .items_start()
         .w(gutter_width)
-        .pl(GUTTER_LEFT + gutter.marks)
+        .pl(gutter.lead + GUTTER_LEFT + gutter.marks)
         .gap(STRIP_GAP)
         .sticky_left(0.)
         // The arrows that fold are seen while the pointer is here.
@@ -240,7 +252,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 tab,
                 rows,
                 look,
-                GUTTER_LEFT,
+                gutter.lead + GUTTER_LEFT,
                 line,
                 s.editor.height.points_of(id),
             )

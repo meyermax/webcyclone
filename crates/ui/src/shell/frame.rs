@@ -50,7 +50,9 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
     // Neither the wallpaper behind the window nor whether the window is active changes the color of the frame.
     let mut window = crate::window::root().fill(look.underlay());
     let insets = cx.chrome_insets();
-    window = window.child(title_bar::view(s, insets.leading));
+    if s.view_modes.has_title_bar() {
+        window = window.child(title_bar::view(s, insets.leading));
+    }
     if let Some(height) = s.projects.tab_bar() {
         // The system draws the tabs of the projects there, as high at every zoom.
         let height = height / crate::schemes::zoom(s);
@@ -79,18 +81,18 @@ pub fn room(size: (f32, f32), right_stripe: bool) -> Room {
 /// The stripes and the cards between them.
 fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let places = &s.shell.places;
-    let right_stripe = !places.windows(Dock::Right).is_empty();
+    let has_stripes = !s.view_modes.is_quiet();
+    let right_stripe = has_stripes && !places.windows(Dock::Right).is_empty();
     let size = cx.window_size();
     // What the tabs of the system take of the window is not the room of the islands.
     let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
     let room = room(size, right_stripe);
     s.shell.room.set(room);
     let height = stripes::column_height(size);
-    let mut body = row()
-        .key("body")
-        .grow(1.)
-        .min_h(0.)
-        .child(stripes::left(s, project, height));
+    let mut body = row().key("body").grow(1.).min_h(0.);
+    if has_stripes {
+        body = body.child(stripes::left(s, project, height));
+    }
     body = body.child(islands(s, cx, room, editors));
     if right_stripe {
         body = body.child(stripes::right(s, project, height));

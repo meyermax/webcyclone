@@ -40,6 +40,7 @@ use crate::{
     projects, schemes, settings_window, shell, switcher, terminal,
     theme::{self, Look, ThemeChanges},
     tool_windows::{self, Pending},
+    view_modes,
 };
 
 /// How a project opens in a window of the program ([`projects::Setup`]): the program gives [`Startup`] with its built-in
@@ -96,6 +97,8 @@ pub struct State {
     pub switcher: switcher::Switcher,
     /// Quick Switch Scheme and the zoom of the window (U43).
     pub schemes: schemes::Schemes,
+    /// Distraction-Free, Zen and Presentation Mode (U58).
+    pub view_modes: view_modes::ViewModes,
     /// The color schemes of the code (U44).
     pub color_schemes: color_schemes::ColorSchemes,
     /// The settings window (UI-6).
@@ -176,6 +179,7 @@ impl Default for State {
             terminal: terminal::Terminal::default(),
             switcher: switcher::Switcher::default(),
             schemes: schemes::Schemes::default(),
+            view_modes: view_modes::ViewModes::default(),
             color_schemes: color_schemes::ColorSchemes::default(),
             settings_window: settings_window::SettingsWindow::default(),
             find_in_files: find_in_files::FindInFiles::default(),
@@ -301,6 +305,7 @@ impl State {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The size of the whole window (U43).
     schemes::put_zoom(s, cx);
+    s.view_modes.look(cx);
     let dark = cx.system_dark();
     let seen = s.system_dark.replace(Some(dark));
     if seen != Some(dark) {
@@ -360,6 +365,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = follow_theme(s, tx);
     changed |= follow_font(s, tx);
+    changed |= view_modes::poll(s, tx);
     changed |= schemes::poll(s);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
@@ -519,6 +525,10 @@ pub fn run_command(
         Done::NotMine(args) => args,
     };
     let args = match schemes::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match view_modes::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };
