@@ -142,10 +142,21 @@ fn n40_nv98_the_window_follows_the_files() {
     expected.push("TODO 1");
     until_rows(&mut rt, &expected);
     fs::remove_file(project.root().join("src/deep/two.ts")).unwrap();
-    until_rows(
-        &mut rt,
-        &["[id].ts", "TODO new", "src/one.ts", "TODO one", "TODO 1"],
-    );
+    let mut expected = vec!["[id].ts", "TODO new", "src/one.ts", "TODO one", "TODO 1"];
+    until_rows(&mut rt, &expected);
+    // A file and a directory that are new, beside ones of the same name that git ignores.
+    fs::write(project.root().join("build/three.ts"), "// TODO built\n").unwrap();
+    fs::write(project.root().join("src/three.ts"), "// TODO three\n").unwrap();
+    expected.extend(["src/three.ts", "TODO three"]);
+    until_rows(&mut rt, &expected);
+    fs::create_dir_all(project.root().join("src/new/deep")).unwrap();
+    fs::write(
+        project.root().join("src/new/deep/four.ts"),
+        "// TODO four\n",
+    )
+    .unwrap();
+    expected.splice(2..2, ["src/new/deep/four.ts", "TODO four"]);
+    until_rows(&mut rt, &expected);
 }
 
 /// NV-98: the tabs of the title: the file in front, even one that is ignored, and the files of a scope.
