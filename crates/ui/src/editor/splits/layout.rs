@@ -402,6 +402,14 @@ impl Layout {
         group.is_some_and(|group| group.strip.keep(tab))
     }
 
+    /// Pins the tab in its group, or takes its pin out.
+    pub fn pin(&mut self, tab: u64, is_pinned: bool) {
+        let group = self.group_of(tab).and_then(|id| self.root.group_mut(id));
+        if let Some(group) = group {
+            group.strip.pin(tab, is_pinned);
+        }
+    }
+
     /// A new group with the tab on a side of the current one, where the person works from now on. The tab is a new one, a
     /// twin of a tab of the current group, or one of its tabs, which leaves it; without other tabs there nothing
     /// happens, since the group it would leave goes and the new one takes its place. Whether there is a new group.

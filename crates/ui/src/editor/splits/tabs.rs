@@ -105,6 +105,19 @@ impl Splits {
         self.layout.keep_tab(tab)
     }
 
+    /// The tab is pinned in its group, or not any more.
+    pub(in crate::editor) fn pin(&mut self, tab: u64, is_pinned: bool) {
+        self.layout.pin(tab, is_pinned);
+    }
+
+    pub(in crate::editor) fn is_pinned(&self, tab: u64) -> bool {
+        let group = self
+            .layout
+            .group_of(tab)
+            .and_then(|id| self.layout.group(id));
+        group.is_some_and(|group| group.strip().is_pinned(tab))
+    }
+
     /// The tab of a document was made: it comes to the end of the group the person works in.
     pub(in crate::editor) fn opened(&mut self, id: u64) {
         self.layout.add(id);

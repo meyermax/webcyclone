@@ -70,6 +70,36 @@
                 "click"
               ],
               "role": "menu-item",
+              "key": "tab-menu-split-right",
+              "name": "Split Right"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-split-down",
+              "name": "Split Down"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
+              "key": "tab-menu-pin",
+              "name": "Pin Tab"
+            },
+            {
+              "role": "splitter"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "menu-item",
               "key": "tab-menu-reopen",
               "name": "Reopen Closed Tab"
             },

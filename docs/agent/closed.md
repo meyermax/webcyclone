@@ -151,7 +151,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 ### While a document is not saved: `dialogs.not-asked`
 
-`editor.close-tab`, `editor.close-other-tabs`, `editor.close-all-tabs`, `editor.close-tabs-to-the-left`, `editor.close-tabs-to-the-right` and `editor.close-unmodified-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
+`editor.close-tab`, `editor.close-other-tabs`, `editor.close-all-tabs`, `editor.close-all-but-pinned-tabs`, `editor.close-tabs-to-the-left`, `editor.close-tabs-to-the-right`, `editor.close-read-only-tabs` and `editor.close-unmodified-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
 
 ### The answers of questions: `commands.confirmation-only`
 

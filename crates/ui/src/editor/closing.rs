@@ -4,7 +4,9 @@
 use webcyclone_core::api::documents::DocumentEvent;
 
 use super::{
-    Editor, autosaves, bring_to_front, language, parts, save, splits,
+    Editor, autosaves, bring_to_front,
+    kinds::protection::is_protected,
+    language, parts, save, splits,
     tabs::strip::{Facts, Group},
     take_focus, views,
 };
@@ -121,7 +123,7 @@ pub fn ask_to_close(editor: &mut Editor, id: u64) {
 }
 
 /// Whether the person is asked before the tab closes: its changes are not on the disk and are not written by themselves.
-fn needs_an_answer(editor: &Editor, id: u64) -> bool {
+pub(super) fn needs_an_answer(editor: &Editor, id: u64) -> bool {
     let changed = editor.tab(id).filter(|tab| tab.is_modified());
     changed.is_some_and(|tab| !autosaves(editor) || tab.conflict.is_some() || tab.is_deleted())
 }
@@ -137,7 +139,10 @@ pub(super) fn together(editor: &Editor, group: Group, of: Option<u64>) -> Vec<u6
         is_changed: editor
             .tab(id)
             .is_some_and(|tab| tab.is_modified() || editor.status_of(tab).is_some()),
-        is_read_only: false,
+        // The person would be asked before an edit (E22).
+        is_read_only: editor
+            .tab(id)
+            .is_some_and(|tab| is_protected(editor, &tab.name)),
     })
 }
 

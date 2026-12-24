@@ -19,19 +19,20 @@ use crate::{
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
         tabs::{
-            drag, menu, overlay, preview, room,
+            drag, menu, overlay, pins, preview, room,
             strip::{self, Group, Rules},
         },
     },
     window::State,
 };
 
-/// Every tab of the bar, the ones at a side of the tab in front, the ones whose files have no changes (ED-03, ED-04). They
-/// have no keys, as in WebStorm.
+/// Every tab of the bar, the ones at a side of the tab in front, the ones whose files have no changes, the ones of
+/// libraries and of files that may not be written (ED-03, ED-04). They have no keys, as in WebStorm.
 pub const CLOSE_ALL_TABS: &str = "editor.close-all-tabs";
 pub const CLOSE_TABS_TO_THE_LEFT: &str = "editor.close-tabs-to-the-left";
 pub const CLOSE_TABS_TO_THE_RIGHT: &str = "editor.close-tabs-to-the-right";
 pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
+pub const CLOSE_READ_ONLY_TABS: &str = "editor.close-read-only-tabs";
 /// The list of the tabs of the bar that are out of sight (ED-01).
 pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
 
@@ -95,8 +96,14 @@ fn contributions() -> Vec<Contribution> {
             CLOSE_UNMODIFIED_TABS,
             "editor.tab.commands.close_unmodified",
         ),
+        (CLOSE_READ_ONLY_TABS, "editor.tab.commands.close_read_only"),
         (SHOW_HIDDEN_TABS, "editor.tab.commands.show_hidden"),
         (preview::KEEP, "editor.tab.commands.keep_open"),
+        (pins::PIN, "editor.tab.commands.pin"),
+        (
+            pins::CLOSE_ALL_BUT_PINNED,
+            "editor.tab.commands.close_all_but_pinned",
+        ),
     ];
     let commands = commands.into_iter().map(|(id, title_key)| {
         Command {
@@ -160,7 +167,24 @@ fn contributions() -> Vec<Contribution> {
     );
     let double_click = switch(DOUBLE_CLICK_HIDES, true, "editor.tab.settings.double_click");
     let show_chosen = switch(preview::SETTING, false, "editor.tab.settings.preview");
-    let settings = [layout, next, at_the_end, show_chosen, double_click];
+    let pinned_row = switch(pins::ROW_SETTING, false, "editor.tab.settings.pinned_row");
+    let limit = Setting {
+        key: pins::LIMIT_SETTING.into(),
+        kind: ValueKind::Integer,
+        default: Value::Integer(pins::LIMIT),
+        description_key: "editor.tab.settings.limit".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let settings = [
+        layout,
+        pinned_row,
+        next,
+        at_the_end,
+        show_chosen,
+        limit,
+        double_click,
+    ];
     commands.chain(settings.map(Into::into)).collect()
 }
 
@@ -227,12 +251,19 @@ fn run(
         CLOSE_ALL_TABS => close_together(editor, Group::All, editor.front),
         CLOSE_TABS_TO_THE_LEFT => close_together(editor, Group::ToTheLeft, editor.front),
         CLOSE_TABS_TO_THE_RIGHT => close_together(editor, Group::ToTheRight, editor.front),
+        pins::PIN => {
+            if let Some(front) = editor.front {
+                pins::turn(editor, front);
+            }
+        }
+        pins::CLOSE_ALL_BUT_PINNED => close_together(editor, Group::AllButPinned, editor.front),
         preview::KEEP => {
             if let Some(front) = editor.front {
                 editor.parts.splits.keep(front);
             }
         }
         CLOSE_UNMODIFIED_TABS => close_together(editor, Group::Unmodified, editor.front),
+        CLOSE_READ_ONLY_TABS => close_together(editor, Group::ReadOnly, editor.front),
         _ => return None,
     }
     Some(Ok(()))

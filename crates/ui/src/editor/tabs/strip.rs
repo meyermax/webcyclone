@@ -159,6 +159,14 @@ impl Strip {
         }
     }
 
+    /// The nearest gap a tab may go into, one of another bar too, which is not pinned here.
+    pub fn nearest_gap(&self, id: u64, gap: usize) -> usize {
+        match self.is_pinned(id) {
+            true => gap.min(self.pins()),
+            false => gap.clamp(self.pins(), self.order.len()),
+        }
+    }
+
     /// Moves a tab into the gap `gap` between the tabs as they are now, 0 before the first one: a pinned tab stays among
     /// the pinned ones, and the others stay out of them. A preview that was moved stays for good. Returns whether the
     /// order changed.
@@ -166,11 +174,7 @@ impl Strip {
         let Some(at) = self.at(id) else {
             return false;
         };
-        let (first, last) = match self.is_pinned(id) {
-            true => (0, self.pins()),
-            false => (self.pins(), self.order.len()),
-        };
-        let gap = gap.clamp(first, last);
+        let gap = self.nearest_gap(id, gap);
         // Without the tab the gaps after it are one less.
         let to = if gap > at { gap - 1 } else { gap };
         if to == at {
