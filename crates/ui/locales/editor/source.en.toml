@@ -2,7 +2,12 @@
 [editor.source]
 
 [editor.source.commands]
+generate = "Generate…"
 go_to_test = "Go to Test"
+reformat_files = "Reformat Files of the Project…"
+optimize_imports_in_files = "Optimize Imports in Files of the Project…"
+implement_members = "Implement Members…"
+override_methods = "Override Methods…"
 reformat_file = "Reformat File…"
 remove_unused_imports = "Remove Unused Imports"
 sort_imports = "Sort Imports"
@@ -13,6 +18,47 @@ toggle_import_hints = "Show Import Popups"
 one = "Import %{name} from \"%{module}\""
 several = "Import %{name} from…"
 sources = "Import %{name} from"
+
+# The code the editor writes for a class.
+[editor.source.generate]
+title = "Generate"
+constructor = "Constructor"
+getter = "Getter"
+setter = "Setter"
+getter_and_setter = "Getter and Setter"
+as_parameters = "Declare the fields as parameters of the constructor"
+with_doc = "Insert JSDoc"
+ok = "OK"
+no_class = "there is no class at the caret"
+nothing_to_implement = "the class has every member its parents ask for"
+nothing_to_override = "there is no method to override"
+
+# What Alt+Enter makes of a name that nothing declares.
+[editor.source.create]
+function = "Create function '%{name}'"
+variable = "Create variable '%{name}'"
+parameter = "Create parameter '%{name}'"
+class = "Create class '%{name}'"
+interface = "Create interface '%{name}'"
+method = "Create method '%{name}' in '%{of}'"
+field = "Create field '%{name}' in '%{of}'"
+
+# Reformat Code and Optimize Imports of a directory.
+[editor.source.bulk]
+reformat = "Reformat Code: %{name}"
+imports = "Optimize Imports: %{name}"
+project = "the project"
+subdirectories = "Include subdirectories"
+only_changed = "Only files with changes that are not committed"
+mask = "File masks"
+looking = "Looking for the files…"
+running = "%{done} of %{total} files"
+writing = "Writing the files…"
+nothing = "There are no files to change here"
+stale = "the file changed meanwhile"
+done = "Files changed: %{changed} of %{total}"
+more = "and %{count} more"
+stop = "Stop"
 
 # Go to Test.
 [editor.source.go_to_test]
@@ -49,6 +95,8 @@ indent_each_line = "Indent each line"
 reformat_block = "Reformat block"
 
 [editor.source.settings]
+calls_parent = "An overridden method calls the one of the parent; without this it is empty"
+says_override = "Write the word override before an overridden method of TypeScript"
 align_on_typing = "Align a line with the code around it when ; or } ends it"
 reformat_on_paste = "What happens to the indentation of pasted lines: the block moves as a whole, each line stands by the brackets around it, or a formatter formats the block"
 editorconfig = "Files .editorconfig are stronger than the settings of the indentation, of the line breaks and of what a save cleans; for the files that open from now on"

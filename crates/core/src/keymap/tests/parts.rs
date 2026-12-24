@@ -311,14 +311,26 @@ const TABS: Part = Part {
 
 /// The part `source`.
 const SOURCE: Part = Part {
-    commands: &["editor.go-to-test", "editor.reformat-file"],
+    commands: &[
+        "editor.generate",
+        "editor.go-to-test",
+        "editor.implement-members",
+        "editor.override-methods",
+        "editor.reformat-file",
+    ],
     macos: &[
         "alt-cmd-shift-l editor.reformat-file",
         "cmd-shift-t editor.go-to-test",
+        "cmd-n editor.generate",
+        "ctrl-i editor.implement-members",
+        "ctrl-o editor.override-methods",
     ],
     windows_linux: &[
         "ctrl-alt-shift-l editor.reformat-file",
         "ctrl-shift-t editor.go-to-test",
+        "alt-insert editor.generate",
+        "ctrl-i editor.implement-members",
+        "ctrl-o editor.override-methods",
     ],
 };
 

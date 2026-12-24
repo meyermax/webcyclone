@@ -236,6 +236,42 @@ fn is_needed(
 // Reading.
 
 /// The imports of a text that give names, in their order.
+/// The files a name of a file may be imported from, by the way of its module, and its name there. `None`: it is not
+/// imported, or from a package.
+pub fn origin_of(file: &File<'_>, name: &str) -> Option<(Vec<String>, String)> {
+    let structure = Structure::of(file.language, file.text);
+    let imports = imports_in(file.text, &structure);
+    let (module, way) = imports.iter().find_map(|import| {
+        let name = import.names.iter().find(|it| it.local == name)?;
+        Some((&import.module, &name.way))
+    })?;
+    if !is_relative(module) {
+        return None;
+    }
+    let path = resolved(module, file.path)?;
+    let bare = without_extension(&path);
+    let endings = [
+        ".ts",
+        ".tsx",
+        ".d.ts",
+        "/index.ts",
+        ".js",
+        ".jsx",
+        "/index.js",
+    ];
+    let name = match way {
+        Way::Named(name) => name.clone(),
+        Way::Default | Way::All => name.to_owned(),
+    };
+    Some((
+        endings
+            .iter()
+            .map(|ending| format!("{bare}{ending}"))
+            .collect(),
+        name,
+    ))
+}
+
 fn imports_in(text: &str, structure: &Structure) -> Vec<Import> {
     let statements = structure.parts(text, None).into_iter();
     statements
