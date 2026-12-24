@@ -395,7 +395,7 @@ impl Draft {
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         for (range, text) in self.edits {
             match edits.last_mut() {
-                Some((last, before)) if last.end == range.start && last.is_empty() => {
+                Some((last, before)) if last.start == range.start && last.end == range.start => {
                     last.end = range.end;
                     before.push_str(&text);
                 }
