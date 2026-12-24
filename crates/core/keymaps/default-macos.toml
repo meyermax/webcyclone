@@ -767,6 +767,8 @@ context = "editor"
 
 # --- The part `tabs`.
 
+# --- The part `source`.
+
 # --- Recent places and the search (docs/decisions/0185).
 
 # OpenIDEA, GotoClass (see NOTICE).
