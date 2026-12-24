@@ -708,3 +708,60 @@ fn e24_rel3_the_pinned_tabs_come_back() {
         pins(&desk.front().rt) == left
     });
 }
+
+/// E52, REL-3: Override File Type holds after a start, for a tab that comes back and for a file that opens later; a file
+/// whose name says its type again has it from the name.
+#[test]
+fn e52_rel3_the_type_the_person_chose_comes_back() {
+    use crate::editor::{kinds::lists, menu::view::item_key};
+    let person = Person::new();
+    let a = Directory::new("a")
+        .file("one.foo", "let one;\n")
+        .file("two.foo", "let two;\n")
+        .file("three.foo", "let three;\n");
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let choose = |desk: &mut Desk, file: &str, row: &str, language: &str| {
+        desk.open_file(file);
+        let project = desk.front().rt.state.project.clone().unwrap();
+        let command = lists::OVERRIDE_FILE_TYPE.to_owned();
+        project.host.commands.execute(command, Vec::new()).unwrap();
+        desk.wait("the list", |desk| {
+            desk.front().rt.state.editor.parts.menu.open.is_some()
+        });
+        crate::testing::settle(&mut desk.front().rt, 3);
+        click(&mut desk.front().rt, &item_key(row));
+        desk.wait("the type", |desk| language_of(&desk.front().rt) == language);
+    };
+    let css = lists::type_row("css");
+    choose(&mut desk, "three.foo", &css, "css");
+    choose(&mut desk, "three.foo", "by-the-name", "plaintext");
+    choose(&mut desk, "two.foo", &css, "css");
+    desk.front().rt.update(|s, _| {
+        for name in ["two.foo", "three.foo"] {
+            let id = s.editor.named(name).expect("a tab").id;
+            editor::ask_to_close(&mut s.editor, id);
+        }
+    });
+    choose(
+        &mut desk,
+        "one.foo",
+        &lists::type_row("typescript"),
+        "typescript",
+    );
+    desk.quit();
+
+    let mut desk = Desk::start(&person, None);
+    desk.wait("the tab", |desk| {
+        desk.front().rt.state.editor.front().is_some()
+    });
+    assert_eq!(tabs(&desk.front().rt).0.len(), 1, "the others are closed");
+    assert_eq!(language_of(&desk.front().rt), "typescript");
+    desk.open_file("two.foo");
+    assert_eq!(language_of(&desk.front().rt), "css");
+    desk.open_file("three.foo");
+    assert_eq!(language_of(&desk.front().rt), "plaintext");
+}
+
+fn language_of(rt: &Runtime<State>) -> &str {
+    &rt.state.editor.front().expect("a tab in front").language
+}

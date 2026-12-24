@@ -48,6 +48,8 @@ pub(super) fn unsaved_in(editor: &Editor, name: &str) -> usize {
 pub(in crate::editor) fn follow_the_move(editor: &mut Editor, from: &str, to: &str) {
     let moved = tabs_in(editor, from);
     editor.history.borrow_mut().moved(from, to);
+    let chosen = &mut editor.parts.kinds.chosen;
+    chosen.moved(|name| moved_name(name, from, to));
     let mut names = HashMap::new();
     for id in moved {
         let name = editor.tab(id).map(|tab| tab.name.clone());
@@ -56,7 +58,6 @@ pub(in crate::editor) fn follow_the_move(editor: &mut Editor, from: &str, to: &s
         else {
             continue;
         };
-        editor.parts.kinds.chosen.moved(&name, &new);
         editor.parts.kinds.levels.moved(&name, &new);
         let language = language_of(editor, &new);
         names.insert(id, (new, language));
