@@ -10,10 +10,10 @@ use std::sync::Arc;
 use async_channel::Receiver;
 use rune::Tx;
 use webcyclone_core::api::{
-    documents::Documents as _,
-    edits::{DocumentEdits, TextEdit as Edit},
+    documents::{DocumentEdits, Documents as _},
     errors::ApiError,
     positions::Lines,
+    text::TextEdit as Edit,
 };
 
 use super::{File, Mine, Preview, Shown};
@@ -262,7 +262,10 @@ pub fn follow(s: &mut State, mine: Mine, now: f64, tx: &mut Tx) -> bool {
     }
     let of_tab = s.editor.named(&path).map(|tab| tab.snapshot.clone());
     let is_foreign = protection::is_protected(&s.editor, &path);
-    let (Some(preview), Some(project)) = (mine(s), s.project.clone()) else {
+    let Some(project) = s.project.clone() else {
+        return false;
+    };
+    let Some(preview) = mine(s) else {
         return false;
     };
     let mut changed = false;

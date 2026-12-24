@@ -10,12 +10,12 @@ use std::{ops::Range, sync::Arc};
 use webcyclone_core::{
     ProjectPaths,
     api::{
-        documents::Documents as _,
-        edits::{DocumentEdits, TextEdit},
+        documents::{DocumentEdits, Documents as _},
         errors::ApiError,
         languages::Location,
         positions::Lines,
         search::SearchOptions,
+        text::TextEdit,
     },
     documents::{DocumentService, disk},
 };
@@ -224,23 +224,23 @@ pub async fn make(files: Files, rewrite: Rewrite, places: Places) -> Result<Made
 
 /// Takes a change back in the files that have the text it left, and gives the names of the ones that keep it. One that
 /// went back already, by Undo in a tab, is as it should be.
-pub async fn take_back(files: Files, made: Vec<Back>) -> Result<Vec<String>, ApiError> {
+pub async fn take_back(files: Files, made: Arc<Vec<Back>>) -> Result<Vec<String>, ApiError> {
     let mut left = Vec::new();
     let mut all = Vec::with_capacity(made.len());
-    for back in made {
+    for back in made.iter() {
         let Ok(Read { text, version }) = files.read(&back.path).await else {
-            left.push(back.path);
+            left.push(back.path.clone());
             continue;
         };
         let is = disk::hash(text.as_bytes());
         if is == back.is {
             all.push(DocumentEdits {
-                path: back.path,
+                path: back.path.clone(),
                 version,
-                edits: back.edits,
+                edits: back.edits.clone(),
             });
         } else if is != back.was {
-            left.push(back.path);
+            left.push(back.path.clone());
         }
         futures_lite::future::yield_now().await;
     }

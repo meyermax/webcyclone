@@ -14,10 +14,11 @@ use rune::{El, Key, KeyEvent, Mods, TextEdit, Tx};
 use rust_i18n::t;
 use webcyclone_core::api::{
     commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
     errors::ApiError,
     languages::Location,
     manifest::Contribution,
-    notifications::{Notification, NotificationAction, Notifications as _, Severity},
+    notifications::{Notification, NotificationAction, Notifications as _},
     texts::MessageArgument,
     values::{Value, ValueKind},
 };
