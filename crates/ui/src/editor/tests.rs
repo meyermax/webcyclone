@@ -60,6 +60,14 @@ pub(super) fn done(rt: &mut Runtime<State>, command: &str) {
     crate::testing::settle(rt, 2);
 }
 
+/// Waits for the text in front to be `expected`: a key or an item of a menu runs its command on a thread of the core.
+pub(super) fn until_text(rt: &mut Runtime<State>, expected: &str) {
+    crate::testing::wait_until(rt, expected, |s| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| tab.edit.text.as_str() == expected)
+    });
+}
+
 /// Opens a file with `editor.open-file` and waits for its tab in front.
 pub(super) fn open(rt: &mut Runtime<State>, path: &str) {
     crate::testing::open_file(rt, path);
