@@ -331,10 +331,11 @@ fn duplicate(s: &mut Window, tx: &mut Tx) {
 }
 
 fn ask_the_name(s: &mut Window, name: String, tx: &mut Tx) {
-    let edit = TextEdit::new(&name);
+    // What is typed takes the place of the name.
+    let mut edit = TextEdit::new(&name);
+    edit.set_selection(0, name.len());
     s.color_schemes.page.asks = Asks::Name(name, Box::new(edit), None);
     tx.focus(NAME_ID, false);
-    tx.select_all_text(NAME_ID);
 }
 
 /// Gives the scheme the name of the field, or says why it cannot have it.
@@ -499,10 +500,11 @@ fn read(path: &Path) -> Result<Scheme, String> {
     Ok(scheme)
 }
 
-/// Takes the schemes that were read from files of the person. Whether there is one more.
+/// Takes the schemes that were read from files of the person. Whether there is one more, or why there is none.
 pub(super) fn poll(s: &mut Window) -> bool {
-    let mut has_come = false;
+    let mut is_news = false;
     while let Ok(news) = s.color_schemes.page.news.1.try_recv() {
+        is_news = true;
         match news {
             Ok(mut scheme) => {
                 scheme.name = free_name(s, &scheme.name);
@@ -510,15 +512,11 @@ pub(super) fn poll(s: &mut Window) -> bool {
                 disk::write(s, vec![(name.clone(), Some(file::text(&scheme)))]);
                 s.color_schemes.put(scheme, "");
                 settings_window::change(s, SETTING, name.into());
-                has_come = true;
             }
-            Err(error) => {
-                s.color_schemes.page.failed = Some(error);
-                s.bell.ring();
-            }
+            Err(error) => s.color_schemes.page.failed = Some(error),
         }
     }
-    has_come
+    is_news
 }
 
 fn button(s: &Window, key: &str, label: Cow<'_, str>, pressed: fn(&mut Window, &mut Tx)) -> El {
