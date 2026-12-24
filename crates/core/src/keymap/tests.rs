@@ -1,3 +1,5 @@
+mod parts;
+
 use super::{
     file::{KeymapFile, ParsedFile},
     resolve::{Layers, default_keymap, resolve},
@@ -867,7 +869,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The actions of the editor have the condition `editor` (docs/decisions/0029): the keys of the trees are the
     // same where the focus is not in an editor (docs/decisions/0140).
     let editor = editor.into_iter().map(|id| command(id, None));
-    let actions = actions.into_iter().map(|id| command(id, Some("editor")));
+    let of_the_parts = parts::PARTS.iter().flat_map(|part| part.commands).copied();
+    let actions = actions.into_iter().chain(of_the_parts);
+    let actions = actions.map(|id| command(id, Some("editor")));
     register(&registry, "editor", editor.chain(actions).collect());
     // Navigation (step 9 of stage 2): a plugin of the core.
     let navigation = [
@@ -1096,6 +1100,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
             user_file: "",
         };
         let keymap = resolve(&layers, &registry);
+        let of_the_parts = parts::PARTS.iter().flat_map(|part| match platform {
+            Platform::Macos => part.macos,
+            Platform::Windows | Platform::Linux => part.windows_linux,
+        });
+        let expected: Vec<&str> = expected.iter().chain(of_the_parts).copied().collect();
         assert_eq!(list(&keymap), expected, "{platform:?}");
         assert_eq!(keymap.bindings().len(), default.bindings.len());
         assert_eq!(keymap.conflicts(), []);

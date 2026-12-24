@@ -181,7 +181,7 @@ const TYPE: &str = "opens a field where a person types";
 ///
 /// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
 /// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
-pub const CLOSED: [Closed; 84] = [
+pub const CLOSED: &[Closed] = &[
     // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095, 0111, 0127, 0130).
     person(
         "app.plugin-permissions",
@@ -546,6 +546,16 @@ pub const CLOSED: [Closed; 84] = [
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
+    // --- The part `completion`.
+    // --- The part `find`.
+    // --- The part `carets`.
+    // --- The part `typing`.
+    // --- The part `code_view`.
+    // --- The part `kinds`.
+    // --- The part `menu`.
+    // --- The part `splits`.
+    // --- The part `tabs`.
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

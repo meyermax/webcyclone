@@ -5,7 +5,7 @@
 //! opened again when the application starts.
 //!
 //! The tabs of documents and of views have their numbers from one count, so the order of the bar is the order of the
-//! numbers ([`Editor::order`]).
+//! numbers ([`Editor::order`], `front`).
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
@@ -123,24 +123,6 @@ impl Editor {
     pub fn front_view(&self) -> Option<&ViewTab> {
         let id = self.front?;
         self.views.iter().find(|tab| tab.id == id)
-    }
-
-    /// The numbers of every tab in the order of the bar: the documents and the views as they were opened.
-    pub fn order(&self) -> Vec<u64> {
-        let documents = self.tabs.iter().map(|tab| tab.id);
-        let mut order: Vec<u64> = documents
-            .chain(self.views.iter().map(|tab| tab.id))
-            .collect();
-        order.sort_unstable();
-        order
-    }
-
-    /// The tab that comes to the front when the tab `id` closes: the one after it, the last one without it.
-    pub(super) fn neighbor_of(&self, id: u64) -> Option<u64> {
-        let order = self.order();
-        let at = order.iter().position(|tab| *tab == id)?;
-        let next = order.get(at + 1).or_else(|| order.get(at.checked_sub(1)?));
-        next.copied()
     }
 }
 
