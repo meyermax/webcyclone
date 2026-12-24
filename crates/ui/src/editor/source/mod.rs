@@ -6,6 +6,7 @@
 //! (`language::tools`) are the ones of the person, and one of them does not drop these.
 
 pub mod aligning;
+pub mod bulk;
 mod compose;
 mod controls;
 pub mod generate;
@@ -31,6 +32,8 @@ pub(in crate::editor) enum Said {
     Imports(imports::Found),
     /// The next step of a document on its way ([`tidy`]).
     Tidied(tidy::Found),
+    /// Of the files of a directory ([`bulk`]).
+    Bulk(bulk::Found),
 }
 
 /// The questions in the background, once the window has a project.
@@ -60,6 +63,7 @@ pub(in crate::editor) fn poll(s: &mut State, _tx: &mut Tx) -> bool {
         changed |= match said {
             Said::Imports(found) => imports::heard(editor, id, found),
             Said::Tidied(found) => tidy::heard(editor, id, found),
+            Said::Bulk(found) => bulk::heard(editor, id, found),
         };
     }
     changed | imports::poll(editor)

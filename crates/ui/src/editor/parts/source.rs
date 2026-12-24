@@ -5,7 +5,7 @@ use rune::Tx;
 use rust_i18n::t;
 use webcyclone_core::{
     api::{
-        commands::{Argument, Command},
+        commands::{Argument, Command, Parameter},
         errors::ApiError,
         manifest::Contribution,
         settings::{Setting, SettingChoice},
@@ -20,7 +20,7 @@ use crate::{
         code_view::settings,
         language::tools,
         source::{
-            self, Background, aligning,
+            self, Background, aligning, bulk,
             generate::{self, parents::Which},
             go_to_test, imports, reformat_file, saving, tidy,
         },
@@ -41,6 +41,8 @@ pub struct InWindow {
     pub reformat_file: reformat_file::Window,
     /// The window of the members to generate (N20, N51).
     pub choosing: Option<generate::choose::Choosing>,
+    /// Reformat Code and Optimize Imports of many files (N52).
+    pub bulk: bulk::Window,
     /// The last copy, for the imports a paste of it needs (N24).
     pub copied: Option<imports::carried::Copied>,
 }
@@ -66,6 +68,7 @@ pub(super) const PART: Part = Part {
         let mut layers = imports::view::view(s, cx);
         layers.extend(reformat_file::view(s));
         layers.extend(generate::choose::view(s));
+        layers.extend(bulk::view(s));
         layers
     },
     ..Part::NONE
@@ -206,6 +209,28 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
+    // The menu of the tree gives them its row; without one they are about the whole project.
+    let of_files = [
+        (bulk::REFORMAT, "editor.source.commands.reformat_files"),
+        (
+            bulk::OPTIMIZE,
+            "editor.source.commands.optimize_imports_in_files",
+        ),
+    ];
+    let of_files = of_files.map(|(id, title)| {
+        let parameter = |name: &str| Parameter {
+            name: name.into(),
+            kind: ValueKind::Text,
+            required: false,
+        };
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters: vec![parameter(bulk::DIRECTORY), parameter(bulk::PATH)],
+        }
+        .into()
+    });
     let setting = |key: &str, kind, default, description: &str, choices| {
         Contribution::from(Setting {
             key: key.into(),
@@ -243,16 +268,35 @@ fn contributions() -> Vec<Contribution> {
         Vec::new(),
     );
     let settings = switches.into_iter().chain(choices).chain([files]);
-    commands.into_iter().chain(settings).collect()
+    let commands = commands.into_iter().chain(of_files);
+    commands.chain(settings).collect()
 }
 
 fn run(
     s: &mut State,
     command: &str,
-    _args: &[Argument],
+    args: &[Argument],
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
+        bulk::REFORMAT | bulk::OPTIMIZE => {
+            let text = |name: &str| {
+                let argument = args.iter().find(|argument| argument.name == name)?;
+                match &argument.value {
+                    Value::Text(text) => Some(text.clone()),
+                    _ => None,
+                }
+            };
+            let (directory, path) = (text(bulk::DIRECTORY), text(bulk::PATH));
+            let is_imports = command == bulk::OPTIMIZE;
+            bulk::open(
+                &mut s.editor,
+                s.project.as_ref(),
+                is_imports,
+                directory,
+                path,
+            );
+        }
         generate::GENERATE => generate::menu(&mut s.editor),
         generate::IMPLEMENT => generate::members(&mut s.editor, Which::ToImplement),
         generate::OVERRIDE => generate::members(&mut s.editor, Which::ToOverride),
