@@ -53,9 +53,15 @@ pub(in crate::editor) fn run(s: &mut State, args: &[Argument]) -> Result<(), Api
         return Err(no_path());
     };
     let name = project.paths.name(path)?;
-    s.editor.parts.tabs.reading = None;
+    let part = &mut s.editor.parts.tabs;
+    part.reading = None;
+    let overtook = part.overtook.take();
     if let Some(id) = s.editor.named(&name).map(|tab| tab.id) {
         show(&mut s.editor, id, false);
+        if overtook.is_some() && overtook == s.editor.front {
+            // The window Project tells of the two presses of a double click in two tasks: the file was opened first.
+            close_the_preview(&mut s.editor);
+        }
         return Ok(());
     }
     let (sent, read) = async_channel::bounded(1);
@@ -105,24 +111,33 @@ fn show(editor: &mut Editor, id: u64, is_new: bool) {
 /// Somebody opened the file of a tab: it is not a preview any more, and the file that is still read does not come over
 /// it.
 pub(in crate::editor) fn asked_for(editor: &mut Editor, id: u64) {
-    let reading = editor.parts.tabs.reading.take();
+    let part = &mut editor.parts.tabs;
+    let reading = part.reading.take();
+    part.overtook = part.made_last.take().filter(|made| *made == id);
     editor.parts.splits.keep(id);
     let name = editor.tab(id).map(|tab| &tab.name);
-    if reading.is_none_or(|reading| Some(&reading.name) != name) {
-        return;
+    if reading.is_some_and(|reading| Some(&reading.name) == name) {
+        // The first press of a double click selects the file and the second one opens it, maybe before it was read for
+        // the preview: the one before it goes all the same.
+        close_the_preview(editor);
     }
-    // The first press of a double click selects the file and the second one opens it, maybe before it was read for the
-    // preview: the one before it goes all the same.
+}
+
+/// The preview of the group the person works in goes, unless they edited it.
+fn close_the_preview(editor: &mut Editor) {
     keep_the_edited(editor);
     let strip = editor.parts.splits.layout().current().strip();
-    if let Some(before) = strip.preview() {
-        ask_to_close(editor, before);
+    if let Some(preview) = strip.preview() {
+        ask_to_close(editor, preview);
     }
 }
 
 /// The start of a frame: the file that was read is shown, and a preview with an edit is a tab as any other. Whether
 /// something changed.
 pub(in crate::editor) fn poll(editor: &mut Editor) -> bool {
+    let front = editor.front;
+    let part = &mut editor.parts.tabs;
+    part.overtook = part.overtook.filter(|tab| Some(*tab) == front);
     let reading = editor.parts.tabs.reading.as_ref();
     let came = reading.and_then(|it| Some((it.read.drain().pop()?, it.by_agent)));
     let has_come = came.is_some();
