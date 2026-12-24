@@ -627,7 +627,7 @@ webcyclone ctl plugins.port-info --json '{"plugin": "acme.letters"}'
   "checked": {
     "compiler": "1.100.0",
     "contract": "0.4.2",
-    "module": "1838e5aeb710d673d7d365cdbe0d847b7956341b0ff62c6e4fb43a4735c11d0c",
+    "module": "cca513daf365a70edc58c39f6eeba23ccaf032603d77848928578706be51f947",
     "recordings": [
       "counts"
     ],

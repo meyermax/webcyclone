@@ -45,6 +45,16 @@ pub struct MenuEntry {
     pub is_available: bool,
     /// Whether the command gets the id of the element of the tool window as the argument [`ELEMENT`].
     pub takes_element: bool,
+    /// The setting whose value is the check mark of the item (`menus.title-item`).
+    pub setting: Option<String>,
+}
+
+/// Whether an item is of a menu: the ones in the title of a window are of the same menu whatever their marks are.
+fn is_of(item: &Menu, menu: &Menu) -> bool {
+    match (item, menu) {
+        (Menu::ToolWindowTitle(item), Menu::ToolWindowTitle(menu)) => item.window == menu.window,
+        _ => item == menu,
+    }
 }
 
 /// The argument with the node or the list item that the menu of a tool window was opened for.
@@ -96,13 +106,13 @@ impl CommandCatalog {
     /// The items that plugins add to a menu, in the order they are shown.
     pub fn menu(&self, menu: &Menu, context: &ContextKeys, locale: &str) -> Vec<MenuEntry> {
         let items = self.registry().all::<MenuItem>().into_iter();
-        let mut items: Vec<_> = items.filter(|item| item.value.menu == *menu).collect();
+        let mut items: Vec<_> = items.filter(|item| is_of(&item.value.menu, menu)).collect();
         items.sort_by_key(|item| (item.value.group, item.value.order));
         let entries = items.into_iter().filter_map(|item| {
             // The plugin that has the command may be absent.
             let entry = self.registry().find::<Command>(&item.value.command)?;
             let takes_element = |parameter: &Parameter| {
-                matches!(menu, Menu::ToolWindow(_))
+                !matches!(menu, Menu::Editor)
                     && parameter.name == ELEMENT
                     && parameter.kind == ValueKind::Text
             };
@@ -118,6 +128,10 @@ impl CommandCatalog {
                 group: item.value.group,
                 is_available: check(&entry, context).is_ok(),
                 takes_element: parameters.iter().any(takes_element),
+                setting: match &item.value.menu {
+                    Menu::ToolWindowTitle(item) => item.setting.clone(),
+                    Menu::Editor | Menu::ToolWindow(_) => None,
+                },
             })
         });
         entries.collect()

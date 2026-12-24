@@ -457,7 +457,7 @@ pub(super) fn languages_delimiters(value: &Value<'_>) -> Result<api::languages::
 }
 
 pub(super) fn languages_feature(value: &Value<'_>) -> Result<api::languages::Feature, Wrong> {
-    const CASES: [api::languages::Feature; 15] = [
+    const CASES: [api::languages::Feature; 18] = [
         api::languages::Feature::Completion,
         api::languages::Feature::Hover,
         api::languages::Feature::Signatures,
@@ -473,6 +473,9 @@ pub(super) fn languages_feature(value: &Value<'_>) -> Result<api::languages::Fea
         api::languages::Feature::DocumentHighlights,
         api::languages::Feature::CompletionStops,
         api::languages::Feature::InlayHints,
+        api::languages::Feature::CallHierarchy,
+        api::languages::Feature::TypeHierarchy,
+        api::languages::Feature::CodeActionPreviews,
     ];
     let case = read::enumeration(
         value,
@@ -492,6 +495,9 @@ pub(super) fn languages_feature(value: &Value<'_>) -> Result<api::languages::Fea
             "document-highlights",
             "completion-stops",
             "inlay-hints",
+            "call-hierarchy",
+            "type-hierarchy",
+            "code-action-previews",
         ],
     )?;
     Ok(CASES[case])
@@ -691,13 +697,25 @@ pub(super) fn manifest_permissions(value: &Value<'_>) -> Result<api::manifest::P
 }
 
 pub(super) fn menus_menu(value: &Value<'_>) -> Result<api::menus::Menu, Wrong> {
-    let (case, payload) = read::variant(value, &[("editor", false), ("tool-window", true)])?;
+    let (case, payload) = read::variant(
+        value,
+        &[
+            ("editor", false),
+            ("tool-window", true),
+            ("tool-window-title", true),
+        ],
+    )?;
     match case {
         0 => Ok(api::menus::Menu::Editor),
         1 => Ok(api::menus::Menu::ToolWindow(read::within(
             read::payload(value, payload)?,
             "tool-window",
             read::string,
+        )?)),
+        2 => Ok(api::menus::Menu::ToolWindowTitle(read::within(
+            read::payload(value, payload)?,
+            "tool-window-title",
+            menus_title_item,
         )?)),
         _ => Err(read::no_case(value)),
     }
@@ -710,6 +728,16 @@ pub(super) fn menus_menu_item(value: &Value<'_>) -> Result<api::menus::MenuItem,
         menu: fields.required("menu", menus_menu)?,
         group: fields.required("group", read::s32)?,
         order: fields.required("order", read::s32)?,
+    };
+    fields.end()?;
+    Ok(made)
+}
+
+pub(super) fn menus_title_item(value: &Value<'_>) -> Result<api::menus::TitleItem, Wrong> {
+    let mut fields: Fields<'_, '_> = read::table(value)?;
+    let made = api::menus::TitleItem {
+        window: fields.required("window", read::string)?,
+        setting: fields.optional("setting", read::string)?,
     };
     fields.end()?;
     Ok(made)

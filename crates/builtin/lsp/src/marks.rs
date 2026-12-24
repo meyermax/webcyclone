@@ -37,6 +37,7 @@ const CLASS: u64 = 5;
 pub(crate) const INTERFACE: u64 = 11;
 /// Method, property, field.
 const MEMBERS: [u64; 3] = [6, 7, 8];
+const CONSTRUCTOR: u64 = 9;
 /// Property, field, variable, constant: whose value may be a class, `const Mixed = class extends Base {}`.
 const VALUES: [u64; 4] = [7, 8, 13, 14];
 /// How many levels of bases are looked through.
@@ -187,6 +188,16 @@ impl Symbols {
         });
         // The innermost one starts last.
         around.max_by_key(|index| self.all[*index].range.start)
+    }
+
+    /// The same, and the class of a constructor: the server leads there from `new Name()`.
+    fn type_or_its_constructor_at(&self, at: Position, text: &Text) -> Option<usize> {
+        self.type_at(at, text).or_else(|| {
+            let constructor = *self.by_place.get(&at)?;
+            let is_one = self.all[constructor].kind == CONSTRUCTOR;
+            let mut types = (0..self.all.len()).filter(|_| is_one);
+            types.find(|index| self.all[*index].children.contains(&constructor))
+        })
     }
 
     pub(crate) fn members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
@@ -434,7 +445,7 @@ pub(crate) fn is_word(character: char) -> bool {
 
 /// A type found in a file, with the text of the file: its modifiers and class expressions are read there.
 #[derive(Clone)]
-struct Found {
+pub(crate) struct Found {
     path: String,
     symbols: Arc<Symbols>,
     text: Arc<Text>,
@@ -442,6 +453,12 @@ struct Found {
 }
 
 impl Found {
+    /// Its name, its kind of the protocol, its file and the place of the name there.
+    pub(crate) fn named(&self) -> (&str, u64, &str, Range) {
+        let symbol = self.symbol();
+        (&symbol.name, symbol.kind, &self.path, symbol.selection)
+    }
+
     fn symbol(&self) -> &Symbol {
         &self.symbols.all[self.index]
     }
@@ -451,15 +468,14 @@ impl Found {
         self.symbols.member(self.index, name, is_static, &self.text)
     }
 
-    fn is_same(&self, other: &Found) -> bool {
+    pub(crate) fn is_same(&self, other: &Found) -> bool {
         self.path == other.path && self.index == other.index
     }
 }
 
-/// The question about the lines of a document, and its text of that version.
+/// What the server is asked for: about a document, whose text of that version is here, or about files.
 pub(crate) struct Asked<'a> {
-    pub(crate) document: &'a Document,
-    pub(crate) text: Arc<Text>,
+    pub(crate) document: Option<(&'a Document, Arc<Text>)>,
     pub(crate) generation: u64,
 }
 
@@ -472,16 +488,9 @@ impl Lsp {
     ) -> Result<Vec<LineMark>, ApiError> {
         // A server that is starting answers when it is there.
         self.server(false).await?;
-        let generation = self.state().marks.generation;
         let path = document.path.clone();
-        let text = self.host.documents.text(path.clone());
-        let text = text.filter(|text| text.version == document.version);
-        let text = Arc::new(Text::new(text.ok_or_else(|| self.stale(&path))?.text));
-        let asked = Asked {
-            document: &document,
-            text: text.clone(),
-            generation,
-        };
+        let asked = self.asked(Some(&document))?;
+        let text = self.text_of(&asked, &path).await?;
         let symbols = self.symbols_in(&asked, &path).await?;
         let is_in = |name: &Range| lines.start <= name.start && name.start < lines.end;
         let mut marks = Vec::new();
@@ -554,6 +563,21 @@ impl Lsp {
         Ok(marks)
     }
 
+    /// A question about a document as it is now, or about files.
+    pub(crate) fn asked<'a>(&self, document: Option<&'a Document>) -> Result<Asked<'a>, ApiError> {
+        let generation = self.state().marks.generation;
+        let document = document.map(|document| {
+            let text = self.host.documents.text(document.path.clone());
+            let text = text.filter(|text| text.version == document.version);
+            let text = text.ok_or_else(|| self.stale(&document.path))?;
+            Ok((document, Arc::new(Text::new(text.text))))
+        });
+        Ok(Asked {
+            document: document.transpose()?,
+            generation,
+        })
+    }
+
     /// The symbols of a file, of the version the server has.
     pub(crate) async fn symbols_in(
         &self,
@@ -591,13 +615,16 @@ impl Lsp {
 
     /// The document of the question if the path is its: then the version is compared.
     fn about<'a>(&self, asked: &Asked<'a>, path: &str) -> Option<&'a Document> {
-        (asked.document.path == path).then_some(asked.document)
+        let (document, _) = asked.document.as_ref()?;
+        (document.path == path).then_some(*document)
     }
 
     /// The text of a file: of the document of the question, the version it is about.
     async fn text_of(&self, asked: &Asked<'_>, path: &str) -> Result<Arc<Text>, ApiError> {
-        if asked.document.path == path {
-            return Ok(asked.text.clone());
+        if let Some((document, text)) = &asked.document
+            && document.path == path
+        {
+            return Ok(text.clone());
         }
         if let Some(text) = self.state().marks.texts.get(path) {
             return Ok(text.clone());
@@ -628,8 +655,8 @@ impl Lsp {
         places.collect()
     }
 
-    /// The type at a place the server names ([`Symbols::type_at`]), with the text of its file.
-    async fn type_at(
+    /// The type at a place the server names ([`Symbols::type_or_its_constructor_at`]), with the text of its file.
+    pub(crate) async fn type_at(
         &self,
         asked: &Asked<'_>,
         path: String,
@@ -637,7 +664,7 @@ impl Lsp {
     ) -> Result<Option<Found>, ApiError> {
         let symbols = self.symbols_in(asked, &path).await?;
         let text = self.text_of(asked, &path).await?;
-        let index = symbols.type_at(at, &text);
+        let index = symbols.type_or_its_constructor_at(at, &text);
         Ok(index.map(|index| Found {
             path,
             symbols,
@@ -648,7 +675,11 @@ impl Lsp {
 
     /// The types under a type of the document: classes that extend or implement it, interfaces that
     /// extend it, at any depth.
-    async fn below(&self, asked: &Asked<'_>, of: &Found) -> Result<Arc<Vec<Found>>, ApiError> {
+    pub(crate) async fn below(
+        &self,
+        asked: &Asked<'_>,
+        of: &Found,
+    ) -> Result<Arc<Vec<Found>>, ApiError> {
         let name = of.symbol().selection.start;
         let key = (of.path.clone(), name);
         if let Some(found) = self.state().marks.below.get(&key) {
@@ -678,6 +709,30 @@ impl Lsp {
         Ok(below)
     }
 
+    /// The types named after `extends` and `implements` of a type, but the ones that were seen.
+    pub(crate) async fn bases(
+        &self,
+        asked: &Asked<'_>,
+        of: &Found,
+        seen: &mut HashSet<(String, Position)>,
+    ) -> Result<Vec<Found>, ApiError> {
+        let mut bases = Vec::new();
+        let path = of.path.as_str();
+        for name in of.text.heritage(of.symbol().selection.end) {
+            let answer = self
+                .ask(self.about(asked, path), "textDocument/definition", |state| {
+                    json!({"textDocument": {"uri": state.uri(path)}, "position": sync::position(name)})
+                })
+                .await?;
+            for (other, at) in self.places(&answer) {
+                if seen.insert((other.clone(), at)) {
+                    bases.extend(self.type_at(asked, other, at).await?);
+                }
+            }
+        }
+        Ok(bases)
+    }
+
     /// The bases of a type of the document, level after level: the types named after `extends` and
     /// `implements`, then theirs. Each type once.
     async fn above(&self, asked: &Asked<'_>, of: &Found) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
@@ -691,23 +746,7 @@ impl Lsp {
         while !current.is_empty() && levels.len() < MOST_LEVELS {
             let mut next = Vec::new();
             for found in &current {
-                for name in found.text.heritage(found.symbol().selection.end) {
-                    let path = found.path.as_str();
-                    let answer = self
-                        .ask(self.about(asked, path), "textDocument/definition", |state| {
-                            json!({"textDocument": {"uri": state.uri(path)}, "position": sync::position(name)})
-                        })
-                        .await?;
-                    for (other, at) in self.places(&answer) {
-                        if !seen.insert((other.clone(), at)) {
-                            continue;
-                        }
-                        let Some(base) = self.type_at(asked, other, at).await? else {
-                            continue;
-                        };
-                        next.push(base);
-                    }
-                }
+                next.extend(self.bases(asked, found, &mut seen).await?);
             }
             if !next.is_empty() {
                 levels.push(next.clone());
@@ -980,6 +1019,29 @@ mod tests {
         assert_eq!(name_of((4, 30)), None, "the object");
         assert_eq!(name_of((4, 13)), None, "the variable of the object");
         assert_eq!(name_of((2, 2)), None, "a member");
+    }
+
+    /// The contract (docs/decisions/0194): from `new Name()` the server leads to the constructor, which is of its class; a
+    /// method is of no type.
+    #[test]
+    fn api_a_constructor_leads_to_its_class() {
+        let text = Text::new("class A {}\nclass B {\n  constructor() {}\n  go() {}\n}\n".into());
+        let members = json!([
+            symbol("constructor", CONSTRUCTOR, [2, 2, 2, 18], (2, 2), json!([])),
+            symbol("go", 6, [3, 2, 3, 9], (3, 2), json!([])),
+        ]);
+        let symbols = Symbols::of(&json!([
+            symbol("A", CLASS, [0, 0, 0, 10], (0, 6), json!([])),
+            symbol("B", CLASS, [1, 0, 4, 1], (1, 6), members),
+        ]));
+        let name_at = |line, character| {
+            let found = symbols.type_or_its_constructor_at(Position::new(line, character), &text);
+            found.map(|index| symbols.all[index].name.as_str())
+        };
+        assert_eq!(name_at(2, 2), Some("B"));
+        assert_eq!(name_at(0, 6), Some("A"));
+        assert_eq!(name_at(3, 2), None);
+        assert_eq!(name_at(3, 9), None);
     }
 
     #[test]

@@ -1,0 +1,510 @@
+//! The questions of `code-insight-handler` (docs/decisions/0194) from the core through the plugin `lsp` to a language server
+//! that the test plays: what the server is asked, and what comes of its answers. The project is in memory.
+
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use serde_json::{Value, json};
+use webcyclone_builtin_lsp as lsp;
+use webcyclone_core::{
+    Calls, Limits, Registry, TrustLevel,
+    api::{
+        code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection},
+        documents::{Document, Documents as _},
+        language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
+        languages::{Feature, SymbolKind},
+        text::{Position, Range},
+    },
+    testing::{MemoryProcess, Pool, TestHost, eventually, wait},
+};
+
+const SHAPES: &str = "src/фигуры.ts";
+/// A document of the server that a plugin describes.
+const OF_ANOTHER: &str = "src/shapes.css";
+const TEXT: &str = "\
+interface Shape {}
+class Circle implements Shape {}
+class Small extends Circle {
+  constructor() { super(); }
+}
+function area() {}
+function all() { area(); new Small(); }
+";
+
+/// Answers a request by its method and its parameters.
+type Script = fn(&str, &Value) -> Value;
+
+/// The plugin with a server that answers by a script from a thread of its own.
+struct Played {
+    host: TestHost,
+    /// What the server was asked and told: the method and the parameters.
+    asked: Arc<Mutex<Vec<(String, Value)>>>,
+    is_over: Arc<AtomicBool>,
+    server: Option<JoinHandle<()>>,
+}
+
+/// The services in memory. The calls have time on a machine with other work too.
+fn host() -> TestHost {
+    let long = Duration::from_secs(60);
+    let limits = Limits {
+        suggestion: long,
+        answer: long,
+        start: long,
+        ..Limits::default()
+    };
+    let runtime = Pool::new(2);
+    let calls = Calls::with_limits(Registry::new(), runtime.clone(), limits);
+    TestHost::with_calls(calls, runtime)
+}
+
+impl Played {
+    /// TypeScript 7 of a trusted project.
+    fn typescript(script: Script) -> (Self, Document) {
+        let host = host();
+        let platform = lsp::platform().expect("TypeScript has a package for this platform");
+        let native = format!("node_modules/@typescript/typescript-{platform}");
+        let program = format!("{native}/lib/{}", lsp::EXECUTABLE);
+        let of_platform = format!("{native}/package.json");
+        let package = r#"{"name": "typescript", "version": "7.0.2"}"#;
+        for (path, text) in [
+            (SHAPES, TEXT),
+            ("node_modules/typescript/package.json", package),
+            (of_platform.as_str(), package),
+            (program.as_str(), ""),
+        ] {
+            host.documents.add_file(path, text);
+        }
+        host.processes.add_program(&program);
+        let plugin = lsp::plugin(host.host());
+        host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+        Self::with(host, SHAPES, script, json!({}))
+    }
+
+    /// A server of CSS that a plugin describes, beside the plugin of TypeScript as in the program, with what it says it can.
+    fn described(capabilities: Value, script: Script) -> (Self, Document) {
+        let host = host();
+        host.documents.add_file(OF_ANOTHER, TEXT);
+        host.processes.add_program("shapes-server");
+        let server = LanguageServer {
+            id: "acme.shapes.server".into(),
+            title_key: "server".into(),
+            languages: vec!["css".into()],
+            program: ServerProgram::Command(ServerCommand {
+                program: "shapes-server".into(),
+                place: ProgramPlace::System,
+                arguments: Vec::new(),
+            }),
+            initialization: None,
+            settings: None,
+            features: vec![Feature::Hover],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        };
+        let described = lsp::Described {
+            plugin: lsp::plugin_id(&server.id),
+            title: "Shapes".into(),
+            server,
+            folder: None,
+            permit: Arc::new(|_| Ok(())),
+            environment: Vec::new(),
+        };
+        let of_typescript = lsp::plugin(host.host());
+        let plugin = lsp::described(host.host(), described).unwrap();
+        for plugin in [of_typescript, plugin] {
+            host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+        }
+        Self::with(host, OF_ANOTHER, script, capabilities)
+    }
+
+    /// Opens the document, and the server has it.
+    fn with(host: TestHost, path: &str, script: Script, capabilities: Value) -> (Self, Document) {
+        host.trust.set(true);
+        let document = host.documents.open(path);
+        let asked = Arc::<Mutex<Vec<(String, Value)>>>::default();
+        let is_over = Arc::<AtomicBool>::default();
+        let server = thread::spawn({
+            let (processes, asked, is_over) =
+                (host.processes.clone(), asked.clone(), is_over.clone());
+            move || {
+                let mut unread = Vec::new();
+                while !is_over.load(Ordering::SeqCst) {
+                    if let Some(process) = processes.started().last() {
+                        unread.extend(process.read_input());
+                        for message in messages(&mut unread) {
+                            let answer = |method: &str, params: &Value| match method {
+                                "initialize" => json!({"capabilities": capabilities}),
+                                _ => script(method, params),
+                            };
+                            hear(process, &message, &asked, answer);
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+        });
+        let played = Self {
+            host,
+            asked,
+            is_over,
+            server: Some(server),
+        };
+        eventually(|| !played.asked("textDocument/didOpen").is_empty());
+        (played, document)
+    }
+
+    /// The parameters of the requests with a method, in order.
+    fn asked(&self, method: &str) -> Vec<Value> {
+        let asked = self.asked.lock().unwrap();
+        let asked = asked.iter().filter(|(of, _)| of == method);
+        asked.map(|(_, params)| params.clone()).collect()
+    }
+
+    /// What a tree starts with, and the provider that knows it.
+    fn start(
+        &self,
+        document: &Document,
+        at: Position,
+        of: Hierarchy,
+    ) -> (String, Vec<HierarchyItem>) {
+        let start = self.host.calls.prepare_hierarchy(document, at, of).unwrap();
+        match wait(start).unwrap() {
+            Some(answer) => (answer.provider, answer.value),
+            None => (String::new(), Vec::new()),
+        }
+    }
+
+    fn types(
+        &self,
+        provider: &str,
+        of: &HierarchyItem,
+        direction: TypeDirection,
+    ) -> Vec<HierarchyItem> {
+        let level = self
+            .host
+            .calls
+            .hierarchy_types(provider, &of.data, direction);
+        wait(level.unwrap()).unwrap()
+    }
+}
+
+impl Drop for Played {
+    fn drop(&mut self) {
+        self.is_over.store(true, Ordering::SeqCst);
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+    }
+}
+
+fn hear(
+    process: &MemoryProcess,
+    message: &Value,
+    asked: &Mutex<Vec<(String, Value)>>,
+    answer: impl Fn(&str, &Value) -> Value,
+) {
+    let params = &message["params"];
+    // An answer to the server has no method, a notification no id.
+    let Some(method) = message["method"].as_str() else {
+        return;
+    };
+    asked
+        .lock()
+        .unwrap()
+        .push((method.to_owned(), params.clone()));
+    let Some(id) = message.get("id") else {
+        return;
+    };
+    let body = json!({"jsonrpc": "2.0", "id": id, "result": answer(method, params)}).to_string();
+    process.write(format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+}
+
+/// Takes the whole messages from what was read.
+fn messages(unread: &mut Vec<u8>) -> Vec<Value> {
+    let mut messages = Vec::new();
+    while let Some(end) = unread.windows(4).position(|window| window == b"\r\n\r\n") {
+        let header = std::str::from_utf8(&unread[..end]).unwrap();
+        let length = header.strip_prefix("Content-Length: ").expect("only it");
+        let (start, length) = (end + 4, length.parse::<usize>().unwrap());
+        if unread.len() < start + length {
+            break;
+        }
+        messages.push(serde_json::from_slice(&unread[start..start + length]).expect("JSON"));
+        unread.drain(..start + length);
+    }
+    messages
+}
+
+/// The URI of [`SHAPES`] as the client writes it.
+const URI: &str = "file:///project/src/%D1%84%D0%B8%D0%B3%D1%83%D1%80%D1%8B.ts";
+
+fn span(line: u32, start: u32, end: u32) -> Value {
+    json!({"start": {"line": line, "character": start}, "end": {"line": line, "character": end}})
+}
+
+fn place(line: u32, start: u32, end: u32) -> Value {
+    json!({"uri": URI, "range": span(line, start, end)})
+}
+
+/// `Small src/фигуры.ts 2:6`.
+fn described(item: &HierarchyItem) -> String {
+    let start = item.location.range.start;
+    format!(
+        "{} {} {}:{}",
+        item.name, item.location.path, start.line, start.character
+    )
+}
+
+fn all(items: &[HierarchyItem]) -> Vec<String> {
+    items.iter().map(described).collect()
+}
+
+/// TypeScript 7: it knows the symbols, the definitions and the implementations at any depth, and no tree of types.
+fn typescript(method: &str, params: &Value) -> Value {
+    let (shape, circle, small) = (place(0, 10, 15), place(1, 6, 12), place(2, 6, 11));
+    let at = &params["position"];
+    let at = (at["line"].as_u64(), at["character"].as_u64());
+    match method {
+        "textDocument/documentSymbol" => {
+            let symbol = |name: &str,
+                          kind: u32,
+                          lines: (u32, u32),
+                          name_at: Value,
+                          children: Value| {
+                json!({"name": name, "kind": kind, "selectionRange": name_at, "children": children, "range": {
+                    "start": {"line": lines.0, "character": 0}, "end": {"line": lines.1, "character": 1},
+                }})
+            };
+            let constructor = symbol("constructor", 9, (3, 3), span(3, 2, 13), json!([]));
+            json!([
+                symbol("Shape", 11, (0, 0), span(0, 10, 15), json!([])),
+                symbol("Circle", 5, (1, 1), span(1, 6, 12), json!([])),
+                symbol("Small", 5, (2, 4), span(2, 6, 11), json!([constructor])),
+                symbol("area", 12, (5, 5), span(5, 9, 13), json!([])),
+                symbol("all", 12, (6, 6), span(6, 9, 12), json!([])),
+            ])
+        }
+        "textDocument/definition" => match at {
+            (Some(1), Some(24)) => json!([shape]),
+            (Some(2), Some(20)) => json!([circle]),
+            // From `new Small()` to the constructor.
+            (Some(6), Some(30)) => json!([place(3, 2, 13)]),
+            (Some(6), Some(18)) => json!([place(5, 9, 13)]),
+            _ => Value::Null,
+        },
+        "textDocument/implementation" => match at.0 {
+            Some(0) => json!([circle, small]),
+            Some(1) => json!([circle, small]),
+            Some(2) => json!([small]),
+            _ => Value::Null,
+        },
+        _ => Value::Null,
+    }
+}
+
+/// N28: TypeScript 7 has no tree of types, so the client finds what is directly above and below. A place of `new Name()`
+/// is of the class though the server leads to its constructor; at a function there is no type.
+#[test]
+fn api_n28_the_types_directly_above_and_below_a_class() {
+    let (played, document) = Played::typescript(typescript);
+    let (provider, start) = played.start(&document, Position::new(6, 30), Hierarchy::Types);
+    assert_eq!(all(&start), ["Small src/фигуры.ts 2:6"]);
+    assert_eq!(start[0].kind, SymbolKind::Class);
+    let name = Range::new(Position::new(2, 6), Position::new(2, 11));
+    assert_eq!(start[0].location.range, name);
+
+    let (above, below) = (TypeDirection::Supertypes, TypeDirection::Subtypes);
+    let circle = played.types(&provider, &start[0], above);
+    assert_eq!(all(&circle), ["Circle src/фигуры.ts 1:6"]);
+    let shape = played.types(&provider, &circle[0], above);
+    assert_eq!(all(&shape), ["Shape src/фигуры.ts 0:10"]);
+    assert_eq!(shape[0].kind, SymbolKind::Interface);
+    assert!(played.types(&provider, &shape[0], above).is_empty());
+
+    // The server says every class under `Shape`; `Small` is under `Circle`.
+    let under = played.types(&provider, &shape[0], below);
+    assert_eq!(all(&under), ["Circle src/фигуры.ts 1:6"]);
+    let under = played.types(&provider, &under[0], below);
+    assert_eq!(all(&under), ["Small src/фигуры.ts 2:6"]);
+    assert!(played.types(&provider, &under[0], below).is_empty());
+
+    let (_, start) = played.start(&document, Position::new(6, 18), Hierarchy::Types);
+    assert!(start.is_empty(), "{start:?}");
+}
+
+fn function(name: &str, line: u32, more: Value) -> Value {
+    json!({
+        "name": name, "kind": 12, "uri": URI, "data": more, "detail": "",
+        "range": span(line, 0, 18), "selectionRange": span(line, 9, 13),
+    })
+}
+
+/// A server with trees of calls and of types.
+fn with_trees(method: &str, params: &Value) -> Value {
+    match method {
+        "textDocument/prepareCallHierarchy" => json!([function("area", 5, json!({"id": 7}))]),
+        "callHierarchy/incomingCalls" => json!([
+            {"from": function("all", 6, Value::Null), "fromRanges": [span(6, 17, 21), span(6, 25, 28)]},
+            // A place that is no file of the disk.
+            {"from": {"name": "virtual", "kind": 12, "uri": "zip:/a.ts", "selectionRange": span(0, 0, 1)}, "fromRanges": []},
+        ]),
+        "callHierarchy/outgoingCalls" => {
+            json!([{"to": function("deeper", 0, Value::Null), "fromRanges": [span(5, 15, 16)]}])
+        }
+        "textDocument/prepareTypeHierarchy" => json!([function("Of the server", 1, json!("data"))]),
+        "typeHierarchy/supertypes" => json!([function("Above", 0, params["item"]["data"].clone())]),
+        "typeHierarchy/subtypes" => json!([function("Below", 2, Value::Null)]),
+        _ => Value::Null,
+    }
+}
+
+/// N28: the calls are the ones of the server, which gets its item back as it was.
+#[test]
+fn api_n28_the_calls_of_a_function() {
+    let (played, document) = Played::typescript(with_trees);
+    let (provider, start) = played.start(&document, Position::new(5, 10), Hierarchy::Calls);
+    assert_eq!(all(&start), ["area src/фигуры.ts 5:9"]);
+    assert_eq!(start[0].kind, SymbolKind::Function);
+    assert_eq!(start[0].detail, None, "an empty one says nothing");
+    let prepared = played.asked("textDocument/prepareCallHierarchy");
+    assert_eq!(prepared[0]["position"], json!({"line": 5, "character": 10}));
+
+    let level = |direction| {
+        let calls = &played.host.calls;
+        let level = calls.hierarchy_calls(&provider, &start[0].data, direction);
+        wait(level.unwrap()).unwrap()
+    };
+    let callers = level(CallDirection::Incoming);
+    assert_eq!(callers.len(), 1, "{callers:?}");
+    assert_eq!(described(&callers[0].item), "all src/фигуры.ts 6:9");
+    let starts: Vec<_> = callers[0].places.iter().map(|place| place.start).collect();
+    assert_eq!(starts, [Position::new(6, 17), Position::new(6, 25)]);
+    let called = level(CallDirection::Outgoing);
+    assert_eq!(described(&called[0].item), "deeper src/фигуры.ts 0:9");
+    assert_eq!(called[0].places[0].start, Position::new(5, 15));
+    for method in ["callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"] {
+        let item = &played.asked(method)[0]["item"];
+        assert_eq!(*item, function("area", 5, json!({"id": 7})));
+    }
+}
+
+/// N28: a server that a plugin describes is asked for the trees it says it has, and for no others.
+#[test]
+fn api_n28_a_described_server_says_its_types() {
+    let (played, document) = Played::described(json!({"typeHierarchyProvider": true}), with_trees);
+    let at = Position::new(1, 7);
+    let (provider, start) = played.start(&document, at, Hierarchy::Types);
+    assert_eq!(all(&start), ["Of the server src/фигуры.ts 1:9"]);
+    let above = played.types(&provider, &start[0], TypeDirection::Supertypes);
+    assert_eq!(all(&above), ["Above src/фигуры.ts 0:9"]);
+    let asked = &played.asked("typeHierarchy/supertypes")[0]["item"]["data"];
+    assert_eq!(*asked, json!("data"));
+    let below = played.types(&provider, &start[0], TypeDirection::Subtypes);
+    assert_eq!(all(&below), ["Below src/фигуры.ts 2:9"]);
+
+    let (_, start) = played.start(&document, at, Hierarchy::Calls);
+    assert!(start.is_empty(), "{start:?}");
+    assert!(played.asked("textDocument/prepareCallHierarchy").is_empty());
+}
+
+/// N30: the server is asked for the lines, up to the end of the text and no further, and a hint of another line is left out.
+#[test]
+fn api_n30_the_hints_are_of_the_lines_that_were_asked_for() {
+    let (played, document) = Played::typescript(|method, _| match method {
+        "textDocument/inlayHint" => json!([
+            {"position": {"line": 5, "character": 15}, "label": ": void", "kind": 1},
+            {"position": {"line": 2, "character": 0}, "label": "above", "kind": 2},
+        ]),
+        _ => Value::Null,
+    });
+    let lines = Range::new(Position::new(5, 0), Position::new(99, 0));
+    let hints = played.host.calls.inlay_hints(&document, lines).unwrap();
+    let hints = wait(hints).unwrap().expect("a provider").value;
+    let labels: Vec<_> = hints.iter().map(|hint| hint.label.as_str()).collect();
+    assert_eq!(labels, [": void"]);
+    let asked = &played.asked("textDocument/inlayHint")[0]["range"];
+    let expected =
+        json!({"start": {"line": 5, "character": 0}, "end": {"line": 7, "character": 0}});
+    assert_eq!(*asked, expected);
+}
+
+/// E16, E21: the uses of a name with their kinds; the text of a snippet without its marks, and its places.
+#[test]
+fn api_e16_e21_the_uses_of_a_name_and_the_places_of_a_snippet() {
+    let (played, document) = Played::typescript(|method, _| match method {
+        "textDocument/documentHighlight" => {
+            json!([{"range": span(5, 9, 13), "kind": 3}, {"range": span(6, 17, 21), "kind": 2}])
+        }
+        "textDocument/completion" => json!([
+            {"label": "forEach", "insertText": "forEach(${1:item})$0", "insertTextFormat": 2},
+        ]),
+        _ => Value::Null,
+    });
+    let calls = &played.host.calls;
+    let at = Position::new(5, 10);
+    let uses = wait(calls.highlights(&document, at).unwrap()).unwrap();
+    let uses = uses.expect("a provider").value;
+    let starts: Vec<_> = uses.iter().map(|one| one.range.start).collect();
+    assert_eq!(starts, [Position::new(5, 9), Position::new(6, 17)]);
+
+    let answer = wait(calls.complete(&document, at, None).unwrap()).unwrap();
+    let answer = answer.expect("a provider");
+    let item = &answer.value.items[0];
+    let stops = calls.tab_stops(&answer.provider, &document, &item.data);
+    let stops = wait(stops.unwrap()).unwrap();
+    let places: Vec<_> = stops
+        .iter()
+        .map(|stop| (stop.number, stop.place.start, stop.place.end))
+        .collect();
+    assert_eq!(places, [(1, 8, 12), (0, 13, 13)]);
+}
+
+/// N14: an action says what it changes before it is chosen, also when the server tells its edits only when it is asked for
+/// them. One with a command says nothing, since its edits come only when it runs, and it does not run.
+#[test]
+fn api_n14_an_action_says_its_edits_and_does_nothing() {
+    fn edit(text: &str) -> Value {
+        json!({"changes": {URI: [{"range": span(0, 0, 9), "newText": text}]}})
+    }
+    let (played, document) = Played::typescript(|method, params| match method {
+        "textDocument/codeAction" => {
+            let command = json!({"title": "Run", "command": "server.run", "arguments": []});
+            json!([
+                {"title": "Known", "edit": edit("known")},
+                {"title": "Told later", "data": 7},
+                {"title": "Command", "command": command},
+                {"title": "Both", "edit": edit("both"), "command": command},
+            ])
+        }
+        "codeAction/resolve" => {
+            assert_eq!(params["data"], 7, "only the one without edits");
+            json!({"title": "Told later", "data": 7, "edit": edit("later")})
+        }
+        _ => Value::Null,
+    });
+    let calls = &played.host.calls;
+    let line = Range::new(Position::new(0, 0), Position::new(0, 9));
+    let actions = wait(calls.code_actions(&document, line, None).unwrap()).unwrap();
+    assert_eq!(actions.len(), 4);
+    let previews = actions.iter().map(|action| {
+        let preview = calls.preview_code_action(&action.provider, &document, &action.value.data);
+        let edits = wait(preview.unwrap()).unwrap()?;
+        assert_eq!(edits[0].path, SHAPES);
+        Some(edits[0].edits[0].new_text.clone())
+    });
+    let expected = [
+        Some("known".to_owned()),
+        Some("later".to_owned()),
+        None,
+        None,
+    ];
+    assert_eq!(previews.collect::<Vec<_>>(), expected);
+    assert!(played.asked("workspace/executeCommand").is_empty());
+    let text = played.host.documents.text(SHAPES.into());
+    assert_eq!(text.expect("it is open").text, TEXT);
+}

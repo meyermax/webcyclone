@@ -4,7 +4,7 @@ A contribution: an array of tables `[[menu-item]]` in the `plugin.toml` of a plu
 
 ## What it is
 
-Extension point "menu items": commands in the menus that the right button opens.
+Extension point "menu items": commands in the menus that the right button opens, and in the one of the button "⋮" in the title of a tool window.
 
 ## `[[menu-item]]` in `plugin.toml`
 
@@ -15,8 +15,11 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
   In the menu of a tool window a command that has the parameter `element` of the kind `text` gets the id of the node or the list item that the menu was opened for. No other parameter may be required.
 
   The same command run otherwise while the focus is in the tool window, by its keys, by a button of the window (`tool-window.actions`) or from Find Action, gets the selected node or list item; without one it gets no `element`. So the parameter is not required.
-- `menu` (one of `"editor"`, `{ tool-window = … }`, required)
+- `menu` (one of `"editor"`, `{ tool-window = … }`, `{ tool-window-title = … }`, required)
   - `tool-window = …` (string): The payload is the id of the window.
+  - `tool-window-title = …` (table): The menu of the button "⋮" in the title of a tool window: what is about the window and not about a row of it. The core draws the button when the menu has an item. Added in 0.4.2.
+    - `window` (string, required): The id of the window.
+    - `setting` (string): The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting that does not exist gives no mark.
 - `group` (integer, required): Items of one group are together; the groups with smaller numbers come first. The ones of the core are tens: 10, 20 and so on.
 - `order` (integer, required): The items of a group with smaller numbers come first, then the ones that were added earlier.
 
@@ -111,6 +114,34 @@ said = "Hello from the menu"
           },
           "required": [
             "tool-window"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "The menu of the button \"⋮\" in the title of a tool window: what is about the window and not about a row of it. The core draws the button when the menu has an item. Added in 0.4.2.",
+          "type": "object",
+          "properties": {
+            "tool-window-title": {
+              "description": "An item of the menu in the title of a tool window.",
+              "type": "object",
+              "properties": {
+                "window": {
+                  "description": "The id of the window.",
+                  "type": "string"
+                },
+                "setting": {
+                  "description": "The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting that does not exist gives no mark.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "window"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "tool-window-title"
           ],
           "additionalProperties": false
         }

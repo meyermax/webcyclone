@@ -1017,6 +1017,8 @@ fn initialize(root: &Root) -> Value {
                 "references": {},
                 "documentHighlight": {},
                 "inlayHint": {},
+                "callHierarchy": {},
+                "typeHierarchy": {},
                 "rename": {"prepareSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {

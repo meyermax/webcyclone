@@ -20,7 +20,7 @@ use crate::{
         languages::{Feature, Language, LanguageProvider},
         listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
-        menus::{Menu, MenuItem},
+        menus::{Menu, MenuItem, TitleItem},
         native_views::EditorView,
         notifications::Notification,
         pick_lists::PickList,
@@ -759,6 +759,13 @@ fn pl5_a_menu_item_names_a_command_and_a_menu() {
     for item in [
         menu_item("Open", Menu::Editor),
         menu_item("b.command", Menu::ToolWindow("Window".into())),
+        menu_item(
+            "b.command",
+            Menu::ToolWindowTitle(TitleItem {
+                window: "Window".into(),
+                setting: None,
+            }),
+        ),
     ] {
         let error = registry.contribute("a", item).unwrap_err();
         assert_eq!(error.code, "contribution.invalid-id");
