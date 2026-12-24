@@ -6,6 +6,7 @@
 //! The parts are asked in the order of [`PARTS`]; what one of them takes the next ones do not hear of. A part leaves out
 //! what it does not need: [`Part::NONE`] has it.
 
+pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
@@ -115,7 +116,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 10] = [
+pub const PARTS: [Part; 11] = [
     completion::PART,
     find::PART,
     carets::PART,
@@ -126,11 +127,13 @@ pub const PARTS: [Part; 10] = [
     splits::PART,
     tabs::PART,
     source::PART,
+    bookmarks::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
 #[derive(Default)]
 pub struct OfWindow {
+    pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
@@ -146,6 +149,7 @@ pub struct OfWindow {
 /// What the parts keep for the tab of a document: `tab.parts`.
 #[derive(Default)]
 pub struct OfTab {
+    pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,
     pub completion: completion::InTab,

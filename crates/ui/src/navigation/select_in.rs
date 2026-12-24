@@ -1,5 +1,6 @@
 //! Select In (NV-08, UI-80, N27, docs/decisions/0185): a list of the places where the document in front can be shown —
-//! the windows Project, Structure and Commit, the file manager of the system, the browser for a page. The windows are
+//! the windows Project, Structure and Commit, the file manager of the system, the browser for a page, the window
+//! Bookmarks for a file that has some. The windows are
 //! the ones the program has: a plugin that is off takes its row with it.
 
 use std::path::Path;
@@ -12,7 +13,7 @@ use webcyclone_core::{
 
 use super::STRUCTURE;
 use crate::{
-    editor::plugin::PATH,
+    editor::{bookmarks::plugin as bookmarks, plugin::PATH},
     palettes::{Decor, Row, Target, matched},
     project::Project,
 };
@@ -35,6 +36,7 @@ pub enum Place {
     Commit,
     FileManager,
     Browser,
+    Bookmarks,
 }
 
 /// The rows for the document: in the order of the reference, each with its number, which finds it as its name does.
@@ -55,12 +57,14 @@ pub(crate) fn rows(path: Option<&str>, query: &str, project: &Project) -> Vec<Ro
     let is_a_page = extension.is_some_and(|it| PAGES.contains(&it.to_ascii_lowercase().as_str()));
     let file_manager = t!("select_in.file_manager").into_owned();
     let browser = t!("select_in.browser").into_owned();
+    let marked = bookmark_in(path, project);
     let places = [
         window(Place::Project, PROJECT, is_inside),
         window(Place::Structure, STRUCTURE, true),
         window(Place::Commit, COMMIT, is_inside),
         Some((Place::FileManager, file_manager, None, is_inside)),
         is_a_page.then_some((Place::Browser, browser, None, is_inside)),
+        marked.and_then(|_| window(Place::Bookmarks, bookmarks::WINDOW, true)),
     ];
     let query = query.trim();
     let rows = places.into_iter().flatten().enumerate();
@@ -109,5 +113,18 @@ pub(crate) fn select(place: Place, path: &str, project: &Project) -> Result<(), 
             (project.open_file)(&file, Some(project.paths.root()));
             Ok(())
         }
+        Place::Bookmarks => {
+            windows.show(bookmarks::WINDOW.into(), true)?;
+            bookmark_in(path, project).map_or(Ok(()), |node| {
+                windows.select(bookmarks::WINDOW.into(), node.id())
+            })
+        }
     }
+}
+
+/// The first bookmark of a file, as the window Bookmarks names it.
+fn bookmark_in(path: &str, project: &Project) -> Option<bookmarks::Node> {
+    let all = project.bookmarks.bookmarks.lock();
+    let first = all.in_file(path).first().map(|bookmark| bookmark.id);
+    first.map(bookmarks::Node::Bookmark)
 }
