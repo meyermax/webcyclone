@@ -520,6 +520,10 @@ mod tests {
                 "switch (a) {\n  case 1: {\n    b();\n  }\n    default: c()|\n}",
                 Some("switch (a) {\n  case 1: {\n    b();\n  }\n  default: c();|\n}"),
             ),
+            (
+                "switch (a) {\n  case 1:\n    b();\n    case 2: c()|\n}",
+                Some("switch (a) {\n  case 1:\n    b();\n  case 2: c();|\n}"),
+            ),
             // By the lines, without semicolons, after a comment.
             ("a()\n// b\n  c()|", Some("a()\n// b\nc();|")),
             (
