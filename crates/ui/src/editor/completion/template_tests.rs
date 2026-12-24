@@ -5,14 +5,15 @@ use std::sync::{Arc, Mutex};
 use rune::{Key, Runtime};
 use webcyclone_core::api::{
     commands::Argument,
-    languages::{Location, SymbolKind, Target},
+    languages::{CompletionItem, HoverText, Location, SymbolKind, Target},
     text::{Position, Range},
 };
 
 use super::{
     live::{EDIT_FILE, INSERT, NAME, SAVE_AS, SURROUND},
+    matching::TYPE_MATCHING,
     own::unit_of,
-    tests::{items, undo, with_caret},
+    tests::{items, of, undo, with_caret},
     user,
 };
 use crate::{
@@ -495,4 +496,66 @@ fn e46_a_closed_list_stays_closed() {
     answered(&mut rt);
     settle(&mut rt, 5);
     assert_eq!(labels(&rt), [""; 0]);
+}
+
+/// E44: the names of the type that the place expects stay: by their type, by what a function gives, by the words of the
+/// provider about a name of the text; the second press of the keys of the completion does it too.
+#[test]
+fn e44_only_what_fits_the_type_is_offered() {
+    let detail = |label: &str, kind, detail: &str| CompletionItem {
+        detail: Some(detail.into()),
+        ..of(label, kind)
+    };
+    let answers = Answers {
+        completion: vec![
+            detail("title", SymbolKind::Property, "(property) title: string"),
+            detail("size", SymbolKind::Property, "(property) size: number"),
+            detail("read", SymbolKind::Function, "function read(): string"),
+            detail("count", SymbolKind::Function, "function count(): number"),
+            of("local", SymbolKind::Constant),
+            of("nowhere", SymbolKind::Constant),
+            of("true", SymbolKind::Keyword),
+        ],
+        hover: Some(HoverText {
+            contents: "```ts\nconst local: string\n```".into(),
+            range: None,
+        }),
+        ..Answers::default()
+    };
+    let code = "const local = \"\";\nconst a: string = ";
+    let (_project, mut rt, _language) = window(code, answers.clone());
+    run(&rt, TYPE_MATCHING, Vec::new());
+    wait_until(&mut rt, "the names that fit", |s| {
+        !s.editor.language.completion_labels().is_empty()
+    });
+    assert_eq!(labels(&rt), ["local", "read", "title"]);
+    typed(&mut rt, "ti");
+    settle(&mut rt, 1);
+    assert_eq!(labels(&rt), ["title"]);
+    press(&mut rt, Key::Enter);
+    assert_eq!(text(&rt), format!("{code}title"));
+
+    let (_project, mut rt, _language) = window(code, answers.clone());
+    press_keys(&mut rt, "ctrl-shift-space");
+    answered(&mut rt);
+    assert_eq!(labels(&rt).len(), 7, "every name: {:?}", labels(&rt));
+    press_keys(&mut rt, "ctrl-shift-space");
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["local", "read", "title"]);
+    press_keys(&mut rt, "ctrl-shift-space");
+    answered(&mut rt);
+    assert_eq!(labels(&rt).len(), 7, "and back");
+
+    for (code, note) in [("const a: bigint = ", "bigint"), ("a + ", "Nothing says")] {
+        let (_project, mut rt, _language) = window(code, answers.clone());
+        run(&rt, TYPE_MATCHING, Vec::new());
+        wait_until(&mut rt, "the note", |s| {
+            s.editor
+                .language
+                .tools
+                .note()
+                .is_some_and(|it| it.contains(note))
+        });
+        assert_eq!(labels(&rt), [""; 0]);
+    }
 }

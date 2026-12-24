@@ -17,6 +17,7 @@ use crate::{
         Tab,
         completion::{
             self, live,
+            matching::TYPE_MATCHING,
             own::{POSTFIX_COMPLETION, POSTFIX_KEY},
             parents::METHOD_BODIES,
             user::{self, User},
@@ -61,6 +62,7 @@ pub(super) const PART: Part = Part {
 fn contributions() -> Vec<Contribution> {
     let mut all: Vec<Contribution> = Vec::new();
     for (id, title) in [
+        (TYPE_MATCHING, "type_matching"),
         (EXPAND_WORD, "expand_word"),
         (EXPAND_WORD_BACK, "expand_word_back"),
         (live::INSERT, "insert_live_template"),
@@ -130,6 +132,7 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
+        TYPE_MATCHING => completion::type_matching(&mut s.editor),
         EXPAND_WORD => words::expand(&mut s.editor, true),
         EXPAND_WORD_BACK => words::expand(&mut s.editor, false),
         live::INSERT => live::insert(&mut s.editor),

@@ -7,8 +7,11 @@ sort_by_name = "Sort by Name"
 show_documentation = "Show Documentation Beside"
 settings_window = "Completion Settings…"
 no_templates = "No live templates here"
+nothing_of_the_type = "No suggestions of the type %{name}"
+no_type_here = "Nothing says which type is expected here"
 
 [editor.completion.commands]
+type_matching = "Type-Matching Completion"
 expand_word = "Cyclic Expand Word"
 expand_word_back = "Cyclic Expand Word (Backward)"
 insert_live_template = "Insert Live Template…"

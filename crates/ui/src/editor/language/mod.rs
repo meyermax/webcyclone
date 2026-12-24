@@ -46,7 +46,11 @@ use self::{
 };
 use super::{
     Editor,
-    completion::{Put, own, parents},
+    completion::{
+        Put,
+        matching::{self, Matching},
+        own, parents,
+    },
     sight, templates, text,
 };
 use crate::{bell::Bell, window::State};
@@ -118,6 +122,8 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
     super::follow_the_front(editor);
     editor.language.tools.note = None;
     match command {
+        // The keys once more over the list they opened: only what fits by its type.
+        COMPLETE if editor.language.is_of_every_type() => ask_matching(editor),
         COMPLETE => ask_completion(editor, None, true),
         PARAMETER_INFO => ask_signature(editor, SignatureReason::Asked),
         QUICK_DOCUMENTATION => ask_hover(editor, None),
@@ -177,6 +183,11 @@ pub(super) enum Said {
         item: usize,
         version: u32,
         details: Result<CompletionDetails, ApiError>,
+    },
+    Matching {
+        version: u32,
+        word_start: usize,
+        matching: Matching,
     },
     /// The methods of the parents of the class, for the word that starts at `start`.
     Methods {
@@ -292,6 +303,12 @@ impl Language {
             visible.map(|index| list.items[*index].item.label.clone())
         });
         shown.collect()
+    }
+
+    /// Whether the list is the one that Basic Completion opened, with names of every type.
+    fn is_of_every_type(&self) -> bool {
+        let list = self.list.as_ref();
+        list.is_some_and(|list| list.is_asked && !list.is_of_templates && !list.is_of_a_type)
     }
 
     pub fn chosen_label(&self) -> Option<String> {
@@ -688,6 +705,33 @@ pub(super) fn show_templates(editor: &mut Editor, items: Vec<Item>, around: bool
     }
 }
 
+/// Type-Matching Completion (E44): the names whose type is the one the place expects.
+pub(super) fn ask_matching(editor: &mut Editor) {
+    let Some(here) = here(editor).filter(|here| here.one_caret) else {
+        return;
+    };
+    let version = here.record.version;
+    let word_start = word_start(&here.text, here.caret);
+    let asked = matching::Asked {
+        start: word_start,
+        caret: here.caret,
+        text: here.text,
+        record: here.record,
+        calls: here.calls,
+    };
+    let Some(questions) = editor.language.questions.as_mut() else {
+        return;
+    };
+    let question = questions.ask(|_| async move {
+        Said::Matching {
+            version,
+            word_start,
+            matching: asked.matching().await,
+        }
+    });
+    editor.language.asking = Some((version, question));
+}
+
 /// Refines the list for the text between its start and the caret. `false` when it has to close.
 fn refine(editor: &mut Editor, here: &Here) -> bool {
     let Some(list) = editor.language.list.as_mut() else {
@@ -929,6 +973,38 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 }
                 _ => false,
             }
+        }
+        Said::Matching {
+            version,
+            word_start,
+            matching,
+        } => {
+            if !waits(language.asking.as_ref().map(|(_, question)| question)) {
+                return false;
+            }
+            language.asking = None;
+            if version != now {
+                return false;
+            }
+            language.close_list();
+            let is_shown = matching.answer.is_some_and(|answer| {
+                let offsets = |range: webcyclone_core::api::text::Range| {
+                    text::offset(&here.text, range.start)..text::offset(&here.text, range.end)
+                };
+                let (provider, items) = (answer.provider, answer.value);
+                let mut list = Shown::new(provider, version, word_start, items, offsets);
+                list.is_asked = true;
+                list.is_of_a_type = true;
+                show_as_it_is(editor, &here, list)
+            });
+            if !is_shown {
+                let note = match matching.expected {
+                    Some(expected) => t!("editor.completion.nothing_of_the_type", name = expected),
+                    None => t!("editor.completion.no_type_here"),
+                };
+                editor.language.tools.note = Some(note.into_owned());
+            }
+            true
         }
         Said::Methods {
             start,

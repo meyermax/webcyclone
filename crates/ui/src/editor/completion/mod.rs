@@ -4,6 +4,7 @@
 //! what the person typed.
 
 pub mod live;
+pub mod matching;
 pub mod own;
 pub mod parents;
 pub mod user;
@@ -21,7 +22,7 @@ use webcyclone_core::api::{documents::DocumentEvent, languages::SymbolKind};
 use webcyclone_view_api::Look;
 
 use super::{
-    Editor, Tab, edits,
+    Editor, Tab, edits, language,
     templates::{
         call::{self, Callee, PARENTHESES},
         stops::{Go, Kind, Stops},
@@ -124,6 +125,12 @@ fn go(editor: &mut Editor, id: u64, goes: Go) {
     editor.language.caret_is_at(caret);
     super::sight::want(editor, id);
     editor.touched();
+}
+
+/// Type-Matching Completion for the text as it is now.
+pub fn type_matching(editor: &mut Editor) {
+    super::follow_the_front(editor);
+    language::ask_matching(editor);
 }
 
 /// What the name `new_text` is with parentheses after it, when the item is called there (E21).

@@ -25,6 +25,8 @@ pub(crate) struct Shown {
     pub incomplete: bool,
     /// Only the templates of the program and of the person: the list of their commands (E48).
     pub is_of_templates: bool,
+    /// Only the names that fit the type of the place (E44).
+    pub is_of_a_type: bool,
     /// The indexes of `items` that are shown, in order.
     pub visible: Vec<usize>,
     /// Of `visible`.
@@ -118,6 +120,7 @@ impl Shown {
             items,
             incomplete: false,
             is_of_templates: false,
+            is_of_a_type: false,
             visible: Vec::new(),
             selected: 0,
             first: 0,

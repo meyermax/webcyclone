@@ -549,6 +549,11 @@ pub const CLOSED: &[Closed] = &[
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(
+        "editor.type-matching-completion",
+        CHOOSE,
+        "edit the file yourself",
+    ),
+    asks(
         "editor.insert-live-template",
         CHOOSE,
         "edit the file yourself",

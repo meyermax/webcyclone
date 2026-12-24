@@ -10,3 +10,4 @@ pub mod postfix;
 pub mod scan;
 pub mod stops;
 pub mod template;
+pub mod types;

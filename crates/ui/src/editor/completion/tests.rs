@@ -20,7 +20,7 @@ use crate::{
     window::State,
 };
 
-fn of(label: &str, kind: SymbolKind) -> CompletionItem {
+pub(super) fn of(label: &str, kind: SymbolKind) -> CompletionItem {
     CompletionItem {
         kind,
         ..item(label)
