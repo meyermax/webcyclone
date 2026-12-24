@@ -125,7 +125,7 @@ pub fn ask_to_paste(editor: &Editor, tx: &mut Tx) {
 
 /// Paste from History: the list of the last copies over the text in front, with what another program copied since.
 pub fn ask_to_choose(editor: &mut Editor, tx: &mut Tx) {
-    if !chooser::open(editor, Purpose::Copies) {
+    if !chooser::open(editor, Purpose::Copies, Vec::new()) {
         return;
     }
     tx.read_clipboard(|s: &mut State, content, _tx| {
