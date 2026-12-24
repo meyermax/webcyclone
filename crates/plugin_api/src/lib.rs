@@ -13,7 +13,8 @@ mod generated;
 pub mod points;
 pub mod positions;
 
-pub use generated::plugin::{Exports as Handlers, Imports as Host};
+// A built-in plugin has the handlers of the world `built-in`: the ones of `plugin` and what only it may have.
+pub use generated::built_in::{Exports as Handlers, Imports as Host};
 pub use generated::*;
 
 /// What an `async func` of the API returns. In-process calls are plain futures without an executor

@@ -311,6 +311,7 @@ impl<'js> IntoJs<'js> for wit::languages::Feature {
             Self::Formatting => "formatting",
             Self::DocumentSymbols => "document-symbols",
             Self::LineMarks => "line-marks",
+            Self::DocumentHighlights => "document-highlights",
         };
         case.into_js(ctx)
     }
@@ -2621,6 +2622,7 @@ pub mod from_js {
             "formatting" => Ok(wit::languages::Feature::Formatting),
             "document-symbols" => Ok(wit::languages::Feature::DocumentSymbols),
             "line-marks" => Ok(wit::languages::Feature::LineMarks),
+            "document-highlights" => Ok(wit::languages::Feature::DocumentHighlights),
             other => Err(cv::unknown_case(
                 "",
                 other,
@@ -2637,6 +2639,7 @@ pub mod from_js {
                     "formatting",
                     "document-symbols",
                     "line-marks",
+                    "document-highlights",
                 ],
             )),
         }

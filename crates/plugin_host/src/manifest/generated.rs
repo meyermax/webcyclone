@@ -457,7 +457,7 @@ pub(super) fn languages_delimiters(value: &Value<'_>) -> Result<api::languages::
 }
 
 pub(super) fn languages_feature(value: &Value<'_>) -> Result<api::languages::Feature, Wrong> {
-    const CASES: [api::languages::Feature; 12] = [
+    const CASES: [api::languages::Feature; 13] = [
         api::languages::Feature::Completion,
         api::languages::Feature::Hover,
         api::languages::Feature::Signatures,
@@ -470,6 +470,7 @@ pub(super) fn languages_feature(value: &Value<'_>) -> Result<api::languages::Fea
         api::languages::Feature::Formatting,
         api::languages::Feature::DocumentSymbols,
         api::languages::Feature::LineMarks,
+        api::languages::Feature::DocumentHighlights,
     ];
     let case = read::enumeration(
         value,
@@ -486,6 +487,7 @@ pub(super) fn languages_feature(value: &Value<'_>) -> Result<api::languages::Fea
             "formatting",
             "document-symbols",
             "line-marks",
+            "document-highlights",
         ],
     )?;
     Ok(CASES[case])
