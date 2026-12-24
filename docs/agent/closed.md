@@ -148,6 +148,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
+| `editor.introduce-variable` | asks which expression gets a name, which a person types | edit the file yourself |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |

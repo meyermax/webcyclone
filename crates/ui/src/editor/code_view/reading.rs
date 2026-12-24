@@ -41,6 +41,12 @@ pub enum Read {
         of: Of,
         found: Found,
     },
+    /// The usages of the name at the caret as the provider of the language knows them.
+    Highlights {
+        tab: u64,
+        of: Of,
+        found: Found,
+    },
     /// What a provider says is above and below.
     Marks {
         tab: u64,
@@ -128,6 +134,7 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
     for (_, read) in reading.drain() {
         let (Read::Text { tab: id, .. }
         | Read::Usages { tab: id, .. }
+        | Read::Highlights { tab: id, .. }
         | Read::Marks { tab: id, .. }) = &read;
         let Some(tab) = tab_of(tabs, &mut parts.splits, *id) else {
             continue;
@@ -145,6 +152,9 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
                 }
             }
             Read::Usages { of, found, .. } => changed |= usages::heard(tab, of, found),
+            Read::Highlights { of, found, .. } => {
+                changed |= usages::heard_the_provider(tab, of, found);
+            }
             Read::Marks { of, found, .. } => changed |= marks::heard(tab, of, found),
         }
     }
@@ -236,6 +246,7 @@ fn follow(tab: &mut Tab, around: &Around, reading: &mut Reading, tx: &mut Tx) ->
     }
     if !is_typed {
         changed |= usages::ask(tab, settings, reading);
+        usages::ask_the_provider(tab, &services, reading);
     }
     changed
 }

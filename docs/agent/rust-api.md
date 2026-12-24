@@ -291,6 +291,9 @@ pub enum Feature {
     /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
     /// `locate` with `implementation`.
     LineMarks,
+    /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
+    /// asks every server that knows them.
+    DocumentHighlights,
 }
 
 /// What the user asks about.

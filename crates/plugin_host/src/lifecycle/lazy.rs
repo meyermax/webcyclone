@@ -399,6 +399,7 @@ impl Lazy {
             background_handler: None,
             vcs_handler: None,
             terminal_handler: None,
+            code_insight_handler: None,
         }
     }
 
