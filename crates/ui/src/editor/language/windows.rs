@@ -9,8 +9,9 @@ use std::{
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
 
-use crate::editor::plugin::{
-    CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command,
+use crate::editor::{
+    plugin::{CHARACTER, END_CHARACTER, END_LINE, LINE, OPEN_FILE, PATH, language_command},
+    refactor::{asked, preview::Pending},
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -75,6 +76,8 @@ pub struct Shared {
     /// The lines of the usages of each file as the window showed them: once the usages are outdated, the texts of the
     /// files are not the ones the places are in.
     shown_lines: Mutex<HashMap<String, Vec<TreeNode>>>,
+    /// The refactoring that the window Find shows in place of the usages (N17, docs/decisions/0187).
+    pub(in crate::editor) preview: Mutex<Option<Pending>>,
 }
 
 impl Shared {
@@ -83,6 +86,7 @@ impl Shared {
         let first = first_usage(&usages, None);
         *self.usages.lock().unwrap_or_else(PoisonError::into_inner) = usages;
         lock(&self.shown_lines).clear();
+        *lock(&self.preview) = None;
         let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
         if let Some(first) = first {
@@ -156,6 +160,7 @@ impl LanguageWindows {
             runtime,
             usages: Mutex::default(),
             shown_lines: Mutex::default(),
+            preview: Mutex::default(),
         };
         let _ = self.0.set(Arc::new(shared));
     }
@@ -179,7 +184,7 @@ impl LanguageWindows {
 
 /// The windows and their commands, in the manifest of the plugin.
 pub fn contributions() -> Vec<Contribution> {
-    let window = |id: &str, title_key: &str, icon, toggle: &str| {
+    let window = |id: &str, title_key: &str, icon, toggle: &str, actions| {
         ToolWindow {
             id: id.into(),
             title_key: title_key.into(),
@@ -188,7 +193,7 @@ pub fn contributions() -> Vec<Contribution> {
             toggle_command: toggle.into(),
             content: ContentKind::Tree,
             open_at_start: false,
-            actions: Vec::new(),
+            actions,
         }
         .into()
     };
@@ -198,12 +203,14 @@ pub fn contributions() -> Vec<Contribution> {
             "editor.windows.find",
             ActionIcon::Find,
             TOGGLE_FIND,
+            asked::preview_actions(),
         ),
         window(
             PROBLEMS_WINDOW,
             "editor.windows.problems",
             ActionIcon::Problems,
             TOGGLE_PROBLEMS,
+            Vec::new(),
         ),
         language_command(TOGGLE_FIND, "editor.windows.toggle_find", None),
         language_command(TOGGLE_PROBLEMS, "editor.windows.problems", None),
@@ -242,6 +249,11 @@ impl ToolWindowHandler for LanguageWindows {
             let Some(shared) = self.0.get() else {
                 return Ok(Vec::new());
             };
+            if window == FIND_WINDOW
+                && let Some(nodes) = shared.preview_children(parent.as_deref())
+            {
+                return Ok(nodes);
+            }
             match (window.as_str(), parent) {
                 (FIND_WINDOW, None) => Ok(found_files(&shared.usages())),
                 (FIND_WINDOW, Some(parent)) => {
@@ -302,9 +314,18 @@ impl ToolWindowHandler for LanguageWindows {
 
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if let (ToolWindowEvent::Checked(change), Some(shared)) = (&event, self.0.get()) {
+                shared.check_preview(change);
+            }
             let (ToolWindowEvent::Activated(node), Some(shared)) = (event, self.0.get()) else {
                 return Ok(());
             };
+            if window == FIND_WINDOW && shared.has_preview() {
+                if let Some(place) = shared.preview_place(&node) {
+                    shared.open(&place);
+                }
+                return Ok(());
+            }
             let usages = shared.usages();
             let location = match window.as_str() {
                 FIND_WINDOW => match node.strip_prefix(FILE) {
@@ -441,7 +462,7 @@ fn usages_in(usages: &Usages, path: &str, text: &str) -> Vec<TreeNode> {
 }
 
 /// A line without the indentation before it and the line break after it, and how many UTF-16 units went.
-fn trimmed(line: &str) -> (&str, u32) {
+pub(in crate::editor) fn trimmed(line: &str) -> (&str, u32) {
     let line = line.trim_end_matches(['\n', '\r']);
     let label = line.trim_start();
     (

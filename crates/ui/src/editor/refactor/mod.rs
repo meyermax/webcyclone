@@ -4,6 +4,7 @@
 //!
 //! - N17, the names of a file that moves: [`moving`] with the rules of [`paths`], the places by [`specifiers`] and
 //!   [`mentions`], the files by [`candidates`], the dialogs in [`asked`] and [`view`].
+//! - [`preview`]: the plan in the window Find, before it is done.
 
 pub mod asked;
 pub mod candidates;
@@ -12,6 +13,7 @@ pub mod mentions;
 pub mod moving;
 pub mod paths;
 pub mod plan;
+pub mod preview;
 pub mod specifiers;
 pub mod view;
 
