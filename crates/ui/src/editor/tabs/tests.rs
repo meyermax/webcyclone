@@ -95,6 +95,11 @@ fn files(names: &[&str]) -> TestProject {
     })
 }
 
+fn click_tab(rt: &mut Runtime<State>, name: &str) {
+    let key = tab_key(id_of(rt, name));
+    click(rt, &key);
+}
+
 /// The names of the documents in the order of the bar.
 fn names(rt: &Runtime<State>) -> Vec<String> {
     let editor = &rt.state.editor;
@@ -283,7 +288,7 @@ fn e2_the_commands_close_the_tabs_around_the_one_in_front() {
     ] {
         let project = files(&all);
         let mut rt = with_tabs(&project, &all);
-        click(&mut rt, &tab_key(id_of(&rt, "b.ts")));
+        click_tab(&mut rt, "b.ts");
         run(&rt, command, Vec::new());
         wait_until(&mut rt, command, |s| s.editor.tabs.len() == left.len());
         assert_eq!(names(&rt), left, "{command}");
@@ -297,11 +302,11 @@ fn e2_the_unmodified_tabs_close_and_the_changed_ones_stay() {
     let project = files(&["a.ts", "b.ts", "c.ts"]).settings("[editor]\nautosave = false\n");
     let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
     for name in ["b.ts", "c.ts"] {
-        click(&mut rt, &tab_key(id_of(&rt, name)));
+        click_tab(&mut rt, name);
         typed(&mut rt, "1");
         settle(&mut rt, 1);
     }
-    click(&mut rt, &tab_key(id_of(&rt, "a.ts")));
+    click_tab(&mut rt, "a.ts");
     settle(&mut rt, 1);
     choose(&mut rt, "c.ts", "close-unmodified");
     assert_eq!(
@@ -319,7 +324,7 @@ fn e2_the_person_is_asked_about_one_tab_after_another() {
     let project = files(&all).settings("[editor]\nautosave = false\n");
     let mut rt = with_tabs(&project, &all);
     for name in ["a.ts", "b.ts", "c.ts"] {
-        click(&mut rt, &tab_key(id_of(&rt, name)));
+        click_tab(&mut rt, name);
         typed(&mut rt, "1");
         settle(&mut rt, 1);
     }
