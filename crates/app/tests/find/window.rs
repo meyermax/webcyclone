@@ -385,7 +385,13 @@ fn n9_ui21_open_in_find_window_of_a_closed_window() {
     // The list of the files, which the search of the text goes through, has it a moment later.
     let search = project.services.search.clone();
     wait_until(&mut window.rt, "the search knows the file", |_| {
-        let options = SearchOptions::default();
+        let options = SearchOptions {
+            directory: None,
+            match_case: false,
+            whole_word: false,
+            regular_expression: false,
+            files: Vec::new(),
+        };
         let run = search.start(SearchKind::Files, "again.ts", 10, &options);
         let mut run = run.unwrap();
         futures_lite::future::block_on(async {
