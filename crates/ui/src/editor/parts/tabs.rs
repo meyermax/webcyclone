@@ -8,7 +8,8 @@ use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
     manifest::Contribution,
-    values::Value,
+    settings::{Setting, SettingChoice},
+    values::{Value, ValueKind},
 };
 
 use super::Part;
@@ -17,7 +18,7 @@ use crate::{
         Editor,
         closing::{ask_to_close, close_together},
         front, no_editor, plugin,
-        tabs::{menu, overlay, strip::Group},
+        tabs::{menu, overlay, room, strip::Group},
     },
     window::State,
 };
@@ -28,12 +29,19 @@ pub const CLOSE_ALL_TABS: &str = "editor.close-all-tabs";
 pub const CLOSE_TABS_TO_THE_LEFT: &str = "editor.close-tabs-to-the-left";
 pub const CLOSE_TABS_TO_THE_RIGHT: &str = "editor.close-tabs-to-the-right";
 pub const CLOSE_UNMODIFIED_TABS: &str = "editor.close-unmodified-tabs";
+/// The list of the tabs of the bar that are out of sight (ED-01).
+pub const SHOW_HIDDEN_TABS: &str = "editor.show-hidden-tabs";
+
+/// The bar of the tab in front.
+const THE_BAR: room::Bar = 0;
 
 /// What the part keeps for the window.
 #[derive(Default)]
 pub struct InWindow {
-    /// The menu of a tab while it is open.
+    /// The menu of a tab or the list of the tabs out of sight, while it is open.
     pub open: Option<menu::Open>,
+    /// What is known of the room of the bars.
+    pub room: room::Room,
     /// The tabs of the ones that close together that the person is not asked about yet.
     pub(in crate::editor) to_ask: VecDeque<u64>,
 }
@@ -47,7 +55,9 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/tabs.en.toml"),
     contributions,
     run,
+    poll: |s, _, tx| room::poll(&mut s.editor, tx),
     closed,
+    came_to_the_front: |editor, _| editor.parts.tabs.room.reveal = editor.front,
     overlay: |s, _| overlay::view(s).into_iter().collect(),
     ..Part::NONE
 };
@@ -67,6 +77,7 @@ fn contributions() -> Vec<Contribution> {
             CLOSE_UNMODIFIED_TABS,
             "editor.tab.commands.close_unmodified",
         ),
+        (SHOW_HIDDEN_TABS, "editor.tab.commands.show_hidden"),
     ];
     let commands = commands.into_iter().map(|(id, title_key)| {
         Command {
@@ -78,14 +89,28 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    commands.collect()
+    let choice = |(value, title_key, _): (&str, &str, _)| SettingChoice {
+        value: value.into(),
+        title_key: title_key.into(),
+    };
+    let layout = Setting {
+        key: room::SETTING.into(),
+        kind: ValueKind::Text,
+        default: Value::Text(room::CHOICES[0].0.into()),
+        description_key: "editor.tab.settings.layout".into(),
+        choices: room::CHOICES.map(choice).into(),
+        program: false,
+    };
+    commands.chain([layout.into()]).collect()
 }
 
 /// The menu of a tab goes with it.
 fn closed(editor: &mut Editor, id: u64) {
-    let open = &mut editor.parts.tabs.open;
-    if open.as_ref().is_some_and(|open| open.of == id) {
-        *open = None;
+    let part = &mut editor.parts.tabs;
+    part.room.forget(id);
+    let about = part.open.as_ref().map(|open| open.about);
+    if matches!(about, Some(menu::About::Tab { id: of, .. }) if of == id) {
+        part.open = None;
     }
 }
 
@@ -93,8 +118,12 @@ fn run(
     s: &mut State,
     command: &str,
     args: &[Argument],
-    _tx: &mut Tx,
+    tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
+    if command == SHOW_HIDDEN_TABS {
+        room::open(s, THE_BAR, tx);
+        return Some(Ok(()));
+    }
     let editor = &mut s.editor;
     match command {
         crate::plugin::NEXT_TAB => front::step(editor, 1),

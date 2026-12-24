@@ -6,17 +6,21 @@ use rust_i18n::t;
 use webcyclone_view_api::Look;
 
 use super::{
-    menu::{self, Act},
+    menu::{self, About, Act},
     popup::{Item, Line, Pressed},
+    room,
 };
 use crate::{
-    look::{PLATE_RADIUS, ROW_HEIGHT},
+    icons,
+    look::{PLATE_RADIUS, ROW_HEIGHT, TAB_ICON},
     theme::TEXT_SIZE,
     window::State,
 };
 
-/// The key of the open menu of a tab.
+/// The key of the open list: the menu of a tab, or the tabs out of sight.
 pub const MENU: &str = "tab-menu";
+/// The key of what was typed to find a tab in the list.
+pub const TYPED: &str = "tab-menu-typed";
 
 /// The key of an item of the menu of a tab, by its name.
 pub fn item_key(name: &str) -> String {
@@ -26,31 +30,38 @@ pub fn item_key(name: &str) -> String {
 /// The narrowest a list is, as the menus of the tool windows.
 const WIDTH: f32 = 280.;
 
-/// The menu of a tab while it is open.
+/// The open list.
 pub fn view(s: &State) -> Option<El> {
     let open = s.editor.parts.tabs.open.as_ref()?;
     let look = &s.look;
     let mut list = col()
         .key(MENU)
         .role("menu")
-        .label(t!("editor.tab.menu.label").into_owned())
+        .label(match open.about {
+            About::Tab { .. } => t!("editor.tab.menu.label").into_owned(),
+            About::Bar(_) => t!("editor.tab.commands.show_hidden").into_owned(),
+        })
         .min_w(WIDTH)
         .padding(4.)
         .radius(8.)
         .fill(look.popup())
         .border(1., look.border())
-        .anchored_rect(
-            [open.at.0, open.at.1, 0., 0.],
-            Side::Bottom,
-            Align::Start,
-            0.,
-        )
-        .anchored_margin(8.)
         .focusable(true)
         .autofocus()
         .no_focus_ring()
         .modal_tx(true, menu::close)
         .on_key(key);
+    list = match open.about {
+        About::Tab { at: (x, y), .. } => {
+            list.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.)
+        }
+        About::Bar(bar) => room::under_the_button(list, bar),
+    }
+    .anchored_margin(8.);
+    let typed = open.popup.typed();
+    if !typed.is_empty() {
+        list = list.child(typed_row(typed, look));
+    }
     for (line, shown) in open.popup.shown() {
         list = list.child(match shown {
             Line::Separator => el()
@@ -65,13 +76,28 @@ pub fn view(s: &State) -> Option<El> {
     Some(list)
 }
 
+/// What was typed, over the tabs that match it.
+fn typed_row(typed: &str, look: &Look) -> El {
+    let icon = icons::search().element(look.dark, TAB_ICON, Some(look.muted()));
+    row()
+        .key(TYPED)
+        .role("status")
+        .label(typed.to_owned())
+        .h(ROW_HEIGHT)
+        .px(8.)
+        .gap(6.)
+        .center_y()
+        .child(icon.a11y_hidden())
+        .child(text(typed.to_owned()).color(look.text()).truncate())
+}
+
 fn item_row(item: &Item<Act>, is_highlighted: bool, look: &Look) -> El {
     let color = match item.is_available {
         true => look.text(),
         false => look.muted().alpha(0.6),
     };
     let mut line = row()
-        .key(item_key(item.name))
+        .key(item_key(&item.name))
         .role("menuitem")
         .label(item.title.clone())
         .disabled(!item.is_available)
@@ -82,8 +108,18 @@ fn item_row(item: &Item<Act>, is_highlighted: bool, look: &Look) -> El {
         .px(8.)
         .gap(24.)
         .center_y()
-        .radius(PLATE_RADIUS)
-        .child(text(item.title.clone()).color(color).grow(1.).truncate());
+        .radius(PLATE_RADIUS);
+    let title = text(item.title.clone()).color(color).grow(1.).truncate();
+    line = match item.what {
+        // As in the bar, the picture is the one of the name.
+        Act::Show(_) => line.gap(6.).child(
+            icons::file_picture(&item.title)
+                .element(look.dark, TAB_ICON, None)
+                .a11y_hidden(),
+        ),
+        _ => line,
+    }
+    .child(title);
     if let Some(keys) = &item.keys {
         line = line.description(keys.clone()).child(
             text(keys.clone())

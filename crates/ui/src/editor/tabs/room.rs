@@ -1,0 +1,267 @@
+//! The room of a bar of tabs (ED-01): the row scrolls, a button at its right end lists the tabs that are out of sight, and
+//! the tab that comes to the front scrolls into sight. A setting makes the tabs narrower first, or lays them in several
+//! rows; then there is nothing to scroll.
+//!
+//! Which tabs are out of sight the places of the elements say, as Rune laid them out: the width of a tab depends on the font.
+
+use std::collections::{BTreeSet, HashMap};
+
+use rune::{Align, El, HasPopup, ScrollPos, Side, Tx, row};
+use rust_i18n::t;
+use webcyclone_core::api::{settings::Settings as _, values::Value};
+
+use super::{menu, popup::Popup};
+use crate::{
+    editor::{Editor, bar::tab_key},
+    icons, look,
+    surface::CONTROL_RADIUS,
+    window::State,
+};
+
+/// How the tabs share the room of the bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layout {
+    /// One row that scrolls.
+    #[default]
+    Scroll,
+    /// One row whose tabs get narrower, and scroll when they cannot.
+    Squeeze,
+    /// As many rows as the tabs need.
+    Rows,
+}
+
+/// The setting, its values and the keys of their texts, the default one first.
+pub const SETTING: &str = "editor.tabs-layout";
+pub const CHOICES: [(&str, &str, Layout); 3] = [
+    ("scroll", "editor.tab.settings.scroll", Layout::Scroll),
+    ("squeeze", "editor.tab.settings.squeeze", Layout::Squeeze),
+    ("rows", "editor.tab.settings.rows", Layout::Rows),
+];
+
+/// The narrowest a tab gets when they share a row: its icon, some letters and the cross.
+const NARROWEST: f32 = 84.;
+
+/// The room of the button with the list, at the right end of the bar.
+const BUTTON_ROOM: f32 = 28.;
+
+/// The number of a bar in the window: of its split.
+pub type Bar = u32;
+
+/// `[x, y, width, height]` in the points of the window.
+type Rect = [f32; 4];
+
+/// What is known of the bars of a window.
+#[derive(Default)]
+pub struct Room {
+    /// The bars whose tabs do not fit.
+    overfull: BTreeSet<Bar>,
+    /// Where the rows and the tabs are, scrolled as they are now.
+    rows: HashMap<Bar, Rect>,
+    tabs: HashMap<u64, Rect>,
+    /// The tab that came to the front: it scrolls into sight.
+    pub(in crate::editor) reveal: Option<u64>,
+}
+
+impl Room {
+    pub(in crate::editor) fn forget(&mut self, tab: u64) {
+        self.tabs.remove(&tab);
+    }
+
+    /// The tabs of a bar that are not in sight as a whole, in the order of the bar.
+    pub fn hidden(&self, bar: Bar, order: &[u64]) -> Vec<u64> {
+        let Some(row) = self.rows.get(&bar) else {
+            return Vec::new();
+        };
+        let is_hidden = |tab: &&u64| {
+            self.tabs
+                .get(tab)
+                .is_some_and(|tab| !is_in_sight(*tab, *row))
+        };
+        order.iter().filter(is_hidden).copied().collect()
+    }
+}
+
+/// Whether a tab is in its row from side to side; what is less than a point is rounding.
+fn is_in_sight(tab: Rect, row: Rect) -> bool {
+    tab[0] > row[0] - 1. && tab[0] + tab[2] < row[0] + row[2] + 1.
+}
+
+/// Whether the tabs, `content` wide, need more than the bar has: what is in sight and the room of the button, when it is
+/// there. Without that room the button would come and go at one width of the window.
+fn is_too_much(content: f32, in_sight: f32, has_button: bool) -> bool {
+    let button = if has_button { BUTTON_ROOM } else { 0. };
+    content > in_sight + button + 0.5
+}
+
+/// What the person chose.
+pub fn layout(editor: &Editor) -> Layout {
+    let link = editor.link.as_ref();
+    let value = link.and_then(|link| link.settings.get(SETTING.into()).ok());
+    let mut choices = CHOICES.into_iter();
+    choices
+        .find(|(name, ..)| value == Some(Value::Text((*name).into())))
+        .map(|(.., layout)| layout)
+        .unwrap_or_default()
+}
+
+pub fn row_key(bar: Bar) -> String {
+    format!("editor-tabs-row-{bar}")
+}
+
+/// The key of the button that lists the tabs out of sight.
+pub fn button_key(bar: Bar) -> String {
+    format!("hidden-tabs-{bar}")
+}
+
+/// The tabs of a bar in their room, and the button when they need more. `inset`: before the first tab.
+pub fn view(s: &State, bar: Bar, tabs: Vec<(u64, El)>, inset: f32) -> Vec<El> {
+    let layout = layout(&s.editor);
+    let count = tabs.len();
+    let tabs = tabs.into_iter().map(|(id, tab)| {
+        let tab = match layout {
+            Layout::Scroll => tab,
+            Layout::Squeeze => tab.shrink().min_w(NARROWEST),
+            // A row is as high as the bar with one of them.
+            Layout::Rows => return tab.h(look::TAB_BAR_HEIGHT),
+        };
+        tab.on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+            s.editor.parts.tabs.room.tabs.insert(id, rect);
+            // What is drawn does not depend on it: the list asks when it opens.
+            tx.live_only();
+        })
+    });
+    if layout == Layout::Rows {
+        return vec![row().w_full().pl(inset).flex_wrap().children(tabs)];
+    }
+    let mut content = row().h_full().pl(inset).children(tabs);
+    // What scrolls is as wide as its tabs are, unless it is given a width: the one the row had when it was laid out last.
+    let known = s.editor.parts.tabs.room.rows.get(&bar);
+    if let Some(row) = known.filter(|_| layout == Layout::Squeeze) {
+        content = content.w(row[2].max(inset + NARROWEST * count as f32));
+    }
+    let has_button = s.editor.parts.tabs.room.overfull.contains(&bar);
+    let scroll = row()
+        .key(row_key(bar))
+        .grow(1.)
+        .min_w(0.)
+        .h_full()
+        .scroll_x()
+        .scroll_x_wheel(true)
+        .on_layout_tx(move |s: &mut State, rect, tx: &mut Tx| {
+            let before = s.editor.parts.tabs.room.rows.insert(bar, rect);
+            let is_as_wide = before.is_some_and(|before| before[2] == rect[2]);
+            if is_as_wide || layout != Layout::Squeeze {
+                tx.live_only();
+            }
+        })
+        .on_scroll_offset_state(move |s: &mut State, at: ScrollPos, tx: &mut Tx| {
+            measured(s, bar, at, has_button, tx);
+        })
+        .child(content);
+    let mut views = vec![scroll];
+    if has_button {
+        views.push(button(s, bar));
+    }
+    views
+}
+
+/// The row was laid out or scrolled: the button comes when the tabs need more than the bar has, and goes when they fit.
+fn measured(s: &mut State, bar: Bar, at: ScrollPos, has_button: bool, tx: &mut Tx) {
+    let in_sight = at.viewport[0];
+    let is_overfull = is_too_much(in_sight + at.max[0], in_sight, has_button);
+    if is_overfull == has_button {
+        tx.live_only();
+        return;
+    }
+    let room = &mut s.editor.parts.tabs.room;
+    match is_overfull {
+        true => room.overfull.insert(bar),
+        false => room.overfull.remove(&bar),
+    };
+    // The button takes the room of what was at the right end: maybe of the tab in front.
+    room.reveal = s.editor.front;
+}
+
+fn button(s: &State, bar: Bar) -> El {
+    let look = &s.look;
+    let title = t!("editor.tab.commands.show_hidden").into_owned();
+    row()
+        .key(button_key(bar))
+        .role("button")
+        .label(title.clone())
+        .help(title)
+        .has_popup(HasPopup::Menu)
+        .expanded(menu::is_open_for(s, bar))
+        .size(look::TAB_CLOSE, look::TAB_CLOSE)
+        .mx((BUTTON_ROOM - look::TAB_CLOSE) / 2.)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .keyboard_focus_only()
+        // What had the focus gets it back from the list.
+        .preserve_focus_on_press(true)
+        .on_press(move |s: &mut State, tx: &mut Tx| open(s, bar, tx))
+        .child(
+            icons::project_arrow()
+                .element(look.dark, look::TAB_ICON, Some(look.text()))
+                .a11y_hidden(),
+        )
+}
+
+/// Opens the list of the tabs of a bar that are out of sight; nothing without any.
+pub fn open(s: &mut State, bar: Bar, tx: &mut Tx) {
+    let order = s.editor.order();
+    let hidden = s.editor.parts.tabs.room.hidden(bar, &order);
+    let popup = Popup::list(menu::items_of(s, hidden));
+    menu::show(s, popup, menu::About::Bar(bar), tx);
+}
+
+/// Places the list under its button.
+pub fn under_the_button(list: El, bar: Bar) -> El {
+    list.anchored(button_key(bar), Side::Bottom, Align::End, 4.)
+}
+
+/// The start of a frame: the tab that came to the front scrolls into sight.
+pub fn poll(editor: &mut Editor, tx: &mut Tx) -> bool {
+    match editor.parts.tabs.room.reveal.take() {
+        Some(tab) => {
+            tx.scroll_into_view(tab_key(tab));
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ED-01: the button comes when the tabs do not fit into the whole bar, and stays until they fit without it.
+    #[test]
+    fn e1_the_button_does_not_come_and_go_at_one_width() {
+        // A bar of 300: 300 in sight without the button, 272 with it.
+        assert!(!is_too_much(300., 300., false));
+        assert!(is_too_much(301., 300., false));
+        assert!(is_too_much(301., 272., true));
+        assert!(
+            !is_too_much(290., 272., true),
+            "they fit without the button"
+        );
+    }
+
+    /// ED-01: a tab that is cut at a side of the row is hidden too; one the bar has not laid out yet is not.
+    #[test]
+    fn e1_a_tab_that_is_cut_is_hidden() {
+        let mut room = Room::default();
+        let order = [1, 2, 3, 4, 5];
+        assert!(room.hidden(0, &order).is_empty(), "nothing is laid out");
+        room.rows.insert(0, [100., 0., 200., 32.]);
+        for (tab, x) in [(1, 20.), (2, 99.8), (3, 180.), (4, 240.)] {
+            room.tabs.insert(tab, [x, 0., 80., 32.]);
+        }
+        assert_eq!(room.hidden(0, &order), [1, 4]);
+        assert!(room.hidden(7, &order).is_empty(), "another bar");
+        room.forget(4);
+        assert_eq!(room.hidden(0, &order), [1]);
+    }
+}
