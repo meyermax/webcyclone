@@ -623,6 +623,21 @@ fn e1_the_row_of_the_tabs_scrolls() {
     assert!(listed.contains(&"file-20.ts".to_owned()), "{listed:?}");
 }
 
+/// ED-01: a narrower window takes the room at the right end of the row, and the tab in front stays in sight.
+#[test]
+fn e1_the_tab_in_front_stays_in_sight_in_a_narrower_window() {
+    let (_project, mut rt) = with_many_tabs("");
+    assert!(is_in_sight(&rt, "file-20.ts"));
+    let width = element(&rt, &room::row_key(0)).rect[2];
+    let (across, down) = crate::window::SIZE;
+    rt.set_viewport((across - 300., down), 2.);
+    settle(&mut rt, 60);
+    let narrower = element(&rt, &room::row_key(0)).rect[2];
+    assert!(narrower < width - 100., "{narrower} of {width}");
+    assert_eq!(front(&rt), "file-20.ts");
+    assert!(is_in_sight(&rt, "file-20.ts"));
+}
+
 /// ED-01: with several rows every tab is in the bar, which is as high as its rows, and nothing is hidden.
 #[test]
 fn e1_the_tabs_are_in_several_rows_when_the_person_wants_them() {
@@ -1127,7 +1142,7 @@ fn e23_only_the_file_that_was_chosen_last_is_shown() {
 /// opens before it was read for the preview.
 #[test]
 fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
-    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts"]);
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]);
     let mut rt = with_tabs(&project, &["a.ts"]);
     let opens = |rt: &mut Runtime<State>, selected: &str, name: &str| {
         let selected = Argument::new(plugin::PATH, selected);
@@ -1151,7 +1166,7 @@ fn e23_a_file_that_opens_at_once_takes_the_place_of_the_preview() {
     assert!(!is_italic(&rt, "c.ts"));
     // Another file than the one that was selected says nothing of the preview.
     preview(&mut rt, "b.ts");
-    opens(&mut rt, "c.ts", "d.ts");
+    opens(&mut rt, "e.ts", "d.ts");
     assert_eq!(names(&rt), ["a.ts", "c.ts", "b.ts", "d.ts"]);
     assert!(is_italic(&rt, "b.ts"));
 }
