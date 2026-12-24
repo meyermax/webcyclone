@@ -114,6 +114,7 @@ fn item(label: &str, detail: Option<String>, code: String, own: Own) -> Item {
         insert: None,
         replace: None,
         details: Some((0, details)),
+        stops: None,
         own: Some(own),
     }
 }
