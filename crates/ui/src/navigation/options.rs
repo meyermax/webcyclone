@@ -1,6 +1,7 @@
 //! What the window Structure and File Structure show and in which order (NV-83, NV-84, NV-85, N37,
 //! docs/decisions/0186). Each switch is a setting: it is the same in the next run and for every document.
 
+use rune::Tx;
 use rust_i18n::t;
 use webcyclone_core::{
     SettingsStore,
@@ -186,7 +187,7 @@ impl ListOptions {
 }
 
 /// View Options of the window Structure: the menu under its button.
-pub(super) fn open_menu(s: &mut State) {
+pub(super) fn open_menu(s: &mut State, tx: &mut Tx) {
     let switch = |title: String, key| menu::switch(s, title, key);
     let lines = vec![
         Line::Title(t!("structure.options.sort").into_owned()),
@@ -206,7 +207,7 @@ pub(super) fn open_menu(s: &mut State) {
         ),
     ];
     let under = Place::Under(action_key(STRUCTURE, STRUCTURE_OPTIONS));
-    menu::open_of_window(s, STRUCTURE, Menu::new(under, lines));
+    menu::open_of_window(s, STRUCTURE, Menu::new(under, lines), tx);
 }
 
 #[cfg(test)]

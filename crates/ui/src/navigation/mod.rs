@@ -197,7 +197,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         NEXT_EDIT_LOCATION => {
             return Done::Did(history::go_to_edit(&mut s.editor, Direction::Forward));
         }
-        STRUCTURE_OPTIONS => options::open_menu(s),
+        STRUCTURE_OPTIONS => options::open_menu(s, tx),
         STRUCTURE_EXPAND_ALL => crate::tool_windows::expand_all(s, STRUCTURE),
         STRUCTURE_FIND_USAGES => at_symbol(s, &args, FIND_USAGES, tx),
         STRUCTURE_IMPLEMENTATIONS => at_symbol(s, &args, GO_TO_IMPLEMENTATION, tx),
