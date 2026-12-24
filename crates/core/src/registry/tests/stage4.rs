@@ -347,6 +347,7 @@ fn pl8_a_third_party_language_provider_gives_quick_fixes_only() {
         Feature::Formatting,
         Feature::LineMarks,
         Feature::DocumentHighlights,
+        Feature::CompletionStops,
     ] {
         let provider = checks(vec![Feature::CodeActions, feature, Feature::Implementation]);
         let error = refused(
@@ -675,15 +676,20 @@ fn pl11_a_language_server_names_its_program_and_its_download_is_pinned() {
         "language-servers.invalid-server",
         "`::`",
     );
-    let built_in_only = LanguageServer {
-        features: vec![Feature::Hover, Feature::DocumentHighlights],
-        ..language_server("acme.a.server")
-    };
-    refused(
-        third_party("acme.a", vec![built_in_only.into()]),
-        "language-servers.invalid-server",
-        "`document-highlights`",
-    );
+    for (feature, name) in [
+        (Feature::DocumentHighlights, "`document-highlights`"),
+        (Feature::CompletionStops, "`completion-stops`"),
+    ] {
+        let built_in_only = LanguageServer {
+            features: vec![Feature::Hover, feature],
+            ..language_server("acme.a.server")
+        };
+        refused(
+            third_party("acme.a", vec![built_in_only.into()]),
+            "language-servers.invalid-server",
+            name,
+        );
+    }
 }
 
 /// Questions 41 and 59 of 0050: a confirmation runs a command of its plugin and has its texts.

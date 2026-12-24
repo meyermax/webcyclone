@@ -113,6 +113,8 @@ interface languages {
     /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
     /// asks every server that knows them.
     document-highlights,
+    /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+    completion-stops,
   }
 
   /// What the user asks about.

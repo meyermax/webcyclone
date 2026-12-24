@@ -984,7 +984,8 @@ fn initialize(root: &Root) -> Value {
                 "completion": {
                     "contextSupport": true,
                     "completionItem": {
-                        "snippetSupport": false,
+                        // Some servers complete only for clients that take them (vscode-json-languageserver 1.3.4).
+                        "snippetSupport": true,
                         "commitCharactersSupport": false,
                         "documentationFormat": markup,
                         "deprecatedSupport": true,

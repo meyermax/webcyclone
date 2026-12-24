@@ -6,7 +6,7 @@ use crate::api::{
     BoxFuture, Handlers, Plugin,
     background::BackgroundTask,
     background_handler::BackgroundHandler,
-    code_insight::{Highlight, HighlightKind},
+    code_insight::{Highlight, HighlightKind, TabStop},
     code_insight_handler::CodeInsightHandler,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
@@ -148,6 +148,7 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::DocumentSymbols,
             Feature::LineMarks,
             Feature::DocumentHighlights,
+            Feature::CompletionStops,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -350,6 +351,21 @@ where
             vec![Highlight {
                 range,
                 kind: HighlightKind::Write,
+            }]
+        })
+    }
+
+    /// One place before the text.
+    fn tab_stops(
+        &self,
+        provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<TabStop>, ApiError>> {
+        self.answer(format!("tab-stops {provider} {data}"), || {
+            vec![TabStop {
+                number: 1,
+                place: Span { start: 0, end: 0 },
             }]
         })
     }

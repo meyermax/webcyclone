@@ -1,16 +1,17 @@
 //! What the server knows about the code besides the features of `languages` (docs/decisions/0194): the uses of a name in
-//! its document.
+//! its document, the places that a completion leaves to fill in.
 
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     BoxFuture,
-    code_insight::{Highlight, HighlightKind},
+    code_insight::{Highlight, HighlightKind, TabStop},
     code_insight_handler::CodeInsightHandler,
+    documents::Document,
     errors::ApiError,
     languages::Place,
 };
 
-use crate::{Lsp, conversation::range, sync};
+use crate::{Lsp, conversation::range, features::tab_stops, sync};
 
 impl Lsp {
     async fn highlights_at(&self, place: Place) -> Result<Vec<Highlight>, ApiError> {
@@ -51,6 +52,21 @@ impl CodeInsightHandler for Lsp {
                 return Ok(Vec::new());
             }
             self.highlights_at(place).await
+        })
+    }
+
+    /// The server is not asked: they are in the item.
+    fn tab_stops(
+        &self,
+        provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<TabStop>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            let item = serde_json::from_str(&data);
+            let item: Value = item.map_err(|_| self.unexpected("completion data"))?;
+            Ok(tab_stops(&item))
         })
     }
 }

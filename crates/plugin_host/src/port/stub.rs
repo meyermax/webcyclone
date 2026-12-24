@@ -118,7 +118,7 @@ fn of_feature(feature: Feature) -> &'static [&'static str] {
         // A click on a mark asks `locate` with `implementation`.
         Feature::LineMarks => &["language-handler.line-marks", "language-handler.locate"],
         // Of a built-in plugin only: the SDK has no such handler.
-        Feature::DocumentHighlights => &[],
+        Feature::DocumentHighlights | Feature::CompletionStops => &[],
     }
 }
 

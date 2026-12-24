@@ -58,6 +58,7 @@ mod locate;
 mod marks;
 mod navigation;
 mod prettier;
+mod snippet;
 mod status;
 mod sync;
 mod uri;
@@ -282,6 +283,7 @@ fn contributions() -> Vec<Contribution> {
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
                 Feature::DocumentHighlights,
+                Feature::CompletionStops,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).

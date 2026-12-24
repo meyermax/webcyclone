@@ -6,7 +6,7 @@ use super::{Calls, Request, Started, running::Handle};
 use crate::{
     api::{
         BoxFuture, Handlers,
-        code_insight::Highlight,
+        code_insight::{Highlight, TabStop},
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
@@ -175,6 +175,23 @@ impl Calls {
             self.limits.suggestion,
             ask(move |handler, provider| {
                 handler.resolve_completion(provider, document.clone(), data.clone())
+            }),
+        )
+    }
+
+    /// The places to fill in of an item of the last answer of the provider.
+    pub fn tab_stops(
+        &self,
+        provider: &str,
+        document: &Document,
+        data: &str,
+    ) -> Result<Request<Vec<TabStop>>, ApiError> {
+        let (document, data) = (document.clone(), data.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.suggestion,
+            ask_insight(move |handler, provider| {
+                handler.tab_stops(provider, document.clone(), data.clone())
             }),
         )
     }
@@ -493,11 +510,11 @@ impl Calls {
         })))
     }
 
-    fn ask_one<T: Send + 'static>(
+    fn ask_one<T: Send + 'static, H: Answers + ?Sized>(
         &self,
         provider: &str,
         limit: Duration,
-        ask: Ask<T>,
+        ask: Ask<T, H>,
     ) -> Result<Request<T>, ApiError> {
         let found = self.registry.look_up::<LanguageProvider>(provider);
         let found = found.ok_or_else(|| unknown_provider(provider))?;

@@ -12,7 +12,7 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
-        code_insight::Highlight,
+        code_insight::{Highlight, TabStop},
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
@@ -57,10 +57,12 @@ pub struct Answers {
     pub symbols: BTreeMap<String, Vec<DocumentSymbol>>,
     pub marks: Vec<LineMark>,
     pub highlights: Vec<Highlight>,
+    /// The places to fill in, by the `data` of the item.
+    pub stops: BTreeMap<String, Vec<TabStop>>,
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
-const UNASKED: [&str; 2] = ["line-marks ", "highlights "];
+const UNASKED: [&str; 3] = ["line-marks ", "highlights ", "stops of "];
 
 /// The provider: the test or the scene keeps it, and changes what it says.
 #[derive(Default)]
@@ -101,6 +103,7 @@ impl SampleLanguage {
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
                 Feature::DocumentHighlights,
+                Feature::CompletionStops,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -401,6 +404,17 @@ impl CodeInsightHandler for SampleLanguage {
     ) -> BoxFuture<'_, Result<Vec<Highlight>, ApiError>> {
         self.answer(format!("highlights {}", at(&place)), |answers| {
             answers.highlights.clone()
+        })
+    }
+
+    fn tab_stops(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<TabStop>, ApiError>> {
+        self.answer(format!("stops of {data}"), |answers| {
+            answers.stops.get(&data).cloned().unwrap_or_default()
         })
     }
 }

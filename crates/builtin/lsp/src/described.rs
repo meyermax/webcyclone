@@ -194,7 +194,7 @@ fn contributions(ids: &Ids, server: &LanguageServer) -> Vec<Contribution> {
     let mut features = server.features.clone();
     features.retain(|feature| *feature != Feature::LineMarks);
     // Whether the server knows them it says itself.
-    features.push(Feature::DocumentHighlights);
+    features.extend([Feature::DocumentHighlights, Feature::CompletionStops]);
     let is_downloaded = matches!(server.program, ServerProgram::Download(_));
     let task = |id: &str, at_start: bool| -> Contribution {
         BackgroundTask {
@@ -361,15 +361,11 @@ impl Server {
         matches!(self.program, ServerProgram::Download(_))
     }
 
-    /// What `initialize` says besides what the client says of itself: the options of the description, and
-    /// snippets — some servers complete only for clients that take them (vscode-json-languageserver 1.3.4);
-    /// the client inserts their text.
+    /// What `initialize` says besides what the client says of itself: the options of the description.
     pub(crate) fn introduce(&self, hello: &mut Value) {
         if let Some(options) = &self.initialization {
             hello["initializationOptions"] = options.clone();
         }
-        let item = &mut hello["capabilities"]["textDocument"]["completion"]["completionItem"];
-        item["snippetSupport"] = json!(true);
     }
 
     /// The settings of a section of `workspace/configuration`: a key of the settings, or a path of keys with
