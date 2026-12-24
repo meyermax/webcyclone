@@ -50,8 +50,7 @@ pub(crate) async fn search(git: &Git, query: SearchQuery) -> Result<(), ApiError
         Ok(Err(error)) => return Err(failed(&error.0)),
         Err(_) => return Err(failed("reading the branches panicked")),
     };
-    let results = &git.host.search;
-    if !results.add(query.run, names(&refs, &text))? {
+    if !git.host.search.add(query.run, names(&refs, &text))? {
         return Ok(());
     }
 
@@ -90,7 +89,7 @@ pub(crate) async fn search(git: &Git, query: SearchQuery) -> Result<(), ApiError
                     })
                     .collect();
                 left -= found.len();
-                if !results.add(query.run, found)? || left == 0 {
+                if !git.host.search.add(query.run, found)? || left == 0 {
                     break;
                 }
             }
