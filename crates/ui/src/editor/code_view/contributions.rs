@@ -10,7 +10,7 @@ use webcyclone_core::api::{
 
 use super::{
     breadcrumbs, corner, definition, folding, folding::view as folds, lines, margin, marks, sticky,
-    usages, whitespaces, wraps, zoom,
+    usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
     editor::language::{documentation, parameters},
@@ -20,6 +20,10 @@ use crate::{
 
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
+    (
+        vision::TOGGLE,
+        "editor.code_view.commands.toggle_code_vision",
+    ),
     (
         documentation::window::TOGGLE,
         "editor.code_view.commands.documentation",
@@ -150,6 +154,21 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         margin::OVERRIDES,
         true,
         "editor.code_view.settings.gutter_overrides",
+    ),
+    (
+        vision::VISION,
+        false,
+        "editor.code_view.settings.code_vision",
+    ),
+    (
+        vision::USAGES,
+        true,
+        "editor.code_view.settings.code_vision_usages",
+    ),
+    (
+        vision::IMPLEMENTATIONS,
+        true,
+        "editor.code_view.settings.code_vision_implementations",
     ),
     (
         margin::INDENT_GUIDES,

@@ -134,7 +134,7 @@ fn e36_ed84_the_menu_of_the_margin() {
         checked(&rt),
         ["Show Indent Guides", "Sticky Lines", "Breadcrumbs"]
     );
-    click(&mut rt, &item_key(8));
+    click(&mut rt, &item_key(9));
     until(&mut rt, LINE_NUMBERS, RELATIVE);
     assert_eq!(numbers(&rt)[..2], ["0", "1"], "by the distance");
     open_the_menu(&mut rt);

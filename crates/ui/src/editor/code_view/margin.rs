@@ -13,6 +13,7 @@ use super::{
     menu::{self, Act, Item, Line, Menu, Place},
     settings::{self, choice, is_on},
     sticky::STICKY_LINES,
+    vision::VISION,
     wraps,
 };
 use crate::window::State;
@@ -156,6 +157,11 @@ fn lines(s: &State) -> Vec<Line> {
                 Value::Text(breadcrumbs::toggled(settings).to_owned()),
             ),
         }),
+        menu::switch(
+            s,
+            t!("editor.code_view.commands.toggle_code_vision").into_owned(),
+            VISION,
+        ),
         Line::Separator,
         Line::Title(t!("editor.code_view.margin.line_numbers").into_owned()),
         numbers(

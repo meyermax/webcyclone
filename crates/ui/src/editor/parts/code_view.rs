@@ -26,6 +26,7 @@ use crate::{
             stripe::{self, Over},
             todo::{self, Todo},
             usages::{self, Usages},
+            vision::{self, Vision},
             whitespaces,
             wraps::{self, Wraps},
             zoom,
@@ -65,6 +66,8 @@ pub struct InTab {
     pub(in crate::editor) usages: Usages,
     /// The marks of inheritance.
     pub(in crate::editor) marks: Marks,
+    /// How often the declarations are used.
+    pub(in crate::editor) vision: Vision,
     /// What the caret is in.
     pub(in crate::editor) crumbs: Crumbs,
     /// The lines between the methods and the block of the caret.
@@ -131,6 +134,7 @@ fn run(
         || sticky::run(s, command, tx)
         || breadcrumbs::run(s, command, tx)
         || whitespaces::run(s, command)
+        || vision::run(s, command)
         || wraps::run(s, command, tx)
         || zoom::run(s, command);
     if is_done {
@@ -218,6 +222,7 @@ fn edited(tab: &mut Tab, change: &text::Change) {
     of_the_tab.folding.edited(change, &tab.snapshot, &tab.edit);
     of_the_tab.usages.edited(&change.into());
     of_the_tab.marks.edited(&change.into());
+    of_the_tab.vision.edited(&change.into());
     of_the_tab.sticky.edited(&change.into());
     of_the_tab.crumbs.edited(&change.into());
     of_the_tab.lines.edited(&change.into(), tab.caret_line);

@@ -12,6 +12,7 @@ stripe = "Marks of the file: problems, notes, usages and changes"
 
 [editor.code_view.commands]
 documentation = "Documentation"
+toggle_code_vision = "Show Code Vision"
 quick_definition = "Quick Definition"
 quick_type_definition = "Quick Type Definition"
 fold = "Collapse"
@@ -93,6 +94,9 @@ top = "Top"
 not_shown = "Do Not Show"
 
 [editor.code_view.settings]
+code_vision = "Code vision: how often a function or a class is used, after the end of its line. The language server is asked for each one in sight"
+code_vision_usages = "Code vision counts the usages"
+code_vision_implementations = "Code vision counts the implementations"
 documentation_on_mouse_move = "Quick Documentation opens for a name under the pointer"
 documentation_delay = "How many milliseconds the pointer rests on a name before its documentation opens"
 documentation_toolbar = "Quick Documentation has its buttons under the text"
@@ -167,3 +171,11 @@ title = "Definition of %{name}"
 previous = "Previous Place"
 next = "Next Place"
 in_find = "Open in Find Window"
+
+# The counts after the end of the line of a declaration.
+[editor.code_view.vision]
+no_usages = "no usages"
+usages_one = "1 usage"
+usages = "%{count} usages"
+implementations_one = "1 implementation"
+implementations = "%{count} implementations"

@@ -225,7 +225,7 @@ where
     editor.language.tools.asking = Some(question);
 }
 
-type Places = Request<Option<Answer<Vec<Location>>>>;
+pub(in crate::editor) type Places = Request<Option<Answer<Vec<Location>>>>;
 
 // The places of a name (NAV-3).
 
@@ -336,7 +336,10 @@ fn declarations(calls: &Calls, asked: &Asked, target: Target) -> Option<Places> 
 
 /// The usages without the places of the declarations of the name. The server would leave out with the declaration the
 /// lines of `import` too, so the places are left out here. Without an answer all stay.
-async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
+pub(in crate::editor) async fn without_declarations(
+    usages: &mut Vec<Location>,
+    declared: Option<Places>,
+) {
     let Some(declared) = declared else {
         return;
     };

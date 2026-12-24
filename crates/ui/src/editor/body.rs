@@ -21,7 +21,7 @@ use super::{
         marks,
         rows::Rows,
         settings::is_on,
-        sticky, stripe, whitespaces, wraps, zoom,
+        sticky, stripe, vision, whitespaces, wraps, zoom,
     },
     guides, parts,
     splits::view::enter_tab,
@@ -383,6 +383,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .child(editor)
                 .children(placeholders(s, tab, rows, gutter_width, style))
                 .children(wraps::signs(tab, rows, look, style, gutter_width))
+                .children(vision::view(tab, rows, look, style, gutter_width, height))
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);

@@ -19,6 +19,7 @@ mod scroll_bars;
 mod sticky;
 mod stripe;
 mod usages;
+mod vision;
 mod wraps;
 mod zoom;
 
