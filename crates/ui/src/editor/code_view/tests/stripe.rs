@@ -18,6 +18,7 @@ use crate::{
         find,
         kinds::level::Level,
         language::{
+            problems,
             sample::{Answers, PROVIDER, SampleLanguage},
             windows::PROBLEMS_WINDOW,
         },
@@ -292,6 +293,16 @@ fn e17_ed109_there_is_no_check_before_an_answer() {
     let version = version_of(&rt);
     says(&mut rt, Some(version), NO_PROBLEMS);
     says(&mut rt, None, NOT_ANALYZED);
+}
+
+/// E17, ED-109: an answer without a problem is news for the window, which shows the check then; the same one again is none.
+#[test]
+fn e17_ed109_an_answer_without_problems_is_news() {
+    let (_project, mut rt) = started(QUIET);
+    settle(&mut rt, 20);
+    say(&rt, Some(version_of(&rt)), Vec::new());
+    assert!(problems::mark(&mut rt.state.editor));
+    assert!(!problems::mark(&mut rt.state.editor));
 }
 
 /// E17, ED-109: the corner has no ground of its own over the line of the caret and the sticky lines; with the pointer over it

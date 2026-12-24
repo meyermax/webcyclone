@@ -346,7 +346,8 @@ fn n9_ui21_open_in_find_window_shows_the_lines_by_files() {
         }
         assert!(!window.dialog().is_open, "{way}");
         wait_until(&mut window.rt, way, |s| {
-            s.tool_windows.rows(FIND_WINDOW).len() == expected.len()
+            let rows = s.tool_windows.rows(FIND_WINDOW);
+            rows.len() == expected.len() && !rows.iter().any(|row| row.trim() == "…")
         });
         assert_eq!(window.rows(FIND_WINDOW), expected);
     }
@@ -405,7 +406,8 @@ fn n9_ui21_open_in_find_window_of_a_closed_window() {
     });
     window.execute(OPEN_IN_FIND_WINDOW, Vec::new());
     wait_until(&mut window.rt, "the new line too", |s| {
-        s.tool_windows.rows(FIND_WINDOW).len() == 5
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        rows.len() == 5 && !rows.iter().any(|row| row.trim() == "…")
     });
     assert_eq!(
         window.rows(FIND_WINDOW),

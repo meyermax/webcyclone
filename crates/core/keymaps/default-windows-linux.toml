@@ -738,3 +738,5 @@ context = "editor"
 # --- The part `splits`.
 
 # --- The part `tabs`.
+
+# --- The part `source`.

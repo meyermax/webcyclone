@@ -335,7 +335,7 @@ fn scope(dialog: &FindInFiles, look: &Look) -> El {
             .key(key.to_owned())
             .role("radio")
             .label(says.clone())
-            .says_selected(is_on)
+            .says_checked(is_on)
             .h(24.)
             .px(10.)
             .center()

@@ -92,7 +92,7 @@ pub fn statement(text: &str, carets: &[Caret], language: &str, unit: &str, up: b
                 false => Vec::new(),
             };
             let block = if up { blocks.last() } else { blocks.first() };
-            let entered = block.and_then(|&block| moved.into_block(block, up));
+            let entered = block.and_then(|&block| moved.entering_block(block, up));
             entered.or_else(|| {
                 let ends = (level.parts[moving.last].range.end, part.range.end);
                 Some(moved.past(other, ends, level.separated))
@@ -122,7 +122,7 @@ fn out_of(moved: &Moved<'_>, moving: &Moving<'_>, up: bool) -> Option<Change> {
         false => blocks.get(at + 1).copied(),
     };
     if let Some(next) = next {
-        return moved.into_block(next, up);
+        return moved.entering_block(next, up);
     }
     let lines = whole_lines(text, part)?;
     let place = if up { lines.start } else { lines.end + 1 };
@@ -150,7 +150,7 @@ impl Moved<'_> {
     }
 
     /// Into a block: at its start from above, at its end from below. `None`: its braces have code on their lines.
-    fn into_block(&self, block: usize, up: bool) -> Option<Change> {
+    fn entering_block(&self, block: usize, up: bool) -> Option<Change> {
         let text = self.text;
         let block_node = &self.structure.nodes()[block];
         let (opening, closing) = (block_node.opening(), block_node.closing());

@@ -104,6 +104,10 @@ pub mod splits;
 
 // --- The part `tabs`.
 
+// --- The part `source`.
+
+pub mod source;
+
 #[cfg(test)]
 mod tests;
 
