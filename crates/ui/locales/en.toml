@@ -71,6 +71,7 @@ previous_project = "Previous Project"
 [settings]
 theme = "The color theme; empty means the standard look"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
+recent_files_first = "Show the files you were in lately above the other files in Search Everywhere and Go to File, when they match what you type"
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
 
 # The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.

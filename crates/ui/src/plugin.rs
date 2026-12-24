@@ -129,6 +129,8 @@ const MAIN_THREAD: [&str; 26] = [
 ];
 
 const THEME: &str = "theme";
+/// Whether the recent files that fit the query stand above the other files in Search Everywhere (NV-62, N8).
+pub const RECENT_FILES_FIRST_SETTING: &str = "ui.recent-files-first";
 
 /// The plugin; `main_thread` asks the window of the project for the commands it does on the main thread when it polls
 /// (`crate::window`).
@@ -162,6 +164,15 @@ pub fn plugin(
                 kind: ValueKind::Integer,
                 default: DOUBLE_TAP_INTERVAL_DEFAULT.into(),
                 description_key: "settings.double_tap_interval".into(),
+                choices: Vec::new(),
+                program: false,
+            }
+            .into(),
+            Setting {
+                key: RECENT_FILES_FIRST_SETTING.into(),
+                kind: ValueKind::Boolean,
+                default: true.into(),
+                description_key: "settings.recent_files_first".into(),
                 choices: Vec::new(),
                 program: false,
             }

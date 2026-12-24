@@ -4,7 +4,8 @@
 //! a kind is forwarded to an inbox of the window, which `poll` drains. The results of the previous query stay on the
 //! screen until the new ones are there — until every source has ended or [`KEEP`] has passed — so typing does not make
 //! the list blink empty on every key (`main`: `crates/ui/src/search/live.rs`). The actions are the list of Find
-//! Action; sources of actions of plugins come after it.
+//! Action; sources of actions of plugins come after it. The files the person was in are there at once: all of them for
+//! an empty query, and above the other files the ones that fit the query (N8, docs/decisions/0185).
 
 use std::cmp::Reverse;
 
@@ -14,14 +15,16 @@ use webcyclone_core::{
     api::{
         BoxFuture,
         errors::ApiError,
-        search::{SearchKind, SearchOptions, SearchResult, SearchSource},
+        search::{SearchKind, SearchOptions, SearchResult, SearchSource, SearchTarget},
+        settings::{Settings as _, Value},
         text::Span,
     },
 };
 
-use super::{Kind, Palette, Row, Target, find_actions, refresh};
+use super::{Kind, Palette, Row, Target, find_actions, recent, refresh};
 use crate::{
     bell::{Bell, Inbox, forward},
+    plugin::RECENT_FILES_FIRST_SETTING,
     project::Project,
     window::State,
 };
@@ -30,6 +33,8 @@ use crate::{
 pub const KEEP: f64 = 0.08;
 /// On the tab "all", so many of each kind.
 const IN_ALL: usize = 8;
+/// On the tab "all", so many recent files at most above the other ones.
+const RECENT_IN_ALL: usize = 5;
 /// On a tab of one kind.
 const ON_A_TAB: u32 = 100;
 
@@ -301,8 +306,46 @@ pub fn select_tab(palette: &mut Palette, _tab: Tab) {
     palette.live = None;
 }
 
+/// The files of the tab: the recent ones that fit the query, then the ones the sources found besides.
+fn files(palette: &Palette, project: &Project, found: &Found, tab: Tab, query: &str) -> Vec<Row> {
+    let first = project.settings.get(RECENT_FILES_FIRST_SETTING.to_owned());
+    let mut rows = match first {
+        Ok(Value::Boolean(false)) => Vec::new(),
+        _ => recent::found(&palette.files, query),
+    };
+    if tab == Tab::All {
+        rows.truncate(RECENT_IN_ALL);
+    }
+    let known: Vec<String> = rows.iter().filter_map(|row| path_of(&row.target)).collect();
+    let others = found.results(SearchKind::Files).iter().cloned();
+    let others = others.map(result_row).filter(|row| {
+        let path = path_of(&row.target);
+        !path.is_some_and(|path| known.contains(&path))
+    });
+    rows.extend(others);
+    rows
+}
+
+/// The file a row opens.
+fn path_of(target: &Target) -> Option<String> {
+    match target {
+        Target::Recent(file) => Some(file.path.clone()),
+        Target::Found(SearchTarget::File(path)) => Some(path.clone()),
+        Target::Found(SearchTarget::Location(location)) => Some(location.path.clone()),
+        _ => None,
+    }
+}
+
 /// The rows of the tab: by kinds on the tab "all".
 pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<Row> {
+    if query.trim().is_empty() && matches!(tab, Tab::All | Tab::Files) && !palette.files.is_empty()
+    {
+        let mut rows = recent::rows(&palette.files, "");
+        if tab == Tab::All {
+            rows[0].group = Some(rust_i18n::t!("commands.recent_files").into_owned());
+        }
+        return rows;
+    }
     let actions = match tab.shows_actions() {
         true => find_actions(query, project, &palette.context),
         false => Vec::new(),
@@ -314,7 +357,10 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
         Tab::All => vec![
             (
                 Some(Tab::Files),
-                results(SearchKind::Files).take(IN_ALL).collect(),
+                files(palette, project, found, tab, query)
+                    .into_iter()
+                    .take(IN_ALL)
+                    .collect(),
             ),
             (
                 Some(Tab::Symbols),
@@ -336,7 +382,8 @@ pub fn rows(palette: &Palette, project: &Project, tab: Tab, query: &str) -> Vec<
                 .chain(results(SearchKind::Actions))
                 .collect(),
         )],
-        Tab::Files | Tab::Symbols | Tab::Text => vec![(None, results(tab.kinds()[0]).collect())],
+        Tab::Files => vec![(None, files(palette, project, found, tab, query))],
+        Tab::Symbols | Tab::Text => vec![(None, results(tab.kinds()[0]).collect())],
     };
     let mut rows = Vec::new();
     for (title, group) in groups {
