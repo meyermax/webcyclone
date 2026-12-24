@@ -117,6 +117,19 @@ pub enum Node {
     Division(Box<Division>),
 }
 
+impl<T> Kept<T> {
+    /// Does something with each tab.
+    pub fn each(&mut self, does: &mut dyn FnMut(&mut T)) {
+        match self {
+            Self::Group { tabs, .. } => tabs.iter_mut().for_each(does),
+            Self::Division { first, second, .. } => {
+                first.each(does);
+                second.each(does);
+            }
+        }
+    }
+}
+
 /// A room divided in two.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Division {

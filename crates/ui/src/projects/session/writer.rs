@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use webcyclone_core::api::text::Position;
 
-use super::file::{self, Saved};
+use super::file::{self, Saved, TabPlace};
 
 /// How often the projects are looked at, and so how late the file has what changed: the caret moves many times a second,
 /// a write a second would be one for every step of the person. Two seconds lose little after a crash.
@@ -147,9 +147,13 @@ impl Writer {
 /// The set without the carets and the scroll of the tabs: what it is about besides where the person looks.
 fn without_carets(mut saved: Saved) -> Saved {
     for project in &mut saved.projects {
-        for tab in &mut project.tabs.tabs {
+        let mut without = |tab: &mut TabPlace| {
             tab.caret = Position::new(0, 0);
             tab.scroll = (0., 0.);
+        };
+        project.tabs.tabs.iter_mut().for_each(&mut without);
+        if let Some(splits) = &mut project.tabs.splits {
+            splits.each(&mut without);
         }
     }
     saved
@@ -157,7 +161,7 @@ fn without_carets(mut saved: Saved) -> Saved {
 
 #[cfg(test)]
 mod tests {
-    use super::super::file::{ProjectState, TabPlace};
+    use super::super::file::ProjectState;
     use super::*;
 
     fn saved(line: u32, tabs: usize) -> Saved {

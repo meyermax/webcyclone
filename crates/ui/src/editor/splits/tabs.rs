@@ -86,6 +86,14 @@ impl Splits {
         self.layout.show(tab);
     }
 
+    /// The splits of the last run instead of the only group there is; its tabs that they do not have come after theirs.
+    pub(super) fn replace(&mut self, layout: Layout) {
+        let was = mem::replace(&mut self.layout, layout);
+        for tab in was.current().tabs() {
+            self.layout.add(*tab);
+        }
+    }
+
     /// The tab of a document was made: it comes to the end of the group the person works in.
     pub(in crate::editor) fn opened(&mut self, id: u64) {
         self.layout.add(id);
