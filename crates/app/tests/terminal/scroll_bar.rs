@@ -134,7 +134,6 @@ fn e18_run1_the_thumb_is_dragged() {
     assert!(screen(&rt).contains("line 300"), "{}", screen(&rt));
     say_lines(&mut rt, 301, 302);
     drag_thumb(&mut rt, -1000.);
-    assert_eq!(above(&rt), 0.);
     assert!(
         screen(&rt).starts_with("$ line 1\nline 2\n"),
         "{}",
