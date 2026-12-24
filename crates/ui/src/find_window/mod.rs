@@ -172,9 +172,10 @@ fn service(s: &State) -> Option<Arc<crate::editor::language::windows::Shared>> {
 }
 
 /// Shows the lines of Find in Files with the focus in the tool window. Without `found` they are looked for from the
-/// beginning: the window shows them as they come. `reuses`: they take the place of another search, instead of a tab of
-/// their own (N36).
-pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>, reuses: bool) {
+/// beginning: the window shows them as they come. They have a tab of their own or take the place of another search, as
+/// the check box of Find in Files says (N36).
+pub fn show_lines(s: &mut State, asked: Asked, found: Option<live::Found>) {
+    let reuses = s.find_in_files.reuses_a_tab();
     let Some(shared) = service(s) else {
         return;
     };

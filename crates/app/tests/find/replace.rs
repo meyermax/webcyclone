@@ -54,7 +54,7 @@ impl Window {
             node.contains(what),
             "{key}: {node:?}, open {is_open}, asking {is_asking}, status {:?}, found {:?}",
             self.status(),
-            self.rt.find(key)
+            of_the_question(&self.rt)
         );
     }
 
@@ -260,4 +260,12 @@ fn n11_a_directory_and_the_two_modes_of_the_window() {
     window.replacing("x", "");
     window.press("alt-down down enter");
     assert_eq!(window.dialog().replacement.text, "pin");
+}
+
+/// The elements of the question, for what a failed test says.
+fn of_the_question(rt: &rune::Runtime<webcyclone_ui::window::State>) -> Vec<String> {
+    let elements = rt.elements().into_iter();
+    let keys = elements.filter_map(|element| element.key);
+    keys.filter(|key| key.contains("replace-in-files"))
+        .collect()
 }

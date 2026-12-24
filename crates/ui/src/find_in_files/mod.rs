@@ -198,6 +198,11 @@ impl FindInFiles {
         self.is_pinned
     }
 
+    /// Whether lines take the place of another search in the tool window Find.
+    pub fn reuses_a_tab(&self) -> bool {
+        self.reuses_a_tab
+    }
+
     /// Whether the window is open and the person works in it: a pinned one may be open beside the work.
     fn has_the_focus(&self) -> bool {
         let fields = [&self.query, &self.replacement, &self.mask, &self.directory];
@@ -477,8 +482,7 @@ fn open_in_find_window(s: &mut State, tx: &mut Tx) -> Result<(), ApiError> {
     let live = &s.find_in_files.live;
     let is_whole = live.asked() == Some(&asked) && live.has_ended() && !live.shown().is_cut;
     let found = is_whole.then(|| live.shown().clone());
-    let reuses_a_tab = s.find_in_files.reuses_a_tab;
-    find_window::show_lines(s, asked, found, reuses_a_tab);
+    find_window::show_lines(s, asked, found);
     // The tool window takes the focus.
     s.find_in_files.return_to = None;
     close(s, tx);

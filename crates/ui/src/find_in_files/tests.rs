@@ -354,7 +354,7 @@ impl Window {
             node.contains(what),
             "{key}: {node:?}, open {is_open}, asking {is_asking}, status {:?}, found {:?}",
             self.says(),
-            self.rt.find(key)
+            of_the_question(&self.rt)
         );
     }
 
@@ -437,4 +437,12 @@ fn n11_too_many_matches_are_not_replaced_in_part() {
             .says()
             .starts_with(&format!("There are more than {count} lines"))
     );
+}
+
+/// The elements of the question, for what a failed test says.
+fn of_the_question(rt: &Runtime<State>) -> Vec<String> {
+    let elements = rt.elements().into_iter();
+    let keys = elements.filter_map(|element| element.key);
+    keys.filter(|key| key.contains("replace-in-files"))
+        .collect()
 }
