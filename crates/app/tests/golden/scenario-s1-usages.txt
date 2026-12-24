@@ -713,7 +713,7 @@
                                           "name": "Next Highlighted Error"
                                         }
                                       ],
-                                      "key": "problems-widget"
+                                      "key": "problems-widget-1"
                                     }
                                   ],
                                   "key": "editor-body"

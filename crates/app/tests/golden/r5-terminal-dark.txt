@@ -37,17 +37,56 @@
       "role": "tab-list"
     },
     {
-      "actions": [
-        "focus"
-      ],
       "children": [
         {
-          "key": "terminal-grid",
-          "role": "terminal"
+          "children": [
+            {
+              "actions": [
+                "scroll-up",
+                "scroll-down",
+                "set-scroll-offset"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "scroll-into-view"
+                  ],
+                  "children": [
+                    {
+                      "actions": [
+                        "focus",
+                        "scroll-into-view"
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "key": "terminal-grid",
+                          "role": "terminal"
+                        }
+                      ],
+                      "key": "terminal-screen",
+                      "name": "The screen of Local",
+                      "role": "group"
+                    }
+                  ],
+                  "key": "terminal-lines",
+                  "role": "group"
+                }
+              ],
+              "key": "terminal-history",
+              "role": "scroll-view",
+              "states": [
+                "clips"
+              ]
+            }
+          ],
+          "key": "terminal-history-scroll-area",
+          "role": "group"
         }
       ],
-      "key": "terminal-screen",
-      "name": "The screen of Local",
+      "key": "terminal-place",
       "role": "group"
     },
     {

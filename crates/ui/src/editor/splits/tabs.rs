@@ -534,7 +534,7 @@ pub(super) fn mark_the_others(editor: &mut Editor) -> bool {
         splits.marked = Some(version);
         // Without an answer the ones of a text before stay until the next publication, as in front.
         if let Some(found) = found {
-            changed |= !(splits.problems.is_empty() && found.is_empty());
+            changed |= splits.problems.differ(&found);
             splits.problems = found;
         }
     }

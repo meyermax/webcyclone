@@ -46,8 +46,8 @@ pub const COMMANDS: [(&str, &str); 3] = [
 
 /// The grounds of a place that is read and of one that is written, as in the reference: in the dark theme and in the
 /// light one.
-const READ: [u32; 2] = [0x373b39, 0xedebfc];
-const WRITTEN: [u32; 2] = [0x402f33, 0xfce8f4];
+pub(super) const READ: [u32; 2] = [0x373b39, 0xedebfc];
+pub(super) const WRITTEN: [u32; 2] = [0x402f33, 0xfce8f4];
 
 /// What usages are of: the version of the text, the anchor and the caret.
 pub type Of = (u32, usize, usize);

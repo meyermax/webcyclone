@@ -1297,11 +1297,16 @@ mod tests {
         layout.split(twin(1), Side::Right);
         let middle = layout.current().id;
         layout.split(twin(2), Side::Right);
+        let last = layout.current().id;
         layout.enter(middle);
         layout.stretch(Side::Left);
         assert_eq!(shares(&mut layout), [45, 50]);
         layout.stretch(Side::Right);
         assert_eq!(shares(&mut layout), [45, 55]);
+        // The last one has both edges at its left.
+        layout.enter(last);
+        layout.stretch(Side::Left);
+        assert_eq!(shares(&mut layout), [45, 50]);
         assert!(!with(&[1]).stretch(Side::Right), "without splits");
     }
 
