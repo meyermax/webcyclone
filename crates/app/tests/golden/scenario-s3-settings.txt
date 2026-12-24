@@ -108,6 +108,21 @@
                       "name": "Search Everywhere"
                     },
                     {
+                      "actions": [
+                        "click",
+                        "focus",
+                        "expand"
+                      ],
+                      "value": "All projects",
+                      "hasPopup": "listbox",
+                      "key": "settings-scope-trigger",
+                      "name": "Change the settings of",
+                      "role": "combo-box",
+                      "states": [
+                        "collapsed"
+                      ]
+                    },
+                    {
                       "states": [
                         "disabled"
                       ],
