@@ -25,7 +25,7 @@ use webcyclone_core::{
         text::Range, values::Value, vcs::FileState,
     },
     documents::{DocumentStore, Now, Stamp, Unreadable, busy, changed_meanwhile, disk, not_saved},
-    for_agent, is_for_agent,
+    for_agent, is_for_agent, with_command_order,
     writes::Patience,
 };
 
@@ -103,6 +103,10 @@ pub mod menu;
 pub mod splits;
 
 // --- The part `tabs`.
+
+// --- The part `source`.
+
+pub mod source;
 
 #[cfg(test)]
 mod tests;
@@ -416,13 +420,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let vcs_news = link.vcs_news.drain();
     let mut changed = false;
     for asked in requests {
-        changed |= match asked.by_agent {
-            true => answer_an_agent(s, asked.request, tx),
-            false => {
-                answer(s, asked.request, tx);
-                true
-            }
-        };
+        changed |= take(s, asked, tx);
     }
     for news in news {
         changed |= heard(s, news);
@@ -501,6 +499,17 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         Some(result) => Done::Did(result),
         None => Done::NotMine(args),
     }
+}
+
+/// Does a request of the core as a part of the command that asked. Whether something changed.
+fn take(s: &mut State, asked: requests::Asked, tx: &mut Tx) -> bool {
+    with_command_order(asked.order, || match asked.by_agent {
+        true => answer_an_agent(s, asked.request, tx),
+        false => {
+            answer(s, asked.request, tx);
+            true
+        }
+    })
 }
 
 /// Answers a request a call of an agent made: the plugins hear of what it changed as of a part of that call

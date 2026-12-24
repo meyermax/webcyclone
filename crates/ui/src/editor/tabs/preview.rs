@@ -8,6 +8,7 @@ use super::pins;
 use webcyclone_core::{
     ErrorCode,
     api::{commands::Argument, errors::ApiError, values::Value},
+    command_order,
     documents::editorconfig::EditorConfigs,
     for_agent, is_for_agent,
 };
@@ -41,7 +42,8 @@ pub(in crate::editor) struct Reading {
 }
 
 /// Does [`COMMAND`]: a file with a tab is shown at once, another one when it is read, in a task of the project (AR-4). The
-/// person may choose the next file before that: then this one does not come any more.
+/// person may choose the next file before that: then this one does not come any more. The choices come in any order, as
+/// every command is a task of its own: the one that was made last counts (docs/decisions/0184).
 pub(in crate::editor) fn run(s: &mut State, args: &[Argument]) -> Result<(), ApiError> {
     let Some(project) = &s.project else {
         return Err(no_editor(COMMAND));
@@ -54,13 +56,23 @@ pub(in crate::editor) fn run(s: &mut State, args: &[Argument]) -> Result<(), Api
         return Err(no_path());
     };
     let name = project.paths.name(path)?;
+    let tab = s.editor.named(&name).map(|tab| tab.id);
+    let order = command_order();
     let part = &mut s.editor.parts.tabs;
+    // The window Project tells of the two presses of a double click in two tasks: the file was opened first.
+    let was_opened = tab.is_some() && part.overtook.take_if(|made| Some(*made) == tab).is_some();
+    if order < part.chosen {
+        if was_opened {
+            close_the_preview(&mut s.editor);
+        }
+        return Ok(());
+    }
+    part.chosen = order;
     part.reading = None;
-    let overtook = part.overtook.take();
-    if let Some(id) = s.editor.named(&name).map(|tab| tab.id) {
+    part.overtook = None;
+    if let Some(id) = tab {
         show(&mut s.editor, id, false);
-        if overtook.is_some() && overtook == s.editor.front {
-            // The window Project tells of the two presses of a double click in two tasks: the file was opened first.
+        if was_opened {
             close_the_preview(&mut s.editor);
         }
         return Ok(());
@@ -113,8 +125,11 @@ fn show(editor: &mut Editor, id: u64, is_new: bool) {
 /// Somebody opened the file of a tab: it is not a preview any more, and the file that is still read does not come over
 /// it.
 pub(in crate::editor) fn asked_for(editor: &mut Editor, id: u64) {
+    let order = command_order();
     let part = &mut editor.parts.tabs;
-    let reading = part.reading.take();
+    // A file that was chosen after this one is still to come.
+    let reading = part.reading.take_if(|_| part.chosen <= order);
+    part.chosen = part.chosen.max(order);
     part.overtook = part.made_last.take().filter(|made| *made == id);
     editor.parts.splits.keep(id);
     let name = editor.tab(id).map(|tab| &tab.name);

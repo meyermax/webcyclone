@@ -11,7 +11,10 @@ use super::{
     copies::Kind,
     smart_keys::{self, Pasting},
 };
-use crate::{editor::Editor, window::State};
+use crate::{
+    editor::{Editor, source::imports::carried},
+    window::State,
+};
 
 /// Whether Copy and Cut without a selection take the line of the caret.
 pub const COPY_LINE: &str = "editor.copy-line-without-selection";
@@ -57,6 +60,7 @@ pub fn copy(s: &mut State, cut: bool, tx: &mut Tx) -> bool {
         };
         let limit = here.kept_copies();
         editor.parts.typing.copies.add(&selected, kind, limit);
+        carried::copied(editor, id, &selected);
         tx.copy(selected);
         if let Some(change) = change {
             commands::make(editor, id, &change);
@@ -77,6 +81,7 @@ pub fn copy(s: &mut State, cut: bool, tx: &mut Tx) -> bool {
     };
     let limit = here.kept_copies();
     editor.parts.typing.copies.add(&lines, Kind::Lines, limit);
+    carried::copied(editor, id, &lines);
     tx.copy(lines);
     if let Some(change) = change {
         commands::make(editor, id, &change);
@@ -110,6 +115,7 @@ pub fn paste(editor: &mut Editor, id: u64, content: &str) -> bool {
         };
         clipboard::insert(here.text, &here.carets, suited.as_ref().unwrap_or(&content))
     });
+    let change = carried::with_imports(editor, id, &content, change);
     commands::make(editor, id, &change)
 }
 

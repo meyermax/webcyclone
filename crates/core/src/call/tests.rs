@@ -947,3 +947,61 @@ fn rel1_a_call_ends_when_the_runtime_drops_its_tasks() {
     assert_eq!(error.place, "plugin a, command a.command");
     assert_eq!(stats(&calls).calls, 0);
 }
+
+/// N0: commands run each in a task of its own, so a later one may come first. A handler knows the place of its command
+/// among all by the moment it was started, before and after an `await`; what a thread does by itself comes after them.
+#[test]
+fn n0_a_command_knows_when_it_was_started() {
+    /// Keeps the tasks for the test.
+    #[derive(Default)]
+    struct Held(Mutex<Vec<crate::api::BoxFuture<'static, ()>>>);
+    impl Runtime for Held {
+        fn spawn(&self, task: crate::api::BoxFuture<'static, ()>) {
+            self.0.lock().unwrap().push(task);
+        }
+
+        fn timer(&self, duration: Duration) -> crate::api::BoxFuture<'static, ()> {
+            ThreadRuntime.timer(duration)
+        }
+    }
+
+    let log: Arc<Mutex<Vec<(String, u64, u64)>>> = Arc::default();
+    let seen = log.clone();
+    let plugin = Plugin {
+        handlers: handlers(move |command| {
+            let (seen, made) = (seen.clone(), crate::command_order());
+            async move {
+                futures_lite::future::yield_now().await;
+                let after = crate::command_order();
+                seen.lock().unwrap().push((command, made, after));
+                Ok(())
+            }
+        }),
+        ..plugin("a", vec![command("a.one").into(), command("a.two").into()])
+    };
+    let registry = Registry::new();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    let held = Arc::new(Held::default());
+    let calls = Calls::with_limits(registry, held.clone(), LONG);
+    let _one = calls.run_command("a.one", Vec::new()).unwrap();
+    let _two = calls.run_command("a.two", Vec::new()).unwrap();
+    let tasks = std::mem::take(&mut *held.0.lock().unwrap());
+    for task in tasks.into_iter().rev() {
+        block_on(task);
+    }
+
+    let log = log.lock().unwrap();
+    let [(first, made_two, after_two), (last, made_one, after_one)] = &log[..] else {
+        panic!("{log:?}");
+    };
+    assert_eq!((&first[..], &last[..]), ("run a.two", "run a.one"));
+    assert!(made_one < made_two, "{log:?}");
+    assert_eq!((made_one, made_two), (after_one, after_two));
+    let own = crate::command_order();
+    assert!(own > *made_two, "{own} after {log:?}");
+    assert_eq!(
+        crate::with_command_order(*made_one, crate::command_order),
+        *made_one
+    );
+    assert!(crate::command_order() > own, "the mark is gone");
+}
