@@ -8,7 +8,7 @@ use std::{
 
 use crate::editor::{
     refactor::{
-        code::{Code, Draft, Refused},
+        code::{Code, Draft},
         paths::{directory, from_directory},
         removal::{is_exported, out_of_a_list, parts_of, whole},
     },
@@ -157,6 +157,31 @@ fn joined(mut ranges: Vec<Range<usize>>) -> Vec<(Range<usize>, String)> {
 /// The text with the imports that `pieces` of it need of what `source` has.
 fn with_imports(source: &File, to: &File, pieces: &[Range<usize>]) -> String {
     applied(to.text, imports_of(source, to, pieces))
+}
+
+/// Lines that export names as the imports read them: they do not see an export behind a decorator, and `export default a`
+/// has no name for them. What they see themselves comes first and stays.
+fn exports_of(code: &Code, all: impl IntoIterator<Item = usize>) -> String {
+    let (syntax, names) = (&code.syntax, &code.names);
+    let mut lines = String::new();
+    for of in all {
+        let declaration = names.declaration(of);
+        let name = code.of(declaration.name);
+        let mut above = syntax.from(declaration.node);
+        let statement = above.find(|id| syntax.parent(*id) == Some(syntax.root()));
+        let has_the_word =
+            statement.is_some_and(|statement| syntax.has_word(&code.text, statement, "default"));
+        let is_given = names.usages(of).iter().any(|usage| {
+            let around = syntax.parent(*usage);
+            around.is_some_and(|around| syntax.kind(around) == Kind::ExportValue)
+        });
+        lines += &match declaration.declares {
+            _ if has_the_word || is_given => format!("\nexport default class {name} {{}}"),
+            Declares::Interface | Declares::TypeAlias => format!("\nexport type {name} = 0;"),
+            _ => format!("\nexport const {name} = 0;"),
+        };
+    }
+    lines
 }
 
 /// Where a name that a file imports comes from: the path in the project, without what ends it, or the package.
@@ -309,7 +334,7 @@ pub fn moved(from: &File, to: &File, chosen: &BTreeSet<String>) -> Result<Moved,
 
     // What stays and is needed there gets an `export`.
     let mut edits = joined(gone);
-    let mut only_there = Vec::new();
+    let (mut only_there, mut needed_there) = (Vec::new(), Vec::new());
     for (of, declaration) in names.declarations() {
         let usages = names.usages(of);
         let is_needed = usages.iter().any(|usage| goes(*usage));
@@ -328,6 +353,7 @@ pub fn moved(from: &File, to: &File, chosen: &BTreeSet<String>) -> Result<Moved,
             }
             continue;
         }
+        needed_there.push(of);
         let written = usages.iter().filter(|usage| goes(**usage));
         let written = written.filter(|usage| is_written(syntax, **usage));
         met.extend(written.map(|usage| Met::IsWritten(name.to_owned(), syntax.range(*usage))));
@@ -378,9 +404,10 @@ pub fn moved(from: &File, to: &File, chosen: &BTreeSet<String>) -> Result<Moved,
     };
     let start = before.len();
     let whole_text = before + &piece;
+    let source = left.clone() + &exports_of(&code, needed_there);
     let after = with_imports(
         &File {
-            text: &left,
+            text: &source,
             ..*from
         },
         &File {
@@ -394,7 +421,7 @@ pub fn moved(from: &File, to: &File, chosen: &BTreeSet<String>) -> Result<Moved,
     let rest = 0..left.len();
     let mut left = with_imports(
         &File {
-            text: &piece,
+            text: &exports_of(&code, own),
             ..*to
         },
         &File {

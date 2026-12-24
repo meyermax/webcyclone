@@ -113,7 +113,8 @@ fn n19_nv150_the_imports_go_with_it() {
     );
 }
 
-/// Each of the files imports from the other one what it needs, and that is exported.
+/// Each of the files imports from the other one what it needs, and that is exported. There is no import to take the
+/// quotes from.
 #[test]
 fn n19_nv150_the_two_files_import_from_each_other() {
     let (from, to) = texts(
@@ -123,11 +124,11 @@ fn n19_nv150_the_two_files_import_from_each_other() {
     );
     assert_eq!(
         from,
-        "import { a } from './lib/b';\n\nexport const left = 1;\na();\n"
+        "import { a } from \"./lib/b\";\n\nexport const left = 1;\na();\n"
     );
     assert_eq!(
         to,
-        "import { left } from '../a';\n\nexport function a() {\n  return left;\n}\n"
+        "import { left } from \"../a\";\n\nexport function a() {\n  return left;\n}\n"
     );
     // Nobody needs it: it is what it was.
     let (from, to) = texts("function a() {}\nb();\n", "", &["a"]);
@@ -158,9 +159,23 @@ fn n19_nv150_several_go_in_their_order_with_their_signatures() {
 /// The word goes behind the decorators: before them only the new ones take it.
 #[test]
 fn n19_nv150_a_class_with_decorators_is_exported() {
-    let (from, to) = texts("@one()\nclass A {}\nnew A();\n", "", &["A"]);
+    let import = "import { one } from './one';\n\n";
+    let (from, to) = texts(
+        &format!("{import}@one()\nclass A {{}}\nnew A();\n"),
+        "",
+        &["A"],
+    );
     assert_eq!(from, "import { A } from './lib/b';\n\nnew A();\n");
-    assert_eq!(to, "@one()\nexport class A {}\n");
+    assert_eq!(
+        to,
+        "import { one } from '../one';\n\n@one()\nexport class A {}\n"
+    );
+    // The other way round: what stays has them, or is the default one.
+    let left = format!("{import}@one()\nexport class B {{}}\nconst c = 1;\nexport default c;\n");
+    let goes = "export function a(b: B) {\n  return c;\n}\n";
+    let (from, to) = texts(&(left.clone() + goes), "", &["a"]);
+    assert_eq!(from, left);
+    assert_eq!(to, format!("import c, {{ B }} from '../a';\n\n{goes}"));
 }
 
 #[test]
@@ -204,12 +219,23 @@ fn n19_nv150_what_stays() {
             Err(Stays::IsNoModule),
         ),
         ("const a = 1;\n", "exports.b = 1;\n", Err(Stays::IsNoModule)),
-        ("const a = 1;\n", "const = 1;\n", Err(Stays::NotUnderstood)),
     ] {
         let made = after(from, to, &["a"]).map(|_| ());
         assert_eq!(made, expected, "{from}{to}");
     }
     assert!(!is_no_module(&read("module.b = 1;\n")));
+    let from = File {
+        path: "a.ts",
+        language: "typescript",
+        text: "const a = 1;\n",
+    };
+    let into = File {
+        path: "b.css",
+        language: "css",
+        text: "",
+    };
+    let made = moved(&from, &into, &names(&["a"]));
+    assert_eq!(made, Err(Stays::NotUnderstood));
 }
 
 /// Another file: the text after it, and what the module is taken for there.
@@ -443,7 +469,7 @@ fn n19_nv150_a_function_goes_to_a_new_file() {
     );
     typed(&mut rt, "src/money/total.ts");
     click(&mut rt, CONFIRM_ID);
-    let expected = "import { rate } from '../cart';\nimport { tax } from '../tax';\n\nexport function total(a: number) {\n  return tax(a) * rate;\n}\n";
+    let expected = "import { tax } from '../tax';\nimport { rate } from '../cart';\n\nexport function total(a: number) {\n  return tax(a) * rate;\n}\n";
     wait_until(&mut rt, "the new file in a tab", |s| {
         s.editor
             .front()
