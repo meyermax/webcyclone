@@ -434,7 +434,8 @@ fn e35_the_field_gets_the_folds_of_its_tab_again() {
     let (_project, mut rt) = started("");
     assert_eq!(folded(&rt), [0]);
     let tab = rt.state.editor.front_mut().unwrap();
-    tab.edit.set_replacements(Vec::new());
+    tab.edit
+        .set_replacements(Vec::<(std::ops::Range<usize>, String)>::new());
     rt.state.editor.touched();
     settle(&mut rt, 2);
     assert_eq!(folded(&rt), [0]);
