@@ -52,6 +52,7 @@ mod diagnostics;
 mod features;
 mod framing;
 mod glob;
+mod hierarchy;
 mod imports;
 mod insight;
 mod locate;
@@ -285,6 +286,8 @@ fn contributions() -> Vec<Contribution> {
                 Feature::DocumentHighlights,
                 Feature::CompletionStops,
                 Feature::InlayHints,
+                Feature::CallHierarchy,
+                Feature::TypeHierarchy,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).

@@ -12,7 +12,10 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
-        code_insight::{Highlight, InlayHint, TabStop},
+        code_insight::{
+            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, TabStop,
+            TypeDirection,
+        },
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
@@ -61,6 +64,11 @@ pub struct Answers {
     pub stops: BTreeMap<String, Vec<TabStop>>,
     /// Of every document; an answer has the ones of the lines that are asked for.
     pub hints: Vec<InlayHint>,
+    /// What a tree of calls and one of types start with.
+    pub roots: Vec<(Hierarchy, HierarchyItem)>,
+    /// The levels of the trees, by the `data` of the item.
+    pub calls: BTreeMap<(String, CallDirection), Vec<HierarchyCall>>,
+    pub types: BTreeMap<(String, TypeDirection), Vec<HierarchyItem>>,
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
@@ -107,6 +115,8 @@ impl SampleLanguage {
                 Feature::DocumentHighlights,
                 Feature::CompletionStops,
                 Feature::InlayHints,
+                Feature::CallHierarchy,
+                Feature::TypeHierarchy,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -435,6 +445,42 @@ impl CodeInsightHandler for SampleLanguage {
         let is_in = move |hint: &&InlayHint| (lines.start..lines.end).contains(&hint.position);
         self.answer(format!("hints {} {lines}", document.path), |answers| {
             answers.hints.iter().filter(is_in).cloned().collect()
+        })
+    }
+
+    fn prepare_hierarchy(
+        &self,
+        _provider: String,
+        place: Place,
+        hierarchy: Hierarchy,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        self.answer(format!("tree of {hierarchy:?} {}", at(&place)), |answers| {
+            let roots = answers.roots.iter().filter(|(of, _)| *of == hierarchy);
+            roots.map(|(_, root)| root.clone()).collect()
+        })
+    }
+
+    fn calls(
+        &self,
+        _provider: String,
+        data: String,
+        direction: CallDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyCall>, ApiError>> {
+        self.answer(format!("{direction:?} calls of {data}"), |answers| {
+            let level = answers.calls.get(&(data, direction));
+            level.cloned().unwrap_or_default()
+        })
+    }
+
+    fn types(
+        &self,
+        _provider: String,
+        data: String,
+        direction: TypeDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        self.answer(format!("{direction:?} of {data}"), |answers| {
+            let level = answers.types.get(&(data, direction));
+            level.cloned().unwrap_or_default()
         })
     }
 }

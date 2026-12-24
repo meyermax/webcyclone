@@ -5,7 +5,7 @@ use crate::{
     ACTIONS_PATIENCE,
     api::{
         Handlers,
-        code_insight::HighlightKind,
+        code_insight::{CallDirection, Hierarchy, HighlightKind, TypeDirection},
         documents::{Document, DocumentEdits, Indentation},
         language_handler::LanguageHandler,
         languages::{
@@ -134,6 +134,18 @@ fn nav2_every_feature_asks_its_function() {
     assert_eq!(wait(stops).unwrap()[0].number, 1);
     let hints = calls.inlay_hints(&document, lines).unwrap();
     assert_eq!(wait(hints).unwrap().unwrap().value[0].label, "name:");
+    for hierarchy in [Hierarchy::Calls, Hierarchy::Types] {
+        let start = calls.prepare_hierarchy(&document, AT, hierarchy).unwrap();
+        assert_eq!(wait(start).unwrap().unwrap().value[0].name, "a.ts");
+    }
+    for direction in [CallDirection::Incoming, CallDirection::Outgoing] {
+        let level = calls.hierarchy_calls("a.ts", "item", direction).unwrap();
+        assert_eq!(wait(level).unwrap()[0].item.name, "caller");
+    }
+    for direction in [TypeDirection::Supertypes, TypeDirection::Subtypes] {
+        let level = calls.hierarchy_types("a.ts", "item", direction).unwrap();
+        assert_eq!(wait(level).unwrap()[0].name, "base");
+    }
 
     assert_eq!(
         take(&log),
@@ -159,6 +171,12 @@ fn nav2_every_feature_asks_its_function() {
             "highlights a.ts a.ts 7 1:2",
             "tab-stops a.ts item",
             "inlay-hints a.ts a.ts 2:0-5:0",
+            "prepare-hierarchy a.ts a.ts 7 1:2 Calls",
+            "prepare-hierarchy a.ts a.ts 7 1:2 Types",
+            "calls a.ts item Incoming",
+            "calls a.ts item Outgoing",
+            "types a.ts item Supertypes",
+            "types a.ts item Subtypes",
         ]
     );
 }

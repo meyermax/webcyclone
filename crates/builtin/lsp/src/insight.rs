@@ -1,10 +1,14 @@
 //! What the server knows about the code besides the features of `languages` (docs/decisions/0194): the uses of a name in
-//! its document, the places that a completion leaves to fill in, the hints between the words.
+//! its document, the places that a completion leaves to fill in, the hints between the words. The trees
+//! are in `hierarchy.rs`.
 
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     BoxFuture,
-    code_insight::{Highlight, HighlightKind, InlayHint, InlayHintKind, TabStop},
+    code_insight::{
+        CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, HighlightKind,
+        InlayHint, InlayHintKind, TabStop, TypeDirection,
+    },
     code_insight_handler::CodeInsightHandler,
     documents::Document,
     errors::ApiError,
@@ -139,6 +143,42 @@ impl CodeInsightHandler for Lsp {
                 return Ok(Vec::new());
             }
             self.hints_of(document, lines).await
+        })
+    }
+
+    fn prepare_hierarchy(
+        &self,
+        provider: String,
+        place: Place,
+        hierarchy: Hierarchy,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.hierarchy_at(place, hierarchy).await
+        })
+    }
+
+    fn calls(
+        &self,
+        provider: String,
+        data: String,
+        direction: CallDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyCall>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.calls_of(&data, direction).await
+        })
+    }
+
+    fn types(
+        &self,
+        provider: String,
+        data: String,
+        direction: TypeDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.types_of(&data, direction).await
         })
     }
 }

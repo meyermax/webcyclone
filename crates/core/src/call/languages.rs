@@ -6,7 +6,10 @@ use super::{Calls, Request, Started, running::Handle};
 use crate::{
     api::{
         BoxFuture, Handlers,
-        code_insight::{Highlight, InlayHint, TabStop},
+        code_insight::{
+            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, TabStop,
+            TypeDirection,
+        },
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
@@ -459,6 +462,55 @@ impl Calls {
             ask_insight(move |handler, provider| {
                 handler.inlay_hints(provider, asked.clone(), lines)
             }),
+        )
+    }
+
+    /// What a tree of calls or of types starts with: the function or the type whose name is at a position. The provider that
+    /// answers is the one to ask for the levels.
+    pub fn prepare_hierarchy(
+        &self,
+        document: &Document,
+        position: Position,
+        hierarchy: Hierarchy,
+    ) -> Result<Request<Option<Answer<Vec<HierarchyItem>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            hierarchy.feature(),
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.prepare_hierarchy(provider, place.clone(), hierarchy)
+            }),
+        )
+    }
+
+    /// The next level of a tree of calls; `data` is the one of an item of the tree.
+    pub fn hierarchy_calls(
+        &self,
+        provider: &str,
+        data: &str,
+        direction: CallDirection,
+    ) -> Result<Request<Vec<HierarchyCall>>, ApiError> {
+        let data = data.to_owned();
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.calls(provider, data.clone(), direction)),
+        )
+    }
+
+    /// The next level of a tree of types; `data` is the one of an item of the tree.
+    pub fn hierarchy_types(
+        &self,
+        provider: &str,
+        data: &str,
+        direction: TypeDirection,
+    ) -> Result<Request<Vec<HierarchyItem>>, ApiError> {
+        let data = data.to_owned();
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.types(provider, data.clone(), direction)),
         )
     }
 
