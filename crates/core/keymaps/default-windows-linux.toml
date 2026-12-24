@@ -576,6 +576,21 @@ command = "editor.find-previous-word-at-caret"
 keys = "ctrl-shift-f3"
 context = "editor"
 
+# Replace in Files of the reference (docs/decisions/0182), and the buttons of its window.
+[[bindings]]
+command = "editor.replace-in-files"
+keys = "ctrl-shift-r"
+
+[[bindings]]
+command = "editor.replace-match"
+keys = "alt-enter"
+context = "find-in-files && !editor"
+
+[[bindings]]
+command = "editor.replace-all"
+keys = "alt-shift-enter"
+context = "find-in-files && !editor"
+
 # The tool window Find (docs/decisions/0182): Rerun, and Close Active Tab of the reference.
 [[bindings]]
 command = "editor.find-rerun"

@@ -130,6 +130,9 @@ const FIND: Part = Part {
         "editor.find-whole-words",
         "editor.next-occurrence",
         "editor.previous-occurrence",
+        "editor.replace-all",
+        "editor.replace-in-files",
+        "editor.replace-match",
     ],
     macos: &[
         "alt-c editor.find-match-case",
@@ -140,6 +143,9 @@ const FIND: Part = Part {
         "ctrl-shift-f4 editor.find-close-tab",
         "alt-cmd-down editor.next-occurrence",
         "alt-cmd-up editor.previous-occurrence",
+        "cmd-shift-r editor.replace-in-files",
+        "alt-enter editor.replace-match",
+        "alt-shift-enter editor.replace-all",
     ],
     windows_linux: &[
         "alt-c editor.find-match-case",
@@ -150,6 +156,9 @@ const FIND: Part = Part {
         "ctrl-shift-f3 editor.find-previous-word-at-caret",
         "ctrl-f5 editor.find-rerun",
         "ctrl-shift-f4 editor.find-close-tab",
+        "ctrl-shift-r editor.replace-in-files",
+        "alt-enter editor.replace-match",
+        "alt-shift-enter editor.replace-all",
     ],
 };
 

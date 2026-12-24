@@ -14,7 +14,7 @@ use super::{NEEDLES, Window, window};
 
 impl Window {
     /// Looks for a text and hands what was found over to the tool window.
-    fn to_find_window(&mut self, query: &str) {
+    fn hand_over(&mut self, query: &str) {
         self.open();
         self.write(query);
         self.press("cmd-enter");
@@ -64,8 +64,8 @@ impl Window {
 #[test]
 fn n6_each_search_in_files_has_a_tab() {
     let mut window = window();
-    window.to_find_window("needle");
-    window.to_find_window("again");
+    window.hand_over("needle");
+    window.hand_over("again");
     assert_eq!(window.tabs(), [1, -2]);
     assert_eq!(window.says(&tab_key(1)).as_deref(), Some("“needle”"));
     let rows = window.rows(FIND_WINDOW);
@@ -83,7 +83,7 @@ fn n6_each_search_in_files_has_a_tab() {
     wait_until(&mut window.rt, "what was selected", |s| {
         s.tool_windows.selected_element(FIND_WINDOW) == chosen
     });
-    window.to_find_window("again");
+    window.hand_over("again");
     assert_eq!(window.tabs(), [1, -2], "the same search");
 
     let [tabs, all] = [TABS, ALL_TABS].map(|key| window.rect(key));
@@ -99,13 +99,13 @@ fn n6_each_search_in_files_has_a_tab() {
 fn n6_the_tabs_close_and_a_pinned_one_stays() {
     let mut window = window();
     for query in ["needle", "again", "menu", "line1"] {
-        window.to_find_window(query);
+        window.hand_over(query);
     }
     window.click(&close_key(4));
     assert_eq!(window.tabs(), [1, 2, -3]);
     window.click(&tab_key(1));
     window.execute(PIN_TAB, Vec::new());
-    window.to_find_window("needle");
+    window.hand_over("needle");
     assert_eq!(
         window.tabs(),
         [1, 2, 3, -5],
@@ -132,7 +132,7 @@ fn n6_the_tabs_close_and_a_pinned_one_stays() {
 #[test]
 fn n6_rerun_and_the_settings_of_a_search_in_files() {
     let mut window = window();
-    window.to_find_window("again");
+    window.hand_over("again");
     let before = window.rows(FIND_WINDOW);
     assert_eq!(before.len(), 3, "{before:?}");
     open_file(&mut window.rt, "docs/guide.md");
@@ -161,7 +161,7 @@ fn n6_rerun_and_the_settings_of_a_search_in_files() {
 #[test]
 fn n6_the_next_place_opens_from_the_editor() {
     let mut window = window();
-    window.to_find_window("needle");
+    window.hand_over("needle");
     press_keys(&mut window.rt, "enter");
     let mut places: Vec<_> = NEEDLES
         .iter()

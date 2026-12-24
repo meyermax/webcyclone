@@ -139,6 +139,20 @@ impl Preview {
         });
     }
 
+    /// The file was changed: it is read again with the next place. The text before stays until then.
+    pub fn forget(&mut self, path: &str) {
+        if let Shown::File(file) = &mut self.shown
+            && file.path == path
+        {
+            file.path.clear();
+            self.wanted = None;
+        }
+        if matches!(&self.reading, Some(reading) if reading.path == path) {
+            self.reading = None;
+            self.wanted = None;
+        }
+    }
+
     /// Takes the file that was read. Whether there is something new to draw.
     pub fn poll(&mut self) -> bool {
         let Some(reading) = &self.reading else {

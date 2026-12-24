@@ -17,17 +17,23 @@ use webcyclone_core::{
     testing::{plugin, search_source},
 };
 
-use super::{CARD, FindInFiles, QUERY, row_key, view};
+use super::{
+    CARD, FindInFiles, QUERY, REPLACE_ALL,
+    replace::{self, DETAIL, QUESTION},
+    row_key, view,
+};
 use crate::{
     editor::language::windows::FIND_WINDOW,
     find_window,
     testing::{
-        TestProject, focused, headless, press_keys, settle, type_text, until_open, wait_until,
+        TestProject, element_text, focused, headless, press_keys, settle, type_text, until_open,
+        wait_until,
     },
     window::State,
 };
 
-/// A source of text: for each query it finds a line in `first.ts` at once, and in `second.ts` when the test lets it.
+/// A source of text: for each query it finds a line in `first.ts` at once, and in `second.ts` when the test lets it; for
+/// `library` also one in a package, for `many` as many as it may.
 struct Source {
     results: SearchResults,
     gate: async_channel::Receiver<()>,
@@ -74,6 +80,16 @@ impl SearchHandler for Source {
             self.results.add(query.run, vec![line("first.ts", 3)])?;
             let _ = self.gate.recv().await;
             self.results.add(query.run, vec![line("second.ts", 0)])?;
+            if query.text == "library" {
+                let package = line("node_modules/x/index.ts", 0);
+                self.results.add(query.run, vec![package])?;
+            }
+            if query.text == "many" {
+                for part in 0..query.limit.div_ceil(1000) {
+                    let lines = (0..1000).map(|at| line("many.ts", part * 1000 + at));
+                    self.results.add(query.run, lines.collect())?;
+                }
+            }
             asked.has_ended = true;
             Ok(())
         })
@@ -304,4 +320,111 @@ fn n9_only_the_lines_in_sight_are_built() {
     assert!(rows > 3 && rows < 200, "{rows}");
     assert!(window.rt.find(&row_key(0)).is_some());
     assert!(window.rt.find(CARD).is_some());
+}
+
+impl Window {
+    /// Replace in Files with a query and what takes its place.
+    fn replacing(&mut self, query: &str) {
+        press_keys(&mut self.rt, "cmd-shift-r");
+        settle(&mut self.rt, 2);
+        self.paste(query);
+        self.until_lines(1);
+        press_keys(&mut self.rt, "tab");
+        self.paste("made");
+    }
+
+    /// The source says the rest to every search that waits, and the one of Replace All ends.
+    fn counted(&mut self) {
+        self.gate.try_send(()).unwrap();
+        self.gate.try_send(()).unwrap();
+        wait_until(&mut self.rt, "all the matches", |s| {
+            let dialog = &s.find_in_files;
+            dialog.replacing().is_asking() || !dialog.replacing().is_busy()
+        });
+        settle(&mut self.rt, 2);
+    }
+
+    fn reads(&self, key: &str, what: &str) -> bool {
+        element_text(&self.rt, key).is_some_and(|node| node.contains(what))
+    }
+
+    fn on_disk(&self, path: &str) -> String {
+        std::fs::read_to_string(self._project.root().join(path)).unwrap()
+    }
+}
+
+/// N11: Replace All before the search came to its end looks for all the matches first and asks then; another query
+/// meanwhile takes the question back.
+#[test]
+fn n11_replace_all_waits_for_every_match() {
+    let mut window = window();
+    window.replacing("found");
+    press_keys(&mut window.rt, "alt-shift-enter");
+    settle(&mut window.rt, 2);
+    assert_eq!(window.says(), "Counting the matches…");
+    assert!(window.rt.find(QUESTION).is_none());
+    window.counted();
+    assert!(window.reads(QUESTION, "Replace 2 matches in 2 files?"));
+    press_keys(&mut window.rt, "enter");
+    wait_until(&mut window.rt, "the end", |s| !s.find_in_files.is_open);
+    assert_eq!(window.on_disk("first.ts"), "a\nb\nc\n  const made = 1;\n");
+    assert_eq!(window.on_disk("second.ts"), "  const made = 1;\n");
+
+    window.replacing("made");
+    press_keys(&mut window.rt, "alt-shift-enter");
+    settle(&mut window.rt, 2);
+    assert!(window.dialog().replacing().is_busy());
+    press_keys(&mut window.rt, "shift-tab cmd-a");
+    window.paste("const");
+    settle(&mut window.rt, 2);
+    assert!(!window.dialog().replacing().is_busy());
+    assert!(window.rt.find(QUESTION).is_none());
+}
+
+/// N11: the files of a library stay as they are: Replace All says how many, Replace says that the file is not the
+/// person's own.
+#[test]
+fn n11_a_library_is_left_alone() {
+    let mut window = window();
+    window.replacing("library");
+    window.gate.try_send(()).unwrap();
+    window.until_lines(3);
+    press_keys(&mut window.rt, "alt-shift-enter");
+    settle(&mut window.rt, 2);
+    if window.rt.find(QUESTION).is_none() {
+        // The end of the search came after its last line.
+        window.counted();
+    }
+    assert!(window.reads(QUESTION, "Replace 2 matches in 2 files?"));
+    assert!(window.reads(DETAIL, "Not your own and left as they are: 1 file."));
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    assert!(window.dialog().is_open);
+    press_keys(&mut window.rt, "down down alt-enter");
+    settle(&mut window.rt, 2);
+    assert_eq!(
+        window.says(),
+        "node_modules/x/index.ts is not your own file: open it to change it"
+    );
+}
+
+/// N11: more matches than Replace All takes at once: it says so instead of changing a part of them.
+#[test]
+fn n11_too_many_matches_are_not_replaced_in_part() {
+    let mut window = window();
+    window.replacing("many");
+    window.gate.try_send(()).unwrap();
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    settle(&mut window.rt, 2);
+    crate::testing::click(&mut window.rt, REPLACE_ALL);
+    window.counted();
+    assert!(window.rt.find(QUESTION).is_none());
+    let count = replace::MOST;
+    assert!(
+        window
+            .says()
+            .starts_with(&format!("There are more than {count} lines"))
+    );
 }

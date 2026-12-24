@@ -17,6 +17,11 @@ show_history = "Show Search History"
 new_line = "New Line"
 next_of_word = "Find Next Occurrence of the Word at Caret"
 previous_of_word = "Find Previous Occurrence of the Word at Caret"
+# Replace in Files (docs/decisions/0182), its notification and the button of it.
+replace_in_files = "Replace in Files"
+undo_replace_in_files = "Undo Replace in Files"
+replaced_in_files = "%{done}"
+undo_replaced = "Undo"
 # The commands of the tool window Find (docs/decisions/0182).
 window_rerun = "Rerun Search"
 window_settings = "Search Settings…"

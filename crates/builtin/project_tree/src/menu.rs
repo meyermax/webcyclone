@@ -33,6 +33,8 @@ pub(crate) const PASTE_AS: &str = "project-tree.paste-as";
 const PASTE_NAME: &str = "project-tree.paste-name";
 /// Find in Files… in the directory of the row, of a file its directory (UI-68).
 pub(crate) const FIND_IN_DIRECTORY: &str = "project-tree.find-in-directory";
+/// Replace in Files… in the same directory.
+pub(crate) const REPLACE_IN_DIRECTORY: &str = "project-tree.replace-in-directory";
 pub(crate) const RENAME: &str = "project-tree.rename";
 /// What the field of the new name runs.
 pub(crate) const RENAME_TO: &str = "project-tree.rename-to";
@@ -58,6 +60,7 @@ const DELETE_FILE: &str = "editor.delete-file";
 const REVEAL_FILE: &str = "editor.reveal-file";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
 const FIND_IN_FILES: &str = "ui.find-in-files";
+const REPLACE_IN_FILES: &str = "editor.replace-in-files";
 const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
 const SHOW_CUT: &str = "ui.show-cut";
 
@@ -79,7 +82,7 @@ const KEYS: &str = "tool-window == project-tree.project && !editor && !terminal 
 const GROUPS: [(i32, &[&str]); 6] = [
     (10, &[NEW]),
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
-    (30, &[FIND_IN_DIRECTORY]),
+    (30, &[FIND_IN_DIRECTORY, REPLACE_IN_DIRECTORY]),
     (40, &[RENAME]),
     (50, &[DELETE]),
     (
@@ -90,8 +93,8 @@ const GROUPS: [(i32, &[&str]); 6] = [
 
 /// The keys of the keymap data the keymap of WebCyclone is made from (see NOTICE), by the definitions of their
 /// actions there: macOS, then Windows and Linux, the first of each the one the menu shows. Copy Path From Project
-/// Root and Reveal in Finder have none there; the ones of Find in Files are the ones of the window (`ui.find-in-files`),
-/// which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
+/// Root and Reveal in Finder have none there; the ones of Find in Files and Replace in Files are the ones of the window
+/// (`ui.find-in-files`, `editor.replace-in-files`), which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
 /// the menu of the reference shows; the data has Delete (`⌦`) first.
 const BINDINGS: [(&str, &[&str], &[&str]); 7] = [
     (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
@@ -130,6 +133,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         ),
         (PASTE, "commands.paste", IN_WINDOW),
         (FIND_IN_DIRECTORY, "commands.find_in_directory", IN_WINDOW),
+        (
+            REPLACE_IN_DIRECTORY,
+            "commands.replace_in_directory",
+            IN_WINDOW,
+        ),
         (RENAME, "commands.rename", NOT_THE_ROOT),
         (DELETE, "commands.delete", NOT_THE_ROOT),
         (
@@ -259,18 +267,9 @@ impl ProjectTree {
             RENAME_TO => self.rename_to(args).await,
             DELETE => self.with_element(args, DELETE_FILE),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
-            FIND_IN_DIRECTORY => {
-                let directory = self.directory_of(text(&args, ELEMENT));
-                let args = vec![Argument::new(DIRECTORY, directory)];
-                self.host.commands.execute(FIND_IN_FILES.into(), args)
-            }
-            OPEN_IN_TERMINAL => {
-                let directory = self.directory_of(text(&args, ELEMENT));
-                let args = vec![Argument::new(DIRECTORY, directory)];
-                self.host
-                    .commands
-                    .execute(NEW_TAB_IN_DIRECTORY.into(), args)
-            }
+            FIND_IN_DIRECTORY => self.in_directory(FIND_IN_FILES, &args),
+            REPLACE_IN_DIRECTORY => self.in_directory(REPLACE_IN_FILES, &args),
+            OPEN_IN_TERMINAL => self.in_directory(NEW_TAB_IN_DIRECTORY, &args),
             REVEAL_IN_FINDER => {
                 let path = text(&args, ELEMENT).unwrap_or_default();
                 let args = vec![Argument::new(PATH, path)];
@@ -278,6 +277,13 @@ impl ProjectTree {
             }
             _ => return None,
         })
+    }
+
+    /// Runs a command of the core with the directory of the row.
+    fn in_directory(&self, command: &str, args: &[Argument]) -> Result<(), ApiError> {
+        let directory = self.directory_of(text(args, ELEMENT));
+        let args = vec![Argument::new(DIRECTORY, directory)];
+        self.host.commands.execute(command.into(), args)
     }
 
     /// The directory of a row: itself, or the one of a file; the root without a row.

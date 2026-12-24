@@ -1,10 +1,10 @@
-//! What was looked for before, under a field of Find in Files (N10): the queries, which the search in the file has too,
-//! the masks and the directories. Alt+Down or the button of the field opens the list; the arrows go through it, Enter or
+//! What was looked for before, under a field of Find in Files (N10): the queries and the replacements, which the search in
+//! the file has too, the masks and the directories. Alt+Down or the button of the field opens the list; the arrows go through it, Enter or
 //! a press takes a text, Escape closes it.
 
 use rune::{El, KeyEvent};
 
-use super::{DIRECTORY_FIELD, FindInFiles, MASK_FIELD, QUERY, search};
+use super::{DIRECTORY_FIELD, FindInFiles, MASK_FIELD, QUERY, REPLACEMENT, search};
 use crate::{
     editor::find::{
         history::{Step, list, step},
@@ -17,6 +17,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Query,
+    Replacement,
     Mask,
     Directory,
 }
@@ -26,6 +27,7 @@ impl Field {
     fn key(self) -> &'static str {
         match self {
             Self::Query => QUERY,
+            Self::Replacement => REPLACEMENT,
             Self::Mask => MASK_FIELD,
             Self::Directory => DIRECTORY_FIELD,
         }
@@ -39,7 +41,7 @@ pub struct Open {
     selected: usize,
 }
 
-/// The masks and the directories that were used; the queries are the ones of the search in the file.
+/// The masks and the directories that were used; the queries and the replacements are the ones of the search in the file.
 #[derive(Default)]
 pub struct Kept {
     pub masks: Used,
@@ -50,6 +52,7 @@ fn texts(s: &State, field: Field) -> &[String] {
     let kept = &s.find_in_files.kept;
     match field {
         Field::Query => s.editor.parts.find.queries.all(),
+        Field::Replacement => s.editor.parts.find.replacements.all(),
         Field::Mask => kept.masks.all(),
         Field::Directory => kept.directories.all(),
     }
@@ -57,11 +60,15 @@ fn texts(s: &State, field: Field) -> &[String] {
 
 /// The field with the focus.
 pub fn focused(dialog: &FindInFiles) -> Field {
-    match (dialog.mask.focused, dialog.directory.focused) {
-        (true, _) => Field::Mask,
-        (_, true) => Field::Directory,
-        _ => Field::Query,
-    }
+    let is_in = |field: Field| match field {
+        Field::Query => dialog.query.focused,
+        Field::Replacement => dialog.replacement.focused,
+        Field::Mask => dialog.mask.focused,
+        Field::Directory => dialog.directory.focused,
+    };
+    let fields = [Field::Replacement, Field::Mask, Field::Directory];
+    let focused = fields.into_iter().find(|field| is_in(*field));
+    focused.unwrap_or(Field::Query)
 }
 
 /// Opens the list of a field, or closes it when it is open; the field gets the focus. Nothing without a text. Who looks
@@ -70,9 +77,7 @@ pub fn toggle(s: &mut State, field: Field) {
     let was_open = s.find_in_files.history.take();
     let is_empty = texts(s, field).is_empty();
     let dialog = &mut s.find_in_files;
-    dialog.query.focused = field == Field::Query;
-    dialog.mask.focused = field == Field::Mask;
-    dialog.directory.focused = field == Field::Directory;
+    dialog.focus(field);
     if !is_empty && was_open.is_none_or(|open| open.field != field) {
         dialog.history = Some(Open { field, selected: 0 });
         if field == Field::Mask && !std::mem::replace(&mut dialog.mask_on, true) {
@@ -106,6 +111,7 @@ fn take(s: &mut State, field: Field, at: usize) {
     dialog.history = None;
     let edit = match field {
         Field::Query => &mut dialog.query,
+        Field::Replacement => &mut dialog.replacement,
         Field::Mask => &mut dialog.mask,
         Field::Directory => &mut dialog.directory,
     };
@@ -128,7 +134,12 @@ pub fn remember(s: &mut State) {
     if let Some(directory) = &asked.options.directory {
         dialog.kept.directories.add(directory);
     }
-    s.editor.parts.find.queries.add(&asked.query);
+    let new = dialog.replaces.then(|| dialog.replacement.text.clone());
+    let used = &mut s.editor.parts.find;
+    used.queries.add(&asked.query);
+    if let Some(new) = new {
+        used.replacements.add(&new);
+    }
 }
 
 /// The open list under its field.

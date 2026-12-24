@@ -143,6 +143,24 @@ impl Live {
         }
     }
 
+    /// The line of a place was replaced (N11): it goes out of the list, and the ones after it in its file move with the
+    /// text, which has `added` lines more.
+    pub fn remove(&mut self, place: &Location, added: i64) {
+        let lines = &mut self.shown.lines;
+        lines.retain(|line| place_of(line) != Some(place));
+        for line in lines {
+            let SearchTarget::Location(at) = &mut line.target else {
+                continue;
+            };
+            if at.path == place.path && at.range.start.line > place.range.start.line {
+                for end in [&mut at.range.start, &mut at.range.end] {
+                    let line = i64::from(end.line) + added;
+                    end.line = u32::try_from(line).unwrap_or_default();
+                }
+            }
+        }
+    }
+
     /// Nothing is looked for any more, and nothing is shown.
     pub fn clear(&mut self) {
         *self = Self::default();

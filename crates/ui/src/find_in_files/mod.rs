@@ -5,9 +5,13 @@
 //!
 //! The texts, the options and the place of the window stay while the project is open: opened again, it looks for the
 //! same once more.
+//!
+//! Replace in Files (N11) is the same window with a field for what takes the place of the matches ([`replace`]).
 
 pub mod history;
 pub mod live;
+pub mod replace;
+pub mod rewrite;
 mod view;
 
 use std::cell::Cell;
@@ -20,8 +24,8 @@ use webcyclone_core::api::{
 
 pub use view::{
     CARD, CLOSE, DIRECTORIES, DIRECTORY_FIELD, IN_DIRECTORY, IN_PROJECT, LINES, MASK_FIELD,
-    MASK_ON, MASKS, MATCH_CASE, PREVIEW, QUERIES, QUERY, REGEX, STATUS, TO_FIND_WINDOW, TOP,
-    WHOLE_WORDS, row_key,
+    MASK_ON, MASKS, MATCH_CASE, PRESERVE_CASE, PREVIEW, QUERIES, QUERY, REGEX, REPLACE,
+    REPLACE_ALL, REPLACEMENT, REPLACEMENTS, STATUS, TO_FIND_WINDOW, TOP, WHOLE_WORDS, row_key,
 };
 
 use crate::{
@@ -33,6 +37,7 @@ use crate::{
     shell::Focus,
     window::{Done, State},
 };
+use history::Field;
 use live::{Asked, Live, place_of};
 
 #[cfg(test)]
@@ -79,6 +84,14 @@ pub struct FindInFiles {
     /// The open list of what was looked for before, and the masks and directories that are in them.
     history: Option<history::Open>,
     kept: history::Kept,
+    /// The window has the field of the replacement (N11).
+    pub replaces: bool,
+    pub replacement: TextEdit,
+    /// A replacement is written in the case of what it replaces.
+    pub keeps_case: bool,
+    /// What takes the place of the matches; `None` while it cannot be read, or nothing is looked for.
+    rewrite: Option<rewrite::Rewrite>,
+    replacing: replace::Replacing,
     /// Why the chosen line could not be opened.
     refusal: Option<String>,
     /// Where the person put the window; `None`: in the middle.
@@ -111,6 +124,11 @@ impl Default for FindInFiles {
             preview: Preview::new(PREVIEW, |s| Some(&mut s.find_in_files.preview)),
             history: None,
             kept: history::Kept::default(),
+            replaces: false,
+            replacement: TextEdit::new(""),
+            keeps_case: false,
+            rewrite: None,
+            replacing: replace::Replacing::default(),
             refusal: None,
             place: None,
             dragged_from: None,
@@ -166,8 +184,17 @@ impl FindInFiles {
             Switch::MatchCase => self.match_case,
             Switch::WholeWords => self.whole_words,
             Switch::Regex => self.is_regex,
-            Switch::InSelection | Switch::PreserveCase => false,
+            Switch::PreserveCase => self.keeps_case,
+            Switch::InSelection => false,
         }
+    }
+
+    /// The focus goes to a field.
+    fn focus(&mut self, field: Field) {
+        self.query.focused = field == Field::Query;
+        self.replacement.focused = field == Field::Replacement;
+        self.mask.focused = field == Field::Mask;
+        self.directory.focused = field == Field::Directory;
     }
 }
 
@@ -180,7 +207,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
                 Some(Value::Text(directory)) => Some(directory.clone()),
                 _ => None,
             };
-            open(s, directory, tx);
+            open(s, directory, false, tx);
             Done::Did(Ok(()))
         }
         OPEN_IN_FIND_WINDOW => Done::Did(open_in_find_window(s, tx)),
@@ -199,6 +226,7 @@ pub fn took(s: &mut State, command: &str) -> bool {
         find::MATCH_CASE => Switch::MatchCase,
         find::WHOLE_WORDS => Switch::WholeWords,
         find::REGEX => Switch::Regex,
+        find::PRESERVE_CASE => Switch::PreserveCase,
         _ => return false,
     };
     if !s.find_in_files.is_open {
@@ -227,11 +255,13 @@ fn selected_text(s: &State) -> Option<String> {
 }
 
 /// Opens the window with what is selected in the editor as the query (N10), or makes the one that is open ready for
-/// another query: what is typed takes the place of the last one. `directory`: where to look, from the root of the project; the root is the whole project.
-pub fn open(s: &mut State, directory: Option<String>, tx: &mut Tx) {
+/// another query: what is typed takes the place of the last one. `directory`: where to look, from the root of the project;
+/// the root is the whole project. `replaces`: with the field of the replacement (N11).
+pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut Tx) {
     let directory = directory.or_else(|| chosen_directory(s));
     let selected = selected_text(s);
     let dialog = &mut s.find_in_files;
+    dialog.replaces = replaces;
     if let Some(directory) = directory {
         dialog.scope = match directory.is_empty() {
             true => Scope::Project,
@@ -254,9 +284,7 @@ pub fn open(s: &mut State, directory: Option<String>, tx: &mut Tx) {
     }
     let all = dialog.query.text.len();
     dialog.query.set_selection(0, all);
-    dialog.query.focused = true;
-    dialog.mask.focused = false;
-    dialog.directory.focused = false;
+    dialog.focus(Field::Query);
     dialog.history = None;
     search(s);
 }
@@ -273,7 +301,8 @@ pub fn open_with(s: &mut State, asked: &Asked, tx: &mut Tx) {
     if dialog.mask_on {
         dialog.mask = TextEdit::new(options.files.join(", "));
     }
-    open(s, Some(options.directory.clone().unwrap_or_default()), tx);
+    let directory = options.directory.clone().unwrap_or_default();
+    open(s, Some(directory), false, tx);
 }
 
 /// Closes the window and cancels its search; the focus goes back where it was.
@@ -284,6 +313,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     }
     history::remember(s);
     let dialog = &mut s.find_in_files;
+    replace::closes(dialog);
     dialog.history = None;
     dialog.live.clear();
     dialog.selected = None;
@@ -301,15 +331,20 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 fn search(s: &mut State) {
     let dialog = &mut s.find_in_files;
     dialog.refusal = None;
-    let asked = dialog.asked();
-    if asked.as_ref() == dialog.live.asked() {
-        return;
+    dialog.read_replacement();
+    if dialog.asked().as_ref() != dialog.live.asked() {
+        dialog.is_new = true;
+        again(s);
     }
-    match (asked, &s.project) {
+}
+
+/// Looks for the same once more: the files changed.
+fn again(s: &mut State) {
+    let dialog = &mut s.find_in_files;
+    match (dialog.asked(), &s.project) {
         (Some(asked), Some(project)) => dialog.live.start(asked, LIMIT, project, &s.bell),
         _ => dialog.live.clear(),
     }
-    dialog.is_new = true;
     take_lines(s);
 }
 
@@ -323,7 +358,10 @@ fn take_lines(s: &mut State) {
     let kept = lines
         .iter()
         .position(|line| chosen.is_some() && place_of(line) == chosen.as_ref());
-    let selected = kept.or((!lines.is_empty()).then_some(0));
+    // The place is gone: the one that has its number now.
+    let number = dialog.selected.filter(|_| !is_first).unwrap_or(0);
+    let last = lines.len().checked_sub(1);
+    let selected = kept.or(last.map(|last| number.min(last)));
     dialog.reveal |= selected != dialog.selected;
     dialog.selected = selected;
     dialog.version += 1;
@@ -407,7 +445,8 @@ fn turn(s: &mut State, switch: Switch) {
         Switch::MatchCase => &mut dialog.match_case,
         Switch::WholeWords => &mut dialog.whole_words,
         Switch::Regex => &mut dialog.is_regex,
-        Switch::InSelection | Switch::PreserveCase => return,
+        Switch::PreserveCase => &mut dialog.keeps_case,
+        Switch::InSelection => return,
     };
     *on = !*on;
     search(s);
@@ -417,8 +456,10 @@ fn turn(s: &mut State, switch: Switch) {
 fn turn_mask(s: &mut State) {
     let dialog = &mut s.find_in_files;
     dialog.mask_on = !dialog.mask_on;
-    dialog.mask.focused = dialog.mask_on;
-    dialog.query.focused = !dialog.mask_on;
+    dialog.focus(match dialog.mask_on {
+        true => Field::Mask,
+        false => Field::Query,
+    });
     search(s);
 }
 
@@ -426,8 +467,10 @@ fn turn_mask(s: &mut State) {
 fn look_in(s: &mut State, scope: Scope) {
     let dialog = &mut s.find_in_files;
     dialog.scope = scope;
-    dialog.directory.focused = scope == Scope::Directory;
-    dialog.query.focused = scope == Scope::Project;
+    dialog.focus(match scope {
+        Scope::Directory => Field::Directory,
+        Scope::Project => Field::Query,
+    });
     search(s);
 }
 
@@ -450,6 +493,18 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if is_plain => close(s, tx),
         Key::Down if event.mods == Mods::ALT => {
             history::toggle(s, history::focused(&s.find_in_files));
+        }
+        // From what is looked for to what takes its place and back, past the switches between them.
+        Key::Tab if s.find_in_files.replaces && matches!(event.mods, Mods::NONE | Mods::SHIFT) => {
+            let dialog = &mut s.find_in_files;
+            let (from, to) = match event.mods.shift {
+                false => (Field::Query, Field::Replacement),
+                true => (Field::Replacement, Field::Query),
+            };
+            if history::focused(dialog) != from {
+                return false;
+            }
+            dialog.focus(to);
         }
         // The field would take them: Alt and a letter types a sign.
         Key::Enter => return palettes::on_key(s, event, tx),
@@ -483,15 +538,18 @@ fn drag(s: &mut State, drag: &mut Drag) {
 
 /// The start of a frame: what the search said, the file of the preview. Whether the window changed.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    // What was asked to be replaced ends without the window too.
+    let mut changed = replace::poll(s, now, tx);
     let dialog = &mut s.find_in_files;
     if !dialog.is_open {
-        return false;
+        return changed;
     }
-    let mut changed = dialog.live.drain(now);
+    let came = dialog.live.drain(now);
+    changed |= came;
     if let Some(until) = dialog.live.waits_until() {
         tx.wake_at(until);
     }
-    if changed {
+    if came {
         take_lines(s);
     }
     let dialog = &mut s.find_in_files;

@@ -1,6 +1,6 @@
 //! How Find in Files looks (N9, UI-21): from the top the title with how much was found and the masks of files, by which
-//! the mouse moves the window; the query with its switches; where to look; the lines, each with its file and its number
-//! at the right; the code of the chosen line; Open in Find Window.
+//! the mouse moves the window; the query with its switches; in Replace in Files what takes its place (N11); where to look;
+//! the lines, each with its file and its number at the right; the code of the chosen line; the buttons.
 
 use rune::{
     Color, Cx, Drag, El, GrowthSpec, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Transition,
@@ -17,6 +17,7 @@ use super::{
     CONTEXT, FindInFiles, LIMIT, Scope,
     history::{self, Field},
     live::place_of,
+    replace,
 };
 use crate::{
     code_preview,
@@ -51,6 +52,11 @@ pub const QUERY: &str = "find-in-files-query";
 pub const MATCH_CASE: &str = "find-in-files-match-case";
 pub const WHOLE_WORDS: &str = "find-in-files-whole-word";
 pub const REGEX: &str = "find-in-files-regular-expression";
+pub const REPLACEMENT: &str = "find-in-files-replacement";
+pub const REPLACEMENTS: &str = "find-in-files-replacements";
+pub const PRESERVE_CASE: &str = "find-in-files-preserve-case";
+pub const REPLACE: &str = "find-in-files-replace";
+pub const REPLACE_ALL: &str = "find-in-files-replace-all";
 pub const IN_PROJECT: &str = "find-in-files-in-project";
 pub const IN_DIRECTORY: &str = "find-in-files-in-directory";
 pub const DIRECTORY_FIELD: &str = "find-in-files-directory";
@@ -102,7 +108,11 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     let [x, y, w, h] = rect(dialog, [width, height]);
     dialog.drawn.set(([x, y, w, h], [width, height]));
-    let title = t!("commands.find_in_files").into_owned();
+    let title = match dialog.replaces {
+        true => t!("find_in_files.replace_title"),
+        false => t!("commands.find_in_files"),
+    };
+    let title = title.into_owned();
     let card = surface::card(look.editor_card(), look);
     let card = surface::springs_in(card, Transition::scale(0.97))
         .key(CARD)
@@ -114,10 +124,11 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
         .modal_tx(true, |s: &mut State, tx: &mut Tx| super::close(s, tx))
         .child(top(dialog, title, look))
         .child(query(s, dialog))
+        .children(dialog.replaces.then(|| replacement(s, dialog)))
         .child(scope(dialog, look))
         .child(lines(s, dialog))
         .child(code_preview::view(s, &dialog.preview).grow(1. - LINES_SHARE))
-        .child(bottom(s, look));
+        .child(bottom(s, dialog, look));
     let card = match super::is_private(s.project.as_ref()) {
         true => card.test_id(PRIVATE),
         false => card,
@@ -126,6 +137,7 @@ pub(super) fn layer(s: &State, cx: &mut Cx<State>) -> El {
     surface::dimmed("find-in-files-layer", look)
         .child(card)
         .children(history::overlay(s))
+        .children(replace::question(s))
 }
 
 /// The button of a field that shows what was looked for before (N10).
@@ -223,6 +235,12 @@ pub(super) fn status(dialog: &FindInFiles) -> (String, bool) {
     if let Some(refusal) = &dialog.refusal {
         return (refusal.clone(), true);
     }
+    if let Some(says) = dialog.replacing.says() {
+        return (says, false);
+    }
+    if dialog.is_wrong_replacement() {
+        return (t!("editor.find.bad_replacement").into_owned(), true);
+    }
     let live = &dialog.live;
     let found = live.shown();
     if let Some(error) = &found.error {
@@ -300,6 +318,24 @@ fn query(s: &State, dialog: &FindInFiles) -> El {
         .child(switch(s, dialog, WHOLE_WORDS, Switch::WholeWords))
         .child(switch(s, dialog, REGEX, Switch::Regex));
     line(look).child(field)
+}
+
+/// What takes the place of what is found (N11).
+fn replacement(s: &State, dialog: &FindInFiles) -> El {
+    let look = &s.look;
+    let label = t!("editor.find.replacement").into_owned();
+    let hint = t!("editor.find.replacement_placeholder").into_owned();
+    let input = field(REPLACEMENT, &dialog.replacement, label, hint, look)
+        .on_edit_opt(|s: &mut State| Some(&mut s.find_in_files.replacement));
+    let field = surface::field_box(dialog.is_wrong_replacement(), look)
+        .w_full()
+        .pr(4.)
+        .gap(2.)
+        .preserve_focus_on_press(true)
+        .child(input)
+        .child(before(REPLACEMENTS, Field::Replacement, look))
+        .child(switch(s, dialog, PRESERVE_CASE, Switch::PreserveCase));
+    line(look).pt(6.).child(field)
 }
 
 fn switch(s: &State, dialog: &FindInFiles, key: &str, switch: Switch) -> El {
@@ -482,8 +518,39 @@ fn place_label(line: &SearchResult) -> String {
     }
 }
 
-/// The button at the bottom.
-fn bottom(s: &State, look: &Look) -> El {
+/// A button of the replacement.
+fn replaces(dialog: &FindInFiles, key: &str, command: &'static str, look: &Look) -> El {
+    let pressed = TxHandler::new(move |s: &mut State, tx: &mut Tx| {
+        // The same as with the keys of the command.
+        let _ = replace::run(s, command, &[], tx);
+    });
+    let button = surface::button(key, says(command), Face::Plain, look, pressed);
+    surface::small(button)
+        .preserve_focus_on_press(true)
+        .disabled(!dialog.can_replace())
+}
+
+fn says(command: &str) -> String {
+    match command {
+        find::REPLACE_MATCH => t!("find_in_files.replace").into_owned(),
+        _ => title(command),
+    }
+}
+
+/// The buttons at the bottom.
+fn bottom(s: &State, dialog: &FindInFiles, look: &Look) -> El {
+    let shows_buttons = dialog.replaces;
+    let buttons = [
+        (REPLACE_ALL, find::REPLACE_ALL),
+        (REPLACE, find::REPLACE_MATCH),
+    ];
+    let buttons = buttons.into_iter().filter(|_| shows_buttons);
+    let buttons = buttons.map(|(key, command)| {
+        let keys = keys_of(s, command).map(|keys| label(&keys));
+        let plates = keys.map(|keys| surface::key_plates(&keys, look).a11y_hidden());
+        let button = replaces(dialog, key, command, look);
+        row().gap(6.).center_y().children(plates).child(button)
+    });
     let says = t!("commands.open_in_find_window").into_owned();
     let keys = keys_of(s, OPEN_IN_FIND_WINDOW).map(|keys| label(&keys));
     let pressed = TxHandler::new(|s: &mut State, tx: &mut Tx| {
@@ -504,6 +571,7 @@ fn bottom(s: &State, look: &Look) -> El {
         .h(BAR)
         .justify_end()
         .border_sides([1., 0., 0., 0.], look.border())
+        .children(buttons)
         .children(keys.map(|keys| surface::key_plates(&keys, look).a11y_hidden()))
         .child(to_window)
 }

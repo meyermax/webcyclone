@@ -189,6 +189,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Paste File",
         "—",
         "Find in Files…",
+        "Replace in Files…",
         "—",
         "Rename File…",
         "—",

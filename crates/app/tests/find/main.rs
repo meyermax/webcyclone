@@ -7,6 +7,7 @@
 #![cfg(feature = "builtin-search")]
 
 mod history;
+mod replace;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;

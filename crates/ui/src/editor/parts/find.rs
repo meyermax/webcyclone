@@ -23,12 +23,15 @@ pub(super) const PART: Part = Part {
     name: "find",
     strings: include_str!("../../../locales/editor/find.en.toml"),
     contributions,
-    run: |s, command, _, tx| {
+    run: |s, command, args, tx| {
         if command == SHOW_USAGES {
             crate::show_usages::run(s, tx);
             return Some(Ok(()));
         }
         if let Some(did) = crate::find_window::run(s, command, tx) {
+            return Some(did);
+        }
+        if let Some(did) = crate::find_in_files::replace::run(s, command, args, tx) {
             return Some(did);
         }
         // The switches and the history are the ones of Find in Files while its window is open.
@@ -61,5 +64,6 @@ fn contributions() -> Vec<Contribution> {
     let commands = find::COMMANDS.iter().chain(&crate::find_window::COMMANDS);
     commands
         .map(|(id, title, condition)| language_command(id, title, Some(condition)))
+        .chain(crate::find_in_files::replace::contributions())
         .collect()
 }
