@@ -58,11 +58,14 @@ pub enum Leads {
     },
 }
 
+/// What is underlined, and where it leads.
+pub type Place = (Offsets<usize>, Leads);
+
 /// An answer about a name, as its task says it.
 #[derive(Debug)]
 pub struct Found {
     /// What is underlined, and where it leads; `None`: nowhere.
-    pub leads: Option<(Offsets<usize>, Leads)>,
+    pub leads: Option<Place>,
     /// Nothing more comes.
     pub is_last: bool,
 }
@@ -74,7 +77,7 @@ pub struct Link {
     pointer: Option<usize>,
     asking: Option<(Name, Question)>,
     /// What was found out about the name asked about last.
-    known: Option<(Name, Option<(Offsets<usize>, Leads)>)>,
+    known: Option<(Name, Option<Place>)>,
     /// Whether what is written at the caret is a file, for Go to Declaration.
     going: Option<Question>,
 }
@@ -136,18 +139,26 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>) {
     look_at_the_name(editor);
 }
 
-/// What is written at a byte of the text in front, with the files it may mean.
-fn written_at(
-    editor: &Editor,
-    here: &Here,
-    structure: &Structure,
-    at: usize,
-) -> Option<(Offsets<usize>, Written, Arc<ProjectPaths>, Vec<PathBuf>)> {
+/// What is written at a place of the text in front, with the files it may mean.
+struct Mark {
+    range: Offsets<usize>,
+    what: Written,
+    paths: Arc<ProjectPaths>,
+    files: Vec<PathBuf>,
+}
+
+/// What is written at a byte of the text in front.
+fn written_at(editor: &Editor, here: &Here, structure: &Structure, at: usize) -> Option<Mark> {
     let paths = editor.link.as_ref()?.paths.clone();
     let name = &here.record.path;
     let (range, what) = written::written_at(structure, name, &here.text, at)?;
     let files = written::candidates(&paths, name, &what);
-    Some((range, what, paths, files))
+    Some(Mark {
+        range,
+        what,
+        paths,
+        files,
+    })
 }
 
 /// Asks about the name under the pointer when the key is held, once for a name.
@@ -167,7 +178,7 @@ fn look_at_the_name(editor: &mut Editor) {
         .filter(|character| is_part_of_a_name(*character))
         .map(|_| word_start(&here.text, at)..word_end(&here.text, at));
     // A name in a string is asked about by itself: when the string is no file, the language may know the name.
-    let whole = written.as_ref().map(|(range, ..)| range.clone());
+    let whole = written.as_ref().map(|written| written.range.clone());
     let Some(range) = word.clone().or(whole) else {
         return;
     };
@@ -180,7 +191,12 @@ fn look_at_the_name(editor: &mut Editor) {
     let link = &mut editor.language.link;
     link.known = None;
     link.asking = None;
-    if let Some((range, Written::Address(address), ..)) = written {
+    if let Some(Mark {
+        range,
+        what: Written::Address(address),
+        ..
+    }) = written
+    {
         link.known = Some((name, Some((range, Leads::Page(address)))));
         return;
     }
@@ -199,10 +215,10 @@ fn look_at_the_name(editor: &mut Editor) {
     };
     let question = questions.ask(|say| async move {
         let said = |leads, is_last| Said::Link(Found { leads, is_last });
-        if let Some((range, _, paths, files)) = written
-            && let Some(file) = written::first_file(&paths, &files)
+        if let Some(written) = written
+            && let Some(file) = written::first_file(&written.paths, &written.files)
         {
-            return said(Some((range, Leads::File(file))), true);
+            return said(Some((written.range, Leads::File(file))), true);
         }
         let Some((request, position, word)) = request else {
             return said(None, true);
@@ -280,7 +296,13 @@ pub(super) fn go(editor: &mut Editor) {
         };
         written_at(editor, &here, &structure, here.caret)
     });
-    let Some((range, what, paths, files)) = written else {
+    let Some(Mark {
+        range,
+        what,
+        paths,
+        files,
+    }) = written
+    else {
         return tools::go_to(editor, Target::Declaration);
     };
     // Only a person opens a page ([`run`], [`press`]).

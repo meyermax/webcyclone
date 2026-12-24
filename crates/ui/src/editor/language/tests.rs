@@ -444,7 +444,6 @@ fn rs1_nav2_the_signature_follows_the_call() {
     let (_project, mut rt, language) = window("\n\n\nadd", answers);
     typed(&mut rt, "(");
     answered(&mut rt);
-    let label = "add(left: number, right: number): number";
     let active = |rt: &Runtime<State>| {
         let (label, active) = rt.state.editor.language.signature()?;
         Some(label[active?].to_owned())

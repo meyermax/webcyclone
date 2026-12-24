@@ -480,7 +480,7 @@ fn item_view(
 fn signature_view(s: &State) -> Option<El> {
     let look = &s.look;
     let language = &s.editor.language;
-    let (label, active) = language.signature()?;
+    let (_, active) = language.signature()?;
     let help = language.signature.as_ref()?;
     let (count, chosen) = (help.signatures.len(), help.active_signature as usize);
     let signature = help.signatures.get(chosen)?;
