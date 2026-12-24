@@ -153,6 +153,47 @@ pub mod clipboard {
     }
 }
 
+/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them.
+///
+/// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
+/// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
+/// was built before them is linked as it was.
+///
+/// The rules of `languages` hold: the core asks the providers of the language that have the feature, in their order, until
+/// one has something to say; the positions of an answer belong to the version of the document in the request.
+pub mod code_insight {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum HighlightKind {
+        /// The name is read, or the server does not say what is done with it.
+        Read,
+        /// It is declared there or gets a value.
+        Write,
+    }
+
+    /// A use of the name at a place, in the same document.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Highlight {
+        pub range: super::text::Range,
+        pub kind: HighlightKind,
+    }
+}
+
+/// What a built-in plugin with a `languages.language-provider` implements for the feature `document-highlights`.
+/// `provider` is the id of the contribution. The limit is 5 s: it is asked while the caret moves.
+pub mod code_insight_handler {
+    pub trait CodeInsightHandler: Send + Sync + 'static {
+        /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
+        fn highlights(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::Highlight>, super::errors::ApiError>,
+        >;
+    }
+}
+
 /// What a plugin with commands implements.
 pub mod command_handler {
     pub trait CommandHandler: Send + Sync + 'static {
@@ -1069,6 +1110,9 @@ pub mod languages {
         /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
         /// `locate` with `implementation`.
         LineMarks,
+        /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
+        /// asks every server that knows them.
+        DocumentHighlights,
     }
 
     /// What a plugin knows about the code in some languages; the core asks it with the functions of
@@ -3368,6 +3412,58 @@ pub mod plugin {
     /// The handlers a plugin implements: only the ones its contributions need.
     #[derive(Clone, Default)]
     pub struct Exports {
+        pub command_handler: Option<Arc<dyn super::command_handler::CommandHandler>>,
+        pub settings_handler: Option<Arc<dyn super::settings_handler::SettingsHandler>>,
+        pub tool_window_handler: Option<Arc<dyn super::tool_window_handler::ToolWindowHandler>>,
+        pub document_handler: Option<Arc<dyn super::document_handler::DocumentHandler>>,
+        pub project_handler: Option<Arc<dyn super::project_handler::ProjectHandler>>,
+        pub language_handler: Option<Arc<dyn super::language_handler::LanguageHandler>>,
+        pub search_handler: Option<Arc<dyn super::search_handler::SearchHandler>>,
+        pub background_handler: Option<Arc<dyn super::background_handler::BackgroundHandler>>,
+        pub vcs_handler: Option<Arc<dyn super::vcs_handler::VcsHandler>>,
+        pub pick_list_handler: Option<Arc<dyn super::pick_list_handler::PickListHandler>>,
+        pub terminal_handler: Option<Arc<dyn super::terminal_handler::TerminalHandler>>,
+    }
+}
+
+/// What a built-in plugin calls and implements: the contract, and the handlers that only built-in plugins have. The engine
+/// module and the SDK are made from `plugin`, so what is added here changes nothing for a third-party plugin.
+pub mod built_in {
+    use std::sync::Arc;
+
+    /// The services of the host that a plugin calls.
+    #[derive(Clone)]
+    pub struct Imports {
+        pub documents: Arc<dyn super::documents::Documents>,
+        pub diagnostics: Arc<dyn super::diagnostics::Diagnostics>,
+        pub commands: Arc<dyn super::commands::Commands>,
+        pub settings: Arc<dyn super::settings::Settings>,
+        pub tool_windows: Arc<dyn super::tool_windows::ToolWindows>,
+        pub project: Arc<dyn super::project::Project>,
+        pub search: Arc<dyn super::search::Search>,
+        pub status_bar: Arc<dyn super::status_bar::StatusBar>,
+        pub notifications: Arc<dyn super::notifications::Notifications>,
+        pub background: Arc<dyn super::background::Background>,
+        pub processes: Arc<dyn super::processes::Processes>,
+        pub downloads: Arc<dyn super::downloads::Downloads>,
+        pub native_views: Arc<dyn super::native_views::NativeViews>,
+        pub vcs: Arc<dyn super::vcs::Vcs>,
+        pub pick_lists: Arc<dyn super::pick_lists::PickLists>,
+        pub dialogs: Arc<dyn super::dialogs::Dialogs>,
+        pub terminals: Arc<dyn super::terminals::Terminals>,
+        pub system: Arc<dyn super::system::System>,
+        pub storage: Arc<dyn super::storage::Storage>,
+        pub clipboard: Arc<dyn super::clipboard::Clipboard>,
+        pub secrets: Arc<dyn super::secrets::Secrets>,
+        pub leaving: Arc<dyn super::leaving::Leaving>,
+        pub decorations: Arc<dyn super::decorations::Decorations>,
+        pub plugins: Arc<dyn super::plugins::Plugins>,
+    }
+
+    /// The handlers a plugin implements: only the ones its contributions need.
+    #[derive(Clone, Default)]
+    pub struct Exports {
+        pub code_insight_handler: Option<Arc<dyn super::code_insight_handler::CodeInsightHandler>>,
         pub command_handler: Option<Arc<dyn super::command_handler::CommandHandler>>,
         pub settings_handler: Option<Arc<dyn super::settings_handler::SettingsHandler>>,
         pub tool_window_handler: Option<Arc<dyn super::tool_window_handler::ToolWindowHandler>>,
