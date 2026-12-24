@@ -24,7 +24,8 @@ use webcyclone_core::api::{
 use webcyclone_view_api::MainThreadCommands;
 
 use super::{
-    BACK, ELEMENT, FILE_STRUCTURE, FORWARD, IN_THE_WINDOW, STRUCTURE, STRUCTURE_EXPAND_ALL,
+    BACK, ELEMENT, FILE_STRUCTURE, FORWARD, IN_THE_WINDOW, LAST_EDIT_LOCATION, NEXT_EDIT_LOCATION,
+    NEXT_METHOD, PREVIOUS_METHOD, SELECT_IN, STRUCTURE, STRUCTURE_EXPAND_ALL,
     STRUCTURE_FIND_USAGES, STRUCTURE_IMPLEMENTATIONS, STRUCTURE_JUMP, STRUCTURE_OPTIONS,
     STRUCTURE_RENAME, TOGGLE_STRUCTURE, element_of, is_window_command, options,
     structure::{Shown, lock, nodes, place_of},
@@ -86,12 +87,12 @@ pub fn plugin(host: &Host, main_thread: MainThreadCommands) -> (Plugin, Parts) {
 fn condition_of(command: &str) -> Option<String> {
     match command {
         // For where documents are: an editor, or a tool window next to them.
-        BACK | FORWARD => Some(format!(
+        BACK | FORWARD | SELECT_IN | LAST_EDIT_LOCATION | NEXT_EDIT_LOCATION => Some(format!(
             "{} || {}",
             key_contexts::EDITOR,
             key_contexts::TOOL_WINDOW
         )),
-        FILE_STRUCTURE => Some(key_contexts::EDITOR.to_owned()),
+        FILE_STRUCTURE | NEXT_METHOD | PREVIOUS_METHOD => Some(key_contexts::EDITOR.to_owned()),
         STRUCTURE_OPTIONS | STRUCTURE_EXPAND_ALL => Some(IN_STRUCTURE.to_owned()),
         id if is_of_a_row(id) => Some(IN_STRUCTURE.to_owned()),
         // The Switcher and a closed tab are for anywhere in the window: a tab can be closed from a tool window, and the

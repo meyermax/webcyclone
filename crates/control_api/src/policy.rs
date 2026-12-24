@@ -395,6 +395,16 @@ pub const CLOSED: &[Closed] = &[
         "documents.list names the open documents; editor.open-file opens one",
     ),
     asks(
+        "navigation.recently-changed-files",
+        CHOOSE,
+        "documents.list names the open documents; editor.open-file opens one",
+    ),
+    asks(
+        "navigation.recent-locations",
+        CHOOSE,
+        "read the files yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "navigation.switcher",
         CHOOSE,
         "documents.list names the open documents; editor.open-file opens one",
@@ -413,6 +423,11 @@ pub const CLOSED: &[Closed] = &[
         "navigation.structure-rename",
         "opens a field where a person types the new name",
         "edit the files yourself",
+    ),
+    asks(
+        "navigation.select-in",
+        CHOOSE,
+        "project-tree.select-path with `path` shows a file in the tree",
     ),
     asks(
         "app.open-project",
