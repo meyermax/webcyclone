@@ -7,6 +7,7 @@ use rune::{Key, Mods, PhysicalInput, PointerButton, Runtime};
 use webcyclone_core::ContextKeys;
 
 use super::{
+    drag::{GAP_KEY, SPLIT_KEY},
     overlay::{MENU, TYPED, item_key},
     popup::Line,
     room,
@@ -15,7 +16,7 @@ use crate::{
     editor::{
         closing::ask_to_close,
         parts,
-        splits::commands::SPLIT_RIGHT,
+        splits::{commands::SPLIT_RIGHT, view::group_key},
         tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
@@ -701,4 +702,195 @@ fn e25_a_double_click_on_a_tab_hides_the_tool_windows() {
     let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
     double_click(&mut rt);
     assert_eq!(open(&rt), before);
+}
+
+/// Presses a tab and moves the pointer in steps, without letting it go.
+fn drag_to(rt: &mut Runtime<State>, tab: &str, (x, y): (f32, f32)) {
+    let (from_x, from_y) = middle(rt, &tab_key(id_of(rt, tab)));
+    rt.pointer_down(from_x, from_y);
+    for step in 1..=4 {
+        let part = step as f32 / 4.;
+        rt.pointer_move(from_x + (x - from_x) * part, from_y + (y - from_y) * part);
+        settle(rt, 1);
+    }
+}
+
+fn drop_at(rt: &mut Runtime<State>, (x, y): (f32, f32)) {
+    rt.pointer_up(x, y);
+    settle(rt, 2);
+    assert_eq!(rt.state.editor.parts.tabs.target, None);
+    assert!(rt.find(GAP_KEY).is_none() && rt.find(SPLIT_KEY).is_none());
+}
+
+/// A point of the left half of a tab, or of the right one.
+fn half(rt: &Runtime<State>, tab: &str, is_right: bool) -> (f32, f32) {
+    let [x, y, width, height] = element(rt, &tab_key(id_of(rt, tab))).rect;
+    let part = if is_right { 0.8 } else { 0.2 };
+    (x + width * part, y + height / 2.)
+}
+
+/// ED-11: a tab that is dragged along its bar goes into the gap it is dropped at, which a line shows, and to the front;
+/// beside itself nothing changes, and no line says that something would.
+#[test]
+fn e25_a_tab_is_dragged_along_its_bar() {
+    let project = files(&["a.ts", "b.ts", "c.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    let line = |rt: &Runtime<State>| rt.find(GAP_KEY).map(|_| element(rt, GAP_KEY).rect);
+
+    let to = half(&rt, "b.ts", true);
+    drag_to(&mut rt, "a.ts", to);
+    let after_b = element(&rt, &tab_key(id_of(&rt, "c.ts"))).rect[0];
+    let shown = line(&rt).expect("the line of the gap");
+    assert!((shown[0] - after_b).abs() < 2., "{shown:?} at {after_b}");
+    assert_eq!(names(&rt), ["a.ts", "b.ts", "c.ts"], "not dropped yet");
+    drop_at(&mut rt, to);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("b.ts a.ts c.ts".into(), "a.ts")
+    );
+
+    // After the last one the line is at its right side.
+    let to = half(&rt, "c.ts", true);
+    drag_to(&mut rt, "b.ts", to);
+    let [x, _, width, _] = element(&rt, &tab_key(id_of(&rt, "c.ts"))).rect;
+    let shown = line(&rt).expect("the line of the gap");
+    assert!((shown[0] + shown[2] - x - width).abs() < 2., "{shown:?}");
+    drop_at(&mut rt, to);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts c.ts b.ts".into(), "b.ts")
+    );
+
+    // The left half of the next tab is the gap the tab is beside already.
+    let to = half(&rt, "c.ts", false);
+    drag_to(&mut rt, "a.ts", to);
+    assert_eq!(line(&rt), None);
+    drop_at(&mut rt, to);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts c.ts b.ts".into(), "a.ts")
+    );
+}
+
+/// ED-11: Escape, and a tab that is let go where there is no bar, leave the tabs as they are.
+#[test]
+fn e25_a_tab_that_is_not_dropped_on_a_bar_stays() {
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    let to = half(&rt, "b.ts", true);
+    drag_to(&mut rt, "a.ts", to);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    drop_at(&mut rt, to);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts b.ts".into(), "b.ts")
+    );
+    let text = middle(&rt, "editors");
+    drag_to(&mut rt, "a.ts", text);
+    assert!(
+        rt.find(SPLIT_KEY).is_none(),
+        "the only split has it already"
+    );
+    drop_at(&mut rt, text);
+    assert_eq!(
+        (names(&rt).join(" "), front(&rt)),
+        ("a.ts b.ts".into(), "b.ts")
+    );
+}
+
+/// ED-11, E26: a tab goes into the bar of another split, at the gap, or beside the tab in front there when it is dropped
+/// on the text; the tab of the same file that was there closes, and so does the split that has no tabs any more.
+#[test]
+fn e25_a_tab_is_dragged_into_another_split() {
+    let project = files(&["a.ts", "b.ts", "c.ts", "d.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    done(&mut rt, SPLIT_RIGHT);
+    open(&mut rt, "d.ts");
+    settle(&mut rt, 4);
+    let shown = |rt: &Runtime<State>| rt.state.editor.groups_shown();
+    assert_eq!(shown(&rt), "[a.ts b.ts c.ts*] | [c.ts d.ts*!]");
+
+    let to = half(&rt, "d.ts", false);
+    drag_to(&mut rt, "a.ts", to);
+    assert!(rt.find(GAP_KEY).is_some());
+    drop_at(&mut rt, to);
+    assert_eq!(shown(&rt), "[b.ts c.ts*] | [c.ts a.ts*! d.ts]");
+    assert_eq!(front_text(&rt), "text\n");
+
+    let layout = rt.state.editor.parts.splits.layout();
+    let right = group_key(layout.current().id);
+    let text = middle(&rt, &right);
+    let left_c = tab_key(layout.groups()[0].tabs()[1]);
+    let (x, y) = middle(&rt, &left_c);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 20., y);
+    settle(&mut rt, 1);
+    rt.pointer_move(text.0, text.1);
+    settle(&mut rt, 1);
+    assert!(rt.find(SPLIT_KEY).is_some(), "the split that takes it");
+    drop_at(&mut rt, text);
+    assert_eq!(shown(&rt), "[b.ts*] | [a.ts c.ts*! d.ts]");
+
+    let to = half(&rt, "d.ts", true);
+    drag_to(&mut rt, "b.ts", to);
+    drop_at(&mut rt, to);
+    assert_eq!(shown(&rt), "[a.ts c.ts d.ts b.ts*!]");
+}
+
+/// ED-11: the windows of the program share a drag, and a tab of another one is not taken: its number is of that window.
+#[test]
+fn e25_a_tab_of_another_window_is_not_taken() {
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    let to = half(&rt, "b.ts", true);
+    let near = half(&rt, "a.ts", true);
+    drag_to(&mut rt, "a.ts", near);
+    rt.update(|s, _| s.projects.key = "another".to_owned());
+    settle(&mut rt, 1);
+    rt.pointer_move(to.0, to.1);
+    settle(&mut rt, 1);
+    assert!(rt.find(GAP_KEY).is_none());
+    drop_at(&mut rt, to);
+    assert_eq!(names(&rt), ["a.ts", "b.ts"]);
+}
+
+/// ED-10, ED-12: which tab comes after the one that closed, and where a new one opens, as the person chose it.
+#[test]
+fn e25_the_settings_of_the_order_of_the_tabs() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    for (settings, after_opening, after_closing) in [
+        ("", "a.ts e.ts b.ts c.ts d.ts", "a.ts"),
+        (
+            "tabs-after-closing = \"right\"\n",
+            "a.ts e.ts b.ts c.ts d.ts",
+            "b.ts",
+        ),
+        (
+            "tabs-after-closing = \"recent\"\n",
+            "a.ts e.ts b.ts c.ts d.ts",
+            "c.ts",
+        ),
+        (
+            "tabs-open-at-the-end = true\n",
+            "a.ts b.ts c.ts d.ts e.ts",
+            "d.ts",
+        ),
+    ] {
+        let project = files(&[&all[..], &["e.ts"]].concat());
+        let project = project.settings(&format!("[editor]\n{settings}"));
+        let mut rt = with_tabs(&project, &all);
+        // In front one after another: d, c, a; the new one opens beside a.
+        for name in ["c.ts", "a.ts"] {
+            click_tab(&mut rt, name);
+        }
+        open(&mut rt, "e.ts");
+        assert_eq!(names(&rt).join(" "), after_opening, "{settings}");
+        for name in ["c.ts", "e.ts"] {
+            click_tab(&mut rt, name);
+        }
+        let closing = id_of(&rt, "e.ts");
+        rt.update(|s, _| ask_to_close(&mut s.editor, closing));
+        settle(&mut rt, 2);
+        assert_eq!(front(&rt), after_closing, "{settings}");
+    }
 }

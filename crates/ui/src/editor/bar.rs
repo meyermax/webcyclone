@@ -13,7 +13,7 @@ use super::{
     closing::close_together,
     parts,
     tabs::{
-        menu,
+        drag, menu,
         room::{self, Bar, Layout},
         strip::Group,
         titles,
@@ -68,12 +68,12 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     // The files of every bar of the window tell their names apart, not only the ones beside each other.
     let folders = titles::folders(editor.tabs.iter().map(|tab| &*tab.name));
     let mut tabs = Vec::new();
-    for &id in order {
+    for (at, &id) in order.iter().enumerate() {
         let in_front = front == Some(id);
         if let Some(tab) = editor.tab(id) {
             let folder = folders.get(&*tab.name).map(String::as_str);
             let tab = tab_of(s, tab, folder.unwrap_or_default(), in_front);
-            tabs.push((id, tab));
+            tabs.push((id, drag::mark(s, bar, at, order.len(), tab)));
         } else if let Some(tab) = editor.views.iter().find(|tab| tab.id == id) {
             let title = tab.title();
             let name = text(title.clone())
@@ -83,10 +83,11 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
             // As in `main`, the picture is the one of the name: the key of a view ends with its file.
             let picture = icons::file_picture(&tab.name());
             let tab = tab_element(s, id, picture, &title, title.clone(), name, in_front);
-            tabs.push((id, tab));
+            tabs.push((id, drag::mark(s, bar, at, order.len(), tab)));
         }
     }
-    around.children(room::view(s, bar, tabs, look::EDITOR_TABS_INSET))
+    let tabs = room::view(s, bar, tabs, look::EDITOR_TABS_INSET);
+    drag::bar(bar, around.children(tabs))
 }
 
 /// The color of the name of a tab whose file has none of its own.
@@ -131,7 +132,7 @@ fn tab_element(
         true => (look.color(ColorRole::TabActiveBackground), look.border()),
         false => (Color::TRANSPARENT, Color::TRANSPARENT),
     };
-    row()
+    let tab = row()
         .key(tab_key(id))
         .role("tab")
         .label(label)
@@ -163,7 +164,8 @@ fn tab_element(
         )
         // In a squeezed row the name gives its room up first.
         .child(name.shrink())
-        .child(close.ml(look::TAB_PADDING))
+        .child(close.ml(look::TAB_PADDING));
+    drag::source(s, id, tab)
 }
 
 /// The tab of a document. `folder`: what its name has in front of it to tell it from another file, with a `/`.

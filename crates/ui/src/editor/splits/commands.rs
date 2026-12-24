@@ -132,6 +132,14 @@ fn send(editor: &mut Editor, tab: u64, to: GroupId) {
     }
 }
 
+/// A tab that is dragged is dropped into a group, into a gap of its bar or on what the group shows (ED-11).
+pub(in crate::editor) fn drop_into(editor: &mut Editor, tab: u64, to: GroupId, gap: Option<usize>) {
+    if editor.parts.splits.layout.drop_into(tab, to, gap) {
+        one_tab_each(editor);
+    }
+    bring_to_front(editor, tab);
+}
+
 fn go(editor: &mut Editor, step: isize) {
     let layout = editor.parts.splits.layout();
     let next = layout.neighbor(step).and_then(|next| layout.group(next));

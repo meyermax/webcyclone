@@ -14,6 +14,7 @@ pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{
     Conflict, Editor, Tab, bar, body, parts,
     splits::{self, layout::Group},
+    tabs,
 };
 use crate::{
     look,
@@ -23,7 +24,9 @@ use crate::{
 
 /// The content of the central island.
 pub fn view(s: &State, _cx: &mut Cx<State>) -> El {
-    splits::view::view(s, &|group, key| group_of(s, group, key))
+    splits::view::view(s, &|group, key| {
+        tabs::drag::split(s, group.id, group_of(s, group, key))
+    })
 }
 
 /// A group of tabs: its bar and what is in front of it.

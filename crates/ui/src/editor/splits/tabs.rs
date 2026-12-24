@@ -15,7 +15,7 @@ use super::{
 };
 use crate::editor::{
     Conflict, Editor, Tab, bring_to_front, changes::Changes, follow_the_front, language, parts,
-    requests::Where,
+    requests::Where, tabs::strip::Rules,
 };
 
 /// What the splits keep for the window.
@@ -89,9 +89,15 @@ impl Splits {
     /// The splits of the last run instead of the only group there is; its tabs that they do not have come after theirs.
     pub(super) fn replace(&mut self, layout: Layout) {
         let was = mem::replace(&mut self.layout, layout);
+        self.layout.rules = was.rules;
         for tab in was.current().tabs() {
             self.layout.add(*tab);
         }
+    }
+
+    /// What the person chose for the bars.
+    pub(in crate::editor) fn obey(&mut self, rules: Rules) {
+        self.layout.rules = rules;
     }
 
     /// The tab of a document was made: it comes to the end of the group the person works in.
@@ -303,6 +309,10 @@ pub(in crate::editor) fn place(editor: &mut Editor, id: u64, to: Where, is_new: 
     let current = layout.current().id;
     let to_the_right = layout.right_of_current();
     let there = match (to, to_the_right) {
+        (Where::Here, _) if is_new => {
+            editor.parts.splits.layout.show_new(id);
+            return id;
+        }
         (Where::Here, _) => return in_group(editor, current, id),
         (Where::RightSplit, Some(right)) if !is_new => return in_group(editor, right, id),
         (Where::RightSplit, Some(right)) => {

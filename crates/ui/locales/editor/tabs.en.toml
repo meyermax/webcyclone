@@ -16,6 +16,11 @@ layout = "Tabs that do not fit into the bar of an editor"
 scroll = "One row, scroll the tabs"
 squeeze = "One row, squeeze the tabs"
 rows = "Multiple rows"
+after_closing = "The tab that is shown when the one in front closes"
+left = "The tab on the left"
+right = "The tab on the right"
+recent = "The tab that was shown before"
+open_at_the_end = "Open new tabs at the end"
 double_click = "A double click on a tab hides all tool windows, or shows them again"
 
 # The menu of the right button on a tab.
