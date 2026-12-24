@@ -344,7 +344,15 @@ fn rs3_ui6_the_window_opens_by_its_shortcut_and_from_find_action() {
 fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
     let mut window = Window::over(TestProject::new()).with_acme();
     window.open();
-    assert_eq!(window.view().shown(), ["ui.theme", "ui.zoom"]);
+    assert_eq!(
+        window.view().shown(),
+        [
+            "ui.theme",
+            "ui.zoom",
+            "ui.status-bar",
+            "ui.hidden-status-widgets"
+        ]
+    );
     let theme = element(&window.rt, &setting_key("ui.theme"));
     let words = format!("{theme:?}");
     assert!(words.contains("The color theme"), "{words}");

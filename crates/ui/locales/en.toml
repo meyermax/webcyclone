@@ -23,6 +23,8 @@ quick_switch_scheme = "Quick Switch Scheme"
 zoom_in = "Zoom In IDE"
 zoom_out = "Zoom Out IDE"
 zoom_reset = "Reset IDE Zoom"
+status_bar_widgets = "Status Bar Widgets…"
+toggle_status_bar = "Show Status Bar"
 find_action = "Find Action"
 search_everywhere = "Search Everywhere"
 go_to_file = "Go to File"
@@ -102,6 +104,8 @@ zoom_125 = "125%"
 zoom_150 = "150%"
 zoom_175 = "175%"
 zoom_200 = "200%"
+status_bar = "Show the bar at the bottom of the window"
+hidden_status_widgets = "What the status bar does not show: `caret`, `line-breaks`, `encoding`, `indentation`, `lock`, and the ids of the items of plugins. A press of the right button on the bar chooses it too"
 double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
 recent_files_first = "Show the files you were in lately above the other files in Search Everywhere and Go to File, when they match what you type"
 text_in_search_everywhere = "Look for the text in the files too when Search Everywhere finds little else: its lines are at the end of the tab All"
@@ -294,6 +298,18 @@ one_space = "1 space"
 tab = "Tab"
 locked = "Read-only"
 locked_tooltip = "The file may not be written: press to clear its read-only attribute"
+
+# The list of what the status bar shows (UI-90, docs/decisions/0192). %{plugin}: the name of a plugin that shows several
+# items, %{item}: the last part of the id of one, such as branch.
+[status_widgets]
+title = "Status Bar Widgets"
+caret = "Line and Column"
+line_breaks = "Line Separator"
+encoding = "File Encoding"
+indentation = "Indentation"
+lock = "Read-Only Attribute"
+one_of_a_plugin = "%{plugin}: %{item}"
+bar = "Status Bar"
 
 # The indicator of operations at the right of the status bar and its list (UI-10, docs/decisions/0115).
 [operations]

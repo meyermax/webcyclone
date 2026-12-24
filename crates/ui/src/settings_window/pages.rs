@@ -160,7 +160,13 @@ type Group = (&'static str, &'static [&'static str]);
 
 /// The settings of each page, in the order they are shown.
 const PLACES: &[(&str, &[Group])] = &[
-    ("appearance", &[("", &["ui.theme", "ui.zoom"])]),
+    (
+        "appearance",
+        &[
+            ("", &["ui.theme", "ui.zoom"]),
+            ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
+        ],
+    ),
     (
         "search-everywhere",
         &[(
@@ -560,6 +566,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "project" => t!("settings_groups.project"),
         "autosave" => t!("settings_groups.autosave"),
         "agents" => t!("settings_groups.agents"),
+        "status-bar" => t!("settings_groups.status_bar"),
         "mouse" => t!("settings_groups.mouse"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),

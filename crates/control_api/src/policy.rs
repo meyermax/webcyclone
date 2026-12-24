@@ -498,6 +498,11 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "ui.status-bar-widgets",
+        CHOOSE,
+        "settings.set of `ui.hidden-status-widgets`",
+    ),
+    asks(
         "ui.quick-switch-scheme",
         CHOOSE,
         "ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window",
