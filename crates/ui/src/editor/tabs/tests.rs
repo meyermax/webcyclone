@@ -1,15 +1,22 @@
 //! The tests of the tabs of the editors in the window (the station E1 of stage E, docs/decisions/0176), on `rune::Runtime`
 //! without a window. Their names begin with the number of the task.
 
-use rune::Runtime;
+use std::fs;
 
+use rune::{Key, Mods, Runtime};
+
+use super::{
+    overlay::{MENU, item_key},
+    popup::Line,
+};
 use crate::{
     editor::{
-        tests::{id_of, open, window},
+        parts,
+        tests::{front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
     shell::title_bar::home_relative,
-    testing::{TestProject, element, element_text, settle, words_under_pointer},
+    testing::{TestProject, click, element, element_text, settle, wait_until, words_under_pointer},
     window::State,
 };
 
@@ -63,4 +70,282 @@ fn e3_a_tab_under_the_pointer_shows_the_path_of_its_file() {
     let words = words_under_pointer(&mut rt, &close_key(id));
     assert!(words.contains(&"Close the tab".into()), "{words:?}");
     assert!(!words.contains(&path), "{words:?}");
+}
+
+/// A window with the files open in this order, the last one in front.
+fn with_tabs(project: &TestProject, names: &[&str]) -> Runtime<State> {
+    let mut rt = window(project);
+    wait_until(&mut rt, "the settings are read", |s| {
+        let project = s.project.as_ref();
+        project.is_some_and(|project| project.configuration_read.is_closed())
+    });
+    for name in names {
+        open(&mut rt, name);
+    }
+    settle(&mut rt, 2);
+    rt
+}
+
+/// A project with these files, a line in each.
+fn files(names: &[&str]) -> TestProject {
+    let names = names.iter();
+    names.fold(TestProject::new(), |project, name| {
+        project.file(name, "text\n")
+    })
+}
+
+/// The names of the documents in the order of the bar.
+fn names(rt: &Runtime<State>) -> Vec<String> {
+    let editor = &rt.state.editor;
+    let tabs = editor.order().into_iter();
+    tabs.filter_map(|id| Some(editor.tab(id)?.name.clone()))
+        .collect()
+}
+
+fn front(rt: &Runtime<State>) -> &str {
+    &rt.state.editor.front().expect("a tab in front").name
+}
+
+/// The right button on the tab of a document, and the items of its menu.
+fn menu_of(rt: &mut Runtime<State>, name: &str) -> Vec<String> {
+    let (x, y) = rt.find(&tab_key(id_of(rt, name))).expect("the tab");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(rt, 2);
+    let open = rt.state.editor.parts.tabs.open.as_ref();
+    let lines = open.expect("the menu is open").popup.shown();
+    let lines = lines.map(|(_, line)| match line {
+        Line::Separator => "—".to_owned(),
+        Line::Item(item) => match (&item.keys, item.is_available) {
+            (_, false) => format!("{} (off)", item.title),
+            (Some(keys), true) => format!("{} {keys}", item.title),
+            (None, true) => item.title.clone(),
+        },
+    });
+    lines.collect()
+}
+
+fn choose(rt: &mut Runtime<State>, name: &str, item: &str) {
+    menu_of(rt, name);
+    click(rt, &item_key(item));
+    settle(rt, 2);
+}
+
+/// ED-02: the right button opens the menu of the tab under the pointer; the tab does not come to the front. What would do
+/// nothing is not in it: nothing is at the left of the first tab, the tree and the terminal are not in this build.
+#[test]
+fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
+    let project = files(&["src/a.ts", "b.ts", "c.ts"]);
+    let mut rt = with_tabs(&project, &["src/a.ts", "b.ts", "c.ts"]);
+    let of_the_first = [
+        "Close ⌘W",
+        "Close Other Tabs",
+        "Close All Tabs",
+        "Close Unmodified Tabs",
+        "Close Tabs to the Right",
+        "—",
+        "Copy Path",
+        "Copy Path From Project Root",
+        "—",
+        "Reopen Closed Tab",
+        "—",
+        "Reveal in Finder",
+    ];
+    assert_eq!(menu_of(&mut rt, "src/a.ts"), of_the_first);
+    assert_eq!(front(&rt), "c.ts");
+    let drawn = element_text(&rt, MENU).expect("the menu is drawn");
+    assert!(drawn.contains("Close Tabs to the Right"), "{drawn}");
+    assert!(drawn.contains("\"menu\""), "{drawn}");
+}
+
+/// ED-02: Escape and a press elsewhere close the menu, and the next key is typed in the text again; the arrows and Enter
+/// choose an item.
+#[test]
+fn e2_the_keys_of_the_menu_do_not_reach_the_text() {
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    menu_of(&mut rt, "a.ts");
+    typed(&mut rt, "x");
+    assert_eq!(front_text(&rt), "text\n", "the menu has the keys");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
+    typed(&mut rt, "1");
+    assert_eq!(front_text(&rt), "1text\n");
+
+    menu_of(&mut rt, "a.ts");
+    let (x, y) = rt.find(&tab_key(id_of(&rt, "b.ts"))).expect("the tab");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
+
+    menu_of(&mut rt, "a.ts");
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt), ["b.ts"], "Close is the first item");
+    assert!(rt.find(MENU).is_none());
+}
+
+/// ED-02: the paths of the file go to the clipboard, the absolute one and the one from the root of the project.
+#[test]
+fn e2_the_menu_copies_the_paths_of_the_file() {
+    let project = files(&["src/a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["src/a.ts", "b.ts"]);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let file = rt
+        .state
+        .editor
+        .named("src/a.ts")
+        .expect("a tab")
+        .file
+        .clone();
+    let copied = || clipboard.text().map(|text| text.to_string());
+    choose(&mut rt, "src/a.ts", "copy-path");
+    assert_eq!(copied(), Some(file.display().to_string()));
+    choose(&mut rt, "src/a.ts", "copy-relative-path");
+    assert_eq!(copied(), Some("src/a.ts".to_owned()));
+}
+
+/// ED-02: Reveal in Finder shows the file of the tab; the file of a tab that is gone from the disk cannot be shown, and
+/// the item is gray.
+#[test]
+fn e2_the_menu_shows_the_file_in_the_finder_while_it_is_there() {
+    let project = files(&["src/a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["src/a.ts", "b.ts"]);
+    choose(&mut rt, "src/a.ts", "reveal");
+    let shown = |project: &TestProject| {
+        let shown = project.revealed();
+        shown.first().is_some_and(|file| file.ends_with("src/a.ts"))
+    };
+    wait_until(&mut rt, "the file is shown", |_| shown(&project));
+
+    fs::remove_file(project.root().join("b.ts")).unwrap();
+    wait_until(&mut rt, "the file is gone", |s| {
+        s.editor.named("b.ts").is_some_and(|tab| tab.is_deleted())
+    });
+    let menu = menu_of(&mut rt, "b.ts");
+    assert_eq!(menu.last().unwrap(), "Reveal in Finder (off)");
+}
+
+/// ED-02: Reopen Closed Tab opens the one that closed last.
+#[test]
+fn e2_the_menu_opens_the_closed_tab_again() {
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    choose(&mut rt, "a.ts", "close");
+    assert_eq!(names(&rt), ["b.ts"]);
+    choose(&mut rt, "b.ts", "reopen");
+    wait_until(&mut rt, "the tab is open again", |s| {
+        s.editor.named("a.ts").is_some()
+    });
+}
+
+/// ED-03, ED-04: the items close the tabs counted from the one the menu is of, and that one is in front when the one that
+/// was there is gone.
+#[test]
+fn e2_the_items_close_the_tabs_around_the_one_of_the_menu() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    let project = files(&all);
+    let mut rt = with_tabs(&project, &all);
+    choose(&mut rt, "c.ts", "close-left");
+    assert_eq!(names(&rt), ["c.ts", "d.ts"]);
+    assert_eq!(front(&rt), "d.ts", "it did not close");
+    choose(&mut rt, "c.ts", "close-right");
+    assert_eq!((names(&rt), front(&rt)), (vec!["c.ts".to_owned()], "c.ts"));
+
+    let mut rt = with_tabs(&project, &all);
+    choose(&mut rt, "b.ts", "close-others");
+    assert_eq!((names(&rt), front(&rt)), (vec!["b.ts".to_owned()], "b.ts"));
+    typed(&mut rt, "1");
+    assert_eq!(front_text(&rt), "1text\n", "the text has the focus");
+    choose(&mut rt, "b.ts", "close-all");
+    wait_until(&mut rt, "every tab is closed", |s| s.editor.tabs.is_empty());
+    let saved = fs::read_to_string(project.root().join("b.ts")).unwrap();
+    assert_eq!(saved, "1text\n");
+}
+
+/// ED-03, ED-04: the commands count from the tab in front.
+#[test]
+fn e2_the_commands_close_the_tabs_around_the_one_in_front() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    for (command, left) in [
+        (parts::tabs::CLOSE_ALL_TABS, &[][..]),
+        (
+            parts::tabs::CLOSE_TABS_TO_THE_LEFT,
+            &["b.ts", "c.ts", "d.ts"],
+        ),
+        (parts::tabs::CLOSE_TABS_TO_THE_RIGHT, &["a.ts", "b.ts"]),
+        (crate::editor::plugin::CLOSE_OTHER_TABS, &["b.ts"]),
+    ] {
+        let project = files(&all);
+        let mut rt = with_tabs(&project, &all);
+        click(&mut rt, &tab_key(id_of(&rt, "b.ts")));
+        run(&rt, command, Vec::new());
+        wait_until(&mut rt, command, |s| s.editor.tabs.len() == left.len());
+        assert_eq!(names(&rt), left, "{command}");
+    }
+}
+
+/// ED-04: a tab whose text has changes stays when the unmodified ones close.
+#[test]
+fn e2_the_unmodified_tabs_close_and_the_changed_ones_stay() {
+    let project = files(&["a.ts", "b.ts", "c.ts"]).settings("[editor]\nautosave = false\n");
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts", "c.ts"]);
+    click(&mut rt, &tab_key(id_of(&rt, "b.ts")));
+    typed(&mut rt, "1");
+    settle(&mut rt, 1);
+    choose(&mut rt, "c.ts", "close-unmodified");
+    assert_eq!((names(&rt), front(&rt)), (vec!["b.ts".to_owned()], "b.ts"));
+    assert!(rt.state.editor.closing.is_none(), "nothing to ask");
+}
+
+/// ED-03, ED-5: when several tabs with changes close, the person is asked about each in its turn; Cancel keeps that one and
+/// the ones after it. The tabs without changes are gone before the first question.
+#[test]
+fn e2_the_person_is_asked_about_one_tab_after_another() {
+    let all = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    let project = files(&all).settings("[editor]\nautosave = false\n");
+    let mut rt = with_tabs(&project, &all);
+    for name in ["a.ts", "b.ts", "c.ts"] {
+        click(&mut rt, &tab_key(id_of(&rt, name)));
+        typed(&mut rt, "1");
+        settle(&mut rt, 1);
+    }
+    let asked = |rt: &Runtime<State>| {
+        let editor = &rt.state.editor;
+        let asked = editor.closing.and_then(|id| editor.tab(id));
+        asked.map(|tab| tab.name.clone())
+    };
+    choose(&mut rt, "a.ts", "close-all");
+    assert_eq!(names(&rt), ["a.ts", "b.ts", "c.ts"]);
+    assert_eq!(asked(&rt).as_deref(), Some("a.ts"));
+    click(&mut rt, "editor-discard");
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt), ["b.ts", "c.ts"]);
+    assert_eq!(asked(&rt).as_deref(), Some("b.ts"));
+    click(&mut rt, "editor-keep-open");
+    settle(&mut rt, 2);
+    assert_eq!(asked(&rt), None);
+    assert_eq!(names(&rt), ["b.ts", "c.ts"]);
+
+    // The answer to a question about one tab does not go on with the ones that were kept.
+    choose(&mut rt, "b.ts", "close");
+    click(&mut rt, "editor-discard");
+    settle(&mut rt, 2);
+    assert_eq!((names(&rt), asked(&rt)), (vec!["c.ts".to_owned()], None));
+}
+
+/// ED-02: the menu goes when its tab does, as an agent may close it.
+#[test]
+fn e2_the_menu_goes_with_its_tab() {
+    let project = files(&["a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["a.ts", "b.ts"]);
+    menu_of(&mut rt, "a.ts");
+    let id = id_of(&rt, "a.ts");
+    rt.update(|s, _| crate::editor::ask_to_close(&mut s.editor, id));
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none());
 }
