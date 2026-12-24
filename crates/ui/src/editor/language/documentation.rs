@@ -230,24 +230,37 @@ pub(in crate::editor) fn press(s: &mut State, button: Button) {
 
 /// Opens the menu of the documentation under its button.
 fn open_menu(s: &mut State) {
-    let of_the_text = |key: &str| t!(format!("editor.code_view.documentation.{key}")).into_owned();
-    let mut lines = vec![Line::Title(of_the_text("font_size"))];
-    lines.extend([SMALL, NORMAL, LARGE, LARGEST].map(|size| {
-        let title = t!(format!("editor.code_view.choices.{size}")).into_owned();
-        menu::choice(s, title, FONT_SIZE, size)
-    }));
+    let mut lines = vec![Line::Title(
+        t!("editor.code_view.documentation.font_size").into_owned(),
+    )];
+    let sizes = [
+        (t!("editor.code_view.choices.small"), SMALL),
+        (t!("editor.code_view.choices.normal"), NORMAL),
+        (t!("editor.code_view.choices.large"), LARGE),
+        (t!("editor.code_view.choices.largest"), LARGEST),
+    ];
+    let sizes = sizes.map(|(title, size)| menu::choice(s, title.into_owned(), FONT_SIZE, size));
+    lines.extend(sizes);
     lines.extend([
         Line::Separator,
-        menu::switch(s, of_the_text("toolbar"), TOOLBAR),
-        menu::switch(s, of_the_text("on_mouse_move"), ON_MOUSE_MOVE),
+        menu::switch(
+            s,
+            t!("editor.code_view.documentation.toolbar").into_owned(),
+            TOOLBAR,
+        ),
+        menu::switch(
+            s,
+            t!("editor.code_view.documentation.on_mouse_move").into_owned(),
+            ON_MOUSE_MOVE,
+        ),
         Line::Separator,
         Line::Item(Item {
-            title: of_the_text("edit_source"),
+            title: t!("editor.code_view.documentation.edit_source").into_owned(),
             is_checked: false,
             act: Act::Documentation(Button::EditSource),
         }),
         Line::Item(Item {
-            title: of_the_text("in_window"),
+            title: t!("editor.code_view.documentation.in_window").into_owned(),
             is_checked: false,
             act: Act::Documentation(Button::InWindow),
         }),
