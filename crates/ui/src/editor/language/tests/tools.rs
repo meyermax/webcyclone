@@ -166,6 +166,14 @@ pub(super) fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
     rt.frame(1. / 60.);
 }
 
+/// A press at a point of the window.
+pub(super) fn press_at(rt: &mut Runtime<State>, x: f32, y: f32) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt, 2);
+}
+
 pub(super) fn cmd() -> Mods {
     Mods {
         cmd: true,
