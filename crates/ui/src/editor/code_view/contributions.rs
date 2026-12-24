@@ -10,7 +10,7 @@ use webcyclone_core::api::{
 
 use super::{
     breadcrumbs, corner, folding, folding::view as folds, lines, margin, marks, sticky, usages,
-    whitespaces, wraps, zoom,
+    whitespaces, wraps,
 };
 use crate::{fonts::LIGATURES_SETTING, key_contexts::EDITOR};
 
@@ -61,15 +61,6 @@ const COMMANDS: &[(&str, &str)] = &[
         wraps::CONFIGURE,
         "editor.code_view.commands.configure_soft_wrap",
     ),
-    (
-        zoom::INCREASE,
-        "editor.code_view.commands.increase_font_size",
-    ),
-    (
-        zoom::DECREASE,
-        "editor.code_view.commands.decrease_font_size",
-    ),
-    (zoom::RESET, "editor.code_view.commands.reset_font_size"),
 ];
 
 /// The settings that are on or off, with what they are at first.
@@ -188,11 +179,6 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         lines::SCOPE,
         false,
         "editor.code_view.settings.highlight_current_scope",
-    ),
-    (
-        zoom::BY_THE_WHEEL,
-        false,
-        "editor.code_view.settings.wheel_changes_font_size",
     ),
     (
         wraps::SOFT_WRAP,

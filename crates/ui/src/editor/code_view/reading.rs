@@ -13,7 +13,6 @@ use super::{
     lines, marks, sticky,
     todo::{Todo, todos_of},
     usages::{self, Found, Of},
-    zoom,
 };
 use crate::{
     bell::Bell,
@@ -104,7 +103,6 @@ fn heard(tab: &mut Tab, version: u32, found: OfTheText, at_first: AtFirst) -> bo
 /// The start of a frame: what the threads read is heard, and what is behind the texts in sight is read. The other tabs are
 /// when they come to the front of their group. Whether a text in sight looks another way.
 pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
-    let is_resized = zoom::follow(editor, tx);
     let texts = editor.texts_in_sight();
     let Editor {
         tabs,
@@ -116,14 +114,14 @@ pub fn poll(editor: &mut Editor, bell: &Bell, now: f64, tx: &mut Tx) -> bool {
         ..
     } = editor
     else {
-        return is_resized;
+        return false;
     };
     let is_typed = |id: u64| *dirty && Some(id) == *front;
     let reading = parts
         .code_view
         .reading
         .get_or_insert_with(|| Questions::new(link.runtime.clone(), bell));
-    let mut changed = is_resized;
+    let mut changed = false;
     let mut scrolled = Vec::new();
     for (_, read) in reading.drain() {
         let (Read::Text { tab: id, .. }
