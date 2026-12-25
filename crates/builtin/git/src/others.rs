@@ -1,14 +1,14 @@
 //! Update Project and Fetch in every repository of the project (G51, GT-179, GT-180, docs/decisions/0199). The one the
 //! window works with is updated as before, with its own messages; the others come after it, and one message says what
-//! became of them. A submodule that is on no branch follows the commit that the repository around it names.
+//! became of them; the push of several is here too. A submodule that is on no branch follows the commit that the repository around it names.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use crate::{
     Git,
     failure::Failure,
-    operations::{Operation, Told},
-    push::rejected::How,
+    operations::{Operation, Told, push_arguments},
+    push::{Order, rejected::How},
     repository::{self, Head, Kind, Opened, Snapshot},
     roots,
     run::{Access, GitRun},
@@ -98,6 +98,58 @@ impl Git {
         self.tell_of_failed("git.others-not-fetched", &others);
     }
 
+    /// The pushes of several repositories. The ones inside of another are first, so that the server has the commit that a
+    /// repository names for its submodule. The one the window works with is told about as after Push, the others in one
+    /// message.
+    pub(crate) async fn push_each(&self, operation: &Operation, orders: &[Order]) -> Option<Told> {
+        let (current, roots) = {
+            let state = self.state();
+            (state.repository.clone(), state.roots.clone())
+        };
+        let depth = |order: &&Order| {
+            let root = order.repository.as_ref();
+            root.map_or(0, |root| root.components().count())
+        };
+        let mut orders: Vec<&Order> = orders.iter().collect();
+        orders.sort_by_key(|order| std::cmp::Reverse(depth(order)));
+        let mut told = None;
+        let mut others = Others::default();
+        for order in orders {
+            let is_its = |opened: &&Arc<Opened>| {
+                let root = order.repository.as_ref();
+                root.is_none_or(|root| *root == opened.location.workdir)
+            };
+            if current.as_ref().is_some_and(|opened| is_its(&opened)) {
+                told = self.send(operation, order, None).await;
+                continue;
+            }
+            // The directory went from the project after the window was read.
+            let Some(opened) = roots.iter().find(is_its) else {
+                let root = order.repository.as_deref().unwrap_or(Path::new(""));
+                others.failed.push(root.display().to_string());
+                others
+                    .said
+                    .get_or_insert_with(|| "not in the project now".to_owned());
+                continue;
+            };
+            let run = GitRun::new(Access::Network, push_arguments(order, None));
+            match self.run_git_in(&opened.target(), operation, run).await {
+                Ok(_) => {
+                    let name = roots::name(&opened.location);
+                    let (branch, target) = (&order.branch, &order.target.shown);
+                    others.updated.push(format!("{name} ({branch} → {target})"));
+                }
+                Err(failure) => others.failed(opened, &failure),
+            }
+        }
+        if !others.updated.is_empty() {
+            let pushed = others.updated.join(", ");
+            self.tell(Told::new("git.pushed-others").with("repositories", pushed));
+        }
+        self.tell_of_failed("git.others-not-pushed", &others);
+        told
+    }
+
     fn tell_of_failed(&self, notification: &'static str, others: &Others) {
         if let Some(said) = &others.said {
             let told = Told::new(notification).with("repositories", others.failed.join(", "));
@@ -138,7 +190,7 @@ impl Git {
         Ok(after.is_some_and(|after| after.head.commit() != before.head.commit()))
     }
 
-    async fn snapshot_of(&self, opened: &Arc<Opened>) -> Option<Snapshot> {
+    pub(crate) async fn snapshot_of(&self, opened: &Arc<Opened>) -> Option<Snapshot> {
         let opened = opened.clone();
         let read = self
             .read
