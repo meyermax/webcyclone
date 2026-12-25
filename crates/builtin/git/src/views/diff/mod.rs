@@ -50,6 +50,7 @@ pub mod rows;
 mod tests;
 pub mod words;
 
+pub(in crate::views) use draw::spans;
 pub use draw::{
     BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
 };

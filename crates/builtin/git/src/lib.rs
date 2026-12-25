@@ -73,6 +73,7 @@ pub mod failure;
 pub mod keys;
 pub mod log;
 mod markers;
+pub mod merge;
 mod names;
 mod operations;
 pub mod program;
@@ -269,6 +270,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
     contributions.extend(conflicts::contributions());
+    // The window with the files in conflict and the merge of a file (G20, G21, docs/decisions/0198).
+    contributions.extend(merge::commands::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).

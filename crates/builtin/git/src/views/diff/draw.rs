@@ -940,7 +940,7 @@ pub(super) fn colors(
 
 /// The spans of a line: the colors of its tokens and the backgrounds of its changed words, in pieces that do not
 /// overlap.
-pub(super) fn spans(
+pub(in crate::views) fn spans(
     length: usize,
     kinds: &[(Range<usize>, Color)],
     words: &[Range<usize>],

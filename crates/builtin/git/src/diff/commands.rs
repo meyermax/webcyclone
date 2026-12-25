@@ -406,12 +406,11 @@ impl Git {
             }
             // What a tab does, when another plugin runs it: the window of the tab does it.
             NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
-            | JUMP_TO_SOURCE | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED => {
-                match &self.main_thread {
-                    Some(main_thread) => main_thread.run(command.to_owned(), args).await,
-                    None => Err(no_views(command)),
-                }
-            }
+            | JUMP_TO_SOURCE | EDIT | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED
+            | IGNORE_DIFFERENCES | SHOW_OPTIONS => match &self.main_thread {
+                Some(main_thread) => main_thread.run(command.to_owned(), args).await,
+                None => Err(no_views(command)),
+            },
             _ => return None,
         })
     }

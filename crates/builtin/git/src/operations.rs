@@ -114,6 +114,15 @@ pub enum Operation {
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
     Conflict(crate::conflicts::Step),
+    /// A side of whole files with a conflict, and the result of the merge of one (G20, G21, `crate::merge`).
+    Accept {
+        paths: Vec<String>,
+        side: crate::merge::Side,
+    },
+    ApplyMerge {
+        path: String,
+        text: String,
+    },
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -156,7 +165,9 @@ impl Operation {
             | Self::CheckoutAndUpdate { .. }
             | Self::Pull
             | Self::Rollback { .. }
-            | Self::Conflict(_) => true,
+            | Self::Conflict(_)
+            | Self::Accept { .. }
+            | Self::ApplyMerge { .. } => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
@@ -195,6 +206,7 @@ impl Operation {
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
+            Self::Accept { .. } | Self::ApplyMerge { .. } => Message::new("progress.resolve"),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
@@ -459,6 +471,7 @@ impl Git {
             };
             self.operation_over(&operation);
             if let Some(told) = told {
+                self.after_an_operation(&told);
                 self.tell(told);
             }
             // The branch, the upstream, what is in progress, the statuses: as they are now, also without the
@@ -724,6 +737,8 @@ impl Git {
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
+            Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
+            Operation::ApplyMerge { path, text } => self.apply_a_merge(operation, path, text).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
     }
