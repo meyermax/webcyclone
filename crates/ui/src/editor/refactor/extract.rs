@@ -10,8 +10,8 @@ use super::{
     choice::{self, List, Row},
     code::Code,
     form::{self, Answer, Field, Form, Next, Tick},
-    function::{self, Part, Target},
-    in_place::{self, OF_A_METHOD, Words},
+    function::{self, Part, Target, Written},
+    in_place::{self, Drafts, OF_A_METHOD, Words},
     interface,
     introduce::{code_in_front, refuse, unit_in, with_one_of},
     rename::is_a_name,
@@ -127,14 +127,24 @@ fn name(editor: &mut Editor, id: u64, code: &Code, part: &Part, target: Target, 
     let word = in_place::chosen(editor, OF_A_METHOD);
     let unit = unit_in(editor, id);
     let type_of = |of: usize| types.get(&of).cloned();
-    match function::extracted(code, part, target, word, &unit, &type_of) {
-        Ok(draft) => {
+    let made = |is_documented| {
+        let written = Written {
+            word,
+            unit: &unit,
+            is_documented,
+        };
+        function::extracted(code, part, target, written, &type_of)
+    };
+    match made(false) {
+        Ok(plain) => {
+            let documented = made(true).ok().filter(|documented| *documented != plain);
+            let drafts = Drafts { plain, documented };
             let wanted = function::name_for(code, part);
             let name = match target {
                 Target::Method(member) => code.free_member(&wanted, member),
                 _ => code.free_name(&wanted, code.syntax.root()),
             };
-            in_place::begin(editor, id, &draft.named(&name), words);
+            in_place::begin(editor, id, drafts, &name, words);
         }
         Err(refused) => refuse(editor, &refused),
     }

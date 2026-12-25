@@ -13,7 +13,7 @@ use super::{
     expressions::{self, occurrences, scope_of, shown},
     extract,
     field::{self, Init},
-    in_place::{self, OF_A_VARIABLE, Words},
+    in_place::{self, Drafts, OF_A_VARIABLE, Words},
     interface, parameter, types, variable,
 };
 use crate::{
@@ -412,9 +412,15 @@ fn name(editor: &mut Editor, asked: &Asked, places: &[Id], init: Init) {
         return;
     }
     match asked.draft(editor, places, init) {
-        Ok(draft) => {
-            let named = draft.named(&asked.becomes.name(&asked.code, asked.value));
-            in_place::begin(editor, asked.tab, &named, asked.words(init));
+        Ok(plain) => {
+            let (code, value) = (&asked.code, asked.value);
+            let language = editor.tab(asked.tab).map(|tab| tab.language.clone());
+            let language = language.filter(|_| asked.becomes == Becomes::Parameter);
+            let documented =
+                language.and_then(|of| parameter::documented(code, value, &plain, &of));
+            let drafts = Drafts { plain, documented };
+            let name = asked.becomes.name(code, value);
+            in_place::begin(editor, asked.tab, drafts, &name, asked.words(init));
         }
         Err(refused) => refuse(editor, &refused),
     }
