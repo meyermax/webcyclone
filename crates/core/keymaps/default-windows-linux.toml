@@ -918,12 +918,12 @@ context = "editor"
 [[bindings]]
 command = "editor.show-problem-fixes"
 keys = "alt-enter"
-context = "tool-window == editor.problems && !editor && !terminal && !view"
+context = "tool-window == editor.problems && !editor && !terminal && !view && !find-in-files"
 
 [[bindings]]
 command = "editor.copy-problems"
 keys = "ctrl-c"
-context = "tool-window == editor.problems && !editor && !terminal && !view"
+context = "tool-window == editor.problems && !editor && !terminal && !view && !find-in-files"
 
 [[bindings]]
 command = "editor.apply-first-fix"
