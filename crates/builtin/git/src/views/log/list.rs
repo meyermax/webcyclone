@@ -4,7 +4,8 @@
 //! for neither, since the panel of the commit has it.
 //!
 //! Keys: Up and Down, Page Up and Page Down, Home and End move the selection; Left goes to the parent of the commit and
-//! Right to a child of it (G45); Enter and a double click go to the files of the commit. The right button opens the menu of the commit.
+//! Right to a child of it (G45); Enter and a double click go to the files of the commit. The right button opens the menu
+//! of the commit.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -60,6 +61,8 @@ pub fn hash_key(index: usize) -> String {
 
 /// How much of the accent the ground of a commit of the current branch has.
 const OF_THE_BRANCH: f32 = 0.07;
+/// The weight of the subject of a commit of the person.
+const MINE: f32 = 600.;
 const HASH: f32 = 70.;
 const HASH_SIGNS: usize = 8;
 const AUTHOR: f32 = 150.;
@@ -329,18 +332,15 @@ impl Drawing {
                 true => look.muted(),
                 false => look.text(),
             })
-            .font(TextStyle::new(
-                UI_TEXT_SIZE,
-                match is_mine {
-                    true => 600.,
-                    false => 400.,
-                },
-            ))
             .truncate()
             .min_w(0.)
             .shrink()
             // Tab goes on to the next place, not over the links of every row.
             .focusable(false);
+        let subject = match is_mine {
+            true => subject.font(TextStyle::new(UI_TEXT_SIZE, MINE)),
+            false => subject,
+        };
         let links = self.issues.links(&commit.subject);
         let subject = links::linked(subject, links, &self.log, look);
         let mut first = row().grow(1.).min_w(0.).pl(4.).gap(4.).center_y();

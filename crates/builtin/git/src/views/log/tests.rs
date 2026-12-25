@@ -45,6 +45,7 @@ use crate::{
 };
 
 mod history_of_a_file;
+mod look;
 mod message;
 mod plan;
 mod repository_at;
@@ -148,6 +149,8 @@ struct Fake {
     rewritten: Mutex<Vec<Rewrite>>,
     /// A press on a branch goes to its commit (G44).
     goes_to_branches: AtomicBool,
+    /// The name of the person (G45).
+    me: Mutex<Option<String>>,
 }
 
 /// The number of a commit of the test.
@@ -187,6 +190,7 @@ impl Fake {
             read_folders: Mutex::default(),
             rewritten: Mutex::default(),
             goes_to_branches: AtomicBool::new(false),
+            me: Mutex::default(),
         })
     }
 
@@ -352,6 +356,11 @@ impl LogSource for Fake {
         let paths: Vec<String> = paths.collect();
         let ran = format!("{command} {commits:?}: {}", paths.join(" "));
         self.changed.lock().unwrap().push(ran);
+    }
+
+    fn me(&self) -> BoxFuture<'static, Option<String>> {
+        let me = self.me.lock().unwrap().clone();
+        Box::pin(async move { me })
     }
 
     fn goes_to_branches(&self) -> bool {
@@ -736,8 +745,8 @@ fn rs5_ar4_git6_the_first_rows_show_while_the_rest_is_read() {
     );
 }
 
-/// GIT-6: the keys move in the log and in the files of the commit: the arrows, Page Up and Page Down, End, Home; Enter and
-/// Right go to the files, Enter on a file opens its difference against the first parent, Left goes back.
+/// GIT-6: the keys move in the log and in the files of the commit: the arrows, Page Up and Page Down, End, Home; Enter goes
+/// to the files, Enter on a file opens its difference against the first parent, Left goes back.
 #[test]
 fn rs5_git6_the_keys_move_in_the_log_and_in_the_files() {
     let mut window = open_with(500, (1200., 500.), false);
@@ -771,7 +780,7 @@ fn rs5_git6_the_keys_move_in_the_log_and_in_the_files() {
     assert_eq!(*window.source.opened.lock().unwrap(), ["000000 src/a.ts"]);
     window.press(&[Key::Left]);
     assert_eq!(window.focused().as_deref(), Some(LIST));
-    window.press(&[Key::Right]);
+    window.press(&[Key::Enter]);
     assert_eq!(window.focused().as_deref(), Some(FILES));
     window.press(&[Key::End, Key::Enter]);
     let opened = window.source.opened.lock().unwrap().last().cloned();

@@ -11,8 +11,8 @@ use webcyclone_builtin_git::{
     },
     log::commands::WINDOW,
     views::{
-        HISTORY_PATH, PLAN_MESSAGE, branch_key, commit::MESSAGE, commit_key, file_key,
-        repository_key, subject_key,
+        HISTORY_PATH, OPTIONS_BUTTON, PLAN_MESSAGE, branch_key, commit::MESSAGE, commit_key,
+        file_key, hash_key, repository_key, subject_key,
     },
 };
 use webcyclone_ui::{
@@ -394,6 +394,42 @@ fn g15_the_history_of_a_file_in_the_window() {
     click(&mut rt, CLOSE);
     wait_for(&mut rt, "the log again", |rt| !has(rt, HISTORY_PATH));
     assert_eq!(subject(&rt, 2).as_deref(), Some("Three files"));
+}
+
+/// G45, GT-80, GT-86: View Options from its button: what is chosen in the list is in the window, a column and the difference
+/// of the selected file beside the commits, which goes along with the selection.
+#[test]
+fn g45_the_view_options_in_the_window() {
+    let project = repository();
+    let mut rt = started(&project);
+    select(&mut rt, "Fix the login");
+    wait_for(&mut rt, "the files", |rt| has(rt, &file_key(2)));
+    let choose = |rt: &mut Runtime<State>, name: &str| {
+        click(rt, OPTIONS_BUTTON);
+        dialog(rt, Kind::PickList, "View Options");
+        let open = rt.state.palettes.open.as_ref().unwrap();
+        let row = open.rows.iter().position(|row| row.label == name);
+        let row = row.unwrap_or_else(|| panic!("no {name}"));
+        rt.update(|s, tx| palettes::choose(s, row, tx));
+        settle(rt, 3);
+    };
+    assert!(!has(&rt, &hash_key(0)));
+    choose(&mut rt, "Hash");
+    wait_for(&mut rt, "the hashes", |rt| has(rt, &hash_key(0)));
+    let shows = |rt: &Runtime<State>, line: &str| {
+        let mut texts = rt.elements().into_iter();
+        texts.any(|it| it.path.contains("git-diff") && it.text.as_deref() == Some(line))
+    };
+    let (login, third) = ("let x; // Fix the login", "let x; // third");
+    assert!(!shows(&rt, login));
+    choose(&mut rt, "Diff Preview");
+    wait_for(&mut rt, "the difference", |rt| shows(rt, login));
+    select(&mut rt, "third");
+    wait_for(&mut rt, "the difference of the other", |rt| {
+        shows(rt, third) && !shows(rt, login)
+    });
+    choose(&mut rt, "Diff Preview");
+    wait_for(&mut rt, "no difference", |rt| !shows(rt, third));
 }
 
 /// G43, GT-88: Show Repository at Revision of a commit opens the tab with the files of the project as they were at it: a

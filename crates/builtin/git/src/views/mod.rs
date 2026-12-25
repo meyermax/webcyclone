@@ -37,9 +37,10 @@ pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
 pub use diff::{DiffView, add_diff_with};
 pub use history::{HISTORY_BAR, HISTORY_PATH};
 pub use log::{
-    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, PANEL, PANEL_EDGE,
-    REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key, commit_key, date_key,
-    file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
+    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, OPTIONS_BUTTON, PANEL,
+    PANEL_EDGE, REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key,
+    commit_key, date_key, file_key, filter_key, hash_key, labels_key, panel_button_key, reset_key,
+    strip_key, subject_key,
 };
 pub use repository::{REPOSITORY, repository_key};
 pub use rewrite::{PLAN, PLAN_COMMANDS, PLAN_MESSAGE, PLAN_PUSHED, plan_key};

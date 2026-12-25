@@ -7,9 +7,11 @@ use std::{path::Path, sync::Arc};
 use webcyclone_builtin_git::log::{
     self, ChangeKind, DateFilter, Fed, Filter, LabelKind, LogSource, ObjectId, TextFilter,
     commands::{
-        CHOOSE_DATE, FILTER_DATE, FILTER_DATE_RANGE, FILTER_TEXT, LOG_AUTHORS, LOG_DATES, LOG_PATHS,
+        CHOOSE_DATE, FILTER_DATE, FILTER_DATE_RANGE, FILTER_TEXT, LOG_AUTHORS, LOG_DATES, LOG_LOOK,
+        LOG_PATHS,
     },
     graph::{EdgeKind, Graph},
+    look,
 };
 use webcyclone_core::{
     api::{commands::Argument, texts::Label},
@@ -961,6 +963,119 @@ fn ui26_me_is_the_one_name_of_the_configuration() {
         items(&running, LOG_AUTHORS),
         ["All Authors", "Tester (shown)", "Пётр Иванов"]
     );
+}
+
+/// G45, GT-79: First Parent and No Merges take what `git log` takes, with a row of the graph for each commit.
+#[test]
+fn g45_gt79_the_first_parents_and_the_merges_of_git_log() {
+    let fixture = Fixture::new();
+    let root = history(&fixture, "parents");
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    let of_git: [(bool, bool, &[&str]); 3] = [
+        (true, false, &["--first-parent"]),
+        (false, true, &["--no-merges"]),
+        (true, true, &["--first-parent", "--no-merges"]),
+    ];
+    for (first_parent, no_merges, arguments) in of_git {
+        let filter = Filter {
+            branch: Some("refs/heads/main".into()),
+            first_parent,
+            no_merges,
+            ..Filter::default()
+        };
+        let read = read(&source, &filter);
+        let arguments = [&["main", "--format=%H"][..], arguments].concat();
+        assert_eq!(read.ids, git_log(&fixture, &root, &arguments));
+        let graph = read.graph.expect("a graph");
+        assert_eq!(graph.len(), read.ids.len());
+        if first_parent {
+            assert_eq!(graph.width, 1, "one line");
+            let last = graph.len() - 1;
+            assert!((0..last).all(|row| graph.parent_of(row) == Some(row + 1)));
+        }
+    }
+}
+
+/// G45, GT-81: the commits that the current branch has are the ones of `git log HEAD`, also under the filters; another
+/// branch has its own.
+#[test]
+fn g45_gt81_the_commits_of_the_current_branch() {
+    let fixture = Fixture::new();
+    let root = history(&fixture, "current");
+    let running = start_in(&fixture, &root, Start::default());
+    let source = log::source(&running.git);
+    let marked = |filter: &Filter| {
+        let reading = source.read(filter);
+        let mut marked = Vec::new();
+        while let Some(fed) = wait(reading.next()) {
+            if let Fed::Part(part) = fed {
+                let commits = part.commits.iter().filter(|commit| commit.is_current);
+                marked.extend(commits.map(|commit| commit.id.to_string()));
+            }
+        }
+        marked.sort();
+        marked
+    };
+    let of_head = |arguments: &[&str]| {
+        let arguments = [&["HEAD", "--format=%H"][..], arguments].concat();
+        let mut ids = git_log(&fixture, &root, &arguments);
+        ids.sort();
+        ids
+    };
+    let everything = Filter::default();
+    assert_eq!(marked(&everything), of_head(&[]));
+    let count = ids_of(&source, &everything).unwrap().len();
+    assert!(marked(&everything).len() < count, "not the one of `left`");
+    let octopus = Filter {
+        text: text("octopus", false, false),
+        ..Filter::default()
+    };
+    let of_text = of_head(&["-i", "--grep=octopus"]);
+    assert!(!of_text.is_empty());
+    assert_eq!(marked(&octopus), of_text);
+    let first = Filter {
+        first_parent: true,
+        ..Filter::default()
+    };
+    assert_eq!(marked(&first), of_head(&["--first-parent"]));
+    let on_main = of_head(&[]);
+    fixture.git(&root, &["switch", "-q", "left"]);
+    assert_eq!(marked(&everything), of_head(&[]));
+    assert_ne!(marked(&everything), on_main);
+}
+
+/// G45: View Options has what the log shows and what it does not, each under its heading.
+#[test]
+fn g45_the_list_of_the_view_options() {
+    let fixture = Fixture::new();
+    let root = history(&fixture, "options");
+    let running = start_in(&fixture, &root, Start::default());
+    let headings = || {
+        let items = running.host.calls.pick_list_items(LOG_LOOK, None);
+        let items = wait(items.unwrap()).unwrap().into_iter();
+        let shown = items.filter(|item| item.group_key.as_deref() == Some("log.look.shown"));
+        shown.count()
+    };
+    let shown = ["Author", "Date", "Details", "Group Files by Directory"];
+    let hidden = [
+        "Hash",
+        "References on the Left",
+        "Highlight My Commits",
+        "Highlight Current Branch",
+        "First Parent Only",
+        "No Merges",
+        "Diff Preview",
+    ];
+    assert_eq!(items(&running, LOG_LOOK), [&shown[..], &hidden].concat());
+    assert_eq!(headings(), shown.len());
+    let state = running.git.log_state();
+    state.toggle(look::Part::Hash);
+    state.toggle(look::Part::Date);
+    let now = items(&running, LOG_LOOK);
+    assert_eq!(now[..4], ["Author", "Hash", "Details", shown[3]]);
+    assert_eq!(now[4], "Date");
+    assert_eq!(headings(), 4);
 }
 
 /// QA-1, AR-4, UI-26: the filters of the bar on a history of 100 thousand commits by `git fast-import`, in the build of

@@ -170,7 +170,6 @@ pub(crate) fn read_from(
             }
             let info = info.map_err(ReadError::of)?;
             let mut parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
-            let is_merge = parents.len() > 1;
             if filter.first_parent {
                 parents.truncate(1);
             }
@@ -180,6 +179,8 @@ pub(crate) fn read_from(
             }
             let commit = info.object().map_err(ReadError::of)?;
             let decoded = commit.decode().map_err(ReadError::of)?;
+            // By the commit itself: the walk may give the first parent alone.
+            let is_merge = decoded.parents.len() > 1;
             let author = decoded.author().map_err(ReadError::of)?;
             let name = match mailmap.try_resolve_ref(author).and_then(|found| found.name) {
                 Some(name) => name.to_str_lossy().into_owned(),
@@ -751,7 +752,7 @@ mod tests {
     }
 
     /// UI-26: the text is looked for in the whole message, the body too, without case unless `Cc`; `.*` makes it a
-    /// regular expression of the lines of the message; a wrong one says why; a flat list.
+    /// regular expression of the lines of the message; a wrong one says why. The graph is there (G45).
     #[test]
     fn ui26_the_text_is_in_the_subject_or_the_body() {
         let commits = [
@@ -780,7 +781,10 @@ mod tests {
             subjects(&text("l.g", false, false)).is_empty(),
             "a dot is a dot"
         );
-        assert!(!shown(&text("login", false, false), 0, &commits).1, "flat");
+        assert!(
+            shown(&text("login", false, false), 0, &commits).1,
+            "a graph"
+        );
         let wrong = Selection::new(&text("(", true, false), 0, &jiff::tz::TimeZone::UTC);
         assert!(wrong.is_err_and(|reason| reason.contains("unclosed")));
     }

@@ -36,11 +36,15 @@ pub(super) fn flat_of(paths: &[&str]) -> Vec<TreeRow> {
 
 /// The rows of the trees of several lists of files, one under the other (G43): each under a root of its own, whose path is
 /// its name, which no folder has. The files are numbered through all of them.
-pub(super) fn trees_of(lists: &[(String, Vec<&str>)]) -> Vec<TreeRow> {
+pub(super) fn trees_of(lists: &[(String, Vec<&str>)], by_directories: bool) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let mut before = 0;
     for (root, paths) in lists {
-        for mut row in tree_of(paths) {
+        let tree = match by_directories {
+            true => tree_of(paths),
+            false => flat_of(paths),
+        };
+        for mut row in tree {
             row.file = row.file.map(|file| before + file);
             if let Some((path, _)) = &mut row.folder {
                 *path = format!("{root}:{path}");
@@ -167,7 +171,7 @@ mod tests {
             ("one".to_owned(), vec!["src/b", "a"]),
             ("two".to_owned(), vec!["src/b"]),
         ];
-        let rows = trees_of(&lists);
+        let rows = trees_of(&lists, true);
         let rows = rows.iter().map(|row| {
             let folder = row
                 .folder

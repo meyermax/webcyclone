@@ -221,7 +221,7 @@ impl Log {
     pub(super) fn new(source: Arc<dyn LogSource>) -> Rc<Self> {
         let alarm = Alarm::new();
         let state = source.state().clone();
-        // The history of a file looks as the log does, and has every commit of the file.
+        // The history of a file has its columns as they are at first, and every commit of the file.
         if source.file().is_none() {
             state.begin_with(Parts::of(source.remembered(LOOK_KEY).as_deref()));
         }

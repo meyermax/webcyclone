@@ -79,7 +79,7 @@ fn lines(graph: &Graph, row: usize) -> (Vec<Line>, [f32; 2], u16) {
     let edges = edges.filter(|edge| edge.from < MAX_COLUMNS && edge.to < MAX_COLUMNS);
     lines.extend(edges.map(|edge| {
         let (top, bottom) = match edge.kind {
-            EdgeKind::Into => (0., middle),
+            EdgeKind::Into | EdgeKind::Join => (0., middle),
             EdgeKind::Out => (middle, COMMIT_ROW),
         };
         Line {

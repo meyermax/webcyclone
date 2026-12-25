@@ -810,13 +810,15 @@ impl LogState {
     pub fn toggle(&self, part: look::Part) -> Look {
         self.bump(|inner, generation| {
             inner.look.toggle(part);
-            let (first_parent, no_merges) = (
-                inner.look.has(look::Part::FirstParent),
-                inner.look.has(look::Part::NoMerges),
-            );
-            if (inner.filter.first_parent, inner.filter.no_merges) != (first_parent, no_merges) {
-                inner.filter.first_parent = first_parent;
-                inner.filter.no_merges = no_merges;
+            let has = |part| inner.look.has(part);
+            let (first_parent, no_merges) =
+                (has(look::Part::FirstParent), has(look::Part::NoMerges));
+            let filter = &mut inner.filter;
+            // The commits of the current branch are marked while they are read: the branch may be another one by now.
+            let marks = part == look::Part::CurrentBranch && inner.look.has(part);
+            if marks || (filter.first_parent, filter.no_merges) != (first_parent, no_merges) {
+                filter.first_parent = first_parent;
+                filter.no_merges = no_merges;
                 inner.reload = generation;
             }
         });

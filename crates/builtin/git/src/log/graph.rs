@@ -26,9 +26,9 @@ pub const MAX_COLUMNS: u16 = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edge {
     pub kind: EdgeKind,
-    /// The column at the top of the row (`Into`) or of the commit (`Out`).
+    /// The column at the top of the row (`Into`, `Join`) or of the commit (`Out`).
     pub from: u16,
-    /// The column of the commit (`Into`) or at the bottom of the row (`Out`).
+    /// The column of the commit (`Into`), of the lane (`Join`) or at the bottom of the row (`Out`).
     pub to: u16,
     pub color: u16,
     /// Commits that the filters left out are between its ends (G45): drawn with dashes.
@@ -41,6 +41,9 @@ pub enum EdgeKind {
     Into,
     /// From the commit to the bottom of the row.
     Out,
+    /// From the top of the row into a lane that passes it (G45): the lines of two commits that waited for the same one,
+    /// which the filters left out, are one from here on.
+    Join,
 }
 
 /// The commit of a row.
@@ -109,18 +112,23 @@ impl Graph {
     /// while it is not read.
     pub fn parent_of(&self, row: usize) -> Option<usize> {
         let mut edges = self.edges(row).iter();
-        let out = edges.find(|edge| edge.kind == EdgeKind::Out)?;
-        let next = row + 1;
-        if next >= self.len() {
-            return None;
+        let mut column = edges.find(|edge| edge.kind == EdgeKind::Out)?.to;
+        let mut row = row + 1;
+        while row < self.len() {
+            // One lane passes a column of a row.
+            let lane = self.passing(row).find(|lane| lane.column == column);
+            row = lane.map_or(row, |lane| lane.last as usize + 1);
+            if row >= self.len() {
+                break;
+            }
+            let mut edges = self.edges(row).iter();
+            let end = edges.find(|edge| edge.kind != EdgeKind::Out && edge.from == column)?;
+            if end.kind == EdgeKind::Into {
+                return Some(row);
+            }
+            column = end.to;
         }
-        // One lane passes a column of a row.
-        let end = match self.passing(next).find(|lane| lane.column == out.to) {
-            Some(lane) => lane.last as usize + 1,
-            None => next,
-        };
-        let goes_there = |edge: &Edge| edge.kind == EdgeKind::Into && edge.from == out.to;
-        (end < self.len() && self.edges(end).iter().any(goes_there)).then_some(end)
+        None
     }
 
     /// The row of a commit whose parent this one is: the lowest one that a line into it starts at. `None` for the last
@@ -212,10 +220,19 @@ struct Lane {
     dashed: bool,
 }
 
+/// A lane that ended below the last row and goes on in another one (G45): the next row draws it.
+#[derive(Clone, Copy, Debug)]
+struct Join {
+    from: u16,
+    to: u16,
+    color: u16,
+}
+
 /// The state between parts: the lanes at the bottom of the last row.
 #[derive(Default)]
 pub struct Layout {
     lanes: Vec<Option<Lane>>,
+    joins: Vec<Join>,
     next_color: u16,
     /// Rows made, the taken ones too.
     made: u32,
@@ -242,6 +259,23 @@ impl Layout {
                 (free_lane(&mut self.lanes, None), color)
             }
         };
+        // What joined a lane since the last row; a lane that ends here brings it into the commit.
+        let joins = std::mem::take(&mut self.joins);
+        let right = joins.iter().map(|join| join.from as usize + 1).max();
+        edges.extend(joins.into_iter().map(|join| {
+            let lane = self.lanes[join.to as usize];
+            let (kind, to) = match lane.is_some_and(|lane| lane.waits == commit) {
+                true => (EdgeKind::Into, column),
+                false => (EdgeKind::Join, join.to),
+            };
+            Edge {
+                kind,
+                from: join.from,
+                to,
+                color: join.color,
+                dashed: true,
+            }
+        }));
         // Every lane that waits for it ends in it.
         for (index, slot) in self.lanes.iter_mut().enumerate() {
             let Some(lane) = *slot else { continue };
@@ -308,7 +342,8 @@ impl Layout {
         while matches!(self.lanes.last(), Some(None)) {
             self.lanes.pop();
         }
-        let width = self.lanes.len().max(column as usize + 1) as u16;
+        let width = self.lanes.len().max(column as usize + 1);
+        let width = width.max(right.unwrap_or(0)) as u16;
         self.graph.width = self.graph.width.max(width);
         self.graph.rows.push(Row {
             column,
@@ -318,11 +353,12 @@ impl Layout {
         self.made += 1;
     }
 
-    /// A commit that the filters leave out has no row (G45): the lanes that wait for it wait for its first parent, and are
-    /// dashed from their start. The other parents of a merge that is left out are not followed: a lane has one end. A lane
-    /// whose commit has no parent ends at the last row.
+    /// A commit that the filters leave out has no row (G45): the lane that waits for it waits for its first parent, and is
+    /// dashed from its start. When several wait for it, the others go on in the leftmost one: else each commit that is shown
+    /// would keep a lane down to the first commit of the repository. The other parents of a merge that is left out are not
+    /// followed: a lane has one end. A lane whose commit has no parent ends at the last row.
     pub fn skip(&mut self, commit: u32, parent: Option<u32>) {
-        let last = self.made;
+        let mut goes_on: Option<u16> = None;
         for index in 0..self.lanes.len() {
             let Some(lane) = self.lanes[index].filter(|lane| lane.waits == commit) else {
                 continue;
@@ -335,25 +371,38 @@ impl Layout {
                     |edge: &&mut Edge| edge.kind == EdgeKind::Out && usize::from(edge.to) == index;
                 edges.filter(its).for_each(|edge| edge.dashed = true);
             }
-            self.lanes[index] = match parent {
-                Some(parent) => Some(Lane {
+            let column = index as u16;
+            if let (Some(parent), None) = (parent, goes_on) {
+                goes_on = Some(column);
+                self.lanes[index] = Some(Lane {
                     waits: parent,
                     dashed: true,
                     ..lane
-                }),
-                None => {
-                    if last > lane.since + 1 {
-                        self.graph.segments.push(Segment {
-                            column: index as u16,
-                            color: lane.color,
-                            first: lane.since + 1,
-                            last: last - 1,
-                            dashed: true,
-                        });
-                    }
-                    None
+                });
+                continue;
+            }
+            self.lanes[index] = None;
+            if self.made > lane.since + 1 {
+                self.graph.segments.push(Segment {
+                    column,
+                    color: lane.color,
+                    first: lane.since + 1,
+                    last: self.made - 1,
+                    dashed: true,
+                });
+            }
+            match goes_on {
+                Some(to) => {
+                    let its = self.joins.iter_mut().filter(|join| join.to == column);
+                    its.for_each(|join| join.to = to);
+                    self.joins.push(Join {
+                        from: column,
+                        to,
+                        color: lane.color,
+                    });
                 }
-            };
+                None => self.joins.retain(|join| join.to != column),
+            }
         }
         while matches!(self.lanes.last(), Some(None)) {
             self.lanes.pop();
@@ -417,8 +466,8 @@ mod tests {
         graph
     }
 
-    /// A row as text: `column: <edges> | <lanes through>`, edges as `v0>1` (into the commit) and `^0>1` (out of
-    /// it), the lanes by their columns.
+    /// A row as text: `column: <edges> | <lanes through>`, edges as `v0>1` (into the commit), `^0>1` (out of
+    /// it) and `j1>0` (into a lane), the lanes by their columns.
     fn rows(graph: &Graph) -> Vec<String> {
         (0..graph.len())
             .map(|row| {
@@ -429,6 +478,7 @@ mod tests {
                         let kind = match edge.kind {
                             EdgeKind::Into => 'v',
                             EdgeKind::Out => '^',
+                            EdgeKind::Join => 'j',
                         };
                         format!("{kind}{}>{}", edge.from, edge.to)
                     })
@@ -654,6 +704,87 @@ mod tests {
         let graph = filtered(&commits, 1_000);
         let expected = ["0: ^0>0 | []", "1:  | [0]", "0:  | []"];
         assert_eq!(rows(&graph), expected);
+    }
+
+    /// G45, GT-78: lines that wait for the same commit are one from the row after it was left out, so the graph is not wider
+    /// than the branches that are open; the parent of a commit is found through the join.
+    #[test]
+    fn g45_gt78_the_lines_to_what_is_left_out_join() {
+        // Two branches of 4, which is left out with their other commits; 5 is another branch of 6.
+        let commits: [(bool, &[u32]); 7] = [
+            (true, &[2]),
+            (true, &[3]),
+            (false, &[4]),
+            (false, &[4]),
+            (false, &[6]),
+            (true, &[6]),
+            (true, &[]),
+        ];
+        for part in [1, 3, 1_000] {
+            let graph = filtered(&commits, part);
+            let expected = [
+                "0: ^0>0 | []",
+                "1: ^1>1 | [0]",
+                "1: j1>0 ^1>0 | [0]",
+                "0: v0>0 | []",
+            ];
+            assert_eq!(rows(&graph), expected, "by parts of {part}");
+            assert_eq!(graph.width, 2);
+            let parents: Vec<_> = (0..4).map(|row| graph.parent_of(row)).collect();
+            assert_eq!(parents, [Some(3), Some(3), Some(3), None]);
+        }
+        // The next row is the commit itself: the lines end in it.
+        let straight: [(bool, &[u32]); 5] = [
+            (true, &[2]),
+            (true, &[3]),
+            (false, &[3]),
+            (false, &[4]),
+            (true, &[]),
+        ];
+        let graph = filtered(&straight, 1_000);
+        assert_eq!(rows(&graph)[2], "0: v1>0 v0>0 | []");
+        assert_eq!(graph.child_of(2), Some(1));
+    }
+
+    /// G45, GT-78: three lines that join one after the other before the next row go to the lane that is left; when it ends at
+    /// nothing, nothing goes to it.
+    #[test]
+    fn g45_gt78_a_line_that_joined_joins_another() {
+        let commits = |end: &'static [u32]| -> [(bool, &'static [u32]); 10] {
+            [
+                (true, &[3]),
+                (true, &[4]),
+                (true, &[5]),
+                (false, &[7]),
+                (false, &[6]),
+                (false, &[6]),
+                (false, &[7]),
+                (false, end),
+                (true, &[]),
+                (true, &[]),
+            ]
+        };
+        let graph = filtered(&commits(&[9]), 1_000);
+        assert_eq!(rows(&graph)[3..], ["1: j2>0 j1>0 | [0]", "0: v0>0 | []"]);
+        assert_eq!((graph.width, graph.width_of(3)), (3, 3));
+        let graph = filtered(&commits(&[]), 1_000);
+        assert_eq!(rows(&graph)[3..], ["0:  | []", "0:  | []"]);
+    }
+
+    /// G45, AR-4: a hundred commits of branches, each from another commit of a line that is left out, do not keep a hundred
+    /// lanes: a branch has its own until the line comes to its base.
+    #[test]
+    fn g45_ar4_the_graph_of_a_filter_is_not_wide() {
+        const LINE: u32 = 1_000;
+        let mut layout = Layout::default();
+        layout.push(u32::MAX, &[LINE]);
+        for branch in 0..100 {
+            layout.push(branch, &[LINE + branch + 10]);
+            layout.skip(LINE + branch, Some(LINE + branch + 1));
+        }
+        // The line, and the ten branches whose bases are to come.
+        assert_eq!(layout.open_lanes(), 11);
+        assert_eq!(layout.take().width, 12);
     }
 
     /// G45, GT-82: the parent of a commit is where the line out of it ends, and a child where a line into it starts, also

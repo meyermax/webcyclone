@@ -147,7 +147,7 @@ impl Shown {
                     let paths = files.iter().map(|file| file.path.as_str());
                     (parent.to_string(), paths.collect::<Vec<_>>())
                 });
-                let tree = trees_of(&paths.collect::<Vec<_>>());
+                let tree = trees_of(&paths.collect::<Vec<_>>(), by_directories);
                 let files = lists.flat_map(|(parent, files)| {
                     let files = files.iter().cloned();
                     files.map(move |file| Combined::of_one(merge.id, file, Some(*parent)))
@@ -376,9 +376,10 @@ impl Model {
 
     /// Takes what came since the last look; `true` when something the window shows changed.
     pub(super) fn look(&mut self) -> bool {
-        if let Some(asking) = &mut self.asking_me
-            && let Some(me) = self.alarm.look(asking.as_mut())
-        {
+        let asked = self.asking_me.as_mut();
+        let me = asked.and_then(|asked| self.alarm.look(asked.as_mut()));
+        let knows_me = me.is_some();
+        if let Some(me) = me {
             self.asking_me = None;
             self.me = me;
             self.version += 1;
@@ -393,7 +394,7 @@ impl Model {
         let alarm = &self.alarm;
         self.running
             .retain_mut(|running| alarm.look(running.as_mut()).is_none());
-        read || refs || details || about
+        read || refs || details || about || knows_me
     }
 
     /// Opens an address of a message in the browser (G13).
@@ -625,8 +626,11 @@ impl Model {
         // What a branch that is left out reaches is not among the tips (G44): with one the log is read again.
         let branch = self.rows.filter.branch.as_deref();
         let leaves_out = branch.is_some_and(leaves_out);
+        // The commits of the current branch are marked while they are read (G45).
+        let marks = self.source.state().look().has(LookPart::CurrentBranch);
         let same = |refs: &References| {
             refs.tips(branch) == self.rows.tips
+                && (!marks || refs.head == self.rows.refs.head)
                 && self.incoming.is_none()
                 && (!leaves_out || *refs == *self.rows.refs)
         };
