@@ -298,6 +298,11 @@ fn seconds(at: SystemTime, now: SystemTime) -> u64 {
     now.duration_since(at).unwrap_or_default().as_secs()
 }
 
+/// How long ago something was, in words: `5 min ago`.
+pub(crate) fn ago(at: SystemTime, now: SystemTime) -> String {
+    Age::of(at, now).text()
+}
+
 impl Age {
     fn of(at: SystemTime, now: SystemTime) -> Self {
         match seconds(at, now) {

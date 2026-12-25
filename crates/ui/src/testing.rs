@@ -34,6 +34,9 @@ use crate::{
 /// How long [`wait_until`] waits for the core before the test fails: the threads of the core are real.
 pub const WAIT: Duration = Duration::from_secs(20);
 
+/// Where the system has its programs.
+const USER_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
 /// A project on a temporary directory, with a temporary directory for the configuration and the data of the person.
 /// Both go when it is dropped.
 pub struct TestProject {
@@ -46,6 +49,7 @@ pub struct TestProject {
     /// What would open in the applications of the system.
     opened: Arc<Mutex<Vec<PathBuf>>>,
     links: Arc<Mutex<Vec<String>>>,
+    user_path: String,
 }
 
 impl Default for TestProject {
@@ -71,6 +75,7 @@ impl TestProject {
             revealed: Arc::default(),
             opened: Arc::default(),
             links: Arc::default(),
+            user_path: USER_PATH.into(),
         }
     }
 
@@ -100,6 +105,12 @@ impl TestProject {
     ) -> Self {
         self.register_plugins = plugins;
         self.register_plugins_with_views = with_views;
+        self
+    }
+
+    /// The `PATH` of the shell of the person, instead of the one of the system.
+    pub fn with_user_path(mut self, path: String) -> Self {
+        self.user_path = path;
         self
     }
 
@@ -146,7 +157,7 @@ impl TestProject {
             fetch: Arc::new(NoNetwork),
             watch_the_disk: true,
             secrets: secrets_in_memory(),
-            user_path: Some(UserPath::given("/usr/bin:/bin:/usr/sbin:/sbin")),
+            user_path: Some(UserPath::given(self.user_path.as_str())),
             runtime: None,
             reveal: Some(Arc::new(reveal)),
             open_file: Arc::new(move |file, _| {

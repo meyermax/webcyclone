@@ -156,6 +156,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.editor_documentation_on_mouse_move")
         }
         "editor.documentation-delay" => t!("settings_names.editor_documentation_delay"),
+        "editor.package-versions" => t!("settings_names.editor_package_versions"),
         "editor.documentation-toolbar" => t!("settings_names.editor_documentation_toolbar"),
         "editor.documentation-font-size" => t!("settings_names.editor_documentation_font_size"),
         "editor.next-problem" => t!("settings_names.editor_next_problem"),

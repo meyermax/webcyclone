@@ -1,13 +1,16 @@
 //! The tests of Quick Documentation beyond the answer of the language (N29, NV-23, NV-24, NV-26, docs/decisions/0186).
 
+use std::time::Duration;
+
 use rune::PhysicalInput;
-use webcyclone_core::api::languages::Target;
+use webcyclone_core::{SettingsLayer, api::languages::Target};
 
 use super::{
     super::documentation::{
         self, ADDRESS, EDIT_SOURCE, HIGHER, MORE, WIDER,
         window::{self, WINDOW},
     },
+    super::package::latest::{self, Pace},
     tools::{finds, place, point_after, press_at},
     *,
 };
@@ -297,6 +300,99 @@ fn n29_nv26_a_package_says_what_it_is() {
     rt.physical_input(PhysicalInput::Modifiers(super::tools::cmd()));
     settle(&mut rt, 2);
     assert!(!is_shown(&rt));
+}
+
+/// A package manager of the tests, in a directory of its own: it says what it is given and writes down how it was called.
+fn npm(answer: &str) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let directory = tempfile::tempdir().unwrap();
+    let (program, asked) = (directory.path().join("npm"), directory.path().join("asked"));
+    let asked = asked.display();
+    let script =
+        format!("#!/bin/sh\necho \"$@\" >> '{asked}'\ncat <<'END'\n{answer}\nEND\nexit 1\n");
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    directory
+}
+
+fn calls_of(npm: &tempfile::TempDir) -> Vec<String> {
+    let asked = std::fs::read_to_string(npm.path().join("asked")).unwrap_or_default();
+    asked.lines().map(str::to_owned).collect()
+}
+
+/// A window whose project has packages and this package manager, which is asked every so often.
+fn with_packages(
+    npm: &tempfile::TempDir,
+    every: Duration,
+) -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
+    let project = TestProject::new()
+        .file(
+            "package.json",
+            r#"{"dependencies": {"react": "^19", "vite": "5"}}"#,
+        )
+        .file(
+            "node_modules/react/package.json",
+            r#"{"version": "19.1.0"}"#,
+        )
+        .with_user_path(format!("{}:/usr/bin:/bin", npm.path().display()));
+    let (project, mut rt, language) = window_of(project, TEXT, Answers::default());
+    rt.state.editor.parts.packages.pace = Some(Pace {
+        first: Duration::ZERO,
+        look: Duration::from_millis(5),
+        every,
+    });
+    (project, rt, language)
+}
+
+fn trust(rt: &Runtime<State>, is_trusted: bool) {
+    rt.state.project.as_ref().unwrap().trust.set(is_trusted);
+}
+
+/// N29, NV-26: the package manager is asked once after the project is trusted, and the documentation has the latest version
+/// with the time of the check; nothing is asked for a name, and with the setting off nothing is said.
+#[test]
+fn n29_nv26_the_latest_version_of_a_package() {
+    let npm = npm(r#"{"react": {"current": "19.1.0", "latest": "20.0.0"}}"#);
+    let (_project, mut rt, _language) = with_packages(&npm, Duration::from_secs(3600));
+    trust(&rt, false);
+    settle(&mut rt, 20);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(calls_of(&npm).is_empty(), "nobody trusts the project");
+    trust(&rt, true);
+    let known = |s: &State, name: &str| s.editor.parts.packages.of(name).is_some();
+    wait_until(&mut rt, "the versions", |s| known(s, "react"));
+    assert!(known(&rt.state, "vite") && !known(&rt.state, "other"));
+    wait_until(&mut rt, "the text is read", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.structure().is_some())
+    });
+    put_caret(&mut rt, TEXT.find("act'").unwrap());
+    asked_for(&mut rt);
+    let card = element_text(&rt, view::HOVER).expect("the documentation");
+    for words in ["19.1.0", "Latest version: 20.0.0", "Just now"] {
+        assert!(card.contains(words), "{words}: {card}");
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    settle(&mut rt, 2);
+    assert_eq!(calls_of(&npm), ["outdated --json"], "once");
+    let settings = &rt.state.project.as_ref().unwrap().settings;
+    let off = settings.set(SettingsLayer::User, latest::SETTING, false);
+    off.unwrap().detach();
+    wait_until(&mut rt, "nothing is said", |s| !known(s, "react"));
+}
+
+/// N29: the next check is a day later, also when there was no answer; then the documentation has the installed version, as
+/// it is.
+#[test]
+fn n29_nv26_a_check_without_an_answer() {
+    let npm = npm("npm error code ENOTFOUND");
+    let (_project, mut rt, _language) = with_packages(&npm, Duration::from_millis(40));
+    trust(&rt, true);
+    wait_until(&mut rt, "the next day", |_| calls_of(&npm).len() > 1);
+    settle(&mut rt, 2);
+    assert_eq!(rt.state.editor.parts.packages.of("react"), None);
 }
 
 /// N29, NV-23, NV-24: the second press of the keys moves the documentation into the tool window, which was not there before;

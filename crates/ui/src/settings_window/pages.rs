@@ -470,6 +470,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.documentation-delay",
                     "editor.documentation-toolbar",
                     "editor.documentation-font-size",
+                    "editor.package-versions",
                 ],
             ),
             (
