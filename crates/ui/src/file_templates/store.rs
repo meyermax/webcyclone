@@ -41,6 +41,8 @@ pub struct TemplateFile {
     /// The path of what it makes, from the directory the person chose, with its variables.
     pub makes: String,
     pub file: PathBuf,
+    /// The text of a template of WebCyclone's own, which is no file.
+    pub text: Option<&'static str>,
 }
 
 /// The directory of the templates of the person.
@@ -81,7 +83,14 @@ impl Store {
                     }
                     false => {
                         let (title, makes) = of_one(&name);
-                        (title, vec![TemplateFile { makes, file }])
+                        (
+                            title,
+                            vec![TemplateFile {
+                                makes,
+                                file,
+                                text: None,
+                            }],
+                        )
                     }
                 };
                 if files.is_empty() {
@@ -218,7 +227,11 @@ fn below(directory: &Path, path: &str, left: usize, files: &mut Vec<TemplateFile
         match is_directory {
             true if left > 0 => below(&file, &makes, left - 1, files),
             true => {}
-            false => files.push(TemplateFile { makes, file }),
+            false => files.push(TemplateFile {
+                makes,
+                file,
+                text: None,
+            }),
         }
     }
 }

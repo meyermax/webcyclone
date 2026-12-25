@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The command of the core that opens a file of the project in the editor at a place.
-const OPEN_FILE: &str = "editor.open-file";
+pub(crate) const OPEN_FILE: &str = "editor.open-file";
 
 /// The files of the window Commit in the order it shows them with every folder open: the changes of the repository,
 /// then the files git does not track; in the list by their names, grouped by directory under their directories, as the

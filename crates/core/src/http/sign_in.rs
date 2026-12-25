@@ -10,7 +10,7 @@ use std::{
 
 use serde_json::Value;
 
-use super::{Answer, Body, Fill, Outgoing, Request, Way, places, send::form};
+use super::{Answer, Body, Fill, Outgoing, Page, Request, Way, places, send::form};
 
 /// What an environment says beside its values.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,8 +58,8 @@ impl Secure {
         whole
     }
 
-    /// The request for a token. An error is for the person.
-    pub fn asks(&self, id: &str, fill: &mut Fill<'_>) -> Result<Outgoing, SignInRefused> {
+    /// How the token of a sign-in is asked for. An error is for the person.
+    pub fn asks(&self, id: &str, fill: &mut Fill<'_>) -> Result<Asks, SignInRefused> {
         let known = self.sign_ins.get(id).ok_or(SignInRefused::Unknown)?;
         let mut unknown = Vec::new();
         let mut said = |name: &str| {
@@ -69,47 +69,124 @@ impl Secure {
         };
         let kind = said("grant type").to_lowercase();
         let grant = match kind.replace(['-', '_'], " ").as_str() {
-            "" | "client credentials" => "client_credentials",
-            "password" => "password",
+            "" | "client credentials" => Grant::Client,
+            "password" => Grant::Password,
+            "authorization code" => Grant::Code,
             _ => return Err(SignInRefused::Grant(kind)),
         };
-        let mut pairs = vec![("grant_type", grant.to_owned())];
         let scope = said("scope");
-        if !scope.is_empty() {
-            pairs.push(("scope", scope));
+        let person = match grant {
+            Grant::Password => Some((said("username"), said("password"))),
+            _ => None,
+        };
+        let (page, back) = match grant {
+            Grant::Code => (said("auth url"), said("redirect url")),
+            _ => Default::default(),
+        };
+        let mut client = Client {
+            id: said("client id"),
+            secret: said("client secret"),
+            place: match said("client credentials").as_str() {
+                "in body" => Place::Body,
+                "none" => Place::Nowhere,
+                _ => Place::Header,
+            },
+        };
+        // A program on a computer of the person has no secret of its own (RFC 8252): the server knows it by its name.
+        if grant == Grant::Code && client.secret.is_empty() {
+            client.place = Place::Nowhere;
         }
-        if grant == "password" {
-            pairs.push(("username", said("username")));
-            pairs.push(("password", said("password")));
-        }
-        let (client, secret) = (said("client id"), said("client secret"));
-        let is_in_the_body = said("client credentials") == "in body";
         let address = said("token url");
         if let Some(name) = unknown.into_iter().next() {
             return Err(SignInRefused::Variable(name));
         }
-        if address.is_empty() {
+        if address.is_empty() || grant == Grant::Code && page.is_empty() {
             return Err(SignInRefused::NoAddress);
         }
+        let token = Outgoing {
+            method: "POST".to_owned(),
+            address,
+            way: self.way.clone(),
+            ..Outgoing::default()
+        };
+        if grant == Grant::Code {
+            let made = Page::new(page, client, token);
+            let mut made = made.map_err(|error| SignInRefused::System(error.to_string()))?;
+            made.scope = scope;
+            made.back = Some(back).filter(|back| !back.is_empty());
+            return Ok(Asks::InTheBrowser(Box::new(made)));
+        }
+        let name = match grant {
+            Grant::Password => "password",
+            _ => "client_credentials",
+        };
+        let mut pairs = vec![("grant_type", name.to_owned())];
+        if !scope.is_empty() {
+            pairs.push(("scope", scope));
+        }
+        if let Some((name, password)) = person {
+            pairs.push(("username", name));
+            pairs.push(("password", password));
+        }
+        Ok(Asks::Server(Box::new(client.sign(token, pairs))))
+    }
+}
+
+/// How a token is asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asks {
+    /// One request to the server.
+    Server(Box<Outgoing>),
+    /// The person signs in on a page of the server first.
+    InTheBrowser(Box<Page>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Grant {
+    Client,
+    Password,
+    Code,
+}
+
+/// Where the name and the secret of the client stand in a request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Place {
+    Header,
+    Body,
+    /// The name alone, in the body.
+    #[default]
+    Nowhere,
+}
+
+/// Who asks for the token, as the server knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Client {
+    pub(super) id: String,
+    pub(super) secret: String,
+    pub(super) place: Place,
+}
+
+impl Client {
+    /// The request with these values and with who asks.
+    pub(super) fn sign(&self, asks: Outgoing, mut pairs: Vec<(&str, String)>) -> Outgoing {
         let kind = "application/x-www-form-urlencoded".to_owned();
         let mut headers = vec![
             ("Content-Type".to_owned(), kind),
             ("Accept".to_owned(), "application/json".to_owned()),
         ];
-        if is_in_the_body {
-            pairs.push(("client_id", client));
-            pairs.push(("client_secret", secret));
-        } else {
-            headers.push(super::send::basic(&client, &secret));
+        match self.place {
+            Place::Header => headers.push(super::send::basic(&self.id, &self.secret)),
+            Place::Body => {
+                pairs.push(("client_id", self.id.clone()));
+                pairs.push(("client_secret", self.secret.clone()));
+            }
+            Place::Nowhere => pairs.push(("client_id", self.id.clone())),
         }
-        Ok(Outgoing {
-            method: "POST".to_owned(),
-            address,
+        Outgoing {
             headers,
             body: form(&pairs).into_bytes(),
-            way: self.way.clone(),
-            ..Outgoing::default()
-        })
+            ..asks
+        }
     }
 }
 
@@ -118,8 +195,10 @@ impl Secure {
 pub enum SignInRefused {
     /// The environment has none with this name.
     Unknown,
-    /// A grant that needs a browser, or none that there is.
+    /// A grant that is not known here.
     Grant(String),
+    /// The system did not give what a sign-in needs.
+    System(String),
     /// Nobody knows the value of this variable.
     Variable(String),
     NoAddress,
@@ -188,7 +267,13 @@ mod tests {
                     "Client ID": "web", "Client Secret": "x", "Scope": "a b"},
                 "person": {"Grant Type": "Password", "Token URL": "http://b/token", "Client ID": "web",
                     "Client Secret": "x", "Client Credentials": "in body", "Username": "anna", "Password": "{{password}}"},
-                "page": {"Grant Type": "Authorization Code", "Token URL": "http://b"}
+                "page": {"Grant Type": "Authorization Code", "Auth URL": "http://b/sign", "Token URL": "http://b",
+                    "Client ID": "web"},
+                "page with a secret": {"Grant Type": "Authorization Code", "Auth URL": "http://b/sign",
+                    "Token URL": "http://b", "Client ID": "web", "Client Secret": "x",
+                    "Redirect URL": "http://localhost:8080/back"},
+                "no page": {"Grant Type": "Authorization Code", "Token URL": "http://b"},
+                "implicit": {"Grant Type": "Implicit", "Token URL": "http://b"}
             }}
         }
     }"#;
@@ -214,7 +299,7 @@ mod tests {
         assert_eq!(names, ["host", "password"]);
     }
 
-    /// R28, RN-101: the request for a token of each kind; what a browser is needed for is refused.
+    /// R28, RN-101: the request for a token of each kind; one of them needs the browser first.
     #[test]
     fn r28_rn101_the_request_for_a_token() {
         let environments = environments();
@@ -228,7 +313,11 @@ mod tests {
             };
             secure.asks(id, &mut fill)
         };
-        let shop = ask("shop").unwrap();
+        let asks = |id: &str| match ask(id) {
+            Ok(Asks::Server(asks)) => *asks,
+            other => panic!("{other:?}"),
+        };
+        let shop = asks("shop");
         assert_eq!(
             (shop.method.as_str(), shop.address.as_str()),
             ("POST", "http://a/token")
@@ -237,13 +326,35 @@ mod tests {
         let basic = ("Authorization".to_owned(), "Basic d2ViOng=".to_owned());
         assert!(shop.headers.contains(&basic));
         assert!(shop.way.is_unchecked);
-        let person = ask("person").unwrap();
+        let person = asks("person");
         let body =
             b"grant_type=password&username=anna&password=p%20w&client_id=web&client_secret=x";
         assert_eq!(person.body, body);
         assert!(!person.headers.contains(&basic));
-        let refused = SignInRefused::Grant("authorization code".into());
-        assert_eq!(ask("page"), Err(refused));
+        let page = |id: &str| match ask(id) {
+            Ok(Asks::InTheBrowser(page)) => page,
+            other => panic!("{other:?}"),
+        };
+        let public = page("page");
+        assert_eq!(
+            (public.page.as_str(), public.back.as_deref()),
+            ("http://b/sign", None)
+        );
+        let asked = public.asks("http://127.0.0.1:1/", "c");
+        assert!(asked.way.is_unchecked && !asked.headers.contains(&basic));
+        assert!(
+            String::from_utf8(asked.body)
+                .unwrap()
+                .ends_with("&client_id=web")
+        );
+        let secret = page("page with a secret");
+        assert_eq!(secret.back.as_deref(), Some("http://localhost:8080/back"));
+        assert!(secret.asks("", "c").headers.contains(&basic));
+        assert_eq!(ask("no page"), Err(SignInRefused::NoAddress));
+        assert_eq!(
+            ask("implicit"),
+            Err(SignInRefused::Grant("implicit".into()))
+        );
         assert_eq!(ask("none"), Err(SignInRefused::Unknown));
     }
 
