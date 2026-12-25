@@ -47,7 +47,7 @@ impl FakeHost {
             MenuLine::Item {
                 command, available, ..
             } => Some((command, available)),
-            MenuLine::Separator | MenuLine::Submenu { .. } => None,
+            MenuLine::Separator | MenuLine::ItemOf { .. } | MenuLine::Submenu { .. } => None,
         });
         items.collect()
     }
@@ -310,6 +310,14 @@ pub(crate) fn is_off(rt: &Runtime<Stage>, key: &str) -> bool {
 
 pub(crate) fn click(rt: &mut Runtime<Stage>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
+    // A person presses what they see: not what is scrolled away or lies under an edge.
+    let [left, top, width, height] = element(rt, key).visible;
+    let is_seen = x >= left && x <= left + width && y >= top && y <= top + height;
+    assert!(
+        is_seen,
+        "{key} at {x}, {y} is out of sight: {:?}",
+        element(rt, key).visible
+    );
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(rt, 2);

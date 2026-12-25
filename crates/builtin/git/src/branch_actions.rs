@@ -548,7 +548,11 @@ impl Git {
     }
 
     /// The field of the name of a new branch from `from` (or from HEAD), as New Branch… asks it.
-    fn ask_new_branch_name(&self, from: Option<String>, initial: String) -> Result<(), ApiError> {
+    pub(crate) fn ask_new_branch_name(
+        &self,
+        from: Option<String>,
+        initial: String,
+    ) -> Result<(), ApiError> {
         let arguments = from
             .into_iter()
             .map(|from| Argument::new("from", from))

@@ -1,0 +1,4 @@
+[
+  {"t": 0.5, "type": "tap", "key": "stripe-button-git.merge-requests", "wait_s": 5},
+  {"t": 2.5, "type": "mark", "name": "without-a-server"}
+]

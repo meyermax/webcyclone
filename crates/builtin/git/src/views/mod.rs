@@ -21,11 +21,17 @@ mod alarm;
 pub mod commit;
 mod console;
 pub mod diff;
+mod history;
+pub mod jira;
 mod log;
 mod parts;
 pub mod push;
+mod repository;
+pub mod review;
+mod rewrite;
 mod rows;
 mod shared;
+pub mod task;
 #[cfg(test)]
 mod testing;
 pub mod three;
@@ -34,12 +40,20 @@ mod window;
 pub use commit::{CommitWindow, add_commit_with};
 pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
 pub use diff::{DiffView, add_diff_with};
+pub use history::{HISTORY_BAR, HISTORY_PATH};
 pub use log::{
-    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, PANEL, PANEL_EDGE,
-    REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key, commit_key, date_key,
-    file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
+    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, OPTIONS_BUTTON, PANEL,
+    PANEL_EDGE, REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key,
+    commit_key, date_key, file_key, filter_key, hash_key, labels_key, panel_button_key, reset_key,
+    strip_key, subject_key,
 };
 pub use push::{PushWindow, add_push_with};
+pub use repository::{REPOSITORY, repository_key};
+pub use review::{
+    NewReviewPage, ReviewPage, ReviewsWindow, add_new_review_with, add_review_with,
+    add_reviews_with,
+};
+pub use rewrite::{PLAN, PLAN_COMMANDS, PLAN_MESSAGE, PLAN_PUSHED, plan_key};
 pub use window::{GitWindow, Tab};
 
 /// The factories of the views of the plugin.
@@ -50,6 +64,11 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     three::add_three_with(views, crate::diff::three::source(&git));
     add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
     add_push_with(views, crate::push::source(&git));
+    add_reviews_with(views, crate::review::source(&git));
+    add_review_with(views, crate::review::source(&git));
+    add_new_review_with(views, crate::review::source(&git));
+    jira::add_jira_with(views, crate::jira::source(&git));
+    task::add_task_with(views, crate::tasks::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

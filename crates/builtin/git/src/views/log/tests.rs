@@ -3,9 +3,10 @@
 //! test gives the parts of a reading itself, so it sees what the view does while the rest is not read yet (AR-4).
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
+    ops::Range,
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -21,16 +22,20 @@ use crate::{
     branch_tree::{Current, HEAD, Listing},
     branches::{Local, Remote},
     console::Console,
+    history::{self, rewrite},
+    jira::Card,
     log::{
-        ChangeKind, ChangedFile, Commit, Date, DateFilter, Details, Fed, Feed, Filter, Label,
-        LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
+        ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
+        Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
+        about::{Containing, Signature},
         commands::{
-            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
-            RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
+            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, FILE_SELECTED, REFRESH,
+            RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
         graph::Layout,
+        issues::Issues,
     },
-    signatures::{Signature, Signatures, Standing},
+    signatures::{self, Signatures, Standing},
     views::{
         GitWindow,
         testing::{
@@ -40,6 +45,12 @@ use crate::{
         },
     },
 };
+
+mod history_of_a_file;
+mod look;
+mod message;
+mod plan;
+mod repository_at;
 
 fn id(number: u32) -> ObjectId {
     let mut bytes = [0u8; 20];
@@ -93,6 +104,9 @@ impl Held {
     }
 }
 
+/// The hashes in a message, with their places.
+type Hashes = Vec<(Range<usize>, ObjectId)>;
+
 /// The source of the test: the readings the view started, the references the test sets, the details of any commit at
 /// once, what the view opened and what it keeps for the next start.
 struct Fake {
@@ -111,6 +125,48 @@ struct Fake {
     signatures: Mutex<Signatures>,
     /// The commits whose signatures were asked for, each time.
     checked: Mutex<Vec<Vec<ObjectId>>>,
+    /// The commits that have a message and files of their own, by their numbers.
+    own: Mutex<HashMap<u32, (String, Vec<ChangedFile>)>>,
+    /// The commits whose details were read, one after the other.
+    read: Mutex<Vec<u32>>,
+    /// The numbers of tasks, and the addresses that were opened (G13).
+    issues: Mutex<Arc<Issues>>,
+    urls: Mutex<Vec<String>>,
+    /// The hashes in the messages of commits.
+    hashes: Mutex<HashMap<u32, Hashes>>,
+    /// What is known of any commit; with a signature all of them are signed.
+    containing: Mutex<Option<Containing>>,
+    signature: Mutex<Option<Signature>>,
+    /// The issues of Jira that are known (G55): a message has the ones it names.
+    cards: Mutex<Vec<Card>>,
+    /// What was asked: `containing 1`.
+    looked_up: Mutex<Vec<String>>,
+    /// The commands of files (G14): `git.log-file-get 1..2 src/a.ts`.
+    ran_on_files: Mutex<Vec<String>>,
+    /// The file whose history this is (G15), and the source of the history that is asked for next.
+    file: OnceLock<AskedFile>,
+    history: Mutex<Option<Arc<Fake>>>,
+    /// The commits that the history of a file shows in the log.
+    shown_in_log: Mutex<Vec<String>>,
+    /// The files of a merge against each of its parents, the same ones when nothing is given (G43).
+    against_parents: Mutex<Vec<Vec<ChangedFile>>>,
+    /// The files that a command was run with: `git.log-files-revert 1: a.ts b.ts`.
+    changed: Mutex<Vec<String>>,
+    /// What the folders of the project have at any commit (G43), and the ones that were read.
+    folders: Mutex<HashMap<String, Vec<(String, bool)>>>,
+    read_folders: Mutex<Vec<String>>,
+    /// The plans that were started (G11).
+    rewritten: Mutex<Vec<Rewrite>>,
+    /// A press on a branch goes to its commit (G44).
+    goes_to_branches: AtomicBool,
+    /// The name of the person (G45).
+    me: Mutex<Option<String>>,
+}
+
+/// The number of a commit of the test.
+fn number(id: &ObjectId) -> u32 {
+    let bytes = id.as_bytes();
+    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
 impl Fake {
@@ -126,9 +182,40 @@ impl Fake {
             jumped: Mutex::default(),
             kept: Mutex::default(),
             parents: Mutex::new(1),
+            own: Mutex::default(),
+            read: Mutex::default(),
+            issues: Mutex::default(),
+            urls: Mutex::default(),
+            hashes: Mutex::default(),
+            containing: Mutex::default(),
+            signature: Mutex::default(),
+            cards: Mutex::default(),
+            looked_up: Mutex::default(),
+            ran_on_files: Mutex::default(),
+            file: OnceLock::new(),
+            history: Mutex::default(),
+            shown_in_log: Mutex::default(),
+            against_parents: Mutex::default(),
+            changed: Mutex::default(),
+            folders: Mutex::default(),
+            read_folders: Mutex::default(),
+            rewritten: Mutex::default(),
+            goes_to_branches: AtomicBool::new(false),
+            me: Mutex::default(),
             signatures: Mutex::default(),
             checked: Mutex::default(),
         })
+    }
+
+    /// The commit has this message and changes these files.
+    fn commit_has(&self, commit: u32, message: &str, files: &[(ChangeKind, &str)]) {
+        let files = files.iter().map(|(kind, path)| ChangedFile {
+            kind: *kind,
+            path: (*path).to_owned(),
+            old_path: None,
+        });
+        let own = (message.to_owned(), files.collect());
+        self.own.lock().unwrap().insert(commit, own);
     }
 
     fn readings(&self) -> usize {
@@ -218,6 +305,20 @@ impl LogSource for Fake {
         if self.deleted.load(Ordering::SeqCst) {
             files.push(file(ChangeKind::Deleted, "gone.ts", None));
         }
+        let mut message = format!("Message of {}\n\nMore", commit.to_hex_with_len(6));
+        let own = self.own.lock().unwrap().get(&number(&commit)).cloned();
+        if let Some(own) = own {
+            (message, files) = own;
+        }
+        self.read.lock().unwrap().push(number(&commit));
+        let hashes = self.hashes.lock().unwrap().get(&number(&commit)).cloned();
+        let is_signed = self.signature.lock().unwrap().is_some();
+        let of_a_merge = self.against_parents.lock().unwrap().clone();
+        let against_parents = match parents {
+            0 | 1 => Vec::new(),
+            _ if of_a_merge.is_empty() => vec![files.clone(); parents],
+            _ => of_a_merge,
+        };
         Box::pin(async move {
             Ok(Details {
                 id: commit,
@@ -226,8 +327,11 @@ impl LogSource for Fake {
                 email: "anna@example.org".into(),
                 time: 1_700_000_000,
                 committer: None,
-                message: format!("Message of {}\n\nMore", commit.to_hex_with_len(6)),
+                message,
+                hashes: hashes.unwrap_or_default(),
+                is_signed,
                 files,
+                against_parents,
             })
         })
     }
@@ -238,12 +342,109 @@ impl LogSource for Fake {
         Box::pin(async move { signatures })
     }
 
+    fn issues(&self) -> Arc<Issues> {
+        self.issues.lock().unwrap().clone()
+    }
+
+    fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
+        self.urls.lock().unwrap().push(url.to_owned());
+        Box::pin(async {})
+    }
+
+    fn rewrite(&self, planned: Rewrite) {
+        self.rewritten.lock().unwrap().push(planned);
+    }
+
+    fn files_at(
+        &self,
+        commit: ObjectId,
+        folder: &str,
+    ) -> BoxFuture<'static, Result<Vec<(String, bool)>, String>> {
+        let read = format!("{}:{folder}", number(&commit));
+        self.read_folders.lock().unwrap().push(read);
+        let entries = self.folders.lock().unwrap().get(folder).cloned();
+        Box::pin(async move { entries.ok_or_else(|| "no such folder".to_owned()) })
+    }
+
+    fn change_files(&self, command: &str, files: &[Combined]) {
+        let commits: BTreeSet<u32> = files.iter().map(|file| number(&file.newest)).collect();
+        let paths = files.iter().map(|file| match &file.parent {
+            Some(parent) => format!("{}@{}", file.file.path, number(parent)),
+            None => file.file.path.clone(),
+        });
+        let paths: Vec<String> = paths.collect();
+        let ran = format!("{command} {commits:?}: {}", paths.join(" "));
+        self.changed.lock().unwrap().push(ran);
+    }
+
+    fn me(&self) -> BoxFuture<'static, Option<String>> {
+        let me = self.me.lock().unwrap().clone();
+        Box::pin(async move { me })
+    }
+
+    fn goes_to_branches(&self) -> bool {
+        self.goes_to_branches.load(Ordering::SeqCst)
+    }
+
+    fn file(&self) -> Option<&AskedFile> {
+        self.file.get()
+    }
+
+    fn history_of(&self, asked: &AskedFile) -> Option<Arc<dyn LogSource>> {
+        let history = self.history.lock().unwrap().clone()?;
+        history.file.set(asked.clone()).unwrap();
+        Some(history)
+    }
+
+    fn show_commit(&self, commit: String) {
+        match self.file() {
+            Some(_) => self.shown_in_log.lock().unwrap().push(commit),
+            None => self.state.select(commit),
+        }
+    }
+
+    fn run_on_file(&self, command: &str, combined: &Combined) -> BoxFuture<'static, ()> {
+        let (oldest, newest) = (number(&combined.oldest), number(&combined.newest));
+        let ran = format!("{command} {oldest}..{newest} {}", combined.file.path);
+        self.ran_on_files.lock().unwrap().push(ran);
+        Box::pin(async {})
+    }
+
+    fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
+        let asked = format!("containing {}", number(&commit));
+        self.looked_up.lock().unwrap().push(asked);
+        let containing = self.containing.lock().unwrap().clone();
+        Box::pin(async move { containing })
+    }
+
+    fn signature(&self, commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
+        let asked = format!("signature {}", number(&commit));
+        self.looked_up.lock().unwrap().push(asked);
+        let signature = self.signature.lock().unwrap().clone();
+        Box::pin(async move { signature })
+    }
+
+    fn cards(&self, message: &str) -> BoxFuture<'static, Option<Vec<Card>>> {
+        let mut cards = self.cards.lock().unwrap().clone();
+        cards.retain(|card| message.contains(&card.key));
+        Box::pin(async move { Some(cards) })
+    }
+
     fn state(&self) -> &Arc<LogState> {
         &self.state
     }
 
-    fn open_diff(&self, commit: ObjectId, file: &ChangedFile) {
-        let opened = format!("{} {}", commit.to_hex_with_len(6), file.path);
+    fn open_diff(&self, files: &[Combined], at: usize) {
+        let Combined {
+            file,
+            oldest,
+            newest,
+            ..
+        } = &files[at];
+        let mut opened = format!("{} {}", newest.to_hex_with_len(6), file.path);
+        if oldest != newest {
+            opened = format!("{}..{} {}", number(oldest), number(newest), file.path);
+        }
         self.opened.lock().unwrap().push(opened);
     }
 
@@ -313,6 +514,7 @@ fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
             time: 1_700_000_000 + i64::from(number),
             merge: false,
             signed: false,
+            is_current: false,
         });
         if commits.len() == size || number + 1 == to {
             let authors = match parts.is_empty() {
@@ -432,6 +634,37 @@ impl Opened {
         self.rt.state.view.element()
     }
 
+    /// The rows of the selected commits that are drawn (G10).
+    fn all_selected(&self) -> Vec<usize> {
+        let keys = rows_of(&self.rt, LIST)
+            .into_iter()
+            .filter_map(|row| row.key);
+        let selected = keys.filter(|key| is_selected(&self.rt, key));
+        let rows = selected.filter_map(|key| key.strip_prefix("git-log-commit-")?.parse().ok());
+        rows.collect()
+    }
+
+    /// The commit that a command of one gets, and the ones that a command of several gets, by their numbers.
+    fn chosen(&self) -> (Option<u32>, Vec<u32>) {
+        let several = self.rt.state.view.elements().into_iter();
+        let several = several.map(|id| number(&ObjectId::from_hex(id.as_bytes()).unwrap()));
+        let one = self.selected_commit();
+        (one.map(|id| number(&id)), several.collect())
+    }
+
+    /// A press on a commit with modifiers held.
+    fn press_with(&mut self, mods: Mods, row: usize) {
+        self.rt.physical_input(PhysicalInput::Modifiers(mods));
+        self.click(&commit_key(row));
+        let none = PhysicalInput::Modifiers(Mods::default());
+        self.rt.physical_input(none);
+    }
+
+    fn press_shift(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: SHIFT });
+        self.settle();
+    }
+
     fn selected_commit(&self) -> Option<ObjectId> {
         let id = self.element()?;
         ObjectId::from_hex(id.as_bytes()).ok()
@@ -538,8 +771,8 @@ fn rs5_ar4_git6_the_first_rows_show_while_the_rest_is_read() {
     );
 }
 
-/// GIT-6: the keys move in the log and in the files of the commit: the arrows, Page Up and Page Down, End, Home; Enter and
-/// Right go to the files, Enter on a file opens its difference against the first parent, Left goes back.
+/// GIT-6: the keys move in the log and in the files of the commit: the arrows, Page Up and Page Down, End, Home; Enter goes
+/// to the files, Enter on a file opens its difference against the first parent, Left goes back.
 #[test]
 fn rs5_git6_the_keys_move_in_the_log_and_in_the_files() {
     let mut window = open_with(500, (1200., 500.), false);
@@ -573,7 +806,7 @@ fn rs5_git6_the_keys_move_in_the_log_and_in_the_files() {
     assert_eq!(*window.source.opened.lock().unwrap(), ["000000 src/a.ts"]);
     window.press(&[Key::Left]);
     assert_eq!(window.focused().as_deref(), Some(LIST));
-    window.press(&[Key::Right]);
+    window.press(&[Key::Enter]);
     assert_eq!(window.focused().as_deref(), Some(FILES));
     window.press(&[Key::End, Key::Enter]);
     let opened = window.source.opened.lock().unwrap().last().cloned();
@@ -923,12 +1156,12 @@ fn rs5_ui26_today_and_yesterday_are_words() {
 }
 
 /// A window of a width whose first commit has a long subject and long labels, after the row of the branches is hidden.
-/// G56, GT-174: a commit with a signature has the sign of what it is worth and the panel says whose it is; one without
+/// G56, GT-174: a commit with a signature has the sign of what it is worth, which says whose it is; one without
 /// is not asked about, one that git says nothing of is asked about once.
 #[test]
 fn g56_gt174_a_commit_says_what_its_signature_is_worth() {
     let source = Fake::new();
-    let signature = |standing, signer: &str| Signature {
+    let signature = |standing, signer: &str| signatures::Signature {
         standing,
         signer: signer.into(),
         key: "AAAA1111".into(),
@@ -961,16 +1194,8 @@ fn g56_gt174_a_commit_says_what_its_signature_is_worth() {
     let asked = source.checked.lock().unwrap().concat();
     assert_eq!(asked.len(), 4, "{asked:?}");
     assert!(!asked.contains(&id(4)));
-    let texts: Vec<String> = window
-        .rt
-        .elements()
-        .into_iter()
-        .filter_map(|it| it.text)
-        .collect();
-    assert!(
-        texts.contains(&"Verified: signed by Ann, AAAA1111".to_owned()),
-        "{texts:?}"
-    );
+    let signer = element(&window.rt, &signature_key(0)).description;
+    assert_eq!(signer.unwrap(), "Verified: signed by Ann, AAAA1111");
 }
 
 fn with_long_labels(width: f32) -> Opened {
@@ -1083,7 +1308,7 @@ fn rs5_ui26_a_merge_is_muted() {
     assert_eq!(color(0), Some(look.muted()));
     assert_eq!(color(1), Some(look.text()));
     let panel = words_of(&window.rt, &element(&window.rt, PANEL));
-    let merge = "A merge of 2 parents: the files are against the first one";
+    let merge = "A merge of 2 parents: the files are the ones that no parent has so";
     assert!(panel.iter().any(|words| words == merge), "{panel:?}");
 }
 
@@ -1203,13 +1428,43 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     };
     assert_eq!(
         menu(&mut window, &file_key(4)),
-        on(&[SHOW_DIFF, JUMP_TO_SOURCE, COPY_PATH])
+        on(&[
+            SHOW_DIFF,
+            file::COMPARE_WITH_LOCAL,
+            file::COMPARE_BEFORE,
+            JUMP_TO_SOURCE,
+            file::OPEN_REVISION,
+            part::REVERT_FILES,
+            part::TAKE_FILES,
+            file::GET,
+            file::HISTORY,
+            COPY_PATH,
+        ])
     );
     assert!(is_selected(&window.rt, &file_key(4)));
     assert_eq!(window.focused().as_deref(), Some(FILES));
-    assert_eq!(menu(&mut window, &file_key(1)), []);
+    // Of a folder the changes of the files in it (G43).
+    assert_eq!(
+        menu(&mut window, &file_key(1)),
+        on(&[part::REVERT_FILES, part::TAKE_FILES])
+    );
     let of_a_commit = [
         COPY_REVISION,
+        history::pick::CHERRY_PICK,
+        history::CHECKOUT,
+        history::show::SHOW_REPOSITORY,
+        history::compare::COMPARE_LOCAL,
+        history::reset::RESET_TO_HERE,
+        history::pick::REVERT,
+        rewrite::EDIT_MESSAGE,
+        rewrite::FIXUP,
+        rewrite::SQUASH_INTO,
+        rewrite::DROP,
+        rewrite::INTERACTIVE,
+        history::REBASE_ONTO,
+        history::PUSH_UP_TO,
+        history::NEW_BRANCH,
+        history::NEW_TAG,
         crate::hosting::COPY_COMMIT,
         crate::hosting::OPEN_COMMIT,
     ];
@@ -1273,6 +1528,10 @@ fn rs5_ui26_a_deleted_file_has_no_source() {
     let items: HashMap<String, bool> = window.host.take_menu().into_iter().collect();
     assert_eq!(items.get(JUMP_TO_SOURCE), Some(&false), "{items:?}");
     assert_eq!(items.get(SHOW_DIFF), Some(&true), "{items:?}");
+    // G14: nor is it in the commit; it was there before.
+    let is_there = |command: &str| items.get(command).copied();
+    let of_the_file = file::OF_A_FILE.map(is_there);
+    assert_eq!(of_the_file, [false, true, false, false, true].map(Some));
     run(&mut window.rt, JUMP_TO_SOURCE);
     assert!(source.jumped.lock().unwrap().is_empty());
     run(&mut window.rt, SHOW_DIFF);
@@ -2135,10 +2394,6 @@ fn rs5_git6_the_list_leaves_the_keys_of_the_keymap() {
             alt: true,
             ..Mods::default()
         },
-        Mods {
-            shift: true,
-            ..Mods::default()
-        },
     ] {
         window.rt.key(KeyEvent {
             key: Key::Down,
@@ -2147,4 +2402,427 @@ fn rs5_git6_the_list_leaves_the_keys_of_the_keymap() {
         window.settle();
         assert_eq!(window.selected(), Some(0), "{mods:?}");
     }
+}
+
+const SHIFT: Mods = Mods {
+    shift: true,
+    ..Mods::NONE
+};
+
+/// Cmd, or Ctrl on Windows and Linux.
+fn also() -> Mods {
+    match cfg!(target_os = "macos") {
+        true => Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+        false => Mods {
+            ctrl: true,
+            ..Mods::NONE
+        },
+    }
+}
+
+/// G10, GT-73: a press with Cmd adds a commit or takes it out, with Shift everything from the last one that was chosen
+/// without it; Shift with an arrow goes on by a row. A press and an arrow alone select one again. The commands of one
+/// commit get the one that leads, the others get all of them from the top down.
+#[test]
+fn g10_gt73_the_pointer_and_the_keys_select_several_commits() {
+    let mut window = open_with(20, (1200., 700.), false);
+    window.click(&commit_key(2));
+    assert_eq!(window.chosen(), (Some(2), Vec::new()));
+    window.press_with(also(), 5);
+    assert_eq!(window.all_selected(), [2, 5]);
+    assert_eq!(window.chosen(), (Some(5), vec![2, 5]));
+    window.press_with(also(), 3);
+    assert_eq!(window.chosen(), (Some(3), vec![2, 3, 5]));
+    assert_eq!(window.focused().as_deref(), Some(LIST), "not a double one");
+    window.press_with(also(), 5);
+    assert_eq!(window.chosen(), (Some(3), vec![2, 3]), "the lead stays");
+    window.press_with(also(), 3);
+    assert_eq!(window.all_selected(), [2]);
+    assert_eq!(window.chosen(), (Some(2), Vec::new()));
+    window.press_with(also(), 2);
+    assert_eq!(window.all_selected(), [2], "the only one stays");
+
+    window.click(&commit_key(4));
+    window.press_with(SHIFT, 7);
+    assert_eq!(window.chosen(), (Some(7), vec![4, 5, 6, 7]));
+    window.press_with(SHIFT, 2);
+    assert_eq!(window.chosen(), (Some(2), vec![2, 3, 4]));
+    window.press_shift(Key::Down);
+    assert_eq!(window.chosen(), (Some(3), vec![3, 4]));
+    window.press_shift(Key::End);
+    assert_eq!(window.chosen(), (Some(19), (4..20).collect()));
+    window.press_shift(Key::Home);
+    assert_eq!(window.chosen(), (Some(0), (0..5).collect()));
+    window.press_shift(Key::Enter);
+    assert_eq!(window.focused().as_deref(), Some(LIST));
+    window.press(&[Key::Down]);
+    assert_eq!(window.all_selected(), [1]);
+
+    // In the tree the commands get a branch, which is one.
+    window.press_shift(Key::Down);
+    focus(&mut window.rt, BRANCHES);
+    window.settle();
+    assert!(window.rt.state.view.elements().is_empty());
+    assert_eq!(window.all_selected(), [1, 2], "they stay selected");
+}
+
+/// G10, GT-73: the panel has the files of all the selected commits as one tree and the message of each; a file opens its
+/// difference from the first of them that changed it to the last. One more commit reads only itself.
+#[test]
+fn g10_gt73_the_panel_of_several_commits() {
+    use ChangeKind::{Added, Deleted, Modified};
+    let mut window = open_with(20, (1200., 700.), false);
+    let source = window.source.clone();
+    source.commit_has(
+        2,
+        "The second",
+        &[(Added, "new.ts"), (Modified, "src/a.ts")],
+    );
+    source.commit_has(
+        5,
+        "The fifth",
+        &[(Modified, "b.ts"), (Modified, "src/a.ts")],
+    );
+    source.commit_has(6, "The sixth", &[(Added, "b.ts"), (Deleted, "gone.ts")]);
+    window.click(&commit_key(2));
+    source.read.lock().unwrap().clear();
+    window.press_with(also(), 5);
+    let files = [
+        "v work 3 files",
+        "  v src 1 file",
+        "    a.ts",
+        "  b.ts",
+        "  new.ts",
+    ];
+    assert_eq!(window.tree(FILES), files);
+    let message = |window: &Opened, index| element(&window.rt, &message_key(index)).text;
+    assert_eq!(message(&window, 0).as_deref(), Some("The second"));
+    assert_eq!(message(&window, 1).as_deref(), Some("The fifth"));
+    assert!(found(&window.rt, COPY_ID).is_none(), "the menu has it");
+    assert!(found(&window.rt, MORE_SELECTED).is_none());
+    run(&mut window.rt, SHOW_DIFF);
+    double_click(&mut window.rt, &file_key(3));
+    let opened = std::mem::take(&mut *source.opened.lock().unwrap());
+    assert_eq!(opened.len(), 2, "{opened:?}");
+    assert_eq!(opened[0], "5..2 src/a.ts");
+    assert!(
+        opened[1].ends_with(" b.ts") && !opened[1].contains(".."),
+        "{opened:?}"
+    );
+
+    window.press_with(SHIFT, 6);
+    assert_eq!(window.chosen(), (Some(6), vec![5, 6]));
+    let files = [
+        "v work 3 files",
+        "  v src 1 file",
+        "    a.ts",
+        "  b.ts",
+        "  gone.ts",
+    ];
+    assert_eq!(window.tree(FILES), files);
+    let spoken = |row| label(&window.rt, &file_key(row)).unwrap();
+    assert_eq!(spoken(3), "b.ts, added", "added first, then changed");
+    assert_eq!(*source.read.lock().unwrap(), [5, 6], "each of them once");
+}
+
+/// G10, GT-73: of many selected commits the panel reads the newest ones and says so.
+#[test]
+fn g10_gt73_the_panel_of_too_many_commits() {
+    let mut window = open_with(80, (1200., 700.), false);
+    window.source.read.lock().unwrap().clear();
+    window.press_shift(Key::End);
+    assert_eq!(window.chosen().1.len(), 80);
+    let words = element(&window.rt, MORE_SELECTED).text;
+    let expected = "The last 50 of 80 selected commits are here";
+    assert_eq!(words.as_deref(), Some(expected));
+    let read = window.source.read.lock().unwrap().clone();
+    assert_eq!(read, (1..50).collect::<Vec<_>>());
+    // Fewer of them, the same commits in the panel: nothing is read, and the words follow.
+    window.press_shift(Key::Up);
+    let words = element(&window.rt, MORE_SELECTED).text;
+    let expected = "The last 50 of 79 selected commits are here";
+    assert_eq!(words.as_deref(), Some(expected));
+    assert_eq!(window.source.read.lock().unwrap().len(), read.len());
+}
+
+/// G10, GT-73: the log that is read again has the same commits selected, once all of them came; another filter selects
+/// one.
+#[test]
+fn g10_gt73_the_selected_commits_stay_when_the_log_is_read_again() {
+    let source = Fake::new();
+    *source.refs.lock().unwrap() = refs(1);
+    let mut window = open(&source);
+    source.give_all(1, 31);
+    window.settle();
+    window.click(&commit_key(1));
+    window.press_with(also(), 9);
+    window.press_with(also(), 3);
+    assert_eq!(window.chosen(), (Some(4), vec![2, 4, 10]));
+    // A new commit on top.
+    *source.refs.lock().unwrap() = refs(0);
+    source.state.repository_changed();
+    window.settle();
+    source.start(refs(0));
+    let mut given = parts(0, 31, 6).into_iter();
+    source.give(Fed::Part(given.next().unwrap()));
+    window.settle();
+    assert_eq!(
+        window.all_selected(),
+        [1, 3, 9],
+        "one of them did not come yet"
+    );
+    source.give_parts(given);
+    source.done();
+    window.settle();
+    assert_eq!(window.all_selected(), [2, 4, 10]);
+    assert_eq!(window.chosen(), (Some(4), vec![2, 4, 10]));
+    window.press_shift(Key::Down);
+    assert_eq!(
+        window.chosen(),
+        (Some(5), vec![4, 5]),
+        "from the one that leads"
+    );
+
+    source.state.set_author(Some("Анна".into()));
+    window.settle();
+    source.start(refs(0));
+    source.give(Fed::Part(flat(0, 20)));
+    source.done();
+    window.settle();
+    assert_eq!(window.chosen(), (Some(5), Vec::new()));
+}
+
+/// G10, GT-73, GT-100: the right button on one of the selected commits opens the menu of all of them, on another commit
+/// the menu of that one; Copy Revision Numbers copies them the oldest first.
+#[test]
+fn g10_the_menu_and_the_numbers_of_several_commits() {
+    let mut window = open_with(20, (1200., 700.), false);
+    let menu = |window: &mut Opened, row: usize| {
+        right_click(&mut window.rt, &commit_key(row));
+        window.settle();
+        let items = window.host.take_menu().into_iter();
+        items.collect::<Vec<(String, bool)>>()
+    };
+    let several = |compares: bool| {
+        [
+            (COPY_REVISION.to_owned(), true),
+            (history::pick::CHERRY_PICK.to_owned(), true),
+            (history::compare::COMPARE_VERSIONS.to_owned(), compares),
+            (history::pick::REVERT.to_owned(), true),
+            (rewrite::SQUASH.to_owned(), true),
+            (rewrite::DROP.to_owned(), true),
+        ]
+    };
+    window.click(&commit_key(2));
+    window.press_with(also(), 5);
+    assert_eq!(menu(&mut window, 2), several(true));
+    assert_eq!(window.chosen(), (Some(5), vec![2, 5]));
+    let copied = run_and_take(&mut window, COPY_REVISION);
+    assert_eq!(copied, Some(format!("{} {}", id(5), id(2))));
+    window.press_with(also(), 8);
+    assert_eq!(menu(&mut window, 5), several(false));
+    assert!(menu(&mut window, 6).len() > 4);
+    assert_eq!(window.all_selected(), [6]);
+}
+
+/// G14: the commands of a file get the selected file with the first and the last of the selected commits that changed it;
+/// on a folder they do nothing.
+#[test]
+fn g14_the_commands_of_a_file_get_the_selected_one() {
+    let mut window = open_with(20, (1200., 700.), false);
+    let source = window.source.clone();
+    let modified = ChangeKind::Modified;
+    source.commit_has(2, "The second", &[(modified, "src/a.ts")]);
+    source.commit_has(
+        5,
+        "The fifth",
+        &[(modified, "b.ts"), (modified, "src/a.ts")],
+    );
+    window.click(&commit_key(2));
+    window.press_with(also(), 5);
+    let ran = |window: &mut Opened| {
+        for command in file::OF_A_FILE {
+            run(&mut window.rt, command);
+        }
+        std::mem::take(&mut *source.ran_on_files.lock().unwrap())
+    };
+    window.click(&file_key(2));
+    let expected = file::OF_A_FILE.map(|command| format!("{command} 5..2 src/a.ts"));
+    assert_eq!(ran(&mut window), expected);
+    window.click(&file_key(3));
+    let expected = file::OF_A_FILE.map(|command| format!("{command} 5..5 b.ts"));
+    assert_eq!(ran(&mut window), expected);
+    window.click(&file_key(1));
+    assert!(ran(&mut window).is_empty(), "a folder");
+}
+
+/// G44, GT-69: when the setting says so, a press on a branch goes to its last commit, and the log stays as it is; else it
+/// filters the log.
+#[test]
+fn g44_gt69_a_press_on_a_branch_goes_to_its_commit() {
+    let mut window = open_with(20, (1200., 700.), false);
+    let source = window.source.clone();
+    source.goes_to_branches.store(true, Ordering::SeqCst);
+    window.click(&commit_key(4));
+    window.click(&branch_key(MAIN));
+    assert_eq!(source.filter(source.readings() - 1), Filter::default());
+    assert_eq!(source.state.filter(), Filter::default());
+    assert_eq!(window.selected(), Some(0));
+    assert_eq!(
+        window.element().as_deref(),
+        Some(MAIN),
+        "the tree has it selected"
+    );
+    source.goes_to_branches.store(false, Ordering::SeqCst);
+    window.click(&branch_key(HEAD));
+    assert_eq!(source.state.filter().branch.as_deref(), Some(HEAD));
+}
+
+/// G44: the row of the tree is the first of several branches; the buttons say several values with commas.
+#[test]
+fn g44_the_bar_and_the_tree_with_several_values() {
+    let mut window = open_with(5, (1600., 700.), false);
+    let state = window.source.state.clone();
+    state.set_branch(Some(format!("{MAIN} -refs/tags/v1")));
+    state.set_author(Some("Анна\nBoris".into()));
+    state.set_path(Some("docs\nsrc".into()));
+    window.settle();
+    let label_of = |command: &str| label(&window.rt, &filter_key(command)).unwrap();
+    let labels = [CHOOSE_BRANCH, CHOOSE_USER, CHOOSE_PATHS].map(label_of);
+    let expected = ["Branch: main, -v1", "User: Анна, Boris", "Paths: docs, src"];
+    assert_eq!(labels, expected);
+    assert!(is_selected(&window.rt, &branch_key(MAIN)));
+}
+
+/// G43, GT-114: the changes of the selected file, or of every file in the selected folder, are taken or reverted; with
+/// several commits the items are off.
+#[test]
+fn g43_gt114_the_changes_of_the_selected_files() {
+    let mut window = open_with(20, (1200., 700.), false);
+    window.click(&commit_key(3));
+    let ran = |window: &mut Opened, row: usize, command: &str| {
+        window.click(&file_key(row));
+        run(&mut window.rt, command);
+        let ran = std::mem::take(&mut *window.source.changed.lock().unwrap());
+        ran.join(", ")
+    };
+    // src/a.ts, src, and the root.
+    let one = ran(&mut window, 4, part::REVERT_FILES);
+    assert_eq!(one, "git.log-files-revert {3}: src/a.ts");
+    let folder = ran(&mut window, 1, part::TAKE_FILES);
+    let expected = "git.log-files-cherry-pick {3}: src/views/b.ts src/a.ts";
+    assert_eq!(folder, expected);
+    let root = ran(&mut window, 0, part::REVERT_FILES);
+    assert_eq!(root.split(' ').count(), 5, "all three: {root}");
+    window.press_with(also(), 5);
+    right_click(&mut window.rt, &file_key(4));
+    window.settle();
+    let items: HashMap<String, bool> = window.host.take_menu().into_iter().collect();
+    let of_the_files = part::OF_FILES.map(|command| items.get(command).copied());
+    assert_eq!(of_the_files, [Some(false); 2]);
+}
+
+/// G43, GT-110: of a merge the panel has the files that no parent has so, and with the button the files against each parent,
+/// one tree under the other; the choice stays for the next merge and for the next start. A commit that is no merge has no
+/// button.
+#[test]
+fn g43_gt110_the_files_of_a_merge() {
+    let source = Fake::new();
+    *source.parents.lock().unwrap() = 2;
+    let file = |kind, path: &str| ChangedFile {
+        kind,
+        path: path.into(),
+        old_path: None,
+    };
+    use ChangeKind::{Added, Modified};
+    let first = vec![file(Added, "docs/x.md"), file(Modified, "src/a.ts")];
+    let second = vec![file(Modified, "src/a.ts"), file(Modified, "src/b.ts")];
+    *source.against_parents.lock().unwrap() = vec![first, second];
+    let mut window = open(&source);
+    source.give_all(0, 6);
+    window.settle();
+    let button = panel_button_key(commands::TO_PARENTS);
+    let state = |window: &Opened| is_checked(&window.rt, &button);
+    assert_eq!(state(&window).as_deref(), Some("unchecked"));
+    let own = ["v work 1 file", "  v src 1 file", "    a.ts"];
+    assert_eq!(window.tree(FILES), own);
+    run(&mut window.rt, SHOW_DIFF);
+    window.host.take_ran();
+    window.click(&button);
+    assert_eq!(window.host.take_ran(), [commands::TO_PARENTS]);
+    run(&mut window.rt, commands::TO_PARENTS);
+    window.settle();
+    let short = |commit: u32| id(commit).to_hex_with_len(8).to_string();
+    let to = |commit: u32| format!("v Changes to {} commit {commit} 2 files", short(commit));
+    let folder = |line: &str| line.to_owned();
+    let to_parents = [
+        to(0),
+        folder("  v docs 1 file"),
+        folder("    x.md"),
+        folder("  v src 1 file"),
+        folder("    a.ts"),
+        to(1),
+        folder("  v src 2 files"),
+        folder("    a.ts"),
+        folder("    b.ts"),
+    ];
+    assert_eq!(window.tree(FILES), to_parents);
+    assert_eq!(state(&window).as_deref(), Some("checked"));
+    // A folder of one of them closes alone, and its files are against this parent.
+    window.click(&file_key(6));
+    run(&mut window.rt, part::TAKE_FILES);
+    let changed = std::mem::take(&mut *source.changed.lock().unwrap());
+    let expected = "git.log-files-cherry-pick {0}: src/a.ts@1 src/b.ts@1";
+    assert_eq!(changed, [expected]);
+    window.press(&[Key::Left]);
+    assert_eq!(window.tree(FILES).len(), 7);
+    run(&mut window.rt, COLLAPSE_ALL);
+    window.settle();
+    let closed = [
+        to(0),
+        folder("  > docs 1 file"),
+        folder("  > src 1 file"),
+        to(1),
+    ];
+    assert_eq!(window.tree(FILES)[..4], closed);
+    window.click(&commit_key(2));
+    assert_eq!(window.tree(FILES).len(), 9, "the next merge");
+    assert_eq!(
+        source.kept("log.changes-to-parents").as_deref(),
+        Some("true")
+    );
+
+    *source.parents.lock().unwrap() = 1;
+    window.click(&commit_key(3));
+    assert!(found(&window.rt, &button).is_none());
+    let mut again = open(&source);
+    source.give_all(0, 6);
+    again.settle();
+    assert!(found(&again.rt, &button).is_none());
+    *source.parents.lock().unwrap() = 2;
+    again.click(&commit_key(4));
+    assert_eq!(state(&again).as_deref(), Some("checked"), "kept");
+}
+
+/// G43, GT-110: a merge that put nothing together by itself says so.
+#[test]
+fn g43_gt110_a_merge_without_changes_of_its_own() {
+    let source = Fake::new();
+    *source.parents.lock().unwrap() = 2;
+    let of_one = vec![ChangedFile {
+        kind: ChangeKind::Added,
+        path: "x.md".into(),
+        old_path: None,
+    }];
+    *source.against_parents.lock().unwrap() = vec![of_one, Vec::new()];
+    let mut window = open(&source);
+    source.give_all(0, 3);
+    window.settle();
+    assert_eq!(window.tree(FILES), ["v work 0 files"]);
+    let words = words_of(&window.rt, &element(&window.rt, PANEL));
+    let expected = "A merge of 2 parents: every file is as one of them has it";
+    assert!(words.iter().any(|words| words == expected), "{words:?}");
 }

@@ -94,6 +94,9 @@ pub struct GitRun {
     pub input: Vec<u8>,
     /// Variables besides the ones of every run, last: the temporary `GIT_INDEX_FILE` of a commit of a fragment.
     pub environment: Vec<(String, String)>,
+    /// It is not in the console: a question that a view asks by itself as the person moves in it (G13, G45), which would
+    /// push out of it what the person did.
+    pub is_silent: bool,
 }
 
 impl GitRun {
@@ -103,6 +106,14 @@ impl GitRun {
             arguments: arguments.into_iter().map(Into::into).collect(),
             input: Vec::new(),
             environment: Vec::new(),
+            is_silent: false,
+        }
+    }
+
+    pub fn silently(self) -> Self {
+        Self {
+            is_silent: true,
+            ..self
         }
     }
 
@@ -336,9 +347,11 @@ impl Queue {
             ..ProcessCommand::new(program.path, arguments.clone())
         };
         // The console has the line of the run, never its environment or its input (UI-25).
-        let log = self
-            .console
-            .begin(&target.directory, &arguments, run.access != Access::Read);
+        let console = match run.is_silent {
+            true => Console::new(),
+            false => self.console.clone(),
+        };
+        let log = console.begin(&target.directory, &arguments, run.access != Access::Read);
         let number = match self.processes.start(PROCESS.into(), command).await {
             Ok(number) => number,
             Err(error) => {

@@ -25,6 +25,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git,
     failure::Failure,
+    history::{self, pick::Pick},
     operations::{Operation, Told},
     repository::{Operation as InProgress, Read, ReadError},
     run::{Access, GitRun},
@@ -276,20 +277,33 @@ impl Git {
             }
         }
         let arguments = vec![verb.to_owned(), "--continue".into()];
-        Some(
-            match self.run_git(operation, Access::Write, arguments).await {
-                Ok(_) => Told::new("git.continued"),
-                // A rebase that meets the conflicts of its next commit stops again.
-                Err(failure) => {
-                    let as_what = match waits {
-                        InProgress::Rebase => Operation::Rebase {
-                            branch: String::new(),
-                        },
-                        _ => operation.clone(),
-                    };
-                    self.failed(&failure, &as_what)
-                }
-            },
-        )
+        let pick = match waits {
+            InProgress::CherryPick => Some(Pick::Take),
+            InProgress::Revert => Some(Pick::Revert),
+            _ => None,
+        };
+        let ran = self.run_git(operation, Access::Write, arguments).await;
+        // A commit whose conflicts were resolved so that nothing is left of it is passed over (G9).
+        let ran = match pick {
+            Some(pick) => self.past_the_empty(operation, pick, ran).await.map(|_| ()),
+            None => ran.map(|_| ()),
+        };
+        Some(match ran {
+            Ok(()) => Told::new("git.continued"),
+            // A rebase that meets the conflicts of its next commit stops again, as the pick of several does.
+            Err(failure) => {
+                let as_what = match (waits, pick) {
+                    (InProgress::Rebase, _) => Operation::Rebase {
+                        branch: String::new(),
+                    },
+                    (_, Some(pick)) => Operation::History(history::Step::Pick {
+                        pick,
+                        commits: Vec::new(),
+                    }),
+                    _ => operation.clone(),
+                };
+                self.failed(&failure, &as_what)
+            }
+        })
     }
 }

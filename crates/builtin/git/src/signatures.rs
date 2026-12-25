@@ -102,7 +102,9 @@ impl Signature {
 
 /// Whether the commit has a signature.
 pub(crate) fn is_signed(commit: &gix::objs::CommitRef<'_>) -> bool {
-    commit.extra_headers().pgp_signature().is_some()
+    // `gpgsig`, or `gpgsig-sha256`: a signature of GPG, of SSH or of X.509.
+    let mut headers = commit.extra_headers.iter();
+    headers.any(|(name, _)| name.starts_with(b"gpgsig"))
 }
 
 const FORMAT: &str = "--format=%H%x00%G?%x00%GS%x00%GK";
