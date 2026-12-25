@@ -914,7 +914,7 @@ fn ag5_no_call_of_a_plugin_gives_permissions() {
         .write
         .push(FileScope::Path(data.display().to_string()));
     probe.grant(all);
-    for command in webcyclone_core::PERSON_ONLY_COMMANDS.iter().copied() {
+    for command in webcyclone_core::PERSON_ONLY_COMMANDS {
         let answer = probe.call(&format!("commands.execute|{command}"));
         assert_eq!(answer, "error:permissions.not-granted", "{command}");
     }
