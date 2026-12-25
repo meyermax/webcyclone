@@ -13,7 +13,6 @@ use super::{
         server::{Server, Trouble, escaped},
     },
     page::{all, spot},
-    person,
 };
 
 /// A draft has no time on the server: it is after everything that was said.

@@ -326,6 +326,7 @@ impl Model {
         Offered {
             commits: self.commits.get().cloned().unwrap_or_default(),
             reviewers: reviewers.map(|one| one.person.clone()).collect(),
+            ..Offered::default()
         }
     }
 
