@@ -205,6 +205,7 @@ not_written = "%{file}: %{reason}"
 
 # The window Clone Repository (G50, docs/decisions/0199).
 [clone]
+account = "%{login} on %{server}"
 taken = "%{directory} is there already and is not empty. Give another directory"
 
 [settings]

@@ -197,6 +197,7 @@ impl Profile {
                 plugins: startup.plugins,
                 control: None,
                 runtime: startup.window.runtime.clone(),
+                secrets: None,
             },
         );
         state.program = Some(program);

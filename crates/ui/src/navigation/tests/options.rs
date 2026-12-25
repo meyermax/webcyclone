@@ -248,6 +248,7 @@ fn n37_nv87_the_refactorings_of_a_row() {
         shown.contains(&"Refactor ▸ This…, Rename…, Safe Delete…".to_owned()),
         "{shown:?}"
     );
+    assert!(shown.contains(&"Run Test (off)".to_owned()), "{shown:?}");
     press_keys(&mut rt, "escape");
     settle(&mut rt, 2);
     for (keys, line) in [("ctrl-t", 2), ("cmd-delete", 2)] {
