@@ -504,6 +504,41 @@ impl<'a> Names<'a> {
     }
 }
 
+/// The files that names written in the file `document` are; `None`: a package, a page of the web, or nothing that is
+/// there.
+pub fn files_named(
+    files: &dyn Files,
+    document: &str,
+    names: &[(&str, Called)],
+) -> Vec<Option<String>> {
+    let own = directory(document);
+    let mut aliases = None;
+    let mut named = |name: &str, called: Called| {
+        let ends = |letter: char| letter == '?' || letter == '#' && called == Called::Address;
+        let path = &name[..name.find(ends).unwrap_or(name.len())];
+        if path.is_empty() || path.contains([':', '\\']) {
+            return None;
+        }
+        let slash = path.ends_with('/');
+        let at = |path: &str| match called {
+            Called::Module => module(files, path, slash).map(|(file, _)| file),
+            Called::Style => style(files, path).map(|(file, _)| file),
+            Called::Address | Called::Path => files.is_file(path).then(|| path.to_owned()),
+        };
+        if let Some(from_root) = path.strip_prefix('/') {
+            return at(from_root).filter(|_| called == Called::Address);
+        }
+        if called == Called::Module && !path.starts_with('.') {
+            let aliases = aliases.get_or_insert_with(|| Aliases::around(files, own));
+            let mut paths = aliases.paths_of(path).into_iter();
+            return paths.find_map(|path| at(&path));
+        }
+        at(&from_directory(own, path)?)
+    };
+    let names = names.iter();
+    names.map(|(name, called)| named(name, *called)).collect()
+}
+
 /// Whether a path without its end, or of a directory, may be the file at all: asked before the disk is.
 fn may_be(path: &str, file: &str) -> bool {
     let stem = |name: &str| {
@@ -917,5 +952,42 @@ mod tests {
             ),
             ["../s/i.png", "="]
         );
+    }
+
+    /// N54, NV-191: which file a name is: from the directory of the text, by an alias, without its end; a package, a page
+    /// of the web and a file that is not there are none.
+    #[test]
+    fn n54_nv191_the_files_that_are_named() {
+        let mut files = project(&["src/a.ts", "src/lib/index.ts", "src/b.css", "src/logo.svg"]);
+        let config = "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } } }";
+        files.0.insert("tsconfig.json", config);
+        let named =
+            |name: &str, called| files_named(&files, "src/main.ts", &[(name, called)]).remove(0);
+        for (name, file) in [
+            ("./a", Some("src/a.ts")),
+            ("./a.js", Some("src/a.ts")),
+            ("./lib", Some("src/lib/index.ts")),
+            ("./lib/", Some("src/lib/index.ts")),
+            ("@/a", Some("src/a.ts")),
+            ("./logo.svg?raw", Some("src/logo.svg")),
+            ("./none", None),
+            ("../../a", None),
+            ("a", None),
+            ("node:fs", None),
+            ("/src/a.ts", None),
+        ] {
+            assert_eq!(named(name, Called::Module).as_deref(), file, "{name}");
+        }
+        for (name, file) in [
+            ("b.css", Some("src/b.css")),
+            ("/src/b.css", Some("src/b.css")),
+            ("./logo.svg#part", Some("src/logo.svg")),
+            ("https://example.com/b.css", None),
+            ("./b", None),
+            ("#part", None),
+        ] {
+            assert_eq!(named(name, Called::Address).as_deref(), file, "{name}");
+        }
+        assert_eq!(named("./b", Called::Style).as_deref(), Some("src/b.css"));
     }
 }

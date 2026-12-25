@@ -1,9 +1,11 @@
 //! The tool window Hierarchy (N28, NV-38, NV-39, NV-41, docs/decisions/0186): who calls a function and whom it calls, what
 //! is above a type and below it. The provider of the language is asked for one level at a time, when it is unfolded
-//! ([`tree`]). The window does not wait for it: a level that takes long has a row that says so until it comes.
+//! ([`tree`]). The window does not wait for it: a level that takes long has a row that says so until it comes. The trees
+//! of a file (N54, NV-191) — what it imports, who imports it — are read in the texts of the project ([`files`]).
 //!
 //! As in the reference, the window has no icon at the edge until it is needed for the first time.
 
+mod files;
 pub mod tree;
 
 use std::{
@@ -44,7 +46,9 @@ use crate::{
             menu::{self, Act, Item, Line, Menu, Place},
             settings::{choice, is_on},
         },
-        follow_the_front, no_editor, text, todo,
+        follow_the_front, history, no_editor,
+        refactor::moving::Services,
+        text, todo,
     },
     projects,
     tool_windows::{self, TabsOfTree, action_key},
@@ -57,6 +61,8 @@ pub const TOGGLE: &str = "editor.toggle-hierarchy";
 /// The trees of the name at the caret.
 pub const CALLS: &str = "editor.call-hierarchy";
 pub const TYPES: &str = "editor.type-hierarchy";
+/// The trees of a file: of the row of the window Project, or of the one in front.
+pub const IMPORTS: &str = "editor.import-hierarchy";
 /// What the window does.
 pub const VIEW_OPTIONS: &str = "editor.hierarchy-view-options";
 pub const EXPAND_ALL: &str = "editor.hierarchy-expand-all";
@@ -152,7 +158,7 @@ pub(super) async fn children(shared: &Arc<Shared>, row: Option<&str>) -> Vec<Tre
                 let class = class_of(&asking, base).await;
                 lock(&asking).is_in_a_class(&ask, class);
             }
-            let answer = answered(&asking.calls, &ask).await;
+            let answer = answered(&asking, &ask).await;
             let answer = answer.map_err(|error| error.message);
             let again = lock(&asking).came(&ask, answer);
             for row in again {
@@ -179,8 +185,19 @@ async fn class_of(shared: &Shared, place: &Location) -> Option<Range> {
     tree::class_around(language_of(&place.path), &content, place.range.start)
 }
 
-async fn answered(calls: &Calls, ask: &Ask) -> Result<Vec<Found>, ApiError> {
+async fn answered(shared: &Shared, ask: &Ask) -> Result<Vec<Found>, ApiError> {
+    let calls: &Calls = &shared.calls;
+    // They are there since the window is ([`add`]).
+    let services = shared.files_of_the_project.get();
     match &ask.what {
+        What::Imports(path) => match services {
+            Some(services) => files::imports(services, path).await,
+            None => Ok(Vec::new()),
+        },
+        What::Importers(path) => match services {
+            Some(services) => files::importers(services, path).await,
+            None => Ok(Vec::new()),
+        },
         What::Calls(data, direction) => {
             let found = calls.hierarchy_calls(&ask.provider, data, *direction)?;
             let found = found.await?.into_iter();
@@ -268,6 +285,13 @@ pub(in crate::editor) fn run(
             };
             ask_tree(&mut s.editor, hierarchy, None);
         }
+        IMPORTS => {
+            let front = || s.editor.front().map(|tab| tab.name.clone());
+            let Some(path) = row.map(str::to_owned).or_else(front) else {
+                return Some(Err(no_editor(command)));
+            };
+            open_files(s, &path);
+        }
         TOGGLE => {
             if add(s)
                 && let Some(shared) = shared(s)
@@ -312,6 +336,28 @@ pub(in crate::editor) fn run(
     Some(Ok(()))
 }
 
+/// The tree of what a file imports, in its window.
+fn open_files(s: &mut State, path: &str) {
+    if !history::is_of_the_project(path) {
+        let outside = t!("editor.code_view.hierarchy.outside", name = path);
+        return tools::say(&mut s.editor, outside.into_owned());
+    }
+    if s.editor.dirty {
+        follow_the_front(&mut s.editor);
+    }
+    if !add(s) {
+        return;
+    }
+    let Some(shared) = shared(s) else {
+        return;
+    };
+    let base = files::file(path);
+    let view = View::of(None, &base)[0];
+    lock(&shared).open(String::new(), view, base);
+    refresh(&shared);
+    let _ = shared.tool_windows.show(WINDOW.into(), true);
+}
+
 /// A tree about what a row stands for, from the same side as far as it has it.
 fn base_on(shared: &Shared, row: &str) {
     let mut trees = lock(shared);
@@ -341,6 +387,12 @@ fn renew(s: &mut State) {
     };
     let Some((base, hierarchy)) = base else {
         return;
+    };
+    let Some(hierarchy) = hierarchy else {
+        if let Some(tree) = lock(&shared).shown_mut() {
+            tree.renew(None);
+        }
+        return refresh(&shared);
     };
     if s.editor.dirty {
         follow_the_front(&mut s.editor);
@@ -424,7 +476,7 @@ fn follow(s: &mut State) -> bool {
     if let Some(tree) = trees.shown_mut().filter(|_| is_again) {
         tree.renew(Some((opened.provider, opened.base)));
     } else {
-        let view = View::of(opened.hierarchy, &opened.base)[0];
+        let view = View::of(Some(opened.hierarchy), &opened.base)[0];
         trees.open(opened.provider, view, opened.base);
     }
     drop(trees);
@@ -486,6 +538,13 @@ fn add(s: &mut State) -> bool {
         if is_added.is_err() {
             return false;
         }
+    }
+    if let Some(shared) = shared(s) {
+        let _ = shared.files_of_the_project.set(Services {
+            search: project.services.search.clone(),
+            documents: shared.documents.clone(),
+            paths: project.paths.clone(),
+        });
     }
     s.editor.parts.code_view.hierarchy.is_there = true;
     true

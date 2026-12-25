@@ -42,6 +42,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (hierarchy::CALLS, "editor.code_view.commands.call_hierarchy"),
     (hierarchy::TYPES, "editor.code_view.commands.type_hierarchy"),
+    (
+        hierarchy::IMPORTS,
+        "editor.code_view.commands.import_hierarchy",
+    ),
     (hierarchy::TOGGLE, "editor.code_view.hierarchy.title"),
     (
         hierarchy::VIEW_OPTIONS,
@@ -499,10 +503,12 @@ pub fn contributions() -> Vec<Contribution> {
                 // The status bar runs it wherever the focus is.
                 encoding::CHOOSE => None,
                 definition::QUICK_DEFINITION_OF_FILE => Some(definition::ON_A_FILE.to_owned()),
+                hierarchy::IMPORTS => Some(format!("{EDITOR} || ({})", definition::ON_A_FILE)),
                 _ => Some(EDITOR.to_owned()),
             },
             parameters: match id {
                 id if id == definition::QUICK_DEFINITION_OF_FILE
+                    || id == hierarchy::IMPORTS
                     || hierarchy::OF_A_ROW.contains(&id) =>
                 {
                     vec![Parameter {
@@ -563,6 +569,13 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
+    // After Find Usages and the searches of the window Project (crates/builtin/project_tree/src/menu.rs).
+    let of_a_file = MenuItem {
+        command: hierarchy::IMPORTS.into(),
+        menu: Menu::ToolWindow(definition::PROJECT.into()),
+        group: 30,
+        order: 10,
+    };
     commands
         .chain(switches)
         .chain(choices)
@@ -570,5 +583,6 @@ pub fn contributions() -> Vec<Contribution> {
         .chain(lists)
         .chain(texts)
         .chain(items)
+        .chain([of_a_file.into()])
         .collect()
 }

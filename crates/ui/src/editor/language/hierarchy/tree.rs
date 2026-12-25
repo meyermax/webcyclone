@@ -1,4 +1,4 @@
-//! The trees of the window Hierarchy, without the window and the provider (N28, NV-38, NV-39, NV-41,
+//! The trees of the window Hierarchy, without the window and the provider (N28, NV-38, NV-39, NV-41, NV-191,
 //! docs/decisions/0186): what is known of each, one level at a time, what of it is shown and what is to be asked.
 
 use rust_i18n::t;
@@ -37,26 +37,37 @@ pub enum View {
     Supertypes,
     /// What extends and implements it.
     Subtypes,
+    /// What a file imports.
+    Imports,
+    /// The files that import it.
+    Importers,
 }
 
 impl View {
-    /// The trees of a function or of a type, in the order of the menu. An interface may have several ones above it, so
-    /// there is no line to it.
-    pub fn of(hierarchy: Hierarchy, base: &HierarchyItem) -> &'static [Self] {
+    /// The trees of a function or of a type, in the order of the menu; without a hierarchy of a language the ones of a
+    /// file. An interface may have several ones above it, so there is no line to it.
+    pub fn of(hierarchy: Option<Hierarchy>, base: &HierarchyItem) -> &'static [Self] {
         match hierarchy {
-            Hierarchy::Calls => &[Self::Callers, Self::Callees],
-            Hierarchy::Types if base.kind == SymbolKind::Class => {
+            None => &[Self::Imports, Self::Importers],
+            Some(Hierarchy::Calls) => &[Self::Callers, Self::Callees],
+            Some(Hierarchy::Types) if base.kind == SymbolKind::Class => {
                 &[Self::Class, Self::Supertypes, Self::Subtypes]
             }
-            Hierarchy::Types => &[Self::Subtypes, Self::Supertypes],
+            Some(Hierarchy::Types) => &[Self::Subtypes, Self::Supertypes],
         }
     }
 
-    pub fn hierarchy(self) -> Hierarchy {
+    /// What the provider of the language is asked; `None`: the tree is of files, and nobody is.
+    pub fn hierarchy(self) -> Option<Hierarchy> {
         match self {
-            Self::Callers | Self::Callees => Hierarchy::Calls,
-            Self::Class | Self::Supertypes | Self::Subtypes => Hierarchy::Types,
+            Self::Callers | Self::Callees => Some(Hierarchy::Calls),
+            Self::Class | Self::Supertypes | Self::Subtypes => Some(Hierarchy::Types),
+            Self::Imports | Self::Importers => None,
         }
+    }
+
+    fn is_of_files(self) -> bool {
+        self.hierarchy().is_none()
     }
 
     pub fn name(self) -> String {
@@ -66,6 +77,8 @@ impl View {
             Self::Class => t!("editor.code_view.hierarchy.class"),
             Self::Supertypes => t!("editor.code_view.hierarchy.supertypes"),
             Self::Subtypes => t!("editor.code_view.hierarchy.subtypes"),
+            Self::Imports => t!("editor.code_view.hierarchy.imports"),
+            Self::Importers => t!("editor.code_view.hierarchy.importers"),
         };
         name.into_owned()
     }
@@ -78,6 +91,8 @@ impl View {
             Self::Class => t!("editor.code_view.hierarchy.class_of", name = name),
             Self::Supertypes => t!("editor.code_view.hierarchy.supertypes_of", name = name),
             Self::Subtypes => t!("editor.code_view.hierarchy.subtypes_of", name = name),
+            Self::Imports => t!("editor.code_view.hierarchy.imports_of", name = name),
+            Self::Importers => t!("editor.code_view.hierarchy.importers_of", name = name),
         };
         title.into_owned()
     }
@@ -157,6 +172,10 @@ pub enum What {
     Types(String, TypeDirection),
     /// The classes above this one, up to the topmost.
     Line(HierarchyItem),
+    /// What a file imports: nothing for the provider.
+    Imports(String),
+    /// Who imports it.
+    Importers(String),
 }
 
 /// A question about a level of a tree.
@@ -287,9 +306,12 @@ impl Tree {
             (Some(item), View::Supertypes) => {
                 What::Types(item.data.clone(), TypeDirection::Supertypes)
             }
+            (Some(item), View::Imports) => What::Imports(item.data.clone()),
+            (Some(item), View::Importers) => What::Importers(item.data.clone()),
         };
         of.below = Below::Asking { tells: false };
-        let is_placed = std::mem::replace(&mut self.is_placed, true);
+        // A file is in no class.
+        let is_placed = std::mem::replace(&mut self.is_placed, true) || self.view.is_of_files();
         Some(Ask {
             base: (!is_placed).then(|| self.base.location.clone()),
             tree: self.id,
@@ -322,8 +344,12 @@ impl Tree {
                     self.nodes.len() - 1
                 }
             };
+            let is_the_last = self.is_no_file(&item);
             let node = &mut self.nodes[at];
             (node.item, node.parent, node.places) = (Some(item), parent, places);
+            if is_the_last {
+                node.below = Below::Known(Vec::new());
+            }
             level.push(at);
         }
         self.nodes[parent].below = Below::Known(level.clone());
@@ -395,6 +421,22 @@ impl Tree {
         false
     }
 
+    /// A package, or a module that is not there, in a tree of files: nothing is known below it.
+    fn is_no_file(&self, item: &HierarchyItem) -> bool {
+        self.view.is_of_files() && item.kind == SymbolKind::Module
+    }
+
+    /// Whether a scope has a row. A file is in no file and in no class: these two hide nothing in its tree.
+    fn is_in(&self, scope: Scope, item: &HierarchyItem) -> bool {
+        if self.view.is_of_files() && matches!(scope, Scope::File | Scope::Class) {
+            return true;
+        }
+        if self.is_no_file(item) {
+            return scope == Scope::All;
+        }
+        scope.has(&item.location, &self.base.location, self.class)
+    }
+
     /// The nodes of a level that are shown.
     fn shown(&self, parent: usize, options: &Options) -> Vec<usize> {
         let Below::Known(below) = &self.nodes[parent].below else {
@@ -403,11 +445,7 @@ impl Tree {
         let name = |at: usize| self.nodes[at].item.as_ref().map(|item| &item.name);
         let is_shown = |at: &usize| {
             let item = self.nodes[*at].item.as_ref();
-            let is_of_the_scope = |item: &HierarchyItem| {
-                let base = &self.base.location;
-                options.scope.has(&item.location, base, self.class)
-            };
-            item.is_some_and(is_of_the_scope) || self.leads_to_the_base(*at)
+            item.is_some_and(|item| self.is_in(options.scope, item)) || self.leads_to_the_base(*at)
         };
         let mut shown: Vec<usize> = below.iter().copied().filter(is_shown).collect();
         if options.by_name {
@@ -419,12 +457,21 @@ impl Tree {
     fn level(&self, parent: usize, options: &Options) -> Vec<TreeNode> {
         let note = |text: String| TreeNode::new(format!("{}{NOTE}", self.id_of(parent)), text);
         match &self.nodes[parent].below {
-            Below::Unknown | Below::Asking { .. } => vec![TreeNode {
-                busy: true,
-                ..note(t!("editor.code_view.hierarchy.asking").into_owned())
-            }],
+            Below::Unknown | Below::Asking { .. } => {
+                let asking = match self.view.is_of_files() {
+                    true => t!("editor.code_view.hierarchy.reading"),
+                    false => t!("editor.code_view.hierarchy.asking"),
+                };
+                vec![TreeNode {
+                    busy: true,
+                    ..note(asking.into_owned())
+                }]
+            }
             Below::Failed(reason) => {
-                let failed = t!("editor.code_view.hierarchy.failed", reason = reason);
+                let failed = match self.view.is_of_files() {
+                    true => t!("editor.code_view.hierarchy.not_read", reason = reason),
+                    false => t!("editor.code_view.hierarchy.failed", reason = reason),
+                };
                 vec![note(failed.into_owned())]
             }
             Below::Known(_) => {
@@ -447,19 +494,39 @@ impl Tree {
         };
         TreeNode {
             matches: is_marked.then_some(whole).into_iter().collect(),
-            detail: Some(detail(item, node.places.len())),
-            icon: Some(Icon::Symbol(item.kind)),
+            detail: Some(self.detail(at, item)),
+            icon: Some(match item.kind {
+                SymbolKind::File => Icon::File(item.location.path.clone()),
+                kind => Icon::Symbol(kind),
+            }),
             expandable,
             expanded: expandable && is_wanted,
             ..TreeNode::new(self.id_of(at), item.name.clone())
         }
     }
 
-    /// Where a row leads: a caller to its first call, everything else to its declaration.
+    /// What stands beside the name of a row.
+    fn detail(&self, at: usize, item: &HierarchyItem) -> String {
+        if !self.view.is_of_files() {
+            return detail(item, self.nodes[at].places.len());
+        }
+        let place = match &item.detail {
+            Some(said) => said.clone(),
+            None => item.location.path.clone(),
+        };
+        match self.is_repeated(at) {
+            true => format!("{place}  {}", t!("editor.code_view.hierarchy.circle")),
+            false => place,
+        }
+    }
+
+    /// Where a row leads: a caller to its first call, a file to where it imports the one above it, everything else to its
+    /// declaration.
     fn place_of(&self, node: usize) -> Option<Location> {
         let node = self.nodes.get(node)?;
         let item = node.item.as_ref()?;
-        let call = node.places.first().filter(|_| self.view == View::Callers);
+        let is_a_user = matches!(self.view, View::Callers | View::Importers);
+        let call = node.places.first().filter(|_| is_a_user);
         Some(match call {
             Some(call) => Location {
                 path: item.location.path.clone(),
@@ -484,7 +551,7 @@ impl Tree {
                 text.push_str(&" ".repeat(4 * depth));
                 text.push_str(&item.name);
                 text.push_str("  ");
-                text.push_str(&detail(item, node.places.len()));
+                text.push_str(&self.detail(at, item));
                 text.push('\n');
             }
             next.extend(level(at, depth + 1));
@@ -678,10 +745,11 @@ impl Trees {
         tree.place_of(node)
     }
 
-    /// What a row stands for, for a tree of its own.
+    /// What a row stands for, for a tree of its own; nothing for a package.
     pub fn item_of(&self, row: &str) -> Option<(&Tree, HierarchyItem)> {
         let (tree, node) = self.find(row)?;
-        Some((tree, tree.nodes[node].item.clone()?))
+        let item = tree.nodes[node].item.clone()?;
+        (!tree.is_no_file(&item)).then_some((tree, item))
     }
 }
 
@@ -865,7 +933,7 @@ interface Place {
         let views = trees.shown().unwrap().views();
         assert_eq!(views, [View::Class, View::Supertypes, View::Subtypes]);
         let interface = item("Sized", SymbolKind::Interface, "a.ts", 1);
-        let views = View::of(Hierarchy::Types, &interface);
+        let views = View::of(Some(Hierarchy::Types), &interface);
         assert_eq!(views, [View::Subtypes, View::Supertypes]);
     }
 
@@ -975,5 +1043,83 @@ interface Place {
         let level = names(&trees.level(Some(&base)));
         assert!(level[0].contains("the server stopped"), "{level:?}");
         assert_eq!(trees.ask(Some(&base)), None);
+    }
+
+    fn package(name: &str, path: &str) -> HierarchyItem {
+        HierarchyItem {
+            detail: Some("package".into()),
+            ..item(name, SymbolKind::Module, path, 0)
+        }
+    }
+
+    /// N54, NV-191: a tree of files asks for the files; a package has nothing below it and leads to where it is imported,
+    /// a file that stands above itself is a circle and has nothing new.
+    #[test]
+    fn n54_nv191_the_tree_of_the_imports() {
+        let file = super::super::files::file;
+        let mut trees = Trees::default();
+        let base = file("src/a.ts");
+        let views = View::of(None, &base);
+        assert_eq!(views, [View::Imports, View::Importers]);
+        trees.open(String::new(), views[0], base);
+        assert_eq!(names(&trees.level(None)), ["a.ts"]);
+        let first = trees.level(None).remove(0);
+        assert_eq!(first.icon, Some(Icon::File("src/a.ts".into())));
+        assert_eq!(first.detail.as_deref(), Some("src/a.ts"));
+        let ask = trees.ask(Some(&first.id)).expect("a question");
+        assert_eq!(ask.what, What::Imports("src/a.ts".into()));
+        assert_eq!(ask.base, None, "a file is in no class");
+        let there = vec![package("react", "src/a.ts"), file("src/b.ts")];
+        let there = there.into_iter().map(|item| (item, Vec::new())).collect();
+        trees.came(&ask, Ok(there));
+        let level = trees.level(Some(&first.id));
+        assert_eq!(names(&level), ["react", "b.ts"]);
+        assert!(!level[0].expandable && level[1].expandable);
+        assert_eq!(level[0].detail.as_deref(), Some("package"));
+        assert_eq!(level[0].icon, Some(Icon::Symbol(SymbolKind::Module)));
+        let place = trees.place_of(&level[0].id).unwrap();
+        assert_eq!(
+            (place.path.as_str(), place.range.start.line),
+            ("src/a.ts", 0)
+        );
+        assert!(
+            trees.item_of(&level[0].id).is_none(),
+            "no tree of a package"
+        );
+        assert!(trees.item_of(&level[1].id).is_some());
+        assert_eq!(trees.ask(Some(&level[0].id)), None);
+        answer(&mut trees, Some(&level[1].id), vec![file("src/a.ts")]);
+        let circle = trees.level(Some(&level[1].id)).remove(0);
+        assert_eq!(
+            circle.detail.as_deref(),
+            Some("src/a.ts  (circular import)")
+        );
+        assert!(!circle.expandable);
+
+        // The scope hides the packages, and the ones about one file or one class hide nothing.
+        trees.options.scope = Scope::Project;
+        assert_eq!(names(&trees.level(Some(&first.id))), ["b.ts"]);
+        trees.options.scope = Scope::File;
+        assert_eq!(names(&trees.level(Some(&first.id))), ["react", "b.ts"]);
+    }
+
+    /// N54, NV-191: from the other side a file leads to where it imports the one above it.
+    #[test]
+    fn n54_nv191_the_tree_of_the_importers() {
+        let file = super::super::files::file;
+        let mut trees = Trees::default();
+        trees.open(String::new(), View::Imports, file("a.ts"));
+        trees.look(View::Importers);
+        assert_eq!(trees.tabs().tabs[0].label, "Importers of a.ts");
+        let first = trees.level(None).remove(0).id;
+        let ask = trees.ask(Some(&first)).expect("a question");
+        assert_eq!(ask.what, What::Importers("a.ts".into()));
+        let place = Range::new(Position::new(3, 20), Position::new(3, 23));
+        trees.came(&ask, Ok(vec![(file("b.ts"), vec![place])]));
+        let row = trees.level(Some(&first)).remove(0);
+        let at = trees.place_of(&row.id).unwrap();
+        assert_eq!((at.path.as_str(), at.range), ("b.ts", place));
+        let base = trees.place_of(&first).unwrap();
+        assert_eq!(base.range, Range::at(Position::default()));
     }
 }

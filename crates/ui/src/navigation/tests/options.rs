@@ -239,6 +239,8 @@ fn n37_nv87_the_refactorings_of_a_row() {
     press_keys(&mut rt, "escape");
     settle(&mut rt, 2);
     for (keys, line) in [("ctrl-t", 2), ("cmd-delete", 2)] {
+        // The keys of the window hide it when it has the focus.
+        to_the_editor(&mut rt);
         click_at(&mut rt, 0, 0);
         to_the_window(&mut rt);
         click(&mut rt, &row_key(STRUCTURE, "Class:Shop\0Method:open"));

@@ -43,7 +43,7 @@ pub const QUICK_TYPE_DEFINITION: &str = "editor.quick-type-definition";
 /// The same keys on a file of the window Project: the text of the file (NV-21).
 pub const QUICK_DEFINITION_OF_FILE: &str = "editor.quick-definition-of-file";
 /// The window Project, and where the command is for.
-const PROJECT: &str = "project-tree.project";
+pub const PROJECT: &str = "project-tree.project";
 pub const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
 
 /// The keys of the elements.

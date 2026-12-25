@@ -97,7 +97,7 @@ fn listed() -> (TestProject, Runtime<State>, Arc<SampleLanguage>) {
         .registry
         .register(plugin, TrustLevel::BuiltIn)
         .expect("the symbols");
-    press_keys(&mut rt, "ctrl-space");
+    press_keys(&mut rt, "ctrl-shift-space");
     answered(&mut rt);
     assert_eq!(labels(&rt), ["run", "rush"]);
     (project, rt, language)
