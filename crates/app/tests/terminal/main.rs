@@ -542,7 +542,8 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
         "a click selects"
     );
 
-    // The shell of the third tab ends with 3.
+    // The shell of the third tab ends with 3: once it runs, on its own thread.
+    wait(&mut rt, "three shells", |_| played().running().len() == 3);
     played().exit(Some(3));
     wait(&mut rt, "the end of the shell", |rt| {
         status(rt).as_deref() == Some("Process finished with exit code 3")

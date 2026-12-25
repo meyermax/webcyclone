@@ -106,7 +106,7 @@ impl Place {
     }
 
     /// Takes a terminal out: what was beside it has its room. `None`: nothing is left.
-    fn without(self, pane: usize) -> Option<Self> {
+    pub(super) fn without(self, pane: usize) -> Option<Self> {
         match self {
             Self::Pane(id) => (id != pane).then_some(Self::Pane(id)),
             Self::Split(split) => {
