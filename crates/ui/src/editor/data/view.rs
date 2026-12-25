@@ -87,7 +87,7 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
             text(words)
                 .key("schema-says")
                 .role("status")
-                .single_line()
+                .truncate()
                 .grow(1.)
                 .min_w(0.)
                 .color(color),
