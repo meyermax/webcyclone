@@ -903,6 +903,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     // The scratch files (U47, docs/decisions/0193): one more.
     let scratches = of_the_parts("scratches").map(|id| command(id, None));
     register(&registry, "scratches", scratches.collect());
+    // The local history (U18, docs/decisions/0193): and one more.
+    let history = of_the_parts("local-history").map(|id| command(id, None));
+    register(&registry, "local-history", history.collect());
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
         "ctrl-alt-s ui.open-settings",
