@@ -56,7 +56,7 @@ pub struct Toolbar {
 /// What the buttons would be about; `None`: nothing is chosen in a Markdown text, or they are not wanted.
 fn chosen(editor: &Editor) -> Option<(u64, Range<usize>)> {
     let tab = editor.front().filter(|tab| tab.language == "markdown")?;
-    let (start, end) = tab.edit.selection_range();
+    let (start, end) = tab.edit.range();
     let is_wanted = start != end
         && tab.edit.focused
         && !tab.edit.has_extra_carets()
@@ -84,9 +84,11 @@ pub fn tick(editor: &mut Editor, now: f64, tx: &mut Tx) -> bool {
     }
     if toolbar.chosen.is_some() && !toolbar.is_shown {
         let comes = toolbar.since + REST;
-        toolbar.is_shown = now >= comes && !is_code(editor);
         if now < comes {
             tx.wake_at(comes);
+        } else {
+            let is_shown = !is_code(editor);
+            editor.parts.markdown.toolbar.is_shown = is_shown;
         }
     }
     editor.parts.markdown.toolbar.is_shown != was_shown
@@ -223,7 +225,7 @@ fn headings(s: &mut State) {
     let Some(tab) = s.editor.front() else {
         return;
     };
-    let level = lists::level_of(&tab.edit.text, tab.edit.selection_range().0);
+    let level = lists::level_of(&tab.edit.text, tab.edit.range().0);
     let titles = [
         t!("editor.markdown.levels.paragraph"),
         t!("editor.markdown.levels.heading_1"),
