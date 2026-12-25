@@ -92,9 +92,12 @@ fn signature(output: &[u8]) -> Signature {
 
 impl Git {
     /// What git writes for a read, after the pause; `None` when it fails or takes too long.
-    async fn looked_up(&self, arguments: &[&str]) -> Option<Vec<u8>> {
+    async fn looked_up(&self, commit: &ObjectId, arguments: &[&str]) -> Option<Vec<u8>> {
         self.host.background.sleep(PAUSE_MILLISECONDS).await;
-        let target = self.target()?;
+        // The log has the commits of every repository of the project (G51).
+        let id = commit.to_string();
+        let (opened, _) = self.known_repository_with(Some(&id)).await?;
+        let target = opened.target();
         let run = GitRun::new(Access::Read, arguments.iter().copied()).silently();
         let limit = self.host.background.sleep(LIMIT_MILLISECONDS);
         let output = first(self.queue.run(&target, run), limit).await?;
@@ -112,7 +115,7 @@ impl Git {
             "refs/remotes",
             "refs/tags",
         ];
-        Some(containing(&self.looked_up(&arguments).await?))
+        Some(containing(&self.looked_up(&commit, &arguments).await?))
     }
 
     /// What the signature of a commit that has one is worth.
@@ -123,10 +126,10 @@ impl Git {
                 signer: String::new(),
             });
         }
-        let commit = commit.to_string();
+        let id = commit.to_string();
         let arguments = ["log", "-1", "--no-show-signature", "--format=%G?%n%GS"];
-        let arguments = [&arguments[..], &[commit.as_str(), "--"]].concat();
-        Some(signature(&self.looked_up(&arguments).await?))
+        let arguments = [&arguments[..], &[id.as_str(), "--"]].concat();
+        Some(signature(&self.looked_up(&commit, &arguments).await?))
     }
 }
 

@@ -44,7 +44,7 @@ const TEXT: &str = "text";
 const LIST: &str = "list";
 /// Paths of the project, one a line.
 const PATHS: &str = "paths";
-/// The key of the store of the plugin (the project).
+/// The key of the store of the plugin (the project); a repository inside of the project has its directory after it (G51).
 const KEPT: &str = "commit.lists";
 
 /// The list that is always there; its row has the id it had when there were no others.
@@ -579,7 +579,10 @@ impl Git {
 
     /// The lists of the last run, before the first status.
     pub fn read_lists(&self) {
-        let kept = self.host.storage.get(Store::Project, KEPT.into());
+        let kept = self
+            .host
+            .storage
+            .get(Store::Project, self.key_of_the_lists());
         let kept = kept.ok().flatten().unwrap_or_default();
         self.commit.set_lists(Lists::parse(&kept));
     }
@@ -587,7 +590,17 @@ impl Git {
     /// A store that cannot keep them leaves the lists to this run.
     pub(crate) fn keep_lists(&self) {
         let written = self.commit.lock().lists.written();
-        let _ = self.host.storage.set(Store::Project, KEPT.into(), written);
+        let key = self.key_of_the_lists();
+        let _ = self.host.storage.set(Store::Project, key, written);
+    }
+
+    /// The lists are of the repository that the window works with: another one has other files.
+    fn key_of_the_lists(&self) -> String {
+        let location = self.location();
+        match location.map(|location| location.inside).unwrap_or_default() {
+            place if place.is_empty() => KEPT.into(),
+            place => format!("{KEPT}:{place}"),
+        }
     }
 }
 

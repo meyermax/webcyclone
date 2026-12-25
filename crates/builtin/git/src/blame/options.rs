@@ -286,11 +286,15 @@ impl Git {
                 let (path, revision) = (argument(args, PATH), argument(args, REVISION));
                 self.show_revision(revision, path, false).await
             }
-            OPEN_ISSUE => self.open_the_issue(argument(args, REVISION)).await,
+            OPEN_ISSUE => {
+                let (path, revision) = (argument(args, PATH), argument(args, REVISION));
+                self.open_the_issue(path, revision).await
+            }
             OPEN_PAGE => match argument(args, REVISION) {
                 revision if is_id(revision) => {
                     let commit = Some(revision.to_owned());
-                    self.page(String::new(), None, commit, false).await
+                    let path = argument(args, PATH).to_owned();
+                    self.page(path, None, commit, false).await
                 }
                 _ => Ok(()),
             },
@@ -300,8 +304,8 @@ impl Git {
 
     /// Opens the task that the message of a commit names, the first one when there are several, as its links in the log do
     /// (G13, GT-201). The annotations have only the first line of a message: the whole of it is read.
-    async fn open_the_issue(&self, revision: &str) -> Result<(), ApiError> {
-        let Some((opened, _)) = self.known_repository().await else {
+    async fn open_the_issue(&self, path: &str, revision: &str) -> Result<(), ApiError> {
+        let Some((opened, _)) = self.known_repository_of(path).await else {
             return self.say("git.no-repository-page");
         };
         if !is_id(revision) {
@@ -335,6 +339,11 @@ impl Git {
         path: &str,
         is_annotated: bool,
     ) -> Result<(), ApiError> {
+        // The annotations of a file are of the repository it is in (G51).
+        match self.work_with_the_one_of(path) {
+            Ok(true) => {}
+            other => return other.map(|_| ()),
+        }
         let Some((opened, root)) = self.known_repository().await else {
             return self.say("git.no-repository-diff");
         };

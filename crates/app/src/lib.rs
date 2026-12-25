@@ -5,6 +5,8 @@ pub mod agent_changes;
 mod agent_session;
 mod builtin;
 pub mod cli;
+#[cfg(feature = "builtin-git")]
+mod clone;
 pub mod control;
 pub mod ctl;
 mod language_servers;

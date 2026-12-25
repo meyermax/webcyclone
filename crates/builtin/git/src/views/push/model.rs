@@ -251,6 +251,7 @@ impl Model {
         let mut target = plan.goes.as_ref()?.target.clone();
         target.set_upstream = self.makes_upstream().unwrap_or(false);
         Some(Order {
+            repository: plan.repository.clone(),
             branch: plan.branch.clone(),
             target,
         })
