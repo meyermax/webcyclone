@@ -8,10 +8,12 @@
 //! selected one (`menus.wit`). The contract has no submenus: the core knows the commands that go into one ([`THEMES`],
 //! U8, docs/decisions/0189). The menu is one of the window ([`crate::menus`]).
 
+use std::collections::BTreeMap;
+
 use rune::{Align, El, KeyContext, KeyEvent, Side, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
-    ContextKeys, Keymap, Keys,
+    ContextKeys, Keymap, Keys, SettingsStore,
     api::{
         commands::Command,
         manifest::Contribution,
@@ -30,6 +32,7 @@ use super::{
 };
 use crate::{
     editor::{
+        code_view::settings,
         menu::{marks, open_in},
         views,
     },
@@ -178,6 +181,23 @@ pub(crate) struct OpenMenu {
     menu: view::Open,
     /// What the commands of the menu see: the window and its selected element when the menu opened.
     context: ContextKeys,
+    /// The items that change a setting, by their names in the menu: the setting and the value it gets (G19).
+    values: BTreeMap<String, (String, Value)>,
+}
+
+/// The name in a menu of the item that gives a setting a value.
+fn name_of_a_value(setting: &str, value: &Value) -> String {
+    match value {
+        Value::Text(value) => format!("{setting}={value}"),
+        Value::Integer(value) => format!("{setting}={value}"),
+        Value::Boolean(value) => format!("{setting}={value}"),
+        _ => setting.to_owned(),
+    }
+}
+
+/// The key of such an item in the menu of a view. The one of a switch has the name of its setting alone.
+pub fn menu_value_key(window: &str, setting: &str, value: &Value) -> String {
+    menu_item_key(window, &name_of_a_value(setting, value))
 }
 
 /// The right button on a row of a tree or a list, or on the empty place below the rows (`row` is `None`): the row is
@@ -263,6 +283,7 @@ pub(super) fn open_new(s: &mut State, tx: &mut Tx) {
         spot: Spot::Under(action_key(PROJECT, NEW_IN_PROJECT), Align::End),
         menu,
         context,
+        values: BTreeMap::new(),
     });
 }
 
@@ -287,6 +308,7 @@ pub(crate) fn open_list(
         spot: Spot::Under(row_key(window, element), Align::Start),
         menu,
         context,
+        values: BTreeMap::new(),
     });
 }
 
@@ -303,6 +325,7 @@ fn show(s: &mut State, window: &str, menu: &Menu, spot: Spot, tx: &mut Tx) {
         spot,
         menu,
         context,
+        values: BTreeMap::new(),
     });
 }
 
@@ -321,7 +344,13 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     let Some(project) = &s.project else {
         return;
     };
-    let lines = of_a_view(lines, &project.keymap.keymap());
+    let mut values = BTreeMap::new();
+    let lines = of_a_view(
+        lines,
+        &project.keymap.keymap(),
+        &project.settings,
+        &mut values,
+    );
     let Some(menu) = view::Open::new(lines, Place::default()) else {
         return;
     };
@@ -343,10 +372,16 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
         spot: Spot::At(at.0, at.1),
         menu,
         context,
+        values,
     });
 }
 
-fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
+fn of_a_view(
+    lines: Vec<ViewMenuLine>,
+    keymap: &Keymap,
+    settings: &SettingsStore,
+    values: &mut BTreeMap<String, (String, Value)>,
+) -> Vec<Line> {
     let lines = lines.into_iter().map(|line| match line {
         ViewMenuLine::Separator => Line::Separator,
         ViewMenuLine::Item {
@@ -361,8 +396,29 @@ fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
         ViewMenuLine::Submenu { name, title, lines } => Line::Submenu {
             name,
             title,
-            lines: of_a_view(lines, keymap),
+            lines: of_a_view(lines, keymap, settings, values),
         },
+        ViewMenuLine::Choice {
+            setting,
+            value,
+            title,
+        } => {
+            let name = name_of_a_value(&setting, &value);
+            let is_checked = settings.get(setting.clone()).is_ok_and(|now| now == value);
+            values.insert(name.clone(), (setting, value));
+            Line::Item(Item {
+                is_checked: Some(is_checked),
+                ..Item::new(name, title)
+            })
+        }
+        ViewMenuLine::Switch { setting, title } => {
+            let is_on = matches!(settings.get(setting.clone()), Ok(Value::Boolean(true)));
+            values.insert(setting.clone(), (setting.clone(), Value::Boolean(!is_on)));
+            Line::Item(Item {
+                is_checked: Some(is_on),
+                ..Item::new(setting, title)
+            })
+        }
     });
     lines.collect()
 }
@@ -500,6 +556,10 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
         false => tx.focus(content_key(&open.window), false),
     }
     if open_in::chosen(s, command) {
+        return;
+    }
+    if let Some((setting, value)) = open.values.get(command) {
+        settings::set(s, setting, value.clone());
         return;
     }
     if let Some(project) = &s.project {

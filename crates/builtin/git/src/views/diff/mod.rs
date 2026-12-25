@@ -29,17 +29,20 @@ use super::{parts::Given, shared::Shared};
 use crate::{
     commit::{Check, Commit, GroupKey, group_keys, tree::file_id},
     diff::{
-        CONTEXT_LINES, DiffKey, DiffSource, Difference, Group, Problem, Revision,
+        DiffKey, DiffSource, Difference, Group, Options, Problem, Revision,
         commands::{
-            COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
-            PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
+            COLLAPSE_UNCHANGED, DIFF, IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
+            NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_OPTIONS,
+            TOGGLE_DIFF_LAYOUT,
         },
         sides::name_of,
     },
 };
 
 mod across;
+mod cells;
 mod draw;
+mod lists;
 mod read;
 pub mod rows;
 #[cfg(test)]
@@ -103,6 +106,10 @@ struct Inner {
     rows: Rc<Rows>,
     split: bool,
     collapsed: bool,
+    /// What the person chose for all the differences, as the last reading found it.
+    options: Options,
+    /// How many letters of the code a side has room for, once it was drawn.
+    columns: usize,
     /// The folds the person opened ([`Rows::stretch_of`]).
     opened: Opened,
     /// The group the person went to last, which Revert Difference takes back.
@@ -148,6 +155,8 @@ pub(super) struct Core {
     across_most: Cell<f32>,
     /// The bars of the two sides; the second one is of the only column too.
     bars: [across::Bar; 2],
+    /// Where the buttons of the lists are in the window.
+    lists: lists::Places,
 }
 
 /// The view of the tab.
@@ -188,6 +197,8 @@ impl DiffView {
             rows: Rc::default(),
             split: source.split(),
             collapsed: source.collapsed(),
+            options: source.options(),
+            columns: 0,
             opened: Opened::new(),
             current: None,
             note: None,
@@ -213,6 +224,7 @@ impl DiffView {
             across: Live::new([0., 0.]),
             across_most: Cell::new(0.),
             bars: Default::default(),
+            lists: Default::default(),
         };
         Self {
             core: Rc::new(core),
@@ -265,12 +277,29 @@ impl Inner {
     fn lay_out(&mut self) {
         let layout = Layout {
             split: self.split,
-            context: self.collapsed.then_some(CONTEXT_LINES),
+            context: self.collapsed.then_some(self.options.context),
         };
+        let columns = Some(self.columns).filter(|columns| self.options.wraps && *columns > 0);
         let rows = self.compared().map(|compared| {
             let difference = &compared.difference;
             let lines = (difference.line_count(true), difference.line_count(false));
-            Rows::new(difference.groups(), lines, layout, &self.opened)
+            let changes = (difference.groups(), difference.quiet());
+            let rows = Rows::new(changes, lines, layout, &self.opened);
+            let Some(columns) = columns else {
+                return rows;
+            };
+            rows.wrapped(|row| {
+                let parts = |old: bool| {
+                    let line = line_of(*row, old, difference.groups()).map(|(line, _)| line);
+                    let text = if old { &compared.old } else { &compared.new };
+                    line.map_or(0, |line| cells::parts(text.drawn(line), columns).len())
+                };
+                match row {
+                    // In one column an unchanged line is the one of the new side.
+                    Row::Same { .. } if !self.split => parts(false),
+                    _ => parts(true).max(parts(false)),
+                }
+            })
         });
         self.rows = Rc::new(rows.unwrap_or_default());
         self.version += 1;
@@ -546,6 +575,7 @@ impl Core {
             (None, _) => false,
         };
         if at_the_end
+            && inner.options.next_file
             && !matches!(inner.shown, Shown::Loading)
             && let Some(file) = inner.neighbor(forward).cloned()
         {
@@ -576,8 +606,11 @@ impl Core {
     fn chosen_groups(&self) -> Option<Vec<bool>> {
         let commit = self.commit()?;
         let inner = self.inner.borrow();
-        let chosen = inner.keys.iter().map(|key| {
-            let chosen = commit.group_chosen(&inner.key.path, *key);
+        let compared = inner.compared()?;
+        let chosen = (0..inner.groups().len()).map(|group| {
+            // A part of a group of git goes with the whole of it.
+            let key = inner.keys.get(compared.difference.exact_of(group));
+            let chosen = key.and_then(|key| commit.group_chosen(&inner.key.path, *key));
             // A file that the statuses do not know yet is all in.
             chosen.unwrap_or(true)
         });
@@ -598,7 +631,10 @@ impl Core {
         let mut inner = self.inner.borrow_mut();
         inner.current = Some(group);
         inner.version += 1;
-        if let Some(key) = inner.keys.get(group) {
+        let exact = inner
+            .compared()
+            .map(|compared| compared.difference.exact_of(group));
+        if let Some(key) = exact.and_then(|group| inner.keys.get(group)) {
             commit.set_group(&inner.key.path, &inner.keys, *key, chosen);
         }
     }
@@ -719,7 +755,11 @@ impl Core {
     fn show_compared(&self, compared: Compared) {
         if let Shown::Difference(shown) = &mut self.inner.borrow_mut().shown {
             let (before, now) = (&shown.sides, &compared.sides);
-            if before.old == now.old && before.new == now.new && before.language == now.language {
+            let is_same = before.old == now.old
+                && before.new == now.new
+                && before.language == now.language
+                && shown.options == compared.options;
+            if is_same {
                 // The same texts, maybe another version of the document: what a revert edits.
                 shown.sides.version = now.version;
                 return;
@@ -734,6 +774,7 @@ impl Core {
             inner.keys = keys.unwrap_or_default();
             // The colors and the words come after the lines.
             inner.dress = Rc::default();
+            inner.options = compared.options.clone();
             inner.shown = Shown::Difference(Box::new(compared));
             inner.applied += 1;
         });
@@ -807,6 +848,18 @@ impl Core {
         });
     }
 
+    /// How many letters a side has room for: the lines that go on below themselves are cut anew.
+    fn has_room_for(&self, columns: usize) {
+        if self.inner.borrow().columns == columns {
+            return;
+        }
+        let wraps = self.inner.borrow().options.wraps;
+        match wraps {
+            true => self.keeping_the_place(|inner| inner.columns = columns),
+            false => self.inner.borrow_mut().columns = columns,
+        }
+    }
+
     /// Moves the code to the left by so many points, as far as the longest line goes.
     fn move_across(&self, points: f32) {
         let now = -self.across.get()[0];
@@ -855,6 +908,7 @@ impl NativeView for DiffView {
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),
+            IGNORE_DIFFERENCES | SHOW_OPTIONS => core.open_list(command),
             _ => return Err(not_open(command)),
         }
         Ok(())
@@ -928,6 +982,7 @@ fn line_of(row: Row, old: bool, groups: &[Group]) -> Option<(usize, Option<(usiz
             };
             Some((line, Some((group, line - start))))
         }
+        Row::Quiet { old: before, new } => if old { before } else { new }.map(|line| (line, None)),
         Row::Fold { .. } => None,
     }
 }

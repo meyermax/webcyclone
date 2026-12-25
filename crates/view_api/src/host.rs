@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use rune::{Color, El};
-use webcyclone_plugin_api::icons::Icon;
+use webcyclone_plugin_api::{icons::Icon, values::Value};
 
 use crate::theme::Look;
 
@@ -96,6 +96,15 @@ pub enum MenuLine {
         /// Gray and not pressed otherwise.
         available: bool,
     },
+    /// A value of a setting, one of several that are lines of the menu (G19, docs/decisions/0198): the one the setting has
+    /// is marked, and choosing a line gives the setting its value, for the person.
+    Choice {
+        setting: String,
+        value: Value,
+        title: String,
+    },
+    /// A setting that is on or off: marked while it is on, choosing it turns it the other way.
+    Switch { setting: String, title: String },
     /// A line that opens a menu of its own (U8, docs/decisions/0189).
     Submenu {
         /// Of the element, one in the menu, for the tests and the readers of the screen.

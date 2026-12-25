@@ -17,17 +17,18 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
 
 use super::{
-    Core, Inner, Shown, across, line_of,
-    read::{Dress, Text},
+    Core, Inner, Shown, across, cells, line_of, lists,
+    read::{Dress, LONGEST_DRAWN, Text},
     rows::{PART, Row, Rows, Shows},
 };
 use crate::{
     commit::Check,
     diff::{
-        Change, Group, Problem, Revision, Side,
+        Change, Group, Highlighting, Problem, Revision, Side,
         commands::{
-            COLLAPSE_UNCHANGED, HAS_NEXT_FILE, HAS_PREVIOUS_FILE, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
-            NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
+            COLLAPSE_UNCHANGED, HAS_NEXT_FILE, HAS_PREVIOUS_FILE, IGNORE_DIFFERENCES,
+            JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE,
+            REVERT_DIFFERENCE, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
         },
     },
     views::parts::{
@@ -78,6 +79,17 @@ pub fn sign_key(row: usize, old: bool) -> String {
     }
 }
 
+/// The key of the signs of the spaces of a line, by its row and its side.
+pub fn blanks_key(row: usize, old: bool) -> String {
+    match old {
+        true => format!("diff-blanks-old-{row}"),
+        false => format!("diff-blanks-new-{row}"),
+    }
+}
+
+/// How much of the muted color the signs of the spaces have.
+const BLANKS_SHARE: f32 = 0.6;
+
 /// How much of the muted background the band of a fold has, and the place of a line that one side does not have.
 const FOLD_SHARE: f32 = 0.35;
 const NOTHING_SHARE: f32 = 0.3;
@@ -99,8 +111,6 @@ const BORDER: f32 = 1.;
 const LANE: f32 = 2.;
 /// The height of the buttons of a fold, when the line has room for it.
 const FOLD_BUTTON: f32 = 20.;
-/// The most bytes of a line that are drawn: a line of a minified file is one text of a megabyte.
-const LONGEST_DRAWN: usize = 10_000;
 /// The column with the words of the folds lies over the code after it.
 const OVER_THE_CODE: i16 = 1;
 /// How far an arrow key moves the code to a side.
@@ -248,6 +258,12 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             true,
             Some(inner.collapsed),
         ))
+        .child(lists::ignore_button(
+            core,
+            inner,
+            look,
+            command(given, IGNORE_DIFFERENCES),
+        ))
         .child(el().grow(1.));
     if let Some(hint) = inner.hint() {
         let color = look.color(ColorRole::Info);
@@ -287,6 +303,12 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             "diff-unified",
             given.text("diff.layout.unified"),
             false,
+        ))
+        .child(lists::options_button(
+            core,
+            inner,
+            look,
+            command(given, SHOW_OPTIONS),
         ))
 }
 
@@ -457,7 +479,12 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         return message(inner, Message::new("diff.binary"), look);
     }
     if compared.difference.groups().is_empty() {
-        return message(inner, Message::new("diff.identical"), look);
+        // Git has changes, and all of them are ignored.
+        let words = match compared.difference.exact().is_empty() {
+            true => "diff.identical",
+            false => "diff.only-ignored",
+        };
+        return message(inner, Message::new(words), look);
     }
     let chosen = core.chosen_groups();
     let style = TextStyle::new(look.code_size, 400.)
@@ -490,8 +517,20 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         can_choose: core.can_choose(),
         // A tab of a commit reverts too, as the reference does it.
         can_revert: inner.key.is_working(),
-        number_width: look.code_size * DIGIT * digits as f32 + NUMBER_ROOM,
-        code_width: (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + EDGE,
+        number_width: match inner.options.numbers {
+            true => look.code_size * DIGIT * digits as f32 + NUMBER_ROOM,
+            false => 0.,
+        },
+        // Lines that go on below themselves are as wide as their side.
+        code_width: match inner.options.wraps {
+            true => 0.,
+            false => (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + EDGE,
+        },
+        digit,
+        columns: Some(inner.columns).filter(|columns| inner.options.wraps && *columns > 0),
+        has_ground: inner.options.highlighting != Highlighting::Nothing,
+        has_numbers: inner.options.numbers,
+        has_blanks: inner.options.whitespace,
         version: inner.version,
     });
     let columns = match inner.split {
@@ -559,6 +598,15 @@ struct Drawing {
     can_revert: bool,
     number_width: f32,
     code_width: f32,
+    /// How wide a letter of the code is.
+    digit: f32,
+    /// How many letters a row has, when a line goes on below itself.
+    columns: Option<usize>,
+    /// The changed lines are painted.
+    has_ground: bool,
+    has_numbers: bool,
+    /// The spaces have signs.
+    has_blanks: bool,
     version: u64,
 }
 
@@ -609,6 +657,7 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
         Column::Both => "code",
     };
     let (copied, width) = (drawing.clone(), drawing.code_width);
+    let digit = drawing.digit;
     // The sides are as wide as each other: the lane is on the new one, its sign and its edge too. So much more of the
     // code has room on the old one.
     let wider = match side {
@@ -637,6 +686,7 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
             // Both sides go to a side together, as far as the narrower one needs.
             if side != Column::Old {
                 core.across_most.set((width - column).max(0.));
+                core.has_room_for(((column - EDGE) / digit).max(0.) as usize);
             }
             // A wider column has less to hide.
             core.move_across(0.);
@@ -683,29 +733,62 @@ impl Drawing {
     /// The text of a selection: from a byte of a row to a byte of another, the lines of the column only. The lines of a
     /// fold are in it, as they are between the ends.
     fn text_between(&self, side: Column, start: (usize, usize), end: (usize, usize)) -> String {
-        let mut lines: Vec<&str> = Vec::new();
+        let mut lines: Vec<String> = Vec::new();
         for index in start.0..=end.0 {
             let Some(row) = self.rows.get(index) else {
                 break;
             };
-            if let Row::Fold { old, new, count } = row {
-                let (old, first) = match side {
-                    Column::Old => (true, old),
-                    Column::New | Column::Both => (false, new),
+            if let Row::Fold {
+                old,
+                new,
+                lines: counts,
+                ..
+            } = row
+            {
+                let (old, first, count) = match side {
+                    Column::Old => (true, old, counts.0),
+                    Column::New | Column::Both => (false, new, counts.1),
                 };
                 let text = self.text(old);
-                lines.extend((first..first + count).map(|line| text.line(line)));
+                lines.extend((first..first + count).map(|line| text.line(line).to_owned()));
                 continue;
             }
             let Some((old, line)) = self.line(row, side) else {
                 continue;
             };
-            let line = self.text(old).line(line);
+            let whole = self.text(old).line(line);
+            let line = match self.columns {
+                Some(_) => &whole[self.part(index, old, line)],
+                None => whole,
+            };
             let from = if index == start.0 { start.1 } else { 0 };
             let to = if index == end.0 { end.1 } else { line.len() };
-            lines.push(line.get(from..to.max(from)).unwrap_or(line));
+            let part = line.get(from..to.max(from)).unwrap_or(line);
+            match lines.last_mut() {
+                // A line that goes on below itself is one line.
+                Some(last) if self.goes_on(index) => last.push_str(part),
+                _ => lines.push(part.to_owned()),
+            }
         }
         lines.join("\n")
+    }
+
+    /// The bytes of a line that a row has: all of what is drawn, or a part when the line goes on below itself.
+    fn part(&self, row: usize, old: bool, line: usize) -> Range<usize> {
+        let drawn = self.text(old).drawn(line);
+        let Some(columns) = self.columns else {
+            return 0..drawn.len();
+        };
+        let part = cells::parts(drawn, columns)
+            .into_iter()
+            .nth(self.rows.part(row));
+        // The other side is the longer one.
+        part.unwrap_or(drawn.len()..drawn.len())
+    }
+
+    /// Whether a row goes on with the line above it.
+    fn goes_on(&self, row: usize) -> bool {
+        self.rows.part(row) > 0
     }
 
     /// The background of a changed line, and of a changed word in it.
@@ -726,6 +809,7 @@ impl Drawing {
     /// The ground of a side at a row: of a changed line, of a line that only the other side has.
     fn ground(&self, row: Row, old: bool) -> Option<Color> {
         match row {
+            Row::Changed { .. } if !self.has_ground => None,
             Row::Changed { old: line, .. } if old => Some(match line {
                 Some(_) => self.changed(true).0,
                 None => self.nothing(),
@@ -734,6 +818,9 @@ impl Drawing {
                 Some(_) => self.changed(false).0,
                 None => self.nothing(),
             }),
+            // A line that only the other side has.
+            Row::Quiet { old: line, .. } if old => line.is_none().then(|| self.nothing()),
+            Row::Quiet { new: line, .. } => line.is_none().then(|| self.nothing()),
             Row::Same { .. } | Row::Fold { .. } => None,
         }
     }
@@ -744,9 +831,9 @@ impl Drawing {
         let is_changed = match row {
             Row::Changed { old: line, .. } if old => line.is_some(),
             Row::Changed { new: line, .. } => line.is_some(),
-            Row::Same { .. } | Row::Fold { .. } => false,
+            Row::Same { .. } | Row::Quiet { .. } | Row::Fold { .. } => false,
         };
-        if !is_changed {
+        if !is_changed || self.goes_on(index) {
             return place;
         }
         let (sign, role) = match old {
@@ -787,17 +874,19 @@ fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El 
         return el().fill(drawing.nothing());
     };
     let text_of = drawing.text(old);
-    let bytes = text_of.range(line);
-    let mut shown = text_of.line(line);
-    if shown.len() > LONGEST_DRAWN {
-        let end = (0..=LONGEST_DRAWN)
-            .rev()
-            .find(|at| shown.is_char_boundary(*at));
-        shown = &shown[..end.unwrap_or(0)];
-    }
+    let part = drawing.part(index, old, line);
+    let shown = &text_of.line(line)[part.clone()];
+    let start = text_of.range(line).start;
+    let bytes = start + part.start..start + part.end;
     let place = line_of(row_, old, drawing.groups()).and_then(|(_, place)| place);
     let (background, word) = drawing.changed(old);
     let words = place.map_or(&[][..], |(group, at)| drawing.dress.words(old, group, at));
+    let words = words
+        .iter()
+        .filter(|word| word.start < part.end && word.end > part.start);
+    let words: Vec<Range<usize>> = words
+        .map(|word| word.start.max(part.start) - part.start..word.end.min(part.end) - part.start)
+        .collect();
     let kinds = colors(&drawing.dress, old, bytes, &drawing.palette);
     let code = text(shown.to_owned())
         .font(drawing.style)
@@ -805,11 +894,21 @@ fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El 
         .nowrap()
         .selectable(true)
         .span_radius(3.)
-        .spans(spans(shown.len(), &kinds, words, word));
-    let line = row().child(code);
+        .spans(spans(shown.len(), &kinds, &words, word));
+    let blanks = drawing.has_blanks.then(|| cells::blanks(shown)).flatten();
+    let blanks = blanks.map(|blanks| {
+        text(blanks)
+            .key(blanks_key(index, old))
+            .font(drawing.style)
+            .color(drawing.look.muted().alpha(BLANKS_SHARE))
+            .nowrap()
+            .pin(Some(0.), Some(0.), None, None)
+            .a11y_hidden()
+    });
+    let line = row().child(code).children(blanks);
     match place {
-        Some(_) => line.fill(background),
-        None => line,
+        Some(_) if drawing.has_ground => line.fill(background),
+        _ => line,
     }
 }
 
@@ -966,7 +1065,8 @@ fn numbers_column(drawing: &Rc<Drawing>) -> El {
                 .h_full()
                 .pr(AFTER_NUMBER)
                 .justify_end();
-            if let Some((line, _)) = line_of(row_, old, drawing.groups()) {
+            let is_numbered = drawing.has_numbers && !drawing.goes_on(index);
+            if let Some((line, _)) = line_of(row_, old, drawing.groups()).filter(|_| is_numbered) {
                 let words = text((line + 1).to_string())
                     .font(drawing.style)
                     .color(drawing.look.muted());

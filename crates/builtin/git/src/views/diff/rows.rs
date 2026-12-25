@@ -20,11 +20,18 @@ pub enum Row {
         old: Option<usize>,
         new: Option<usize>,
     },
-    /// Unchanged lines that are folded: the first of them on both sides, and how many.
+    /// A line that one side has and the other has not, and that is no difference (G19): it is drawn as an unchanged one.
+    Quiet {
+        old: Option<usize>,
+        new: Option<usize>,
+    },
+    /// Unchanged lines that are folded: the first of them on both sides, how many rows they would take and how many of
+    /// them each side has.
     Fold {
         old: usize,
         new: usize,
         count: usize,
+        lines: (usize, usize),
     },
 }
 
@@ -66,51 +73,50 @@ pub struct Rows {
     rows: Vec<Row>,
     /// The first row of each group.
     groups: Vec<usize>,
+    /// The first line on the old side of the unchanged stretch each fold is in, by its row.
+    folds: BTreeMap<usize, usize>,
+    /// Which part of its line each row has, when the lines go on below themselves; empty when they do not.
+    parts: Vec<usize>,
 }
 
 impl Rows {
-    /// The rows of the groups between `lines` lines of the old and the new side.
-    pub fn new(groups: &[Group], lines: (usize, usize), layout: Layout, opened: &Opened) -> Self {
+    /// The rows of the groups between `lines` lines of the old and the new side. `quiet` are the lines that one side has
+    /// more of and that are no difference.
+    pub fn new(
+        (groups, quiet): (&[Group], &[Group]),
+        lines: (usize, usize),
+        layout: Layout,
+        opened: &Opened,
+    ) -> Self {
         let mut made = Self::default();
-        let (mut old, mut new) = (0, 0);
+        let mut quiet = quiet.iter().peekable();
+        let mut from = (0, 0);
         for (index, group) in groups.iter().enumerate() {
-            let before = index > 0;
-            made.unchanged(
-                (old, new),
-                group.old.start - old,
-                (before, true),
-                layout,
-                opened,
-            );
+            let to = (group.old.start, group.new.start);
+            let is_before =
+                |part: &&Group| (part.old.start, part.new.start) < (group.old.end, group.new.end);
+            let between = std::iter::from_fn(|| quiet.next_if(is_before));
+            let stretch = Stretch::new(from, to, between, layout.split);
+            made.unchanged(stretch, (index > 0, true), layout, opened);
             made.groups.push(made.rows.len());
             made.changed(index, group, layout.split);
-            (old, new) = (group.old.end, group.new.end);
+            from = (group.old.end, group.new.end);
         }
-        let rest = lines.0.saturating_sub(old);
-        made.unchanged(
-            (old, new),
-            rest,
-            (!groups.is_empty(), false),
-            layout,
-            opened,
-        );
+        let stretch = Stretch::new(from, lines, quiet, layout.split);
+        made.unchanged(stretch, (!groups.is_empty(), false), layout, opened);
         made
     }
 
     /// The rows of a stretch of unchanged lines, `around` whether a change is before and after it.
     fn unchanged(
         &mut self,
-        (old, new): (usize, usize),
-        count: usize,
+        stretch: Stretch,
         around: (bool, bool),
         layout: Layout,
         opened: &Opened,
     ) {
-        let same = |at: usize| Row::Same {
-            old: old + at,
-            new: new + at,
-        };
-        let (above, below) = opened.get(&old).copied().unwrap_or_default();
+        let (first, count) = (stretch.places[0], stretch.rows.len());
+        let (above, below) = opened.get(&first.0).copied().unwrap_or_default();
         let (head, tail) = match layout.context {
             None => (count, 0),
             Some(context) => (
@@ -119,16 +125,43 @@ impl Rows {
             ),
         };
         if head + tail + SMALLEST_FOLD > count {
-            self.rows.extend((0..count).map(same));
+            self.rows.extend(stretch.rows);
             return;
         }
-        self.rows.extend((0..head).map(same));
+        let (start, end) = (stretch.places[head], stretch.places[count - tail]);
+        self.rows.extend(&stretch.rows[..head]);
+        self.folds.insert(self.rows.len(), first.0);
         self.rows.push(Row::Fold {
-            old: old + head,
-            new: new + head,
+            old: start.0,
+            new: start.1,
             count: count - head - tail,
+            lines: (end.0 - start.0, end.1 - start.1),
         });
-        self.rows.extend((count - tail..count).map(same));
+        self.rows.extend(&stretch.rows[count - tail..]);
+    }
+
+    /// The same rows, each one as many times as `parts` says its line needs (GT-139, Soft Wraps).
+    pub fn wrapped(self, parts: impl Fn(&Row) -> usize) -> Self {
+        let mut made = Self::default();
+        // Where each row begins.
+        let mut starts = Vec::with_capacity(self.rows.len());
+        for row in &self.rows {
+            starts.push(made.rows.len());
+            for part in 0..parts(row).max(1) {
+                made.rows.push(*row);
+                made.parts.push(part);
+            }
+        }
+        let start = |row: usize| starts.get(row).copied().unwrap_or(made.rows.len());
+        made.groups = self.groups.into_iter().map(start).collect();
+        let folds = self.folds.into_iter();
+        made.folds = folds.map(|(row, first)| (start(row), first)).collect();
+        made
+    }
+
+    /// Which part of its line a row has, from zero.
+    pub fn part(&self, row: usize) -> usize {
+        self.parts.get(row).copied().unwrap_or_default()
     }
 
     fn changed(&mut self, index: usize, group: &Group, split: bool) {
@@ -178,7 +211,9 @@ impl Rows {
             Row::Same { old, .. } | Row::Fold { old, .. } => Anchor::Old(old),
             Row::Changed { old: Some(old), .. } => Anchor::Old(old),
             Row::Changed { new: Some(new), .. } => Anchor::New(new),
-            Row::Changed { .. } => return None,
+            Row::Quiet { old: Some(old), .. } => Anchor::Old(old),
+            Row::Quiet { new: Some(new), .. } => Anchor::New(new),
+            Row::Changed { .. } | Row::Quiet { .. } => return None,
         })
     }
 
@@ -187,10 +222,14 @@ impl Rows {
         let is_there = |row: &Row| match (anchor, *row) {
             (Anchor::Old(line), Row::Same { old, .. }) => old >= line,
             (Anchor::New(line), Row::Same { new, .. }) => new >= line,
-            (Anchor::Old(line), Row::Changed { old, .. }) => old.is_some_and(|old| old >= line),
-            (Anchor::New(line), Row::Changed { new, .. }) => new.is_some_and(|new| new >= line),
-            (Anchor::Old(line), Row::Fold { old, count, .. }) => old + count > line,
-            (Anchor::New(line), Row::Fold { new, count, .. }) => new + count > line,
+            (Anchor::Old(line), Row::Changed { old, .. } | Row::Quiet { old, .. }) => {
+                old.is_some_and(|old| old >= line)
+            }
+            (Anchor::New(line), Row::Changed { new, .. } | Row::Quiet { new, .. }) => {
+                new.is_some_and(|new| new >= line)
+            }
+            (Anchor::Old(line), Row::Fold { old, lines, .. }) => old + lines.0 > line,
+            (Anchor::New(line), Row::Fold { new, lines, .. }) => new + lines.1 > line,
         };
         let found = self.rows.iter().position(is_there);
         found.unwrap_or(self.rows.len().saturating_sub(1))
@@ -223,16 +262,60 @@ impl Rows {
     /// The first line on the old side of the unchanged stretch that a fold is in: what [`Rows::new`] knows an opened
     /// fold by.
     pub fn stretch_of(&self, row: usize) -> Option<usize> {
-        let Row::Fold { .. } = self.get(row)? else {
-            return None;
+        self.folds.get(&row).copied()
+    }
+}
+
+/// The rows between two groups when nothing is folded.
+struct Stretch {
+    rows: Vec<Row>,
+    /// The next line of each side at every row, and after the last one.
+    places: Vec<(usize, usize)>,
+}
+
+impl Stretch {
+    fn new<'a>(
+        from: (usize, usize),
+        to: (usize, usize),
+        quiet: impl Iterator<Item = &'a Group>,
+        split: bool,
+    ) -> Self {
+        let mut made = Self {
+            rows: Vec::new(),
+            places: Vec::new(),
         };
-        let mut first = row;
-        while let Some(Row::Same { .. }) = first.checked_sub(1).and_then(|row| self.get(row)) {
-            first -= 1;
+        let mut at = from;
+        for part in quiet {
+            made.pairs(&mut at, part.old.start.saturating_sub(at.0));
+            made.pairs(&mut at, part.old.len().min(part.new.len()));
+            // In one column the text is the one of the new side.
+            if split {
+                for old in at.0..part.old.end {
+                    made.push((old, at.1), (Some(old), None));
+                }
+            }
+            for new in at.1..part.new.end {
+                made.push((part.old.end, new), (None, Some(new)));
+            }
+            at = (part.old.end, part.new.end);
         }
-        match self.get(first)? {
-            Row::Same { old, .. } | Row::Fold { old, .. } => Some(old),
-            Row::Changed { .. } => None,
+        made.pairs(&mut at, to.0.saturating_sub(at.0));
+        made.places.push(to);
+        made
+    }
+
+    fn push(&mut self, place: (usize, usize), (old, new): (Option<usize>, Option<usize>)) {
+        self.places.push(place);
+        self.rows.push(Row::Quiet { old, new });
+    }
+
+    /// Lines that both sides have.
+    fn pairs(&mut self, at: &mut (usize, usize), count: usize) {
+        for _ in 0..count {
+            let (old, new) = *at;
+            self.places.push(*at);
+            self.rows.push(Row::Same { old, new });
+            *at = (old + 1, new + 1);
         }
     }
 }
@@ -251,7 +334,7 @@ mod tests {
     }
 
     fn rows(groups: &[Group], lines: (usize, usize), layout: Layout) -> Rows {
-        Rows::new(groups, lines, layout, &Opened::new())
+        Rows::new((groups, &[]), lines, layout, &Opened::new())
     }
 
     /// A row in a few letters: `=1:1` unchanged, `~0 1:-` of the first group with an old line only, `…3:3+4` a fold.
@@ -260,7 +343,10 @@ mod tests {
         let row = |row: &Row| match row {
             Row::Same { old, new } => format!("={old}:{new}"),
             Row::Changed { group, old, new } => format!("~{group} {}:{}", line(old), line(new)),
-            Row::Fold { old, new, count } => format!("…{old}:{new}+{count}"),
+            Row::Quiet { old, new } => format!("·{}:{}", line(old), line(new)),
+            Row::Fold {
+                old, new, count, ..
+            } => format!("…{old}:{new}+{count}"),
         };
         rows.iter().map(row).collect()
     }
@@ -327,7 +413,7 @@ mod tests {
         assert_eq!(made.stretch_of(1), None);
         let mut opened = Opened::new();
         made.open(6, Shows::All, &mut opened);
-        let opened = Rows::new(&groups, (30, 30), folded, &opened);
+        let opened = Rows::new((&groups, &[]), (30, 30), folded, &opened);
         assert_eq!(opened.count(), made.count() + 4);
         assert_eq!(opened.get(0), made.get(0));
         // Five unchanged lines between two groups: four of them stay, the fold would hide one.
@@ -400,7 +486,7 @@ mod tests {
         };
         let groups = [group(0..1, 0..1), group(60..61, 60..61)];
         let mut opened = Opened::new();
-        let made = |opened: &Opened| Rows::new(&groups, (100, 100), folded, opened);
+        let made = |opened: &Opened| Rows::new((&groups, &[]), (100, 100), folded, opened);
         let folds = |rows: &Rows| -> Vec<(usize, usize, usize)> {
             let folds = rows.iter().enumerate();
             let folds = folds.filter_map(|(at, row)| match *row {
@@ -429,5 +515,75 @@ mod tests {
                 .count(),
             62
         );
+    }
+    /// GT-137: the lines that one side has more of and that are no difference are rows between the others: they fold with
+    /// them, and in one column the text of the new side stands for both.
+    #[test]
+    fn g19_gt137_the_quiet_lines_are_rows_as_the_unchanged_ones() {
+        let (groups, quiet) = ([group(4..5, 6..7)], [group(1..2, 1..4)]);
+        let made = |layout| Rows::new((&groups, &quiet), (6, 8), layout, &Opened::new());
+        assert_eq!(
+            written(&made(WHOLE)),
+            [
+                "=0:0", "=1:1", "·-:2", "·-:3", "=2:4", "=3:5", "~0 4:6", "=5:7"
+            ]
+        );
+        let folded = Layout {
+            split: true,
+            context: Some(1),
+        };
+        let folded = made(folded);
+        assert_eq!(written(&folded), ["…0:0+5", "=3:5", "~0 4:6", "=5:7"]);
+        let Some(Row::Fold { lines, .. }) = folded.get(0) else {
+            panic!("a fold");
+        };
+        assert_eq!(lines, (3, 5));
+        assert_eq!(folded.find(Anchor::New(4)), 0);
+        assert_eq!(folded.find(Anchor::New(5)), 1);
+        let (groups, quiet) = ([], [group(1..4, 1..2)]);
+        let made = |layout| Rows::new((&groups, &quiet), (5, 3), layout, &Opened::new());
+        assert_eq!(
+            written(&made(WHOLE)),
+            ["=0:0", "=1:1", "·2:-", "·3:-", "=4:2"]
+        );
+        let unified = Layout {
+            split: false,
+            ..WHOLE
+        };
+        assert_eq!(written(&made(unified)), ["=0:0", "=1:1", "=4:2"]);
+    }
+
+    /// GT-139: a long line takes several rows; the groups and the folds are where their first rows are now.
+    #[test]
+    fn g48_gt139_a_long_line_takes_several_rows() {
+        let folded = Layout {
+            split: true,
+            context: Some(1),
+        };
+        let groups = [group(5..6, 5..6)];
+        let long = |row: &Row| match row {
+            Row::Same { old: 4, .. } => 3,
+            Row::Changed { .. } => 2,
+            _ => 0,
+        };
+        let made = rows(&groups, (20, 20), folded).wrapped(long);
+        assert_eq!(
+            written(&made),
+            [
+                "…0:0+4",
+                "=4:4",
+                "=4:4",
+                "=4:4",
+                "~0 5:5",
+                "~0 5:5",
+                "=6:6",
+                "…7:7+13"
+            ]
+        );
+        let parts: Vec<usize> = (0..made.count()).map(|row| made.part(row)).collect();
+        assert_eq!(parts, [0, 0, 1, 2, 0, 1, 0, 0]);
+        assert_eq!(made.of_group(0), Some(4));
+        assert_eq!((made.stretch_of(0), made.stretch_of(7)), (Some(0), Some(6)));
+        assert_eq!(made.stretch_of(4), None);
     }
 }

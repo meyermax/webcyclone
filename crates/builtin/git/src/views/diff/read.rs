@@ -6,14 +6,23 @@ use std::{future::Future, ops::Range, pin::Pin, sync::Arc, thread};
 
 use webcyclone_view_api::{CodeColors, CodeKinds};
 
-use super::{Data, words};
+use super::{
+    Data,
+    words::{self, Precision},
+};
 use crate::{
-    diff::{DiffKey, DiffSource, Difference, Either, Problem, Sides, first_of},
+    diff::{
+        DiffKey, DiffSource, Difference, Either, Highlighting, Ignore, Options, Problem, Sides,
+        first_of,
+    },
     views::shared::{Shared, wait_while},
 };
 
 /// The largest side whose code is colored, in bytes: the lexer reads the whole text.
 const LARGEST_COLORED: usize = 8 * 1024 * 1024;
+
+/// The most bytes of a line that are drawn.
+pub(super) const LONGEST_DRAWN: usize = 10_000;
 
 /// The text of a side as it is drawn: a file that is not in UTF-8 with the signs that stand for its bytes.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -52,26 +61,39 @@ impl Text {
     pub fn line(&self, line: usize) -> &str {
         &self.text[self.range(line)]
     }
+
+    /// What is drawn of a line: a line of a minified file is one text of a megabyte.
+    pub fn drawn(&self, line: usize) -> &str {
+        let text = self.line(line);
+        &text[..text.floor_char_boundary(LONGEST_DRAWN)]
+    }
 }
 
 /// Sides that were compared.
 #[derive(Clone, Debug)]
 pub struct Compared {
     pub sides: Sides,
+    /// What the person chose for the differences when they were compared.
+    pub options: Options,
     pub difference: Arc<Difference>,
     pub old: Arc<Text>,
     pub new: Arc<Text>,
 }
 
 impl Compared {
-    pub fn of(sides: Sides) -> Self {
-        let difference = Difference::new(sides.old.clone(), sides.new.clone());
+    pub fn of(sides: Sides, options: Options) -> Self {
+        let (old, new) = (sides.old.clone(), sides.new.clone());
+        let mut difference = Difference::by(old, new, &sides.language, options.ignore);
+        if options.highlighting == Highlighting::Split {
+            difference.cut(words::cut);
+        }
         let (old, new) = match difference.is_binary() {
             true => Default::default(),
             false => (Text::of(&difference, true), Text::of(&difference, false)),
         };
         Self {
             sides,
+            options,
             difference: Arc::new(difference),
             old: Arc::new(old),
             new: Arc::new(new),
@@ -96,8 +118,10 @@ impl Dress {
             }
             _ => Vec::new(),
         };
+        let precision = Precision::of(&compared.options);
         let groups = compared.difference.groups().iter();
         let words = groups.map(|group| {
+            let precision = precision?;
             let old: Vec<&str> = group
                 .old
                 .clone()
@@ -108,7 +132,7 @@ impl Dress {
                 .clone()
                 .map(|line| compared.new.line(line))
                 .collect();
-            words::changed(&old, &new)
+            words::changed(&old, &new, precision)
         });
         Self {
             words: words.collect(),
@@ -157,7 +181,8 @@ pub(super) fn read_sides(
     while alive() {
         shared.data().is_reading = true;
         let reading = source.read(key);
-        let compared = async { reading.await.map(Compared::of) };
+        let options = source.options();
+        let compared = async { Ok(Compared::of(reading.await?, options)) };
         let read: Result<Compared, Problem> =
             match wait_while(&alive, first_of(compared, watch.after(seen))) {
                 None => return,

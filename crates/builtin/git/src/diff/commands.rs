@@ -76,6 +76,9 @@ pub const JUMP_TO_SOURCE: &str = "git.diff-jump-to-source";
 pub const PREVIOUS_FILE: &str = "git.diff-previous-file";
 pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
+/// The lists of the bar (G19, G48, docs/decisions/0198).
+pub const IGNORE_DIFFERENCES: &str = "git.diff-ignore-differences";
+pub const SHOW_OPTIONS: &str = "git.diff-options";
 /// The keys a tab of a difference opened from a list puts into its key context while there is a file before, or
 /// after, the one it shows.
 pub const HAS_PREVIOUS_FILE: &str = "git-diff-previous-file";
@@ -199,6 +202,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Some(IN_A_DIFF),
         )
         .into(),
+        command(
+            IGNORE_DIFFERENCES,
+            "commands.diff-ignore-differences",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        command(SHOW_OPTIONS, "commands.diff-options", Some(IN_A_DIFF)).into(),
         // An open difference reads its document again when it changes: every language.
         DocumentListener {
             languages: Vec::new(),

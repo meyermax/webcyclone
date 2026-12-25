@@ -252,6 +252,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::options::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
@@ -890,6 +891,10 @@ impl ProjectHandler for Git {
 impl SettingsHandler for Git {
     fn changed(&self, key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if diff::options::is_one(&key) {
+                // The open differences are compared and drawn anew.
+                self.changes.everything();
+            }
             if key == PATH_SETTING {
                 self.queue.forget_program();
                 if self.state().repository.is_some() {

@@ -47,9 +47,14 @@ impl FakeHost {
             MenuLine::Item {
                 command, available, ..
             } => Some((command, available)),
-            MenuLine::Separator | MenuLine::Submenu { .. } => None,
+            _ => None,
         });
         items.collect()
+    }
+
+    /// The same menu as it was given.
+    pub(crate) fn take_menu_lines(&self) -> Vec<MenuLine> {
+        self.menu.take()
     }
 }
 

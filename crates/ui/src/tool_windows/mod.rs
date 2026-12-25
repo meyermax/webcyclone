@@ -46,7 +46,7 @@ pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
-pub use menu::{NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
+pub use menu::{NEW_IN_PROJECT, menu_item_key, menu_key, menu_value_key, shown_keys, submenu_key};
 pub(crate) use menu::{
     contributions as list_of_new, lines as lines_of_the_menu, on_key as key_of_the_menu, open_list,
     overlay as menus_of_a_view,

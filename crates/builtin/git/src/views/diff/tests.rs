@@ -18,7 +18,7 @@ use super::*;
 use crate::{
     commit::{Change as Changed, Kind},
     diff::{
-        Change, Changes, Content, DiffTabs, Revert, Side, Sides,
+        Change, Changes, Content, DiffTabs, Options, Revert, Side, Sides,
         commands::{HAS_NEXT_FILE, HAS_PREVIOUS_FILE},
     },
     views::testing::{
@@ -26,6 +26,8 @@ use crate::{
         label, pictures_in, press, run, settle, stage_of, wait_until,
     },
 };
+
+mod options;
 
 const PATH: &str = "src/a.ts";
 
@@ -52,6 +54,7 @@ struct Fake {
     /// Why a jump or a revert does not happen.
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
+    options: Mutex<Options>,
     commit: Mutex<Option<Arc<Commit>>>,
     /// What happens at the end of the next reading.
     at_the_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -76,6 +79,7 @@ impl Fake {
             jumps: Mutex::default(),
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
+            options: Mutex::default(),
             commit: Mutex::default(),
             at_the_end: Mutex::default(),
         })
@@ -202,6 +206,10 @@ impl DiffSource for Fake {
 
     fn set_collapsed(&self, collapsed: bool) {
         self.collapsed.store(collapsed, Ordering::SeqCst);
+    }
+
+    fn options(&self) -> Options {
+        self.options.lock().unwrap().clone()
     }
 }
 

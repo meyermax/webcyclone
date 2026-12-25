@@ -4,6 +4,13 @@ name = "Git"
 
 [settings]
 path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
+diff-ignore = "What a difference leaves out: nothing, trim (the spaces at the ends of a line), whitespace, blank-lines, formatting or imports"
+diff-highlighting = "How a changed line of a difference is painted: words, lines, split (as words, and a change is cut where its lines match), characters or nothing"
+diff-context-lines = "How many unchanged lines stay around a change when the others are folded"
+diff-soft-wraps = "A line of a difference longer than its side goes on below itself"
+diff-whitespace = "The spaces and the tabs of a difference are seen"
+diff-line-numbers = "A difference has the numbers of the lines"
+diff-next-file-after-last = "Next Difference at the last one of a file offers the next file"
 
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
@@ -82,6 +89,8 @@ diff-jump-to-source = "Jump to Source"
 diff-previous-file = "Compare Previous File"
 diff-next-file = "Compare Next File"
 diff-collapse-unchanged = "Collapse Unchanged Fragments"
+diff-ignore-differences = "Ignore Differences…"
+diff-options = "Diff View Options…"
 # The window Commit (step 6 of stage 3, docs/decisions/0058).
 toggle-commit-window = "Commit Window"
 commit = "Commit"
@@ -342,6 +351,7 @@ title = "%{name}: %{old} vs %{new}"
 title-of-files = "%{old} vs %{new}"
 loading = "Comparing…"
 identical = "No differences."
+only-ignored = "The only differences are the ones that are ignored now."
 binary = "A binary file: its contents are not compared."
 revert-marker = "Revert this change"
 revert-failed = "Not reverted: %{reason}"
@@ -363,6 +373,31 @@ read-only = "read-only"
 unchanged-lines = "%{count} unchanged lines"
 show-below = "Show %{count} lines after the ones above"
 show-above = "Show %{count} lines before the ones below"
+
+# The list Ignore Differences (docs/decisions/0198): each line with what the ones before it leave out.
+[diff.ignore]
+nothing = "Do Not Ignore"
+trim = "Trim Whitespaces"
+whitespace = "Ignore Whitespaces"
+blank-lines = "Ignore Whitespaces and Empty Lines"
+formatting = "Ignore Formatting"
+imports = "Ignore Imports and Formatting"
+
+# The list of the gear.
+[diff.options]
+highlighting = "Highlight"
+context = "Context Lines"
+wraps = "Soft Wraps"
+whitespace = "Show Whitespaces"
+numbers = "Show Line Numbers"
+next-file = "Go to the Next File after the Last Change"
+
+[diff.highlighting]
+words = "Words"
+lines = "Lines"
+split = "Split Changes"
+characters = "Characters"
+nothing = "Do Not Highlight"
 
 # What a side of a difference is.
 [diff.side]

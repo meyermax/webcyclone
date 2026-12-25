@@ -104,6 +104,10 @@ impl DiffSource for GitSource {
     fn set_collapsed(&self, collapsed: bool) {
         self.0.set_diffs_collapsed(collapsed);
     }
+
+    fn options(&self) -> super::Options {
+        super::Options::of(&*self.0.host.settings)
+    }
 }
 
 /// The file of a revert changed after the tab read it.

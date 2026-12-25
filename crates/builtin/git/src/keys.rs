@@ -134,7 +134,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 28] = [
+pub(crate) const KEYS: [Keys; 29] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -302,6 +302,14 @@ pub(crate) const KEYS: [Keys; 28] = [
         "diff.applyLeftSide",
         &["ctrl-cmd-right"],
         &["ctrl-alt-r"],
+        Some(IN_A_DIFFERENCE),
+    ),
+    // The gear of the bar (GT-139, docs/decisions/0198): Show Diff Settings of the reference.
+    keys(
+        diff::SHOW_OPTIONS,
+        "Diff.ShowSettingsPopup",
+        &["cmd-shift-d"],
+        &["ctrl-shift-d"],
         Some(IN_A_DIFFERENCE),
     ),
     // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log, which the field

@@ -317,6 +317,7 @@ fn u5_ui146_the_menus() {
                 false => format!("({command})"),
             },
             MenuLine::Submenu { name, .. } => format!("{name} ›"),
+            MenuLine::Choice { setting, .. } | MenuLine::Switch { setting, .. } => setting.clone(),
         });
         lines.collect()
     };
