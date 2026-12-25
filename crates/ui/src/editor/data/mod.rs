@@ -19,6 +19,8 @@ pub use languages::{contributions, lexer_of};
 pub fn language_of(path: &str) -> &'static str {
     static OWN: LazyLock<Vec<Language>> = LazyLock::new(|| {
         let own = super::parts::contributions().into_iter();
+        // It is a language of the plugin `docker`.
+        let own = own.chain(super::docker::language::contributions());
         own.filter_map(|contribution| match contribution {
             Contribution::Language(language) => Some(language),
             _ => None,
