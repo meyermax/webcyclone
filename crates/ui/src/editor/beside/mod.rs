@@ -113,6 +113,10 @@ impl Beside {
         self.colors.as_ref().map_or(0, |colors| colors.longest)
     }
 
+    pub(super) fn close(&mut self) {
+        self.put(false);
+    }
+
     fn put(&mut self, is_open: bool) {
         self.is_open = is_open;
         self.scrolls.is_on.set(is_open);

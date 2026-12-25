@@ -20,6 +20,7 @@ pub mod find;
 pub mod grey;
 pub mod http;
 pub mod kinds;
+pub mod markdown;
 pub mod meaning;
 pub mod menu;
 pub mod packages;
@@ -163,6 +164,7 @@ pub const PARTS: &[Part] = &[
     autosave::PART,
     blame::PART,
     beside::PART,
+    markdown::PART,
     scopes::PART,
 ];
 
@@ -182,6 +184,7 @@ pub struct OfWindow {
     pub http: http::InWindow,
     pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
+    pub markdown: markdown::InWindow,
     pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
     pub packages: packages::InWindow,
@@ -213,6 +216,7 @@ pub struct OfTab {
     pub docker: docker::InTab,
     pub http: http::InTab,
     pub kinds: kinds::InTab,
+    pub markdown: markdown::InTab,
     pub meaning: meaning::InTab,
     pub menu: menu::InTab,
     pub problems: problems::InTab,

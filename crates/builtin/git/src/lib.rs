@@ -57,6 +57,8 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
 mod actions;
+// A file against a branch, a tag or an earlier version (G34, docs/decisions/0195).
+pub mod against;
 mod base;
 // The actions of the tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
 pub mod blame;
@@ -126,6 +128,8 @@ pub mod tasks;
 mod untracked;
 pub mod update;
 pub mod views;
+// Merge…, Rebase… and Pull… with options, branches that went apart (G33, docs/decisions/0195).
+pub mod ways;
 mod worker;
 
 use repository::{Location, Opened, Snapshot};
@@ -314,6 +318,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(delete::contributions());
     contributions.extend(branch_options::contributions());
     contributions.extend(clean_up::contributions());
+    contributions.extend(ways::contributions());
+    contributions.extend(against::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
