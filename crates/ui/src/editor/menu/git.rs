@@ -70,9 +70,14 @@ fn has_a_repository(s: &State) -> bool {
 }
 
 /// What the item of a command says where the name of the submenu is over it, and whether it does something for these
-/// files: a path of the project each, and whether it is a directory. `None`: it is another command, or one that is not
-/// about files.
-pub fn item(s: &State, id: &str, files: &[(String, bool)]) -> Option<(String, bool)> {
+/// files: a path of the project each, and whether it is a directory. The difference is the one of `element`, the row under
+/// the pointer, also when several are selected. `None`: it is another command, or one that is not about files.
+pub fn item(
+    s: &State,
+    id: &str,
+    files: &[(String, bool)],
+    element: Option<&str>,
+) -> Option<(String, bool)> {
     let title = match (id, files) {
         (COMMIT, [(_, true)]) => t!("editor.menu.git.commit_directory"),
         (COMMIT, [_, _, ..]) => t!("editor.menu.git.commit_files"),
@@ -82,7 +87,10 @@ pub fn item(s: &State, id: &str, files: &[(String, bool)]) -> Option<(String, bo
         (DIFF | FILE_DIFF, _) => t!("editor.menu.git.show_diff"),
         _ => return None,
     };
-    let does = files.iter().any(|(path, _)| does(s, id, path));
+    let does = match (id, element) {
+        (FILE_DIFF, Some(element)) => does(s, id, element),
+        _ => files.iter().any(|(path, _)| does(s, id, path)),
+    };
     Some((title.into_owned(), does))
 }
 
@@ -124,7 +132,7 @@ pub(in crate::editor) fn of_a_tab(s: &State, tab: &Tab, groups: i32) -> Vec<Adde
         is_of_it && is_shown(s, &entry.command, &tab.name)
     });
     let added = of_the_submenu.map(|entry| {
-        let (title, does) = item(s, &entry.command, &file).unwrap_or((entry.title, true));
+        let (title, does) = item(s, &entry.command, &file, None).unwrap_or((entry.title, true));
         Added {
             group: groups + entry.group,
             item: Item {

@@ -192,7 +192,8 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
         .filter(|entry| git::is_shown(s, &entry.command, name));
     let file = [(name.to_owned(), false)];
     let added = entries.map(|entry| {
-        let (title, does) = git::item(s, &entry.command, &file).unwrap_or((entry.title, true));
+        let (title, does) =
+            git::item(s, &entry.command, &file, None).unwrap_or((entry.title, true));
         Added {
             group: entry.group,
             item: Item {

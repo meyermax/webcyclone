@@ -196,7 +196,8 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let files = committed(&project, &mut rt, "What was typed");
     assert_eq!(files, "src/other.ts\n");
     let text = git(project.root(), &["show", "HEAD:src/other.ts"]);
-    assert_eq!(text, format!("/* typed */ {HEAD}"));
+    assert!(text.contains("/* typed */ "), "{text}");
+    assert_eq!(text.replacen("/* typed */ ", "", 1), HEAD);
 }
 
 /// G4: without a repository no menu has the submenu.

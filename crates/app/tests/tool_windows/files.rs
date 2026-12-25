@@ -364,10 +364,8 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         #[cfg(not(feature = "builtin-terminal"))]
         "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
     ];
-    let of_git = ["—", "Show Diff of Selected File"];
-    let shown = window.menu_of("notes.txt");
-    assert_eq!(shown[..of_a_file.len()], of_a_file);
-    assert_eq!(shown[of_a_file.len()..], of_git);
+    // Nothing of git: the project has no repository (G4).
+    assert_eq!(window.menu_of("notes.txt"), of_a_file);
 }
 
 /// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the

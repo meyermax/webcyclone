@@ -1063,8 +1063,8 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26).
-        assert_eq!(bound, 64);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4).
+        assert_eq!(bound, 66);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

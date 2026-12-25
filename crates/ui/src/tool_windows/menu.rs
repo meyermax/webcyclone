@@ -404,7 +404,7 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
             entry.title = title;
             entry.is_available &= does;
         }
-        if let Some((title, does)) = git::item(s, &entry.command, &files) {
+        if let Some((title, does)) = git::item(s, &entry.command, &files, context.element()) {
             entry.title = title;
             entry.is_available &= does;
         }
