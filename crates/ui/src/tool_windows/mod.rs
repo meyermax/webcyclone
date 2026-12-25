@@ -88,8 +88,8 @@ pub struct ToolWindows {
     bell: Bell,
     /// What the window does for the native views (docs/decisions/0163).
     host: Option<std::rc::Rc<host::Host>>,
-    /// The file or the directory that Cut of the window Project took, until Paste moves it or Copy takes another (UI-23,
-    /// `ui.show-cut`): the rows of the trees with its path are muted.
+    /// The files and the directories that Cut of the window Project took, a path on a line, until Paste moves them or Copy
+    /// takes others (UI-23, U10, `ui.show-cut`): the rows of the trees with these paths are muted.
     cut: Option<String>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
@@ -576,7 +576,12 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(element) = panel.selected_element() {
         keys.set_element(element);
     }
-    if let Some(kind) = panel.selected_kind() {
+    let several = panel.several_selected();
+    if !several.is_empty() {
+        keys.add(key_contexts::SEVERAL_ELEMENTS);
+        keys.set_elements(several);
+    }
+    for kind in panel.selected_kinds() {
         keys.set(key_contexts::PROJECT_ELEMENT, kind.as_str());
     }
     // The core draws the tabs of the tool window Find itself (N6).

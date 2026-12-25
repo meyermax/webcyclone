@@ -537,9 +537,19 @@ impl Panel {
         }
     }
 
-    /// Enter on the selected element or row.
+    /// Enter on the selected element or row; when several are selected, on each that does not expand (U10).
     pub(crate) fn confirm(&mut self, requester: &Requester) -> bool {
         match &self.content {
+            Content::Elements(elements) if !elements.several_selected().is_empty() => {
+                let rows = (0..elements.row_count()).filter(|row| elements.is_selected(*row));
+                let is_leaf =
+                    |row: &usize| elements.element_at(*row).is_some_and(|it| !it.expandable);
+                let rows: Vec<usize> = rows.filter(is_leaf).collect();
+                for row in rows {
+                    self.activate(row, requester);
+                }
+                true
+            }
             Content::Elements(elements) => match elements.selected_row() {
                 Some(row) => {
                     self.activate(row, requester);
@@ -626,11 +636,19 @@ impl Panel {
         }
     }
 
-    /// What the selected node is in the project, when it has a path (UI-23).
-    pub(crate) fn selected_kind(&self) -> Option<crate::key_contexts::ProjectElement> {
+    /// The ids of all the selected nodes when a person selected several (U10).
+    pub(crate) fn several_selected(&self) -> Vec<String> {
         match &self.content {
-            Content::Elements(elements) => elements.selected_kind(),
-            _ => None,
+            Content::Elements(elements) => elements.several_selected(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the selected nodes that have a path are in the project (UI-23, U10).
+    pub(crate) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_kinds(),
+            _ => Vec::new(),
         }
     }
 

@@ -2,7 +2,7 @@
 //! from it. A list is a tree of one level. Nothing here draws or calls a plugin.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet, hash_map::Entry},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::Entry},
     ops::Range,
 };
 
@@ -274,6 +274,10 @@ pub(super) struct Elements {
     /// The elements that the plugin wants expanded and the user collapsed: they stay so.
     collapsed: HashSet<SharedString>,
     selected: Option<SharedString>,
+    /// The other elements that are selected with it, by their rows (U10): a person chose several.
+    others: BTreeMap<usize, SharedString>,
+    /// Where a selection with Shift begins: the element that was chosen without it last.
+    anchor: Option<SharedString>,
     /// The plugin selected an element that is to be shown, the ones above it expanded, once it comes.
     revealing: bool,
     /// The parents of the elements of levels that were dropped while out of sight: what is above an
@@ -335,6 +339,8 @@ impl Elements {
             expanded: HashSet::new(),
             collapsed: HashSet::new(),
             selected: None,
+            others: BTreeMap::new(),
+            anchor: None,
             revealing: false,
             parents: HashMap::new(),
             rows: Vec::new(),
@@ -392,7 +398,7 @@ impl Elements {
                     expanded: self.levels[&position.level]
                         .expanded
                         .contains(&position.index),
-                    selected: self.selected_row == Some(row),
+                    selected: self.is_selected(row),
                 }
             }
         })
@@ -408,14 +414,39 @@ impl Elements {
         Some(&element.id)
     }
 
-    /// What the selected element is in the project, when it has a path (UI-23).
-    pub(super) fn selected_kind(&self) -> Option<crate::key_contexts::ProjectElement> {
-        let element = self.element_at(self.selected_row?)?;
-        let path = element.path.as_deref()?;
-        Some(crate::key_contexts::ProjectElement::of(
-            path,
-            element.expandable,
-        ))
+    /// Whether the element of the row is selected, alone or with others.
+    pub(super) fn is_selected(&self, row: usize) -> bool {
+        self.selected_row == Some(row) || self.others.contains_key(&row)
+    }
+
+    /// The ids of the selected elements from the top down when there are several, else nothing: what a command with the
+    /// parameter `elements` gets (U10).
+    pub(super) fn several_selected(&self) -> Vec<String> {
+        let Some((row, selected)) = self.selected_row.zip(self.selected.as_ref()) else {
+            return Vec::new();
+        };
+        if self.others.is_empty() {
+            return Vec::new();
+        }
+        let above = self.others.range(..row).map(|(_, id)| id);
+        let below = self.others.range(row..).map(|(_, id)| id);
+        let all = above.chain([selected]).chain(below);
+        all.map(ToString::to_string).collect()
+    }
+
+    /// What the selected elements that have a path are in the project (UI-23, U10).
+    pub(super) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
+        let rows = self.selected_row.into_iter();
+        let rows = rows.chain(self.others.keys().copied());
+        let kinds = rows.filter_map(|row| {
+            let element = self.element_at(row)?;
+            let path = element.path.as_deref()?;
+            Some(crate::key_contexts::ProjectElement::of(
+                path,
+                element.expandable,
+            ))
+        });
+        kinds.collect()
     }
 
     /// The path of the selected directory, empty for the root of the project (UI-68).
@@ -738,6 +769,13 @@ impl Elements {
 
     pub(super) fn select(&mut self, row: usize) -> Option<ToolWindowEvent> {
         let id = self.element_at(row)?.id.clone();
+        self.others.clear();
+        self.anchor = Some(id.clone());
+        self.go_to(row, id)
+    }
+
+    /// The element of the row is the one that the commands of one element are about.
+    fn go_to(&mut self, row: usize, id: SharedString) -> Option<ToolWindowEvent> {
         self.revealing = false;
         self.selected_row = Some(row);
         if self.selected.as_ref() == Some(&id) {
@@ -747,8 +785,100 @@ impl Elements {
         Some(ToolWindowEvent::Selected(id.into()))
     }
 
+    /// The menu opens on a row: the ones that are selected with it stay so, a row that is not selected is selected alone.
+    pub(super) fn select_for_menu(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        if self.others.remove(&row).is_none() {
+            return match self.is_selected(row) {
+                true => None,
+                false => self.select(row),
+            };
+        }
+        let id = self.element_at(row)?.id.clone();
+        self.keep_with_others();
+        self.go_to(row, id)
+    }
+
+    /// The element that is selected goes to the others: another one takes its place.
+    fn keep_with_others(&mut self) {
+        if let Some((row, id)) = self.selected_row.zip(self.selected.clone()) {
+            self.others.insert(row, id);
+        }
+    }
+
+    /// A press with ⌘ (U10): the element joins the selected ones or leaves them. The only one stays selected.
+    pub(super) fn select_also(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        let id = self.element_at(row)?.id.clone();
+        if self.others.remove(&row).is_some() {
+            return None;
+        }
+        if self.selected_row != Some(row) {
+            self.keep_with_others();
+            self.anchor = Some(id.clone());
+            return self.go_to(row, id);
+        }
+        // The nearest of the others takes its place, the one below first.
+        let below = self.others.range(row..).next();
+        let next = below.or_else(|| self.others.range(..row).next_back());
+        let next = *next?.0;
+        let id = self.others.remove(&next)?;
+        self.anchor = Some(id.clone());
+        self.go_to(next, id)
+    }
+
+    /// A press with ⇧ (U10): everything from the row that was chosen without it to this one.
+    pub(super) fn select_up_to(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        let id = self.element_at(row)?.id.clone();
+        let anchor = self.anchor.clone().or_else(|| self.selected.clone());
+        let from = anchor.and_then(|id| self.row_of(&id)).unwrap_or(row);
+        if from == row {
+            return self.select(row);
+        }
+        let rows = (from.min(row)..=from.max(row)).filter(|other| *other != row);
+        let others = rows.filter_map(|row| Some((row, self.element_at(row)?.id.clone())));
+        self.others = others.collect();
+        self.go_to(row, id)
+    }
+
+    /// ⇧↑ and ⇧↓ (U10): the selection grows or shrinks by a row; without one selects the first element.
+    pub(super) fn select_up_to_next(&mut self, is_down: bool) -> Option<ToolWindowEvent> {
+        let Some(now) = self.selected_row else {
+            return self.select_first();
+        };
+        let next = match is_down {
+            true => (now + 1..self.rows.len()).find(|&row| self.is_element(row)),
+            false => (0..now).rev().find(|&row| self.is_element(row)),
+        };
+        self.select_up_to(next?)
+    }
+
+    /// The rows were built again: the others are where their elements are now, and the ones that are not shown are not
+    /// selected any more. When the element that a command of one gets is among those, the first of the others takes its
+    /// place; the plugin is not told, since nobody chose it.
+    fn find_the_others(&mut self) {
+        if self.others.is_empty() {
+            return;
+        }
+        let others: HashSet<SharedString> =
+            std::mem::take(&mut self.others).into_values().collect();
+        let rows = (0..self.rows.len()).filter(|row| self.selected_row != Some(*row));
+        let found = rows.filter_map(|row| {
+            let id = &self.element_at(row)?.id;
+            others.contains(id).then(|| (row, id.clone()))
+        });
+        self.others = found.collect();
+        if self.selected_row.is_none()
+            && let Some((row, id)) = self.others.pop_first()
+        {
+            self.selected_row = Some(row);
+            self.anchor = Some(id.clone());
+            self.selected = Some(id);
+        }
+    }
+
     /// The plugin selects an element by its id: the elements above it are expanded, now or when it comes.
     pub(super) fn select_id(&mut self, id: &str) {
+        self.others.clear();
+        self.anchor = None;
         self.selected = Some(SharedString::new(id));
         self.revealing = true;
         self.reveal();
@@ -1091,6 +1221,7 @@ impl Elements {
             }
         }
         self.rows = rows;
+        self.find_the_others();
 
         // What is out of sight and out of date is asked for when it is expanded again.
         self.by_parent.retain(|_, level| {

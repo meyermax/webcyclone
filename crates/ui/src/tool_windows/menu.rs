@@ -136,7 +136,7 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
     let Some(index) = index else {
         return;
     };
-    panel.act(&requester, |elements| elements.select(index));
+    panel.act(&requester, |elements| elements.select_for_menu(index));
     let menu = Menu::ToolWindow(window.to_owned());
     show(s, window, &menu, Spot::At(at.0, at.1), tx);
 }

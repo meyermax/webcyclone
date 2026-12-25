@@ -188,7 +188,7 @@ pub struct Editor {
     /// The changes of several files that Undo in one of them takes back in all (RS-13).
     groups: groups::Groups,
     /// What the person is asked about before it goes to the Trash (`files::question`).
-    deleting: Option<files::Found>,
+    deleting: Vec<files::Found>,
     link: Option<Link>,
 }
 
@@ -262,10 +262,10 @@ enum News {
     },
     /// Closed files of Recent Files that are not on the disk any more.
     Gone(Vec<String>),
-    /// Whether the disk lets the file of a dialog go to `to` (N17).
+    /// Whether the disk lets the files of a dialog go to `to` (N17); the error is what the dialog says.
     MayGo {
         to: String,
-        result: Result<(), ApiError>,
+        result: Result<(), String>,
     },
     /// The directories that go on from what is typed in the dialog Move (N17).
     Directories { typed: String, found: Vec<String> },
@@ -633,7 +633,7 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             let _ = answer.try_send(Ok(()));
         }
         Request::AskToDelete { found, answer } => {
-            editor.deleting = Some(found);
+            editor.deleting = found;
             let _ = answer.try_send(Ok(()));
         }
         Request::Command {

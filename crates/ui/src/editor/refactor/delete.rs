@@ -7,7 +7,7 @@ use webcyclone_core::api::{
 };
 
 use super::{
-    asked::{DO_REFACTOR, MENTIONS, run},
+    asked::{self, DO_REFACTOR, MENTIONS, run},
     code::Refused,
     deleting::{DELETE_SYMBOL, arguments},
     form::{self, Form, Next, Tick},
@@ -21,7 +21,6 @@ use crate::{
         Editor,
         files::{Found, question},
         language::windows::Usages,
-        plugin::PATH,
         text,
     },
     window::State,
@@ -43,7 +42,7 @@ const MOST_LINES: usize = 100;
 /// What goes.
 #[derive(Clone, Debug)]
 pub enum Deletes {
-    File(Found),
+    Files(Vec<Found>),
     Symbol(Box<Pending>),
 }
 
@@ -78,15 +77,21 @@ pub fn symbol(s: &mut State) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// The question about a file or a directory.
-pub(super) fn ask_about_a_file(editor: &mut Editor, found: &Found) {
-    let path = found.name.clone();
+/// What the words call the files that go: the one by its name, several by how many there are (U10).
+pub fn called(found: &[Found]) -> String {
+    match found {
+        [found] => last(&found.name).to_owned(),
+        several => t!("editor.refactor.delete.several", count = several.len()).into_owned(),
+    }
+}
+
+/// The question about files and directories.
+pub(super) fn ask_about_files(editor: &mut Editor, found: &[Found]) {
+    let paths: Vec<String> = found.iter().map(|found| found.name.clone()).collect();
     let detail = question::detail(editor, found);
-    ask(editor, last(&found.name), &detail, move |mentions| {
-        let args = vec![
-            Argument::new(PATH, path.as_str()),
-            Argument::new(MENTIONS, Value::Boolean(mentions)),
-        ];
+    ask(editor, &called(found), &detail, move |mentions| {
+        let mut args = asked::paths(&paths);
+        args.push(Argument::new(MENTIONS, Value::Boolean(mentions)));
         (SAFE_DELETE_FILE, args)
     });
 }
@@ -121,7 +126,7 @@ fn ask(
 
 fn delete(editor: &mut Editor, deletes: Deletes) {
     match deletes {
-        Deletes::File(found) => question::trash(editor, found),
+        Deletes::Files(found) => question::trash(editor, found),
         Deletes::Symbol(pending) => {
             let shared = editor.link.as_ref().and_then(|link| link.windows.shared());
             if let Some(shared) = shared {
@@ -145,11 +150,18 @@ pub(super) fn heard(editor: &mut Editor, used: Used) {
         lines.push(t!("editor.refactor.delete.more", count = more).into_owned());
     }
     let count = used.usages.len();
-    let words = t!(
-        "editor.refactor.delete.used",
-        name = used.name,
-        count = count
-    );
+    let words = match &used.deletes {
+        Deletes::Files(several) if several.len() > 1 => t!(
+            "editor.refactor.delete.used_several",
+            chosen = several.len(),
+            count = count
+        ),
+        _ => t!(
+            "editor.refactor.delete.used",
+            name = used.name,
+            count = count
+        ),
+    };
     let mut used = Some(used);
     let mut form = Form::new(
         t!("editor.refactor.delete.usages").into_owned(),

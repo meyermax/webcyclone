@@ -38,7 +38,7 @@ use super::{
 use crate::{
     editor::{
         Editor, News,
-        files::{self, Found, MOVE_FILE, TO},
+        files::{self, Found, MOVE_FILE, OTHERS, TO},
         plugin::PATH,
     },
     key_contexts::REFACTORING_PREVIEW,
@@ -107,17 +107,19 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         condition: Some(REFACTORING_PREVIEW.into()),
         parameters: Vec::new(),
     };
-    let command = |id: &str, title_key: &str| Command {
-        id: id.into(),
-        title_key: title_key.into(),
-        condition: None,
-        parameters: [PATH, TO]
-            .map(|name| Parameter {
-                name: name.into(),
-                kind: ValueKind::Text,
-                required: false,
-            })
-            .into(),
+    let command = |id: &str, title_key: &str| {
+        let parameters = [PATH, TO].into_iter().map(|name| Parameter {
+            name: name.into(),
+            kind: ValueKind::Text,
+            required: false,
+        });
+        let others = (id == MOVE).then(files::others);
+        Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            condition: None,
+            parameters: parameters.chain(others).collect(),
+        }
     };
     // With a required parameter: Find Action does not show them.
     let of_a_path = |id: &str, title_key: &str, choice: Option<&str>| {
@@ -128,6 +130,9 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         };
         let mut parameters = vec![parameter(PATH, ValueKind::Text, true)];
         parameters.extend(choice.map(|name| parameter(name, ValueKind::Boolean, false)));
+        if id == SAFE_DELETE_FILE {
+            parameters.push(files::others());
+        }
         Command {
             id: id.into(),
             title_key: title_key.into(),
@@ -277,6 +282,8 @@ pub enum Asked {
     WhereTo {
         kind: Kind,
         found: Found,
+        /// The paths of what goes with it to the directory (U10).
+        others: Vec<String>,
         /// The path that stands there at first; `None`: the one it has.
         to: Option<String>,
     },
@@ -285,6 +292,13 @@ pub enum Asked {
         change: Move,
         plan: Plan,
     },
+    /// The same for a move of several to a directory (U10).
+    NamesOfSeveral {
+        paths: Vec<String>,
+        directory: String,
+        /// How many places of the project name them.
+        places: usize,
+    },
     /// A new name meets another one (N46).
     Conflicts(Box<Pending>),
     /// The dialog Copy (N50).
@@ -292,8 +306,8 @@ pub enum Asked {
         found: Found,
         to: Option<String>,
     },
-    /// Safe Delete of a file: the question, and who uses what would go (N50).
-    Delete(Found),
+    /// Safe Delete of files: the question, and who uses what would go (N50).
+    Delete(Vec<Found>),
     Used(Box<Used>),
 }
 
@@ -306,6 +320,8 @@ pub struct WhereTo {
     /// The path of the file or of the directory.
     pub name: String,
     pub is_directory: bool,
+    /// The paths of what goes with it (U10).
+    pub others: Vec<String>,
     /// The new name, or the directory it goes to.
     pub field: TextEdit,
     pub references: bool,
@@ -326,10 +342,24 @@ pub struct WhereTo {
 /// The dialog that is open.
 pub enum Dialog {
     WhereTo(Box<WhereTo>),
-    Names { change: Move, plan: Plan },
+    Names {
+        change: Move,
+        plan: Plan,
+    },
+    NamesOfSeveral {
+        paths: Vec<String>,
+        directory: String,
+        places: usize,
+    },
 }
 
 impl WhereTo {
+    /// Everything that goes, the one of the dialog first.
+    fn names(&self) -> Vec<String> {
+        let others = self.others.iter().cloned();
+        std::iter::once(self.name.clone()).chain(others).collect()
+    }
+
     /// Where the answer leads; the error says why it is none.
     fn target(&self) -> Result<String, String> {
         let typed = self.field.text.trim();
@@ -353,7 +383,7 @@ impl WhereTo {
     }
 }
 
-pub(super) fn join(directory: &str, name: &str) -> String {
+pub(in crate::editor) fn join(directory: &str, name: &str) -> String {
     match directory {
         "" => name.to_owned(),
         directory => format!("{directory}/{name}"),
@@ -368,10 +398,24 @@ pub(in crate::editor) fn open(editor: &mut Editor, asked: Asked) {
             return;
         }
         Asked::Copy { found, to } => return copying::ask(editor, found, to),
-        Asked::Delete(found) => return delete::ask_about_a_file(editor, &found),
+        Asked::Delete(found) => return delete::ask_about_files(editor, &found),
         Asked::Used(used) => return delete::heard(editor, *used),
         Asked::Names { change, plan } => Dialog::Names { change, plan },
-        Asked::WhereTo { kind, found, to } => {
+        Asked::NamesOfSeveral {
+            paths,
+            directory,
+            places,
+        } => Dialog::NamesOfSeveral {
+            paths,
+            directory,
+            places,
+        },
+        Asked::WhereTo {
+            kind,
+            found,
+            others,
+            to,
+        } => {
             let to = to.unwrap_or_else(|| found.name.clone());
             let shown = match kind {
                 Kind::Rename => last(&to),
@@ -392,6 +436,7 @@ pub(in crate::editor) fn open(editor: &mut Editor, asked: Asked) {
                 kind,
                 name: found.name,
                 is_directory: found.is_directory,
+                others,
                 field,
                 references: by_setting.is_none_or(|value| value != NEVER),
                 mentions: false,
@@ -466,11 +511,11 @@ pub(super) fn refactor(editor: &mut Editor, previews: bool) {
             return;
         }
     };
-    if to == dialog.name {
+    if to == dialog.name && dialog.others.is_empty() {
         close(editor);
         return;
     }
-    let name = dialog.name.clone();
+    let names = dialog.names();
     dialog.error = None;
     dialog.checked = Some(to.clone());
     dialog.previews = previews;
@@ -479,13 +524,29 @@ pub(super) fn refactor(editor: &mut Editor, previews: bool) {
     };
     let (paths, send) = (link.paths.clone(), link.send.clone());
     link.runtime.spawn(Box::pin(async move {
-        let result = files::may_go(&paths, &name, &to);
+        let result = may_go(&paths, &names, &to);
         let _ = send.try_send(News::MayGo { to, result });
     }));
 }
 
+/// Whether the first of the names may become `to` and the others may go to the same directory; one that is there already
+/// may. The error says why one cannot, by its name when there are several.
+fn may_go(paths: &ProjectPaths, names: &[String], to: &str) -> Result<(), String> {
+    let [name] = names else {
+        for name in names {
+            let to = join(directory(to), last(name));
+            if to != *name {
+                files::may_go(paths, name, &to)
+                    .map_err(|error| format!("{}: {}", last(name), why(&error)))?;
+            }
+        }
+        return Ok(());
+    };
+    files::may_go(paths, name, to).map_err(|error| why(&error))
+}
+
 /// The disk was looked at: the file goes, or the dialog says why it cannot.
-pub(in crate::editor) fn heard(editor: &mut Editor, to: &str, result: Result<(), ApiError>) {
+pub(in crate::editor) fn heard(editor: &mut Editor, to: &str, result: Result<(), String>) {
     let Some(dialog) = where_to(editor) else {
         return;
     };
@@ -494,17 +555,17 @@ pub(in crate::editor) fn heard(editor: &mut Editor, to: &str, result: Result<(),
     }
     dialog.checked = None;
     if let Err(error) = result {
-        dialog.error = Some(why(&error));
+        dialog.error = Some(error);
         return;
     }
-    let name = dialog.name.clone();
+    let names = dialog.names();
     let wanted = Wanted {
         references: dialog.references,
         mentions: dialog.mentions,
     };
     let previews = dialog.previews;
     close(editor);
-    move_file(editor, &name, to, wanted, previews);
+    move_files(editor, &names, to, wanted, previews);
 }
 
 /// What the dialog says of an error of the move.
@@ -519,24 +580,52 @@ pub(super) fn why(error: &ApiError) -> String {
 
 /// The answer to the question about a move by Paste.
 pub(super) fn answer_the_names(editor: &mut Editor, references: bool, previews: bool) {
-    if let Some(Dialog::Names { change, .. }) = editor.parts.refactor.dialog.take() {
-        let wanted = Wanted {
-            references,
-            mentions: false,
-        };
-        move_file(editor, &change.from, &change.to, wanted, previews);
+    let wanted = Wanted {
+        references,
+        mentions: false,
+    };
+    match editor.parts.refactor.dialog.take() {
+        Some(Dialog::Names { change, .. }) => {
+            move_files(editor, &[change.from], &change.to, wanted, previews);
+        }
+        Some(Dialog::NamesOfSeveral {
+            paths, directory, ..
+        }) => {
+            let to = paths.first().map(|path| join(&directory, last(path)));
+            move_files(editor, &paths, &to.unwrap_or_default(), wanted, false);
+        }
+        other => editor.parts.refactor.dialog = other,
     }
 }
 
-/// Runs the move as the command it is; what goes wrong is a card of the window.
-pub(super) fn move_file(editor: &Editor, from: &str, to: &str, wanted: Wanted, previews: bool) {
-    let args = vec![
-        Argument::new(PATH, from),
+/// The arguments with the paths: the first one, and the others when there are any (U10).
+pub(super) fn paths(paths: &[String]) -> Vec<Argument> {
+    let Some((first, others)) = paths.split_first() else {
+        return Vec::new();
+    };
+    let mut args = vec![Argument::new(PATH, first.as_str())];
+    if !others.is_empty() {
+        args.push(Argument::new(OTHERS, others.to_vec()));
+    }
+    args
+}
+
+/// Runs the move as the command it is, the first of the files to `to` and the others to its directory; what goes wrong is
+/// a card of the window.
+pub(super) fn move_files(
+    editor: &Editor,
+    names: &[String],
+    to: &str,
+    wanted: Wanted,
+    previews: bool,
+) {
+    let mut args = paths(names);
+    args.extend([
         Argument::new(TO, to),
         Argument::new(REFERENCES, Value::Boolean(wanted.references)),
         Argument::new(MENTIONS, Value::Boolean(wanted.mentions)),
         Argument::new(PREVIEW, Value::Boolean(previews)),
-    ];
+    ]);
     run(editor, MOVE_FILE, args);
 }
 

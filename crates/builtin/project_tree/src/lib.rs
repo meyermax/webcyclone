@@ -85,6 +85,8 @@ fn is_hidden(path: &str) -> bool {
 
 /// Arguments: the selected node of the context, what the person typed, the directory to make it in.
 const ELEMENT: &str = "element";
+/// The parameter that gets all the selected rows when there are several (U10, docs/decisions/0189).
+const ELEMENTS: &str = "elements";
 const TEXT: &str = "text";
 const DIRECTORY: &str = "directory";
 
@@ -95,6 +97,7 @@ pub fn plugin(host: Host) -> Plugin {
         revealing: Mutex::default(),
         copied: Mutex::default(),
         renaming: Mutex::default(),
+        unnamed: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
@@ -283,6 +286,8 @@ struct ProjectTree {
     copied: Mutex<Option<menu::Copied>>,
     /// The row that Rename… or Move… was asked about last: it is selected under its new path.
     renaming: Mutex<Option<String>>,
+    /// What Paste of several could not put under its own name yet: the person is asked about one after another (U10).
+    unnamed: Mutex<Vec<String>>,
 }
 
 struct Revealing {
@@ -381,6 +386,10 @@ impl ProjectTree {
 
     fn renaming(&self) -> MutexGuard<'_, Option<String>> {
         self.renaming.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn unnamed(&self) -> MutexGuard<'_, Vec<String>> {
+        self.unnamed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn revealing(&self) -> MutexGuard<'_, Option<Revealing>> {
@@ -538,6 +547,24 @@ fn text(args: &[Argument], name: &str) -> Option<String> {
         Value::Text(text) if argument.name == name => Some(text.clone()),
         _ => None,
     })
+}
+
+/// The rows that a command is for (U10): all the selected ones when there are several, else the one of [`ELEMENT`]. The root
+/// of the project is not among them, and what is in a directory that is one of them goes with it.
+fn rows_of(args: &[Argument]) -> Vec<String> {
+    let several = args.iter().find_map(|argument| match &argument.value {
+        Value::Texts(rows) if argument.name == ELEMENTS => Some(rows.clone()),
+        _ => None,
+    });
+    let mut rows = several.unwrap_or_else(|| text(args, ELEMENT).into_iter().collect());
+    rows.retain(|row| row != ROOT);
+    let all = rows.clone();
+    let is_above = |above: &String, row: &str| {
+        row.strip_prefix(above.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    rows.retain(|row| !all.iter().any(|above| is_above(above, row)));
+    rows
 }
 
 /// Where the project is, with `~` for the home of the person.
@@ -715,6 +742,28 @@ mod tests {
         assert_eq!(shown_path("/work/shop", home), "/work/shop");
         assert_eq!(shown_path("/work/shop", None), "/work/shop");
         assert_eq!(shown_path("/work/shop", Some("")), "/work/shop");
+    }
+
+    /// U10: a command is for all the selected rows; the root is not a file, and what is in a selected directory goes with it.
+    #[test]
+    fn u10_a_command_is_for_all_the_selected_rows() {
+        let one = Argument::new(ELEMENT, "b.ts");
+        let several = |rows: &[&str]| {
+            let rows: Vec<String> = rows.iter().map(ToString::to_string).collect();
+            rows_of(&[one.clone(), Argument::new(ELEMENTS, rows)])
+        };
+        assert_eq!(rows_of(std::slice::from_ref(&one)), ["b.ts"]);
+        assert_eq!(rows_of(&[]), Vec::<String>::new());
+        assert_eq!(
+            rows_of(&[Argument::new(ELEMENT, ROOT)]),
+            Vec::<String>::new()
+        );
+        assert_eq!(several(&["a.ts", "b.ts"]), ["a.ts", "b.ts"]);
+        assert_eq!(several(&[ROOT, "b.ts"]), ["b.ts"]);
+        assert_eq!(
+            several(&["src", "src/a.ts", "src/deep", "src2/a.ts"]),
+            ["src", "src2/a.ts"]
+        );
     }
 
     #[test]

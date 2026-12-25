@@ -16,8 +16,13 @@ use rune::{
 use rust_i18n::t;
 use webcyclone_core::{
     CommandCatalog, Statuses,
-    api::{commands::Command, themes::ColorRole, tool_windows::ContentKind},
-    takes_element,
+    api::{
+        commands::Command,
+        menus::{Menu, MenuItem},
+        themes::ColorRole,
+        tool_windows::ContentKind,
+    },
+    takes_element, takes_elements,
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
@@ -603,7 +608,7 @@ fn element_row(
     let path = element.path.as_deref();
     let state = statuses::state(statuses, path);
     let outside = statuses::outside(statuses, path, element.expandable);
-    let is_cut = cut.is_some_and(|cut| path == Some(cut));
+    let is_cut = cut.is_some_and(|cut| cut.lines().any(|cut| path == Some(cut)));
     let mut plate = row()
         .key(format!("{key}/{PLATE_ID}"))
         .w_full()
@@ -854,11 +859,32 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
     scroll_bars::down(viewport, look)
 }
 
+/// Whether a person can select several rows of the window (U10): something in its menu is for all of them.
+fn selects_several(s: &State, window: &str) -> bool {
+    let Some(project) = &s.project else {
+        return false;
+    };
+    let registry = project.runner.catalog().registry();
+    let menu = Menu::ToolWindow(window.to_owned());
+    let mut items = registry.all::<MenuItem>().into_iter();
+    items.any(|item| {
+        let command = registry.find::<Command>(&item.value.command);
+        item.value.menu == menu && command.is_some_and(|command| takes_elements(&command.value))
+    })
+}
+
 /// A press on a row: the row is selected, the focus comes into the window; the second press of a double click activates
-/// it. The rows may have changed since they were drawn, so the element is found by its id.
+/// it. With ⌘ (Ctrl on Windows and Linux) the row joins the selected ones or leaves them, with ⇧ everything up to it is
+/// selected (U10). The rows may have changed since they were drawn, so the element is found by its id.
 fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     super::take_focus(s, window, tx);
     let clicks = tx.press_clicks();
+    let mods = tx.mods();
+    let is_also = match cfg!(target_os = "macos") {
+        true => mods.cmd,
+        false => mods.ctrl,
+    };
+    let is_several = (is_also || mods.shift) && selects_several(s, window);
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return;
@@ -872,9 +898,13 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     let Some(row) = elements.row_of(id) else {
         return;
     };
-    panel.act(&requester, |elements| elements.select(row));
+    panel.act(&requester, |elements| match is_several {
+        true if mods.shift => elements.select_up_to(row),
+        true => elements.select_also(row),
+        false => elements.select(row),
+    });
     panel.reveal = false;
-    if clicks == 2 {
+    if clicks == 2 && !is_several {
         panel.activate(row, &requester);
     }
 }
@@ -910,7 +940,8 @@ fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
 }
 
 /// The keys of a window with the focus: the arrows move the selection, Left and Right collapse and expand, Enter
-/// activates, Page Up, Page Down, Home and End go by pages and to the ends, Space checks (UI-2). A native view and a
+/// activates, Page Up, Page Down, Home and End go by pages and to the ends, Space checks (UI-2); ⇧↑ and ⇧↓ select several
+/// rows (U10). A native view and a
 /// form take their keys themselves; a key with a modifier goes on to the keymap (R4), Shift+Enter too: Open in Right Split
 /// of the window Project (E26).
 fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -923,6 +954,8 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods.shift && matches!(event.key, Key::Enter) {
         return false;
     }
+    let is_several =
+        event.mods.shift && matches!(event.key, Key::Up | Key::Down) && selects_several(s, window);
     let in_sight = s
         .tool_windows
         .panel(window)
@@ -941,6 +974,8 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     match &panel.content {
         Content::Elements(_) => {
             let act: fn(&mut super::elements::Elements, isize) -> _ = match key {
+                Key::Up if is_several => |elements, _| elements.select_up_to_next(false),
+                Key::Down if is_several => |elements, _| elements.select_up_to_next(true),
                 Key::Up => |elements, _| elements.select_previous(),
                 Key::Down => |elements, _| elements.select_next(),
                 Key::Left => |elements, _| elements.collapse_selected(),

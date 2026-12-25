@@ -7,7 +7,7 @@
 //! of the core (`editor.rename-file`, `editor.move`): the imports change with the file (N17).
 
 use webcyclone_plugin_api::{
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     dialogs::TextPrompt,
     errors::ApiError,
@@ -17,10 +17,12 @@ use webcyclone_plugin_api::{
     notifications::Notification,
     project::{ChangeKind, FileChange},
     texts::Message,
+    values::ValueKind,
 };
 
 use super::{
-    DIRECTORY, ELEMENT, NEW, ProjectTree, ROOT, TEXT, WINDOW, join, parameter, parent, text,
+    DIRECTORY, ELEMENT, ELEMENTS, NEW, ProjectTree, ROOT, TEXT, WINDOW, join, parameter, parent,
+    rows_of, text,
 };
 
 pub(crate) const CUT: &str = "project-tree.cut";
@@ -78,6 +80,7 @@ const SHOW_CUT: &str = "ui.show-cut";
 
 /// Arguments of the fields.
 const PATH: &str = "path";
+const OTHERS: &str = "others";
 const MOVING: &str = "moving";
 
 /// Where the items work: in the window, on a row of a file or a directory, not on the root of the project (decision
@@ -85,7 +88,11 @@ const MOVING: &str = "moving";
 /// (docs/decisions/0147).
 const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NOT_THE_ROOT: &str = "tool-window == project-tree.project && (project-element == file || project-element == directory)";
-const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
+/// The same for what is done with one file at a time (U10, docs/decisions/0189).
+const ON_ONE: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory)";
+const ON_ONE_OR_THE_ROOT: &str = "tool-window == project-tree.project && !several-elements";
+const ON_A_FILE: &str =
+    "tool-window == project-tree.project && !several-elements && project-element == file";
 /// The keys: in the window, not in an editor, the terminal, a tab of a view or the search in the files, where Cmd+C and
 /// the others are theirs.
 /// The focus is never in two of them; the negations say it to the check of the keymap (docs/decisions/0140).
@@ -142,7 +149,25 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
-    let element = || vec![parameter(ELEMENT, false)];
+    // The commands that take all the selected rows.
+    let takes_all = [
+        CUT,
+        COPY,
+        COPY_PATH,
+        COPY_RELATIVE_PATH,
+        MOVE,
+        SAFE_DELETE,
+        DELETE,
+    ];
+    let elements = |id: &str| {
+        let mut parameters = vec![parameter(ELEMENT, false)];
+        parameters.extend(takes_all.contains(&id).then(|| Parameter {
+            name: ELEMENTS.into(),
+            kind: ValueKind::Texts,
+            required: false,
+        }));
+        parameters
+    };
     for (id, title, condition) in [
         (CUT, "commands.cut", NOT_THE_ROOT),
         (COPY, "commands.copy", NOT_THE_ROOT),
@@ -159,13 +184,17 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             "commands.replace_in_directory",
             IN_WINDOW,
         ),
-        (RENAME, "commands.rename", NOT_THE_ROOT),
+        (RENAME, "commands.rename", ON_ONE),
         (MOVE, "commands.move", NOT_THE_ROOT),
-        (COPY_TO, "commands.copy_to", NOT_THE_ROOT),
-        (FIND_USAGES, "commands.find_usages", NOT_THE_ROOT),
+        (COPY_TO, "commands.copy_to", ON_ONE),
+        (FIND_USAGES, "commands.find_usages", ON_ONE),
         (SAFE_DELETE, "commands.safe_delete", NOT_THE_ROOT),
-        (REFORMAT, "commands.reformat_code", IN_WINDOW),
-        (OPTIMIZE_IMPORTS, "commands.optimize_imports", IN_WINDOW),
+        (REFORMAT, "commands.reformat_code", ON_ONE_OR_THE_ROOT),
+        (
+            OPTIMIZE_IMPORTS,
+            "commands.optimize_imports",
+            ON_ONE_OR_THE_ROOT,
+        ),
         (DELETE, "commands.delete", NOT_THE_ROOT),
         (
             OPEN_IN_RIGHT_SPLIT,
@@ -175,7 +204,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (REVEAL_IN_FINDER, "commands.reveal_in_finder", IN_WINDOW),
         (OPEN_IN_TERMINAL, "commands.open_in_terminal", IN_WINDOW),
     ] {
-        contributions.push(command(id, title, condition, element()));
+        contributions.push(command(id, title, condition, elements(id)));
     }
     // Only the fields run them: required parameters keep them out of Find Action.
     contributions.push(command(
@@ -248,10 +277,10 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     contributions
 }
 
-/// What was cut or copied: the path of the project and the text put on the clipboard for it.
+/// What was cut or copied: the paths of the project and the text put on the clipboard for them.
 #[derive(Clone)]
 pub(crate) struct Copied {
-    path: String,
+    paths: Vec<String>,
     cut: bool,
     text: String,
 }
@@ -281,10 +310,10 @@ impl ProjectTree {
             PASTE_AS => self.paste_as(args).await,
             RENAME => self.ask_where_to(args, RENAME_FILE),
             MOVE => self.ask_where_to(args, MOVE_TO),
-            DELETE => self.with_element(args, DELETE_FILE),
+            DELETE => self.with_rows(&args, DELETE_FILE),
             COPY_TO => self.with_element(args, COPY_FILE_TO),
             FIND_USAGES => self.with_element(args, FIND_FILE_USAGES),
-            SAFE_DELETE => self.with_element(args, SAFE_DELETE_FILE),
+            SAFE_DELETE => self.with_rows(&args, SAFE_DELETE_FILE),
             REFORMAT => self.in_files(args, REFORMAT_FILES),
             OPTIMIZE_IMPORTS => self.in_files(args, OPTIMIZE_IMPORTS_IN_FILES),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
@@ -325,6 +354,16 @@ impl ProjectTree {
         self.host.commands.execute(command.into(), args)
     }
 
+    /// A command of the core for all the rows (U10): nothing without one.
+    fn with_rows(&self, args: &[Argument], command: &str) -> Result<(), ApiError> {
+        let rows = rows_of(args);
+        let args = paths(&rows);
+        match rows.is_empty() {
+            true => Ok(()),
+            false => self.host.commands.execute(command.into(), args),
+        }
+    }
+
     /// A command of the core for a file, or for the files of a directory; of the project without a row.
     fn in_files(&self, args: Vec<Argument>, command: &str) -> Result<(), ApiError> {
         let element = text(&args, ELEMENT).unwrap_or_default();
@@ -344,21 +383,30 @@ impl ProjectTree {
         }
     }
 
-    /// Cut and Copy: the absolute path on the clipboard, as text; Paste copies or moves the row. A row that is cut is
-    /// muted until Paste moves it; Copy takes the mark away.
+    /// Cut and Copy: the absolute paths on the clipboard, as text, each on its line; Paste copies or moves the rows. A row
+    /// that is cut is muted until Paste moves it; Copy takes the mark away.
     async fn copy(&self, args: Vec<Argument>, cut: bool) -> Result<(), ApiError> {
-        let Some(path) = text(&args, ELEMENT).filter(|path| path != ROOT) else {
+        let paths = rows_of(&args);
+        if paths.is_empty() {
             return Ok(());
-        };
-        let shown = self.absolute(&path).await;
+        }
+        let shown = self.all_absolute(&paths).await;
         self.host.clipboard.write_text(shown.clone()).await?;
+        let mark = if cut { paths.join("\n") } else { String::new() };
         *self.copied() = Some(Copied {
-            path: path.clone(),
+            paths,
             cut,
             text: shown,
         });
-        let mark = if cut { path } else { String::new() };
         self.show_cut(mark)
+    }
+
+    async fn all_absolute(&self, paths: &[String]) -> String {
+        let mut all = Vec::new();
+        for path in paths {
+            all.push(self.absolute(path).await);
+        }
+        all.join("\n")
     }
 
     fn show_cut(&self, path: String) -> Result<(), ApiError> {
@@ -366,18 +414,21 @@ impl ProjectTree {
         self.host.commands.execute(SHOW_CUT.into(), args)
     }
 
-    /// Copy Path and Copy Path From Project Root: the path as text, of the root without a row.
+    /// Copy Path and Copy Path From Project Root: the paths as text, each on its line; of the root without a row.
     async fn copy_path(&self, args: Vec<Argument>, absolute: bool) -> Result<(), ApiError> {
-        let path = text(&args, ELEMENT).unwrap_or_default();
+        let mut paths = rows_of(&args);
+        if paths.is_empty() {
+            paths.push(ROOT.to_owned());
+        }
         let shown = match absolute {
-            true => self.absolute(&path).await,
-            false => path,
+            true => self.all_absolute(&paths).await,
+            false => paths.join("\n"),
         };
         self.host.clipboard.write_text(shown).await
     }
 
     /// Paste: what was cut or copied goes into the directory of the row. A name that the directory has asks for
-    /// another one; nothing is written over. What the clipboard has is not what Cut or Copy put there any more: the
+    /// another one, of several one after another; nothing is written over. What the clipboard has is not what Cut or Copy put there any more: the
     /// person copied something else, so nothing is pasted.
     async fn paste(&self, args: Vec<Argument>) -> Result<(), ApiError> {
         let directory = self.directory_of(text(&args, ELEMENT));
@@ -391,49 +442,75 @@ impl ProjectTree {
                 .notifications
                 .show(NOTHING_TO_PASTE.into(), Vec::new());
         };
-        if directory == copied.path || directory.starts_with(&format!("{}/", copied.path)) {
+        let is_into =
+            |path: &String| directory == *path || directory.starts_with(&format!("{path}/"));
+        if copied.paths.iter().any(is_into) {
             return self.host.notifications.show(INTO_ITSELF.into(), Vec::new());
         }
+        let mut paths = copied.paths;
         // Cut and pasted where it is: it stays.
-        if copied.cut && parent(&copied.path) == directory {
+        if copied.cut {
+            paths.retain(|path| parent(path) != directory);
+        }
+        let mut free: Vec<String> = Vec::new();
+        let mut taken = Vec::new();
+        for path in paths {
+            let name = name_of(&path);
+            let is_second = free.iter().any(|other| name_of(other) == name);
+            match is_second || self.has(&directory, name).await {
+                true => taken.push(path),
+                false => free.push(path),
+            }
+        }
+        if let Some(first) = free.first() {
+            let to = join(&directory, name_of(first));
+            self.paste_to(&free, &to, copied.cut)?;
+        } else if taken.is_empty() {
             return self.forget_copied();
         }
-        let name = name_of(&copied.path).to_owned();
-        if self.has(&directory, &name).await {
-            return self.ask_paste_name(&copied, &directory, &name, "paste.taken");
+        *self.unnamed() = taken;
+        self.ask_the_next_name(&directory, copied.cut)
+    }
+
+    /// The field of the name of the next one of what is pasted whose name is taken.
+    fn ask_the_next_name(&self, directory: &str, cut: bool) -> Result<(), ApiError> {
+        let next = {
+            let mut unnamed = self.unnamed();
+            (!unnamed.is_empty()).then(|| unnamed.remove(0))
+        };
+        match next {
+            Some(path) => self.ask_paste_name(&path, cut, directory, name_of(&path), "paste.taken"),
+            None => Ok(()),
         }
-        self.paste_to(&copied.path, &join(&directory, &name), copied.cut)
     }
 
     /// The field of the name of what is pasted, with why the name before was not taken.
     fn ask_paste_name(
         &self,
-        copied: &Copied,
+        path: &str,
+        cut: bool,
         directory: &str,
         typed: &str,
         error: &str,
     ) -> Result<(), ApiError> {
         let args = vec![
-            Argument::new(PATH, copied.path.clone()),
+            Argument::new(PATH, path),
             Argument::new(DIRECTORY, directory.to_owned()),
-            Argument::new(MOVING, if copied.cut { "true" } else { "false" }),
+            Argument::new(MOVING, if cut { "true" } else { "false" }),
         ];
         self.host
             .dialogs
             .ask_text(PASTE_NAME.into(), typed.into(), Some(message(error)), args)
     }
 
-    /// What the field of the name of Paste gave.
+    /// What the field of the name of Paste gave; then the next one is asked about.
     async fn paste_as(&self, args: Vec<Argument>) -> Result<(), ApiError> {
         let typed = text(&args, TEXT).unwrap_or_default();
-        let copied = Copied {
-            path: text(&args, PATH).unwrap_or_default(),
-            cut: text(&args, MOVING).as_deref() == Some("true"),
-            text: String::new(),
-        };
+        let path = text(&args, PATH).unwrap_or_default();
+        let cut = text(&args, MOVING).as_deref() == Some("true");
         let directory = text(&args, DIRECTORY).unwrap_or_default();
         let name = typed.trim();
-        let again = |error| self.ask_paste_name(&copied, &directory, &typed, error);
+        let again = |error| self.ask_paste_name(&path, cut, &directory, &typed, error);
         if name.is_empty() {
             return again("rename.empty");
         }
@@ -443,25 +520,35 @@ impl ProjectTree {
         if self.has(&directory, name).await {
             return again("paste.taken");
         }
-        self.paste_to(&copied.path, &join(&directory, name), copied.cut)
+        let to = join(&directory, name);
+        self.paste_to(&[path], &to, cut)?;
+        self.ask_the_next_name(&directory, cut)
     }
 
-    /// Copies or moves; what moved is not cut any more. The new row is selected when the core says it is there.
-    fn paste_to(&self, path: &str, to: &str, moving: bool) -> Result<(), ApiError> {
-        let command = match moving {
-            true => MOVE_FILE,
-            false => COPY_FILE,
-        };
-        let args = vec![Argument::new(PATH, path), Argument::new("to", to)];
+    /// Copies or moves: the first one to `to`, the others to its directory. What moved is not cut any more. The last of the
+    /// new rows is selected when the core says it is there.
+    fn paste_to(&self, all: &[String], to: &str, moving: bool) -> Result<(), ApiError> {
         if moving {
             // The core may ask about the imports first (N17): the row is selected when the file is there.
-            *self.renaming() = Some(path.to_owned());
+            *self.renaming() = all.last().cloned();
+            let mut args = paths(all);
+            args.push(Argument::new("to", to));
+            self.host.commands.execute(MOVE_FILE.into(), args)?;
+            return self.forget_copied();
         }
-        self.host.commands.execute(command.into(), args)?;
-        match moving {
-            true => self.forget_copied(),
-            false => self.reveal(to),
+        let directory = parent(to);
+        let mut last = to.to_owned();
+        for (index, path) in all.iter().enumerate() {
+            if index > 0 {
+                last = join(&directory, name_of(path));
+            }
+            let args = vec![
+                Argument::new(PATH, path.as_str()),
+                Argument::new("to", last.as_str()),
+            ];
+            self.host.commands.execute(COPY_FILE.into(), args)?;
         }
+        self.reveal(&last)
     }
 
     /// Nothing is cut or copied any more.
@@ -482,8 +569,8 @@ impl ProjectTree {
     /// Rename… and Move…: the dialog of the core, which changes what names the file as well (N17). The row is selected
     /// under its new name when the core says it is there.
     fn ask_where_to(&self, args: Vec<Argument>, command: &str) -> Result<(), ApiError> {
-        *self.renaming() = text(&args, ELEMENT).filter(|path| path != ROOT);
-        self.with_element(args, command)
+        *self.renaming() = rows_of(&args).pop();
+        self.with_rows(&args, command)
     }
 
     /// The files came and went: the new path of what Rename… or Move… was asked about.
@@ -497,6 +584,18 @@ impl ProjectTree {
         let mut came = files.iter().filter(|file| file.kind == ChangeKind::Created);
         came.next().map(|file| file.path.clone())
     }
+}
+
+/// The arguments of a command of the core for files: the first one, and the others when there are any (U10).
+fn paths(all: &[String]) -> Vec<Argument> {
+    let Some((first, others)) = all.split_first() else {
+        return Vec::new();
+    };
+    let mut args = vec![Argument::new(PATH, first.as_str())];
+    if !others.is_empty() {
+        args.push(Argument::new(OTHERS, others.to_vec()));
+    }
+    args
 }
 
 fn message(key: &str) -> Message {

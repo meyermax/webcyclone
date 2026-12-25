@@ -56,8 +56,11 @@ pub enum Request {
         to: String,
         answer: Answer<()>,
     },
-    /// `editor.delete-file`: the question before a file or a directory goes to the Trash.
-    AskToDelete { found: Found, answer: Answer<()> },
+    /// `editor.delete-file`: the question before files and directories go to the Trash.
+    AskToDelete {
+        found: Vec<Found>,
+        answer: Answer<()>,
+    },
     /// A dialog of the refactorings (N17).
     Refactor {
         asked: refactor::asked::Asked,

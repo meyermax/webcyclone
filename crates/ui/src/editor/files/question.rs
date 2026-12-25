@@ -8,7 +8,7 @@ use rust_i18n::t;
 use super::{Found, tabs, to_the_trash};
 use crate::{
     dialog::{self, Words},
-    editor::{Editor, News},
+    editor::{Editor, News, refactor::paths::last},
     surface::{self, Face},
     window::State,
 };
@@ -24,49 +24,68 @@ pub const KEEP_ID: &str = "delete-cancel";
 
 /// Whether the person is asked now.
 pub fn is_asked(s: &State) -> bool {
-    s.editor.deleting.is_some()
+    !s.editor.deleting.is_empty()
 }
 
 fn keep(s: &mut State) {
-    s.editor.deleting = None;
+    s.editor.deleting.clear();
 }
 
 /// The person said Delete.
 fn delete(editor: &mut Editor) {
-    if let Some(found) = editor.deleting.take() {
-        trash(editor, found);
-    }
+    let found = std::mem::take(&mut editor.deleting);
+    trash(editor, found);
 }
 
-/// To the Trash on a thread of the core, then the tabs close ([`News::Trashed`]).
-pub(in crate::editor) fn trash(editor: &Editor, found: Found) {
+/// To the Trash on a thread of the core, one after another, then the tabs close ([`News::Trashed`]).
+pub(in crate::editor) fn trash(editor: &Editor, all: Vec<Found>) {
     let Some(link) = &editor.link else {
         return;
     };
     let (paths, send) = (link.paths.clone(), link.send.clone());
     link.runtime.spawn(Box::pin(async move {
-        let trashed = to_the_trash(paths, &found).await;
-        let name = found.name;
-        let _ = send.try_send(News::Trashed { name, trashed });
+        for found in all {
+            let trashed = to_the_trash(paths.clone(), &found).await;
+            let name = found.name;
+            let _ = send.try_send(News::Trashed { name, trashed });
+        }
     }));
 }
 
-fn title(found: &Found) -> String {
-    let name = found.name.rsplit('/').next().unwrap_or(&found.name);
-    let title = match found.is_directory {
-        true => t!("editor.delete.directory_title", name = name),
-        false => t!("editor.delete.file_title", name = name),
+fn title(all: &[Found]) -> String {
+    let title = match all {
+        [found] if found.is_directory => {
+            t!("editor.delete.directory_title", name = last(&found.name))
+        }
+        [found] => t!("editor.delete.file_title", name = last(&found.name)),
+        several => t!("editor.delete.several_title", count = several.len()),
     };
     title.into_owned()
 }
 
+/// More names than these are only counted.
+const MOST_NAMES: usize = 8;
+
 /// What goes where, and what is lost.
-pub(in crate::editor) fn detail(editor: &Editor, found: &Found) -> String {
-    let detail = match found.is_directory {
-        true => t!("editor.delete.directory_detail"),
-        false => t!("editor.delete.file_detail"),
+pub(in crate::editor) fn detail(editor: &Editor, all: &[Found]) -> String {
+    let detail = match all {
+        [found] if found.is_directory => t!("editor.delete.directory_detail"),
+        [_] => t!("editor.delete.file_detail"),
+        several => {
+            let shown = several.iter().take(MOST_NAMES);
+            let shown: Vec<&str> = shown.map(|found| last(&found.name)).collect();
+            let mut names = shown.join(", ");
+            if several.len() > MOST_NAMES {
+                let more = t!("editor.delete.more", count = several.len() - MOST_NAMES);
+                names = format!("{names} {more}");
+            }
+            t!("editor.delete.several_detail", names = names)
+        }
     };
-    match tabs::unsaved_in(editor, &found.name) {
+    let unsaved = all
+        .iter()
+        .map(|found| tabs::unsaved_in(editor, &found.name));
+    match unsaved.sum::<usize>() {
         0 => detail.into_owned(),
         1 => format!("{detail} {}", t!("editor.delete.unsaved_one")),
         count => format!(
@@ -77,7 +96,10 @@ pub(in crate::editor) fn detail(editor: &Editor, found: &Found) -> String {
 }
 
 pub(crate) fn overlay(s: &State) -> Option<El> {
-    let found = s.editor.deleting.as_ref()?;
+    let found = &s.editor.deleting;
+    if found.is_empty() {
+        return None;
+    }
     let look = &s.look;
     let (title, detail) = (title(found), detail(&s.editor, found));
     let words = Words {
