@@ -20,19 +20,21 @@ use serde_json::{Value, json};
 use webcyclone_app::{AgentStartup, register_builtin_views};
 use webcyclone_builtin_agent::{
     AGENT, CLAUDE_ARGUMENTS, CLAUDE_PATH, CONTROL_API_OFF, ENDED, NO_TERMINAL, NOT_FOUND,
-    NOT_WRITTEN, SAFE_MODE, START, UNTRUSTED,
+    NOT_WRITTEN, OPEN, REFERENCE, SAFE_MODE, SHARE_SELECTION, START, UNTRUSTED,
 };
 use webcyclone_control_api::{claude_session, documentation};
 use webcyclone_core::{
     Paths, Registry,
     api::{
         BoxFuture, Host,
-        commands::Commands as _,
+        commands::{Argument, Commands as _},
         errors::ApiError,
         processes::{
             EnvironmentVariable, ForegroundGroup, ProcessCommand, ProcessOutput, Processes,
             TerminalSize,
         },
+        settings::Settings as _,
+        values::Value as CommandValue,
     },
     writes,
 };
@@ -977,4 +979,438 @@ fn ag12_ag18_without_claude_code_the_person_sees_where_the_task_is() {
         "{refused}"
     );
     assert!(!profile.plugins().join("git").exists());
+}
+
+/// The code that the person is at in the tests of L10.
+const CODE: &str = "let a;\nlet sum = 1;\nlet c;\n";
+
+/// Claude Code runs in a tab, played, and the person is at `src/sum.ts`.
+fn at_the_code(profile: &Rc<Profile>) -> Running {
+    let project = profile.project();
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/sum.ts"), CODE).unwrap();
+    std::fs::write(project.join(".env"), "TOKEN=1\n").unwrap();
+    let running = profile.start_with(startup(profile, with_played_shells));
+    running.app.trust.set(true);
+    running
+}
+
+fn commands_run(running: &Running) -> usize {
+    settle_a_while(running);
+    played().running().len()
+}
+
+/// L10, LG-132: ⌘Esc and the button go to the Claude Code that runs, and start one when none does.
+#[test]
+fn l10_lg132_the_key_goes_to_the_claude_code_that_runs() {
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    running.execute_by_person(OPEN, Vec::new());
+    running.until("Claude Code starts", |running| {
+        tabs(running) == ["Claude Code"]
+    });
+    assert_eq!(commands_run(&running), 1);
+    running.execute_by_person("terminal.new-tab", Vec::new());
+    running.until("a shell beside it", |running| tabs(running).len() == 2);
+    running.execute_by_person(OPEN, Vec::new());
+    assert_eq!(commands_run(&running), 2, "none is started");
+    // What is written now goes to Claude Code, whose tab is in front, and not to the shell.
+    running.open_file("src/sum.ts");
+    running.execute_by_person(REFERENCE, Vec::new());
+    settle_a_while(&running);
+    assert_eq!(played().typed(), "", "the shell was started last");
+}
+
+/// L10, LG-134: the file and the selected lines stand in the prompt; nothing is sent. Without Claude Code it is started.
+#[test]
+fn l10_lg134_a_reference_goes_into_the_prompt() {
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    running.open_file("src/sum.ts");
+    running.execute_by_person(REFERENCE, Vec::new());
+    running.until("Claude Code starts", |running| {
+        tabs(running) == ["Claude Code"]
+    });
+    assert_eq!(commands_run(&running), 1);
+    assert_eq!(played().typed(), "");
+
+    let of = |text: &str| CODE.find(text).unwrap();
+    running.select(of("let sum")..of("let c"));
+    running.execute_by_person(REFERENCE, Vec::new());
+    running.until("the line", |_| played().typed() == "@src/sum.ts#L2 ");
+    running.select(0..of(" c;"));
+    running.execute_by_person(REFERENCE, Vec::new());
+    running.until("the lines", |_| {
+        played().typed() == "@src/sum.ts#L2 @src/sum.ts#L1-3 "
+    });
+
+    // A line break would send it: the terminal takes one line only.
+    let typed = played().typed();
+    for run in 0..8 {
+        let arguments = vec![
+            Argument::new("run", CommandValue::Integer(run)),
+            Argument::new("text", "ls\n".to_owned()),
+        ];
+        let runner = &running.app.runner;
+        let _ = runner.execute_by_person("terminal.type-into-run".into(), arguments);
+    }
+    settle_a_while(&running);
+    assert_eq!(played().typed(), typed);
+}
+
+/// What the person says to Claude Code in [`heard`].
+const MESSAGE: &str = "Fix the sum\nin src/sum.ts";
+
+/// What the hook of the folder of the session prints, run by `sh` as Claude Code does.
+fn heard(faces: &Faces, profile: &Profile) -> String {
+    // The root as the program was given it.
+    let folder = claude_session::folder_of(
+        Paths::new(profile.settings().parent().unwrap()).data_dir(),
+        profile.project(),
+    );
+    let text = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
+    let hooks: Value = serde_json::from_str(&text).unwrap();
+    let command = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"];
+    let command = command.as_str().unwrap().to_owned();
+    let input = folder.join("input-of-the-test.json");
+    let event = json!({ "hook_event_name": "UserPromptSubmit", "prompt": MESSAGE });
+    std::fs::write(&input, event.to_string()).unwrap();
+    let answer = faces.api.through(move || {
+        let output = Command::new("/bin/sh")
+            .args(["-c", &command])
+            .env_clear()
+            .env("CLAUDE_PLUGIN_ROOT", &folder)
+            .env("HOME", home())
+            .current_dir("/")
+            .stdin(std::fs::File::open(&input).unwrap())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        Ok(json!(String::from_utf8_lossy(&output.stdout)))
+    });
+    answer.unwrap().as_str().unwrap().to_owned()
+}
+
+/// L10, LG-133: with a message of the person Claude Code hears which file they are at and what is selected; it hears nothing
+/// of a file with secrets, nor when the person turned it off.
+#[test]
+fn l10_lg133_claude_code_hears_where_the_person_is() {
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let faces = Faces::start(&profile, &running);
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    assert_eq!(heard(&faces, &profile), "", "no file is open");
+    running.open_file("src/sum.ts");
+    let said = heard(&faces, &profile);
+    assert!(
+        said.starts_with("The person has src/sum.ts open in front"),
+        "{said}"
+    );
+    assert!(!said.contains("selected"), "{said}");
+    let of = |text: &str| CODE.find(text).unwrap();
+    running.select(of("sum")..of(" = 1"));
+    let said = heard(&faces, &profile);
+    assert!(
+        said.contains("line 2 are selected:\n<selection>\nsum\n</selection>"),
+        "{said}"
+    );
+    running.open_file(".env");
+    assert_eq!(heard(&faces, &profile), "");
+
+    let quiet = Profile::new();
+    std::fs::create_dir_all(quiet.settings().parent().unwrap()).unwrap();
+    let setting = SHARE_SELECTION.strip_prefix("agent.").unwrap();
+    std::fs::write(quiet.settings(), format!("[agent]\n{setting} = false\n")).unwrap();
+    let running = at_the_code(&quiet);
+    let faces = Faces::start(&quiet, &running);
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    running.open_file("src/sum.ts");
+    assert_eq!(heard(&faces, &quiet), "");
+}
+
+/// L37, LG-142: a message to Claude Code begins a turn in the local history, whether it hears where the person is or not.
+#[test]
+fn l37_lg142_a_message_begins_a_turn() {
+    use webcyclone_core::local_history::{Condition, LocalHistory, store::What};
+    let profile = Profile::new();
+    std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
+    let setting = SHARE_SELECTION.strip_prefix("agent.").unwrap();
+    std::fs::write(profile.settings(), format!("[agent]\n{setting} = false\n")).unwrap();
+    let running = at_the_code(&profile);
+    let faces = Faces::start(&profile, &running);
+    let history = |running: &Running| -> LocalHistory {
+        running.update(|s| s.project.as_ref().unwrap().local_history.clone())
+    };
+    running.until("the history begins", |running| {
+        history(running).condition() == Condition::Ready
+    });
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    assert_eq!(heard(&faces, &profile), "");
+    let turn = history(&running).last_turn().map(|record| record.what);
+    assert_eq!(turn, Some(What::Turn("Fix the sum".into())));
+}
+
+/// L11, LG-135: when Claude Code is about to ask whether it may change a file, the window shows the difference and asks; the
+/// hook gives the answer with the words of the person, and writes nothing. Unless the person turned it on, the question is
+/// the one of the terminal.
+#[test]
+fn l11_lg135_the_window_asks_about_an_edit() {
+    use webcyclone_builtin_agent::REVIEW_EDITS;
+    const ASKS: &str = "app.agent-asks-to-edit";
+    let profile = Profile::new();
+    std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
+    let running = at_the_code(&profile);
+    let faces = Faces::start(&profile, &running);
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    let project = profile.project();
+    let data = Paths::new(profile.settings().parent().unwrap());
+    let folder = claude_session::folder_of(data.data_dir(), project);
+    let text = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
+    let hooks: Value = serde_json::from_str(&text).unwrap();
+    let of_the_edits = &hooks["hooks"]["PermissionRequest"][0];
+    assert_eq!(of_the_edits["matcher"], "Edit|Write");
+    assert_eq!(of_the_edits["hooks"][0]["timeout"], 600);
+    let command = of_the_edits["hooks"][0]["command"].as_str().unwrap();
+    let command = command.to_owned();
+    let input = folder.join("edit-of-the-test.json");
+    let edit = json!({
+        "file_path": project.join("src/sum.ts"), "old_string": "let sum", "new_string": "let total",
+    });
+    let said = json!({ "session_id": "1", "tool_name": "Edit", "tool_input": edit });
+    std::fs::write(&input, said.to_string()).unwrap();
+    let shell = move |command: String| {
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", &command])
+            .env_clear()
+            .env("CLAUDE_PLUGIN_ROOT", &folder)
+            .env("HOME", home())
+            .current_dir("/")
+            .stdin(std::fs::File::open(&input).unwrap())
+            .stdout(Stdio::piped());
+        shell
+    };
+
+    let off = shell(command.clone()).spawn().unwrap();
+    let answered = faces.api.through(move || {
+        let output = off.wait_with_output().unwrap();
+        Ok(json!(String::from_utf8_lossy(&output.stdout)))
+    });
+    assert_eq!(answered.unwrap(), "", "the terminal asks");
+
+    let setting = REVIEW_EDITS.strip_prefix("agent.").unwrap();
+    std::fs::write(profile.settings(), format!("[agent]\n{setting} = true\n")).unwrap();
+    running.until("the setting is read", |running| {
+        let value = running.app.settings.get(REVIEW_EDITS.into());
+        matches!(value, Ok(CommandValue::Boolean(true)))
+    });
+    // The hook waits, and the window works on: here until the question is there.
+    let asks = || {
+        let hook = shell(command.clone()).spawn().unwrap();
+        let is_asked = (0..400).any(|_| {
+            let wait = faces.api.through(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                Ok(json!(true))
+            });
+            wait.unwrap();
+            cards(&running).iter().any(|card| card.contains(ASKS))
+        });
+        assert!(is_asked, "the question is there");
+        assert!(card(&running, ASKS).contains("src/sum.ts"));
+        hook
+    };
+    let answer = |hook: std::process::Child| -> Value {
+        let output = hook.wait_with_output().unwrap();
+        let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+        said["hookSpecificOutput"]["decision"].clone()
+    };
+    let hook = asks();
+    running.execute_by_person("app.accept-agent-edit", Vec::new());
+    assert_eq!(answer(hook), json!({ "behavior": "allow" }));
+    assert!(cards(&running).iter().all(|card| !card.contains(ASKS)));
+
+    let hook = asks();
+    let words = vec![Argument::new("text", "Call it amount".to_owned())];
+    running.execute_by_person("app.reject-agent-edit-saying", words);
+    let rejected = answer(hook);
+    assert_eq!(rejected["behavior"], "deny");
+    let message = rejected["message"].as_str().unwrap();
+    assert!(message.ends_with("Call it amount"), "{message}");
+    let file = std::fs::read_to_string(project.join("src/sum.ts")).unwrap();
+    assert_eq!(file, CODE, "nothing is written here");
+}
+
+/// L38, LG-138: the window has the session of the tab with what its hooks said last, and the button of the status bar says when it
+/// asks; Enter goes to its tab, and after its end goes on with it in a new one.
+#[test]
+fn l38_lg138_the_window_of_the_sessions() {
+    use webcyclone_builtin_agent::{OPEN_SESSION, SESSION_EVENT, SESSIONS, TOGGLE_SESSIONS};
+    const ID: &str = "11111111-aaaa-4aaa-8aaa-111111111111";
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    let rows = |running: &Running| -> Vec<String> {
+        let rows = running.update(|s| s.tool_windows.rows(SESSIONS));
+        rows.iter().map(|row| row.trim().to_owned()).collect()
+    };
+    running.execute_by_person(TOGGLE_SESSIONS, Vec::new());
+    running.until("nothing yet", |running| {
+        rows(running) == ["Claude Code was not started here yet"]
+    });
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| {
+        tabs(running) == ["Claude Code"]
+    });
+    let started = |running: &Running| {
+        settle_a_while(running);
+        played().running().pop().unwrap().0
+    };
+    let tab_of = |command: &ProcessCommand| {
+        let mut variables = command.environment.iter();
+        let tab = variables.find(|one| one.name == "WEBCYCLONE_AGENT_TAB");
+        tab.and_then(|one| one.value.clone()).unwrap()
+    };
+    let tab: i64 = tab_of(&started(&running)).parse().unwrap();
+    let hears = |event: &str, words: &str| {
+        let arguments = vec![
+            Argument::new("event", event.to_owned()),
+            Argument::new("session", ID.to_owned()),
+            Argument::new("words", words.to_owned()),
+            Argument::new("tab", CommandValue::Integer(tab)),
+        ];
+        running.execute_by_person(SESSION_EVENT, arguments);
+    };
+    hears("session-start", "");
+    hears("user-prompt", "Fix the sum\nplease");
+    running.until("it works", |running| {
+        rows(running) == ["Fix the sum · works"]
+    });
+    hears("asks", "");
+    running.until("it asks", |running| {
+        rows(running) == ["Fix the sum · asks you"]
+    });
+    hears("stop", "");
+    running.until("it waits", |running| {
+        rows(running) == ["Fix the sum · waits for a message"]
+    });
+    let open = || {
+        let row = vec![Argument::new("element", ID.to_owned())];
+        running.execute_by_person(OPEN_SESSION, row);
+    };
+    open();
+    assert_eq!(commands_run(&running), 1, "it goes to the tab");
+
+    played().exit(Some(0));
+    running.until("it is over", |running| {
+        rows(running) == ["Fix the sum · over, Enter goes on"]
+    });
+    open();
+    running.until("it goes on", |running| tabs(running).len() == 2);
+    let command = started(&running);
+    let mut words = command.arguments.windows(2);
+    assert!(words.any(|two| two == ["--resume", ID]), "{command:?}");
+    assert_ne!(tab_of(&command), tab.to_string());
+}
+
+/// L35, LG-125, LG-126: a request about the selected code stands in the prompt of Claude Code and waits for the person to send
+/// it; the ones of the person are in the list after the ones that are there. Without Claude Code it begins a session.
+#[test]
+fn l35_lg125_a_request_about_the_code() {
+    use webcyclone_builtin_agent::{ACTIONS, ASK, FIX_PROBLEM, REQUEST, REQUESTS, TELL};
+    let profile = Profile::new();
+    std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
+    let setting = REQUESTS.strip_prefix("agent.").unwrap();
+    let own = r#"["Count :: Count the lines of {code} twice", ":: nothing"]"#;
+    std::fs::write(profile.settings(), format!("[agent]\n{setting} = {own}\n")).unwrap();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    running.open_file("src/sum.ts");
+    let ask = |words: &str| {
+        let arguments = vec![Argument::new(REQUEST, words.to_owned())];
+        running.execute_by_person(ASK, arguments);
+    };
+    ask("Explain {code}");
+    running.until("Claude Code starts", |running| {
+        tabs(running) == ["Claude Code"]
+    });
+    let (command, _) = played().running().pop().unwrap();
+    let arguments = command.arguments.join(" ");
+    assert!(arguments.contains("Explain @src/sum.ts#L1"), "{arguments}");
+    assert_eq!(played().typed(), "");
+
+    let of = |text: &str| CODE.find(text).unwrap();
+    running.select(of("let sum")..of(" c;"));
+    ask("Explain {code}");
+    running.until("the request", |_| {
+        played().typed() == "Explain @src/sum.ts#L2-3"
+    });
+    let arguments = vec![
+        Argument::new("problem", "Wrong\n sum".to_owned()),
+        Argument::new("line", CommandValue::Integer(1)),
+    ];
+    running.execute_by_person(FIX_PROBLEM, arguments);
+    let fixed = "Fix this problem, and say what caused it: Wrong sum @src/sum.ts#L2";
+    running.until("the problem", |_| played().typed().ends_with(fixed));
+    assert_eq!(commands_run(&running), 1);
+    // Words that name their places themselves get no other one (L37).
+    let notes = "Notes: (1) @src/a.ts#L3 rename it";
+    running.execute_by_person(TELL, vec![Argument::new("text", notes.to_owned())]);
+    running.until("the notes", |_| played().typed().ends_with(notes));
+
+    running.execute_by_person(ACTIONS, Vec::new());
+    running.until("the list", |running| running.palette_labels().len() == 8);
+    let labels = running.palette_labels();
+    assert_eq!(labels[0], "Explain Code");
+    assert_eq!(labels[6..], ["Count", "Ask…"]);
+}
+
+/// L39, LG-137, LG-148: Codex starts in a tab with the server of MCP of this process for this session and this project only;
+/// one that takes no server for a session starts as it is; a name that is not known starts nothing.
+#[test]
+fn l39_lg137_another_agent_in_a_tab() {
+    use webcyclone_builtin_agent::{NAME, START_OTHER};
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    let project_before = files_of(profile.project());
+    let start = |name: &str| {
+        let arguments = vec![Argument::new(NAME, name.to_owned())];
+        running.execute_by_person(START_OTHER, arguments);
+    };
+    start("codex");
+    running.until("Codex starts", |running| tabs(running) == ["Codex"]);
+    let (command, _) = played().running().pop().unwrap();
+    let arguments = command.arguments.join(" ");
+    let root = profile.project();
+    for words in [
+        "mcp_servers.webcyclone.command=",
+        "mcp_servers.webcyclone.args=",
+        BINARY,
+        root.to_str().unwrap(),
+    ] {
+        assert!(arguments.contains(words), "{words}: {arguments}");
+    }
+    let named = |command: &ProcessCommand| {
+        let mut variables = command.environment.iter();
+        variables.any(|one| one.name == "WEBCYCLONE_AGENT" && one.value.as_deref() == Some("codex"))
+    };
+    assert!(named(&command), "{command:?}");
+
+    start("gemini");
+    running.until("Gemini starts", |running| tabs(running).len() == 2);
+    let (command, _) = played().running().pop().unwrap();
+    assert!(!command.arguments.join(" ").contains("mcp"), "{command:?}");
+    start("another");
+    assert_eq!(commands_run(&running), 2);
+    assert_eq!(
+        files_of(profile.project()),
+        project_before,
+        "nothing in the project"
+    );
 }

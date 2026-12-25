@@ -10,11 +10,37 @@
 
 use std::path::{Path, PathBuf};
 
-use webcyclone_control_api::{Agent, claude_session, socket};
+use webcyclone_control_api::{Agent, claude_session, other_sessions, socket};
 use webcyclone_core::api::{
     errors::ApiError,
     processes::{EnvironmentVariable, ProcessCommand},
 };
+use webcyclone_ui::State;
+
+use crate::{program, projects};
+
+/// Copies the settings of MCP for an agent that a person starts themself (L39, LG-148).
+pub(crate) const COPY_MCP_SETTINGS: &str = "app.copy-mcp-settings";
+
+/// [`COPY_MCP_SETTINGS`] in the window of the project `here`.
+pub(crate) fn copy_settings(here: &Path, cx: &State) {
+    let Some(project) = projects::project_of(here, cx) else {
+        return;
+    };
+    program::spawn(cx, async move {
+        let binary = std::env::current_exe().and_then(|path| path.canonicalize());
+        let written = match binary {
+            Ok(binary) => {
+                let settings = other_sessions::mcp_settings(&binary);
+                project.host.clipboard.write_text(settings).await
+            }
+            Err(error) => Err(claude_session::binary_unknown(&error)),
+        };
+        if let Err(error) = written {
+            project.messages.not_used(vec![error]);
+        }
+    });
+}
 
 /// What the sessions of agents of a process are made of. The tests give their own binary and configuration directory.
 #[derive(Clone, Debug, Default)]

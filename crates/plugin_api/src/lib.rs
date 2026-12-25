@@ -13,6 +13,7 @@ mod generated;
 pub mod hosting;
 pub mod points;
 pub mod positions;
+pub mod secret_files;
 
 // A built-in plugin has the handlers of the world `built-in`: the ones of `plugin` and what only it may have.
 pub use generated::built_in::{Exports as Handlers, Imports as Host};

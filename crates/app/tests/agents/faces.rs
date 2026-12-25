@@ -214,6 +214,9 @@ pub const THROUGH: &[(&str, &[&str])] = &[
             "window_events::ag6_ag1_an_event_that_does_not_fit_is_refused_by_each_face",
         ],
     ),
+    ("code.symbol", &["code::l12_lg145_what_a_name_is"]),
+    ("code.usages", &["code::l12_lg145_where_a_name_is_used"]),
+    ("code.calls", &["code::l12_lg145_who_calls_a_function"]),
     (
         "search.results",
         &["visible::ag2_ag1_ag6_the_results_of_a_search_source_and_what_they_open"],

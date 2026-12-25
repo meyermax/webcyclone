@@ -76,6 +76,8 @@ const OWN: &[(&str, &str)] = &[
     (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
     (TODO, include_str!("../assets/icons/todo.svg")),
     (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
+    (AGENT, include_str!("../assets/icons/agent.svg")),
+    (AGENT_BIG, include_str!("../assets/icons/agent@20x20.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -127,6 +129,10 @@ const BELL_BIG: &str = "webcyclone/icons/bell@20x20.svg";
 const CLOCK_BIG: &str = "webcyclone/icons/clock@20x20.svg";
 const TODO: &str = "webcyclone/icons/todo.svg";
 const TODO_BIG: &str = "webcyclone/icons/todo@20x20.svg";
+// The same for the window with the sessions of Claude Code, of the plugin `agent` (docs/decisions/0212).
+const AGENT_SESSIONS: &str = "agent.sessions";
+const AGENT: &str = "webcyclone/icons/agent.svg";
+const AGENT_BIG: &str = "webcyclone/icons/agent@20x20.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -826,12 +832,13 @@ pub fn mute_breakpoints() -> Picture {
 }
 
 /// The picture of a tool window with the icon that its plugin gave it. The contract has none for some windows of the core
-/// (`icons.wit`), and the nearest one is the picture of another window: they have drawings of their own.
+/// and of its plugins (`icons.wit`), and the nearest one is the picture of another window: they have drawings of their own.
 pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
     match id {
         crate::shell::history::WINDOW => Some(bell()),
         crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
         crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        AGENT_SESSIONS => Some(Picture::tool_window(AGENT, AGENT_BIG)),
         _ => icon.map(picture),
     }
 }
