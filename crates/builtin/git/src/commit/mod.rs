@@ -837,7 +837,11 @@ impl Commit {
         if state.amend {
             Self::amend_off(&mut state);
         }
-        let typed = state.message.trim();
+        // What the field begins with is not typed: a template, the number of a task (G39).
+        let typed = match state.is_blank() {
+            true => "",
+            false => state.message.trim(),
+        };
         let is_a_mark = |text: &str| {
             let is_one_line = !text.contains('\n');
             is_one_line && (text.starts_with("fixup! ") || text.starts_with("squash! "))
@@ -847,6 +851,7 @@ impl Commit {
             true => message.to_owned(),
             false => format!("{message}\n\n{typed}"),
         };
+        state.message_caret = None;
         state.message_version += 1;
         self.changed(state);
     }
@@ -857,8 +862,7 @@ impl Commit {
         if state.message != message {
             return;
         }
-        state.message.clear();
-        state.message_version += 1;
+        state.begin();
         self.changed(state);
     }
 

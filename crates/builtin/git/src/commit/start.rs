@@ -226,6 +226,25 @@ mod tests {
         assert!(!start.is_all_of("ABC-12"));
     }
 
+    /// G39 with G9: the message of an undone commit takes the place of what the field begins with, and stands above what the
+    /// person typed; when the commit is there again, the field begins anew.
+    #[test]
+    fn g39_the_message_of_an_undone_commit() {
+        let commit = Commit::new();
+        commit.set_start(Start {
+            text: "ABC-12: ".into(),
+            caret: 8,
+        });
+        let message = || commit.lock().message.clone();
+        commit.put_message("Undone");
+        assert_eq!(message(), "Undone");
+        commit.forget_message("Undone");
+        assert_eq!(message(), "ABC-12: ");
+        commit.set_message("ABC-12: Mine".into());
+        commit.put_message("Undone");
+        assert_eq!(message(), "Undone\n\nABC-12: Mine");
+    }
+
     /// G39: another branch changes what the field begins with, not what the person typed or emptied.
     #[test]
     fn g39_gt44_the_field_follows_the_branch() {
