@@ -211,7 +211,7 @@ impl Terminal {
             .key_context(FIND_CONTEXT)
             .preserve_focus_on_press(true)
             .pin(None, Some(4.), Some(RIGHT), None)
-            .p(4.)
+            .padding(4.)
             .gap(2.)
             .center_y()
             .radius(RADIUS)
