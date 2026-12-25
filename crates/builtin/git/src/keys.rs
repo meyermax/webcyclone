@@ -25,6 +25,7 @@ use crate::{
     shelf::commands as shelf,
     smart, stash,
     tasks::commands as tasks,
+    ways,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -204,6 +205,13 @@ pub const WRITES: &[&str] = &[
     smart::SMART,
     smart::FORCE,
     smart::KEEP,
+    // A merge, a rebase and a pull with options (G33).
+    ways::JOIN,
+    ways::CHECKOUT_REBASED,
+    ways::TAKE_THEIRS,
+    tree::PULL_REBASE,
+    tree::PULL_MERGE,
+    tree::RESET_TO_TRACKED,
     // What a branch tracks (G32).
     branch_options::TRACK,
     branch_options::UNTRACK_RENAMED,

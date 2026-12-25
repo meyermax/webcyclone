@@ -103,7 +103,7 @@ fn row_of(rt: &Runtime<State>, key: &str) -> usize {
 #[test]
 fn e40_ed114_the_files_of_the_masks_wrap() {
     let text = text();
-    let (_project, rt) = started("notes.md", &text, "");
+    let (_project, rt) = started("notes.txt", &text, "");
     assert!(is_wrapped(&rt));
     assert_as_drawn(&rt, "a file of the masks");
     let rows = rows(&rt);
@@ -217,7 +217,7 @@ fn e40_ed115_a_very_long_line_wraps_by_itself() {
 /// E40: after each edit the rows are the ones of the text, though only the lines it touched are measured again.
 #[test]
 fn e40_the_rows_follow_the_edits() {
-    let (_project, mut rt) = started("notes.md", &text(), "");
+    let (_project, mut rt) = started("notes.txt", &text(), "");
     let place = |rt: &Runtime<State>, words: &str| {
         let text = &rt.state.editor.front().unwrap().snapshot;
         text.find(words).unwrap()

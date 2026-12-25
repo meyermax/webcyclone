@@ -4,6 +4,7 @@
 //! The files are the ones of `main`. Its tests of the views (`commit_view`, `commit_window`, `log_view`, `view`) are on
 //! Rune now: `crates/builtin/git/src/views` and `tests/git_views`.
 
+mod against;
 mod agent_message;
 mod base;
 mod blame;
@@ -50,3 +51,4 @@ mod stash;
 mod status;
 mod support;
 mod trust;
+mod ways;

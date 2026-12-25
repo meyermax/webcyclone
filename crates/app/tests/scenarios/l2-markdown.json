@@ -1,0 +1,7 @@
+[
+  {"t": 0.30, "type": "key", "name": "o", "cmd": true, "shift": true},
+  {"t": 1.00, "type": "type", "text": "readme", "every": 0.001},
+  {"t": 1.80, "type": "mark", "name": "listed"},
+  {"t": 1.90, "type": "key", "name": "Enter"},
+  {"t": 3.00, "type": "mark", "name": "the text and its preview"}
+]

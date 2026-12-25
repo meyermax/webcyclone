@@ -128,25 +128,25 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     assert_eq!(
         of(&mut rt, FILE),
         format!(
-            "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, {patches}, {rest}"
+            "Git ▸ Commit File…, Add (off), —, Show Diff, Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, {patches}, {rest}"
         )
     );
     assert_eq!(
         of(&mut rt, NEW),
         format!(
-            "Git ▸ Commit File…, Add, {ignore}, —, Show Diff (off), Show History, Rollback… (off), {patches}, {rest}"
+            "Git ▸ Commit File…, Add, {ignore}, —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback… (off), {patches}, {rest}"
         )
     );
     assert_eq!(
         of(&mut rt, OTHER_FILE),
         format!(
-            "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Show History, Rollback… (off), {no_patches}, {rest}"
+            "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback… (off), {no_patches}, {rest}"
         )
     );
     assert_eq!(
         of(&mut rt, "src"),
         format!(
-            "Git ▸ Commit Directory…, Add, —, Show Diff (off), Show History, Rollback…, {patches}, {rest}"
+            "Git ▸ Commit Directory…, Add, —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, {patches}, {rest}"
         )
     );
     click(&mut rt, &row_key(TREE, FILE));
@@ -163,7 +163,7 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     assert_eq!(
         of(&mut rt, NEW),
         format!(
-            "Git ▸ Commit Files…, Add, {ignore}, —, Show Diff (off), Show History, Rollback…, {patches}, {rest}"
+            "Git ▸ Commit Files…, Add, {ignore}, —, Show Diff (off), Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, {patches}, {rest}"
         )
     );
 
@@ -235,10 +235,10 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let (project, mut rt) = started();
     open_file(&mut rt, FILE);
     open_file(&mut rt, OTHER_FILE);
-    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, Create Patch…, \
+    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Rollback…, Create Patch…, \
                           Copy as Patch to Clipboard, —, Push…, Update Project, Fetch";
     let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Annotate with Git Blame, Show Diff (off), \
-                       Show History, Show History for Selection, Rollback… (off), Create Patch… (off), Copy as \
+                       Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Show History for Selection, Rollback… (off), Create Patch… (off), Copy as \
                        Patch to Clipboard (off), —, Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
@@ -255,7 +255,7 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let shown = git_of(&lines).expect("the submenu");
     assert!(
         shown.starts_with(
-            "Git ▸ Commit File…, Add (off), —, Annotate with Git Blame, Show Diff, Show History, Show History for Selection, Rollback… (off)"
+            "Git ▸ Commit File…, Add (off), —, Annotate with Git Blame, Show Diff, Compare with Revision…, Compare with Branch or Tag…, Get from Branch…, Show History, Show Current Revision, Show History for Selection, Rollback… (off)"
         )
     );
     open_the_submenu_of(&mut rt, &lines, "git.commit-file", text_menu::submenu_key);
