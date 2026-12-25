@@ -62,8 +62,9 @@ pub const NODE: &str = "runs.node";
 /// The package manager; empty: by the lock file.
 pub const MANAGER: &str = "runs.package-manager";
 
-/// Everywhere but in a terminal, whose program gets such keys.
-const KEYS: &str = "!terminal";
+/// Everywhere but in a terminal, whose program gets such keys, and in the list of the window Find, which groups and
+/// filters its rows with them.
+const KEYS: &str = "!terminal && (tool-window != editor.find-results || editor || code-preview)";
 
 /// The runs of a project, which its window and the plugin share.
 #[derive(Default)]

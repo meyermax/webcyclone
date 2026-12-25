@@ -112,7 +112,11 @@ pub fn program_of(
             if script.trim().is_empty() {
                 return Err(Wrong::Empty("script"));
             }
-            let package = root.join(package);
+            // An empty path would add a slash to the root.
+            let package = match package.trim() {
+                "" => root.to_owned(),
+                package => root.join(package),
+            };
             let manifest = package.join("package.json");
             if !manifest.is_file() {
                 return Err(Wrong::Missing(manifest));
