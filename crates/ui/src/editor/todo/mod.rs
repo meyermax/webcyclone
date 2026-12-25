@@ -82,6 +82,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         notes.all_changed();
         is_new |= is_seen;
     }
+    let scopes = s.editor.parts.scopes.all();
+    if !Arc::ptr_eq(&notes.scopes, scopes) {
+        notes.scopes = scopes.clone();
+        is_new |= is_seen;
+    }
     if is_seen {
         let listed = match (notes.shown.tab, notes.shown.scope) {
             (notes::Tab::Scope, Scope::Open) => {

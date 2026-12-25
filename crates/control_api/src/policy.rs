@@ -185,6 +185,7 @@ const RUN_IT_YOURSELF: &str =
 const BROWSER: &str = "opens a page in the browser of the person";
 const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
+const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -354,6 +355,51 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to delete it in the window Project",
     ),
     person(
+        "scratches.rename-as",
+        "gives a scratch file of the person another name",
+        ASK,
+    ),
+    person(
+        "scratches.move-as",
+        "makes a scratch file of the person a file of the project",
+        ASK,
+    ),
+    person(
+        "scratches.delete",
+        "asks the person whether to move a scratch file to the Trash",
+        ASK,
+    ),
+    person(
+        "file-templates.delete",
+        "asks the person whether to move a template of theirs to the Trash",
+        ASK,
+    ),
+    person(
+        "local-history.revert",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.undo-change",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.do-revert",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
+        "local-history.clear",
+        "asks the person whether to delete what the files were",
+        ASK,
+    ),
+    person(
+        "local-history.do-clear",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
         "editor.safe-delete",
         "asks the person whether to delete what the code declares at the caret",
         "edit the files yourself",
@@ -459,6 +505,9 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // What is compared with the clipboard (U19, docs/decisions/0193).
+    clipboard("git.compare-with-clipboard"),
+    clipboard("git.diff-paste"),
     // The pages on GitLab and GitHub (G31, docs/decisions/0199).
     clipboard("git.copy-hosting-link"),
     clipboard("git.log-copy-link"),
@@ -606,6 +655,42 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The scratch files of the person (docs/decisions/0193).
+    asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "scratches.make",
+        "makes a scratch file of the person",
+        A_FILE_OF_YOUR_OWN,
+    ),
+    asks(
+        "scratches.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("scratches.rename", TYPE, ASK),
+    asks("scratches.move-to-project", TYPE, ASK),
+    // The templates of files (docs/decisions/0193).
+    asks("file-templates.new-file", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.ask-name", TYPE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.make", TYPE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "file-templates.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("file-templates.new-template", TYPE, ASK),
+    asks("file-templates.save-file", TYPE, ASK),
+    asks(
+        "file-templates.save-as",
+        "makes a template of the person",
+        ASK,
+    ),
+    // The local history (docs/decisions/0193).
+    asks(
+        "local-history.put-label",
+        TYPE,
+        "local-history.put-label-as takes the name of the moment",
+    ),
     // The notes of the project (docs/decisions/0185).
     asks(
         "todo.filter",
@@ -888,6 +973,17 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
     ),
+    // One file of the window Project is compared with another one (U19, docs/decisions/0193).
+    asks(
+        "git.compare-selected",
+        CHOOSE,
+        "git.compare-files with `old` and `new`",
+    ),
+    asks(
+        "git.compare-with",
+        TYPE,
+        "git.compare-files with `old` and `new`",
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",
@@ -1032,6 +1128,17 @@ pub const CLOSED: &[Closed] = &[
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
         ASK,
     ),
+    // --- The part `scopes`.
+    asks(
+        "editor.edit-scopes",
+        "opens the file of the scopes of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-scopes-of-the-project",
+        "opens the file of the scopes of the project in the editor for a person, making it if there is none",
+        "write the file `.webcyclone/scopes.toml` of the project yourself",
+    ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
     asks(
@@ -1152,7 +1259,8 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.inspect-code",
         "opens a menu where a person chooses what is inspected",
-        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file",
+        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or \
+         editor.inspect-scope",
     ),
     asks(
         "editor.problems-view-options",

@@ -29,13 +29,42 @@ impl Text {
     fn of(difference: &Difference, old: bool) -> Self {
         let mut made = Self::default();
         for line in difference.lines(old, 0..difference.line_count(old)) {
-            made.starts.push(made.text.len());
-            let line = String::from_utf8_lossy(line);
-            made.longest = made.longest.max(line.chars().count());
-            made.text.push_str(&line);
+            made.push(line);
         }
         made.starts.push(made.text.len());
         made
+    }
+
+    /// The text of a side that is not compared with another one alone ([`crate::views::three`]).
+    pub fn of_bytes(bytes: &[u8]) -> Self {
+        let mut made = Self::default();
+        for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+            made.push(line);
+        }
+        made.starts.push(made.text.len());
+        made
+    }
+
+    fn push(&mut self, line: &[u8]) {
+        self.starts.push(self.text.len());
+        let line = String::from_utf8_lossy(line);
+        self.longest = self.longest.max(line.chars().count());
+        self.text.push_str(&line);
+    }
+
+    /// How many lines it has.
+    pub fn count(&self) -> usize {
+        self.starts.len().saturating_sub(1)
+    }
+
+    /// The kinds of its tokens, by its bytes.
+    pub fn kinds(&self, language: &str, colors: Option<CodeColors>) -> CodeKinds {
+        match colors {
+            Some(colors) if self.text.len() <= LARGEST_COLORED => {
+                (colors.kinds)(language, &self.text)
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The bytes of a line in the text, without its line break.
@@ -79,6 +108,18 @@ impl Compared {
     }
 }
 
+/// The kinds of the tokens of a line, by the bytes of the line: `kinds` are the ones of the text, `line` its bytes in it.
+pub fn kinds_of(kinds: &CodeKinds, line: Range<usize>) -> impl Iterator<Item = (Range<usize>, u8)> {
+    let first = kinds.partition_point(|(range, _)| range.end <= line.start);
+    let inside = kinds[first..].iter();
+    inside
+        .take_while(move |(range, _)| range.start < line.end)
+        .map(move |(range, kind)| {
+            let start = range.start.max(line.start) - line.start;
+            (start..range.end.min(line.end) - line.start, *kind)
+        })
+}
+
 /// What the lines are dressed with: the colors of the code and the changed words. Comes after the lines.
 #[derive(Debug, Default)]
 pub struct Dress {
@@ -90,12 +131,7 @@ pub struct Dress {
 
 impl Dress {
     fn of(compared: &Compared, colors: Option<CodeColors>) -> Self {
-        let kinds = |text: &Text| match colors {
-            Some(colors) if text.text.len() <= LARGEST_COLORED => {
-                (colors.kinds)(&compared.sides.language, &text.text)
-            }
-            _ => Vec::new(),
-        };
+        let kinds = |text: &Text| text.kinds(&compared.sides.language, colors);
         let groups = compared.difference.groups().iter();
         let words = groups.map(|group| {
             let old: Vec<&str> = group
@@ -119,15 +155,7 @@ impl Dress {
 
     /// The kinds of the tokens of a line, by the bytes of the line.
     pub fn kinds(&self, old: bool, line: Range<usize>) -> impl Iterator<Item = (Range<usize>, u8)> {
-        let kinds = if old { &self.old } else { &self.new };
-        let first = kinds.partition_point(|(range, _)| range.end <= line.start);
-        let inside = kinds[first..].iter();
-        inside
-            .take_while(move |(range, _)| range.start < line.end)
-            .map(move |(range, kind)| {
-                let start = range.start.max(line.start) - line.start;
-                (start..range.end.min(line.end) - line.start, *kind)
-            })
+        kinds_of(if old { &self.old } else { &self.new }, line)
     }
 
     /// The changed words of a line of a group, `at` its place among the lines of its side in the group.

@@ -128,6 +128,12 @@ pub fn items(of: Of, is_full_screen: bool, keymap: &Keymap) -> Vec<Item> {
         ),
         command(
             Place::File,
+            crate::scratches::NEW,
+            t!("scratches.commands.new").into_owned(),
+            of == Of::Project,
+        ),
+        command(
+            Place::File,
             plugin::OPEN,
             t!("commands.open").into_owned(),
             true,
@@ -218,7 +224,11 @@ mod tests {
             Act::FullScreen.id(),
             Act::MergeAll.id(),
         ];
-        let mut all = vec![crate::plugin::OPEN_SETTINGS, plugin::CREATE_LAUNCHER];
+        let mut all = vec![
+            crate::plugin::OPEN_SETTINGS,
+            plugin::CREATE_LAUNCHER,
+            crate::scratches::NEW,
+        ];
         all.extend(of_projects);
         all.insert(9, SHOW_HIDDEN_TABS);
         assert_eq!(enabled(Of::Project), all);

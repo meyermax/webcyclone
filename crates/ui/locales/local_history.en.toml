@@ -1,0 +1,57 @@
+# The texts of Local History (U18, docs/decisions/0193): only the tables below.
+[local_history]
+title = "Local History"
+today = "Today %{time}"
+yesterday = "Yesterday %{time}"
+changed = "Changed"
+created = "Created"
+deleted = "Deleted"
+renamed = "Renamed from %{from}"
+not_kept = "Changed, too big to keep"
+while_closed = "%{what}, while the project was closed"
+files = "%{first} and %{more} more"
+at_first = "When the history began"
+lines = "Lines %{from}–%{to}"
+title_at_first = "%{name} (when the history began)"
+title_before = "%{name} (before)"
+title_gone = "%{name} (deleted)"
+off = "The local history is off: the setting local-history.enabled"
+looks = "Looking at the files…"
+elsewhere = "The project is open in another WebCyclone, which writes its history"
+failed = "The history is not written: %{why}"
+nothing = "Nothing changed since the history began"
+label_name = "What is this moment?"
+no_name = "Type a name"
+reverted = "Files reverted: %{count}"
+skipped = "Left as it is: %{first} (and %{more} more). It changed since, or its old text is not kept"
+nothing_to_do = "The files are the same already"
+no_text = "There is no text to show: the file was too big or is not a text"
+no_file = "Open a file of the project first"
+
+[local_history.commands]
+show = "Show History"
+show_project = "Show Project History"
+show_selection = "Show History for Selection"
+put_label = "Put Label…"
+refresh = "Refresh Local History"
+clear = "Clear Local History…"
+compare = "Compare with Current"
+show_change = "Show This Change"
+revert = "Revert to This State"
+undo_change = "Undo This Change"
+
+[local_history.ask_to_revert]
+title = "Revert files?"
+text = "%{count} files change, %{gone} of them go to the Trash. %{skipped} stay as they are: they changed since, or their old text is not kept."
+confirm = "Revert"
+
+[local_history.ask_to_clear]
+title = "Clear the local history?"
+text = "Every kept state of the files of this project is deleted. The files themselves stay as they are."
+confirm = "Clear"
+
+[local_history.settings]
+enabled = "Keep what the files of a project were before each change, out of the project and for you only"
+days = "How many last days with changes the local history keeps"
+size = "How many megabytes the local history of one project may take"
+exclude = "Files that the local history leaves out besides the ignored and the secret ones, as lines of a .gitignore"
