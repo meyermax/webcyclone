@@ -11,7 +11,7 @@ use crate::{
         frame::{EDITORS_KEY, edge_key, place_key},
         places::{Arrangement, Shown, ViewMode},
     },
-    testing::{click, press_keys, rect, settle, type_text, wait_until},
+    testing::{click, open_file, press_keys, rect, settle, type_text, wait_until},
     tool_windows::title_key,
     window::{self, State},
 };
@@ -103,6 +103,21 @@ fn u25_a_window_that_is_closed_hides_its_tool_window() {
     assert_eq!(again.len(), 1);
     assert!(is_drawn_in(&mut rt, &again[0]));
     assert_eq!(rt.focused_window_key(), Some(again[0].as_str()));
+}
+
+/// U25: Cmd+W, which closes a tab of the editors in the window of the project, closes the window here.
+#[test]
+fn u25_the_keys_of_a_tab_close_the_window() {
+    let project = with_t().file("a.txt", "one");
+    let mut rt = opened(&project);
+    open_file(&mut rt, "a.txt");
+    let own = floating(&mut rt);
+    rt.with_window(&own, |own| press_keys(own, "cmd-w"));
+    frames(&mut rt, 5);
+    assert!(windows(&rt).is_empty());
+    assert!(!rt.state.shell.places.is_shown("t.left"));
+    let front = rt.state.editor.front().map(|tab| tab.name.clone());
+    assert_eq!(front.as_deref(), Some("a.txt"), "the tab stays");
 }
 
 /// U25: a key in the window of a tool window: Escape goes to the text, and a palette opens in the window of the project,

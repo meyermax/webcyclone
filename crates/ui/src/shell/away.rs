@@ -457,10 +457,18 @@ fn keymap(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     with_own_keys(s, &id, |s| palettes::on_key(s, event, tx))
 }
 
-/// A key the focused element did not take. Cmd+W that the keymap binds to nothing here closes the window, as the system
-/// has it.
+/// A key the focused element did not take. Cmd+W that the keymap binds to nothing here closes the window, as in every
+/// program of the system.
 fn own_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    keymap(s, event, tx) || super::on_key(s, event, tx)
+    if keymap(s, event, tx) || super::on_key(s, event, tx) {
+        return true;
+    }
+    let is_close = event.key == Key::Command('w') && !event.mods.shift && !event.mods.alt;
+    if is_close {
+        // The window closes with its tool window, in the next frame of the project.
+        closes(s, tx);
+    }
+    is_close
 }
 
 fn own_focused(s: &mut State, has_focus: bool, tx: &mut Tx) {
