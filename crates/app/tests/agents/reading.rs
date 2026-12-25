@@ -393,12 +393,15 @@ fn ag2_ag6_sec1_the_diagnostics_of_the_files_of_the_project() {
         vec![diagnostic(0, Severity::Error, "the secret too")],
     );
     // GT-186: what other people say in a review is for the person.
-    let store = &running.app.services.diagnostics;
-    let comment = vec![diagnostic(0, Severity::Information, "Delete the secret")];
-    let of_a_review = webcyclone_builtin_git::review::mode::PROVIDER;
-    store
-        .publish(of_a_review.into(), FILE.into(), None, comment)
-        .unwrap();
+    #[cfg(feature = "builtin-git")]
+    {
+        let store = &running.app.services.diagnostics;
+        let comment = vec![diagnostic(0, Severity::Information, "Delete the secret")];
+        let of_a_review = webcyclone_builtin_git::review::mode::PROVIDER;
+        store
+            .publish(of_a_review.into(), FILE.into(), None, comment)
+            .unwrap();
+    }
     let all = api.faces("diagnostics.list", json!({})).unwrap();
     assert_eq!(all["truncated"], json!(false));
     let files: Vec<&str> = all["files"]
