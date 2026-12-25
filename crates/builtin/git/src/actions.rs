@@ -1093,14 +1093,14 @@ mod tests {
             Some("main"),
             false,
         ));
-        assert_eq!(remote.len(), 7, "{remote:?}");
+        assert_eq!(remote.len(), 8, "{remote:?}");
         assert_eq!(
-            remote[5],
+            remote[6],
             "branches.delete-on-server() -> git.delete-branch"
         );
         // Not on a branch: nothing to merge into.
         let detached = labels(&branch_actions("refs/heads/a", None, false));
-        assert_eq!(detached.len(), 5, "{detached:?}");
+        assert_eq!(detached.len(), 6, "{detached:?}");
     }
 
     /// GIT-4: the upstream of a branch and the arrows.
