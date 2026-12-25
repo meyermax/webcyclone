@@ -848,7 +848,8 @@ impl Git {
         commit: &str,
     ) -> Result<Told, Failure> {
         let before = self.read_snapshot_now().await.map(|now| now.head);
-        self.git(operation, &["rebase", commit]).await?;
+        self.git(operation, &["rebase", "--autostash", commit])
+            .await?;
         let after = self.read_snapshot_now().await.map(|now| now.head);
         let Some(Head::Branch { name, commit: tip }) = before else {
             return Ok(Told::new("git.rebased")

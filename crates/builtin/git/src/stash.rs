@@ -598,7 +598,7 @@ impl Git {
     /// Drops the entry with the commit `id`. `git stash drop` takes a place, which a stash pushed meanwhile in
     /// a terminal moves; it says what it dropped, and an entry that was dropped instead is stored back with its
     /// message (`git stash store`) before the place is looked up again.
-    async fn drop_stash(&self, operation: &Operation, id: &str) -> Result<(), Failure> {
+    pub(crate) async fn drop_stash(&self, operation: &Operation, id: &str) -> Result<(), Failure> {
         for _ in 0..DROP_TRIES {
             let entries = self.read_stashes().await?;
             let Some(place) = entries.iter().position(|entry| entry.id == id) else {

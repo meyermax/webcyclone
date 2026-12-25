@@ -138,6 +138,8 @@ pub enum Operation {
         add: Vec<String>,
         remove: Vec<String>,
     },
+    /// The changes that kept git from an operation go away for it (G2, docs/decisions/0195).
+    Changes(Box<crate::smart::Step>),
     /// A side of whole files with a conflict, and the result of the merge of one (G20, G21, `crate::merge`).
     Accept {
         paths: Vec<String>,
@@ -216,6 +218,7 @@ impl Operation {
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Changes(step) => step.changes_the_work_tree(),
             Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
@@ -270,6 +273,10 @@ impl Operation {
             Self::Remote(step) => step.message(),
             Self::Sign(_) => Message::new("progress.sign"),
             Self::Index { .. } => Message::new("progress.index"),
+            Self::Changes(step) => match step.operation() {
+                Some(operation) => operation.message(),
+                None => Message::new("progress.stash"),
+            },
             Self::Accept { .. } | Self::ApplyMerge { .. } => Message::new("progress.resolve"),
             Self::History(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
@@ -291,6 +298,7 @@ impl Operation {
             | Self::PushTo(_)
             | Self::ForcePush(_)
             | Self::CreateReview(_) => "progress.push-phase",
+            Self::Changes(step) => return step.operation()?.with_progress(progress),
             Self::History(step) if step.is_of_the_network() => "progress.push-phase",
             _ => return None,
         };
@@ -329,7 +337,7 @@ pub fn short(branch: &str) -> &str {
 }
 
 /// Whether it is the full id of a commit, of SHA-1 or of SHA-256.
-fn is_commit(name: &str) -> bool {
+pub(crate) fn is_commit(name: &str) -> bool {
     matches!(name.len(), 40 | 64) && name.bytes().all(|sign| sign.is_ascii_hexdigit())
 }
 
@@ -573,6 +581,7 @@ impl Git {
                 self.after_an_operation(&told);
                 self.tell(told);
             }
+            self.tell_of_the_changes().await;
             // The branch, the upstream, what is in progress, the statuses: as they are now, also without the
             // watcher of the disk.
             let _ = self.want(Wanted::SNAPSHOT.with(Wanted::STATUSES));
@@ -685,7 +694,12 @@ impl Git {
                 code: None,
             });
         };
-        self.run_git_in(&target, operation, run).await
+        let is_a_write = run.access != Access::Read;
+        let ran = self.run_git_in(&target, operation, run).await;
+        if is_a_write {
+            self.look_at_the_autostash(&ran).await;
+        }
+        ran
     }
 
     /// The same in another repository of the project (G51).
@@ -744,24 +758,8 @@ impl Git {
             items.iter().map(|item| (*item).to_owned()).collect()
         };
         match operation {
-            Operation::Create { name, from } => {
-                let mut arguments = strings(&["switch", "-c", name]);
-                if let Some(from) = from.as_deref() {
-                    // A branch of a remote with another name is not the upstream of the new one: its push
-                    // would go there (review A, finding 1). With the same name it is, as a checkout makes it.
-                    if let Some(remote) = from.strip_prefix(REMOTE) {
-                        let same = remote
-                            .split_once('/')
-                            .is_some_and(|(_, branch)| branch == name);
-                        arguments.push(if same { "--track" } else { "--no-track" }.into());
-                    }
-                    arguments.push(self.name_for_git(from).await);
-                }
-                let ran = self.run_git(operation, Access::Write, arguments).await;
-                ran.err().map(|failure| self.failed(&failure, operation))
-            }
-            Operation::Checkout { branch } => {
-                let arguments = match self.checkout_arguments(branch).await {
+            Operation::Create { .. } | Operation::Checkout { .. } => {
+                let arguments = match self.switch_arguments(operation).await {
                     Ok(arguments) => arguments,
                     Err(told) => return Some(told),
                 };
@@ -780,7 +778,7 @@ impl Git {
                 }
             }
             Operation::CheckoutAndRebase { branch, onto } => {
-                let arguments = strings(&["rebase", onto, short(branch)]);
+                let arguments = strings(&["rebase", "--autostash", onto, short(branch)]);
                 match self.run_git(operation, Access::Write, arguments).await {
                     Ok(_) => Some(
                         Told::new("git.rebased")
@@ -819,27 +817,10 @@ impl Git {
                     Err(failure) => Some(self.failed(&failure, operation)),
                 }
             }
-            Operation::Merge { branch } => {
-                let mut arguments = strings(&["merge", "--no-edit"]);
-                arguments.push(self.name_for_git(branch).await);
-                let current = current.unwrap_or_else(|| "HEAD".into());
-                match self.run_git(operation, Access::Write, arguments).await {
-                    Ok(output) => {
-                        let id = match is_up_to_date(&output) {
-                            true => "git.merge-up-to-date",
-                            false => "git.merged",
-                        };
-                        Some(
-                            Told::new(id)
-                                .with("branch", short(branch))
-                                .with("current", current),
-                        )
-                    }
-                    Err(failure) => Some(self.failed(&failure, operation)),
-                }
-            }
+            Operation::Merge { branch } => self.merge_branch(operation, branch, false).await,
             Operation::Rebase { branch } => {
-                let mut arguments = strings(&["rebase"]);
+                // The changes go away and come back by themselves (G2).
+                let mut arguments = strings(&["rebase", "--autostash"]);
                 arguments.push(self.name_for_git(branch).await);
                 let current = current.unwrap_or_else(|| "HEAD".into());
                 match self.run_git(operation, Access::Write, arguments).await {
@@ -875,6 +856,7 @@ impl Git {
             Operation::Remote(step) => self.remote_operate(operation, step).await,
             Operation::Sign(key) => self.sign_with(operation, key.as_deref()).await,
             Operation::Index { add, remove } => self.index_files(operation, add, remove).await,
+            Operation::Changes(step) => self.smart_operate(operation, step).await,
             Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
             Operation::ApplyMerge { path, text } => self.apply_a_merge(operation, path, text).await,
             Operation::History(step) => self.history_operate(operation, step).await,
@@ -919,6 +901,38 @@ impl Git {
                 .with("document", error.place)
                 .with("reason", error.message)
         })
+    }
+
+    /// The arguments of the checkout of an operation that has one.
+    pub(crate) async fn switch_arguments(
+        &self,
+        operation: &Operation,
+    ) -> Result<Vec<String>, Told> {
+        match operation {
+            Operation::Create { name, from } => {
+                Ok(self.create_arguments(name, from.as_deref()).await)
+            }
+            Operation::Checkout { branch } | Operation::CheckoutAndUpdate { branch } => {
+                self.checkout_arguments(branch).await
+            }
+            _ => Err(Told::new("git.nothing-refused")),
+        }
+    }
+
+    async fn create_arguments(&self, name: &str, from: Option<&str>) -> Vec<String> {
+        let mut arguments = ["switch", "-c", name].map(str::to_owned).to_vec();
+        if let Some(from) = from {
+            // A branch of a remote with another name is not the upstream of the new one: its push
+            // would go there (review A, finding 1). With the same name it is, as a checkout makes it.
+            if let Some(remote) = from.strip_prefix(REMOTE) {
+                let same = remote
+                    .split_once('/')
+                    .is_some_and(|(_, branch)| branch == name);
+                arguments.push(if same { "--track" } else { "--no-track" }.into());
+            }
+            arguments.push(self.name_for_git(from).await);
+        }
+        arguments
     }
 
     /// A local branch is checked out; a branch of a remote as the local branch of its name, which is made
@@ -1032,7 +1046,8 @@ impl Git {
                         arguments.into_iter().map(str::to_owned).collect()
                     }
                 };
-                self.run_git(operation, Access::Write, arguments).await
+                self.run_with_changes(operation, GitRun::new(Access::Write, arguments))
+                    .await
             }
             None => {
                 self.branching.operations.set_cancellable(false);
@@ -1043,8 +1058,8 @@ impl Git {
                     How::Merge => "--no-rebase",
                     How::Rebase => "--rebase",
                 }));
-                let arguments = arguments.into_iter().map(str::to_owned).collect();
-                self.run_git(operation, Access::Network, arguments).await
+                let run = GitRun::new(Access::Network, arguments);
+                self.run_with_changes(operation, run).await
             }
         };
         let after = self.read_snapshot_now().await;
@@ -1085,7 +1100,7 @@ impl Git {
         head: Option<&str>,
     ) -> Vec<String> {
         let fork = self.fork_point(operation, tracking, head).await;
-        let mut arguments = vec!["rebase".to_owned()];
+        let mut arguments = vec!["rebase".to_owned(), "--autostash".into()];
         arguments.extend(mode.options().iter().map(|option| (*option).to_owned()));
         arguments.extend(["--onto".to_owned(), tracking.to_owned(), fork]);
         arguments
@@ -1434,6 +1449,11 @@ impl Git {
 
     /// The notification of a failure, with what the user can do about it.
     pub(crate) fn failed(&self, failure: &Failure, operation: &Operation) -> Told {
+        if let Reason::LocalChanges { files } = &failure.reason
+            && crate::smart::can_go_on(operation)
+        {
+            return self.refused_for_changes(operation, files);
+        }
         let id = match (&failure.reason, operation) {
             (
                 Reason::Conflict { .. },
@@ -1458,7 +1478,7 @@ impl Git {
 }
 
 /// `Already up to date.` of a merge.
-fn is_up_to_date(output: &Output) -> bool {
+pub(crate) fn is_up_to_date(output: &Output) -> bool {
     String::from_utf8_lossy(&output.stdout).contains("Already up to date")
 }
 

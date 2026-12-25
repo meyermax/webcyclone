@@ -109,6 +109,8 @@ pub mod run;
 pub mod shelf;
 // The signatures of the commits (G56, docs/decisions/0199).
 pub mod signatures;
+// Smart Checkout: the changes go along (G2, docs/decisions/0195).
+pub mod smart;
 pub mod stash;
 mod status;
 // How Update Project brings the commits in (G56).
@@ -203,6 +205,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         pushing: Mutex::default(),
         waiting: Mutex::default(),
+        changes_kept: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
@@ -297,6 +300,7 @@ fn contributions() -> Vec<Contribution> {
     // The branches and the network (step 7 of stage 3, docs/decisions/0057).
     contributions.extend(actions::contributions());
     contributions.extend(branch_list::contributions());
+    contributions.extend(smart::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -375,6 +379,8 @@ pub struct Git {
     pushing: Mutex<push::rejected::Pushing>,
     /// The files that were made and deleted, until a status says what they are to git (G56).
     waiting: Mutex<new_files::Waiting>,
+    /// The checkout or the merge that git refused for the changes, and what became of them (G2).
+    changes_kept: Mutex<smart::Kept>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).

@@ -51,6 +51,7 @@ use crate::{
     limits::{MARKS_LIMIT, OutputFilter, RawMark},
     links::{self, Found, Target},
     marks::{Completions, Mark, Own},
+    rang::Rang,
     search::{Count, Query, Search},
     settings::Settings,
 };
@@ -327,6 +328,8 @@ pub struct SessionShared {
     /// A person gave the program something ([`Session::is_used`]).
     used: AtomicBool,
     told: Mutex<VecDeque<Told>>,
+    /// Who hears the bell at once, on the thread that parses (U40, [`crate::rang`]).
+    bell: OnceLock<Rang>,
     /// Wakes the view: there is something to draw or to read.
     pub signal: Signal,
     snapshot_wanted: AtomicBool,
@@ -400,6 +403,9 @@ impl EventListener for Listener {
             Event::ClipboardLoad(..) => {}
             // The view hears of it with the part of the output it is in, and once of many.
             Event::Bell => {
+                if let Some(rang) = shared.bell.get() {
+                    rang();
+                }
                 let mut told = lock(&shared.told);
                 if told.back() != Some(&Told::Bell) {
                     told.push_back(Told::Bell);
@@ -411,6 +417,11 @@ impl EventListener for Listener {
 }
 
 impl SessionShared {
+    /// `rang` hears every bell from now on; the first one that asks stays.
+    pub(crate) fn on_bell(&self, rang: Rang) {
+        let _ = self.bell.set(rang);
+    }
+
     /// The shell of the tab runs with the script of the terminal, whose marks have this token.
     pub fn expects(&self, token: String) {
         let _ = self.token.set(token);
@@ -516,6 +527,7 @@ impl Session {
             stop_asked: AtomicBool::new(false),
             used: AtomicBool::new(false),
             told: Mutex::default(),
+            bell: OnceLock::new(),
             signal: Signal::default(),
             snapshot_wanted: AtomicBool::new(false),
             snapshot: Mutex::default(),

@@ -389,7 +389,8 @@ fn git4_checkout_of_a_local_and_a_remote_branch_and_what_keeps_it_from_happening
     assert_eq!(fixture.head(&root), "main", "not checked out");
     assert_eq!(
         running.the_told(),
-        "git.failed.local-changes: Your local changes would be overwritten: a.txt. Commit or stash them first"
+        "git.checkout-refused: remote-only is not checked out: it would overwrite your changes in a.txt. Smart \
+         Checkout takes them along"
     );
     assert_eq!(
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
@@ -516,16 +517,6 @@ fn git4_git7_merge_and_rebase_and_their_conflicts() {
     fixture.git(&root, &["rebase", "--abort"]);
     running.settled();
     assert_eq!(running.branch_item().as_deref(), Some("topic"));
-
-    // A rebase needs the changes committed.
-    write(&root.join("t.txt"), "changed\n");
-    running
-        .command("git.rebase", branch("refs/heads/main"))
-        .unwrap();
-    assert_eq!(
-        running.the_told(),
-        "git.failed.unstaged-changes: There are uncommitted changes: git needs them committed or stashed first"
-    );
 }
 
 /// SEC-2: in a project that is not trusted the list of branches and the status item work, the writes and the

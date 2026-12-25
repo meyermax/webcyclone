@@ -115,7 +115,8 @@ pub use keymap::{
 pub use languages::{LANGUAGES, check_grammar_files, language_of};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
 pub use notifications::{
-    HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction, ShownNotification,
+    AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction,
+    ShownNotification,
 };
 pub use operations::{
     CallOperation, CoreText, EndedOperation, HearsEnds, Operation, OperationText, Operations,
