@@ -449,9 +449,14 @@ impl Git {
         file: Option<&str>,
     ) -> Result<Told, Failure> {
         let mut arguments: Vec<String> = match of {
-            Source::Commit(id) => ["format-patch", "-1", "--binary", "--stdout", id]
-                .map(str::to_owned)
-                .to_vec(),
+            // This commit and no other: `-1` of a merge is the patch of the commit before it. `--root` is for the first
+            // commit, whose range would be read as all that came after it.
+            Source::Commit(id) => {
+                let only = format!("{id}^!");
+                ["format-patch", "--root", "--binary", "--stdout", &only]
+                    .map(str::to_owned)
+                    .to_vec()
+            }
             Source::Files(paths) => {
                 let tree = self.tree_of_files(operation, paths).await?;
                 let diff = ["diff-tree", "-p", "--binary", "-M", "--no-color"];

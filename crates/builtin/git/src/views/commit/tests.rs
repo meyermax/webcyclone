@@ -349,8 +349,6 @@ fn rs2_ui27_ui4_the_strip_runs_its_commands_and_grays_what_cannot_be_done() {
         SHOW_COMMIT_DIFF,
         SHELVE,
         GROUP_BY_DIRECTORY,
-        SHOW_IGNORED,
-        "git.preview-diff",
         SELECT_OPENED_FILE,
         EXPAND_ALL,
         COLLAPSE_ALL,
@@ -575,6 +573,7 @@ fn rs2_ui27_the_menu_of_a_row() {
             "git.delete-changelist",
             "git.move-to-changelist",
             "git.new-changelist",
+            "git.preview-diff",
         ];
         menu.retain(|(command, _)| !own.contains(&command.as_str()));
         menu

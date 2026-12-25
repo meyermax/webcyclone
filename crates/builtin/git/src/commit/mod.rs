@@ -847,8 +847,18 @@ impl Commit {
         left: &BTreeMap<String, Vec<GroupKey>>,
     ) {
         let mut state = self.lock();
+        let before = match state.only_message {
+            true => state.before_amend.take(),
+            false => None,
+        };
         if state.message == plan.typed {
             state.begin();
+            // What was typed before the message of the last commit was changed is of the next one (G38).
+            if let Some(before) = before {
+                state.message = before;
+                state.message_caret = None;
+                state.message_version += 1;
+            }
         }
         // The reference turns Amend off after the commit: the next one is a new commit again.
         if plan.amend.is_some() || state.amend_of.is_some() {

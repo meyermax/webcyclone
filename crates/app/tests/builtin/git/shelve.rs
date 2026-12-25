@@ -669,7 +669,14 @@ fn g41_gt63_the_options_of_a_stash() {
 #[test]
 fn g41_gt65_a_shelved_file_is_compared_with_the_local_one() {
     let fixture = Fixture::new();
-    let (_root, running) = of_every_kind(&fixture, "compare");
+    let (root, running) = of_every_kind(&fixture, "compare");
+    drop(running);
+    let from_the_disk = Start {
+        disk_documents: true,
+        ..Start::default()
+    };
+    let running = start_in(&fixture, &root, from_the_disk);
+    running.settled();
     let id = entries(&running)[0].id.clone();
     running.host.take_log();
     running.command(commands::COMPARE, element(&id)).unwrap();

@@ -121,23 +121,29 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
         close(rt);
         shown
     };
+    let patches = "Create Patch…, Copy as Patch to Clipboard";
+    let no_patches = "Create Patch… (off), Copy as Patch to Clipboard (off)";
     let rest = "—, Push…, Update Project, Fetch";
     let ignore = "Add to .gitignore, Add to .git/info/exclude";
     assert_eq!(
         of(&mut rt, FILE),
-        format!("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, {rest}")
+        format!("Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, {patches}, {rest}")
     );
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit File…, Add, {ignore}, —, Show Diff (off), Rollback… (off), {rest}")
+        format!(
+            "Git ▸ Commit File…, Add, {ignore}, —, Show Diff (off), Rollback… (off), {patches}, {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, OTHER_FILE),
-        format!("Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), {rest}")
+        format!(
+            "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), {no_patches}, {rest}"
+        )
     );
     assert_eq!(
         of(&mut rt, "src"),
-        format!("Git ▸ Commit Directory…, Add, —, Show Diff (off), Rollback…, {rest}")
+        format!("Git ▸ Commit Directory…, Add, —, Show Diff (off), Rollback…, {patches}, {rest}")
     );
     click(&mut rt, &row_key(TREE, FILE));
     let held = Mods {
@@ -152,7 +158,9 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
     settle(&mut rt, 1);
     assert_eq!(
         of(&mut rt, NEW),
-        format!("Git ▸ Commit Files…, Add, {ignore}, —, Show Diff (off), Rollback…, {rest}")
+        format!(
+            "Git ▸ Commit Files…, Add, {ignore}, —, Show Diff (off), Rollback…, {patches}, {rest}"
+        )
     );
 
     click(&mut rt, &row_key(TREE, OTHER_FILE));
@@ -223,10 +231,10 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let (project, mut rt) = started();
     open_file(&mut rt, FILE);
     open_file(&mut rt, OTHER_FILE);
-    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, —, Push…, Update \
-                          Project, Fetch";
-    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), —, \
-                       Push…, Update Project, Fetch";
+    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Rollback…, Create Patch…, Copy as \
+                          Patch to Clipboard, —, Push…, Update Project, Fetch";
+    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Rollback… (off), Create \
+                       Patch… (off), Copy as Patch to Clipboard (off), —, Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
     close(&mut rt);

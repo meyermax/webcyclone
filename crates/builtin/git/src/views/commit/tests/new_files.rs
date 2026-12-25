@@ -16,21 +16,16 @@ fn with_ignored() -> Arc<Commit> {
     commit
 }
 
-/// GT-31: the ignored files are a section without flags, each with its directory beside it; the button is pressed while
-/// they are shown. Without a change they are there too.
+/// GT-31: the ignored files are a section without flags, each with its directory beside it. Without a change they are there
+/// too.
 #[test]
 fn g6_gt31_the_section_of_the_ignored_files() {
     let commit = with_ignored();
     let mut window = open(&commit, TestShelf::default());
     let changes = window.drawn(CHANGES);
     assert_eq!(changes.len(), 6);
-    let pressed = |window: &Opened| is_checked(&window.rt, SHOW_IGNORED);
-    assert_eq!(pressed(&window).as_deref(), Some("unchecked"));
-    click(&mut window.rt, SHOW_IGNORED);
-    assert_eq!(window.host.take_ran(), [SHOW_IGNORED]);
     commit.set_show_ignored(true);
     window.settle();
-    assert_eq!(pressed(&window).as_deref(), Some("checked"));
     let ignored = ["Ignored Files · 2 files", "  dist/", "  run.log · src"];
     assert_eq!(window.drawn(CHANGES)[6..], ignored);
     let look = Look::standard(false);

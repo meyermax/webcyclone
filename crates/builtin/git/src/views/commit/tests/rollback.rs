@@ -6,7 +6,7 @@ use crate::commit::{
     amended::{CHOOSE, Earlier},
     choosing::{CANCEL_ROLLBACK, Choosing, ROLL_BACK_CHOSEN},
     message::EDIT_LAST,
-    selected::{FOLLOW, PREVIEW},
+    selected::FOLLOW,
 };
 
 fn choosing() -> (Arc<Commit>, Opened) {
@@ -81,13 +81,8 @@ fn g38_gt36_the_preview_follows_the_selection() {
     focus(&mut window.rt, CHANGES);
     window.press(Key::Down);
     assert!(window.host.take_ran().is_empty());
-    assert_eq!(
-        is_checked(&window.rt, PREVIEW).as_deref(),
-        Some("unchecked")
-    );
     commit.set_previews(true);
     window.settle();
-    assert_eq!(is_checked(&window.rt, PREVIEW).as_deref(), Some("checked"));
     window.press(Key::Down);
     click(&mut window.rt, &change_key("file:notes.txt"));
     assert_eq!(window.host.take_ran(), [FOLLOW; 2]);

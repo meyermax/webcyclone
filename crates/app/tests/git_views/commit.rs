@@ -2,7 +2,7 @@
 //! by the keys and from the buttons, the shelf, a commit —, with the core and the editor
 //! (`crates/app/tests/application/commit_window.rs` of `main`).
 
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods, Runtime, rune_json::Value};
 use webcyclone_builtin_git::{
     commit::{
         COLLAPSE_ALL, EXPAND_ALL, GROUP_BY_DIRECTORY, REFRESH, SELECT_OPENED_FILE,
@@ -62,10 +62,46 @@ fn selected(rt: &Runtime<State>) -> Option<String> {
     rt.state.tool_windows.selected_element(WINDOW)
 }
 
+/// Whether a flag is on, as a reader of the screen is told.
+fn is_on(rt: &Runtime<State>, key: &str) -> bool {
+    fn find(value: &Value, key: &str) -> Option<bool> {
+        if value.get("key").and_then(Value::as_str) == Some(key) {
+            let states = value.get("states").and_then(Value::as_array)?;
+            return Some(states.iter().any(|state| state.as_str() == Some("checked")));
+        }
+        let children = value.get("children").and_then(Value::as_array)?;
+        children.iter().find_map(|child| find(child, key))
+    }
+    find(&rt.accessibility_json(), key) == Some(true)
+}
+
 fn head_of(project: &TestProject) -> String {
     git(project.root(), &["log", "-1", "--format=%s"])
         .trim()
         .to_owned()
+}
+
+/// UI-27, G38: the window is as wide as it is at first, and every button and flag of the tab Commit is in it.
+#[test]
+fn g38_ui27_every_button_is_in_sight() {
+    let (_project, rt) = started();
+    let window = element(&rt, "git-commit-window").rect;
+    for key in [
+        REFRESH,
+        GROUP_BY_DIRECTORY,
+        EXPAND_ALL,
+        COLLAPSE_ALL,
+        AMEND,
+        "git.amend-earlier",
+        "commit-hooks",
+        "git.show-commit-checks",
+        "git.message-history",
+        COMMIT_BUTTON,
+    ] {
+        let [x, _, width, _] = element(&rt, key).rect;
+        let is_in = window[0] <= x && x + width <= window[0] + window[2];
+        assert!(is_in, "{key}: {x} and {width} wide in {window:?}");
+    }
 }
 
 /// UI-27 (decision 60): the window Commit has the tabs Commit and Shelf in its title, Commit in front; a click and Next
@@ -496,9 +532,7 @@ fn g40_a_new_note_holds_the_commit_back() {
     press(&mut rt, Key::Command('o'), ctrl);
     wait_for(&mut rt, "the flags", |rt| has(rt, CHECKS));
     click(&mut rt, "git.check-notes");
-    wait_for(&mut rt, "the flag is on", |rt| {
-        element(rt, "git.check-notes").test_id.as_deref() == Some("checked")
-    });
+    wait_for(&mut rt, "the flag is on", |rt| is_on(rt, "git.check-notes"));
     click(&mut rt, COMMIT_BUTTON);
     let first = format!("{FOUND}-0");
     wait_for(&mut rt, "what was found", |rt| has(rt, &first));
@@ -637,7 +671,7 @@ fn g7_gt40_the_keys_of_commit_go_to_the_message_first() {
         ctrl: true,
         ..Mods::NONE
     };
-    press(&mut rt, Key::Text("m".into()), control);
+    press(&mut rt, Key::Command('m'), control);
     let messages = dialog(&mut rt, Kind::PickList, "Commit Message History");
     assert_eq!(messages[0], "By the keys");
     press(&mut rt, Key::Enter, Mods::NONE);

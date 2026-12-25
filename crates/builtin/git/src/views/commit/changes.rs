@@ -446,7 +446,7 @@ impl Core {
     }
 
     /// The lines of the menu of the selected row: Show Diff and Jump to Source of a file, what git does with new files
-    /// where there are some, then Rollback and Shelve, then Show Ignored Files and Refresh; gray where there is nothing to
+    /// where there are some, then Rollback and Shelve, then Show Ignored Files, Preview Diff and Refresh; gray where there is nothing to
     /// do.
     fn menu_of_the_changes(&self) -> Vec<MenuLine> {
         let can = Can::of(&mut self.commit.lock());
@@ -472,6 +472,10 @@ impl Core {
         let ignored = match can.ignored {
             true => "commit.buttons.hide-ignored",
             false => "commit.buttons.show-ignored",
+        };
+        let preview = match can.previews {
+            true => "commit.buttons.no-preview",
+            false => "commit.buttons.preview",
         };
         lines.extend([
             item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
@@ -513,6 +517,7 @@ impl Core {
             },
             MenuLine::Separator,
             item(SHOW_IGNORED, ignored, true),
+            item(PREVIEW, preview, can.changes),
             item(REFRESH, "commit.buttons.refresh", can.refresh),
         ]);
         lines
@@ -717,7 +722,8 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
 }
 
 /// The strip of buttons under the title (UI-27, as on the picture of the owner): Refresh, Rollback, Show Diff, Shelve;
-/// Group by Directory, Show Ignored Files, Preview Diff, Select Opened File; Expand All, Collapse All.
+/// Group by Directory, Select Opened File; Expand All, Collapse All. There is room for no more of them in a window as wide
+/// as it is at first: Show Ignored Files and Preview Diff are in the menu of the rows.
 fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
     let action = |command, key: &str, picture, enabled| Action {
         command,
@@ -734,20 +740,6 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
         can.changes,
     );
     grouping.on = Some(can.grouped);
-    let mut ignored = action(
-        SHOW_IGNORED,
-        "commit.buttons.show-ignored",
-        icon(ActionIcon::Disabled),
-        can.refresh,
-    );
-    ignored.on = Some(can.ignored);
-    let mut preview = action(
-        PREVIEW,
-        "commit.buttons.preview",
-        Picture::Glyph(Glyph::ShowPanel),
-        can.changes,
-    );
-    preview.on = Some(can.previews);
     let groups = vec![
         vec![
             action(
@@ -777,8 +769,6 @@ fn toolbar(core: &Rc<Core>, can: &Can, look: &Look) -> El {
         ],
         vec![
             grouping,
-            ignored,
-            preview,
             action(
                 SELECT_OPENED_FILE,
                 "commit.buttons.select-opened-file",
@@ -959,7 +949,7 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
     });
     let flags = row()
         .w_full()
-        .gap(12.)
+        .gap(8.)
         .center_y()
         .child(
             row()
