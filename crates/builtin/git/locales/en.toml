@@ -150,6 +150,7 @@ review-new-labels = "Labels of the New Merge Request…"
 review-new-template = "Template of the Description…"
 review-ask-for-changes = "Request Changes…"
 review-comment = "Add a Comment"
+review-comment-line = "Comment on the Difference…"
 review-send-drafts = "Send the Draft Comments"
 review-attach = "Attach a File…"
 review-attach-file = "Attach a File"
@@ -766,6 +767,14 @@ another-file = "Another File…"
 no-such-file = "There is no other file with this path"
 
 [diff]
+# What people say at the lines of a merge request (G29).
+conversation = "Conversation"
+comment-on-line = "Comment on line %{line}"
+talk-line = "Line %{line}"
+talk-lines = "Lines %{first}–%{last}"
+talk-one-line-more = "One line more"
+talk-one-line-less = "One line less"
+talk-sends = "Sending…"
 title = "%{name}: %{old} vs %{new}"
 title-of-files = "%{old} vs %{new}"
 # One version of a file (G14).
