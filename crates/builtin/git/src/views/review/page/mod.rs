@@ -29,6 +29,7 @@ use crate::{
             TOGGLE_VIEWED, WRITE,
         },
         detail::{Act, Say},
+        lines::Talk,
         model::Person,
     },
 };
@@ -98,6 +99,8 @@ struct Core {
     asked: Cell<Option<u64>>,
     /// The review has just come: what stood in its place had the focus.
     has_come: Cell<bool>,
+    /// What the page gave the plugin of the conversations last.
+    talked: RefCell<Option<Talk>>,
 }
 
 /// The view of the page of a merge request.
@@ -126,6 +129,7 @@ impl ReviewPage {
             again: Cell::new(None),
             asked: Cell::new(None),
             has_come: Cell::new(false),
+            talked: RefCell::default(),
         };
         Self {
             core: Rc::new(core),
@@ -365,8 +369,11 @@ impl NativeView for ReviewPage {
         }
         let talk = model.talk();
         drop(model);
-        // The tabs of the differences show what is said at their lines.
-        if let Some(talk) = talk {
+        // The tabs of the differences and Review Mode show what is said at their lines. The same is not said again: what the
+        // plugin has read since is newer.
+        let is_new = *core.talked.borrow() != talk;
+        if let Some(talk) = talk.filter(|_| is_new) {
+            core.talked.replace(Some(talk.clone()));
             core.source.keep_talk(talk);
         }
         self.fill_the_field();
