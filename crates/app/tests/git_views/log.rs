@@ -552,7 +552,17 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
 
     // The menu of a file, its items by their commands.
     right_click(&mut rt, &file_key(3));
-    let expected = ["Show Diff ⌘D", "Jump to Source F4", "—", "Copy Path"];
+    let expected = [
+        "Show Diff ⌘D",
+        "Compare with Local",
+        "Compare Before with Local",
+        "Jump to Source F4",
+        "Open Repository Version",
+        "—",
+        "Get from Revision",
+        "—",
+        "Copy Path",
+    ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
     click(&mut rt, &menu_item_key(WINDOW, JUMP_TO_SOURCE));
     wait_for(&mut rt, "the file in the editor", |rt| {

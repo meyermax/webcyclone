@@ -26,11 +26,14 @@ use super::{
     alarm::Alarm,
     parts::{Given, Picture, Tool},
 };
-use crate::log::{
-    LogSource, Zone,
-    commands::{
-        BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL, FILES_KEY,
-        FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, USER_CHOSEN,
+use crate::{
+    history::file,
+    log::{
+        LogSource, Zone,
+        commands::{
+            BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL,
+            FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, USER_CHOSEN,
+        },
     },
 };
 
@@ -425,6 +428,9 @@ impl Log {
             EXPAND_ALL => self.model.borrow_mut().expand_all(),
             COLLAPSE_ALL => self.model.borrow_mut().collapse_all(),
             JUMP_TO_SOURCE => self.model.borrow().jump_to_source(),
+            command if file::OF_A_FILE.contains(&command) => {
+                self.model.borrow_mut().run_on_file(command);
+            }
             COPY_PATH => {
                 let path = self.model.borrow().path_to_copy();
                 path.into_iter()

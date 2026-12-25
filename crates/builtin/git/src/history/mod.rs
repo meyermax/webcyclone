@@ -12,10 +12,12 @@
 //!
 //! - [`menu`]: the menu of a commit, and of several;
 //! - [`compare`]: Compare Versions and Compare with Local;
+//! - [`file`]: a file of a commit against the working one, as it was then, and back into the working tree;
 //! - [`pick`]: Cherry-Pick and Revert Commit;
 //! - [`reset`]: Reset Current Branch to Here, Reset HEAD, Undo Commit, and the way back.
 
 pub mod compare;
+pub mod file;
 pub mod menu;
 pub mod pick;
 pub mod reset;
@@ -124,6 +126,11 @@ pub enum Step {
     Undo {
         commit: String,
     },
+    /// The working file becomes the one of the commit; its path in the repository.
+    Get {
+        commit: String,
+        path: String,
+    },
     GoBack(Rewritten),
 }
 
@@ -147,7 +154,10 @@ impl Step {
 
     pub(crate) fn changes_the_work_tree(&self) -> bool {
         match self {
-            Self::Checkout { .. } | Self::RebaseOnto { .. } | Self::Pick { .. } => true,
+            Self::Checkout { .. }
+            | Self::RebaseOnto { .. }
+            | Self::Pick { .. }
+            | Self::Get { .. } => true,
             Self::Reset { way, .. } | Self::GoBack(Rewritten { way, .. }) => {
                 way.changes_the_work_tree()
             }
@@ -176,6 +186,7 @@ impl Step {
             Self::Undo { commit } => {
                 Message::new("progress.undo-commit").with(COMMIT, shown(commit))
             }
+            Self::Get { path, .. } => file::progress(path),
             Self::GoBack(rewritten) => {
                 let branch = rewritten.branch.as_deref().unwrap_or(HEAD);
                 Message::new("progress.go-back").with(BRANCH, branch)
@@ -289,6 +300,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         ),
     ];
     contributions.extend(compare::contributions());
+    contributions.extend(file::contributions());
     contributions.extend(pick::contributions());
     contributions.extend(reset::contributions());
     for (id, text_key, severity) in notifications() {
@@ -320,6 +332,7 @@ fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity
     of_a_commit
         .chain(reset::NOTIFICATIONS)
         .chain(compare::NOTIFICATIONS)
+        .chain(file::NOTIFICATIONS)
 }
 
 const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
@@ -418,7 +431,9 @@ impl Git {
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
         let of = match command {
-            CREATE_TAG | PUSH_UP_TO_CONFIRMED | REBASE_ONTO_CONFIRMED => COMMIT,
+            CREATE_TAG | PUSH_UP_TO_CONFIRMED | REBASE_ONTO_CONFIRMED | file::GET_CONFIRMED => {
+                COMMIT
+            }
             GO_BACK => {
                 let rewritten = self.branching.rewritten().clone();
                 return Some(match rewritten {
@@ -464,6 +479,9 @@ impl Git {
         let Some(commit) = commit else {
             return Some(self.say("git.no-commit-selected"));
         };
+        if let Some(done) = self.get_command(command, &commit, arguments) {
+            return Some(done);
+        }
         let branch = text(arguments, BRANCH).unwrap_or_default();
         Some(match command {
             CHECKOUT => self.step(Step::Checkout { commit }),
@@ -728,6 +746,7 @@ impl Git {
             Step::Pick { pick, commits } => self.pick(operation, *pick, commits).await,
             Step::Reset { commit, way } => self.reset(operation, commit, *way).await,
             Step::Undo { commit } => self.undo(operation, commit).await,
+            Step::Get { commit, path } => self.get_file(operation, commit, path).await,
             Step::GoBack(rewritten) => self.go_back(operation, rewritten).await,
         };
         Some(done.unwrap_or_else(|failure| self.failed(&failure, operation)))

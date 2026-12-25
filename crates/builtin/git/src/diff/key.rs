@@ -10,6 +10,8 @@
 //! | The working file against HEAD, the groups chosen for a commit | 6 | [`DiffKey::for_commit`] |
 //! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
 //! | A file of several selected commits, and of two versions (G10, docs/decisions/0197) | — | [`DiffKey::of_several`], [`DiffKey::of_versions`] |
+//! | The working file against the one before a commit (G14, docs/decisions/0197) | — | [`DiffKey::before_against_working`] |
+//! | A file as a commit has it, against nothing (G14) | — | [`DiffKey::at`] |
 //! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
 //! | A text somebody gave, against a file or another text (U48, docs/decisions/0193) | — | [`DiffKey::text`] |
 
@@ -107,6 +109,33 @@ impl DiffKey {
     /// branches (UI-24, docs/decisions/0149).
     pub fn against_working(commit: &str, path: impl Into<String>) -> Self {
         Self::new(Revision::Commit(commit.into()), Revision::WorkingTree, path)
+    }
+
+    /// The working file against what it was before a commit; `old_path` when the commit renamed it (G14).
+    pub fn before_against_working(
+        commit: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        Self {
+            old_path,
+            ..Self::new(
+                Revision::ParentOf(commit.into()),
+                Revision::WorkingTree,
+                path,
+            )
+        }
+    }
+
+    /// A file as a commit has it, alone (G14): both sides are the same version, and the tab shows it whole.
+    pub fn at(commit: &str, path: impl Into<String>) -> Self {
+        let commit = Revision::Commit(commit.into());
+        Self::new(commit.clone(), commit, path)
+    }
+
+    /// The tab shows one version of a file and compares nothing.
+    pub fn is_one(&self) -> bool {
+        matches!(self.old, Revision::Commit(_)) && self.old == self.new && self.old_path.is_none()
     }
 
     /// Two files as the documents name them; `/dev/null` is a file that is not there.
@@ -277,6 +306,8 @@ mod tests {
             DiffKey::in_commit(id, "src/x:y.ts", None),
             DiffKey::of_several(id, "abc", "src/a.ts", None),
             DiffKey::of_versions("abc", id, "src/new.ts", Some("src/old.ts".into())),
+            DiffKey::at(id, "src/a.ts"),
+            DiffKey::before_against_working(id, "src/new.ts", Some("src/old.ts".into())),
             DiffKey::files("/tmp/old name.ts", "src/new.ts"),
             DiffKey::text("On Disk", "src/new.ts"),
             DiffKey::texts("The first text", "100% the second"),
@@ -284,6 +315,7 @@ mod tests {
         for key in keys {
             let text = key.encode();
             assert_eq!(DiffKey::decode(&text).as_ref(), Some(&key), "{text}");
+            assert_eq!(key.is_one(), key == DiffKey::at(id, "src/a.ts"), "{text}");
         }
         assert_eq!(
             DiffKey::working("src/main.ts").encode(),

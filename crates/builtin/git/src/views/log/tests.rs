@@ -127,6 +127,8 @@ struct Fake {
     signature: Mutex<Option<Signature>>,
     /// What was asked: `containing 1`.
     looked_up: Mutex<Vec<String>>,
+    /// The commands of files (G14): `git.log-file-get 1..2 src/a.ts`.
+    ran_on_files: Mutex<Vec<String>>,
 }
 
 /// The number of a commit of the test.
@@ -156,6 +158,7 @@ impl Fake {
             containing: Mutex::default(),
             signature: Mutex::default(),
             looked_up: Mutex::default(),
+            ran_on_files: Mutex::default(),
         })
     }
 
@@ -287,6 +290,13 @@ impl LogSource for Fake {
 
     fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
         self.urls.lock().unwrap().push(url.to_owned());
+        Box::pin(async {})
+    }
+
+    fn run_on_file(&self, command: &str, combined: &Combined) -> BoxFuture<'static, ()> {
+        let (oldest, newest) = (number(&combined.oldest), number(&combined.newest));
+        let ran = format!("{command} {oldest}..{newest} {}", combined.file.path);
+        self.ran_on_files.lock().unwrap().push(ran);
         Box::pin(async {})
     }
 
@@ -1257,7 +1267,15 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     };
     assert_eq!(
         menu(&mut window, &file_key(4)),
-        on(&[SHOW_DIFF, JUMP_TO_SOURCE, COPY_PATH])
+        on(&[
+            SHOW_DIFF,
+            file::COMPARE_WITH_LOCAL,
+            file::COMPARE_BEFORE,
+            JUMP_TO_SOURCE,
+            file::OPEN_REVISION,
+            file::GET,
+            COPY_PATH,
+        ])
     );
     assert!(is_selected(&window.rt, &file_key(4)));
     assert_eq!(window.focused().as_deref(), Some(FILES));
@@ -1303,6 +1321,13 @@ fn rs5_ui26_a_deleted_file_has_no_source() {
     let items: HashMap<String, bool> = window.host.take_menu().into_iter().collect();
     assert_eq!(items.get(JUMP_TO_SOURCE), Some(&false), "{items:?}");
     assert_eq!(items.get(SHOW_DIFF), Some(&true), "{items:?}");
+    // G14: nor is it in the commit; it was there before.
+    let is_there = |command: &str| items.get(command).copied();
+    let of_the_file = file::OF_A_FILE.map(is_there);
+    assert_eq!(
+        of_the_file,
+        [Some(false), Some(true), Some(false), Some(false)]
+    );
     run(&mut window.rt, JUMP_TO_SOURCE);
     assert!(source.jumped.lock().unwrap().is_empty());
     run(&mut window.rt, SHOW_DIFF);
@@ -2394,4 +2419,35 @@ fn g10_the_menu_and_the_numbers_of_several_commits() {
     assert_eq!(menu(&mut window, 5), several(false));
     assert!(menu(&mut window, 6).len() > 4);
     assert_eq!(window.all_selected(), [6]);
+}
+
+/// G14: the commands of a file get the selected file with the first and the last of the selected commits that changed it;
+/// on a folder they do nothing.
+#[test]
+fn g14_the_commands_of_a_file_get_the_selected_one() {
+    let mut window = open_with(20, (1200., 700.), false);
+    let source = window.source.clone();
+    let modified = ChangeKind::Modified;
+    source.commit_has(2, "The second", &[(modified, "src/a.ts")]);
+    source.commit_has(
+        5,
+        "The fifth",
+        &[(modified, "b.ts"), (modified, "src/a.ts")],
+    );
+    window.click(&commit_key(2));
+    window.press_with(also(), 5);
+    let ran = |window: &mut Opened| {
+        for command in file::OF_A_FILE {
+            run(&mut window.rt, command);
+        }
+        std::mem::take(&mut *source.ran_on_files.lock().unwrap())
+    };
+    window.click(&file_key(2));
+    let expected = file::OF_A_FILE.map(|command| format!("{command} 5..2 src/a.ts"));
+    assert_eq!(ran(&mut window), expected);
+    window.click(&file_key(3));
+    let expected = file::OF_A_FILE.map(|command| format!("{command} 5..5 b.ts"));
+    assert_eq!(ran(&mut window), expected);
+    window.click(&file_key(1));
+    assert!(ran(&mut window).is_empty(), "a folder");
 }

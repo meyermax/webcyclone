@@ -27,6 +27,7 @@ use super::DateFilter;
 use crate::{
     Git,
     branches::{LOCAL, REMOTE},
+    history::file::OF_A_FILE,
     run::{Access, GitRun},
 };
 
@@ -335,14 +336,16 @@ impl Git {
                 Ok(())
             }
             // What the view does: on the main thread, as the commands of the console.
-            command if OF_THE_VIEW.contains(&command) => match &self.main_thread {
-                Some(main_thread) => {
-                    main_thread
-                        .run(command.to_owned(), arguments.to_vec())
-                        .await
+            command if OF_THE_VIEW.contains(&command) || OF_A_FILE.contains(&command) => {
+                match &self.main_thread {
+                    Some(main_thread) => {
+                        main_thread
+                            .run(command.to_owned(), arguments.to_vec())
+                            .await
+                    }
+                    None => Err(crate::diff::commands::no_views(command)),
                 }
-                None => Err(crate::diff::commands::no_views(command)),
-            },
+            }
             _ => return None,
         })
     }

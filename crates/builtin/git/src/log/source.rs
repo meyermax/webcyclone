@@ -121,6 +121,11 @@ impl LogSource for GitLog {
         })
     }
 
+    fn run_on_file(&self, command: &str, file: &Combined) -> BoxFuture<'static, ()> {
+        let (git, command, file) = (self.0.clone(), command.to_owned(), file.clone());
+        Box::pin(async move { git.run_on_file(&command, file).await })
+    }
+
     fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
         let git = self.0.clone();
         Box::pin(async move { git.containing(commit).await })

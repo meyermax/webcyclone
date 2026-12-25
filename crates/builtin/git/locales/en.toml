@@ -173,6 +173,12 @@ log-undo-commit = "Undo Last Commit"
 log-compare-versions = "Compare Selected Commits"
 log-compare-local = "Compare Selected Commit with Working Copy"
 versions-diff = "Show Diff of File in Two Commits"
+# A file of a commit (G14).
+log-file-compare-local = "Compare Commit File with Local"
+log-file-compare-before-local = "Compare Commit File Before with Local"
+log-file-open-revision = "Show File at Revision"
+log-file-get = "Get Commit File from Revision"
+get-file-confirmed = "Get Commit File from Revision, Confirmed"
 reset-head = "Reset HEAD…"
 choose-reset = "Choose How to Reset"
 reset-to = "Reset to Commit"
@@ -287,6 +293,7 @@ cherry-pick = "Cherry-picking…"
 revert = "Reverting…"
 reset = "Resetting to %{commit}…"
 undo-commit = "Undoing the commit %{commit}…"
+get-file = "Getting %{name}…"
 
 # What came of an operation.
 [outcomes]
@@ -350,6 +357,9 @@ no-differences = "Nothing differs from the working tree"
 # Compare Versions of the log (G10).
 compare-two = "Select two commits to compare them"
 versions-are-same = "The files of the two commits are the same"
+# A file of a commit (G14).
+got-file = "%{path} is as it was in %{commit}"
+file-outside = "%{path} is outside of the project"
 # A commit of the log (G8, docs/decisions/0197).
 no-commit-selected = "Select a commit in the log of the window Git first"
 checked-out-revision = "HEAD is on the commit %{commit} and on no branch. New Branch… keeps what you commit from here"
@@ -419,6 +429,10 @@ no-branch = "There is no such branch any more: it was deleted or renamed meanwhi
 [diff]
 title = "%{name}: %{old} vs %{new}"
 title-of-files = "%{old} vs %{new}"
+# One version of a file (G14).
+title-of-one = "%{name} (%{revision})"
+binary-file = "A binary file: its contents are not shown."
+no-such-file = "There is no such file in this commit."
 loading = "Comparing…"
 identical = "No differences."
 binary = "A binary file: its contents are not compared."
@@ -799,7 +813,11 @@ untrusted = "Signed; signatures are not checked in a project that is not trusted
 
 [log.menu]
 show-diff = "Show Diff"
+compare-with-local = "Compare with Local"
+compare-before-with-local = "Compare Before with Local"
 jump-to-source = "Jump to Source"
+open-revision = "Open Repository Version"
+get = "Get from Revision"
 copy-path = "Copy Path"
 
 # The menu of a commit of the log (G8, docs/decisions/0197), and what is asked before its actions.
@@ -829,6 +847,12 @@ name = "%{branch}"
 
 [history.compare]
 title = "Differences of Two Commits"
+
+# Get from Revision of a file with changes (G14).
+[history.get-file]
+title = "Get from Revision"
+question = "%{path} becomes as it was in %{commit}. It has changes that git does not have: they are thrown away."
+button = "Get"
 
 [history.tag]
 title = "New Tag"

@@ -27,14 +27,17 @@ use super::{
     model::{Panel, Shown},
     write_date,
 };
-use crate::log::{
-    ChangeKind, Details, Zone,
-    about::{Containing, Signature, Verdict},
-    commands::{
-        COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FILE_SELECTED, FILES_KEY,
-        JUMP_TO_SOURCE, SHOW_DIFF,
+use crate::{
+    history::file,
+    log::{
+        ChangeKind, Details, Zone,
+        about::{Containing, Signature, Verdict},
+        commands::{
+            COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FILE_SELECTED, FILES_KEY,
+            JUMP_TO_SOURCE, SHOW_DIFF,
+        },
+        issues::Issues,
     },
-    issues::Issues,
 };
 
 /// The key of the panel of the selected commit.
@@ -309,9 +312,15 @@ fn menu(log: &Log) -> Vec<MenuLine> {
         available,
     };
     let is_there = file.kind != ChangeKind::Deleted;
+    let of_the_file = |command, title| item(command, title, file::can_run(command, file));
     vec![
         item(SHOW_DIFF, "log.menu.show-diff", true),
+        of_the_file(file::COMPARE_WITH_LOCAL, "log.menu.compare-with-local"),
+        of_the_file(file::COMPARE_BEFORE, "log.menu.compare-before-with-local"),
         item(JUMP_TO_SOURCE, "log.menu.jump-to-source", is_there),
+        of_the_file(file::OPEN_REVISION, "log.menu.open-revision"),
+        MenuLine::Separator,
+        of_the_file(file::GET, "log.menu.get"),
         MenuLine::Separator,
         item(COPY_PATH, "log.menu.copy-path", true),
     ]

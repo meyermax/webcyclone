@@ -181,8 +181,8 @@ pub(super) struct Model {
     pub(super) panel: Panel,
     /// What is looked up of the only commit of the panel (G13).
     pub(super) about: About,
-    /// The addresses that are on their way to the browser.
-    opening: Vec<BoxFuture<'static, ()>>,
+    /// What the plugin does for the person: an address on its way to the browser, a command of a file.
+    running: Vec<BoxFuture<'static, ()>>,
     /// The selected row of the files, among the ones in sight.
     pub(super) file: usize,
     pub(super) collapsed: HashSet<String>,
@@ -217,7 +217,7 @@ impl Model {
             problem: None,
             panel: Panel::Empty,
             about: About::default(),
-            opening: Vec::new(),
+            running: Vec::new(),
             file: 0,
             collapsed: HashSet::new(),
             list: Rc::new(Place::of_rows(COMMIT_ROW)),
@@ -327,15 +327,25 @@ impl Model {
         }
         let about = self.about.look(&self.alarm);
         let alarm = &self.alarm;
-        self.opening
-            .retain_mut(|opening| alarm.look(opening.as_mut()).is_none());
+        self.running
+            .retain_mut(|running| alarm.look(running.as_mut()).is_none());
         read || refs || details || about
     }
 
     /// Opens an address of a message in the browser (G13).
     pub(super) fn open_url(&mut self, url: &str) {
-        self.opening.push(self.source.open_url(url));
+        self.running.push(self.source.open_url(url));
         self.alarm.ring();
+    }
+
+    /// A command of the selected file (G14); nothing when a folder is selected.
+    pub(super) fn run_on_file(&mut self, command: &str) {
+        let combined = self.selected_combined();
+        let running = combined.map(|combined| self.source.run_on_file(command, combined));
+        if let Some(running) = running {
+            self.running.push(running);
+            self.alarm.ring();
+        }
     }
 
     /// Every name of the branches and the tags of the commit (G13).
@@ -716,9 +726,12 @@ impl Model {
 
     /// The selected row of the files, when it is a file: the file of the commit.
     pub(super) fn selected_file(&self) -> Option<&ChangedFile> {
+        Some(&self.selected_combined()?.file)
+    }
+
+    fn selected_combined(&self) -> Option<&Combined> {
         let shown = self.shown()?;
-        let combined = shown.files.get(shown.row(self.file)?.file?)?;
-        Some(&combined.file)
+        shown.files.get(shown.row(self.file)?.file?)
     }
 
     /// The folder of the selected row, and whether it is open.

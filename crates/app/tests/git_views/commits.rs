@@ -5,9 +5,9 @@
 use rune::{Key, Mods, PhysicalInput, Runtime};
 use webcyclone_builtin_git::{
     branch_actions as actions,
-    history::{self, compare, reset},
+    history::{self, compare, file, reset},
     log::commands::WINDOW,
-    views::{branch_key, commit::MESSAGE, commit_key},
+    views::{branch_key, commit::MESSAGE, commit_key, file_key},
 };
 use webcyclone_ui::{
     State,
@@ -310,4 +310,35 @@ fn g10_gt100_the_keys_of_compare_versions() {
     settle(&mut rt, 3);
     crate::kit::command_key(&mut rt, 'd', false, false);
     dialog(&mut rt, Kind::PickList, "Differences of Two Commits");
+}
+
+/// G14, GT-111, GT-113: from the menu of a file of the commit: the version of the commit opens in a tab, and it comes back
+/// into the working tree, after a question when the working file has changes.
+#[test]
+fn g14_a_file_of_a_commit_in_the_window() {
+    let project = repository();
+    let path = project.root().join("src/login.ts");
+    let before = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, "let mine;\n").unwrap();
+    let mut rt = started(&project);
+    select(&mut rt, "Fix the login");
+    let choose = |rt: &mut Runtime<State>, command: &str| {
+        wait_for(rt, "the files", |rt| has(rt, &file_key(2)));
+        right_click(rt, &file_key(2));
+        settle(rt, 3);
+        click(rt, &menu_item_key(WINDOW, command));
+        settle(rt, 3);
+    };
+    choose(&mut rt, file::OPEN_REVISION);
+    wait_for(&mut rt, "the version of the commit", |rt| {
+        let mut texts = rt.elements().into_iter();
+        texts.any(|it| it.path.contains("git-diff") && it.text.as_deref() == Some(before.trim()))
+    });
+    choose(&mut rt, file::GET);
+    dialog(&mut rt, Kind::Confirm, "Get from Revision");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "let mine;\n");
+    answer(&mut rt, "Get");
+    wait_for(&mut rt, "the file", |_| {
+        std::fs::read_to_string(&path).unwrap() == before
+    });
 }

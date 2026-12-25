@@ -12,6 +12,7 @@ mod commit;
 mod compare;
 mod details;
 mod diff;
+mod files;
 mod history;
 mod history_changes;
 mod log;

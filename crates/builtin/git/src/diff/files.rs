@@ -11,6 +11,7 @@
 //! | [`DiffKey::of_several`] | the files of several commits of the log (G10) | the files as the log had them then |
 //! | [`DiffKey::of_versions`] | Compare Versions of the log (G10) | the files that differ in the two commits |
 //! | [`DiffKey::against_working`] | Show Diff with Working Tree of the tree of the branches | the files that differ, as `git diff` names them |
+//! | [`DiffKey::before_against_working`], [`DiffKey::at`] | a file of a commit of the log (G14) | none |
 //! | [`DiffKey::working`], [`DiffKey::staged`] | Show Diff of an editor, of the window Project | none: one file |
 
 use std::collections::BTreeSet;
@@ -63,6 +64,9 @@ impl Git {
         // Several commits of the log: a file may be of one of them, and the list is of all.
         if let Some(files) = self.log.compared_with(key) {
             return Some(files);
+        }
+        if key.is_one() {
+            return None;
         }
         match (&key.old, &key.new) {
             (Revision::ParentOf(parent), Revision::Commit(id)) if parent == id => {

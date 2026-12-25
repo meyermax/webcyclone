@@ -316,6 +316,12 @@ pub trait LogSource: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// Runs a command of [`crate::history::file::OF_A_FILE`] with a file of the selected commits (G14): it does once it is
+    /// waited for.
+    fn run_on_file(&self, _command: &str, _file: &Combined) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
     /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository, in the editor.
     fn jump_to_source(&self, _path: &str) {}
 

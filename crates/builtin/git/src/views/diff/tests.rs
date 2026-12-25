@@ -1587,3 +1587,75 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
         "only the ones at the end"
     );
 }
+
+/// G14, GT-112: a tab of one version of a file shows it whole, once, with one number of a line, and is only read: there are
+/// no differences to go to, to fold and to lay out, and the commands of these change nothing for the other tabs. Jump to
+/// Source goes to the line at the top.
+#[test]
+fn g14_gt112_one_version_of_a_file_is_shown_whole() {
+    let text: String = (0..200).map(|line| format!("line{line}\n")).collect();
+    let source = Fake::new(&text, &text);
+    let key = DiffKey::at(&"0123456789".repeat(4), PATH);
+    let (mut rt, view, _) = open(&source, &key);
+    assert_eq!(view.title(), "a.ts (0123456)");
+    assert!(found(&rt, "diff-message").is_none());
+    assert!(found(&rt, "diff-code").is_some() && found(&rt, "diff-code-old").is_none());
+    assert_eq!(
+        view.core.inner.borrow().rows.count(),
+        200,
+        "nothing is folded"
+    );
+    assert_eq!(words(&code(&rt, "code"))[..2], ["line0", "line1"]);
+    assert_eq!(words(&code(&rt, "numbers"))[..2], ["1", "2"]);
+    assert!(found(&rt, "diff-header-old").is_none());
+    let header = label(&rt, "diff-header-new").unwrap();
+    assert!(
+        header.contains("read-only") && header.contains(PATH),
+        "{header}"
+    );
+    let differences = [
+        PREVIOUS_DIFFERENCE,
+        NEXT_DIFFERENCE,
+        COLLAPSE_UNCHANGED,
+        "diff-split",
+        "diff-unified",
+    ];
+    for button in differences {
+        assert!(found(&rt, button).is_none(), "{button}");
+    }
+    for command in [COLLAPSE_UNCHANGED, TOGGLE_DIFF_LAYOUT, NEXT_DIFFERENCE] {
+        run(&mut rt, command);
+    }
+    assert!(source.collapsed() && source.split());
+    assert!(found(&rt, "diff-code").is_some());
+
+    click(&mut rt, ROOT);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    click(&mut rt, JUMP_TO_SOURCE);
+    run(&mut rt, JUMP_TO_SOURCE);
+    assert_eq!(*source.jumps.lock().unwrap(), [(key, 2)]);
+}
+
+/// G14, GT-112: a file that is not in the commit, and one that is not text, say so.
+#[test]
+fn g14_gt112_a_version_that_cannot_be_shown() {
+    let said = |content: Content| {
+        let source = Fake::new("", "");
+        let side = Side::new(PATH, Message::new("diff.side.index"), content);
+        source.set(Ok(Sides {
+            old: side.clone(),
+            new: side,
+            ..sides("", "")
+        }));
+        let key = DiffKey::at(&"0123456789".repeat(4), PATH);
+        let (rt, ..) = open(&source, &key);
+        label(&rt, "diff-message").unwrap()
+    };
+    assert_eq!(
+        said(Content::Absent),
+        "There is no such file in this commit."
+    );
+    let words = "A binary file: its contents are not shown.";
+    assert_eq!(said(Content::Binary), words);
+}

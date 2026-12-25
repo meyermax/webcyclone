@@ -905,6 +905,12 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.branch-file-diff with `branch`, the commit, and `path`",
     ),
+    // A file of a commit goes back into the working tree (G14).
+    asks(
+        "git.log-file-get",
+        "asks the person to confirm that the changes of the file are thrown away",
+        "git restore --source=<commit> --worktree -- <path> in your own terminal",
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",
