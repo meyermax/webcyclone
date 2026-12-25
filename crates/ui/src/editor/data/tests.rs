@@ -255,6 +255,24 @@ fn l3_sec2_whom_the_network_hears() {
         let set = settings.set(SettingsLayer::User, NETWORK, Value::Text(how.into()));
         set.expect("the setting is known").detach();
     };
+    // The settings of a project let nothing come, whatever they say.
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    let of_the_project = project.root().join(".webcyclone/settings.toml");
+    std::fs::create_dir_all(of_the_project.parent().unwrap()).unwrap();
+    let says = "[data-files]\nschemas-from-the-network = \"always\"\n";
+    std::fs::write(of_the_project, says).unwrap();
+    wait_until(&mut rt, "the setting of the project", |s| {
+        let settings = &s.project.as_ref().unwrap().settings;
+        settings.get(NETWORK.into()) == Ok(Value::Text(ALWAYS.into()))
+    });
+    open(&mut rt, "b.json");
+    wait_until(&mut rt, "the question", |s| {
+        let schemas = &s.project.as_ref().unwrap().data_files.schemas;
+        schemas.wanted("b.json").is_some()
+    });
+    assert!(asked.lock().unwrap().is_empty());
+    rt.state.project.as_ref().unwrap().trust.set(false);
+
     set(&rt, ALWAYS);
     open(&mut rt, "a.json");
     let asks = |s: &State, name: &str| {
