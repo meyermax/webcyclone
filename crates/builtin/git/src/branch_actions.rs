@@ -46,6 +46,8 @@ pub const UPDATE: &str = "git.branch-update";
 pub const PUSH: &str = "git.branch-push";
 pub const RENAME: &str = "git.branch-rename";
 pub const DELETE: &str = "git.branch-delete";
+pub const COPY_NAME: &str = "git.branch-copy-name";
+pub const TRACKED: &str = "git.branch-tracked";
 
 /// The actions of the tree itself.
 pub const EXPAND_ALL: &str = "git.branches-expand-all";
@@ -60,7 +62,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 12] = [
+pub const BRANCH_ACTIONS: [&str; 14] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -71,8 +73,10 @@ pub const BRANCH_ACTIONS: [&str; 12] = [
     MERGE,
     UPDATE,
     PUSH,
+    TRACKED,
     RENAME,
     DELETE,
+    COPY_NAME,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -154,6 +158,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![
                 item(UPDATE, "branches-panel.menu.update"),
                 item(PUSH, "branches-panel.menu.push"),
+                item(TRACKED, "branches-panel.menu.tracked"),
             ],
             vec![
                 item(RENAME, "branches-panel.menu.rename"),
@@ -166,6 +171,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![
                 item(UPDATE, "branches-panel.menu.update"),
                 item(PUSH, "branches-panel.menu.push"),
+                item(TRACKED, "branches-panel.menu.tracked"),
             ],
             vec![
                 item(RENAME, "branches-panel.menu.rename"),
@@ -209,8 +215,10 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![item(DIFF, "branches-panel.menu.diff")],
         ],
     };
+    let copy = (of != MenuOf::Detached).then(|| item(COPY_NAME, "branches-panel.menu.copy-name"));
+    let groups = groups.into_iter().chain([copy.into_iter().collect()]);
     let mut lines = Vec::new();
-    for group in groups.into_iter().filter(|group| !group.is_empty()) {
+    for group in groups.filter(|group| !group.is_empty()) {
         if !lines.is_empty() {
             lines.push(Line::Separator);
         }
@@ -247,6 +255,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (PUSH, "commands.branch-push"),
         (RENAME, "commands.branch-rename"),
         (DELETE, "commands.branch-delete"),
+        (COPY_NAME, "commands.branch-copy-name"),
+        (TRACKED, "commands.branch-tracked"),
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
@@ -543,6 +553,11 @@ impl Git {
                 None => self.say("git.not-a-local-branch"),
                 Some((name, _)) => self.ask_new_name(name, name.to_owned(), None),
             },
+            COPY_NAME => self.copy_the_name(&full).await,
+            TRACKED => match chosen.local() {
+                None => self.say("git.not-a-local-branch"),
+                Some((name, _)) => self.ask_what_to_track(name),
+            },
             DELETE => match &chosen {
                 Chosen::Local { .. } | Chosen::Remote(_) => {
                     self.enqueue(Operation::Delete { branch: full })
@@ -818,9 +833,12 @@ mod tests {
                 "—",
                 "update git.branch-update",
                 "push git.branch-push",
+                "tracked git.branch-tracked",
                 "—",
                 "rename git.branch-rename",
                 "delete git.branch-delete",
+                "—",
+                "copy-name git.branch-copy-name",
             ]
         );
         assert_eq!(
@@ -832,9 +850,12 @@ mod tests {
                 "—",
                 "update git.branch-update",
                 "push git.branch-push",
+                "tracked git.branch-tracked",
                 "—",
                 "rename git.branch-rename",
                 "delete git.branch-delete (gray)",
+                "—",
+                "copy-name git.branch-copy-name",
             ]
         );
         let Line::Item { message, .. } = &menu(MenuOf::Local, "feature", "main")[8] else {
@@ -865,11 +886,13 @@ mod tests {
                 "merge git.branch-merge",
                 "—",
                 "delete-on-server git.branch-delete",
+                "—",
+                "copy-name git.branch-copy-name",
             ]
         );
         let tag = shown(&menu(MenuOf::Tag, "v1.0", "main"));
         assert_eq!(tag[0], "new-from git.branch-new");
-        assert_eq!(tag.len(), 7, "{tag:?}");
+        assert_eq!(tag.len(), 9, "{tag:?}");
         assert_eq!(
             shown(&menu(MenuOf::Detached, "HEAD", "HEAD")),
             ["new-from git.branch-new", "—", "diff git.branch-diff"]

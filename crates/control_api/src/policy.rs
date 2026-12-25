@@ -985,6 +985,12 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
     ),
+    clipboard("git.branch-copy-name"),
+    asks(
+        "git.branch-tracked",
+        CHOOSE,
+        "git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none",
+    ),
     asks(
         "git.delete-tracked-branch",
         "asks the person to confirm that a branch goes on the server",

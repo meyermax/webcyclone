@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use webcyclone_builtin_git::{
     branch_actions as actions,
+    branch_options::{TRACK, TRACKED_BRANCHES, UNTRACK_RENAMED},
     branch_tree::{Current, Listing},
     log::{self, Fed, Filter, TreeRequest},
     push,
@@ -377,6 +378,80 @@ fn ui24_rename_asks_a_name_and_refuses_one_that_is_taken() {
         .command(actions::RENAME, element("refs/remotes/origin/main"))
         .unwrap();
     assert!(running.the_told().starts_with("git.not-a-local-branch"));
+}
+
+/// G32, GT-12, GT-13, GT-14: the name of a branch is copied; the branch tracks another one of the remote, or none; after a
+/// rename the notification lets it leave the branch with the old name.
+#[test]
+fn g32_the_name_and_the_tracked_branch() {
+    let fixture = Fixture::new();
+    let (_, work) = server(&fixture);
+    fixture.git(&work, &["switch", "-q", "-c", "feature/a"]);
+    fixture.git(&work, &["push", "-q", "-u", "origin", "feature/a"]);
+    fixture.git(&work, &["switch", "-q", "main"]);
+    let running = start_in(&fixture, &work, Start::default());
+    for (name, copied) in [
+        ("refs/heads/feature/a", "feature/a"),
+        ("refs/remotes/origin/feature/a", "origin/feature/a"),
+    ] {
+        running.command(actions::COPY_NAME, element(name)).unwrap();
+        assert_eq!(running.copied.take().as_deref(), Some(copied));
+    }
+
+    let local = "refs/heads/feature/a";
+    running.command(actions::TRACKED, element(local)).unwrap();
+    assert_eq!(
+        running.host.take_log(),
+        ["show-list git.tracked-branches feature/a center"]
+    );
+    assert_eq!(
+        running.list(TRACKED_BRANCHES, Some("feature/a")),
+        [
+            "!Do Not Track origin/feature/a -> git.set-tracked-branch",
+            "origin/feature/a -> git.set-tracked-branch",
+            "origin/main -> git.set-tracked-branch",
+        ]
+    );
+    let tracked = |name: &str| {
+        let merge = format!("{name}@{{upstream}}");
+        let output = fixture.git_output(&work, &["rev-parse", "--abbrev-ref", &merge]);
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    let track = |upstream: Option<&str>| {
+        let upstream = upstream.map(|upstream| Argument::new("upstream", upstream));
+        let branch = Argument::new("branch", "feature/a");
+        let args = std::iter::once(branch).chain(upstream).collect();
+        running.command(TRACK, args).unwrap();
+        running.the_told()
+    };
+    assert_eq!(
+        track(Some("origin/main")),
+        "git.tracks: feature/a tracks origin/main now"
+    );
+    assert_eq!(tracked("feature/a"), "origin/main");
+    assert_eq!(
+        track(None),
+        "git.tracks-nothing: feature/a tracks no branch now"
+    );
+    assert_eq!(tracked("feature/a"), "");
+    track(Some("origin/feature/a"));
+
+    let args = vec![
+        Argument::new("branch", "feature/a"),
+        Argument::new("text", "feature/b"),
+    ];
+    running.command(actions::RENAME_TO, args).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.renamed-tracking: Renamed the branch feature/a to feature/b. It still tracks origin/feature/a"
+    );
+    assert_eq!(tracked("feature/b"), "origin/feature/a");
+    running.command(UNTRACK_RENAMED, Vec::new()).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.tracks-nothing: feature/b tracks no branch now"
+    );
+    assert_eq!(tracked("feature/b"), "");
 }
 
 /// UI-24, decision 46: Compare with Current shows in the log the commits of either branch that the other does not have,

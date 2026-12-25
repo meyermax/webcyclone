@@ -101,6 +101,11 @@ pub enum Operation {
         branch: String,
         name: String,
     },
+    /// The local branch tracks another branch of a remote, or none; short names (G32, `crate::branch_options`).
+    Track {
+        branch: String,
+        upstream: Option<String>,
+    },
     Fetch,
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
     Pull,
@@ -214,6 +219,7 @@ impl Operation {
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
             | Self::Deleting(_)
+            | Self::Track { .. }
             | Self::Fetch
             | Self::Push
             | Self::PushAmended
@@ -246,6 +252,7 @@ impl Operation {
             Self::CheckoutAndUpdate { branch } => with_branch("progress.checkout-update", branch),
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
+            Self::Track { branch, .. } => with_branch("progress.track", branch),
             Self::Review(branch) => with_branch("progress.review-branch", &branch.local()),
             Self::CreateReview(creation) => {
                 with_branch("progress.create-review", &creation.new.source)
@@ -749,18 +756,10 @@ impl Git {
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
             Operation::Rename { branch, name } => {
-                let arguments = strings(&["branch", "-m", short(branch), name]);
-                match self.run_git(operation, Access::Write, arguments).await {
-                    Ok(_) => {
-                        self.forget_in_the_log(branch, Some(&format!("{LOCAL}{name}")));
-                        Some(
-                            Told::new("git.renamed")
-                                .with("branch", short(branch))
-                                .with("name", name.as_str()),
-                        )
-                    }
-                    Err(failure) => Some(self.failed(&failure, operation)),
-                }
+                Some(self.rename_branch(operation, branch, name).await)
+            }
+            Operation::Track { branch, upstream } => {
+                Some(self.track(operation, branch, upstream.as_deref()).await)
             }
             Operation::Merge { branch } => self.merge_branch(operation, branch, false).await,
             Operation::Rebase { branch } => {

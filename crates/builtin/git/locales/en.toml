@@ -435,6 +435,11 @@ force-checkout = "Force Checkout…"
 force-checkout-confirmed = "Force Checkout"
 show-files-in-the-way = "Show Files in the Way of the Checkout or Merge"
 keep-thrown-away = "Stash the Changes That Force Checkout Threw Away"
+# The name of a branch and what it tracks (G32, docs/decisions/0195).
+branch-copy-name = "Copy Branch Name"
+branch-tracked = "Tracked Branch…"
+set-tracked-branch = "Set the Tracked Branch"
+untrack-renamed-branch = "Stop Tracking the Old Name of the Renamed Branch"
 # Deleting a branch and the way back (G3, docs/decisions/0195).
 restore-branch = "Restore the Deleted Branch"
 restore-branch-on-server = "Restore the Branch Deleted on the Server"
@@ -512,6 +517,7 @@ create = "Creating %{branch}…"
 checkout = "Checking out %{branch}…"
 delete = "Deleting %{branch}…"
 restore-branch = "Restoring %{branch}…"
+track = "Setting what %{branch} tracks…"
 merge = "Merging %{branch}…"
 rebase = "Rebasing onto %{branch}…"
 fetch = "Fetching…"
@@ -1123,6 +1129,16 @@ changes-wait = "Your changes that are not committed are put away. Git brings the
 nothing-refused = "There is no checkout or merge that your changes kept from happening"
 nothing-thrown-away = "There are no changes that Force Checkout threw away"
 
+# What a branch tracks (G32, docs/decisions/0195).
+[tracked]
+title = "Tracked Branch"
+filter = "Filter the branches of the remotes"
+nothing = "Do Not Track %{upstream}"
+tracks = "%{branch} tracks %{upstream} now"
+tracks-nothing = "%{branch} tracks no branch now"
+renamed = "Renamed the branch %{branch} to %{name}. It still tracks %{upstream}"
+untrack = "Stop Tracking"
+
 # Deleting a branch and the way back (G3, docs/decisions/0195).
 [delete]
 title = "Delete the branch?"
@@ -1200,6 +1216,8 @@ rebase = "Rebase '%{current}' onto '%{branch}'"
 merge = "Merge '%{branch}' into '%{current}'"
 update = "Update"
 push = "Push…"
+tracked = "Tracked Branch…"
+copy-name = "Copy Name"
 rename = "Rename…"
 delete = "Delete"
 delete-on-server = "Delete on the Server…"

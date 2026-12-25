@@ -715,6 +715,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.smart_command(&command, &args) {
                         return done;
                     }
+                    // What a branch tracks (G32, docs/decisions/0195).
+                    if let Some(done) = self.options_command(&command, &args) {
+                        return done;
+                    }
                     // What a deletion of a branch leads to (G3, docs/decisions/0195).
                     if let Some(done) = self.delete_command(&command, &args) {
                         return done;
@@ -846,6 +850,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
                         return Ok(items);
+                    }
+                    if let Some(items) = self.options_items(&list, context.as_deref()).await {
+                        return items;
                     }
                     if let Some(items) = self.smart_items(&list, context.as_deref()) {
                         return Ok(items);
