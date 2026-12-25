@@ -14,6 +14,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
+    console::mask_addresses,
     failure::Failure,
     progress::Progress,
     run::{Access, GitRun, PROCESS, Queue, Target},
@@ -76,7 +77,11 @@ pub async fn run(
     };
     let run = GitRun::new(Access::Network, arguments(wanted));
     let ran = queue.run_with_progress(&target, run, progress).await;
-    ran.map(|_| ())
+    // The words of git have the address, and it may have the password of the person.
+    ran.map(|_| ()).map_err(|failure| Failure {
+        text: mask_addresses(&failure.text),
+        ..failure
+    })
 }
 
 fn arguments(wanted: &Wanted) -> Vec<String> {
@@ -113,9 +118,6 @@ mod tests {
         assert_eq!(arguments(&wanted), [whole, ends].concat());
         wanted.commits = Some(3);
         let short = ["--depth=3", "--no-single-branch"];
-        assert_eq!(
-            arguments(&wanted),
-            [&whole[..], &short, &ends].concat()
-        );
+        assert_eq!(arguments(&wanted), [&whole[..], &short, &ends].concat());
     }
 }

@@ -686,7 +686,11 @@ pub fn without_project(s: &State) -> Option<El> {
 
 /// The layers of the program over the window: the question of the trust, the list of the projects.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
-    let layers = [trust::overlay(s), clone::overlay(s), switcher::overlay(s, cx)];
+    let layers = [
+        trust::overlay(s),
+        clone::overlay(s),
+        switcher::overlay(s, cx),
+    ];
     layers.into_iter().flatten().collect()
 }
 

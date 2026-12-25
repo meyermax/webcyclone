@@ -6,7 +6,7 @@
 use std::{path::Path, sync::Arc};
 
 use rust_i18n::t;
-use webcyclone_builtin_git::clone;
+use webcyclone_builtin_git::{clone, progress::Progress};
 use webcyclone_core::{
     Calls, Paths, ProjectPaths, ProjectTrust, Registry, Runtime, SystemProcesses, TrustLevel,
 };
@@ -24,7 +24,7 @@ pub(crate) fn start(
     let (threads, spawner) = (runtime.clone(), runtime.clone());
     spawner.spawn(Box::pin(async move {
         let cloning = async {
-            let ended = clone(threads, settings.as_deref(), &wanted, &say).await;
+            let ended = run(threads, settings.as_deref(), &wanted, &say).await;
             say(Said::Ended(ended));
         };
         // Nothing is ever sent: the channel closes when the window does not wait any more, and the drop of the clone
@@ -37,7 +37,7 @@ pub(crate) fn start(
     running
 }
 
-async fn clone(
+async fn run(
     runtime: Arc<dyn Runtime>,
     settings: Option<&Path>,
     wanted: &Wanted,
@@ -51,8 +51,8 @@ async fn clone(
     let registered = registry.register(clone::plugin(), TrustLevel::BuiltIn);
     registered.map_err(|error| error.message)?;
     let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
-    let home = std::env::home_dir().unwrap_or_else(|| "/".into());
-    let paths = ProjectPaths::new(&home).map_err(|error| error.message)?;
+    // The project is the one that is made: no program is in it yet, so that nothing asks for its trust.
+    let paths = ProjectPaths::new(&wanted.directory).map_err(|error| error.message)?;
     let processes = SystemProcesses::new(registry.clone(), Arc::new(paths), trust, &*runtime);
     let git = settings.map(path_of_git).unwrap_or_default();
     let wanted = clone::Wanted {
@@ -61,7 +61,7 @@ async fn clone(
         commits: wanted.commits,
     };
     let mut last = None;
-    let mut progress = |now: webcyclone_builtin_git::progress::Progress| {
+    let mut progress = |now: Progress| {
         let step = match now.percent {
             Some(percent) => format!("{}: {percent}%", now.phase),
             None => now.phase,
@@ -71,13 +71,7 @@ async fn clone(
             last = Some(step);
         }
     };
-    let ran = clone::run(
-        Arc::new(processes),
-        git,
-        Vec::new(),
-        &wanted,
-        &mut progress,
-    );
+    let ran = clone::run(Arc::new(processes), git, Vec::new(), &wanted, &mut progress);
     ran.await.map_err(|failure| {
         let why = registry.message("git", &failure.message(), &rust_i18n::locale());
         format!("{why}\n{}", failure.text.trim()).trim().to_owned()

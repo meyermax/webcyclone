@@ -603,7 +603,11 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("app.recent-projects", CHOOSE, ASK),
-    asks("app.clone-repository", TYPE, "run `git clone` yourself, then ask the person to open the directory"),
+    asks(
+        "app.clone-repository",
+        TYPE,
+        "run `git clone` yourself, then ask the person to open the directory",
+    ),
     asks(
         "app.quit",
         "ends WebCyclone, asking the person about unsaved documents and work that is not finished",

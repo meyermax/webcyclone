@@ -227,7 +227,6 @@
 - 2026-11-30. Git: amend в окне Commit, changelists, shelve. Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`.
 - 2026-11-30. Git: правка текста прямо в диффе; окно разрешения конфликтов (в gpui-kit есть заготовка `DiffConflict`); трёхсторонний merge ТЗ относит на потом. Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`.
 - 2026-11-30. Git: интерактивный rebase, cherry-pick, revert, reset; действия над коммитом из лога; поиск по тексту сообщений в логе. Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`.
-- 2026-11-30. Git: Clone Repository (и пункт в списке проектов, `0046`). Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`.
 - 2026-11-30. Git: своё окно ввода пароля и парольной фразы через `GIT_ASKPASS` (владелец выбрал вариант без него). Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`.
 - 2026-11-30. Терминал: поиск в выводе; интеграция с оболочкой (текущий каталог по OSC 7, границы команд по OSC 133). Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`.
 - 2026-11-30. npm: отладка скриптов и конфигурации запуска; отдельное окно Run. Источник: `docs/plans/stage-3.md`, `docs/decisions/0049`. Снято решением владельца 2026-12-19: плагин npm убран из продукта (`docs/decisions/0152`).

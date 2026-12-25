@@ -24,6 +24,8 @@ use webcyclone_plugin_host::{
     lifecycle::{Answers, LoadDecision, ProcessPlugins, ProcessSettings},
     recording::{Ended, Writing},
 };
+#[cfg(feature = "builtin-git")]
+use webcyclone_ui::projects::clone::{Running, Say, Wanted};
 use webcyclone_ui::{
     State,
     jobs::MainThread,

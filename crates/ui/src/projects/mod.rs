@@ -44,6 +44,7 @@ use crate::{
     window::{Opening, State},
 };
 
+pub mod clone;
 #[cfg(any(test, feature = "testing"))]
 pub mod desk;
 pub mod directory;

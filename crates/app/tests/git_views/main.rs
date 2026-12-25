@@ -11,6 +11,7 @@
 mod support;
 
 mod checkout;
+mod clone;
 mod commit;
 mod diff;
 mod hosting;

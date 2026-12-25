@@ -9,7 +9,10 @@
 use std::path::{Path, PathBuf};
 
 use async_channel::{Receiver, Sender};
-use rune::{El, FileDialogOptions, FileDialogResult, TextEdit, TextStyle, Transition, Tx, col, row, text, text_input};
+use rune::{
+    El, FileDialogOptions, FileDialogResult, TextEdit, TextStyle, Transition, Tx, col, row, text,
+    text_input,
+};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::Look;
@@ -135,7 +138,11 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
         return;
     }
     crate::palettes::close(s, tx);
-    let recent = s.projects.program.as_ref().map(|program| program.recent().0);
+    let recent = s
+        .projects
+        .program
+        .as_ref()
+        .map(|program| program.recent().0);
     let last = recent.and_then(|recent| recent.into_iter().next());
     let beside = last.and_then(|last| Some(last.parent()?.to_owned()));
     s.projects.clone.open = Some(Open {
@@ -398,13 +405,7 @@ fn status(open: &Open, look: &Look) -> Option<El> {
 fn buttons(open: &Open, look: &Look) -> El {
     // The one way to stop a clone that goes on.
     let cancel = |s: &mut Window, _: &mut Tx| s.projects.clone.open = None;
-    let clone = button(
-        look,
-        CLONE_ID,
-        t!("clone.clone").into_owned(),
-        true,
-        begin,
-    );
+    let clone = button(look, CLONE_ID, t!("clone.clone").into_owned(), true, begin);
     row()
         .justify_end()
         .gap(8.)
