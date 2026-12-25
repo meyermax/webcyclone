@@ -24,7 +24,8 @@ use webcyclone_ui::{
         press_keys, settle, shown_in_menu, type_text, wait_until,
     },
     tool_windows::{
-        NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, rows_key, submenu_key,
+        KIND_ID, NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, rows_key,
+        submenu_key,
     },
 };
 
@@ -1458,6 +1459,77 @@ fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
     window.until("the files in the directory", |window| {
         in_lib(window) == in_order
     });
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U36: Mark Directory As ▸ writes a mark into the settings of the project. The tree says it after the name of the
+/// directory; what is excluded has the background of what is not of the project, with all that is in it. The same item takes
+/// the mark back, a directory has one mark, and several directories get it at once. A file has no such items.
+#[test]
+fn u36_directories_are_marked() {
+    const EXCLUDED: &str = "editor.mark-directory-as-excluded";
+    const TESTS: &str = "editor.mark-directory-as-tests";
+    let mut window = window();
+    let kind = |window: &Window, path: &str| {
+        let key = format!("{}/{KIND_ID}", row_key(TREE, path));
+        let said = element_text(&window.rt, &key)?;
+        let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+        let said = said["name"].as_str().or(said["value"].as_str());
+        said.map(str::to_owned)
+    };
+    let items = |window: &mut Window, path: &str| {
+        let shown = window.menu_of(path);
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 1);
+        let mut shown = shown.into_iter();
+        shown.find(|line| line.starts_with("Mark Directory As"))
+    };
+    let lines = |window: &Window, key: &str| {
+        let settings = &window.rt.state.project.as_ref().unwrap().settings;
+        match settings.get(key.into()) {
+            Ok(Value::Texts(lines)) => lines,
+            other => panic!("{key}: {other:?}"),
+        }
+    };
+    let fill = |window: &Window, path: &str| element(&window.rt, &row_key(TREE, path)).fill;
+    let all = "Mark Directory As ▸ Excluded, Test Sources Root, Resource Root";
+    assert_eq!(items(&mut window, "lib").as_deref(), Some(all));
+    assert_eq!(items(&mut window, "notes.txt"), None);
+    let before = fill(&window, "lib/util.ts");
+
+    window.choose("lib", EXCLUDED);
+    window.until("lib is excluded", |window| {
+        kind(window, "lib").as_deref() == Some("excluded")
+    });
+    assert_eq!(lines(&window, "search.excluded"), ["/lib/"]);
+    let written = window.read(".webcyclone/settings.toml");
+    assert!(written.contains("/lib/"), "{written}");
+    assert_ne!(fill(&window, "lib/util.ts"), before);
+    assert_eq!(fill(&window, "lib/util.ts"), fill(&window, "lib"));
+    assert_eq!(fill(&window, "src/a/deep.ts"), before);
+    let cancels = "Mark Directory As ▸ Cancel Exclusion, Test Sources Root, Resource Root";
+    assert_eq!(items(&mut window, "lib").as_deref(), Some(cancels));
+
+    window.choose("lib", TESTS);
+    window.until("lib has tests", |window| {
+        kind(window, "lib").as_deref() == Some("test sources root")
+    });
+    assert_eq!(lines(&window, "search.excluded"), [""; 0]);
+    assert_eq!(lines(&window, "editor.test-directories"), ["lib"]);
+    assert_eq!(fill(&window, "lib/util.ts"), before);
+
+    window.select("lib");
+    window.press_with(also(), "src/a");
+    window.choose("lib", TESTS);
+    window.until("both have tests", |window| {
+        kind(window, "src/a").as_deref() == Some("test sources root")
+    });
+    assert_eq!(lines(&window, "editor.test-directories"), ["lib", "src/a"]);
+    window.choose("lib", TESTS);
+    window.until("none has a mark", |window| {
+        kind(window, "src/a").is_none() && kind(window, "lib").is_none()
+    });
+    assert_eq!(lines(&window, "editor.test-directories"), [""; 0]);
     assert_eq!(window.cards(), [""; 0]);
 }
 

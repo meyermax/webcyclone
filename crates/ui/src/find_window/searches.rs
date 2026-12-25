@@ -16,6 +16,7 @@ use super::{
     shows::{Shows, Switch},
     tree::{self, Tree},
 };
+use crate::find_in_files::within::Tests;
 
 /// So many tabs that are not pinned stay: each keeps its places in memory.
 pub const KEPT: usize = 20;
@@ -41,6 +42,8 @@ pub struct Search {
     left: Left,
     /// How the places are shown, and what had to be learned for that (N32).
     shows: Shows,
+    /// Which of the files are tests.
+    tests: Arc<Tests>,
     known: Known,
     /// How often the search was made again: what is learned about the places of before is not for these ones.
     pub round: u64,
@@ -113,6 +116,7 @@ pub struct Searches {
     /// close.
     recent: Vec<(String, Location)>,
     shows: Shows,
+    tests: Arc<Tests>,
 }
 
 impl Searches {
@@ -158,6 +162,19 @@ impl Searches {
         true
     }
 
+    /// Which files are tests, once the person marked other directories so (U36). Whether they are other ones.
+    pub fn tests_are(&mut self, tests: &Arc<Tests>) -> bool {
+        if Arc::ptr_eq(&self.tests, tests) {
+            return false;
+        }
+        self.tests = tests.clone();
+        for search in &mut self.tabs {
+            search.tests = tests.clone();
+            search.rows.take();
+        }
+        true
+    }
+
     fn remember(&mut self, what: &What) {
         if let What::Usages {
             name, at: Some(at), ..
@@ -193,6 +210,7 @@ impl Searches {
             selected: None,
             left: Left::default(),
             shows: self.shows,
+            tests: self.tests.clone(),
             known: Known::default(),
             round: 0,
             rows: OnceLock::new(),
@@ -346,7 +364,8 @@ impl Search {
                 }
             }
             let modules = self.known.modules.get(groups::directory_of(path));
-            keys.push((number, groups::keys(self.shows, path, modules, fact)));
+            let groups = groups::keys(self.shows, &self.tests, path, modules, fact);
+            keys.push((number, groups));
         }
         Rows {
             tree: Tree::new(keys.into_iter()),

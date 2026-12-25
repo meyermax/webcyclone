@@ -31,6 +31,9 @@ tree_compact = "Use Smaller Indents in Trees"
 tree_files_on_click = "Open Files with Single Click"
 tree_directories_on_click = "Open Folders with Single Click"
 tree_follows_editor = "Always Select Opened File"
+mark_excluded = "Mark Directory as Excluded"
+mark_tests = "Mark Directory as Test Sources Root"
+mark_resources = "Mark Directory as Resource Root"
 file_nesting = "File Nesting…"
 
 [editor.menu.references]
@@ -46,3 +49,18 @@ no_hosting = "No page for this file: its repository has no commit, or no remote 
 [editor.menu.settings]
 tree_guides = "Whether the trees of the tool windows have lines from a folder down to what is in it"
 tree_compact = "Whether the levels of the trees of the tool windows stand closer to each other"
+test_directories = "The folders whose files are tests whatever their names are, a path from the folder of the project on each line: the searches in tests and in the rest go by them"
+resource_directories = "The folders with resources, a path from the folder of the project on each line: the tree says so after their names"
+
+# Mark Directory As ▸ of the window Project: the items, what they say for a folder that has the mark, and the words after
+# the name of the folder in the tree.
+[editor.menu.marks]
+excluded = "Excluded"
+cancel_exclusion = "Cancel Exclusion"
+tests = "Test Sources Root"
+not_tests = "Unmark as Test Sources Root"
+resources = "Resource Root"
+not_resources = "Unmark as Resource Root"
+is_excluded = "excluded"
+is_of_tests = "test sources root"
+is_of_resources = "resource root"

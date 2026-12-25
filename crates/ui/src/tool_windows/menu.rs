@@ -28,7 +28,10 @@ use super::{
     view::{action_key, content_key, options_key, row_key},
 };
 use crate::{
-    editor::{menu::open_in, views},
+    editor::{
+        menu::{marks, open_in},
+        views,
+    },
     menus::{
         Item, Line, Place,
         model::{Added, Press, Theme, arranged},
@@ -63,7 +66,7 @@ const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 6] = [
+static THEMES: [Theme; 7] = [
     Theme {
         name: NEW,
         commands: &[
@@ -103,6 +106,14 @@ static THEMES: [Theme; 6] = [
             open_in::HOSTING,
         ],
     },
+    Theme {
+        name: "mark-directory",
+        commands: &[
+            "editor.mark-directory-as-excluded",
+            "editor.mark-directory-as-tests",
+            "editor.mark-directory-as-resources",
+        ],
+    },
     // Of the menu of the title (U7).
     Theme {
         name: "appearance",
@@ -131,6 +142,7 @@ fn title_of(theme: &Theme) -> String {
         "copy-path" => t!("menus.themes.copy_path"),
         "refactor" => t!("menus.themes.refactor"),
         "open-in" => t!("menus.themes.open_in"),
+        "mark-directory" => t!("menus.themes.mark_directory"),
         "appearance" => t!("menus.themes.appearance"),
         "behavior" => t!("menus.themes.behavior"),
         name => name.into(),
@@ -368,8 +380,17 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
         .filter(|entry| {
             open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
         });
-    let added = entries.map(|entry| {
+    let element = context.element().map(|element| vec![element.to_owned()]);
+    let selected = match context.elements() {
+        [] => element.unwrap_or_default(),
+        several => several.to_vec(),
+    };
+    let added = entries.map(|mut entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
+        if let Some((title, does)) = marks::item(&s.tool_windows.marks, &entry.command, &selected) {
+            entry.title = title;
+            entry.is_available &= does;
+        }
         let mark = entry.setting.map(|setting| project.settings.get(setting));
         Added {
             group: entry.group,

@@ -24,7 +24,7 @@ use super::{
         splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
-    copy, open_in,
+    copy, marks, open_in,
 };
 use crate::{
     menus::model::Theme,
@@ -152,5 +152,6 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
     let of_the_rows = of_the_rows.chain(crate::tool_windows::list_of_new());
     let commands = copy::contributions().into_iter().chain(of_the_rows);
     let commands = commands.chain(open_in::contributions());
+    let commands = commands.chain(marks::contributions());
     commands.chain(items).collect()
 }

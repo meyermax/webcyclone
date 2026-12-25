@@ -37,7 +37,10 @@ use super::{
 };
 use crate::{
     code_preview::beside,
-    editor::refactor::dragged,
+    editor::{
+        menu::marks::{Mark, Marks},
+        refactor::dragged,
+    },
     icons,
     look::{
         CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, PADDING, PLATE_MARGIN, PLATE_RADIUS,
@@ -77,6 +80,8 @@ pub const PLATE_ID: &str = "plate";
 pub const ROW_ICON_ID: &str = "icon";
 pub const BUSY_ID: &str = "busy";
 pub const DETAIL_ID: &str = "detail";
+/// What a directory is: a library, or as the person marked it (U36).
+pub const KIND_ID: &str = "kind";
 pub const ACTIONS_ID: &str = "actions";
 pub const MINIMIZE_ID: &str = "hide";
 
@@ -569,6 +574,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 is_excluded,
                 panel.searched().unwrap_or_default(),
                 levels,
+                &s.tool_windows.marks,
                 look,
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
@@ -620,12 +626,17 @@ fn element_row(
     is_excluded: bool,
     searched: &str,
     levels: options::Levels,
+    marks: &Marks,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
     let path = element.path.as_deref();
     let state = statuses::state(statuses, path);
     let outside = statuses::outside(statuses, path, element.is_directory());
+    let is_left_out = |path: &str| marks.is_excluded(path, element.is_directory());
+    let outside = outside.or_else(|| path.is_some_and(is_left_out).then_some(Outside::Excluded));
+    let mark = path.filter(|_| element.is_directory());
+    let mark = mark.and_then(|path| marks.of(path)).map(Mark::words);
     let is_cut = cut.is_some_and(|cut| cut.lines().any(|cut| path == Some(cut)));
     let mut plate = row()
         .key(format!("{key}/{PLATE_ID}"))
@@ -706,10 +717,14 @@ fn element_row(
         label = label.font(TextStyle::new(TEXT_SIZE, 700.));
     }
     plate = plate.child(label);
-    if outside == Some(Outside::LibraryRoot) {
-        let words = t!("tool_windows.library_root").into_owned();
+    let library = (outside == Some(Outside::LibraryRoot))
+        .then(|| t!("tool_windows.library_root").into_owned());
+    // What the directory is, after its name.
+    let kind = library.or(mark);
+    if let Some(words) = &kind {
         plate = plate.child(
-            text(words)
+            text(words.clone())
+                .key(format!("{key}/{KIND_ID}"))
                 .color(look.muted())
                 .ml(8.)
                 .truncate()
@@ -744,7 +759,7 @@ fn element_row(
     }
     // What the color and the mark say, for whoever does not see them (GIT-1).
     let excluded = is_excluded.then(|| t!("find_window.is_excluded").into_owned());
-    let description = description(state, element.busy, outside, is_cut);
+    let description = description(state, element.busy, kind, is_cut);
     if let Some(description) = description.or(excluded) {
         row = row.description(description);
     }
@@ -826,17 +841,15 @@ fn label_of(element: &Element, searched: &str, look: &Look) -> El {
 fn description(
     state: Option<webcyclone_core::api::vcs::FileState>,
     busy: bool,
-    outside: Option<Outside>,
+    kind: Option<String>,
     is_cut: bool,
 ) -> Option<String> {
     let status = state.map(statuses::name);
     let busy = busy.then(|| t!("tool_windows.busy").into_owned());
-    let library = (outside == Some(Outside::LibraryRoot))
-        .then(|| t!("tool_windows.library_root").into_owned());
     let cut = is_cut.then(|| t!("tool_windows.cut").into_owned());
     let parts: Vec<String> = status
         .into_iter()
-        .chain(library)
+        .chain(kind)
         .chain(busy)
         .chain(cut)
         .collect();

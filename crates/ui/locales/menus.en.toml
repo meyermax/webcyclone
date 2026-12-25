@@ -4,6 +4,7 @@ new = "New"
 copy_path = "Copy Path/Reference"
 refactor = "Refactor"
 open_in = "Open In"
+mark_directory = "Mark Directory As"
 appearance = "Appearance"
 behavior = "Behavior"
 

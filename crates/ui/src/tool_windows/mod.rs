@@ -57,14 +57,14 @@ pub use speed_search::{SPEED_SEARCH, search_key};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
 pub use view::{
-    ACTIONS_ID, BUSY_ID, DETAIL_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
+    ACTIONS_ID, BUSY_ID, DETAIL_ID, KIND_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
     content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
 };
 pub(crate) use view::{check_box, expand};
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor::language::windows::FIND_WINDOW,
+    editor::{language::windows::FIND_WINDOW, menu::marks::Marks},
     key_contexts,
     plugin::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, NEXT_TOOL_WINDOW_TAB,
@@ -99,6 +99,8 @@ pub struct ToolWindows {
     cut: Option<String>,
     /// How the levels of the trees look (U7).
     levels: options::Levels,
+    /// What the directories are marked as (U36).
+    marks: Marks,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
@@ -124,6 +126,11 @@ impl ToolWindows {
             answers: Some(answers),
             ..Self::default()
         }
+    }
+
+    /// What the directories are marked as (U36).
+    pub fn marks(&self) -> &Marks {
+        &self.marks
     }
 
     /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
@@ -431,6 +438,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let levels = options::Levels::of(&project);
     changed |= std::mem::replace(&mut s.tool_windows.levels, levels) != levels;
+    if let Some(marks) = s.tool_windows.marks.read(&project) {
+        s.tool_windows.marks = marks;
+        changed = true;
+    }
     // Who went elsewhere looks for nothing any more (U6).
     let places = &s.shell.places;
     for (id, panel) in &mut s.tool_windows.panels {

@@ -99,6 +99,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("plugins", None),
     ("version-control", None),
     ("git", Some("version-control")),
+    ("directories", None),
     ("languages", None),
     ("typescript", Some("languages")),
     ("tools", None),
@@ -150,6 +151,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
         "git" => t!("settings_pages.git"),
+        "directories" => t!("settings_pages.directories"),
         "languages" => t!("settings_pages.languages"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
@@ -527,6 +529,17 @@ const PLACES: &[(&str, &[Group])] = &[
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
     ("git", &[("", &["git.path"])]),
+    (
+        "directories",
+        &[(
+            "",
+            &[
+                "search.excluded",
+                "editor.test-directories",
+                "editor.resource-directories",
+            ],
+        )],
+    ),
     (
         "typescript",
         &[(

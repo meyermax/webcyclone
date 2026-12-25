@@ -1,4 +1,4 @@
-//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177), Open In (U35, 0189). What they are is in
+//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177), Open In (U35, 0189), Mark Directory As (U36). What they are is in
 //! `crate::editor::menu`.
 
 use rune::{PointerPress, Tx};
@@ -26,6 +26,7 @@ pub(super) const PART: Part = Part {
     run: |s, command, args, tx| {
         menu::copy::run(s, command, tx)
             .or_else(|| menu::open_in::run(s, command, args, tx))
+            .or_else(|| menu::marks::run(s, command, args))
             .or_else(|| tool_windows::run_for_the_rows(s, command, tx).then_some(Ok(())))
     },
     key: menu::view::key,

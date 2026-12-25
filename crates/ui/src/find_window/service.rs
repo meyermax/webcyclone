@@ -148,6 +148,13 @@ impl Service {
         }
     }
 
+    /// Which files are tests from now on (U36).
+    pub fn tests_are(&self, tests: &Arc<Tests>) {
+        if self.searches().tests_are(tests) {
+            self.redraw();
+        }
+    }
+
     /// Reads what the rows of a tab need besides the places.
     async fn learn(&self, tab: u64) {
         let Some((found, round, unknown, before)) = self.searches().get(tab).map(|search| {
