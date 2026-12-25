@@ -491,8 +491,27 @@ pub(crate) fn expand_all(s: &mut State, window: &str) {
     }
 }
 
+/// The commands of the plugin of the editor about the rows: the search in them, New ▸ and the menu "⋮" of the window
+/// Project. A key and a menu run them alike, so the part `menu` of the editor hands them on. `false`: it is another one.
+pub(crate) fn run_for_the_rows(s: &mut State, command: &str, tx: &mut Tx) -> bool {
+    match command {
+        NEW_IN_PROJECT => menu::open_new(s, tx),
+        SPEED_SEARCH => {
+            let last = s.shell.places.last().map(str::to_owned);
+            if let Some(id) = last
+                && let Some(panel) = s.tool_windows.panels.get_mut(&id)
+            {
+                panel.open_search();
+                take_focus(s, &id, tx);
+            }
+        }
+        command => return options::run(s, command),
+    }
+    true
+}
+
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
-/// tabs of the content) and the search in their rows.
+/// tabs of the content).
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     if [NEXT_TOOL_WINDOW_TAB, PREVIOUS_TOOL_WINDOW_TAB].contains(&command)
         && s.shell.places.last() == Some(FIND_WINDOW)
@@ -504,13 +523,6 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             -1
         };
         crate::find_window::step_tab(s, by, tx);
-        return Done::Did(Ok(()));
-    }
-    if options::run(s, command) {
-        return Done::Did(Ok(()));
-    }
-    if command == NEW_IN_PROJECT {
-        menu::open_new(s, tx);
         return Done::Did(Ok(()));
     }
     let tool_windows = &mut s.tool_windows;
@@ -533,14 +545,6 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         COLLAPSE_ALL => {
             if let Some(panel) = focused {
                 panel.collapse_all(&requester);
-            }
-            Done::Did(Ok(()))
-        }
-        SPEED_SEARCH => {
-            if let Some(panel) = focused {
-                panel.open_search();
-                let id = panel.id().to_owned();
-                take_focus(s, &id, tx);
             }
             Done::Did(Ok(()))
         }

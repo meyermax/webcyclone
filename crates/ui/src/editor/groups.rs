@@ -243,6 +243,10 @@ pub(super) fn undone(editor: &mut Editor, id: u64) {
 
 /// Undo in the window Project (N17, U34): what was done with the files last, if it was the last refactoring.
 pub(super) fn undo_of_the_files(editor: &mut Editor) {
+    // The person still answers the question of the step before.
+    if !editor.deleting.is_empty() {
+        return;
+    }
     for group in editor.groups.take_the_files(None) {
         if !group.made.is_empty() {
             ask_to_unmake(editor, &group.made);

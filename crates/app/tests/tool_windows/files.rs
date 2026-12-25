@@ -4,7 +4,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use rune::{ClipboardContent, Mods, PhysicalInput, Runtime, clipboard::MemoryClipboard};
@@ -24,8 +24,7 @@ use webcyclone_ui::{
         press_keys, settle, shown_in_menu, type_text, wait_until,
     },
     tool_windows::{
-        NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, submenu_key,
-        view::rows_key,
+        NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, rows_key, submenu_key,
     },
 };
 
@@ -44,8 +43,13 @@ fn window() -> Window {
 }
 
 fn window_of(project: TestProject) -> Window {
+    window_with(project, "")
+}
+
+/// With more settings of the editor.
+fn window_with(project: TestProject, settings: &str) -> Window {
     let project = project
-        .settings("[editor]\nautosave = false\n")
+        .settings(&format!("[editor]\nautosave = false\n{settings}"))
         .file("src/a/deep.ts", "let d;\n")
         .file("lib/util.ts", "let u;\n")
         .file("notes.txt", "n\n");
@@ -62,6 +66,13 @@ fn window_of(project: TestProject) -> Window {
         window.until_row(child);
     }
     window
+}
+
+/// Without the links on the way: the directory of a test has one on macOS.
+fn real(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let paths = paths.iter();
+    let paths = paths.map(|path| path.canonicalize().expect("the file is there"));
+    paths.collect()
 }
 
 impl Window {
@@ -230,7 +241,12 @@ impl Window {
         while !done(self) {
             assert!(Instant::now() < deadline, "waited in vain: {what}");
             press_keys(&mut self.rt, "cmd-z");
-            settle(&mut self.rt, 5);
+            // One more press would take back the step before it.
+            let pressed = Instant::now();
+            while !done(self) && pressed.elapsed() < Duration::from_secs(1) {
+                settle(&mut self.rt, 1);
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 
@@ -769,15 +785,9 @@ fn u33_copied_rows_are_files_for_the_other_programs() {
             content.is_some_and(|content| content.files().len() == 2)
         });
         let content = window.clipboard.content().unwrap();
-        let ends = |path: &Path| {
-            let root = window.project.root();
-            let path = path.strip_prefix(root.canonicalize().unwrap());
-            let path = path.map_or_else(|_| String::new(), |path| path.display().to_string());
-            path
-        };
-        let files = content.files().iter().map(|file| file.canonicalize());
-        let files: Vec<String> = files.map(|file| ends(&file.unwrap())).collect();
-        assert_eq!(files, ["src/a/deep.ts", "notes.txt"], "{keys}");
+        let root = window.project.root();
+        let expected = ["src/a/deep.ts", "notes.txt"].map(|path| root.join(path));
+        assert_eq!(real(content.files()), real(&expected), "{keys}");
         let lines: Vec<&Path> = content.text().lines().map(Path::new).collect();
         assert_eq!(lines, content.files(), "{keys}");
     }
@@ -918,12 +928,6 @@ fn u33_rows_are_dragged_out_of_the_window() {
     let out = window.rt.take_drag_out().expect("the system drags it");
     let root = window.project.root();
     let files = ["src/a/deep.ts", "notes.txt"].map(|path| root.join(path));
-    let real = |paths: &[PathBuf]| -> Vec<PathBuf> {
-        paths
-            .iter()
-            .map(|path| path.canonicalize().unwrap())
-            .collect()
-    };
     assert_eq!(real(out.item.paths()), real(&files));
 }
 
@@ -1411,10 +1415,9 @@ fn u7_one_press_opens_a_file_or_a_directory() {
 #[test]
 fn u11_several_rows_are_dragged_into_a_directory() {
     let project = support::project()
-        .settings("[editor]\nupdate-imports = \"always\"\n")
         .file("one.txt", "1\n")
         .file("two.txt", "2\n");
-    let mut window = window_of(project);
+    let mut window = window_with(project, "update-imports = \"always\"\n");
     window.select("one.txt");
     window.press_with(also(), "two.txt");
     window.press_with(also(), "lib/util.ts");

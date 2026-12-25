@@ -2,7 +2,8 @@
 //! everything: no menu of the system, so that a test without a screen sees it and a reader of the screen reads a menu.
 
 use rune::{
-    Align, El, Key, KeyEvent, PointerButton, PointerEvent, Side, TextStyle, Tx, col, el, row, text,
+    Align, El, Key, KeyEvent, PointerButton, PointerEvent, PointerPress, Side, TextStyle, Tx, col,
+    el, row, text,
 };
 use webcyclone_view_api::{Glyph, Look, Says as _};
 
@@ -261,14 +262,9 @@ fn rows(
                 row.on_press(move |s: &mut State, _: &mut Tx| points(s))
             }
         };
-        // The pointer over a gray item closes the submenu of another line too.
-        plate = plate.child(row.on_hover_change(
-            move |s: &mut State, is_over: bool, _: &mut Tx| {
-                if is_over {
-                    points(s);
-                }
-            },
-        ));
+        // The pointer over a gray item closes the submenu of another line too. A menu that opens under a pointer that rests
+        // keeps the line it opened with.
+        plate = plate.child(row.on_pointer_move(move |s: &mut State, _: PointerPress| points(s)));
     }
     plate
 }

@@ -215,7 +215,7 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "—",
         "Reopen Closed Tab",
         "—",
-        "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
+        "Open In ▸ Reveal in Finder, Associated Application, File Path… ⌥⌘F12, GitHub or GitLab",
     ];
     assert_eq!(menu_of(&mut rt, "src/a.ts"), of_the_first);
     assert_eq!(front(&rt), "c.ts");
@@ -1389,6 +1389,10 @@ fn n0_the_file_that_was_chosen_last_is_shown_whatever_comes_first() {
         for asked in asked {
             crate::editor::take(s, asked, tx);
         }
+    });
+    // The file is read in a task of the project.
+    wait_until(&mut rt, "the file is shown", |s| {
+        s.editor.named("c.ts").is_some()
     });
     settle(&mut rt, 10);
     assert_eq!(

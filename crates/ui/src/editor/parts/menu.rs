@@ -4,7 +4,7 @@
 use rune::{PointerPress, Tx};
 
 use super::Part;
-use crate::{editor::menu, window::State};
+use crate::{editor::menu, tool_windows, window::State};
 
 /// What the part keeps for the window.
 #[derive(Default)]
@@ -24,7 +24,9 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/menu.en.toml"),
     contributions: menu::items::contributions,
     run: |s, command, args, tx| {
-        menu::copy::run(s, command, tx).or_else(|| menu::open_in::run(s, command, args, tx))
+        menu::copy::run(s, command, tx)
+            .or_else(|| menu::open_in::run(s, command, args, tx))
+            .or_else(|| tool_windows::run_for_the_rows(s, command, tx).then_some(Ok(())))
     },
     key: menu::view::key,
     poll: menu::copy::poll,
