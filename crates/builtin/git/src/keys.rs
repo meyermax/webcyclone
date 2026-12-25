@@ -12,9 +12,9 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree, branch_list,
+    actions, branch_actions as tree, branch_list, branch_options,
     commit::commands as commit,
-    confirm, conflicts,
+    confirm, conflicts, delete,
     diff::{commands as diff, compare},
     files, history,
     log::commands as log,
@@ -169,6 +169,14 @@ pub const WRITES: &[&str] = &[
     smart::SMART,
     smart::FORCE,
     smart::KEEP,
+    // What a branch tracks (G32).
+    branch_options::TRACK,
+    branch_options::UNTRACK_RENAMED,
+    // Deleting a branch and the way back (G3).
+    delete::RESTORE,
+    delete::RESTORE_ON_SERVER,
+    delete::DELETE_TRACKED,
+    delete::DELETE_FOLLOWERS,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -294,6 +302,21 @@ pub(crate) const KEYS: &[Keys] = &[
         &["cmd-d"],
         &["ctrl-d"],
         Some(tree::KEYS_IN_THE_TREE),
+    ),
+    // The name of a branch is renamed and copied as the one of a file is (G32).
+    keys(
+        tree::RENAME,
+        "refactor.rename",
+        &["f2", "shift-f6"],
+        &["f2", "shift-f6"],
+        Some(tree::KEYS_IN_THE_TREE),
+    ),
+    keys(
+        tree::COPY_NAME,
+        "edit.copy",
+        &["cmd-c"],
+        &["ctrl-c"],
+        Some(tree::KEYS_IN_THE_LOG),
     ),
     // The window Push Commits (G24, docs/decisions/0199): the default button of a dialog of the reference, its Edit Target
     // and Show Diff, and Escape.

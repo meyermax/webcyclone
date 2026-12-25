@@ -218,9 +218,12 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "—",
         "Update",
         "Push…",
+        "Tracked Branch…",
         "—",
         "Rename…",
         "Delete",
+        "—",
+        "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
     escape(&mut rt);
@@ -233,9 +236,12 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "—",
         "Update",
         "Push…",
+        "Tracked Branch…",
         "—",
         "Rename…",
         "Delete (gray)",
+        "—",
+        "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
     escape(&mut rt);
@@ -249,6 +255,10 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "—",
         "Rebase 'main' onto 'origin/main'",
         "Merge 'origin/main' into 'main'",
+        "—",
+        "Delete on the Server…",
+        "—",
+        "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
     escape(&mut rt);
