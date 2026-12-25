@@ -297,12 +297,14 @@ fn of_the_selected(s: &State) -> Vec<Line> {
     };
     let has_tests = selected.is_some_and(|run| matches!(run.kind, Kind::Tests(_)));
     let is_temporary = selected.is_some_and(|run| run.is_temporary);
+    // A file of WebStorm would bring it back.
+    let is_ours = selected.is_some_and(|run| !run.is_of_webstorm);
     vec![
         item(COVER, t!("editor.runs.cover"), has_tests),
         Line::Separator,
         item(plugin::EDIT, t!("editor.runs.commands.edit"), true),
         item(SAVE, t!("editor.runs.save"), is_temporary),
-        item(DELETE, t!("editor.runs.delete"), selected.is_some()),
+        item(DELETE, t!("editor.runs.delete"), is_ours),
     ]
 }
 
