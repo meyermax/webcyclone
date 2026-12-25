@@ -1,6 +1,6 @@
 //! What the panel looks up of the only selected commit once its details are there (G13, docs/decisions/0197): the
-//! branches and the tags that have it, what its signature is worth, and the issues of Jira that its message names (G55). The answers of another commit are dropped with
-//! what waited for them.
+//! branches and the tags that have it, what its signature is worth, and the issues of Jira that its message names (G55,
+//! docs/decisions/0200). The answers of another commit are dropped with what waited for them.
 
 use std::sync::Arc;
 
