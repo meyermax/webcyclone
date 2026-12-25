@@ -1,0 +1,234 @@
+//! The debugger with the real Node.js, on a program in a folder of the test. Node.js 22 or newer has to be in `PATH`, so
+//! these are not a part of the usual run: what they found is written down in the shapes of the other tests.
+
+use std::{
+    fs,
+    process::{Child, Command, Stdio},
+};
+
+use futures_lite::future::block_on;
+
+use super::{session::wait_for, *};
+
+struct Run {
+    place: tempfile::TempDir,
+    root: PathBuf,
+    session: Session,
+    program: Option<Child>,
+}
+
+impl Run {
+    fn new(files: &[(&str, &str)], breakpoints: &[(&str, u32)]) -> Self {
+        let place = tempfile::tempdir().unwrap();
+        // The inspector tells of the real path, and the one of a temporary folder has a link in it.
+        let root = place.path().canonicalize().unwrap().join("the project");
+        for (name, text) in files {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let breakpoints = breakpoints.iter().enumerate();
+        let breakpoints = breakpoints.map(|(id, (file, line))| {
+            Breakpoint::new(id as u64, root.join(file), Spot::new(*line, 0))
+        });
+        let wanted = Wanted {
+            root: root.clone(),
+            breakpoints: breakpoints.collect(),
+            ..Wanted::default()
+        };
+        let (said, _) = async_channel::unbounded();
+        let folder = place.path().join("a session");
+        let session = Session::start(folder, wanted, said, || {}).unwrap();
+        Self {
+            place,
+            root,
+            session,
+            program: None,
+        }
+    }
+
+    fn starts(&mut self, file: &str) {
+        let program = Command::new("node")
+            .arg(file)
+            .current_dir(&self.root)
+            .envs(self.session.environment(""))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        self.program = Some(program.expect("Node.js in PATH"));
+    }
+
+    /// Waits for the next stop after the `number` first ones of a thread: the thread, and where it stands.
+    fn stands(&self, number: u64) -> (ThreadKey, String) {
+        wait_for("a stop", || {
+            let threads = self.session.threads().into_iter();
+            let mut stops = threads.filter_map(|thread| Some((thread.key, thread.stop?)));
+            let (key, stop) = stops.find(|(_, stop)| stop.number == number)?;
+            let Place::File(path, at) = &stop.frames[0].place else {
+                panic!("{:?}", stop.frames[0]);
+            };
+            let path = path.strip_prefix(&self.root).unwrap_or(path);
+            Some((key, format!("{}:{}", path.display(), at.line + 1)))
+        })
+    }
+
+    fn ends(mut self) -> String {
+        let program = self.program.take().unwrap();
+        let output = program.wait_with_output().unwrap();
+        assert!(self.place.path().exists());
+        String::from_utf8(output.stdout).unwrap()
+    }
+}
+
+const MAIN: &str = "import { add } from './b.ts';
+interface Cart { items: number[] }
+function total(cart: Cart): number {
+  let sum = 0;
+  for (const item of cart.items) sum = add(sum, item);
+  return sum;
+}
+console.log(total({ items: [1, 2] }));
+";
+const ADD: &str = "export function add(a: number, b: number): number {
+  const c = a + b;
+  return c;
+}
+";
+
+/// R7: TypeScript as Node.js runs it: a stop in a module, the steps, a value, the end of the program.
+#[test]
+#[ignore = "needs Node.js"]
+fn r7_real_a_program_in_typescript() {
+    let mut run = Run::new(
+        &[
+            ("a.ts", MAIN),
+            ("b.ts", ADD),
+            ("package.json", r#"{"type":"module"}"#),
+        ],
+        &[("b.ts", 1)],
+    );
+    run.starts("a.ts");
+    let (thread, at) = run.stands(1);
+    assert_eq!(at, "b.ts:2");
+    let stop = run.session.threads().remove(0).stop.unwrap();
+    let functions: Vec<&str> = stop
+        .frames
+        .iter()
+        .map(|frame| frame.function.as_str())
+        .collect();
+    assert_eq!(functions[..2], ["add", "total"]);
+    let params = json!({"callFrameId": stop.frames[0].id, "expression": "a + b * 10"});
+    let value = block_on(
+        run.session
+            .ask(&thread, "Debugger.evaluateOnCallFrame", params),
+    );
+    assert_eq!(value.unwrap()["result"]["value"], 10);
+    for (number, (go, expected)) in [
+        (Go::Over, "b.ts:3"),
+        (Go::Out, "a.ts:5"),
+        (Go::Into, "b.ts:2"),
+        (Go::To(run.root.join("a.ts"), Spot::new(5, 0)), "a.ts:6"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        run.session.go(&thread, go.clone());
+        assert_eq!(run.stands(number as u64 + 2).1, expected, "{go:?}");
+    }
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "3\n");
+}
+
+/// R7: CommonJS that a compiler made, with its map: the breakpoint is in the source; a step over a `require` comes to the
+/// next line, and what was loaded has its breakpoints.
+#[test]
+#[ignore = "needs Node.js"]
+fn r7_real_a_program_that_was_compiled() {
+    let source = "enum Kind { One, Two }\n\nexport class Shop {\n  constructor(private readonly name: string) {}\n  \
+        greet(kind: Kind): string {\n    const word = kind === Kind.One ? 'one' : 'two';\n    \
+        return `${this.name} ${word}`;\n  }\n}\nconsole.log(new Shop('s').greet(Kind.Two));\n";
+    let made = "'use strict';\nvar Kind;\n(function (Kind) { Kind[Kind[\"One\"] = 0] = \"One\"; })(Kind || (Kind = {}));\n\
+        class Shop {\n    constructor(name) { this.name = name; }\n    greet(kind) {\n        \
+        const word = kind === Kind.One ? 'one' : 'two';\n        return `${this.name} ${word}`;\n    }\n}\n\
+        console.log(new Shop('s').greet(Kind.Two));\n//# sourceMappingURL=c.js.map\n";
+    let map = r#"{"version":3,"sources":["../src/c.ts"],"names":[],"mappings":";AAAA;AAAA;AAEA;IACE;IACA;QACE;QACA;IACF;AACF;AACA;"}"#;
+    let main =
+        "'use strict';\nconst one = 1;\nconst c = require('./dist/c.js');\nconsole.log(one);\n";
+    let files = [
+        ("src/c.ts", source),
+        ("dist/c.js", made),
+        ("dist/c.js.map", map),
+        ("main.js", main),
+    ];
+    let mut run = Run::new(&files, &[("main.js", 1), ("src/c.ts", 5)]);
+    run.starts("main.js");
+    let (thread, at) = run.stands(1);
+    assert_eq!(at, "main.js:2");
+    run.session.go(&thread, Go::Over);
+    assert_eq!(run.stands(2).1, "main.js:3");
+    run.session.go(&thread, Go::Over);
+    assert_eq!(run.stands(3).1, "src/c.ts:6");
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "s two\n1\n");
+
+    // Without the breakpoint in it the step comes to its end.
+    let mut run = Run::new(&files, &[("main.js", 2), ("src/c.ts", 90)]);
+    run.starts("main.js");
+    let (thread, at) = run.stands(1);
+    assert_eq!(at, "main.js:3");
+    run.session.go(&thread, Go::Over);
+    assert_eq!(run.stands(2).1, "main.js:4");
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "s two\n1\n");
+}
+
+/// R7, RN-56: a step into `emit` comes to the listener; a step into a library to the function that it was given.
+#[test]
+#[ignore = "needs Node.js"]
+fn r7_real_a_step_into_the_code_of_others() {
+    let main = "'use strict';\nconst lib = require('lib');\nconst { EventEmitter } = require('node:events');\n\
+        const e = new EventEmitter();\ne.on('x', () => {\n  e.y = 1;\n});\ne.emit('x');\n\
+        lib.each([1], x => {\n  e.z = x;\n});\n";
+    let lib = "'use strict';\nexports.each = (list, f) => {\n  for (const x of list) f(x);\n};\n";
+    let files = [("main.js", main), ("node_modules/lib/index.js", lib)];
+    let mut run = Run::new(&files, &[("main.js", 7), ("main.js", 8)]);
+    run.starts("main.js");
+    let (thread, at) = run.stands(1);
+    assert_eq!(at, "main.js:8");
+    run.session.go(&thread, Go::Into);
+    assert_eq!(run.stands(2).1, "main.js:6");
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.stands(3).1, "main.js:9");
+    run.session.go(&thread, Go::Into);
+    assert_eq!(run.stands(4).1, "main.js:10");
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "");
+}
+
+/// R12, RN-63: a process that the program starts and a worker are threads of the same session.
+#[test]
+#[ignore = "needs Node.js"]
+fn r12_real_the_processes_and_the_workers() {
+    let main = "import { fork } from 'node:child_process';\nimport { Worker } from 'node:worker_threads';\n\
+        const end = it => new Promise(done => it.once('exit', done));\n\
+        await end(new Worker(new URL('./w.mjs', import.meta.url)));\n\
+        await end(fork(new URL('./c.cjs', import.meta.url).pathname.replaceAll('%20', ' ')));\nconsole.log('end');\n";
+    let files = [
+        ("main.mjs", main),
+        ("w.mjs", "const w = 1;\nconsole.log(w);\n"),
+        ("c.cjs", "const c = 1;\nconsole.log(c);\n"),
+    ];
+    let mut run = Run::new(&files, &[("w.mjs", 1), ("c.cjs", 1)]);
+    run.starts("main.mjs");
+    let (worker, at) = run.stands(1);
+    assert_eq!((at.as_str(), worker.thread.is_empty()), ("w.mjs:2", false));
+    run.session.go(&worker, Go::Resume);
+    let child = wait_for("the child", || {
+        let threads = run.session.threads().into_iter();
+        let mut stops = threads.filter(|it| it.stop.is_some() && it.key.process != worker.process);
+        stops.next()
+    });
+    assert_eq!(child.name, "c.cjs");
+    run.session.go(&child.key, Go::Resume);
+    assert_eq!(run.ends(), "1\n1\nend\n");
+}
