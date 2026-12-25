@@ -55,6 +55,7 @@ use super::{
 use crate::messages::Messages;
 
 pub mod question;
+pub(crate) mod several;
 pub(in crate::editor) mod tabs;
 
 /// Makes an empty file (`path`), with the directories above it, and opens it.
