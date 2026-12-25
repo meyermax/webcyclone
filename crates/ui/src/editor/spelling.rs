@@ -510,7 +510,8 @@ fn codes(text: &str) -> Vec<Range<usize>> {
             }
         } else if fence.is_none() {
             let marks: Vec<usize> = line.match_indices('`').map(|(mark, _)| at + mark).collect();
-            codes.extend(marks.chunks_exact(2).map(|pair| pair[0]..pair[1] + 1));
+            let pairs = marks.as_chunks::<2>().0.iter();
+            codes.extend(pairs.map(|pair| pair[0]..pair[1] + 1));
         }
     }
     codes.extend(fence.map(|from| from..text.len()));
