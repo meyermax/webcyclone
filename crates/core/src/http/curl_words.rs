@@ -328,6 +328,12 @@ pub fn to_curl(request: &Outgoing) -> String {
     if !request.tags.no_redirect {
         lines.push("--location".to_owned());
     }
+    if let Some((user, password)) = &request.way.digest {
+        lines.push(format!(
+            "--digest --user {}",
+            quoted(&format!("{user}:{password}"))
+        ));
+    }
     for (name, value) in &request.headers {
         // curl takes a header without a value away, and one with `;` has none.
         let header = match value.is_empty() {

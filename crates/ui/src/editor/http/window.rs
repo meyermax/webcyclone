@@ -22,12 +22,12 @@ use webcyclone_core::{
         themes::ColorRole,
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     },
-    http::{Answer, LONGEST_ANSWER, pretty_json},
+    http::{self, Answer, Imported, LONGEST_ANSWER, pretty_json},
     write_whole,
 };
 use webcyclone_view_api::{Look, NativeView, NativeViews, UI_TEXT_SIZE};
 
-use super::client::{Answers, Entry, Outcome};
+use super::client::{Answers, Checked, Entry, Outcome, Side};
 use crate::{
     editor::{code, kinds::picture::is_picture, language::tools::say, plugin::PLUGIN},
     project::Project,
@@ -46,7 +46,8 @@ pub const HEADERS_TAB: &str = "http-tab-headers";
 pub const OPEN: &str = "http-open-body";
 pub const CANCEL_BUTTON: &str = "http-cancel";
 pub const PICTURE: &str = "http-picture";
-pub const NOT_RUN: &str = "http-scripts";
+pub const TESTS_TAB: &str = "http-tab-tests";
+pub const TESTS: &str = "http-tests";
 /// More lines of a body are not drawn: the whole of it opens in the editor.
 const LINES: usize = 2_000;
 const LIST: f32 = 220.;
@@ -141,6 +142,38 @@ pub(super) fn open_a_new_file(s: &mut State) {
     open_a_file_with(s, "### New Request\nGET http://localhost\n".to_owned());
 }
 
+/// The file of Postman in front as files of the client: the requests beside the others outside of the project, an
+/// environment as the texts of its two files. A person looks at them and puts them where they belong.
+pub(super) fn import_postman(s: &mut State) {
+    let Some(text) = s.editor.front().map(|tab| tab.snapshot.clone()) else {
+        return;
+    };
+    match http::from_postman(&text) {
+        Ok(Imported::Collection { text, scripts }) => {
+            if scripts > 0 {
+                let words = t!("editor.http.left_out", count = scripts);
+                say(&mut s.editor, words.into_owned());
+            }
+            open_a_file_with(s, text);
+        }
+        Ok(Imported::Environment { open, private }) => {
+            let run = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+            let run = run.unwrap_or_default().as_millis();
+            let files = [Some(open), private].into_iter().zip(http::FILES);
+            for (text, name) in files.filter_map(|(text, name)| Some((text?, name))) {
+                write_and_open(s, move |directory| {
+                    let own = directory.join(format!("postman-{run}"));
+                    (own.join(name), text.into_bytes())
+                });
+            }
+        }
+        Err(reason) => {
+            let words = t!("editor.http.no_postman", reason = reason);
+            say(&mut s.editor, words.into_owned());
+        }
+    }
+}
+
 /// The same with this text.
 pub fn open_a_file_with(s: &mut State, text: String) {
     write_and_open(s, |directory| {
@@ -163,6 +196,8 @@ fn write_and_open(s: &mut State, make: impl FnOnce(&Path) -> (PathBuf, Vec<u8>) 
         let made = make_directory(&directory);
         forget_the_old_answers(&directory, SystemTime::now());
         let (path, bytes) = make(&directory);
+        // The directory of a file may be a new one inside of it.
+        let made = made.and_then(|()| path.parent().map_or(Ok(()), fs::create_dir_all));
         let written = made.and_then(|()| {
             let partial = path.with_extension("partial");
             write_whole(&path, &partial, &bytes)
@@ -267,17 +302,21 @@ struct View {
 }
 
 impl View {
-    fn content(&self, entry: &Entry, shows_headers: bool, look: &Look) -> El {
+    fn content(&self, entry: &Entry, side: Side, look: &Look) -> El {
         let answer = match &entry.outcome {
             Outcome::Waiting => return col().w_full(),
             Outcome::Failed(reason) => return note(reason.clone(), look),
             Outcome::Answered(answer) => answer,
         };
-        let picture = match shows_headers {
-            true => None,
-            false => self.picture(entry.id, answer),
-        };
-        picture.unwrap_or_else(|| content(answer, entry.id, shows_headers, look))
+        let checked = entry.checked.as_ref();
+        match (side, checked) {
+            (Side::Tests, Some(checked)) => tests(checked, look),
+            (Side::Headers, _) => content(answer, entry.id, true, look),
+            _ => {
+                let picture = self.picture(entry.id, answer);
+                picture.unwrap_or_else(|| content(answer, entry.id, false, look))
+            }
+        }
     }
 
     /// The body of an answer that is a picture.
@@ -345,12 +384,8 @@ impl NativeView for View {
             .grow(1.)
             .h_full()
             .min_w(0.)
-            .child(head(shown, answers.shows_headers, look))
-            .children(shown.has_scripts.then(|| {
-                let words = t!("editor.http.not_run").into_owned();
-                note(words, look).key(NOT_RUN)
-            }))
-            .child(self.content(shown, answers.shows_headers, look));
+            .child(head(shown, answers.side, look))
+            .child(self.content(shown, answers.side, look));
         row()
             .w_full()
             .h_full()
@@ -462,7 +497,7 @@ fn told(answer: &Answer) -> String {
 }
 
 /// The status over the answer, the two sides of it and what is done with it.
-fn head(entry: &Entry, shows_headers: bool, look: &Look) -> El {
+fn head(entry: &Entry, shown: Side, look: &Look) -> El {
     let button = |key: &'static str, title: String, is_on: bool| {
         let button = row()
             .key(key)
@@ -500,13 +535,28 @@ fn head(entry: &Entry, shows_headers: bool, look: &Look) -> El {
         .gap(4.)
         .center_y()
         .child(status);
-    let side = |key, title: String, headers: bool| {
-        button(key, title, shows_headers == headers).on_press(move |s: &mut State, _: &mut Tx| {
+    // Without its scripts an answer has no tests, whatever was shown of the one before.
+    let shown = match (shown, &entry.checked) {
+        (Side::Tests, None) => Side::Body,
+        (shown, _) => shown,
+    };
+    let side = |key, title: String, side: Side| {
+        button(key, title, shown == side).on_press(move |s: &mut State, _: &mut Tx| {
             let mut answers = answers(s);
-            answers.shows_headers = headers;
+            answers.side = side;
             answers.version += 1;
         })
     };
+    let tests = entry.checked.as_ref().map(|checked| {
+        let all = checked.tests.len();
+        let good = checked.tests.iter().filter(|test| test.error.is_none());
+        let title = match (all, &checked.error) {
+            (_, Some(_)) => t!("editor.http.tests_failed"),
+            (0, None) => t!("editor.http.tests"),
+            (all, None) => t!("editor.http.tests_of", good = good.count(), all = all),
+        };
+        side(TESTS_TAB, title.into_owned(), Side::Tests)
+    });
     match &entry.outcome {
         Outcome::Waiting => head.child(
             button(
@@ -518,12 +568,17 @@ fn head(entry: &Entry, shows_headers: bool, look: &Look) -> El {
         ),
         Outcome::Failed(_) => head,
         Outcome::Answered(_) => head
-            .child(side(BODY_TAB, t!("editor.http.body").into_owned(), false))
+            .child(side(
+                BODY_TAB,
+                t!("editor.http.body").into_owned(),
+                Side::Body,
+            ))
             .child(side(
                 HEADERS_TAB,
                 t!("editor.http.headers").into_owned(),
-                true,
+                Side::Headers,
             ))
+            .children(tests)
             .child(
                 button(
                     OPEN,
@@ -533,6 +588,47 @@ fn head(entry: &Entry, shows_headers: bool, look: &Look) -> El {
                 .on_press(|s: &mut State, _: &mut Tx| open_the_body(s)),
             ),
     }
+}
+
+/// What the scripts found, then what they wrote.
+fn tests(checked: &Checked, look: &Look) -> El {
+    let line = |words: String, color: Color| {
+        text(words.clone())
+            .role("listitem")
+            .label(words)
+            .color(color)
+            .wrap()
+    };
+    let bad = look.color(ColorRole::Error);
+    let error = checked.error.iter().map(|error| line(error.clone(), bad));
+    let tests = checked.tests.iter().map(|test| match &test.error {
+        None => line(
+            t!("editor.http.test_passed", name = test.name).into_owned(),
+            look.color(ColorRole::VcsAdded),
+        ),
+        Some(reason) => line(
+            t!("editor.http.test_failed", name = test.name, reason = reason).into_owned(),
+            bad,
+        ),
+    });
+    let log = checked
+        .log
+        .iter()
+        .map(|words| line(words.clone(), look.text()));
+    let all = col()
+        .key(TESTS)
+        .role("list")
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .px(12.)
+        .py(8.)
+        .gap(4.)
+        .scroll(ScrollSpec::default())
+        .children(error)
+        .children(tests)
+        .children(log);
+    scroll_bars::down(all, look).grow(1.).min_h(0.)
 }
 
 fn content(answer: &Answer, id: u64, shows_headers: bool, look: &Look) -> El {

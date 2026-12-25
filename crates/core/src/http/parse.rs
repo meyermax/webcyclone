@@ -349,7 +349,11 @@ fn body(lines: &[Line<'_>], text: &str, request: &mut Request) {
         } else if let Some(path) = said.strip_prefix("> ") {
             // The file of a script.
             close(&mut open, request);
-            request.after = (!path.trim().is_empty()).then(|| line.start..line.end());
+            if !path.trim().is_empty() {
+                let before = request.after.as_ref();
+                let start = before.map_or(line.start, |after| after.start);
+                request.after = Some(start..line.end());
+            }
         } else if let Some(path) = said.strip_prefix('<')
             && path.starts_with([' ', '@'])
             && !path.trim().is_empty()

@@ -1132,6 +1132,12 @@ pub const CLOSED: &[Closed] = &[
         "opens what a server answered the person",
         ASK,
     ),
+    clipboard("editor.http-copy-as-curl"),
+    asks(
+        "editor.http-import-postman",
+        "makes files for the person out of the ones of Postman",
+        ASK,
+    ),
     asks(
         "editor.http-new-file",
         "makes a file for the person to write requests in",

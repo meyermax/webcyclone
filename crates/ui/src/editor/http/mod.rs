@@ -10,6 +10,7 @@ pub mod language;
 #[cfg(test)]
 mod tests;
 pub mod window;
+pub(super) mod work;
 
 use std::sync::Arc;
 
@@ -28,6 +29,7 @@ use webcyclone_core::{
         errors::ApiError,
         languages::{Delimiters, Language},
         manifest::Contribution,
+        processes::Process,
     },
     http::{self, HttpFile},
 };
@@ -45,8 +47,12 @@ pub const ENVIRONMENT: &str = "editor.http-environment";
 pub const OPEN_BODY: &str = "editor.http-open-body";
 /// A file of requests outside of the project.
 pub const NEW_FILE: &str = "editor.http-new-file";
+/// The request the caret is in, with its values, as a command (R28).
+pub const COPY_AS_CURL: &str = "editor.http-copy-as-curl";
+/// The collection or the environment of Postman in front, as files of the client (R28).
+pub const IMPORT_POSTMAN: &str = "editor.http-import-postman";
 
-const COMMANDS: [(&str, &str, Option<&str>); 7] = [
+const COMMANDS: [(&str, &str, Option<&str>); 9] = [
     (SEND, "editor.http.commands.send", Some(IN_A_FILE)),
     (SEND_ALL, "editor.http.commands.send_all", Some(IN_A_FILE)),
     (CANCEL, "editor.http.commands.cancel", None),
@@ -57,9 +63,20 @@ const COMMANDS: [(&str, &str, Option<&str>); 7] = [
     ),
     (OPEN_BODY, "editor.http.commands.open_body", None),
     (NEW_FILE, "editor.http.commands.new_file", None),
+    (
+        COPY_AS_CURL,
+        "editor.http.commands.copy_as_curl",
+        Some(IN_A_FILE),
+    ),
+    (
+        IMPORT_POSTMAN,
+        "editor.http.commands.import_postman",
+        Some(IN_JSON),
+    ),
     (window::TOGGLE, "editor.http.commands.toggle", None),
 ];
 const IN_A_FILE: &str = "editor && editor-language == http";
+const IN_JSON: &str = "editor && editor-language == json";
 
 /// The keys of the elements over the text.
 pub const BAR: &str = "http-bar";
@@ -117,8 +134,11 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
-    let language = [language.into(), language::provider()];
-    language.into_iter().chain(commands).collect()
+    let script = Process {
+        id: work::SCRIPT.into(),
+    };
+    let others = [language.into(), language::provider(), script.into()];
+    others.into_iter().chain(commands).collect()
 }
 
 /// The requests of the text of a tab as it is now.
@@ -169,10 +189,18 @@ pub fn run_marks(tab: &Tab) -> &[Mark] {
     }
 }
 
+/// What Paste puts into a file of requests: a command of `curl` comes as the request it sends (R28).
+pub fn pasted<'a>(language: &str, content: &'a str) -> std::borrow::Cow<'a, str> {
+    let request = (language == LANGUAGE).then(|| http::from_curl(content));
+    request
+        .flatten()
+        .map_or(std::borrow::Cow::Borrowed(content), Into::into)
+}
+
 /// Does a command of the part; `None`: it is not one.
 pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiError>> {
     match command {
-        SEND | SEND_ALL | ENVIRONMENT => {
+        SEND | SEND_ALL | ENVIRONMENT | COPY_AS_CURL => {
             if s.editor.dirty {
                 follow_the_front(&mut s.editor);
             }
@@ -183,12 +211,14 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiEr
             match command {
                 SEND => client::send(s, Some(caret)),
                 SEND_ALL => client::send(s, None),
+                COPY_AS_CURL => client::copy_as_curl(s, caret),
                 _ => client::ask_for_the_environments(s),
             }
         }
         CANCEL => client::cancel(s),
         OPEN_BODY => window::open_the_body(s),
         NEW_FILE => window::open_a_new_file(s),
+        IMPORT_POSTMAN => window::import_postman(s),
         window::TOGGLE => window::toggle(s),
         _ => return None,
     }
@@ -198,7 +228,7 @@ pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiEr
 
 /// The start of a frame. Whether something changed.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    let is_changed = client::poll(s);
+    let is_changed = client::poll(s) | client::take_the_command(s, tx);
     if let Some(names) = s.editor.parts.http.client.take_the_environments() {
         open_the_list(s, names, tx);
         return true;
