@@ -11,6 +11,7 @@
 //! | [`DiffKey::of_several`] | the files of several commits of the log (G10) | the files as the log had them then |
 //! | [`DiffKey::of_versions`] | Compare Versions of the log (G10) | the files that differ in the two commits |
 //! | [`DiffKey::against_working`] | Show Diff with Working Tree of the tree of the branches | the files that differ, as `git diff` names them |
+//! | [`DiffKey::between`] | a merge request | its files, or the ones of its commit, as its page shows them (G28) |
 //! | [`DiffKey::before_against_working`], [`DiffKey::at`] | a file of a commit of the log (G14) | none |
 //! | [`DiffKey::working`], [`DiffKey::staged`] | Show Diff of an editor, of the window Project | none: one file |
 
@@ -77,6 +78,10 @@ impl Git {
                 self.files_of_commit(id).await
             }
             (Revision::Commit(old), Revision::Commit(new)) => {
+                // The files of a merge request are the ones its page has; its commits may be on the server only (G28).
+                if let Some(keys) = self.reviews.files_of(key) {
+                    return Some(keys);
+                }
                 let files = self.files_between(old, new).await.ok()?.into_iter();
                 let keys =
                     files.map(|file| DiffKey::of_versions(old, new, file.path, file.old_path));

@@ -318,7 +318,7 @@ fn page(repository: &gix::Repository, subject: Subject) -> Read<Result<Page, NoP
 }
 
 /// The name of a remote and its address: the one the branch is updated from, `origin`, or the first one.
-fn remote_of(repository: &gix::Repository) -> Option<(String, String)> {
+pub(crate) fn remote_of(repository: &gix::Repository) -> Option<(String, String)> {
     let head = repository.head_name().ok().flatten();
     let own = head.and_then(|head| {
         let name = repository.branch_remote_name(head.shorten(), Direction::Fetch)?;
