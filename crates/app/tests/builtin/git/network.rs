@@ -38,7 +38,7 @@ pub fn server(fixture: &Fixture) -> (PathBuf, PathBuf) {
     (origin, work)
 }
 
-fn clone(fixture: &Fixture, origin: &Path, name: &str) -> PathBuf {
+pub fn clone(fixture: &Fixture, origin: &Path, name: &str) -> PathBuf {
     let path = fixture.path(name);
     fixture.git(
         &fixture.top,

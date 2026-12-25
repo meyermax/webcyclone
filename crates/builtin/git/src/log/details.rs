@@ -96,9 +96,7 @@ pub fn details(repository: &gix::Repository, id: ObjectId) -> Read<Details> {
         _ => Vec::new(),
     };
     let message = decoded.message.to_str_lossy().trim_end().to_owned();
-    // `gpgsig`, or `gpgsig-sha256`: a signature of GPG, of SSH or of X.509.
-    let mut headers = decoded.extra_headers.iter();
-    let is_signed = headers.any(|(name, _)| name.starts_with(b"gpgsig"));
+    let is_signed = crate::signatures::is_signed(&decoded);
     Ok(Details {
         id,
         parents,

@@ -135,7 +135,8 @@ fn version(name: &str) -> Vec<(bool, u64, &str)> {
     parts
 }
 
-/// The items of the list; `actions` are of an operation that waits after a conflict, above everything.
+/// The items of the list; above everything are `actions`: of an operation that waits after a conflict, and the choice of
+/// another repository of the project.
 pub(crate) fn items(shown: &Shown, actions: Vec<PickItem>) -> Vec<PickItem> {
     let action = |key: &str, command: &str| PickItem {
         label: Label::Message(Message::new(key)),
