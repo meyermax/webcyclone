@@ -51,6 +51,7 @@ fn desk(person: &Person, project: &Directory, branch: &str) -> Desk {
         },
         control: None,
         runtime: None,
+        secrets: None,
     };
     let making = Making {
         behind: Some(Box::new(move |main| Program::start(main, behind))),
