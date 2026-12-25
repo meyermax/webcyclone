@@ -7,8 +7,8 @@
 //!   the pages, not a second documentation; a test checks that every method, page and code it names exists.
 //! - `docs/`: every file of the documentation for agents of this build, the bytes `docs.get` gives.
 //! - `.mcp.json`: the server [`SERVER`], the bridge of MCP of this binary for this project and agent.
-//! - `hooks/hooks.json`: with each message of the person Claude Code hears where they are in the editor ([`crate::hook`];
-//!   L10, docs/decisions/0212).
+//! - `hooks/hooks.json`: with each message of the person Claude Code hears where they are in the editor, and WebCyclone hears
+//!   how the session is ([`crate::hook`]; L10, L38, docs/decisions/0212).
 //! - `bin/webcyclone`: the command `webcyclone` of this binary. Claude Code puts `bin/` of a plugin on the `PATH` of
 //!   its Bash, the tab gets it first in its `PATH` too.
 //!
@@ -355,11 +355,20 @@ fn hooks_json(session: &Session) -> String {
         let project = quoted(&session.project.to_string_lossy());
         command.push_str(&format!(" --project {project}"));
     }
-    command.push_str(&format!(" hook {}", hook::USER_PROMPT));
-    let hook = json!({
-        "type": "command", "command": command, "timeout": hook::PATIENCE.as_secs(),
+    let hooks = hook::HOOKS.iter().map(|(of_claude, kinds, event)| {
+        let hook = json!({
+            "type": "command",
+            "command": format!("{command} hook {event}"),
+            "timeout": hook::PATIENCE.as_secs(),
+        });
+        let mut group = json!({ "hooks": [hook] });
+        if let Some(kinds) = kinds {
+            group["matcher"] = (*kinds).into();
+        }
+        ((*of_claude).to_owned(), json!([group]))
     });
-    pretty(&json!({ "hooks": { "UserPromptSubmit": [{ "hooks": [hook] }] } }))
+    let hooks: Map<String, Value> = hooks.collect();
+    pretty(&json!({ "hooks": hooks }))
 }
 
 /// A word of `sh` that is the text as it is.

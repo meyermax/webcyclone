@@ -317,6 +317,17 @@ pub const CLOSED: &[Closed] = &[
         "writes the clipboard of the system",
         "docs.get with port.md says how an agent is connected",
     ),
+    // The window with the sessions of Claude Code (L38).
+    person(
+        "agent.open-session",
+        "starts Claude Code, or takes the focus of the person to it",
+        "you are connected already; ask the person if another session is needed",
+    ),
+    person(
+        "agent.forget-session",
+        "is about the list of the person",
+        ASK,
+    ),
     // The requests of a person about the code (L35).
     person("agent.actions", CHOOSE, DO_IT_YOURSELF),
     person(

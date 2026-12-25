@@ -110,6 +110,9 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // The same when none runs, and what a person writes to it (L10, docs/decisions/0212).
     "agent.open-claude-code",
     "agent.insert-reference",
+    // The sessions of the person with it (L38).
+    "agent.open-session",
+    "agent.forget-session",
     // Requests to the agent as the person (L35).
     "agent.actions",
     "agent.ask",

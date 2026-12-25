@@ -10,6 +10,9 @@ agents = "Agent: Start an Agent…"
 start-other = "Agent: Start This Agent"
 ask = "Agent: Ask About the Code…"
 fix-problem = "Agent: Fix a Problem"
+open-session = "Agent: Go to the Session"
+forget-session = "Agent: Remove the Session from the List"
+session-event = "Agent: Note How a Session Is"
 
 [settings]
 claude-path = "The program of Claude Code that Agent: Start Claude Code runs in a tab of the terminal: a name looked for in the PATH of the shell, or an absolute path. Only a person changes it."
@@ -35,7 +38,18 @@ ask = "Ask…"
 ask-title = "Ask Claude Code"
 ask-placeholder = "The file and the selected lines go with it"
 
+[sessions]
+title = "Agent Sessions"
+none = "Claude Code was not started here yet"
+started = "New session"
+works = "%{title} · works"
+asks = "%{title} · asks you"
+waits = "%{title} · waits for a message"
+ended = "%{title} · over, Enter goes on"
+
 [status]
+asks = "Claude asks"
+asks-tooltip = "Claude Code waits for your answer"
 claude = "Claude"
 claude-tooltip = "Open Claude Code"
 

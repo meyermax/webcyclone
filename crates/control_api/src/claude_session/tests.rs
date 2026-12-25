@@ -168,6 +168,22 @@ fn l10_lg133_the_folder_has_the_hook_of_the_messages() {
     let words = String::from_utf8(printed.stdout).unwrap();
     let project = f.project.display();
     assert_eq!(words, format!("ctl|--project|{project}|hook|user-prompt|"));
+    // L38: how the session is; of the notifications only the ones that ask.
+    let asks = &hooks["hooks"]["Notification"][0];
+    assert_eq!(asks["matcher"], "permission_prompt|elicitation_dialog");
+    for (hook, event) in [
+        ("SessionStart", "session-start"),
+        ("Notification", "asks"),
+        ("Stop", "stop"),
+        ("SessionEnd", "session-end"),
+    ] {
+        let command = &hooks["hooks"][hook][0]["hooks"][0]["command"];
+        let command = command.as_str().unwrap_or_default();
+        assert!(
+            command.ends_with(&format!(" hook {event}")),
+            "{hook}: {command}"
+        );
+    }
 
     let expanded = f.project.with_file_name("a ${HOME} b");
     let of_another = Session {

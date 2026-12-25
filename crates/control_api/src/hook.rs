@@ -8,6 +8,9 @@
 //!
 //! The same hook puts the message into the local history of the project (L37, LG-142, [`BEGIN_TURN`]): what changes after it is
 //! the work of the agent, which the person looks through and takes back.
+//!
+//! The other hooks ([`HOOKS`]) only tell the plugin `agent` how the session is (L38, LG-138): it began, asks whether it may do
+//! something, is done with the message, is over.
 
 use std::{
     io::{IsTerminal as _, Read as _},
@@ -29,6 +32,22 @@ use crate::{
 
 /// The event of the message of a person.
 pub const USER_PROMPT: &str = "user-prompt";
+/// The hooks of Claude Code, the kinds of the event that are meant, and the names of the events here.
+pub const HOOKS: &[(&str, Option<&str>, &str)] = &[
+    ("SessionStart", None, "session-start"),
+    ("UserPromptSubmit", None, USER_PROMPT),
+    (
+        "Notification",
+        Some("permission_prompt|elicitation_dialog"),
+        "asks",
+    ),
+    ("Stop", None, "stop"),
+    ("SessionEnd", None, "session-end"),
+];
+/// The command of the plugin `agent` that hears of them, and the variable with the number of the tab of the session, which the
+/// plugin gave it.
+pub const SESSION_EVENT: &str = "agent.session-event";
+pub const TAB_VARIABLE: &str = "WEBCYCLONE_AGENT_TAB";
 /// Claude Code waits for a hook so long.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 /// The command of the local history that notes the message, and its argument.
@@ -48,32 +67,43 @@ const WORDS: usize = 300;
 
 /// Prints what the agent hears about an event; an event of another version of the folder is nothing.
 pub fn run(data_dir: &Path, target: &Target, event: &str) {
-    if event == USER_PROMPT
-        && let Some(words) = asked(data_dir, target, &message())
+    if HOOKS.iter().any(|(_, _, name)| *name == event)
+        && let Some(words) = asked(data_dir, target, event, &input())
     {
         print!("{words}");
     }
 }
 
-/// The beginning of the message of the person, by the input of the hook; empty when it says nothing.
-fn message() -> String {
+/// What a hook says: the session, and the beginning of the message of the person when it is about one.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Input {
+    session: String,
+    message: String,
+}
+
+fn input() -> Input {
     let input = std::io::stdin();
     let mut said = Vec::new();
     // Nobody gives it to a hook that a person runs in a terminal.
     if !input.is_terminal() {
         let _ = input.lock().take(MOST_INPUT).read_to_end(&mut said);
     }
-    beginning(&said)
+    read(&said)
 }
 
-fn beginning(input: &[u8]) -> String {
+fn read(input: &[u8]) -> Input {
     let said: Option<Value> = serde_json::from_slice(input).ok();
-    let words = said.as_ref().and_then(|said| said.get("prompt")?.as_str());
-    let words = words.unwrap_or_default().trim_start();
-    words.chars().take(WORDS).collect()
+    let of = |key: &str| {
+        let text = said.as_ref().and_then(|said| said.get(key)?.as_str());
+        text.unwrap_or_default().trim_start()
+    };
+    Input {
+        session: of("session_id").to_owned(),
+        message: of("prompt").chars().take(WORDS).collect(),
+    }
 }
 
-fn asked(data_dir: &Path, target: &Target, message: &str) -> Option<String> {
+fn asked(data_dir: &Path, target: &Target, event: &str, input: &Input) -> Option<String> {
     let caller = ctl::caller(Face::Ctl, target.agent.as_ref(), None);
     let chosen = client::connect_chosen(data_dir, &target.choice, &caller).ok()?;
     let project = chosen.project;
@@ -82,7 +112,17 @@ fn asked(data_dir: &Path, target: &Target, message: &str) -> Option<String> {
         let input = ctl::with_project(method, input, project.as_deref());
         client.call(method, wire::with_meta(input, &caller)).ok()
     };
-    let begins = json!({ "command": BEGIN_TURN, "arguments": { TEXT: message } });
+    let mut told = json!({ "event": event, "session": input.session, "words": input.message });
+    let tab = std::env::var(TAB_VARIABLE).ok();
+    if let Some(tab) = tab.and_then(|tab| tab.parse::<u32>().ok()) {
+        told["tab"] = tab.into();
+    }
+    let told = json!({ "command": SESSION_EVENT, "arguments": told });
+    let _ = ask("commands.execute", told);
+    if event != USER_PROMPT {
+        return None;
+    }
+    let begins = json!({ "command": BEGIN_TURN, "arguments": { TEXT: input.message } });
     let _ = ask("commands.execute", begins);
     let settings = ask("settings.list", json!({ "prefix": SETTING }))?;
     let settings: SettingsListAnswer = serde_json::from_value(settings).ok()?;
@@ -235,14 +275,18 @@ mod tests {
 
     #[test]
     fn l37_lg142_the_beginning_of_a_message() {
-        let of = |input: &str| beginning(input.as_bytes());
-        let input = r#"{"hook_event_name":"UserPromptSubmit","prompt":"\n Почини сумму\nи тесты"}"#;
-        assert_eq!(of(input), "Почини сумму\nи тесты");
+        let of = |input: &str| read(input.as_bytes());
+        let input = r#"{"session_id":"11-aa","prompt":"\n Почини сумму\nи тесты"}"#;
+        let expected = Input {
+            session: "11-aa".into(),
+            message: "Почини сумму\nи тесты".into(),
+        };
+        assert_eq!(of(input), expected);
         for nothing in ["", "no json", "{}", r#"{"prompt":1}"#] {
-            assert_eq!(of(nothing), "", "{nothing}");
+            assert_eq!(of(nothing), Input::default(), "{nothing}");
         }
         let long = json!({ "prompt": "д".repeat(WORDS + 5) }).to_string();
-        assert_eq!(of(&long).chars().count(), WORDS);
+        assert_eq!(of(&long).message.chars().count(), WORDS);
     }
 
     #[test]

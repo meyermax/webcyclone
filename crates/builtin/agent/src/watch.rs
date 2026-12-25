@@ -77,8 +77,14 @@ impl Watch {
         last.map(|(run, _)| *run)
     }
 
-    /// Waits for the ends of the runs until none is left; `told` gets the ones worth a card. The task of the plugin.
-    pub async fn work(&self, host: &Host, told: impl Fn(Ended)) -> Result<(), ApiError> {
+    /// Waits for the ends of the runs until none is left; `over` gets each of them, `told` the ones worth a card. The task of
+    /// the plugin.
+    pub async fn work(
+        &self,
+        host: &Host,
+        over: impl Fn(u32),
+        told: impl Fn(Ended),
+    ) -> Result<(), ApiError> {
         loop {
             let (runs, generation) = {
                 let mut state = lock(&self.state);
@@ -101,6 +107,7 @@ impl Watch {
             let Some((began, program)) = lock(&self.state).runs.remove(&run) else {
                 continue;
             };
+            over(run);
             // An error says that the service does not know the run any more: it has ended too, unheard.
             if let Ok(code) = code
                 && let Some(ended) = ended(&program, began.elapsed(), code)

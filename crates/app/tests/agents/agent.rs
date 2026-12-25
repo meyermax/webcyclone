@@ -1154,6 +1154,78 @@ fn l37_lg142_a_message_begins_a_turn() {
     assert_eq!(turn, Some(What::Turn("Fix the sum".into())));
 }
 
+/// L38, LG-138: the window has the session of the tab with what its hooks said last, and the button of the status bar says when it
+/// asks; Enter goes to its tab, and after its end goes on with it in a new one.
+#[test]
+fn l38_lg138_the_window_of_the_sessions() {
+    use webcyclone_builtin_agent::{OPEN_SESSION, SESSION_EVENT, SESSIONS, TOGGLE_SESSIONS};
+    const ID: &str = "11111111-aaaa-4aaa-8aaa-111111111111";
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    let rows = |running: &Running| -> Vec<String> {
+        let rows = running.update(|s| s.tool_windows.rows(SESSIONS));
+        rows.iter().map(|row| row.trim().to_owned()).collect()
+    };
+    running.execute_by_person(TOGGLE_SESSIONS, Vec::new());
+    running.until("nothing yet", |running| {
+        rows(running) == ["Claude Code was not started here yet"]
+    });
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| {
+        tabs(running) == ["Claude Code"]
+    });
+    let started = |running: &Running| {
+        settle_a_while(running);
+        played().running().pop().unwrap().0
+    };
+    let tab_of = |command: &ProcessCommand| {
+        let mut variables = command.environment.iter();
+        let tab = variables.find(|one| one.name == "WEBCYCLONE_AGENT_TAB");
+        tab.and_then(|one| one.value.clone()).unwrap()
+    };
+    let tab: i64 = tab_of(&started(&running)).parse().unwrap();
+    let hears = |event: &str, words: &str| {
+        let arguments = vec![
+            Argument::new("event", event.to_owned()),
+            Argument::new("session", ID.to_owned()),
+            Argument::new("words", words.to_owned()),
+            Argument::new("tab", CommandValue::Integer(tab)),
+        ];
+        running.execute_by_person(SESSION_EVENT, arguments);
+    };
+    hears("session-start", "");
+    hears("user-prompt", "Fix the sum\nplease");
+    running.until("it works", |running| {
+        rows(running) == ["Fix the sum · works"]
+    });
+    hears("asks", "");
+    running.until("it asks", |running| {
+        rows(running) == ["Fix the sum · asks you"]
+    });
+    hears("stop", "");
+    running.until("it waits", |running| {
+        rows(running) == ["Fix the sum · waits for a message"]
+    });
+    let open = || {
+        let row = vec![Argument::new("element", ID.to_owned())];
+        running.execute_by_person(OPEN_SESSION, row);
+    };
+    open();
+    assert_eq!(commands_run(&running), 1, "it goes to the tab");
+
+    played().exit(Some(0));
+    running.until("it is over", |running| {
+        rows(running) == ["Fix the sum · over, Enter goes on"]
+    });
+    open();
+    running.until("it goes on", |running| tabs(running).len() == 2);
+    let command = started(&running);
+    let mut words = command.arguments.windows(2);
+    assert!(words.any(|two| two == ["--resume", ID]), "{command:?}");
+    assert_ne!(tab_of(&command), tab.to_string());
+}
+
 /// L35, LG-125, LG-126: a request about the selected code stands in the prompt of Claude Code and waits for the person to send
 /// it; the ones of the person are in the list after the ones that are there. Without Claude Code it begins a session.
 #[test]

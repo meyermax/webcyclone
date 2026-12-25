@@ -18,6 +18,8 @@
 //! - [`ACTIONS`] lists what can be asked about the selected code (L35): a request goes into the prompt of the Claude Code
 //!   that runs, and the person sends it; without one it begins a session. [`FIX_PROBLEM`] is the row of the list of
 //!   Alt+Enter at a problem.
+//! - The window [`SESSIONS`] has the sessions of Claude Code in this project (L38, [`sessions`]): who works, who asks something,
+//!   and the ones that are over. Enter goes to the tab of one, or goes on with it in a new tab.
 //! - The settings [`CLAUDE_PATH`] and [`CLAUDE_ARGUMENTS`] name a program and its arguments: only a person changes
 //!   them (`program`, docs/decisions/0102).
 //! - What keeps Claude Code from starting is a card with what to do: a project that is not trusted, the control API
@@ -28,7 +30,7 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use webcyclone_plugin_api::{
     BoxFuture, Handlers, Host, Plugin,
@@ -39,27 +41,36 @@ use webcyclone_plugin_api::{
     diagnostics::Severity,
     dialogs::TextPrompt,
     errors::ApiError,
+    icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem},
     notifications::{Notification, NotificationAction},
     pick_list_handler::PickListHandler,
     pick_lists::{PickAnchor, PickItem, PickList},
-    processes::Process,
+    processes::{EnvironmentVariable, Process},
     search::CommandTarget,
     settings::Setting,
     status_bar::{Side, Status, StatusItem, StatusLevel},
+    storage::Store,
     text::{Position, Range},
     texts::{Label, Message, MessageArgument},
+    tool_window_handler::ToolWindowHandler,
+    tool_windows::{
+        ContentKind, Dock, FormContent, ListItem, TablePage, TableSort, ToolWindow,
+        ToolWindowEvent, TreeNode, WindowAction,
+    },
     values::{Value, ValueKind},
 };
 
 mod others;
 mod reference;
 mod requests;
+mod sessions;
 mod watch;
 
 use reference::reference;
+use sessions::{Event, Session, Sessions};
 use watch::{Ended, Watch};
 
 /// Starts Claude Code in a new tab of the terminal of the project.
@@ -91,6 +102,19 @@ pub const LINE: &str = "line";
 pub const REQUESTS: &str = "agent.requests";
 /// Whether Claude Code hears with each message which file the person is at and what is selected there.
 pub const SHARE_SELECTION: &str = "agent.share-selection";
+/// The window with the sessions of Claude Code (L38).
+pub const SESSIONS: &str = "agent.sessions";
+pub const TOGGLE_SESSIONS: &str = "agent.toggle-sessions";
+/// These are about a row of it (`element`), else about the selected one.
+pub const OPEN_SESSION: &str = "agent.open-session";
+pub const FORGET_SESSION: &str = "agent.forget-session";
+const ELEMENT: &str = "element";
+/// A hook of a session says how it is (`webcyclone_control_api::hook`).
+pub const SESSION_EVENT: &str = "agent.session-event";
+const EVENT: &str = "event";
+const SESSION: &str = "session";
+const WORDS: &str = "words";
+const TAB_NUMBER: &str = "tab";
 /// The button in the status bar.
 pub const BUTTON: &str = "agent.claude";
 /// The keys of the reference on macOS and elsewhere.
@@ -135,13 +159,16 @@ pub fn plugin(host: Host) -> Plugin {
     let agent = Arc::new(Agent {
         host,
         watch: Watch::default(),
-        prompt: std::sync::Mutex::default(),
+        first: Mutex::default(),
+        sessions: Sessions::default(),
+        selected: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(agent.clone()),
             pick_list_handler: Some(agent.clone()),
+            tool_window_handler: Some(agent.clone()),
             background_handler: Some(agent),
             ..Handlers::default()
         },
@@ -198,6 +225,20 @@ fn contributions() -> Vec<Contribution> {
             title_key: title.into(),
             condition: None,
             parameters: Vec::new(),
+        }
+        .into()
+    };
+    let parameter = |name: &str, kind, required| Parameter {
+        name: name.into(),
+        kind,
+        required,
+    };
+    let of_a_row = |id: &str, title: &str| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters: vec![parameter(ELEMENT, ValueKind::Text, false)],
         }
         .into()
     };
@@ -322,6 +363,56 @@ fn contributions() -> Vec<Contribution> {
             id: others::PROCESS.into(),
         }
         .into(),
+        // L38 (docs/decisions/0212).
+        command(TOGGLE_SESSIONS, "sessions.title"),
+        of_a_row(OPEN_SESSION, "commands.open-session"),
+        of_a_row(FORGET_SESSION, "commands.forget-session"),
+        Command {
+            id: SESSION_EVENT.into(),
+            title_key: "commands.session-event".into(),
+            condition: None,
+            parameters: vec![
+                parameter(EVENT, ValueKind::Text, true),
+                parameter(SESSION, ValueKind::Text, true),
+                parameter(WORDS, ValueKind::Text, false),
+                parameter(TAB_NUMBER, ValueKind::Integer, false),
+            ],
+        }
+        .into(),
+        ToolWindow {
+            id: SESSIONS.into(),
+            title_key: "sessions.title".into(),
+            location: Dock::Right,
+            icon: Some(Icon::Action(ActionIcon::Run)),
+            toggle_command: TOGGLE_SESSIONS.into(),
+            content: ContentKind::List,
+            open_at_start: false,
+            actions: vec![
+                WindowAction {
+                    command: START.into(),
+                    icon: Icon::Action(ActionIcon::Add),
+                },
+                WindowAction {
+                    command: FORGET_SESSION.into(),
+                    icon: Icon::Action(ActionIcon::Close),
+                },
+            ],
+        }
+        .into(),
+        MenuItem {
+            command: OPEN_SESSION.into(),
+            menu: Menu::ToolWindow(SESSIONS.into()),
+            group: 10,
+            order: 10,
+        }
+        .into(),
+        MenuItem {
+            command: FORGET_SESSION.into(),
+            menu: Menu::ToolWindow(SESSIONS.into()),
+            group: 20,
+            order: 10,
+        }
+        .into(),
         // L35 (docs/decisions/0212).
         command(ACTIONS, "commands.actions"),
         PickList {
@@ -386,13 +477,7 @@ fn contributions() -> Vec<Contribution> {
             id: BUTTON.into(),
             side: Side::Right,
             order: 95,
-            initial: Some(Status {
-                text: Message::new("status.claude"),
-                tooltip: Some(Message::new("status.claude-tooltip")),
-                level: StatusLevel::Normal,
-                command: Some(OPEN.into()),
-                icon: None,
-            }),
+            initial: Some(button(false)),
         }
         .into(),
     ];
@@ -406,8 +491,16 @@ fn contributions() -> Vec<Contribution> {
 struct Agent {
     host: Host,
     watch: Watch,
-    /// The first message of the session the next start begins, when its command had one.
-    prompt: std::sync::Mutex<Option<String>>,
+    /// The arguments of the next start before the ones of the person: the first message of the session, or which session goes
+    /// on.
+    first: Mutex<Vec<String>>,
+    sessions: Sessions,
+    /// The selected row of the window of the sessions.
+    selected: Mutex<Option<String>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Agent {
@@ -429,24 +522,22 @@ impl Agent {
     /// folder and the run come from a background task: a folder the system refused is written again first
     /// (docs/decisions/0114).
     async fn start(&self, prompt: Option<String>) -> Result<(), ApiError> {
+        self.start_with(prompt.into_iter().collect())
+    }
+
+    fn start_with(&self, first: Vec<String>) -> Result<(), ApiError> {
         // SEC-2: the core refuses the run too (`terminals.untrusted`); asked first, nothing is written for it.
         if !self.host.project.is_trusted() {
             return self.tell(UNTRUSTED, Vec::new());
         }
-        *self
-            .prompt
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = prompt;
+        *lock(&self.first) = first;
         self.host.background.start(STARTING.into())
     }
 
     /// Goes to the Claude Code that runs, or starts one.
     async fn open(&self) -> Result<(), ApiError> {
         match self.watch.last() {
-            Some(run) => self.host.commands.execute(
-                SHOW_RUN.into(),
-                vec![Argument::new(RUN, Value::Integer(run.into()))],
-            ),
+            Some(run) => self.show_run(run),
             None => self.start(None).await,
         }
     }
@@ -583,23 +674,26 @@ impl Agent {
     /// no option of the person can take it for its value.
     async fn start_now(&self) -> Result<(), ApiError> {
         let (program, person) = self.settings();
-        let prompt = self
-            .prompt
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let arguments: Vec<String> = prompt.into_iter().chain(person).collect();
+        let first = std::mem::take(&mut *lock(&self.first));
+        let arguments: Vec<String> = first.into_iter().chain(person).collect();
         let command = self
             .host
             .plugins
             .agent_session(AGENT.into(), program.clone(), arguments)
             .await;
-        let command = match command {
+        let mut command = match command {
             Ok(command) => command,
             Err(error) => return self.refused(error),
         };
+        // The hooks of the session give it back: so its row knows the way to its tab.
+        let tab = self.sessions.new_tab();
+        command.environment.push(EnvironmentVariable {
+            name: sessions::VARIABLE.into(),
+            value: Some(tab.to_string()),
+        });
         match self.host.terminals.run(TAB.into(), command).await {
             Ok(run) => {
+                self.sessions.runs(tab, run);
                 if self.watch.started(run, program) {
                     self.host.background.start(WATCH.into())?;
                 }
@@ -607,6 +701,49 @@ impl Agent {
             }
             Err(error) => self.refused(error),
         }
+    }
+
+    /// The storage of the project knows the sessions of the runs of WebCyclone before.
+    fn remember_the_sessions(&self) {
+        if !self.sessions.is_new() {
+            return;
+        }
+        let storage = &self.host.storage;
+        let keys = storage.keys(Store::Project, sessions::KEPT.into());
+        let kept = keys.unwrap_or_default().into_iter().filter_map(|key| {
+            let written = storage.get(Store::Project, key.clone()).ok()??;
+            Some((key, written))
+        });
+        self.sessions.remember(kept);
+    }
+
+    fn sessions_changed(&self, changes: Vec<sessions::Change>) {
+        for (key, value) in changes {
+            // Without its storage the list lasts until the project closes.
+            let _ = self.host.storage.set(Store::Project, key, value);
+        }
+        let _ = self.host.tool_windows.refresh(SESSIONS.into(), None);
+        let asks = self.sessions.list();
+        let asks = asks.iter().any(|one| one.state == Event::Asks);
+        let _ = self
+            .host
+            .status_bar
+            .update(BUTTON.into(), Some(button(asks)));
+    }
+
+    /// Goes to the tab of the session, or goes on with one that is over.
+    fn open_session(&self, id: &str) -> Result<(), ApiError> {
+        match self.sessions.get(id) {
+            Some(Session { run: Some(run), .. }) => self.show_run(run),
+            // Its id is a UUID ([`sessions::is_an_id`]): no option of Claude Code.
+            Some(session) => self.start_with(vec!["--resume".into(), session.id]),
+            None => Ok(()),
+        }
+    }
+
+    fn show_run(&self, run: u32) -> Result<(), ApiError> {
+        let arguments = vec![Argument::new(RUN, Value::Integer(run.into()))];
+        self.host.commands.execute(SHOW_RUN.into(), arguments)
     }
 
     /// A refusal of the core, as a card when the person can do something about it.
@@ -656,10 +793,14 @@ impl CommandHandler for Agent {
                     _ => None,
                 }
             };
-            let line = args.iter().find_map(|argument| match argument.value {
-                Value::Integer(line) if argument.name == LINE => u32::try_from(line).ok(),
-                _ => None,
-            });
+            let number = |name: &str| {
+                args.iter().find_map(|argument| match argument.value {
+                    Value::Integer(number) if argument.name == name => u32::try_from(number).ok(),
+                    _ => None,
+                })
+            };
+            let line = number(LINE);
+            let row = || text(ELEMENT).or_else(|| lock(&self.selected).clone());
             let prompt = text(PROMPT);
             match command.as_str() {
                 START => self.start(prompt).await,
@@ -690,6 +831,28 @@ impl CommandHandler for Agent {
                     Some((problem, line)) => self.fix(&problem, line).await,
                     None => Ok(()),
                 },
+                TOGGLE_SESSIONS => self.host.tool_windows.toggle(SESSIONS.into()),
+                OPEN_SESSION => {
+                    self.remember_the_sessions();
+                    row().map_or(Ok(()), |id| self.open_session(&id))
+                }
+                FORGET_SESSION => {
+                    self.remember_the_sessions();
+                    if let Some(id) = row() {
+                        self.sessions_changed(self.sessions.forget(&id));
+                    }
+                    Ok(())
+                }
+                SESSION_EVENT => {
+                    let event = text(EVENT).and_then(|event| Event::of(&event));
+                    if let (Some(event), Some(session)) = (event, text(SESSION)) {
+                        self.remember_the_sessions();
+                        let words = text(WORDS).unwrap_or_default();
+                        let tab = number(TAB_NUMBER);
+                        self.sessions_changed(self.sessions.heard(event, &session, tab, &words));
+                    }
+                    Ok(())
+                }
                 _ => Err(unexpected("command", &command)),
             }
         })
@@ -712,11 +875,131 @@ impl PickListHandler for Agent {
     }
 }
 
+/// The button of the status bar says when a session asks the person something.
+fn button(asks: bool) -> Status {
+    let (text, tooltip, level, command) = match asks {
+        true => (
+            "status.asks",
+            "status.asks-tooltip",
+            StatusLevel::Warning,
+            TOGGLE_SESSIONS,
+        ),
+        false => (
+            "status.claude",
+            "status.claude-tooltip",
+            StatusLevel::Normal,
+            OPEN,
+        ),
+    };
+    Status {
+        text: Message::new(text),
+        tooltip: Some(Message::new(tooltip)),
+        level,
+        command: Some(command.into()),
+        icon: None,
+    }
+}
+
+fn row_of(session: Session) -> ListItem {
+    let (words, icon) = match session.state {
+        Event::Started => ("sessions.started", ActionIcon::Terminal),
+        Event::Works => ("sessions.works", ActionIcon::Run),
+        Event::Asks => ("sessions.asks", ActionIcon::Locked),
+        Event::Waits => ("sessions.waits", ActionIcon::Terminal),
+        Event::Ended => ("sessions.ended", ActionIcon::History),
+    };
+    let title = match session.title.is_empty() {
+        true => TAB.to_owned(),
+        false => session.title,
+    };
+    let label = Message::new(words).with("title", title);
+    ListItem {
+        id: session.id,
+        label: Label::Message(label),
+        matches: Vec::new(),
+        detail: None,
+        icon: Some(Icon::Action(icon)),
+        check: None,
+    }
+}
+
+fn no_content(window: &str) -> ApiError {
+    unexpected("content of the tool window", window)
+}
+
+impl ToolWindowHandler for Agent {
+    fn tree_children(
+        &self,
+        window: String,
+        _parent: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
+        Box::pin(std::future::ready(Err(no_content(&window))))
+    }
+
+    fn list_items(&self, _window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
+        Box::pin(async move {
+            self.remember_the_sessions();
+            let mut rows: Vec<ListItem> = self.sessions.list().into_iter().map(row_of).collect();
+            if rows.is_empty() {
+                let label = Label::Message(Message::new("sessions.none"));
+                rows.push(ListItem {
+                    id: "none".into(),
+                    label,
+                    matches: Vec::new(),
+                    detail: None,
+                    icon: None,
+                    check: None,
+                });
+            }
+            Ok(rows)
+        })
+    }
+
+    fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(std::future::ready(Err(no_content(&window))))
+    }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<TablePage, ApiError>> {
+        Box::pin(std::future::ready(Err(no_content(&window))))
+    }
+
+    fn form(&self, window: String) -> BoxFuture<'_, Result<FormContent, ApiError>> {
+        Box::pin(std::future::ready(Err(no_content(&window))))
+    }
+
+    fn event(&self, _: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match event {
+                ToolWindowEvent::Selected(id) => {
+                    *lock(&self.selected) = Some(id);
+                    Ok(())
+                }
+                ToolWindowEvent::Activated(id) => self.open_session(&id),
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
 impl BackgroundHandler for Agent {
     fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match task.as_str() {
-                WATCH => self.watch.work(&self.host, |ended| self.ended(ended)).await,
+                WATCH => {
+                    let over = |run| {
+                        if self.sessions.is_over(run) {
+                            self.sessions_changed(Vec::new());
+                        }
+                    };
+                    let told = |ended| self.ended(ended);
+                    self.watch.work(&self.host, over, told).await
+                }
                 STARTING => self.start_now().await,
                 _ => Err(unexpected("background task", &task)),
             }
