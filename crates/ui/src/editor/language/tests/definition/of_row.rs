@@ -180,4 +180,17 @@ fn n4_nv21_the_code_of_an_item_goes_with_the_list() {
     settle(&mut rt, 2);
     assert!(popup(&rt).is_none());
     assert_eq!(labels(&rt), [""; 0]);
+
+    // Escape closes the code first and leaves the list, which the next one closes.
+    let (_project, mut rt, _language) = listed();
+    let all: Vec<String> = labels(&rt).iter().map(ToString::to_string).collect();
+    press_keys(&mut rt, "alt-space");
+    answered(&mut rt);
+    shows(&mut rt, "src/c.ts");
+    press_keys(&mut rt, "escape");
+    assert!(popup(&rt).is_none());
+    assert!(!all.is_empty());
+    assert_eq!(labels(&rt), all);
+    press_keys(&mut rt, "escape");
+    assert_eq!(labels(&rt), [""; 0]);
 }
