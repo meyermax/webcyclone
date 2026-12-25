@@ -59,7 +59,7 @@ pub async fn installed(processes: &dyn Processes) -> Vec<Known> {
         .map(str::to_owned)
         .into_iter()
         .chain(names);
-    let command = ProcessCommand::new("/bin/sh", arguments.collect());
+    let command = ProcessCommand::new("/bin/sh", arguments);
     let Ok(process) = processes.start(PROCESS.into(), command).await else {
         return Vec::new();
     };
