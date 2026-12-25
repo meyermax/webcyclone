@@ -128,6 +128,12 @@ pub fn items(of: Of, is_full_screen: bool, keymap: &Keymap) -> Vec<Item> {
         ),
         command(
             Place::File,
+            plugin::OPEN,
+            t!("commands.open").into_owned(),
+            true,
+        ),
+        command(
+            Place::File,
             plugin::OPEN_PROJECT,
             t!("commands.open_project").into_owned(),
             true,
@@ -196,6 +202,7 @@ mod tests {
     #[test]
     fn rs3_ui8_the_menu_has_what_can_be_done_in_the_window_in_front() {
         let of_projects = [
+            plugin::OPEN,
             plugin::OPEN_PROJECT,
             plugin::RECENT_PROJECTS,
             plugin::CLOSE_PROJECT,
@@ -206,11 +213,11 @@ mod tests {
         ];
         let mut all = vec![crate::plugin::OPEN_SETTINGS, plugin::CREATE_LAUNCHER];
         all.extend(of_projects);
-        all.insert(7, SHOW_HIDDEN_TABS);
+        all.insert(8, SHOW_HIDDEN_TABS);
         assert_eq!(enabled(Of::Project), all);
         assert_eq!(enabled(Of::Waiting), of_projects);
-        let always = [plugin::OPEN_PROJECT, plugin::RECENT_PROJECTS];
-        let of_welcome = [always[0], always[1], Act::FullScreen.id()];
+        let always = [plugin::OPEN, plugin::OPEN_PROJECT, plugin::RECENT_PROJECTS];
+        let of_welcome = [&always[..], &[Act::FullScreen.id()]].concat();
         assert_eq!(enabled(Of::Welcome), of_welcome);
         assert_eq!(enabled(Of::Nothing), always);
     }

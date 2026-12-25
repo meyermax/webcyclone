@@ -396,7 +396,14 @@ fn rs3_ui6_the_search_finds_settings_by_description_key_and_plugin() {
         ("color theme", &["ui.theme", "editor.color-scheme"]),
         ("shift shift", &[INTERVAL]),
         ("formats the code", &[FORMATTER]),
-        ("autosave", &["editor.autosave"]),
+        (
+            "autosave",
+            &[
+                "editor.autosave",
+                "editor.autosave-on-switch",
+                "editor.autosave-after",
+            ],
+        ),
         ("line height", &["editor.line-spacing"]),
         ("editor font ligatures", &["editor.ligatures"]),
         ("nothing like it", &[]),
