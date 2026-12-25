@@ -451,7 +451,7 @@ impl Window {
     }
 
     fn on_disk(&self, path: &str) -> String {
-        std::fs::read_to_string(self._project.root().join(path)).unwrap()
+        std::fs::read_to_string(self.project.root().join(path)).unwrap()
     }
 }
 
