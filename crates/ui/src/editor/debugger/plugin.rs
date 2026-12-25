@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use rust_i18n::t;
 use webcyclone_core::{
     ProjectPaths,
     api::{
@@ -15,15 +16,26 @@ use webcyclone_core::{
         commands::{Argument, Command, Parameter},
         dialogs::TextPrompt,
         errors::ApiError,
+        icons::{ActionIcon, Icon},
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
+        menus::{Menu, MenuItem},
         settings::{Setting, SettingChoice},
+        tool_window_handler::ToolWindowHandler,
+        tool_windows::{
+            ContentKind, Dock, FormContent, ListItem, TablePage, TableSort, ToolWindow,
+            ToolWindowEvent, TreeNode,
+        },
         values::{Value, ValueKind},
     },
 };
 use webcyclone_view_api::MainThreadCommands;
 
-use super::{model::Breakpoints, runs::Runs};
+use super::{
+    model::Breakpoints,
+    runs::Runs,
+    variables::{self, Looking},
+};
 use crate::key_contexts::{self, DEBUGGER, RUNS, STANDS};
 
 pub const PLUGIN: &str = "debugger";
@@ -47,6 +59,19 @@ pub const INTO: &str = "debugger.step-into";
 pub const OUT: &str = "debugger.step-out";
 pub const TO_CURSOR: &str = "debugger.run-to-cursor";
 pub const SHOW_POINT: &str = "debugger.show-execution-point";
+
+/// The window Debug (R9): the calls of a program that stands and the variables of one of them.
+pub const WINDOW: &str = "debugger.window";
+pub const TOGGLE_WINDOW: &str = "debugger.toggle-window";
+pub const SET_VALUE: &str = "debugger.set-value";
+pub const COPY_VALUE: &str = "debugger.copy-value";
+pub const COPY_NAME: &str = "debugger.copy-name";
+pub const LIBRARIES: &str = "debugger.toggle-library-frames";
+/// What the field for a new value runs, and the field.
+pub const SET_VALUE_TO: &str = "debugger.set-value-to";
+pub const NEW_VALUE: &str = "debugger.new-value";
+const IN_WINDOW: &str = "tool-window == debugger.window";
+const KEYS: &str = "tool-window == debugger.window && !editor && !terminal && !view";
 
 /// What the fields run, and the fields.
 pub const SET_CONDITION: &str = "debugger.set-condition";
@@ -86,6 +111,8 @@ pub struct Parts {
     pub host: Host,
     pub paths: Arc<ProjectPaths>,
     pub runs: Runs,
+    /// The frame whose variables the window Debug shows.
+    pub looking: Looking,
 }
 
 impl Parts {
@@ -107,11 +134,17 @@ pub fn plugin(
         host,
         paths,
         runs: Runs::default(),
+        looking: Looking::default(),
     };
+    let handler = Arc::new(Handler {
+        parts: parts.clone(),
+        main_thread,
+    });
     let plugin = Plugin {
         manifest: manifest(),
         handlers: Handlers {
-            command_handler: Some(Arc::new(Handler { main_thread })),
+            command_handler: Some(handler.clone()),
+            tool_window_handler: Some(handler),
             ..Handlers::default()
         },
     };
@@ -119,18 +152,104 @@ pub fn plugin(
 }
 
 struct Handler {
+    parts: Parts,
     main_thread: MainThreadCommands,
 }
 
 impl CommandHandler for Handler {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(self.main_thread.run(command, args))
+        Box::pin(async move {
+            match command.as_str() {
+                TOGGLE_WINDOW => self.parts.host.tool_windows.toggle(WINDOW.into()),
+                _ => self.main_thread.run(command, args).await,
+            }
+        })
+    }
+}
+
+impl ToolWindowHandler for Handler {
+    fn tree_children(
+        &self,
+        window: String,
+        parent: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
+        Box::pin(async move {
+            match window.as_str() {
+                WINDOW => variables::nodes(&self.parts.looking, parent.as_deref()).await,
+                _ => Err(unexpected(&window)),
+            }
+        })
+    }
+
+    fn list_items(&self, window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
+        Box::pin(std::future::ready(Err(unexpected(&window))))
+    }
+
+    fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(std::future::ready(Err(unexpected(&window))))
+    }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<TablePage, ApiError>> {
+        Box::pin(std::future::ready(Err(unexpected(&window))))
+    }
+
+    fn form(&self, window: String) -> BoxFuture<'_, Result<FormContent, ApiError>> {
+        Box::pin(std::future::ready(Err(unexpected(&window))))
+    }
+
+    /// Enter on a value that a function works out has it worked out (RN-48).
+    fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let (WINDOW, ToolWindowEvent::Activated(node)) = (window.as_str(), event) else {
+                return Ok(());
+            };
+            let looking = &self.parts.looking;
+            if looking.known(&node).is_none() && variables::work_out(looking, &node).await.is_ok() {
+                let parent = node.rsplit_once('/').map(|(parent, _)| parent.to_owned());
+                self.parts
+                    .host
+                    .tool_windows
+                    .refresh(WINDOW.into(), parent)?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn unexpected(window: &str) -> ApiError {
+    ApiError {
+        code: "debugger.unexpected-call".into(),
+        place: window.into(),
+        message: "the plugin has no such window, or it is a tree".into(),
+        expected: "the window of the manifest".into(),
+        fix: "make the manifest and the handler agree".into(),
+        source: None,
     }
 }
 
 /// Whether the window does the command itself, in the keystroke that runs it.
 pub fn is_window_command(command: &str) -> bool {
-    command.starts_with("debugger.")
+    command.starts_with("debugger.") && command != TOGGLE_WINDOW
+}
+
+/// The title of a button of the window Debug.
+pub fn title_of(command: &str) -> String {
+    let title = match command {
+        RESUME => t!("editor.debugger.commands.resume"),
+        PAUSE => t!("editor.debugger.commands.pause"),
+        STOP => t!("editor.debugger.commands.stop"),
+        OVER => t!("editor.debugger.commands.over"),
+        INTO => t!("editor.debugger.commands.into"),
+        OUT => t!("editor.debugger.commands.out"),
+        _ => t!("editor.debugger.commands.mute"),
+    };
+    title.into_owned()
 }
 
 fn manifest() -> Manifest {
@@ -252,8 +371,42 @@ fn commands() -> Vec<(
             stands(),
             ["alt-f10", "alt-f10"],
         ),
+        (
+            TOGGLE_WINDOW,
+            "editor.debugger.commands.toggle_window",
+            None,
+            ["cmd-5", "alt-5"],
+        ),
+        (
+            LIBRARIES,
+            "editor.debugger.commands.libraries",
+            Some(IN_WINDOW.to_owned()),
+            ["", ""],
+        ),
     ]
 }
+
+/// The commands of a row of the window, with their titles, their places in its menu and their keys.
+const OF_A_ROW: [(&str, &str, i32, [&str; 2]); 3] = [
+    (
+        SET_VALUE,
+        "editor.debugger.commands.set_value",
+        10,
+        ["f2", "f2"],
+    ),
+    (
+        COPY_VALUE,
+        "editor.debugger.commands.copy_value",
+        20,
+        ["cmd-c", "ctrl-c"],
+    ),
+    (
+        COPY_NAME,
+        "editor.debugger.commands.copy_name",
+        20,
+        ["", ""],
+    ),
+];
 
 fn contributions() -> Vec<Contribution> {
     let mut all = Vec::new();
@@ -282,8 +435,59 @@ fn contributions() -> Vec<Contribution> {
             .into(),
         );
     }
+    for (order, (id, title, group, [macos, others])) in (0..).zip(OF_A_ROW) {
+        for (keys, platforms) in [
+            (macos, vec![Platform::Macos]),
+            (others, vec![Platform::Windows, Platform::Linux]),
+        ] {
+            if !keys.is_empty() {
+                all.push(Contribution::from(KeyBinding {
+                    command: id.into(),
+                    keys: keys.into(),
+                    platforms,
+                    context: Some(KEYS.into()),
+                }));
+            }
+        }
+        all.push(
+            Command {
+                id: id.into(),
+                title_key: title.into(),
+                condition: Some(IN_WINDOW.into()),
+                parameters: vec![Parameter {
+                    name: ELEMENT.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                }],
+            }
+            .into(),
+        );
+        all.push(
+            MenuItem {
+                command: id.into(),
+                menu: Menu::ToolWindow(WINDOW.into()),
+                group,
+                order,
+            }
+            .into(),
+        );
+    }
+    all.push(
+        ToolWindow {
+            id: WINDOW.into(),
+            title_key: "editor.debugger.window".into(),
+            location: Dock::Bottom,
+            icon: Some(Icon::Action(ActionIcon::Run)),
+            toggle_command: TOGGLE_WINDOW.into(),
+            content: ContentKind::Tree,
+            open_at_start: false,
+            actions: Vec::new(),
+        }
+        .into(),
+    );
     // Only the fields run them: required parameters keep them out of Find Action.
     let typed = [
+        (SET_VALUE_TO, "editor.debugger.commands.set_value"),
         (SET_CONDITION, "editor.debugger.commands.set_condition"),
         (SET_EXPRESSION, "editor.debugger.commands.set_expression"),
     ];
@@ -312,6 +516,12 @@ fn contributions() -> Vec<Contribution> {
             "editor.debugger.expression",
             "editor.debugger.expression_hint",
             SET_EXPRESSION,
+        ),
+        (
+            NEW_VALUE,
+            "editor.debugger.new_value",
+            "editor.debugger.new_value_hint",
+            SET_VALUE_TO,
         ),
     ];
     all.extend(fields.map(|(id, title, hint, runs)| {

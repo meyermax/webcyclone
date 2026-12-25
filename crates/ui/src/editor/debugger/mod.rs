@@ -5,15 +5,19 @@
 //!   the bookmarks do (`editor::history`).
 //! - [`margin`]: the breakpoints before the text and their menu.
 //! - [`runs`]: a program in a tab of the terminal with its session of the debugger.
+//! - [`variables`], [`frames`]: the window Debug (R9): the tree of the values of a call, and beside it the calls, the
+//!   threads and the buttons.
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod frames;
 pub mod kept;
 pub mod margin;
 pub mod model;
 pub mod plugin;
 pub mod runs;
+pub mod variables;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -27,9 +31,11 @@ use webcyclone_core::{
     SettingsStore,
     api::{
         commands::Argument, errors::ApiError, processes::ProcessCommand, storage::Store,
-        text::Position, values::Value,
+        text::Position, texts::Message, values::Value,
     },
-    debugger::{Errors, Frame, Go, Place, Set, Spot, Stop, ThreadKey, Wanted, Why, places},
+    debugger::{
+        Errors, Frame, Go, Place, Set, Spot, Stop, ThreadKey, ThreadShown, Wanted, Why, places,
+    },
 };
 use webcyclone_view_api::Look;
 
@@ -50,6 +56,7 @@ use crate::{
 use kept::Kept;
 use model::{Breakpoint, Turned};
 use plugin::Parts;
+use variables::At;
 
 #[cfg(test)]
 mod tests;
@@ -74,6 +81,10 @@ pub struct InWindow {
     led: HashMap<(u64, ThreadKey), u64>,
     /// Where the person looks at a program.
     pub standing: Option<Standing>,
+    /// The threads of the runs, in the order they came.
+    pub(crate) threads: Vec<(u64, ThreadShown)>,
+    /// The calls of the libraries are in the list too.
+    pub(crate) shows_libraries: bool,
     /// Where the running programs have the breakpoints.
     pub(crate) set: Rc<BTreeMap<u64, Set>>,
     pub(crate) is_debugged: bool,
@@ -305,6 +316,20 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
             go(s, Go::Out);
             None
         }
+        plugin::LIBRARIES => {
+            let own = &mut s.editor.parts.debugger;
+            own.shows_libraries = !own.shows_libraries;
+            None
+        }
+        plugin::SET_VALUE => return Some(ask_for_a_value(s, args, None)),
+        plugin::SET_VALUE_TO => {
+            set_a_value(s, args);
+            None
+        }
+        plugin::COPY_VALUE | plugin::COPY_NAME => {
+            copy(s, args, command == plugin::COPY_NAME);
+            None
+        }
         _ => return None,
     };
     if let Some(button) = button {
@@ -352,6 +377,162 @@ fn run_to(s: &mut State, path: &str, line: u32) {
     };
     let file = project.debugger.root().join(path);
     go(s, Go::To(file, Spot::new(line, 0)));
+}
+
+/// The person looks at another call of the program: its line comes in sight, and its variables.
+pub(crate) fn look_at(s: &mut State, frame: usize) {
+    if let Some(standing) = &mut s.editor.parts.debugger.standing {
+        standing.frame = frame;
+    }
+    show_the_variables(s);
+    if let Err(error) = show_the_point(s) {
+        crate::shell::said(s, error);
+    }
+}
+
+/// The person looks at another thread, if it stands.
+pub(crate) fn look_at_a_thread(s: &mut State, run: u64, key: &ThreadKey) {
+    let own = &mut s.editor.parts.debugger;
+    let mut threads = own.threads.iter();
+    let thread = threads.find(|(id, thread)| *id == run && thread.key == *key);
+    let Some(stop) = thread.and_then(|(_, thread)| thread.stop.clone()) else {
+        return;
+    };
+    let Some(project) = &s.project else {
+        return;
+    };
+    let frame = first_own(project, &stop);
+    own.standing = Some(Standing {
+        run,
+        thread: key.clone(),
+        stop: Arc::new(stop),
+        frame,
+        gone: None,
+    });
+    look_at(s, frame);
+}
+
+/// The innermost call of the person, which is what they want to see of a stop in a library.
+fn first_own(project: &Project, stop: &Stop) -> usize {
+    let is_own = |frame: &Frame| !frame.is_library && named(project, &frame.place).is_some();
+    stop.frames.iter().position(is_own).unwrap_or(0)
+}
+
+/// The tree of the window Debug has the variables of the call that the person looks at. While a program goes from one stop
+/// to the next one it keeps the ones it had, so what is open in it stays open.
+fn show_the_variables(s: &State) {
+    let Some(project) = &s.project else {
+        return;
+    };
+    let parts = &project.debugger;
+    let at = match &s.editor.parts.debugger.standing {
+        Some(standing) if standing.gone.is_some() => return,
+        Some(standing) => parts.runs.get(standing.run).map(|run| At {
+            session: run.session,
+            thread: standing.thread.clone(),
+            stop: standing.stop.clone(),
+            frame: standing.frame,
+        }),
+        None => None,
+    };
+    if parts.looking.look(at) {
+        // A window that was never shown has nothing to read again.
+        let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
+    }
+}
+
+/// The value at the row that a command is about.
+fn value_of(s: &State, args: &[Argument]) -> Option<(Parts, String, variables::Value)> {
+    let node = text_of(args, plugin::ELEMENT)?;
+    let parts = s.project.as_ref()?.debugger.clone();
+    let value = parts.looking.known(node)?;
+    Some((parts, node.to_owned(), value))
+}
+
+/// The field for another value (RN-48), with the one that is there; after a wrong expression with it and why.
+fn ask_for_a_value(
+    s: &State,
+    args: &[Argument],
+    wrong: Option<(String, String)>,
+) -> Result<(), ApiError> {
+    let Some((parts, node, value)) = value_of(s, args) else {
+        return Ok(());
+    };
+    if value.place.is_none() {
+        return Ok(());
+    }
+    ask_again(&parts, node, value.value.as_code(), wrong)
+}
+
+fn ask_again(
+    parts: &Parts,
+    node: String,
+    now: String,
+    wrong: Option<(String, String)>,
+) -> Result<(), ApiError> {
+    let (now, error) = match wrong {
+        Some((typed, reason)) => {
+            let reason = Message::new("editor.debugger.wrong_value").with("reason", reason);
+            (typed, Some(reason))
+        }
+        None => (now, None),
+    };
+    let args = vec![Argument::new(plugin::ELEMENT, node)];
+    let dialogs = &parts.host.dialogs;
+    dialogs.ask_text(plugin::NEW_VALUE.into(), now, error, args)
+}
+
+/// Gives a variable the value of the expression that the person typed. The program works it out.
+fn set_a_value(s: &State, args: &[Argument]) {
+    let (Some(project), Some((parts, node, value))) = (&s.project, value_of(s, args)) else {
+        return;
+    };
+    let (Some(at), Some(place)) = (parts.looking.at(), value.place) else {
+        return;
+    };
+    let typed = text_of(args, plugin::TEXT).unwrap_or_default().to_owned();
+    let messages = project.messages.clone();
+    project.runtime.spawn(Box::pin(async move {
+        let Some(frame) = at.stop.frames.get(at.frame) else {
+            return;
+        };
+        let set = at
+            .session
+            .set_value(&at.thread, frame, &place, &typed)
+            .await;
+        let said = match set {
+            Ok(_) => {
+                parts.looking.forget();
+                let windows = &parts.host.tool_windows;
+                windows.refresh(plugin::WINDOW.into(), None)
+            }
+            Err(reason) => ask_again(&parts, node, String::new(), Some((typed, reason))),
+        };
+        if let Err(error) = said {
+            messages.command_failed(error);
+        }
+    }));
+}
+
+/// The value of a row, an object as JSON, or its name goes to the clipboard.
+fn copy(s: &State, args: &[Argument], is_the_name: bool) {
+    let (Some(project), Some((parts, _, value))) = (&s.project, value_of(s, args)) else {
+        return;
+    };
+    let messages = project.messages.clone();
+    project.runtime.spawn(Box::pin(async move {
+        let text = match (is_the_name, &value.value.object, parts.looking.at()) {
+            (true, ..) => value.name,
+            (false, Some(object), Some(at)) => {
+                let json = at.session.json_of(&at.thread, object).await;
+                json.unwrap_or_else(|| variables::shown(&value.value))
+            }
+            (false, ..) => value.value.text,
+        };
+        if let Err(error) = parts.host.clipboard.write_text(text).await {
+            messages.command_failed(error);
+        }
+    }));
 }
 
 /// Every thread that runs stops at its next statement.
@@ -585,10 +766,11 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
     let is_news = own.seen != versions;
     own.seen = versions;
     let mut leads_to = None;
+    let mut shows_the_window = false;
     if is_news {
         changed = true;
         let mut set = BTreeMap::new();
-        let mut stops = Vec::new();
+        let mut threads = Vec::new();
         for run in &runs {
             for (id, place) in run.session.set() {
                 let known = set.entry(id).or_insert(place);
@@ -596,9 +778,15 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
                     *known = place;
                 }
             }
-            let threads = run.session.threads().into_iter();
-            stops.extend(threads.filter_map(|thread| Some((run.id, thread.key, thread.stop?))));
+            threads.extend(run.session.threads().into_iter().map(|it| (run.id, it)));
         }
+        let stops = threads.iter();
+        let stops = stops.filter_map(|(run, thread)| {
+            let stop = thread.stop.clone()?;
+            Some((*run, thread.key.clone(), stop))
+        });
+        let stops: Vec<(u64, ThreadKey, Stop)> = stops.collect();
+        own.threads = threads;
         own.set = Rc::new(set);
         own.led
             .retain(|(run, thread), _| stops.iter().any(|(id, key, _)| id == run && key == thread));
@@ -627,9 +815,8 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
             if looks_elsewhere {
                 continue;
             }
-            let own_frame =
-                |frame: &Frame| !frame.is_library && named(&project, &frame.place).is_some();
-            let frame = stop.frames.iter().position(own_frame).unwrap_or(0);
+            shows_the_window |= !matches!(stop.why, Why::Asked);
+            let frame = first_own(&project, &stop);
             let standing = Standing {
                 run,
                 thread,
@@ -652,6 +839,16 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
                 own.standing = None;
                 changed = true;
             }
+        }
+    }
+    if changed {
+        show_the_variables(s);
+    }
+    if shows_the_window {
+        // A step does not bring back a window that the person has hidden.
+        let shown = parts.host.tool_windows.show(plugin::WINDOW.into(), false);
+        if let Err(error) = shown {
+            project.messages.command_failed(error);
         }
     }
     if let Some(place) = leads_to {

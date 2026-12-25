@@ -1,0 +1,536 @@
+//! The variables of the frame that the person looks at (R9, RN-48, docs/decisions/0203): the tree of the window Debug. A
+//! node is the way of names to a value, `s0/order/items/0`: a step makes every object of the program unknown, and the
+//! nodes that were open are open again with the objects of the new stop.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use rust_i18n::t;
+use webcyclone_core::{
+    api::{
+        BoxFuture, errors::ApiError, icons::Icon, languages::SymbolKind, texts::Label,
+        tool_windows::TreeNode,
+    },
+    debugger::{
+        Property, Remote, Session, Stop, ThreadKey,
+        inspect::{Place, path_to},
+        values::Of,
+    },
+};
+
+/// A list with more elements has nodes for each hundred of them.
+const TOGETHER: usize = 100;
+/// So many signs of a value are shown.
+const SHOWN: usize = 300;
+
+/// Where the person looks, as the tree reads it: the window sets it, the handler of the tree reads it on the threads of
+/// the core.
+#[derive(Clone, Default)]
+pub struct Looking(Arc<Mutex<Inside>>);
+
+#[derive(Default)]
+struct Inside {
+    at: Option<At>,
+    /// What the nodes are, as far as they were read at this stop.
+    known: HashMap<String, Value>,
+}
+
+/// A frame of a program that stands.
+#[derive(Clone)]
+pub struct At {
+    pub session: Session,
+    pub thread: ThreadKey,
+    pub stop: Arc<Stop>,
+    pub frame: usize,
+}
+
+impl At {
+    fn is(&self, other: &Self) -> bool {
+        (&self.thread, self.stop.number, self.frame)
+            == (&other.thread, other.stop.number, other.frame)
+            && Arc::ptr_eq(&self.stop, &other.stop)
+    }
+}
+
+/// What stands at a node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Value {
+    pub name: String,
+    pub value: Remote,
+    /// How the code names it: `order.items[0]`; empty for a scope.
+    pub path: String,
+    /// Where another value goes; `None`: it cannot have one.
+    pub place: Option<Place>,
+}
+
+impl Looking {
+    fn lock(&self) -> MutexGuard<'_, Inside> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The person looks at another frame, or at none. Whether it is another one.
+    pub fn look(&self, at: Option<At>) -> bool {
+        let mut inside = self.lock();
+        let is_same = match (&inside.at, &at) {
+            (Some(now), Some(new)) => now.is(new),
+            (None, None) => true,
+            _ => false,
+        };
+        if !is_same {
+            *inside = Inside {
+                at,
+                known: HashMap::new(),
+            };
+        }
+        !is_same
+    }
+
+    pub fn at(&self) -> Option<At> {
+        self.lock().at.clone()
+    }
+
+    /// What stands at a node that was read.
+    pub fn known(&self, node: &str) -> Option<Value> {
+        self.lock().known.get(node).cloned()
+    }
+
+    /// A value of the program was changed: the nodes are read again.
+    pub fn forget(&self) {
+        self.lock().known.clear();
+    }
+
+    /// Keeps what was read, unless the program has gone on since.
+    fn keep(&self, at: &At, values: impl IntoIterator<Item = (String, Value)>) {
+        let mut inside = self.lock();
+        if inside.at.as_ref().is_some_and(|now| now.is(at)) {
+            inside.known.extend(values);
+        }
+    }
+}
+
+/// A name in the id of a node: without the sign between the names.
+fn part_of_an_id(name: &str) -> String {
+    name.replace('%', "%25")
+        .replace('/', "%2F")
+        .replace('#', "%23")
+}
+
+fn child(parent: &str, name: &str) -> String {
+    format!("{parent}/{}", part_of_an_id(name))
+}
+
+/// The nodes under one, or the scopes of the frame.
+pub async fn nodes(looking: &Looking, parent: Option<&str>) -> Result<Vec<TreeNode>, ApiError> {
+    let Some(at) = looking.at() else {
+        return Ok(Vec::new());
+    };
+    let read = match parent {
+        None => Ok(scopes(looking, &at)),
+        Some(parent) => inside(looking, &at, parent).await,
+    };
+    match read {
+        Ok(nodes) => Ok(nodes),
+        // It went on while the tree was read: the next stop reads it again.
+        Err(_) if looking.at().is_none_or(|now| !now.is(&at)) => Ok(Vec::new()),
+        Err(message) => Err(ApiError {
+            code: "debugger.no-value".into(),
+            place: parent.unwrap_or("the variables").to_owned(),
+            message,
+            expected: "a program that stands".into(),
+            fix: "stop the program again".into(),
+            source: None,
+        }),
+    }
+}
+
+/// The scopes of the frame, the value it gives back and `this`.
+fn scopes(looking: &Looking, at: &At) -> Vec<TreeNode> {
+    let Some(frame) = at.stop.frames.get(at.frame) else {
+        return Vec::new();
+    };
+    let mut nodes = Vec::new();
+    let mut values = Vec::new();
+    let mut add = |id: String, name: &str, value: &Remote, path: &str| {
+        let value = Value {
+            name: name.to_owned(),
+            value: value.clone(),
+            path: path.to_owned(),
+            place: None,
+        };
+        nodes.push(node(id.clone(), &value));
+        values.push((id, value));
+    };
+    if let Some(returned) = &frame.returned {
+        add(
+            "returned".into(),
+            &t!("editor.debugger.returned"),
+            returned,
+            "",
+        );
+    }
+    if let Some(this) = &frame.this {
+        add("this".into(), "this", this, "this");
+    }
+    let mut is_first = true;
+    for (number, scope) in frame.scopes.iter().enumerate() {
+        let id = format!("s{number}");
+        let value = Value {
+            name: name_of_a_scope(&scope.kind, scope.name.as_deref()),
+            value: scope.object.clone(),
+            path: String::new(),
+            place: None,
+        };
+        nodes.push(TreeNode {
+            detail: None,
+            // What is around the function is seldom looked at.
+            expanded: is_first || matches!(scope.kind.as_str(), "local" | "block" | "catch"),
+            ..node(id.clone(), &value)
+        });
+        values.push((id, value));
+        is_first = false;
+    }
+    looking.keep(at, values);
+    nodes
+}
+
+fn name_of_a_scope(kind: &str, function: Option<&str>) -> String {
+    let name = match kind {
+        "local" => t!("editor.debugger.scopes.local"),
+        "block" => t!("editor.debugger.scopes.block"),
+        "closure" => t!("editor.debugger.scopes.closure"),
+        "catch" => t!("editor.debugger.scopes.catch"),
+        "module" => t!("editor.debugger.scopes.module"),
+        "script" => t!("editor.debugger.scopes.script"),
+        "global" => t!("editor.debugger.scopes.global"),
+        other => return other.to_owned(),
+    };
+    match function.filter(|function| kind == "closure" && !function.is_empty()) {
+        Some(function) => format!("{name} ({function})"),
+        None => name.into_owned(),
+    }
+}
+
+/// What a node of a hundred elements has: `s0/list#200`.
+fn hundred_of(id: &str) -> (&str, Option<usize>) {
+    match id.rsplit_once('#') {
+        Some((list, first)) => (list, first.parse().ok()),
+        None => (id, None),
+    }
+}
+
+/// The parts of the value at a node.
+async fn inside(looking: &Looking, at: &At, id: &str) -> Result<Vec<TreeNode>, String> {
+    let (whole, first) = hundred_of(id);
+    let value = value_at(looking, at, whole).await?;
+    let parts = parts_of(looking, at, whole, &value).await?;
+    let elements = parts.iter().filter(|(_, part)| is_an_element(&part.name));
+    let count = elements.count();
+    let is_long = count > TOGETHER;
+    let mut nodes = Vec::new();
+    match first {
+        Some(first) => {
+            let there = parts.iter().filter(|(_, part)| is_an_element(&part.name));
+            let there = there.skip(first).take(TOGETHER);
+            nodes.extend(there.map(|(id, part)| part.node(id)));
+        }
+        None => {
+            for first in (0..count).step_by(TOGETHER).filter(|_| is_long) {
+                let last = (first + TOGETHER).min(count) - 1;
+                nodes.push(TreeNode {
+                    id: format!("{whole}#{first}"),
+                    label: Label::Data(format!("[{first} … {last}]")),
+                    matches: Vec::new(),
+                    detail: None,
+                    icon: None,
+                    expandable: true,
+                    expanded: false,
+                    busy: false,
+                    path: None,
+                    check: None,
+                });
+            }
+            let there = parts.iter();
+            let there = there.filter(|(_, part)| !is_long || !is_an_element(&part.name));
+            nodes.extend(there.map(|(id, part)| part.node(id)));
+        }
+    }
+    Ok(nodes)
+}
+
+fn is_an_element(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The value at a node: the one that was read, or the way to it is gone from the scope on. After a step the tree asks for
+/// the open nodes before anybody has read what they are in.
+fn value_at<'a>(
+    looking: &'a Looking,
+    at: &'a At,
+    id: &'a str,
+) -> BoxFuture<'a, Result<Value, String>> {
+    Box::pin(async move {
+        if let Some(value) = looking.known(id) {
+            return Ok(value);
+        }
+        let gone = || format!("there is no {id} any more");
+        let Some((parent, _)) = id.rsplit_once('/') else {
+            scopes(looking, at);
+            return looking.known(id).ok_or_else(gone);
+        };
+        let whole = value_at(looking, at, parent).await?;
+        let parts = parts_of(looking, at, parent, &whole).await?;
+        let found = parts.into_iter().find(|(part, _)| part == id);
+        found.and_then(|(_, part)| part.value).ok_or_else(gone)
+    })
+}
+
+/// A part of a value: a function may have to work its value out.
+struct Part {
+    name: String,
+    value: Option<Value>,
+    of: Of,
+}
+
+impl Part {
+    fn node(&self, id: &str) -> TreeNode {
+        match &self.value {
+            Some(value) => node(id.to_owned(), value),
+            None => TreeNode {
+                id: id.to_owned(),
+                label: Label::Data(self.name.clone()),
+                matches: Vec::new(),
+                detail: Some(t!("editor.debugger.works_out").into_owned()),
+                icon: Some(Icon::Symbol(SymbolKind::Method)),
+                expandable: false,
+                expanded: false,
+                busy: false,
+                path: None,
+                check: None,
+            },
+        }
+    }
+}
+
+/// Reads the parts of a value, with the ids of their nodes.
+async fn parts_of(
+    looking: &Looking,
+    at: &At,
+    id: &str,
+    whole: &Value,
+) -> Result<Vec<(String, Part)>, String> {
+    let Some(object) = &whole.value.object else {
+        return Ok(Vec::new());
+    };
+    let properties = at.session.parts(&at.thread, object).await?;
+    let scope = id
+        .strip_prefix('s')
+        .and_then(|number| number.parse::<usize>().ok());
+    let mut parts: Vec<(String, Part)> = properties
+        .into_iter()
+        .map(|property| part(id, whole, object, scope, property))
+        .collect();
+    if scope.is_some() {
+        // The variables of a scope come in no order that the code has.
+        parts.sort_by_cached_key(|(_, part)| (part.of, part.name.to_lowercase()));
+    }
+    // What a function has worked out stays until the program goes on.
+    for (id, part) in &mut parts {
+        if part.value.is_none() {
+            part.value = looking.known(id);
+        }
+    }
+    let values = parts.iter();
+    let values = values.filter_map(|(id, part)| Some((id.clone(), part.value.clone()?)));
+    looking.keep(at, values);
+    Ok(parts)
+}
+
+fn part(
+    parent: &str,
+    whole: &Value,
+    object: &str,
+    scope: Option<usize>,
+    property: Property,
+) -> (String, Part) {
+    let Property {
+        name,
+        of,
+        value,
+        is_writable,
+        ..
+    } = property;
+    let place = match (scope, of) {
+        (Some(scope), Of::Own) => Some(Place::Variable {
+            scope,
+            name: name.clone(),
+        }),
+        (None, Of::Own) if is_writable => Some(Place::Part {
+            object: object.to_owned(),
+            name: name.clone(),
+        }),
+        _ => None,
+    };
+    let path = match of {
+        Of::Internal => String::new(),
+        Of::Own | Of::Private => path_to(&whole.path, &name),
+    };
+    let value = value.map(|value| Value {
+        name: name.clone(),
+        value,
+        path,
+        place,
+    });
+    (child(parent, &name), Part { name, value, of })
+}
+
+/// The value that a function works out, when the person asks for it.
+pub async fn work_out(looking: &Looking, id: &str) -> Result<(), String> {
+    let (Some(at), Some((parent, _))) = (looking.at(), id.rsplit_once('/')) else {
+        return Ok(());
+    };
+    let whole = value_at(looking, &at, parent).await?;
+    let parts = parts_of(looking, &at, parent, &whole).await?;
+    let found = parts.into_iter().find(|(part, _)| part == id);
+    let (Some((_, part)), Some(object)) = (found, &whole.value.object) else {
+        return Ok(());
+    };
+    if part.value.is_some() {
+        return Ok(());
+    }
+    let worked_out = at.session.part(&at.thread, object, &part.name).await;
+    let value = Value {
+        path: path_to(&whole.path, &part.name),
+        name: part.name,
+        // An error of the function is what it says.
+        value: worked_out.unwrap_or_else(|error| Remote {
+            kind: "undefined".into(),
+            text: error,
+            ..Remote::default()
+        }),
+        place: None,
+    };
+    looking.keep(&at, [(id.to_owned(), value)]);
+    Ok(())
+}
+
+/// A value as a person reads it: `"text"`, `Order {id: 5, …}`.
+pub fn shown(value: &Remote) -> String {
+    let text = match (&value.preview, value.kind.as_str()) {
+        // A plain object is what is in it.
+        (Some(preview), _) if value.text == "Object" => preview.clone(),
+        (Some(preview), _) => format!("{} {preview}", value.text),
+        (None, "function") => {
+            let first = value.text.lines().next().unwrap_or_default();
+            format!("ƒ {}", first.trim_end_matches('{').trim())
+        }
+        (None, _) => value.as_code(),
+    };
+    let text = text.replace('\n', "↵");
+    match text.char_indices().nth(SHOWN) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text,
+    }
+}
+
+fn node(id: String, value: &Value) -> TreeNode {
+    let kind = match value.value.kind.as_str() {
+        "function" => SymbolKind::Function,
+        "object" if value.value.has_more() => SymbolKind::Class,
+        _ => SymbolKind::Variable,
+    };
+    TreeNode {
+        id,
+        label: Label::Data(value.name.clone()),
+        matches: Vec::new(),
+        detail: Some(shown(&value.value)),
+        icon: Some(Icon::Symbol(kind)),
+        expandable: value.value.has_more(),
+        expanded: false,
+        busy: false,
+        path: None,
+        check: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn remote(kind: &str, text: &str) -> Remote {
+        Remote {
+            kind: kind.into(),
+            text: text.into(),
+            ..Remote::default()
+        }
+    }
+
+    /// R9: a value is one line: a text in quotes, a plain object by what is in it, another one with its class.
+    #[test]
+    fn r9_a_value_in_a_line() {
+        assert_eq!(shown(&remote("string", "a\"b")), r#""a\"b""#);
+        assert_eq!(shown(&remote("number", "-0")), "-0");
+        let object = |text: &str| Remote {
+            preview: Some("{id: 5}".into()),
+            object: Some("7".into()),
+            ..remote("object", text)
+        };
+        assert_eq!(shown(&object("Object")), "{id: 5}");
+        assert_eq!(shown(&object("Order")), "Order {id: 5}");
+        let error = remote("object", "Error: no\n    at a.js:1");
+        assert_eq!(shown(&error), "Error: no↵    at a.js:1");
+        let function = remote("function", "function sum(a, b) {\n  return a + b;\n}");
+        assert_eq!(shown(&function), "ƒ function sum(a, b)");
+        let long = shown(&remote("number", &"7".repeat(400)));
+        assert_eq!(long.chars().count(), SHOWN + 1);
+        assert!(long.ends_with('…'));
+    }
+
+    /// R9: the ids of the nodes keep any name apart, and the hundreds of a long list have ids of their own.
+    #[test]
+    fn r9_the_ids_of_the_nodes() {
+        assert_eq!(child("s0", "a/b#1%"), "s0/a%2Fb%231%25");
+        assert_eq!(hundred_of("s0/list#200"), ("s0/list", Some(200)));
+        assert_eq!(hundred_of("s0/a%23"), ("s0/a%23", None));
+        assert!(is_an_element("12") && !is_an_element("") && !is_an_element("1a"));
+    }
+
+    /// R9: where another value goes: a variable by its scope, a part by its object; what the inspector says has no place.
+    #[test]
+    fn r9_the_place_of_a_part() {
+        let whole = Value {
+            name: "o".into(),
+            value: Remote::default(),
+            path: "o".into(),
+            place: None,
+        };
+        let property = |name: &str, of: Of, is_writable: bool| Property {
+            name: name.into(),
+            of,
+            value: Some(remote("number", "1")),
+            getter: None,
+            is_writable,
+        };
+        let place = |scope: Option<usize>, property: Property| {
+            let (_, part) = part("x", &whole, "7", scope, property);
+            let value = part.value.unwrap();
+            (value.place, value.path)
+        };
+        let variable = Place::Variable {
+            scope: 1,
+            name: "n".into(),
+        };
+        let (found, _) = place(Some(1), property("n", Of::Own, true));
+        assert_eq!(found, Some(variable));
+        let of_the_object = Place::Part {
+            object: "7".into(),
+            name: "n".into(),
+        };
+        let writable = place(None, property("n", Of::Own, true));
+        assert_eq!(writable, (Some(of_the_object), "o.n".into()));
+        assert_eq!(place(None, property("n", Of::Own, false)).0, None);
+        let internal = place(None, property("[[Prototype]]", Of::Internal, true));
+        assert_eq!(internal, (None, String::new()));
+    }
+}

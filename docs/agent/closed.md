@@ -205,6 +205,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.remove-breakpoints-in-file` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.set-condition` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.set-expression` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.set-value` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.set-value-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.copy-value` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `debugger.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
 | `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |

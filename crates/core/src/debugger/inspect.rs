@@ -33,6 +33,8 @@ pub enum Place {
 
 /// `this[name]` without the text of the name in the code.
 const SET_PART: &str = "function (name, value) { this[name] = value; return this[name]; }";
+const AS_JSON: &str =
+    "function () { try { return JSON.stringify(this, null, 2) } catch { return undefined } }";
 const GET_PART: &str = "function (name) { return this[name]; }";
 
 impl Session {
@@ -55,6 +57,14 @@ impl Session {
             "generatePreview": true, "silent": true, "objectGroup": GROUP,
         });
         worked_out(self.ask(thread, "Runtime.callFunctionOn", params).await)
+    }
+
+    /// An object as JSON; `None`: it has no such text, as one with a ring in it, or it says nothing, as a map.
+    pub async fn json_of(&self, thread: &ThreadKey, object: &str) -> Option<String> {
+        let params = json!({"objectId": object, "functionDeclaration": AS_JSON, "silent": true});
+        let text = worked_out(self.ask(thread, "Runtime.callFunctionOn", params).await);
+        let text = text.ok().filter(|text| text.kind == "string")?.text;
+        (text != "{}").then_some(text)
     }
 
     /// The value of an expression in a frame, or in the program as a whole for a frame that has no values any more. Several
