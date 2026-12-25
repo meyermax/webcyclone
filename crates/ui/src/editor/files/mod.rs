@@ -690,8 +690,8 @@ impl Files {
         let usages = services.usages_of_a_file(&found.name, found.is_directory, false);
         shared.set_usages(Usages {
             name: last(&found.name).to_owned(),
+            at: None,
             locations: usages.await?,
-            outdated: false,
         });
         Ok(())
     }

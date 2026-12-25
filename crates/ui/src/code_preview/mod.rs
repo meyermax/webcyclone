@@ -4,11 +4,15 @@
 //! and puts its line in the middle.
 //!
 //! It is no tab: a file that is only looked at gets no document in the editor, and the plugins hear nothing of it. The
-//! text is the one of the document when the file is open, with what is not saved.
+//! text is the one of the document when the file is open, with what is not saved. A preview that is made
+//! [`editable`](Preview::editable) changes the file ([`editing`]).
 //!
 //! A list keeps a [`Preview`] in its state, made with the key of its element and with the way from the state of the
-//! window to it, gives it to [`poll`] in each frame and puts [`view`] where it wants the code.
+//! window to it, gives it to [`poll`] in each frame, an editable one to [`follow`] too, and puts [`view`] where it wants
+//! the code. A list of a tool window has all of that from [`beside`]: it only says the place of its selected row.
 
+pub mod beside;
+mod editing;
 mod view;
 
 use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
@@ -20,9 +24,10 @@ use webcyclone_core::{
     language_of,
 };
 
+pub use editing::{Shift, follow};
 pub use view::view;
 
-use crate::{bell::Bell, project::Project, window::State};
+use crate::{bell::Bell, editor::kinds::lock, project::Project, window::State};
 
 #[cfg(test)]
 mod tests;
@@ -46,12 +51,20 @@ pub struct Preview {
     is_top: bool,
     /// Where the text is scrolled to and how high its viewport is, as its last frame drew it.
     sight: Rc<Sight>,
+    /// `None`: the code is only shown.
+    editing: Option<editing::Editing>,
 }
 
 /// A file on its way.
 struct Reading {
     path: String,
-    text: async_channel::Receiver<Result<String, ApiError>>,
+    text: async_channel::Receiver<Result<OnDisk, ApiError>>,
+}
+
+/// The text of a file, and whether it has the read-only attribute.
+struct OnDisk {
+    text: String,
+    is_read_only: bool,
 }
 
 /// A jump to a place: the frame after it knows the size of the lines.
@@ -88,6 +101,13 @@ struct File {
     marks: Vec<Range<usize>>,
     /// The line of the chosen place.
     line: usize,
+    /// The text the disk has, as far as an editable preview knows; `None` while the file is open in a tab.
+    on_disk: Option<Arc<str>>,
+    /// The text of the tab of the file that was seen last.
+    of_tab: Option<Arc<str>>,
+    is_read_only: bool,
+    /// Nothing can be typed in it.
+    is_locked: bool,
 }
 
 impl Preview {
@@ -102,6 +122,7 @@ impl Preview {
             jumps: 0,
             is_top: false,
             sight: Rc::default(),
+            editing: None,
         }
     }
 
@@ -120,6 +141,11 @@ impl Preview {
             return;
         }
         self.wanted = place.cloned();
+        let is_shown =
+            |place: &Location| matches!(&self.shown, Shown::File(file) if file.path == place.path);
+        if !place.is_some_and(is_shown) {
+            self.flush(project, bell);
+        }
         let Some(place) = place else {
             self.reading = None;
             self.shown = Shown::Nothing;
@@ -138,9 +164,18 @@ impl Preview {
         }
         let (sender, text) = async_channel::bounded(1);
         let (documents, bell, path) = (project.documents.clone(), bell.clone(), place.path.clone());
+        let file = project.paths.absolute(&path);
+        let written = self.written();
         project.runtime.spawn(Box::pin(async move {
-            let text = documents.read(path).await;
-            if sender.send(text).await.is_ok() {
+            if let Some(written) = written {
+                // It is never sent to: this is the end of the last write, maybe of this file.
+                let _ = written.recv().await;
+            }
+            let read = documents.read(path).await.map(|text| OnDisk {
+                text,
+                is_read_only: file.is_ok_and(|file| lock::is_read_only(&file).unwrap_or(false)),
+            });
+            if sender.send(read).await.is_ok() {
                 bell.ring();
             }
         }));
@@ -148,6 +183,37 @@ impl Preview {
             path: place.path.clone(),
             text,
         });
+    }
+
+    /// Whether the person works in the code.
+    pub fn is_focused(&self) -> bool {
+        matches!(&self.shown, Shown::File(file) if file.edit.focused)
+    }
+
+    /// The file is another one now: it is read again, for the same place.
+    fn read_again(&mut self, project: &Project, bell: &Bell) {
+        let Some(wanted) = self.wanted.clone() else {
+            return;
+        };
+        self.forget(&wanted.path);
+        self.wanted = None;
+        self.show(Some(&wanted), project, bell);
+    }
+
+    /// The file was changed: it is read again with the next place. The text before stays until then.
+    pub fn forget(&mut self, path: &str) {
+        if let Shown::File(file) = &mut self.shown
+            && file.path == path
+        {
+            file.path.clear();
+            // Nothing of it is written any more.
+            file.on_disk = None;
+            self.wanted = None;
+        }
+        if matches!(&self.reading, Some(reading) if reading.path == path) {
+            self.reading = None;
+            self.wanted = None;
+        }
     }
 
     /// Takes the file that was read. Whether there is something new to draw.
@@ -161,7 +227,7 @@ impl Preview {
         let path = self.reading.take().map(|reading| reading.path);
         let path = path.unwrap_or_default();
         self.shown = match read {
-            Ok(text) => Shown::File(Box::new(File::new(path, text))),
+            Ok(read) => Shown::File(Box::new(File::new(path, read))),
             Err(error) => {
                 Shown::Failed(t!("code_preview.unreadable", reason = error.message).into_owned())
             }
@@ -259,13 +325,18 @@ impl Preview {
 }
 
 impl File {
-    fn new(path: String, text: String) -> Self {
+    fn new(path: String, read: OnDisk) -> Self {
         let language = language_of(&path);
+        let text: Arc<str> = read.text.into();
         Self {
             language,
             lines: Lines::new(&text),
-            edit: TextEdit::new(text.as_str()),
-            text: text.into(),
+            edit: TextEdit::new(&*text),
+            on_disk: Some(text.clone()),
+            of_tab: None,
+            is_read_only: read.is_read_only,
+            is_locked: read.is_read_only,
+            text,
             marks: Vec::new(),
             line: 0,
             path,

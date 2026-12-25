@@ -51,7 +51,7 @@ pub struct Asking {
 }
 
 /// Whether the text of the document waits for the answer of the person.
-pub(in crate::editor) fn is_protected(editor: &Editor, name: &str) -> bool {
+pub(crate) fn is_protected(editor: &Editor, name: &str) -> bool {
     let kinds = &editor.parts.kinds;
     !kinds.allowed.may_edit(name) || kinds.locked.has(name)
 }
