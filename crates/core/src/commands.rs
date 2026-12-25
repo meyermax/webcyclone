@@ -5,7 +5,8 @@ use crate::{
         commands::{Argument, Command, Parameter},
         errors::ApiError,
         menus::{Menu, MenuItem},
-        values::ValueKind,
+        settings::Settings,
+        values::{Value, ValueKind},
     },
     call::{Call, Calls, unknown_command},
     condition::{Condition, ContextKeys},
@@ -46,7 +47,26 @@ pub struct MenuEntry {
     /// Whether the command gets the id of the element of the tool window as the argument [`ELEMENT`].
     pub takes_element: bool,
     /// The setting whose value is the check mark of the item (`menus.title-item`).
-    pub setting: Option<String>,
+    pub mark: Option<Mark>,
+}
+
+/// What gives an item its check mark.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub setting: String,
+    /// The item is one of several to choose from: the setting is this text. Without it the setting is yes or no.
+    pub value: Option<String>,
+}
+
+impl Mark {
+    /// Whether the item has the mark; `None` if it is not one that can have it.
+    pub fn is_on(&self, settings: &dyn Settings) -> Option<bool> {
+        match (settings.get(self.setting.clone()), &self.value) {
+            (Ok(Value::Boolean(is_on)), None) => Some(is_on),
+            (Ok(Value::Text(chosen)), Some(value)) => Some(chosen == *value),
+            _ => None,
+        }
+    }
 }
 
 /// Whether an item is of a menu: the ones in the title of a window are of the same menu whatever their marks are.
@@ -130,8 +150,11 @@ impl CommandCatalog {
                 group: item.value.group,
                 is_available: check(&entry, context).is_ok(),
                 takes_element: parameters.iter().any(takes_element),
-                setting: match &item.value.menu {
-                    Menu::ToolWindowTitle(item) => item.setting.clone(),
+                mark: match &item.value.menu {
+                    Menu::ToolWindowTitle(item) => item.setting.clone().map(|setting| Mark {
+                        setting,
+                        value: item.value.clone(),
+                    }),
                     Menu::Editor | Menu::ToolWindow(_) => None,
                 },
             })
@@ -266,6 +289,11 @@ fn check(entry: &Entry<Command>, context: &ContextKeys) -> Result<(), ApiError> 
         )),
         _ => Ok(()),
     }
+}
+
+/// Whether the condition of a command holds in this context; a condition that cannot be read never does.
+pub fn is_available(entry: &Entry<Command>, context: &ContextKeys) -> bool {
+    check(entry, context).is_ok()
 }
 
 fn condition(entry: &Entry<Command>) -> Result<Option<Condition>, ApiError> {

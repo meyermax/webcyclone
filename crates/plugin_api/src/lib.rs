@@ -2,7 +2,7 @@
 //!
 //! The WIT files in `wit/` are the only description of the API (AR-2). The modules with the names of their
 //! interfaces are generated from them, see `docs/decisions/0007`. Written by hand are only the
-//! conversions below, [`positions`] and [`Plugin`], the way a built-in plugin reaches the application.
+//! conversions below, [`positions`], [`hosting`] and [`Plugin`], the way a built-in plugin reaches the application.
 //!
 //! How to write a built-in plugin: `GUIDE.md` next to this crate; what changed: `CHANGELOG.md`.
 
@@ -10,6 +10,7 @@ use std::pin::Pin;
 
 mod conversions;
 mod generated;
+pub mod hosting;
 pub mod points;
 pub mod positions;
 pub mod secret_files;

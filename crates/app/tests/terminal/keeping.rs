@@ -31,13 +31,13 @@ fn say(rt: &mut Runtime<Host>, text: &str) {
 }
 
 /// Asks for the name of the tab in front.
-fn ask(rt: &mut Runtime<Host>) {
+pub fn ask(rt: &mut Runtime<Host>) {
     rt.state.execute(RENAME_TAB, Vec::new());
     wait(rt, "the question", |rt| rt.state.asked().is_some());
 }
 
 /// Answers the question for a name as a person does.
-fn answer(rt: &mut Runtime<Host>, name: &str) -> String {
+pub fn answer(rt: &mut Runtime<Host>, name: &str) -> String {
     let (command, initial, mut arguments) = rt.state.asked().take().expect("the question");
     arguments.push(Argument::new("text", name));
     rt.state.execute(&command, arguments);
@@ -67,8 +67,14 @@ fn u27_ui145_a_tab_gets_a_name() {
     say(&mut rt, "ready");
     assert_eq!(tabs(&rt), ["Local", "theserver*"]);
 
+    // A name that nobody can read to its end is cut.
     ask(&mut rt);
-    assert_eq!(answer(&mut rt, "  "), "theserver");
+    answer(&mut rt, &"x".repeat(1_000));
+    let long = format!("{}*", "x".repeat(200));
+    wait(&mut rt, "the long name", |rt| tabs(rt)[1] == long);
+
+    ask(&mut rt);
+    assert_eq!(answer(&mut rt, "  "), "x".repeat(200));
     wait(&mut rt, "the title of the program", |rt| {
         tabs(rt) == ["Local", "vim*"]
     });
@@ -275,4 +281,60 @@ fn u27_ui147_a_closed_tab_does_not_come_back() {
     assert!(!kept.contains("of the second"), "{kept}");
     let rt = open(&project);
     assert_eq!(tabs(&rt), ["Local*"]);
+}
+
+/// UI-147: a tab that nobody came to in one run is in its directory in the next one too, and a program that runs in a shell
+/// does not say where the shell is.
+#[test]
+fn u27_ui147_the_directory_stays() {
+    let project = project();
+    played().set_directory(Some("/work/shell"));
+    let mut rt = open(&project);
+    focus(&mut rt);
+    played().set_foreground(Some("vim"));
+    played().set_directory(Some("/work/vim"));
+    rt.state.execute(NEW_TAB, Vec::new());
+    wait(&mut rt, "two tabs", |rt| {
+        tabs(rt) == ["Local", "Local (2)*"] && played().running().len() == 2
+    });
+    close(rt);
+    played().set_foreground(None);
+    played().set_directory(None);
+
+    // Only the tab in front starts its shell.
+    let rt = open(&project);
+    assert_eq!(played().running().len(), 1);
+    close(rt);
+    let mut rt = open(&project);
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    wait(&mut rt, "the shell of the first tab", |rt| {
+        tabs(rt) == ["Local*", "Local (2)"] && played().running().len() == 2
+    });
+    let shells = played().running();
+    let directory = shells[1].0.directory.as_deref();
+    assert_eq!(directory, Some("/work/shell"));
+}
+
+/// U27: what the setting does not let come back is not shown, also when it was kept before the setting changed.
+#[test]
+fn u27_another_setting_before_the_next_start() {
+    let after = |setting: &str| {
+        let project = project();
+        let mut rt = open(&project);
+        focus(&mut rt);
+        type_text(&mut rt, "x");
+        say(&mut rt, "of the last run");
+        ask(&mut rt);
+        answer(&mut rt, "mine");
+        wait(&mut rt, "the name", |rt| tabs(rt) == ["mine*"]);
+        close(rt);
+        assert!(on_the_disk(&project).contains("of the last run"));
+        let settings = format!("[terminal]\nrestore = \"{setting}\"\n");
+        std::fs::write(project.paths().settings(), settings).unwrap();
+        let rt = open(&project);
+        let has_output = screen(&rt).contains("of the last run");
+        (tabs(&rt), has_output)
+    };
+    assert_eq!(after("tabs"), (vec!["mine*".to_owned()], false));
+    assert_eq!(after("nothing"), (vec!["Local*".to_owned()], false));
 }

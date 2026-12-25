@@ -2682,6 +2682,31 @@ impl crate::size::Size for wit::project::DirectoryEntry {
     }
 }
 
+impl From<wit::project::EntryTime> for api::project::EntryTime {
+    fn from(value: wit::project::EntryTime) -> Self {
+        Self {
+            name: value.name,
+            modified: value.modified,
+        }
+    }
+}
+
+impl From<api::project::EntryTime> for wit::project::EntryTime {
+    fn from(value: api::project::EntryTime) -> Self {
+        Self {
+            name: value.name,
+            modified: value.modified,
+        }
+    }
+}
+
+impl crate::size::Size for wit::project::EntryTime {
+    fn size(&self) -> u64 {
+        0u64.saturating_add(self.name.size())
+            .saturating_add(self.modified.size())
+    }
+}
+
 impl From<wit::project::ChangeKind> for api::project::ChangeKind {
     fn from(value: wit::project::ChangeKind) -> Self {
         match value {
@@ -5046,6 +5071,45 @@ impl wit::project::HostWithStore<State> for HasSelf<State> {
                 .map_err(|value| value.into()))
         }
     }
+    fn read_times(
+        accessor: &Accessor<State, Self>,
+        path: String,
+    ) -> impl Future<
+        Output = wasmtime::Result<Result<Vec<wit::project::EntryTime>, wit::errors::ApiError>>,
+    > + Send {
+        let path: String = path;
+        let begun = accessor.with(|mut access| {
+            let state = access.get();
+            match state.record("project.read-times", || vec![("path", path.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.project.clone(),
+                    state.checks.project_read_times(&path),
+                    hook.begun(),
+                )),
+            }
+        });
+        async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<Vec<api::project::EntryTime>>().await;
+                    return Ok(answer
+                        .map(|value| value.into_iter().map(|value| value.into()).collect())
+                        .map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
+            if let Err(error) = check.await {
+                recording::refused(recorded, &error);
+                return Ok(Err(error.into()));
+            }
+            let answer = service.read_times(path).await;
+            recording::answered(recorded, &answer);
+            Ok(answer
+                .map(|value| value.into_iter().map(|value| value.into()).collect())
+                .map_err(|value| value.into()))
+        }
+    }
 }
 
 impl wit::search::Host for State {
@@ -6846,6 +6910,11 @@ pub(crate) trait Checks: Send + Sync + 'static {
         &self,
         path: &str,
     ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `project.read-times`.
+    fn project_read_times(
+        &self,
+        path: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
     /// `project.is-trusted`.
     fn project_is_trusted(&self, answer: bool) -> bool;
     /// `search.add`.
@@ -7138,6 +7207,7 @@ pub const SERVICES: &[&str] = &[
     "tool-windows.select",
     "project.root",
     "project.read-directory",
+    "project.read-times",
     "project.is-trusted",
     "search.add",
     "status-bar.update",

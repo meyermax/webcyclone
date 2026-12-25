@@ -171,10 +171,22 @@ const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
 const DO_IT_YOURSELF: &str = "you are an agent: do it yourself, or ask the person";
+const SENDS: &str = "sends commits to the server, where other people see them";
+const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
+const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
+const OTHERS_SEE: &str = "changes a merge request on the server, where other people see it";
+const NEW_SET: &str = "git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value`";
+const CHANGES_AN_ISSUE: &str =
+    "may change the state of an issue on the server, where other people see it";
+const SET_A_TASK: &str = "git.task-set with `what`, which is from or step, and `value`";
+const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
+const BROWSER: &str = "opens a page in the browser of the person";
+const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
+const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -384,8 +396,58 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to delete it in the window Project",
     ),
     person(
+        "scratches.rename-as",
+        "gives a scratch file of the person another name",
+        ASK,
+    ),
+    person(
+        "scratches.move-as",
+        "makes a scratch file of the person a file of the project",
+        ASK,
+    ),
+    person(
+        "scratches.delete",
+        "asks the person whether to move a scratch file to the Trash",
+        ASK,
+    ),
+    person(
+        "file-templates.delete",
+        "asks the person whether to move a template of theirs to the Trash",
+        ASK,
+    ),
+    person(
+        "local-history.revert",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.undo-change",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.do-revert",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
+        "local-history.clear",
+        "asks the person whether to delete what the files were",
+        ASK,
+    ),
+    person(
+        "local-history.do-clear",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
         "editor.safe-delete",
         "asks the person whether to delete what the code declares at the caret",
+        "edit the files yourself",
+    ),
+    person(
+        "navigation.structure-safe-delete",
+        "asks the person whether to delete the symbol of a row",
         "edit the files yourself",
     ),
     person(
@@ -479,11 +541,20 @@ pub const CLOSED: &[Closed] = &[
     clipboard("terminal.paste"),
     clipboard("terminal.copy-output"),
     clipboard("terminal.copy-command"),
+    clipboard("terminal.analyze-stack-trace"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // What is compared with the clipboard (U19, docs/decisions/0193).
+    clipboard("git.compare-with-clipboard"),
+    clipboard("git.diff-paste"),
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    clipboard("git.copy-hosting-link"),
+    clipboard("git.log-copy-link"),
+    asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -593,6 +664,12 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "navigation.structure-refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks("navigation.structure-toggle-bookmark", MARKS, ASK),
+    asks(
         "navigation.select-in",
         CHOOSE,
         "project-tree.select-path with `path` shows a file in the tree",
@@ -608,6 +685,9 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.edit-description", TYPE, ASK),
     asks("bookmarks.new-list", TYPE, ASK),
     asks("bookmarks.toggle", MARKS, ASK),
+    asks("bookmarks.toggle-row", MARKS, ASK),
+    asks("bookmarks.open-tabs", TYPE, ASK),
+    asks("bookmarks.open-tabs-as", MARKS, ASK),
     asks("bookmarks.toggle-0", MARKS, ASK),
     asks("bookmarks.toggle-1", MARKS, ASK),
     asks("bookmarks.toggle-2", MARKS, ASK),
@@ -628,6 +708,42 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The scratch files of the person (docs/decisions/0193).
+    asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "scratches.make",
+        "makes a scratch file of the person",
+        A_FILE_OF_YOUR_OWN,
+    ),
+    asks(
+        "scratches.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("scratches.rename", TYPE, ASK),
+    asks("scratches.move-to-project", TYPE, ASK),
+    // The templates of files (docs/decisions/0193).
+    asks("file-templates.new-file", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.ask-name", TYPE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.make", TYPE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "file-templates.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("file-templates.new-template", TYPE, ASK),
+    asks("file-templates.save-file", TYPE, ASK),
+    asks(
+        "file-templates.save-as",
+        "makes a template of the person",
+        ASK,
+    ),
+    // The local history (docs/decisions/0193).
+    asks(
+        "local-history.put-label",
+        TYPE,
+        "local-history.put-label-as takes the name of the moment",
+    ),
     // The notes of the project (docs/decisions/0185).
     asks(
         "todo.filter",
@@ -658,6 +774,16 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "app.close-project",
         "closes the project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-all-projects",
+        "closes every project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-other-projects",
+        "closes the other projects, asking the person about unsaved documents and work that is not finished",
         ASK,
     ),
     asks(
@@ -905,6 +1031,17 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
     ),
+    // One file of the window Project is compared with another one (U19, docs/decisions/0193).
+    asks(
+        "git.compare-selected",
+        CHOOSE,
+        "git.compare-files with `old` and `new`",
+    ),
+    asks(
+        "git.compare-with",
+        TYPE,
+        "git.compare-files with `old` and `new`",
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",
@@ -979,6 +1116,93 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // What is pushed other people see (G24, docs/decisions/0199): the person looks at the commits in the window Push Commits
+    // and sends them; an agent shows it with git.push.
+    asks("git.push-now", SENDS, SHOW_THE_PUSH),
+    asks("git.push-commits", SENDS, SHOW_THE_PUSH),
+    asks(
+        "git.commit-and-push",
+        SENDS,
+        "git.commit, then git.push, which shows the window where the person sends the commits",
+    ),
+    asks("git.push-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-rebase", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
+    // The window Merge Requests (G27, docs/decisions/0200): who the person is on a server is theirs to say.
+    asks("git.reviews-choose-state", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-author", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-assignee", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-reviewer", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.reviews-choose-label", CHOOSE, FILTER_THE_REVIEWS),
+    asks("git.review-browse", BROWSER, GIVE_THE_ADDRESS),
+    clipboard("git.review-copy-url"),
+    // The page of a merge request (G28): what other people see is done by the person only.
+    asks("git.review-approve", OTHERS_SEE, ASK),
+    asks("git.review-take-approval-back", OTHERS_SEE, ASK),
+    asks("git.review-merge", OTHERS_SEE, ASK),
+    asks("git.review-rebase", OTHERS_SEE, ASK),
+    asks("git.review-close", OTHERS_SEE, ASK),
+    asks("git.review-reopen", OTHERS_SEE, ASK),
+    asks("git.review-post", OTHERS_SEE, ASK),
+    asks("git.review-toggle-reviewer", OTHERS_SEE, ASK),
+    asks("git.review-myself", OTHERS_SEE, ASK),
+    asks("git.review-ask-again", OTHERS_SEE, ASK),
+    asks("git.review-request", CHOOSE, ASK),
+    asks(
+        "git.review-choose-commit",
+        CHOOSE,
+        "git.review-show-commit with `commit`, the id of the commit",
+    ),
+    asks("git.review-open-pipeline", BROWSER, ASK),
+    asks("git.review-open-issue", BROWSER, ASK),
+    // The issues of Jira (G55): who the person is there is theirs to say.
+    asks("git.jira-log-in", TYPE, ASK),
+    asks("git.jira-log-out", ACCOUNTS, ASK),
+    // The tasks (R33): the state of an issue is changed for everybody.
+    asks(
+        "git.open-task",
+        CHOOSE,
+        "git.task-prepare with `issue`, the number of the issue",
+    ),
+    asks("git.search-tasks", TYPE, ASK),
+    asks("git.search-tasks-by", CHOOSE, ASK),
+    asks("git.open-task-now", CHANGES_AN_ISSUE, ASK),
+    asks("git.task-choose-from", CHOOSE, SET_A_TASK),
+    asks("git.task-choose-step", CHOOSE, SET_A_TASK),
+    asks(
+        "git.switch-task",
+        CHOOSE,
+        "git.checkout with `branch`, the branch of the task",
+    ),
+    asks("git.change-task-state", CHOOSE, ASK),
+    asks("git.task-take-step", CHANGES_AN_ISSUE, ASK),
+    asks("git.browse-task", BROWSER, ASK),
+    asks(
+        "git.review-toggle-viewed",
+        "says what the person has read",
+        ASK,
+    ),
+    // A new one (G30).
+    asks("git.review-create-now", OTHERS_SEE, ASK),
+    asks("git.review-new-source", CHOOSE, NEW_SET),
+    asks("git.review-new-target", CHOOSE, NEW_SET),
+    asks("git.review-new-assignees", CHOOSE, NEW_SET),
+    asks("git.review-new-reviewers", CHOOSE, NEW_SET),
+    asks("git.review-new-labels", CHOOSE, NEW_SET),
+    asks("git.review-new-template", CHOOSE, NEW_SET),
+    // What the person says there (G29).
+    asks("git.review-comment", TYPE, ASK),
+    asks("git.review-send-drafts", OTHERS_SEE, ASK),
+    asks("git.review-ask-for-changes", TYPE, ASK),
+    asks("git.review-attach", TYPE, ASK),
+    asks("git.review-attach-file", OTHERS_SEE, ASK),
+    asks("git.review-accounts", CHOOSE, ASK),
+    asks("git.review-use-account", ACCOUNTS, ASK),
+    asks("git.review-log-in", TYPE, ASK),
+    asks("git.review-log-out", ACCOUNTS, ASK),
+    asks("git.review-make-token", BROWSER, ASK),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(
@@ -1005,6 +1229,17 @@ pub const CLOSED: &[Closed] = &[
         "editor.edit-live-templates",
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
         ASK,
+    ),
+    // --- The part `scopes`.
+    asks(
+        "editor.edit-scopes",
+        "opens the file of the scopes of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-scopes-of-the-project",
+        "opens the file of the scopes of the project in the editor for a person, making it if there is none",
+        "write the file `.webcyclone/scopes.toml` of the project yourself",
     ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
@@ -1126,7 +1361,8 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.inspect-code",
         "opens a menu where a person chooses what is inspected",
-        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file",
+        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or \
+         editor.inspect-scope",
     ),
     asks(
         "editor.problems-view-options",

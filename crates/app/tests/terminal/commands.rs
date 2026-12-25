@@ -191,7 +191,8 @@ fn u29_ui151_the_output_is_copied_and_selected() {
     let mut rt = opened(&project);
     let menu = press_right(&mut rt, 2);
     let of_the_command = [COPY_COMMAND, COPY_OUTPUT, SELECT_OUTPUT, FOLD_OUTPUT];
-    assert_eq!(menu[4..8], of_the_command);
+    // After the items of the screen, the last of which pause the output and scroll to its end (R6).
+    assert_eq!(menu[6..10], of_the_command);
     assert_eq!(copied(&mut rt, COPY_OUTPUT), "1\n2\n3");
     // The next one is not of the menu any more.
     assert_eq!(copied(&mut rt, COPY_OUTPUT), "/work");

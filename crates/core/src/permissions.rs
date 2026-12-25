@@ -83,7 +83,7 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 /// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 68] = [
+pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -149,6 +149,8 @@ pub const PERSON_ONLY_COMMANDS: [&str; 68] = [
     "editor.cancel-refactoring",
     "editor.delete-file",
     "editor.safe-delete",
+    // The same from a row of Structure (N37).
+    "navigation.structure-safe-delete",
     "editor.safe-delete-file",
     "editor.delete-symbol",
     "editor.change-export",
@@ -156,6 +158,17 @@ pub const PERSON_ONLY_COMMANDS: [&str; 68] = [
     "editor.change-function",
     "editor.extract-class-interface",
     "editor.move-declarations",
+    // The same for the scratch files of the person (docs/decisions/0193).
+    "scratches.rename-as",
+    "scratches.move-as",
+    "scratches.delete",
+    "file-templates.delete",
+    // Write over files, delete them, and take away what they were: the person decides (U18, docs/decisions/0193).
+    "local-history.revert",
+    "local-history.undo-change",
+    "local-history.do-revert",
+    "local-history.clear",
+    "local-history.do-clear",
     "project-tree.cut",
     "project-tree.paste",
     "project-tree.paste-as",
@@ -178,7 +191,7 @@ pub const PERSON_ONLY_COMMANDS: [&str; 68] = [
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 73] = [
+pub const RULES: [(&str, Need); 74] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -187,6 +200,7 @@ pub const RULES: [(&str, Need); 73] = [
     ("tool-windows.select", Need::Own),
     ("project.root", Need::Nothing),
     ("project.read-directory", Need::ReadFiles),
+    ("project.read-times", Need::ReadFiles),
     ("project.is-trusted", Need::Nothing),
     // The list and the events are about the files that the plugin may read.
     ("documents.open-documents", Need::ReadFiles),

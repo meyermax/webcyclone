@@ -72,6 +72,9 @@ pub mod diff;
 pub mod failure;
 /// What is done with files from their menus (G4, docs/decisions/0196).
 pub mod files;
+// The pages on GitLab and GitHub (G31, docs/decisions/0199).
+pub mod hosting;
+pub mod jira;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -79,14 +82,20 @@ mod names;
 mod operations;
 pub mod program;
 pub mod progress;
+/// What a push sends and where, before it is sent (G24, docs/decisions/0199).
+pub mod push;
 pub mod repair;
 pub mod report;
 pub mod repository;
+/// Merge requests of GitLab and pull requests of GitHub (G27, docs/decisions/0200).
+pub mod review;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
 pub mod shelf;
 pub mod stash;
 mod status;
+/// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
+pub mod tasks;
 pub mod views;
 mod worker;
 
@@ -157,6 +166,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         host.project.clone(),
         host.settings.clone(),
     );
+    let accounts = review::accounts::Accounts::new(host.clone());
+    let jira = jira::Jira::new(host.clone());
     let git = Arc::new(Git {
         host,
         queue,
@@ -167,14 +178,19 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         changes: diff::Changes::new(),
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
+        pushing: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
+        pasted: diff::three::Pasted::default(),
         main_thread,
         log: log::LogState::new(),
         writing_the_message: commit::by_an_agent::Writing::default(),
+        reviews: Arc::default(),
+        accounts,
+        jira,
         log_worker: Worker::new("git.log"),
         search: Worker::new("git.search"),
     });
@@ -256,6 +272,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::compare::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
     // The message by an agent (L36, docs/decisions/0212).
@@ -280,6 +297,18 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
     contributions.extend(branch_actions::contributions());
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    contributions.extend(hosting::contributions());
+    // The window Push Commits (G24, docs/decisions/0199).
+    contributions.extend(push::commands::contributions());
+    // Force Push, and the ways out of a refused push (G25).
+    contributions.extend(push::force::contributions());
+    contributions.extend(push::rejected::contributions());
+    // The window Merge Requests (G27, docs/decisions/0200).
+    contributions.extend(review::commands::contributions());
+    contributions.extend(jira::commands::contributions());
+    // The tasks (R33, docs/decisions/0206).
+    contributions.extend(tasks::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -302,6 +331,8 @@ pub struct Git {
     commit: Arc<commit::Commit>,
     /// The lines that `git.show-diff` asked the tabs to show, by their keys.
     diff_lines: Mutex<HashMap<String, usize>>,
+    /// The push that the server refused, and the one the person is asked about (G25).
+    pushing: Mutex<push::rejected::Pushing>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
@@ -312,12 +343,19 @@ pub struct Git {
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
     texts: diff::texts::Texts,
+    /// The texts that were pasted to be compared, three at a time (U19).
+    pasted: diff::three::Pasted,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
     log: Arc<log::LogState>,
     /// The agent that writes the message of a commit (L36).
     writing_the_message: commit::by_an_agent::Writing,
+    /// What the commands tell the window Merge Requests, and who the person is on the servers (G27).
+    reviews: Arc<review::ReviewState>,
+    accounts: review::accounts::Accounts,
+    /// The issues of the person (G55).
+    jira: Arc<jira::Jira>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
@@ -450,6 +488,10 @@ impl Git {
         })
     }
 
+    pub(crate) fn jira(&self) -> &Arc<jira::Jira> {
+        &self.jira
+    }
+
     /// The queue of the runs of the system `git`.
     pub fn queue(&self) -> &Queue {
         &self.queue
@@ -530,6 +572,7 @@ impl Git {
                 self.changes.everything();
                 // And the log (step 8).
                 self.log.repository_changed();
+                self.reviews.place_changed();
                 self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;
@@ -537,6 +580,7 @@ impl Git {
             if wanted.snapshot {
                 self.read_snapshot().await;
                 self.show_branch().await;
+                self.look_for_the_review(false);
             }
             if wanted.statuses {
                 self.read_statuses().await;
@@ -632,6 +676,7 @@ impl Git {
         // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
         // commit is the one Amend replaces (UI-27).
         self.log.repository_changed();
+        self.reviews.place_changed();
         self.commit.shelf_changed();
         self.read_last_commit(snapshot.head.commit().map(str::to_owned))
             .await;
@@ -646,6 +691,8 @@ impl Git {
             }
             commit_changed
         };
+        // Another branch is another task (R33).
+        self.begin_the_message();
         if commit_changed {
             self.bases_changed();
         }
@@ -864,6 +911,7 @@ impl BackgroundHandler for Git {
                     self.message_by_an_agent().await;
                     Ok(())
                 }
+                review::current::TASK => self.find_the_review().await,
                 _ => Ok(()),
             }
         })
@@ -1072,8 +1120,12 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4).
-        assert_eq!(bound, 66);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
+        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
+        // The search, Refresh and the mark of a viewed file of the merge requests on two kinds of systems (G27, G28).
+        // Open Task and Switch Task (R33).
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19).
+        assert_eq!(bound, 90);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

@@ -8,18 +8,18 @@ use crate::log::ChangedFile;
 /// A row of the tree of the changed files (decision 50 of docs/plans/stage-6b.md): the root, a folder (several names
 /// joined when each has one folder and no file in it, as `src/components`) or a file, with how deep it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct TreeRow {
-    pub(super) depth: usize,
-    pub(super) name: String,
+pub(in crate::views) struct TreeRow {
+    pub(in crate::views) depth: usize,
+    pub(in crate::views) name: String,
     /// The file of the row; none for a folder.
-    pub(super) file: Option<usize>,
+    pub(in crate::views) file: Option<usize>,
     /// A folder: its path from the root of the repository (empty for the root) and how many files are in it, deep.
-    pub(super) folder: Option<(String, usize)>,
+    pub(in crate::views) folder: Option<(String, usize)>,
 }
 
 /// The rows of the tree of `files`: the root with every file, then in each folder its folders first, then its files,
 /// each by name; a folder that has one folder and no file in it is one row with it (`docs/a/b`).
-pub(super) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
+pub(in crate::views) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
     #[derive(Default)]
     struct Node {
         directories: std::collections::BTreeMap<String, Node>,
@@ -82,7 +82,7 @@ pub(super) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
 }
 
 /// The rows of `tree` in sight: the ones of no closed folder.
-pub(super) fn visible_rows(tree: &[TreeRow], collapsed: &HashSet<String>) -> Vec<usize> {
+pub(in crate::views) fn visible_rows(tree: &[TreeRow], collapsed: &HashSet<String>) -> Vec<usize> {
     let mut visible = Vec::with_capacity(tree.len());
     // The depth of the closed folder the rows are in, while they are deeper.
     let mut inside: Option<usize> = None;

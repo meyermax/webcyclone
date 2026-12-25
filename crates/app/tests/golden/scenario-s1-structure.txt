@@ -5,6 +5,9 @@
       "role": "group",
       "children": [
         {
+          "actions": [
+            "context-menu"
+          ],
           "role": "group",
           "children": [
             {
@@ -19,6 +22,22 @@
               "key": "project-button",
               "name": "Project sample: open projects and recent ones",
               "role": "button"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-search",
+              "name": "Search Everywhere"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-settings",
+              "name": "Settings and more"
             }
           ],
           "key": "title-bar"
@@ -66,6 +85,18 @@
                       ],
                       "key": "stripe-button-git.commit-window",
                       "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
                       "role": "button"
                     },
                     {
@@ -176,6 +207,18 @@
                       ],
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-local-history.window",
+                      "name": "Local History",
                       "role": "button"
                     }
                   ],
@@ -329,6 +372,7 @@
                                                       "key": "tool-window-row-navigation.structure-Interface:Shape/plate"
                                                     }
                                                   ],
+                                                  "description": "export interface Shape",
                                                   "key": "tool-window-row-navigation.structure-Interface:Shape",
                                                   "level": 1,
                                                   "name": "Shape",
@@ -380,6 +424,7 @@
                                                       "key": "tool-window-row-navigation.structure-Class:Circle/plate"
                                                     }
                                                   ],
+                                                  "description": "export class Circle implements Shape",
                                                   "key": "tool-window-row-navigation.structure-Class:Circle",
                                                   "level": 1,
                                                   "name": "Circle",
@@ -529,6 +574,7 @@
                                                       "key": "tool-window-row-navigation.structure-Class:Square/plate"
                                                     }
                                                   ],
+                                                  "description": "export class Square implements Shape",
                                                   "key": "tool-window-row-navigation.structure-Class:Square",
                                                   "level": 1,
                                                   "name": "Square",
@@ -678,6 +724,7 @@
                                                       "key": "tool-window-row-navigation.structure-Function:largest/plate"
                                                     }
                                                   ],
+                                                  "description": "export function largest(shapes: readonly Shape[]): Shape | undefined",
                                                   "key": "tool-window-row-navigation.structure-Function:largest",
                                                   "level": 1,
                                                   "name": "largest",
@@ -719,6 +766,7 @@
                                                       "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/plate"
                                                     }
                                                   ],
+                                                  "description": "const sorted",
                                                   "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted",
                                                   "level": 2,
                                                   "name": "sorted",
@@ -760,6 +808,7 @@
                                                       "key": "tool-window-row-navigation.structure-Constant:unused/plate"
                                                     }
                                                   ],
+                                                  "description": "const unused",
                                                   "key": "tool-window-row-navigation.structure-Constant:unused",
                                                   "level": 1,
                                                   "name": "unused",
@@ -1101,6 +1150,49 @@
           "role": "group",
           "children": [
             {
+              "role": "navigation",
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-0",
+                  "name": "sample",
+                  "role": "button"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-1",
+                  "name": "src",
+                  "role": "button"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-2",
+                  "name": "shapes.ts",
+                  "role": "button"
+                }
+              ],
+              "key": "navigation-bar",
+              "name": "Navigation bar"
+            },
+            {
               "role": "group",
               "key": "status-left"
             },
@@ -1108,14 +1200,20 @@
               "role": "group",
               "children": [
                 {
-                  "role": "group",
-                  "description": "Where the caret is: the line and the column",
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Where the caret is: press to go to another line and column",
                   "key": "status-caret",
                   "name": "36:1"
                 },
                 {
-                  "role": "group",
-                  "description": "The line breaks of the file",
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The line breaks of the file: press to change them",
                   "key": "status-line-breaks",
                   "name": "LF"
                 },
@@ -1133,7 +1231,7 @@
                     "click"
                   ],
                   "role": "button",
-                  "description": "The indentation of the file",
+                  "description": "The indentation of the file, found in the text: press to change it",
                   "key": "status-indentation",
                   "name": "4 spaces"
                 }

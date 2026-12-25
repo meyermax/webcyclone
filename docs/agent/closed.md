@@ -59,7 +59,17 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.do-refactor` | is the button of the preview of a refactoring that a person looks at | edit the files yourself |
 | `editor.cancel-refactoring` | is the button of the preview of a refactoring that a person looks at | leave the preview to the person |
 | `editor.delete-file` | asks the person whether to move a file or a directory of the project to the Trash | ask the person to delete it in the window Project |
+| `scratches.rename-as` | gives a scratch file of the person another name | ask the person to do it in WebCyclone |
+| `scratches.move-as` | makes a scratch file of the person a file of the project | ask the person to do it in WebCyclone |
+| `scratches.delete` | asks the person whether to move a scratch file to the Trash | ask the person to do it in WebCyclone |
+| `file-templates.delete` | asks the person whether to move a template of theirs to the Trash | ask the person to do it in WebCyclone |
+| `local-history.revert` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.undo-change` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.do-revert` | is the button of a question to the person | ask the person to do it in WebCyclone |
+| `local-history.clear` | asks the person whether to delete what the files were | ask the person to do it in WebCyclone |
+| `local-history.do-clear` | is the button of a question to the person | ask the person to do it in WebCyclone |
 | `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
+| `navigation.structure-safe-delete` | asks the person whether to delete the symbol of a row | edit the files yourself |
 | `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
 | `editor.delete-symbol` | deletes what the code declares, as the dialog Safe Delete of a person says | edit the files yourself |
 | `editor.change-export` | makes a default export a named one or back in all the project, as Refactor This of a person says | edit the files yourself |
@@ -99,9 +109,15 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.analyze-stack-trace` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.compare-with-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.review-copy-url` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -119,6 +135,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 | Command | What it does | What to do instead |
 | --- | --- | --- |
+| `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
@@ -140,6 +158,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
 | `navigation.structure-view-options` | opens a list where a person chooses | read the file yourself: the menu sorts what a person sees in the window Structure |
 | `navigation.structure-rename` | opens a field where a person types the new name | edit the files yourself |
+| `navigation.structure-refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
+| `navigation.structure-toggle-bookmark` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
 | `bookmarks.show` | opens a list where a person chooses | editor.open-file with `line` opens a file at a place |
 | `bookmarks.toggle-with-mnemonic` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -147,6 +167,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.edit-description` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `bookmarks.new-list` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `bookmarks.toggle` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-row` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-0` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-1` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-2` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
@@ -167,6 +190,19 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
+| `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `scratches.rename` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `scratches.move-to-project` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.new-file` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `file-templates.ask-name` | opens a field where a person types | write a file where you need it and show it with editor.open-file |
+| `file-templates.make` | opens a field where a person types | write a file where you need it and show it with editor.open-file |
+| `file-templates.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `file-templates.new-template` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.save-file` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.save-as` | makes a template of the person | ask the person to do it in WebCyclone |
+| `local-history.put-label` | opens a field where a person types | local-history.put-label-as takes the name of the moment |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
@@ -174,6 +210,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-other-projects` | closes the other projects, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
 | `ui.quick-switch-scheme` | opens a list where a person chooses | ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window |
 | `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |
@@ -222,6 +260,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
+| `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
+| `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |
@@ -236,11 +276,71 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |
+| `git.push-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-rebase` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
+| `git.reviews-choose-state` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-author` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-assignee` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-reviewer` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-label` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.review-browse` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.review-approve` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-take-approval-back` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-merge` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-rebase` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-close` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-reopen` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-post` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-toggle-reviewer` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-myself` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-ask-again` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-request` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.review-choose-commit` | opens a list where a person chooses | git.review-show-commit with `commit`, the id of the commit |
+| `git.review-open-pipeline` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `git.review-open-issue` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `git.jira-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.jira-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.open-task` | opens a list where a person chooses | git.task-prepare with `issue`, the number of the issue |
+| `git.search-tasks` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.search-tasks-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.open-task-now` | may change the state of an issue on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.task-choose-from` | opens a list where a person chooses | git.task-set with `what`, which is from or step, and `value` |
+| `git.task-choose-step` | opens a list where a person chooses | git.task-set with `what`, which is from or step, and `value` |
+| `git.switch-task` | opens a list where a person chooses | git.checkout with `branch`, the branch of the task |
+| `git.change-task-state` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.task-take-step` | may change the state of an issue on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.browse-task` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `git.review-toggle-viewed` | says what the person has read | ask the person to do it in WebCyclone |
+| `git.review-create-now` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-new-source` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-target` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-assignees` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-reviewers` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-labels` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-template` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-comment` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-send-drafts` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-ask-for-changes` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-attach` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-attach-file` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-accounts` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.review-use-account` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.review-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.review-make-token` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
 | `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
@@ -265,7 +365,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
-| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file |
+| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |

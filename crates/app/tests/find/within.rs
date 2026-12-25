@@ -228,6 +228,78 @@ fn n35_a_set_of_files() {
     assert_eq!(window.files(), [MAIN]);
 }
 
+/// The scopes of the project, as they are written for everybody.
+const SCOPES: &str = "\
+[[scope]]
+name = \"Source\"
+files = [\"src/\", \"packages/\", \"!*.spec.ts\", \"!__tests__/\"]
+
+[[scope]]
+name = \"All but the code\"
+files = [\"!*.ts\", \"!*.tsx\"]
+";
+
+/// U50, NV-187: a scope is chosen after the sets of the program, by the mouse and by the keys; the masks hold in it too;
+/// the next window has it. A scope that is no more has no files.
+#[test]
+fn u50_nv187_a_scope_is_searched() {
+    let project = super::project()
+        .file(".webcyclone/scopes.toml", SCOPES)
+        .file("packages/shop/src/shop.ts", "// needle of the shop\n")
+        .file("packages/shop/src/shop.spec.ts", "// needle of its test\n")
+        .file("src/__tests__/main.ts", "// needle of a test\n");
+    let mut window = window_of(project);
+    wait_until(&mut window.rt, "the scopes", |s| {
+        s.editor.parts.scopes.all().len() == 2
+    });
+    window.open();
+    window.write("needle");
+    window.click(IN_FILE_SET);
+    let first = FileSet::ALL.len();
+    window.choose_row(FILE_SET, first);
+    window.ended();
+    assert_eq!(window.dialog().file_set, FileSet::Named);
+    assert_eq!(window.dialog().named.as_deref(), Some("Source"));
+    let source = [SHOP, "src/components/MainMenu.tsx", "src/long.ts", MAIN];
+    assert_eq!(window.files(), source);
+    // Down from the scope that is chosen.
+    window.click(FILE_SET);
+    window.press("down enter");
+    window.ended();
+    assert_eq!(window.dialog().named.as_deref(), Some("All but the code"));
+    assert_eq!(window.files(), [GUIDE]);
+
+    window.choose_row(FILE_SET, first);
+    window.click(MASK_ON);
+    window.click(MASK_FIELD);
+    type_text(&mut window.rt, "*.tsx");
+    window.ended();
+    assert_eq!(window.files(), ["src/components/MainMenu.tsx"]);
+    window.click(MASK_ON);
+    window.ended();
+    assert_eq!(window.files(), source);
+
+    // The lines of the tool window Find are of the scope too.
+    window.press("cmd-enter");
+    wait_until(&mut window.rt, "the lines", |s| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        rows.first().is_some_and(|row| row.contains("in 4 files"))
+    });
+
+    let scopes = window.project.root().join(".webcyclone/scopes.toml");
+    std::fs::remove_file(scopes).unwrap();
+    wait_until(&mut window.rt, "no scopes", |s| {
+        s.editor.parts.scopes.all().is_empty()
+    });
+    window.open();
+    window.write("needle");
+    assert_eq!(window.dialog().file_set, FileSet::Named);
+    assert_eq!(window.files(), [""; 0]);
+    window.look_among(FileSet::Production);
+    assert_eq!(window.dialog().named, None);
+    assert!(!window.files().is_empty());
+}
+
 /// N35: the files that git says are changed or new, also the ones in a new directory.
 #[test]
 fn n35_the_changed_files() {

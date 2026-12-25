@@ -39,9 +39,11 @@ use crate::{
     actions::{CANCEL, OPERATION_ITEM},
     branches::{self, LOCAL, REMOTE},
     failure::{Failure, Reason},
+    log::ObjectId,
     progress::Progress,
+    push::Order,
     report::{self, Pushed},
-    repository::{Head, Operation as InProgress},
+    repository::{Head, Operation as InProgress, Read},
     run::{Access, GitRun, Output},
     worker,
 };
@@ -88,10 +90,6 @@ pub enum Operation {
     UpdateBranch {
         branch: String,
     },
-    /// A local branch that is not the current one is pushed where Push would push it if it were.
-    PushBranch {
-        branch: String,
-    },
     /// `git branch -m <branch> <name>`; `name` short.
     Rename {
         branch: String,
@@ -102,8 +100,19 @@ pub enum Operation {
     Pull,
     Push,
     /// The push of Commit and Push after an amend (UI-27): a push as any, which the remote refuses where it has the
-    /// commit before the amend — said in its own words; WebCyclone never forces a push (decision 59).
+    /// commit before the amend — said in its own words, with Force Push beside them (G25).
     PushAmended,
+    /// The push that the person confirmed in the window Push Commits (G24, docs/decisions/0199, `crate::push`).
+    PushTo(Box<crate::push::Order>),
+    /// Force Push: what the server has now, the question, the push that replaces it (G25, `crate::push::force`).
+    ForcePush(Box<crate::push::force::Force>),
+    /// The commits of the server come into the current branch after a refused push, and the push again (G25,
+    /// `crate::push::rejected`).
+    UpdateAndPush(Box<crate::push::rejected::Update>),
+    /// The branch of a merge request is fetched, then checked out or shown in the log (G28, `crate::review::branch`).
+    Review(Box<crate::review::branch::ReviewBranch>),
+    /// A new merge request: the branch is pushed, then the server is asked to create it (G30, `crate::review::create`).
+    CreateReview(Box<crate::review::create::Creation>),
     /// The changes of these files of the project go back to HEAD (Rollback of the window Commit, UI-27,
     /// `crate::commit::rollback`).
     Rollback {
@@ -131,8 +140,12 @@ impl Operation {
                 | Self::Pull
                 | Self::Push
                 | Self::PushAmended
+                | Self::PushTo(_)
+                | Self::ForcePush(_)
+                | Self::UpdateAndPush(_)
+                | Self::Review(_)
+                | Self::CreateReview(_)
                 | Self::UpdateBranch { .. }
-                | Self::PushBranch { .. }
         )
     }
 
@@ -142,7 +155,15 @@ impl Operation {
     fn writes(&self) -> bool {
         !matches!(
             self,
-            Self::Fetch | Self::Push | Self::PushAmended | Self::Pull | Self::PushBranch { .. }
+            Self::Fetch
+                | Self::Push
+                | Self::PushAmended
+                | Self::PushTo(_)
+                | Self::ForcePush(_)
+                | Self::UpdateAndPush(_)
+                | Self::Review(_)
+                | Self::CreateReview(_)
+                | Self::Pull
         )
     }
 
@@ -157,6 +178,7 @@ impl Operation {
             | Self::CheckoutAndRebase { .. }
             | Self::CheckoutAndUpdate { .. }
             | Self::Pull
+            | Self::UpdateAndPush(_)
             | Self::Rollback { .. }
             // Git takes what the disk has.
             | Self::Files(_)
@@ -164,12 +186,15 @@ impl Operation {
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push
             | Self::PushAmended
+            | Self::PushTo(_)
+            | Self::ForcePush(_)
+            | Self::CreateReview(_)
             | Self::UpdateBranch { .. }
-            | Self::PushBranch { .. }
             | Self::Rename { .. }
             | Self::Commit(_)
             | Self::RepairIndex => false,
@@ -177,7 +202,7 @@ impl Operation {
     }
 
     /// What the status item says while it runs.
-    fn message(&self) -> Message {
+    pub(crate) fn message(&self) -> Message {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
         match self {
             Self::Create { name, .. } => with_branch("progress.create", name),
@@ -190,11 +215,16 @@ impl Operation {
             }
             Self::CheckoutAndUpdate { branch } => with_branch("progress.checkout-update", branch),
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
-            Self::PushBranch { branch } => with_branch("progress.push-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
+            Self::Review(branch) => with_branch("progress.review-branch", &branch.local()),
+            Self::CreateReview(creation) => {
+                with_branch("progress.create-review", &creation.new.source)
+            }
             Self::Fetch => Message::new("progress.fetch"),
-            Self::Pull => Message::new("progress.pull"),
+            Self::Pull | Self::UpdateAndPush(_) => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
+            Self::PushTo(order) => with_branch("progress.push-branch", &order.branch),
+            Self::ForcePush(force) => with_branch("progress.force-push", &force.order.branch),
             Self::Rollback { .. } => Message::new("progress.rollback"),
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Files(step) => step.message(),
@@ -207,9 +237,15 @@ impl Operation {
     /// The same with the progress of `git`: `Push: Writing objects 45%`.
     fn with_progress(&self, progress: &Progress) -> Option<Message> {
         let key = match self {
-            Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
-            Self::Pull | Self::CheckoutAndUpdate { .. } => "progress.pull-phase",
-            Self::Push | Self::PushAmended | Self::PushBranch { .. } => "progress.push-phase",
+            Self::Fetch | Self::UpdateBranch { .. } | Self::Review(_) => "progress.fetch-phase",
+            Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
+                "progress.pull-phase"
+            }
+            Self::Push
+            | Self::PushAmended
+            | Self::PushTo(_)
+            | Self::ForcePush(_)
+            | Self::CreateReview(_) => "progress.push-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -401,6 +437,12 @@ pub(crate) struct Told {
 }
 
 impl Told {
+    /// The commits are on the server now, or were there.
+    pub(crate) fn is_a_push(&self) -> bool {
+        let id = self.notification;
+        id.starts_with("git.pushed") || id == "git.push-up-to-date"
+    }
+
     pub(crate) fn new(notification: &'static str) -> Self {
         Self {
             notification,
@@ -480,8 +522,14 @@ impl Git {
         self.finishing(None);
         self.queue.set_doing(None);
         self.hide_progress();
-        if let Operation::Commit(_) = operation {
-            self.commit.set_busy(false);
+        match operation {
+            Operation::Commit(_) => self.commit.set_busy(false),
+            // Without an answer it was stopped.
+            Operation::CreateReview(creation) => {
+                let stopped = Err(crate::review::server::Trouble::Stopped);
+                self.reviews.was_created(creation.id, stopped);
+            }
+            _ => {}
         }
     }
 
@@ -673,9 +721,6 @@ impl Git {
                 self.pull(operation, now.as_ref()).await
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
-            Operation::PushBranch { branch } => {
-                self.push(operation, Some(short(branch).to_owned())).await
-            }
             Operation::Rename { branch, name } => {
                 let arguments = strings(&["branch", "-m", short(branch), name]);
                 match self.run_git(operation, Access::Write, arguments).await {
@@ -725,6 +770,15 @@ impl Git {
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
+            // What the person saw and confirmed.
+            Operation::PushTo(order) => self.send(operation, order, None).await,
+            Operation::ForcePush(force) => self.force_push(operation, force).await,
+            Operation::UpdateAndPush(update) => {
+                self.update_and_push(operation, update, before.as_ref())
+                    .await
+            }
+            Operation::Review(branch) => self.take_the_branch(operation, branch).await,
+            Operation::CreateReview(new) => self.create_the_review(operation, new).await,
             Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Files(step) => self.files_operate(operation, step).await,
@@ -737,7 +791,7 @@ impl Git {
     /// The name of a branch (`refs/heads/a`, `refs/remotes/origin/a`) to give `git`: the short one, which
     /// `git` puts into the message of a merge, when it names this branch; else the full one — a tag or another
     /// reference of the short name comes first for `git` (review A, finding 16).
-    async fn name_for_git(&self, full: &str) -> String {
+    pub(crate) async fn name_for_git(&self, full: &str) -> String {
         let short_name = short(full).to_owned();
         let Some(opened) = self.state().repository.clone() else {
             return full.to_owned();
@@ -862,12 +916,8 @@ impl Git {
                     // (review C of stage 3, finding 4). `git pull . <tracking>` does not look for it, and
                     // `git rebase --fork-point` with `--rebase-merges` rebases onto another commit.
                     Some(mode) => {
-                        let head = before.head.commit().map(str::to_owned);
-                        let fork = self.fork_point(operation, &tracking, head.as_deref()).await;
-                        let mut arguments = vec!["rebase".to_owned()];
-                        arguments.extend(mode.options().iter().map(|option| (*option).to_owned()));
-                        arguments.extend(["--onto".to_owned(), tracking.clone(), fork]);
-                        arguments
+                        let head = before.head.commit();
+                        self.rebase_onto(operation, mode, &tracking, head).await
                     }
                     // A merge, a fast-forward or the refusal of diverged branches, as `git pull` decides.
                     None => ["pull", "--no-edit", "--progress", ".", tracking.as_str()]
@@ -915,6 +965,21 @@ impl Git {
         }
     }
 
+    /// The arguments of the rebase of the current branch, at the commit `head`, onto a tracking branch.
+    pub(crate) async fn rebase_onto(
+        &self,
+        operation: &Operation,
+        mode: RebaseMode,
+        tracking: &str,
+        head: Option<&str>,
+    ) -> Vec<String> {
+        let fork = self.fork_point(operation, tracking, head).await;
+        let mut arguments = vec!["rebase".to_owned()];
+        arguments.extend(mode.options().iter().map(|option| (*option).to_owned()));
+        arguments.extend(["--onto".to_owned(), tracking.to_owned(), fork]);
+        arguments
+    }
+
     /// Where `git pull --rebase` starts the commits of the branch: the fork point of HEAD and the journal of the
     /// tracking branch (`git merge-base --fork-point`), the tracking branch itself when there is none or it is
     /// HEAD, as `git pull` does.
@@ -937,7 +1002,7 @@ impl Git {
 
     /// How `git pull` of `branch` rebases, as its configuration says: `branch.<b>.rebase`, else `pull.rebase`;
     /// `None` for a merge, also when neither is set or the value is one `git pull` refuses (it says so then).
-    async fn rebase_mode(&self, branch: &str) -> Option<RebaseMode> {
+    pub(crate) async fn rebase_mode(&self, branch: &str) -> Option<RebaseMode> {
         let opened = self.state().repository.clone()?;
         let branch = branch.to_owned();
         let read = self
@@ -1000,11 +1065,10 @@ impl Git {
         let Some(opened) = self.state().repository.clone() else {
             return Some(Told::new("git.no-repository-push"));
         };
-        let target = self
+        let read = self
             .read
-            .run(move |_| branches::push_target(&opened.repository.to_thread_local(), &reading))
-            .await;
-        let target = match target {
+            .run(move |_| branches::push_target(&opened.repository.to_thread_local(), &reading));
+        let target = match read.await {
             Ok(Ok(Some(target))) => target,
             Ok(Ok(None)) => return Some(Told::new("git.no-remote")),
             Ok(Err(error)) => return Some(self.failed(&unreadable(error.0), operation)),
@@ -1012,7 +1076,21 @@ impl Git {
                 return Some(self.failed(&unreadable("reading panicked".into()), operation));
             }
         };
+        self.send(operation, &Order { branch, target }, None).await
+    }
+
+    /// Runs the push of an order. With a lease it replaces what the server has, if that is this commit still (G25).
+    pub(crate) async fn send(
+        &self,
+        operation: &Operation,
+        order: &Order,
+        lease: Option<ObjectId>,
+    ) -> Option<Told> {
+        let Order { branch, target } = order.clone();
         let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
+        if let Some(there) = lease {
+            arguments.push(format!("--force-with-lease={}:{there}", target.branch));
+        }
         if !target.as_configured {
             if target.set_upstream {
                 arguments.push("-u".into());
@@ -1022,7 +1100,10 @@ impl Git {
         }
         let output = match self.run_git(operation, Access::Network, arguments).await {
             Ok(output) => output,
-            Err(failure) => return Some(self.failed(&failure, operation)),
+            Err(failure) if lease.is_some() && failure.reason == Reason::FetchFirst => {
+                return Some(Told::new("git.force-push-stale").with("target", target.shown));
+            }
+            Err(failure) => return self.refused(operation, order, &failure),
         };
         let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
         let mut target = target;
@@ -1059,7 +1140,8 @@ impl Git {
                     count.map_or_else(|| "?".into(), |count| count.to_string()),
                 )
             }
-            // Forced, deleted, or a line that was not found: git said it worked.
+            Some(Pushed::Forced) => told("git.force-pushed"),
+            // Deleted, or a line that was not found: git said it worked.
             _ => told("git.pushed").with("count", "?"),
         })
     }
@@ -1201,20 +1283,27 @@ impl Git {
         read.ok().flatten()
     }
 
-    /// The branches now, read on the thread of the plugin.
-    pub(crate) async fn read_branches(&self) -> Result<branches::Branches, Failure> {
+    /// Reads something of the repository on the thread of the plugin.
+    pub(crate) async fn read_now<T: Send + 'static>(
+        &self,
+        what: impl FnOnce(&gix::Repository) -> Read<T> + Send + 'static,
+    ) -> Result<T, Failure> {
         let Some(opened) = self.state().repository.clone() else {
             return Err(unreadable("the project is not in a repository".into()));
         };
         let read = self
             .read
-            .run(move |_| branches::read(&opened.repository.to_thread_local()))
-            .await;
-        match read {
-            Ok(Ok(branches)) => Ok(branches),
+            .run(move |_| what(&opened.repository.to_thread_local()));
+        match read.await {
+            Ok(Ok(read)) => Ok(read),
             Ok(Err(error)) => Err(unreadable(error.0)),
-            Err(worker::Gone) => Err(unreadable("reading the branches panicked".into())),
+            Err(worker::Gone) => Err(unreadable("reading panicked".into())),
         }
+    }
+
+    /// The branches now, read on the thread of the plugin.
+    pub(crate) async fn read_branches(&self) -> Result<branches::Branches, Failure> {
+        self.read_now(branches::read).await
     }
 
     /// The state of the repository as it is now, without waiting for the task that reads it.

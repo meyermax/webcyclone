@@ -392,6 +392,15 @@ fn permission_pairs() -> Vec<Pair> {
             ),
         ),
         pair(
+            "project.read-times",
+            (nothing, "project.read-times|src", NOT_GRANTED),
+            (
+                reads_project,
+                "project.read-times|src",
+                Expect::Is("ok:[\"b.ts\"]"),
+            ),
+        ),
+        pair(
             "documents.open-documents",
             (nothing, "documents.open-documents", Expect::Is("ok:[]")),
             (
@@ -905,8 +914,11 @@ fn ag5_no_call_of_a_plugin_gives_permissions() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("plugin-permissions.toml"), "format = 1\n").unwrap();
     let mut all = everything();
-    all.commands
-        .extend(webcyclone_core::PERSON_ONLY_COMMANDS.map(str::to_owned));
+    all.commands.extend(
+        webcyclone_core::PERSON_ONLY_COMMANDS
+            .iter()
+            .map(|it| (*it).to_owned()),
+    );
     all.files
         .write
         .push(FileScope::Path(data.display().to_string()));

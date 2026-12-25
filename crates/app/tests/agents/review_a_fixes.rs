@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 24] = [
+const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
         "agent.requests",
         "what a person asks an agent about the code (L35)",
@@ -884,9 +884,22 @@ const NOT_PROGRAMS: [(&str, &str); 24] = [
         "editor.test-directories",
         "the directories whose files are tests (U36)",
     ),
+    ("git.task-branch", "the name of the branch of a task (R33)"),
+    (
+        "git.task-message",
+        "how the message of a commit of a task begins (R33)",
+    ),
+    (
+        "git.task-query",
+        "which issues of Jira are in the list of the tasks (R33)",
+    ),
     (
         "lsp.import-not-from",
         "the modules nothing is imported from by itself (N25)",
+    ),
+    (
+        "local-history.exclude",
+        "the masks of the files without a history (U18)",
     ),
     (
         "project-tree.nesting-rules",
@@ -919,6 +932,10 @@ const NOT_PROGRAMS: [(&str, &str); 24] = [
         "the kinds of notifications that have no card (U40)",
     ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
+    (
+        "git.protected-branches",
+        "patterns of the names of branches (G25)",
+    ),
 ];
 
 /// AG-5, SEC-1 (review A, findings 2, 3 and O1, docs/decisions/0102), the guard of the class: a setting whose value is

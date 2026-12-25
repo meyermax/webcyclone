@@ -186,8 +186,8 @@ pub(super) fn rows(
     rows
 }
 
-/// What a shortcut of the system does, for the row.
-fn system(shortcut: SystemShortcut) -> String {
+/// What a shortcut of the system does, for the row and for the window that gives a command its keys.
+pub(crate) fn system(shortcut: SystemShortcut) -> String {
     use SystemShortcut::*;
     let text = match shortcut {
         HideApplication => t!("settings_window.system.hide_application"),

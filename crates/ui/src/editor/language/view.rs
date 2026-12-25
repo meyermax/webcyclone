@@ -22,7 +22,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
 use super::{super::view as editor_view, completion, documentation, parameters, prose};
 use crate::{
-    editor::refactor::rename,
+    editor::{code_view::definition, refactor::rename},
     icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
     window::State,
@@ -298,6 +298,17 @@ fn list_view(s: &State) -> Option<El> {
         ));
     }
     items = items.child(hint_view(list.options, look));
+    // The code of the chosen item stands where its documentation does (N4).
+    if let Some(code) = definition::beside_the_list(s) {
+        return Some(
+            row()
+                .key("completion")
+                .items_start()
+                .gap(4.)
+                .child(items)
+                .child(code),
+        );
+    }
     let details = language.chosen_details();
     let details = details.filter(|_| super::is_on(&s.editor, super::SHOW_DOCUMENTATION));
     let detail = details.and_then(|details| details.detail.clone());

@@ -12,10 +12,18 @@ mod support;
 
 mod checkout;
 mod commit;
+mod compare;
 mod diff;
 mod files;
+mod history;
+mod hosting;
 mod kit;
 mod log;
 mod marks;
+mod push;
+mod review_page;
+mod reviews;
+mod server;
+mod tasks;
 mod texts;
 mod two;

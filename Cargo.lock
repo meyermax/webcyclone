@@ -5513,6 +5513,7 @@ dependencies = [
  "jiff",
  "regex",
  "rune",
+ "serde_json",
  "webcyclone-plugin-api",
  "webcyclone-view-api",
 ]
@@ -5604,6 +5605,7 @@ dependencies = [
  "flate2",
  "futures-lite",
  "gix-imara-diff",
+ "ignore",
  "keyring-core",
  "notify",
  "pty-process",

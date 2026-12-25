@@ -20,8 +20,8 @@ use super::{
 };
 use crate::{
     CLEAR, CLOSE_TAB, COPY, COPY_COMMAND, COPY_OUTPUT, FIND, FOLD_OUTPUT, MOVE_DOWN, MOVE_RIGHT,
-    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, RENAME_TAB, RETURN_TO_WINDOW, SELECT_OUTPUT, SPLIT_DOWN,
-    SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
+    NEW_TAB, OPEN_AS_EDITOR_TAB, PASTE, PAUSE, RENAME_TAB, RETURN_TO_WINDOW, SCROLL_TO_END,
+    SELECT_OUTPUT, SPLIT_DOWN, SPLIT_RIGHT, UNSPLIT, WINDOW, kept,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
@@ -384,9 +384,11 @@ impl Terminal {
         let of_them = self.tabs.iter().filter(|tab| ids.contains(&tab.id));
         let running = of_them.filter_map(|tab| Some((tab.id, self.running_program(tab)?)));
         let (busy, programs): (Vec<usize>, Vec<String>) = running.unzip();
-        // The one that has the keys keeps them.
+        // The one that has the keys keeps them; in a tab that is not in front it is the one that had them last.
         let front = self.active_tab().map(|tab| tab.id);
+        let had_them = |busy: &&usize| self.groups.iter().any(|group| group.last == **busy);
         let of_the_question = busy.iter().find(|busy| Some(**busy) == front);
+        let of_the_question = of_the_question.or_else(|| busy.iter().find(had_them));
         let of_the_question = of_the_question.or(busy.first()).copied();
         if let Some(busy) = of_the_question.filter(|_| !asked) {
             self.bring(busy);
@@ -446,11 +448,18 @@ impl Terminal {
         };
         let is_split = self.shown().len() > 1;
         let has_others = self.groups.len() > 1;
+        let runs = self.active_tab().filter(|tab| tab.ended.is_none());
+        let pause = match runs.is_some_and(|tab| tab.session.is_paused()) {
+            true => "window.go_on",
+            false => "commands.pause",
+        };
         let of_the_text = [
             Some((COPY, "commands.copy", true)),
             Some((PASTE, "commands.paste", true)),
             Some((CLEAR, "commands.clear", true)),
             Some((FIND, "commands.find", true)),
+            Some((PAUSE, pause, runs.is_some())),
+            Some((SCROLL_TO_END, "commands.scroll_to_end", true)),
             None,
         ];
         let of_the_command = [

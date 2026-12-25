@@ -7,6 +7,7 @@ use rune::Runtime;
 use webcyclone_core::{
     SettingsLayer,
     api::{
+        commands::Argument,
         diagnostics::{Diagnostic, Diagnostics as _, RelatedPlace, Severity},
         documents::DocumentEdits,
         languages::{CodeAction, CodeActionKind, Location},
@@ -19,6 +20,7 @@ use webcyclone_core::{
 use super::{
     bulb::{self, BULB, Can},
     fixes::{HINT_FIX, HINT_MORE},
+    inspection,
     intentions::{Line, PREVIEW_CARD},
     options::{FOLLOWED, GROUPED, NOTES, ORDER, VIEW_OPTIONS, WARNINGS},
     tree::{self, ByFile},
@@ -27,6 +29,7 @@ use crate::{
     code_preview::beside,
     editor::{
         bring_to_front,
+        code_view::menu::item_key,
         language::{
             sample::{Answers, PROVIDER, SampleLanguage},
             windows::PROBLEMS_WINDOW,
@@ -1002,4 +1005,45 @@ fn n44_the_uncommitted_files_are_inspected() {
     has_rows(&mut rt, &["1 error", "src/c.ts", "  of c"]);
     assert_eq!(tab(&rt, "inspection"), "Inspection: Uncommitted Files 1");
     assert_eq!(tab(&rt, "project"), "Project Errors 4");
+}
+
+/// U50, NV-187: Inspect Code shows the problems of a scope; its menu has the scopes, the command names one. Run Again looks
+/// at the scope as it is written now.
+#[test]
+fn u50_nv187_a_scope_is_inspected() {
+    let (project, mut rt, _language) = three_files();
+    let file = project.root().join(".webcyclone/scopes.toml");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let scope = |files: &str| format!("[[scope]]\nname = \"Mine\"\nfiles = [{files}]\n");
+    std::fs::write(&file, scope("\"src/\", \"!b.ts\"")).unwrap();
+    let written = |rt: &mut Runtime<State>, first: &'static str| {
+        wait_until(rt, "the scope", |s| {
+            let scope = s.editor.parts.scopes.find("Mine");
+            scope.is_some_and(|scope| scope.masks[0] == first)
+        });
+    };
+    written(&mut rt, "src/");
+    done(&mut rt, "editor.inspect-code");
+    settle(&mut rt, 3);
+    let menu = rt.state.editor.parts.code_view.menu.as_ref().unwrap();
+    let at = menu.items().position(|item| item.title == "Mine").unwrap();
+    click(&mut rt, &item_key(at));
+    has_rows(&mut rt, &["1 error", "src/c.ts", "  of c"]);
+    assert_eq!(tab(&rt, "inspection"), "Inspection: Mine 1");
+
+    std::fs::write(&file, scope("\"b.ts\"")).unwrap();
+    written(&mut rt, "b.ts");
+    done(&mut rt, "editor.inspect-again");
+    has_rows(&mut rt, &OF_B);
+
+    let runner = &rt.state.project.as_ref().unwrap().runner;
+    let name = |name: &str| vec![Argument::new("name", name)];
+    let command = || inspection::SCOPE.to_owned();
+    runner.execute_by_person(command(), name("Mine")).unwrap();
+    settle(&mut rt, 3);
+    has_rows(&mut rt, &OF_B);
+    let refused = inspection::run(&mut rt.state, inspection::SCOPE, &name("Moon"));
+    let error = refused.unwrap().unwrap_err();
+    assert_eq!(error.message, "there is no scope `Moon`");
+    assert_eq!(error.expected, "one of `Mine`");
 }

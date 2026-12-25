@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{CloseResponse, Env, QuitCleanupStatus, QuitReason, QuitResponse, Runtime, Shell};
+use rune::{CloseResponse, Env, QuitCleanupStatus, QuitReason, QuitResponse, Runtime, Shell, Tx};
 use tempfile::TempDir;
 use webcyclone_core::{
     Paths,
@@ -556,6 +556,17 @@ impl Desk {
     pub fn menu(&self, key: &str) -> Vec<menu::Item> {
         let menus = self.asked.menus.borrow();
         menus.get(key).cloned().unwrap_or_default()
+    }
+
+    /// The person chooses the item of a command in the menu of the window in front.
+    pub fn choose_in_the_menu(&mut self, command: &str) {
+        let key = self.front().key.clone();
+        let item = menu::find(&self.menu(&key), command);
+        assert!(item.is_some_and(|item| item.is_enabled), "{command}");
+        let command = command.to_owned();
+        let run = move |s: &mut State, tx: &mut Tx| super::here::run_from_the_menu(s, &command, tx);
+        self.front().rt.update(run);
+        self.settle(3);
     }
 
     /// Runs a command for the person in the window in front, and the frame that does it.

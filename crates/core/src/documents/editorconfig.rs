@@ -16,6 +16,9 @@ use crate::{api::documents::Indentation, lock};
 /// The name of the files.
 pub const FILE_NAME: &str = ".editorconfig";
 
+/// The properties that say how a file is indented.
+const INDENTS: [&str; 3] = ["indent_style", "indent_size", "tab_width"];
+
 /// The indentation when nothing says otherwise.
 pub const DEFAULT_INDENTATION: Indentation = Indentation {
     size: 4,
@@ -95,31 +98,45 @@ impl EditorConfigs {
     /// The properties of a file by its absolute path. Reads the files it does not know yet: not for the
     /// thread that draws (AR-4).
     pub fn properties(&self, file: &Path) -> Properties {
+        let mut properties = Raw::default();
+        // The nearer file is stronger: it is applied last.
+        for (directory, config) in self.files_of(file).iter().rev() {
+            for section in config.sections_of(directory, file) {
+                properties.extend(&section.properties);
+            }
+        }
+        properties.resolve()
+    }
+
+    /// The nearest file that says how a file is indented, by the absolute path of that one. Reads the files it does not
+    /// know yet: not for the thread that draws (AR-4).
+    pub fn file_of_the_indents(&self, file: &Path) -> Option<PathBuf> {
+        let files = self.files_of(file);
+        let says_it = |(directory, config): &&(PathBuf, Arc<ConfigFile>)| {
+            let mut sections = config.sections_of(directory, file);
+            sections.any(|section| {
+                let mut names = section.properties.iter().map(|(name, _)| name.as_str());
+                names.any(|name| INDENTS.contains(&name))
+            })
+        };
+        let (directory, _) = files.iter().find(says_it)?;
+        Some(directory.join(FILE_NAME))
+    }
+
+    /// The files that a file hears of, the nearest first, each with its directory.
+    fn files_of(&self, file: &Path) -> Vec<(PathBuf, Arc<ConfigFile>)> {
         let mut found = Vec::new();
         for directory in file.ancestors().skip(1) {
             let config = self.file(&directory.join(FILE_NAME));
             let is_root = config.as_ref().is_some_and(|config| config.root);
             if let Some(config) = config {
-                found.push((directory, config));
+                found.push((directory.to_owned(), config));
             }
             if is_root {
                 break;
             }
         }
-        let mut properties = Raw::default();
-        // The nearer file is stronger: it is applied last.
-        for (directory, config) in found.iter().rev() {
-            let Ok(relative) = file.strip_prefix(directory) else {
-                continue;
-            };
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            for section in &config.sections {
-                if section.glob.matches(&relative) {
-                    properties.extend(&section.properties);
-                }
-            }
-        }
-        properties.resolve()
+        found
     }
 
     /// The file changed or is gone: it is read again when it is needed.
@@ -154,6 +171,21 @@ struct Section {
 }
 
 impl ConfigFile {
+    /// The sections about a file; `directory` is the one this file is in.
+    fn sections_of<'a>(
+        &'a self,
+        directory: &Path,
+        file: &Path,
+    ) -> impl Iterator<Item = &'a Section> + use<'a> {
+        let relative = file.strip_prefix(directory).ok();
+        let relative = relative.map(|path| path.to_string_lossy().replace('\\', "/"));
+        let sections = self.sections.iter();
+        sections.filter(move |section| {
+            let relative = relative.as_ref();
+            relative.is_some_and(|relative| section.glob.matches(relative))
+        })
+    }
+
     fn parse(text: &str) -> Self {
         let mut file = Self::default();
         for line in text.lines() {
@@ -679,6 +711,19 @@ mod tests {
             "not the one above the root"
         );
         assert_eq!(at("elsewhere.ts").indent_size, Some(IndentSize::Columns(7)));
+
+        // U39: the nearest file with a word about the indentation of this very file.
+        let says_it = |path: &str| {
+            let file = configs.file_of_the_indents(&root.join(path))?;
+            Some(file.strip_prefix(root).unwrap().to_owned())
+        };
+        let outer = Some(PathBuf::from("project/.editorconfig"));
+        let nested = Some(PathBuf::from("project/web/.editorconfig"));
+        assert_eq!(says_it("project/main.ts"), outer);
+        assert_eq!(says_it("project/web/main.ts"), nested);
+        assert_eq!(says_it("project/web/style.css"), outer, "only *.ts there");
+        write("mute/.editorconfig", "root = true\n[*]\nend_of_line = lf\n");
+        assert_eq!(says_it("mute/a.ts"), None);
 
         // What was read is kept until it is forgotten.
         write("project/web/.editorconfig", "[*.ts]\nindent_size = 8\n");

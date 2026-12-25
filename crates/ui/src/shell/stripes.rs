@@ -14,7 +14,9 @@
 //! accent of the theme, the one that is shown without the focus the color of a selected row, a hidden one none; a
 //! reader of the screen hears "checked" for a shown window either way.
 
-use rune::{Color, El, PointerPress, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Color, Cursor, Drag, El, Phase, PointerPress, TextStyle, Transition, Tx, col, el, row, text,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     Keys,
@@ -88,6 +90,57 @@ pub const MORE_DOTS_KEY: &str = "more-tool-windows-dots";
 /// The keys of the columns.
 pub const LEFT_KEY: &str = "stripe-left";
 pub const RIGHT_KEY: &str = "stripe-right";
+
+/// The key of the edge of a column that has the names, which is dragged.
+pub fn edge_key(side: Dock) -> &'static str {
+    match side {
+        Dock::Left => "stripe-left-edge",
+        _ => "stripe-right-edge",
+    }
+}
+
+/// The key of the name under the icon of a button.
+pub fn name_key(id: &str) -> String {
+    format!("stripe-name-{id}")
+}
+
+/// The size of the names, and how much higher a button with one is.
+const NAME_SIZE: f32 = 10.;
+const NAME_HEIGHT: f32 = 13.;
+/// How wide the edge of a column that is dragged is.
+const EDGE: f32 = 4.;
+
+/// Whether the columns are there: the person may hide them (UI-34), and some of the view modes do.
+pub(super) fn are_there(s: &State) -> bool {
+    s.shell.places.options.has_bars && !s.view_modes.is_quiet()
+}
+
+/// How much of the window the column at the left takes.
+pub(super) fn width(s: &State) -> f32 {
+    if are_there(s) { measures(s).stripe } else { 0. }
+}
+
+/// The measures of the columns: with the names of the windows under their icons (UI-33) a column is as wide as the person
+/// made it, and a button is higher.
+pub(super) fn measures(s: &State) -> Measures {
+    let m = *s.look.measures();
+    let places = &s.shell.places;
+    match places.options.has_names {
+        true => Measures {
+            stripe: places.names_width(),
+            stripe_button: m.stripe_button + NAME_HEIGHT,
+            ..m
+        },
+        false => m,
+    }
+}
+
+/// How wide a button is: as high as it is, or as the column lets it with a name.
+pub(super) fn button_width(s: &State) -> f32 {
+    let m = s.look.measures();
+    let beside = m.stripe - m.stripe_button;
+    measures(s).stripe - beside
+}
 
 /// The look of the button of a tool window now.
 pub fn look_of(s: &State, id: &str) -> Look {
@@ -263,7 +316,7 @@ pub fn hidden(s: &State, height: f32) -> Vec<String> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
-    let m = s.look.measures();
+    let m = &measures(s);
     let mut hidden = Vec::new();
     for side in [Dock::Left, Dock::Right] {
         let (top, bottom, more) = groups(s, project, side);
@@ -284,7 +337,7 @@ pub(super) struct Drawn {
     bottom: Vec<(String, u8)>,
     side: Dock,
     height: f32,
-    m: &'static Measures,
+    m: Measures,
 }
 
 /// The place in a column a window that is dragged goes to.
@@ -300,7 +353,7 @@ pub(super) struct Gap {
 impl Drawn {
     /// Where each button of a group begins.
     fn tops(&self, group: &[(String, u8)], start: f32) -> Vec<f32> {
-        let m = self.m;
+        let m = &self.m;
         let mut at = start;
         let mut before = None;
         let tops = group.iter().map(|(_, section)| {
@@ -317,7 +370,7 @@ impl Drawn {
     /// The gap at `y`: beside the nearer edge of a button. The lower part of the column is of the bottom side; what is
     /// under the buttons of the first half of the other side is of its second half.
     pub(super) fn gap_at(&self, y: f32) -> Gap {
-        let m = self.m;
+        let m = &self.m;
         let tops = self.tops(&self.top, m.stripe_gap);
         let bottoms: Vec<u8> = self.bottom.iter().map(|(_, section)| *section).collect();
         let height = group_height(m, &bottoms, bottoms.len(), false);
@@ -387,7 +440,7 @@ pub fn right(s: &State, project: &Project, height: f32) -> El {
 }
 
 fn side(s: &State, project: &Project, height: f32, side: Dock) -> El {
-    let m = s.look.measures();
+    let m = &measures(s);
     let (top, bottom, more) = groups(s, project, side);
     let (shown_top, shown_bottom) =
         fitting(m, Some(height), &sections(&top), &sections(&bottom), more);
@@ -400,7 +453,7 @@ fn side(s: &State, project: &Project, height: f32, side: Dock) -> El {
         bottom: drawn(&bottom[..shown_bottom]),
         side,
         height,
-        m,
+        m: *m,
     };
     let (key, top_key, bottom_key) = match side {
         Dock::Left => (LEFT_KEY, "stripe-top", "stripe-bottom"),
@@ -416,7 +469,42 @@ fn side(s: &State, project: &Project, height: f32, side: Dock) -> El {
             false,
         ));
     }
+    if s.shell.places.options.has_names {
+        column = column.child(edge(side));
+    }
     moving::over_a_stripe(s, side, drawn, column)
+}
+
+/// The edge of a column with names, toward the cards: dragged, it makes both columns wider or narrower.
+fn edge(side: Dock) -> El {
+    let edge = el()
+        .key(edge_key(side))
+        .role("separator")
+        .label(t!("shell.resize").into_owned())
+        .cursor(Cursor::ResizeColumn)
+        .w(EDGE)
+        .paint_order(1)
+        .transition(Transition::none())
+        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| {
+            let places = &mut s.shell.places;
+            let travel = match side {
+                Dock::Left => drag.dx,
+                _ => -drag.dx,
+            };
+            match drag.phase {
+                Phase::Down => drag.data = places.names_width(),
+                Phase::Move => {
+                    places.names_width_to(drag.data + travel);
+                    tx.instant();
+                }
+                Phase::Up if drag.escaped => places.names_width_to(drag.data),
+                Phase::Up => {}
+            }
+        });
+    match side {
+        Dock::Left => edge.pin(None, Some(0.), Some(0.), Some(0.)),
+        _ => edge.pin(Some(0.), Some(0.), None, Some(0.)),
+    }
 }
 
 fn column(key: &str, m: &Measures) -> El {
@@ -434,7 +522,7 @@ fn column(key: &str, m: &Measures) -> El {
 }
 
 fn group(s: &State, key: &str, buttons: Vec<Button>, shown: usize, more: bool) -> El {
-    let (m, sections) = (s.look.measures(), sections(&buttons));
+    let (m, sections) = (&measures(s), sections(&buttons));
     let mut group = col().key(key.to_owned()).gap(m.stripe_gap).items_center();
     for (index, button) in buttons.into_iter().take(shown).enumerate() {
         if index > 0 && sections[index - 1] != sections[index] {
@@ -446,7 +534,7 @@ fn group(s: &State, key: &str, buttons: Vec<Button>, shown: usize, more: bool) -
             };
             group = group.child(
                 el().key(line)
-                    .w(m.stripe_button - m.stripe_gap * 2.)
+                    .w(button_width(s) - m.stripe_gap * 2.)
                     .h(look::STRIPE_SEPARATOR)
                     .fill(s.look.border()),
             );
@@ -460,9 +548,9 @@ fn group(s: &State, key: &str, buttons: Vec<Button>, shown: usize, more: bool) -
 }
 
 /// A square with rounded corners and the icon of the window in its middle; without an icon, the first letter of its
-/// title.
+/// title. The person may want its name under it (UI-33).
 fn button_view(s: &State, button: Button) -> El {
-    let m = s.look.measures();
+    let (m, width) = (&measures(s), button_width(s));
     let look = look_of(s, &button.id);
     let (background, foreground) = look.colors(&s.look);
     let tooltip = tooltip_text(&button.title, button.shortcut.as_ref());
@@ -478,9 +566,10 @@ fn button_view(s: &State, button: Button) -> El {
         Some(_) => t!("notifications.unread", window = button.title).into_owned(),
         None => button.title.clone(),
     };
+    let beside_the_icon = (width - s.look.measures().stripe_button) / 2.;
     let dot = unread.map(|severity| {
         el().key(history::UNREAD_KEY)
-            .pin(None, Some(5.), Some(5.), None)
+            .pin(None, Some(5.), Some(5. + beside_the_icon), None)
             .size(6., 6.)
             .radius(3.)
             .fill(history::dot(severity, &s.look))
@@ -497,11 +586,20 @@ fn button_view(s: &State, button: Button) -> El {
                 .color(foreground.unwrap_or_else(|| s.look.muted()))
         }
     };
+    let name = s.shell.places.options.has_names.then(|| {
+        text(button.title)
+            .key(name_key(&button.id))
+            .font(TextStyle::new(NAME_SIZE, 400.))
+            .color(foreground.unwrap_or_else(|| s.look.text()))
+            .truncate()
+            .max_w(width - m.stripe_gap)
+            .a11y_hidden()
+    });
     let command = button.command;
     let window = button.id.clone();
     let view = el()
         .key(button_key(&button.id))
-        .size(m.stripe_button, m.stripe_button)
+        .size(width, m.stripe_button)
         .radius(CONTROL_RADIUS)
         .center()
         .fill(background)
@@ -518,14 +616,17 @@ fn button_view(s: &State, button: Button) -> El {
                 moving::open_menu(s, &window, at, tx);
             }
         })
-        .child(content)
+        .child(match name {
+            Some(name) => col().items_center().gap(1.).child(content).child(name),
+            None => content,
+        })
         .children(dot);
     moving::source(s, &window, view)
 }
 
 /// "…": More Tool Windows.
 fn more_view(s: &State) -> El {
-    let m = s.look.measures();
+    let m = measures(s);
     let title = t!("commands.more_tool_windows").into_owned();
     let shortcut = s.project.as_ref().and_then(|project| {
         project
@@ -536,7 +637,7 @@ fn more_view(s: &State) -> El {
             .cloned()
     });
     el().key(MORE_KEY)
-        .size(m.stripe_button, m.stripe_button)
+        .size(button_width(s), m.stripe_button)
         .radius(CONTROL_RADIUS)
         .center()
         .hover(s.look.button_hover())

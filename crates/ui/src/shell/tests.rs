@@ -2,10 +2,12 @@
 //! (`crate::testing`) and the plugins of `plugin`. The names keep the requirement of `main` the test carries over
 //! (`ui2_`, `ui11_`, `pl9_`…) after the one of stage R.
 
+mod away;
 mod compact;
 mod history;
 mod layouts;
 mod moving;
+mod options;
 mod plugin;
 mod widgets;
 
@@ -36,6 +38,7 @@ use crate::{
     editor::bookmarks::plugin::WINDOW as BOOKMARKS,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
     editor::todo::plugin::WINDOW as TODO,
+    local_history::WINDOW as LOCAL_HISTORY,
     look,
     navigation::STRUCTURE,
     plugin as ui,
@@ -296,6 +299,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
             PROBLEMS_WINDOW,
             "t.bottom",
             TODO,
+            LOCAL_HISTORY,
             "acme.tools.bottom"
         ],
         "the ones of the plugin `editor` come first"
@@ -407,7 +411,8 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
             FIND_WINDOW,
             PROBLEMS_WINDOW,
             "t.bottom",
-            TODO
+            TODO,
+            LOCAL_HISTORY,
         ]
     );
 }
@@ -781,6 +786,7 @@ fn ru8_ui7_the_items_of_the_status_bar_are_on_their_sides_by_their_order() {
                 tabs: false,
             },
             is_locked: false,
+            indents_from: Default::default(),
         });
     });
     settle(&mut rt, 2);
@@ -810,7 +816,7 @@ fn ru8_ui7_the_items_of_the_status_bar_are_on_their_sides_by_their_order() {
         let mut found = elements.filter(|element| element.key.as_deref() == Some(key));
         found.next().map(|element| element.role)
     };
-    assert_eq!(role(status_bar::CARET_KEY), Some("group"));
+    assert_eq!(role(status_bar::CARET_KEY), Some("button"));
     assert_eq!(role(&west), Some("status"));
     assert!(!rt.animating(), "nothing is busy: no frames");
     let status = |level| Status {
@@ -879,6 +885,7 @@ fn ru8_ui7_the_caret_says_where_it_is_what_is_selected_and_how_many_carets() {
             tabs: false,
         },
         is_locked: false,
+        indents_from: Default::default(),
     };
     assert_eq!(status(0, 1).caret_text(), "12:5");
     assert_eq!(status(1, 1).caret_text(), "12:5 (1 char)");
