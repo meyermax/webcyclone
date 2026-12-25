@@ -405,14 +405,23 @@ async fn set_reviewers(server: &Server, path: &str, wanted: &[Person]) -> Result
     Ok(())
 }
 
-/// The branch of a fork stays. The merge is done: a branch that is not deleted is no trouble of it.
+/// The branch that goes after the merge of a pull request. The one of a fork stays, and so does the main branch of the
+/// repository, which a pull request into a branch of a release may come from.
+fn branch_to_remove(value: &Value) -> Option<&str> {
+    let (base, head) = (&value["base"], &value["head"]);
+    let repository = base["repo"]["id"].as_u64()?;
+    let is_own = head["repo"]["id"].as_u64() == Some(repository);
+    let stays = [&base["ref"], &base["repo"]["default_branch"]];
+    let branch = head["ref"].as_str().filter(|branch| !branch.is_empty())?;
+    (is_own && stays.iter().all(|one| *one != branch)).then_some(branch)
+}
+
+/// The merge is done: a branch that is not deleted is no trouble of it.
 async fn remove_the_branch(server: &Server, project: &str, path: &str) {
     let Ok(answer) = server.ask(Method::Get, path, None).await else {
         return;
     };
-    let (base, head) = (&answer.value["base"], &answer.value["head"]);
-    let is_own = head["repo"]["id"] == base["repo"]["id"] && head["ref"] != base["ref"];
-    if let Some(branch) = head["ref"].as_str().filter(|_| is_own) {
+    if let Some(branch) = branch_to_remove(&answer.value) {
         let branch: Vec<String> = branch.split('/').map(escaped).collect();
         let path = format!(
             "{}/git/refs/heads/{}",
@@ -584,5 +593,27 @@ mod tests {
         assert_eq!(done(&json!({"data": {}})), Ok(()));
         let refused = done(&json!({"errors": [{"message": "No"}]}));
         assert!(matches!(refused, Err(Trouble::Refused { words, .. }) if words == "No"));
+    }
+
+    #[test]
+    fn g54_gt196_the_branch_that_goes_after_the_merge() {
+        let merged = |from: u64, branch: &str, target: &str| {
+            json!({
+                "base": {"ref": target, "repo": {"id": 1, "default_branch": "main"}},
+                "head": {"ref": branch, "repo": {"id": from}},
+            })
+        };
+        let goes = |value: &Value| branch_to_remove(value).map(str::to_owned);
+        assert_eq!(
+            goes(&merged(1, "feature/card", "main")).unwrap(),
+            "feature/card"
+        );
+        assert_eq!(goes(&merged(2, "feature/card", "main")), None, "a fork");
+        assert_eq!(goes(&merged(1, "main", "release")), None, "the main branch");
+        assert_eq!(goes(&merged(1, "release", "release")), None);
+        let mut gone = merged(1, "feature/card", "main");
+        gone["head"]["repo"] = Value::Null;
+        assert_eq!(goes(&gone), None, "the fork is deleted");
+        assert_eq!(goes(&Value::Null), None);
     }
 }
