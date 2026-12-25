@@ -12,11 +12,7 @@ use std::{
 };
 
 use webcyclone_control_api::person::{Answered, EditAnswer, ProposeEditInput};
-use webcyclone_core::api::{
-    commands::{Argument, Commands as _},
-    texts::MessageArgument,
-    values::Value,
-};
+use webcyclone_core::api::{commands::Argument, texts::MessageArgument, values::Value};
 use webcyclone_ui::State;
 
 use crate::projects;

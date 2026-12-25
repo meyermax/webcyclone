@@ -17,7 +17,7 @@ use webcyclone_core::{
         settings::Setting,
         values::{Value, ValueKind},
     },
-    testing::{plugins::plugin, wait},
+    testing::{plugin, wait},
 };
 
 /// The setting with the program of Claude Code.
