@@ -2,8 +2,9 @@
 //! them a package has, which one a file is for, and the command that runs all the tests, a directory, a file, a suite or a
 //! test.
 //!
-//! A test is named to its framework by a regular expression over the names of its suites and its own, which every one of
-//! them joins with spaces. Playwright is given the line instead: it adds the name of the file and of the browser.
+//! A test is named to its framework by a regular expression over the names of its suites and its own, which the frameworks
+//! join with spaces, Vitest from its version 5 on with ` > `. Playwright is given the line instead: it adds the name of the
+//! file and of the browser.
 
 use std::path::{Path, PathBuf};
 
@@ -222,7 +223,7 @@ pub fn arguments(
     let reporter = shown(reporter);
     let settings = extra.settings.as_deref().map(shown);
     let coverage = extra.coverage.as_deref().map(shown);
-    let names = pattern(scope);
+    let names = pattern(framework, scope);
     let files = files(scope);
     match framework {
         Framework::Jest => {
@@ -374,7 +375,12 @@ fn files(scope: &Scope) -> Vec<String> {
 }
 
 /// The regular expression over the full names of the tests of a scope; `None`: all of them.
-fn pattern(scope: &Scope) -> Option<String> {
+fn pattern(framework: Framework, scope: &Scope) -> Option<String> {
+    let between = match framework {
+        // Vitest has ` > ` between the names from its version 5 on, and a space before it.
+        Framework::Vitest => "(?: > | )",
+        _ => " ",
+    };
     let of_parts = |names: &[Vec<Part>]| {
         let names = names.iter().map(|name| {
             let parts = name.iter().map(|part| match part {
@@ -383,14 +389,14 @@ fn pattern(scope: &Scope) -> Option<String> {
             });
             parts.collect::<String>()
         });
-        names.collect::<Vec<_>>().join(" ")
+        names.collect::<Vec<_>>().join(between)
     };
     match scope {
         Scope::Named {
             names, is_suite, ..
         } => Some(match is_suite {
             // The tests of a suite go on after its name.
-            true => format!("^{} ", of_parts(names)),
+            true => format!("^{}{between}", of_parts(names)),
             false => format!("^{}$", of_parts(names)),
         }),
         // A file that is wanted whole has no name of a test.
@@ -398,7 +404,10 @@ fn pattern(scope: &Scope) -> Option<String> {
         Scope::Several(chosen) if !chosen.is_empty() => {
             let mut names: Vec<String> = chosen
                 .iter()
-                .map(|one| escaped(&one.names.join(" ")))
+                .map(|one| {
+                    let names = one.names.iter().map(|name| escaped(name));
+                    names.collect::<Vec<_>>().join(between)
+                })
                 .collect();
             names.sort();
             names.dedup();
@@ -534,7 +543,7 @@ mod tests {
         assert_eq!(
             run(Framework::Vitest, &test),
             "run --reporter=default --reporter=/r.cjs --includeTaskLocation \
-             --testNamePattern=^Shop \\(new\\) adds .*$ /p/a.test.ts"
+             --testNamePattern=^Shop \\(new\\)(?: > | )adds .*$ /p/a.test.ts"
         );
         assert_eq!(
             run(Framework::Mocha, &test),

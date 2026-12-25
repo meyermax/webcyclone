@@ -195,12 +195,12 @@ impl Package {
     fn in_directory(directory: &Path) -> Option<Self> {
         let manifest = fs::read(directory.join("package.json")).ok()?;
         // One that is being written says nothing of its frameworks.
-        let manifest = serde_json::from_slice(&manifest).unwrap_or_default();
+        let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap_or_default();
         let entries = fs::read_dir(directory).ok()?;
         let files = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
         let files: Vec<String> = files.collect();
         let has_tsx = ["dependencies", "devDependencies"].iter().any(|kind| {
-            let list: Option<&serde_json::Value> = manifest.get(kind);
+            let list = manifest.get(kind);
             list.is_some_and(|list| list.get("tsx").is_some())
         });
         Some(Self {
