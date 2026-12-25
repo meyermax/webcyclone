@@ -269,6 +269,15 @@ fn n34_nv63_a_directory_is_found_and_shown_in_the_tree() {
     assert!(rows.iter().any(|row| row.contains("cart")), "{rows:?}");
 }
 
+/// Runs a command of the palettes, as its keys do.
+fn run_here(rt: &mut Runtime<State>, command: &str) {
+    rt.update(|s, tx| {
+        let did = palettes::run(s, command, Vec::new(), tx);
+        assert!(matches!(did, webcyclone_ui::window::Done::Did(Ok(()))));
+    });
+    settle(rt, 2);
+}
+
 /// N34, NV-59: the checkbox lets the files of the libraries in, of the root and of each package, below the ones of the
 /// project; the keys of the palette pressed again take them out. The libraries are read again when their list changed.
 #[test]
@@ -309,14 +318,7 @@ fn n34_nv59_the_files_of_the_libraries_come_in_on_demand() {
         ("lodash.js", "packages/shop/node_modules/own"),
     ];
     shows(&mut rt, &all);
-    let again = |rt: &mut Runtime<State>| {
-        rt.update(|s, tx| {
-            let command = webcyclone_ui::plugin::SEARCH_EVERYWHERE;
-            let did = palettes::run(s, command, Vec::new(), tx);
-            assert!(matches!(did, webcyclone_ui::window::Done::Did(Ok(()))));
-        });
-        settle(rt, 2);
-    };
+    let again = |rt: &mut Runtime<State>| run_here(rt, webcyclone_ui::plugin::GO_TO_FILE);
     again(&mut rt);
     shows(&mut rt, &[own]);
     assert!(palettes::is_open(&rt.state, Kind::Everywhere(Tab::Files)));
@@ -355,7 +357,12 @@ fn n34_nv59_the_symbols_of_the_libraries_come_in_on_demand() {
     wait_until(&mut rt, "the one of the library", |s| {
         palettes::labels(s) == all
     });
-    open(&mut rt, Kind::Everywhere(Tab::Symbols));
+    // The keys of the tab do the same; the ones of another tab go there and leave the libraries as they are.
+    run_here(&mut rt, webcyclone_ui::plugin::GO_TO_CLASS);
+    wait_until(&mut rt, "the classes", |s| palettes::labels(s) == own);
+    run_here(&mut rt, webcyclone_ui::plugin::GO_TO_CLASS);
+    run_here(&mut rt, webcyclone_ui::plugin::GO_TO_SYMBOL);
+    assert!(palettes::is_open(&rt.state, Kind::Everywhere(Tab::Symbols)));
     wait_until(&mut rt, "seven symbols", |s| palettes::labels(s).len() == 7);
     open(&mut rt, Kind::Everywhere(Tab::All));
     wait_until(&mut rt, "the group", |s| group(s, "Classes") == all);

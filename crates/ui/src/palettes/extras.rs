@@ -58,12 +58,10 @@ fn has_libraries(tab: Tab) -> bool {
     matches!(tab, Tab::All | Tab::Files | Tab::Classes | Tab::Symbols)
 }
 
-/// The keys that opened the palette, pressed again: the files and the symbols of the libraries come in or go. `false`: there is no such
-/// list.
-pub(super) fn again(s: &mut State) -> bool {
-    let open = s.palettes.open.as_ref();
-    let is_there =
-        open.is_some_and(|it| matches!(it.kind, Kind::Everywhere(tab) if has_libraries(tab)));
+/// The keys of the tab that is open already: the files and the symbols of the libraries come in or go. `false`: the keys
+/// open another tab, or this one has no libraries.
+pub(super) fn again(s: &mut State, tab: Tab) -> bool {
+    let is_there = has_libraries(tab) && super::is_open(s, Kind::Everywhere(tab));
     if is_there {
         turn_outside(s);
     }
