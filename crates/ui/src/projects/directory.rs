@@ -131,7 +131,9 @@ mod tests {
         assert_eq!(error.message, t!("open.not_a_directory"));
         let error = look(&work.path().join("gone")).unwrap_err();
         assert!(
-            error.message.starts_with("there is no such directory"),
+            error
+                .message
+                .starts_with("there is no such file or directory"),
             "{}",
             error.message
         );
