@@ -4,29 +4,38 @@
 use std::sync::Arc;
 
 use rust_i18n::t;
-use webcyclone_core::api::errors::ApiError;
+use webcyclone_core::api::{commands::Argument, errors::ApiError, values::Value};
 
 use super::{
+    asked::{self, PREVIEW, REFERENCES},
     choice::{self, List, Row},
     code::Code,
+    exports::arguments_of_a_place,
     form::{self, Answer, Field, Form, Next, Tick},
-    function::{self, Part, Target},
-    in_place::{self, OF_A_METHOD, Words},
+    function::{self, Part, Target, Written},
+    in_place::{self, Drafts, OF_A_METHOD, Words},
     interface,
+    interface_usages::{EXTRACT_AN_INTERFACE, INDENT, MEMBERS, TYPES},
     introduce::{code_in_front, refuse, unit_in, with_one_of},
     rename::is_a_name,
     server_types::{self, Name, Types},
 };
 use crate::{
     editor::{
-        Editor, edits, find,
-        syntax::{Id, is_reserved},
+        Editor, edits,
+        files::TO,
+        find,
+        syntax::{Id, Role, is_reserved},
+        text,
     },
     window::State,
 };
 
 /// The command of Extract Method.
 pub const METHOD: &str = "editor.extract-method";
+
+/// The key of the check box that puts the interface where the class stood.
+pub const EVERYWHERE: &str = "refactor-interface-everywhere";
 
 /// The key of the check box of a member.
 pub fn member_key(at: usize) -> String {
@@ -127,14 +136,24 @@ fn name(editor: &mut Editor, id: u64, code: &Code, part: &Part, target: Target, 
     let word = in_place::chosen(editor, OF_A_METHOD);
     let unit = unit_in(editor, id);
     let type_of = |of: usize| types.get(&of).cloned();
-    match function::extracted(code, part, target, word, &unit, &type_of) {
-        Ok(draft) => {
+    let made = |is_documented| {
+        let written = Written {
+            word,
+            unit: &unit,
+            is_documented,
+        };
+        function::extracted(code, part, target, written, &type_of)
+    };
+    match made(false) {
+        Ok(plain) => {
+            let documented = made(true).ok().filter(|documented| *documented != plain);
+            let drafts = Drafts { plain, documented };
             let wanted = function::name_for(code, part);
             let name = match target {
                 Target::Method(member) => code.free_member(&wanted, member),
                 _ => code.free_name(&wanted, code.syntax.root()),
             };
-            in_place::begin(editor, id, &draft.named(&name), words);
+            in_place::begin(editor, id, drafts, &name, words);
         }
         Err(refused) => refuse(editor, &refused),
     }
@@ -151,7 +170,22 @@ pub(super) fn interface_of(editor: &mut Editor, id: u64, code: Arc<Code>, class:
         label: interface::shown(&code, *member),
         is_on: true,
     });
-    let ticks: Vec<Tick> = ticks.collect();
+    let mut ticks: Vec<Tick> = ticks.collect();
+    // Without a name nobody says the class.
+    let start = code.syntax.child(class, Role::Name);
+    let start = start.map(|name| code.syntax.range(name).start);
+    let place = editor.tab(id).zip(start).map(|(tab, start)| {
+        let position = text::position(&code.text, start);
+        arguments_of_a_place(&tab.name, position)
+    });
+    if place.is_some() {
+        ticks.push(Tick {
+            key: EVERYWHERE.to_owned(),
+            label: t!("editor.refactor.interface.everywhere").into_owned(),
+            is_on: false,
+        });
+    }
+    let has_a_place = place.is_some();
     let of_it = match code.name_of_what(class) {
         Some(name) => t!("editor.refactor.interface.text", name = name),
         None => t!("editor.refactor.interface.of_a_class"),
@@ -181,11 +215,30 @@ pub(super) fn interface_of(editor: &mut Editor, id: u64, code: Arc<Code>, class:
         }
         let names = interface::untyped(&code, &chosen);
         let of_it = code.clone();
+        let everywhere = answer.ticks.get(members.len()) == Some(&true);
+        let previews = answer.previews;
+        // The project changes with it, or the person looks first: the command does it.
+        let place = place.clone().filter(|_| everywhere || previews);
         server_types::ask(editor, id, &code, names, move |editor, types| {
             let unit = unit_in(editor, id);
+            if let Some(place) = place {
+                let shown = chosen.iter().map(|it| interface::shown(&of_it, *it));
+                let types = (0..chosen.len()).map(|at| types.get(&at).cloned().unwrap_or_default());
+                let args = [
+                    Argument::new(TO, name.as_str()),
+                    Argument::new(MEMBERS, Value::Texts(shown.collect())),
+                    Argument::new(TYPES, Value::Texts(types.collect())),
+                    Argument::new(INDENT, unit.as_str()),
+                    Argument::new(REFERENCES, Value::Boolean(everywhere)),
+                    Argument::new(PREVIEW, Value::Boolean(previews)),
+                ];
+                let args = place.into_iter().chain(args).collect();
+                asked::run(editor, EXTRACT_AN_INTERFACE, args);
+                return;
+            }
             match interface::extracted(&of_it, class, &chosen, &name, &unit, types) {
-                Ok(draft) => {
-                    let edits = draft.named("").edits;
+                Ok(made) => {
+                    let edits = made.draft.named("").edits;
                     let at = edits.first().map_or(0, |(range, _)| range.start);
                     edits::make(editor, id, &edits, Some((at, at)));
                 }
@@ -197,5 +250,6 @@ pub(super) fn interface_of(editor: &mut Editor, id: u64, code: Arc<Code>, class:
     let label = t!("editor.refactor.interface.name").into_owned();
     form.fields = vec![Field::new(label, &name)];
     form.ticks = ticks;
+    form.preview = has_a_place.then(|| t!("editor.refactor.dialog.preview").into_owned());
     form::open(editor, form);
 }

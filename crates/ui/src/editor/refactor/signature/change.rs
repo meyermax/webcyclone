@@ -75,7 +75,13 @@ impl Parameter {
         self.cells[NAME].starts_with("...")
     }
 
-    fn may_be_left_out(&self) -> bool {
+    /// A new parameter that a caller may have too and give on.
+    pub fn goes_through(&self) -> bool {
+        let has_a_name = !bare(&self.cells[NAME]).is_empty();
+        self.from.is_none() && has_a_name && !self.is_rest() && !self.is_this()
+    }
+
+    pub fn may_be_left_out(&self) -> bool {
         self.is_rest() || self.cells[NAME].ends_with('?') || !self.cells[DEFAULT].is_empty()
     }
 
@@ -85,7 +91,7 @@ impl Parameter {
     }
 }
 
-fn written(cells: &Cells) -> String {
+pub fn written(cells: &Cells) -> String {
     let [name, of, default] = cells;
     let of = if of.is_empty() {
         String::new()
@@ -162,6 +168,43 @@ pub fn signature_of(code: &Code, function: &Function) -> Signature {
     }
 }
 
+/// The change that a person made in the text by hand: which parameter is which one of before is seen by its name, or by its
+/// type and its place between the others when it got another one.
+pub fn followed(before: Signature, mut after: Signature) -> Change {
+    let old = &before.parameters;
+    for parameter in &mut after.parameters {
+        let own = &parameter.cells[NAME];
+        let name = bare(own);
+        let is_it = |it: &Parameter| match name.is_empty() {
+            true => it.cells[NAME] == *own,
+            false => bare(&it.cells[NAME]) == name,
+        };
+        parameter.from = old.iter().position(is_it);
+    }
+    let places: Vec<Option<usize>> = after.parameters.iter().map(|it| it.from).collect();
+    let mut at = 0;
+    while at < places.len() {
+        let end = places[at..].iter().position(Option::is_some);
+        let end = end.map_or(places.len(), |count| at + count);
+        // The ones of before between the same neighbours.
+        let first = at
+            .checked_sub(1)
+            .map_or(0, |at| places[at].map_or(0, |it| it + 1));
+        let behind = places.get(end).copied().flatten().unwrap_or(old.len());
+        let mut gone = (first..behind).filter(|it| !places.contains(&Some(*it)));
+        let mut next = gone.next();
+        for parameter in &mut after.parameters[at..end] {
+            let is_of_its_type = |from: &usize| old[*from].cells[TYPE] == parameter.cells[TYPE];
+            if next.as_ref().is_some_and(is_of_its_type) {
+                parameter.from = next;
+                next = gone.next();
+            }
+        }
+        at = end + 1;
+    }
+    Change { before, after }
+}
+
 /// What a person wants of a signature.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
@@ -229,17 +272,8 @@ impl Change {
                     return Err(Fault::IsAField(bare(old).to_owned()));
                 }
             }
-            let is_a_value = |code: &Code| {
-                let syntax = &code.syntax;
-                let mut calls = syntax.inside(syntax.root());
-                let call = calls.find(|id| syntax.kind(*id) == Kind::Call);
-                call.is_some_and(|call| syntax.all(call, Role::Argument).count() == 1)
-            };
-            let value = &parameter.value;
-            if !value.is_empty() && !reads(code, &format!("f({value});"), is_a_value) {
-                return Err(Fault::Value(value.clone()));
-            }
         }
+        self.check_the_values(code)?;
         // In a constructor, whose parameters may be fields.
         let all = after.parameters.iter().map(|it| written(&it.cells));
         let all: Vec<String> = all.collect();
@@ -257,8 +291,58 @@ impl Change {
         is_read.then_some(()).ok_or(Fault::NotUnderstood)
     }
 
-    /// The arguments of a call that gave `given`; `None`: it is not known what it should give.
-    pub fn arguments(&self, given: &[String]) -> Option<Vec<String>> {
+    /// What the calls give for the new parameters is one expression each, or nothing.
+    pub fn check_the_values(&self, code: &Code) -> Result<(), Fault> {
+        let is_a_value = |code: &Code| {
+            let syntax = &code.syntax;
+            let mut calls = syntax.inside(syntax.root());
+            let call = calls.find(|id| syntax.kind(*id) == Kind::Call);
+            call.is_some_and(|call| syntax.all(call, Role::Argument).count() == 1)
+        };
+        let mut values = self.after.parameters.iter().map(|it| &it.value);
+        let wrong = values
+            .find(|value| !value.is_empty() && !reads(code, &format!("f({value});"), is_a_value));
+        wrong.map_or(Ok(()), |value| Err(Fault::Value(value.clone())))
+    }
+
+    /// A caller that gets the new parameters too, before the ones that may be left out: its change, and the names there.
+    pub fn through(&self, code: &Code, function: &Function) -> (Self, Vec<String>) {
+        let before = signature_of(code, function);
+        let (mut new, mut names) = (Vec::new(), Vec::new());
+        for parameter in self.after.parameters.iter().filter(|it| it.goes_through()) {
+            let [name, of, default] = &parameter.cells;
+            let own = code.free_name(bare(name), function.node);
+            let mark = if code.is_typed && name.ends_with('?') {
+                "?"
+            } else {
+                ""
+            };
+            let of = if code.is_typed {
+                of.clone()
+            } else {
+                String::new()
+            };
+            new.push(Parameter {
+                from: None,
+                cells: [format!("{own}{mark}"), of, default.clone()],
+                value: parameter.value.clone(),
+            });
+            names.push(own);
+        }
+        let has_to_be_given = !new.iter().all(Parameter::may_be_left_out);
+        let stands_behind =
+            |it: &Parameter| it.is_rest() || has_to_be_given && it.may_be_left_out();
+        let mut after = before.clone();
+        let at = after.parameters.iter().position(stands_behind);
+        let at = at.unwrap_or(after.parameters.len());
+        after.parameters.splice(at..at, new);
+        (Self { before, after }, names)
+    }
+
+    /// The arguments of a call that gave `given`; `None`: it is not known what it should give. `names`: the ones of the new
+    /// parameters in the function around the call, when that one gives them on.
+    pub fn arguments(&self, given: &[String], names: Option<&[String]>) -> Option<Vec<String>> {
+        let mut names = names.unwrap_or_default().iter();
         let before = self.before.parameters.iter().filter(|it| !it.is_this());
         let before: Vec<&Parameter> = before.collect();
         let has_a_rest = before.last().is_some_and(|last| last.is_rest());
@@ -275,7 +359,11 @@ impl Change {
                 new.extend(given.iter().skip(at).cloned().map(Some));
                 continue;
             }
-            let said = own.and_then(|at| given.get(at)).cloned();
+            let said = match parameter.goes_through() {
+                true => names.next(),
+                false => own.and_then(|at| given.get(at)),
+            };
+            let said = said.cloned();
             let value = Some(&parameter.value).filter(|value| !value.is_empty());
             let said = said.or_else(|| value.cloned());
             if said.is_none() && !parameter.may_be_left_out() {
