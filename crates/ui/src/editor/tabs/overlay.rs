@@ -1,24 +1,28 @@
-//! How the lists over the bar of the tabs look, and their keys: as the menu of a tool window (UI-23), over everything in
-//! the window, so that a test without a window sees them and a reader of the screen reads them as a menu.
+//! The lists over the bar of the tabs and their keys, over everything in the window, so that a test without a window sees
+//! them and a reader of the screen reads them as a menu. The menu of a tab is drawn as every menu of the window
+//! ([`crate::menus`]); here is how the list of the tabs out of sight looks.
 
-use rune::{Align, El, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
+use rune::{Align, El, Key, KeyEvent, Side, TextStyle, Tx, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::Look;
 
 use super::{
-    menu::{self, About, Act},
-    popup::{Item, Line, Pressed},
-    room,
+    menu::{self, About, Act, Shown, WHOSE},
+    popup::{Item, Line, Popup, Pressed},
+    room::{self, Bar},
 };
 use crate::{
     icons,
     look::{PLATE_RADIUS, ROW_HEIGHT, TAB_ICON},
+    menus::{self, view::Names},
     theme::TEXT_SIZE,
     window::State,
 };
 
 /// The key of the open list: the menu of a tab, or the tabs out of sight.
 pub const MENU: &str = "tab-menu";
+/// The key of the submenu of the menu of a tab that is open.
+pub const SUBMENU: &str = "tab-submenu";
 /// The key of what was typed to find a tab in the list.
 pub const TYPED: &str = "tab-menu-typed";
 
@@ -30,39 +34,67 @@ pub fn item_key(name: &str) -> String {
 /// The narrowest a list is, as the menus of the tool windows.
 const WIDTH: f32 = 280.;
 
+/// The key of the line that opens a submenu of the menu of a tab.
+pub fn submenu_key(name: &str) -> String {
+    format!("tab-menu-theme-{name}")
+}
+
 /// The open list.
 pub fn view(s: &State) -> Option<El> {
     let open = s.editor.parts.tabs.open.as_ref()?;
     let look = &s.look;
-    let mut list = col()
+    match (&open.shown, open.about) {
+        (Shown::Menu(menu), About::Tab { at: (x, y), .. }) => {
+            let names = Names {
+                menu: MENU.into(),
+                submenu: SUBMENU.into(),
+                item: item_key(""),
+                theme: submenu_key(""),
+            };
+            let label = t!("editor.tab.menu.label").into_owned();
+            let placed = |menu: El| {
+                with_the_keys(menu.label(label)).anchored_rect(
+                    [x, y, 0., 0.],
+                    Side::Bottom,
+                    Align::Start,
+                    0.,
+                )
+            };
+            let menus = menus::view::overlay(menu, &names, WIDTH, WHOSE, look, placed);
+            let mut menus = menus.into_iter();
+            // A press in a submenu is one in the menu, which takes every other one: the submenus are inside it.
+            Some(menus.next()?.children(menus))
+        }
+        (Shown::List(list), About::Bar(bar)) => Some(list_of_the_hidden(list, bar, look)),
+        _ => None,
+    }
+}
+
+/// The list has the focus and the keys, and what is behind it hears nothing.
+fn with_the_keys(list: El) -> El {
+    list.focusable(true)
+        .autofocus()
+        .no_focus_ring()
+        .modal_tx(true, menu::close)
+        .on_key(key)
+}
+
+fn list_of_the_hidden(popup: &Popup<Act>, bar: Bar, look: &Look) -> El {
+    let list = col()
         .key(MENU)
         .role("menu")
-        .label(match open.about {
-            About::Tab { .. } => t!("editor.tab.menu.label").into_owned(),
-            About::Bar(_) => t!("editor.tab.commands.show_hidden").into_owned(),
-        })
+        .label(t!("editor.tab.commands.show_hidden").into_owned())
         .min_w(WIDTH)
         .padding(4.)
         .radius(8.)
         .fill(look.popup())
-        .border(1., look.border())
-        .focusable(true)
-        .autofocus()
-        .no_focus_ring()
-        .modal_tx(true, menu::close)
-        .on_key(key);
-    list = match open.about {
-        About::Tab { at: (x, y), .. } => {
-            list.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.)
-        }
-        About::Bar(bar) => room::under_the_button(list, bar),
-    }
-    .anchored_margin(8.);
-    let typed = open.popup.typed();
+        .border(1., look.border());
+    let mut list = room::under_the_button(with_the_keys(list), bar).anchored_margin(8.);
+    let typed = popup.typed();
     if !typed.is_empty() {
         list = list.child(typed_row(typed, look));
     }
-    for (line, shown) in open.popup.shown() {
+    for (line, shown) in popup.shown() {
         list = list.child(match shown {
             Line::Separator => el()
                 .role("separator")
@@ -70,10 +102,10 @@ pub fn view(s: &State) -> Option<El> {
                 .my(4.)
                 .mx(4.)
                 .fill(look.border()),
-            Line::Item(item) => item_row(item, open.popup.highlighted() == Some(line), look),
+            Line::Item(item) => item_row(item, popup.highlighted() == Some(line), look),
         });
     }
-    Some(list)
+    list
 }
 
 /// What was typed, over the tabs that match it.
@@ -143,7 +175,12 @@ fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(open) = &mut s.editor.parts.tabs.open else {
         return false;
     };
-    match open.popup.key(event) {
+    let Shown::List(list) = &mut open.shown else {
+        // A menu takes what is typed too: it is not for the text behind it.
+        let is_typed = matches!(event.key, Key::Text(_)) && !event.mods.cmd && !event.mods.ctrl;
+        return menus::view::key(s, event, WHOSE, tx) || is_typed;
+    };
+    match list.key(event) {
         Pressed::NotMine => return false,
         Pressed::Stays => {}
         Pressed::Closes => menu::close(s, tx),

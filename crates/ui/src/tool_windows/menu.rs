@@ -5,19 +5,20 @@
 //! to the menu of the window (`menus.menu-item`, `Menu::ToolWindow`), in their groups with a line between two groups,
 //! each with the keys that run its command where the focus is, gray where the command is not available. The right
 //! button selects the row under the pointer first, so the command gets that row as any command of the window gets the
-//! selected one (`menus.wit`). The menu is drawn by the window over everything at the pointer (`El::anchored_rect`): no
-//! menu of the system, so that a test without a window sees it and a screen reader reads it as a menu.
+//! selected one (`menus.wit`). The contract has no submenus: the core knows the commands that go into one ([`THEMES`],
+//! U8, docs/decisions/0189). The menu is one of the window ([`crate::menus`]).
 
-use rune::{Align, El, Key, KeyContext, KeyEvent, Side, TextStyle, Tx, col, row, text};
+use rune::{Align, El, KeyContext, KeyEvent, Side, Tx};
+use rust_i18n::t;
 use webcyclone_core::{
-    ContextKeys, Keys,
+    ContextKeys, Keymap, Keys,
     api::{
         menus::{Menu, TitleItem},
         settings::Settings as _,
         values::Value,
     },
 };
-use webcyclone_view_api::{Glyph, Look, MenuLine as ViewMenuLine, Says as _};
+use webcyclone_view_api::MenuLine as ViewMenuLine;
 
 use super::{
     host::WantedMenu,
@@ -25,9 +26,11 @@ use super::{
     view::{content_key, options_key, row_key},
 };
 use crate::{
-    icons,
-    look::{PLATE_RADIUS, ROW_HEIGHT},
-    theme::TEXT_SIZE,
+    menus::{
+        Item, Line, Place,
+        model::{Added, Press, Theme, arranged},
+        view::{self, Names, Whose},
+    },
     window::State,
 };
 
@@ -41,34 +44,62 @@ pub fn menu_item_key(window: &str, command: &str) -> String {
     format!("tool-window-menu-item-{window}-{command}")
 }
 
+/// The key of the line that opens a submenu.
+pub fn submenu_key(window: &str, name: &str) -> String {
+    format!("tool-window-menu-theme-{window}-{name}")
+}
+
 /// The narrowest a menu is: the longest titles of the menu of the window Project fit with their keys.
 const MENU_WIDTH: f32 = 280.;
-/// The place of the check mark before the titles.
-const CHECK: f32 = 14.;
 
-/// A line of the menu as it was made: what a person sees in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MenuLine {
-    /// Between two groups of items.
-    Separator,
-    Item(ShownItem),
+/// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
+/// shown, one with a single item is that item.
+static THEMES: [Theme; 3] = [
+    Theme {
+        name: "copy-path",
+        commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
+    },
+    Theme {
+        name: "refactor",
+        commands: &[
+            "project-tree.rename",
+            "project-tree.move",
+            "project-tree.copy-to",
+            "project-tree.safe-delete",
+        ],
+    },
+    Theme {
+        name: "open-in",
+        commands: &[
+            "project-tree.reveal-in-finder",
+            "project-tree.open-in-terminal",
+        ],
+    },
+];
+
+/// What the line of a submenu says.
+fn title_of(theme: &Theme) -> String {
+    let title = match theme.name {
+        "copy-path" => t!("menus.themes.copy_path"),
+        "refactor" => t!("menus.themes.refactor"),
+        "open-in" => t!("menus.themes.open_in"),
+        name => name.into(),
+    };
+    title.into_owned()
 }
 
-/// An item of the menu.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShownItem {
-    pub command: String,
-    pub title: String,
-    /// The strongest keys of the command, as Find Action shows them (`⌘C`), if it has any.
-    pub keys: Option<String>,
-    /// Gray and not pressed otherwise.
-    pub is_available: bool,
-    /// Whether the setting of the item is on; `None`: the item has none.
-    pub is_checked: Option<bool>,
-}
+const WHOSE: Whose = Whose {
+    open: |s| {
+        let open = s.tool_windows.menu.as_mut();
+        open.map(|open| &mut open.menu)
+    },
+    choose,
+    close: |s, _| s.tool_windows.menu = None,
+    is_modal: false,
+};
 
 /// Where a menu hangs.
-enum Place {
+enum Spot {
     /// Where the pointer was, in the points of the window.
     At(f32, f32),
     /// Under the button "⋮" of the title.
@@ -78,10 +109,8 @@ enum Place {
 /// The menu while it is open.
 pub(crate) struct OpenMenu {
     window: String,
-    place: Place,
-    pub(crate) lines: Vec<MenuLine>,
-    /// The item the keys moved to.
-    highlighted: Option<usize>,
+    spot: Spot,
+    menu: view::Open,
     /// What the commands of the menu see: the window and its selected element when the menu opened.
     context: ContextKeys,
 }
@@ -110,7 +139,7 @@ pub(super) fn open(s: &mut State, window: &str, row: Option<&str>, at: (f32, f32
     };
     panel.act(&requester, |elements| elements.select(index));
     let menu = Menu::ToolWindow(window.to_owned());
-    show(s, window, &menu, Place::At(at.0, at.1), tx);
+    show(s, window, &menu, Spot::At(at.0, at.1), tx);
 }
 
 /// The menu of the button "⋮" in the title of the window `window`.
@@ -128,22 +157,20 @@ pub(super) fn has_title_menu(s: &State, window: &str, context: &ContextKeys) -> 
 
 /// The button "⋮" of the title was pressed.
 pub(super) fn open_of_title(s: &mut State, window: &str, tx: &mut Tx) {
-    show(s, window, &of_title(window), Place::UnderTheButton, tx);
+    show(s, window, &of_title(window), Spot::UnderTheButton, tx);
 }
 
 /// Opens a menu of the window, which gets the focus. Without items nothing opens.
-fn show(s: &mut State, window: &str, menu: &Menu, place: Place, tx: &mut Tx) {
+fn show(s: &mut State, window: &str, menu: &Menu, spot: Spot, tx: &mut Tx) {
     super::take_focus(s, window, tx);
     let context = super::context_keys(s, window);
-    let lines = lines(s, menu, &context);
-    if lines.is_empty() {
+    let Some(menu) = view::Open::new(lines(s, menu, &context), Place::default()) else {
         return;
-    }
+    };
     s.tool_windows.menu = Some(OpenMenu {
         window: window.to_owned(),
-        place,
-        lines,
-        highlighted: None,
+        spot,
+        menu,
         context,
     });
 }
@@ -159,25 +186,11 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     let Some(project) = &s.project else {
         return;
     };
-    let keymap = project.keymap.keymap();
-    let lines: Vec<MenuLine> = lines
-        .into_iter()
-        .map(|line| match line {
-            ViewMenuLine::Separator => MenuLine::Separator,
-            ViewMenuLine::Item {
-                command,
-                title,
-                available,
-            } => MenuLine::Item(ShownItem {
-                keys: keymap.shortcuts(&command).first().map(shown_keys),
-                command,
-                title,
-                is_available: available,
-                is_checked: None,
-            }),
-        })
-        .collect();
-    if lines.is_empty() || s.tool_windows.panel(&window).is_none() {
+    let lines = of_a_view(lines, &project.keymap.keymap());
+    let Some(menu) = view::Open::new(lines, Place::default()) else {
+        return;
+    };
+    if s.tool_windows.panel(&window).is_none() {
         return;
     }
     let mut context = super::context_keys(s, &window);
@@ -185,44 +198,61 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     super::take_focus(s, &window, tx);
     s.tool_windows.menu = Some(OpenMenu {
         window,
-        place: Place::At(at.0, at.1),
-        lines,
-        highlighted: None,
+        spot: Spot::At(at.0, at.1),
+        menu,
         context,
     });
 }
 
-/// The items of the menu for the selected element: the ones of the catalog, a line between two groups. A command that
-/// takes the element is inactive without one, as a button of the title is.
-fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<MenuLine> {
+fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
+    let lines = lines.into_iter().map(|line| match line {
+        ViewMenuLine::Separator => Line::Separator,
+        ViewMenuLine::Item {
+            command,
+            title,
+            available,
+        } => Line::Item(Item {
+            keys: keymap.shortcuts(&command).first().map(shown_keys),
+            is_available: available,
+            ..Item::new(command, title)
+        }),
+        ViewMenuLine::Submenu { name, title, lines } => Line::Submenu {
+            name,
+            title,
+            lines: of_a_view(lines, keymap),
+        },
+    });
+    lines.collect()
+}
+
+/// The items of the menu for the selected element: the ones of the catalog, a line between two groups, and the submenus. A
+/// command that takes the element is inactive without one, as a button of the title is.
+fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
     let catalog = project.runner.catalog();
-    let entries = catalog.menu(menu, context, &rust_i18n::locale());
     let keymap = project.keymap.keymap();
-    let mut lines = Vec::new();
-    let mut group = None;
-    for entry in entries {
-        if group.is_some_and(|group| group != entry.group) {
-            lines.push(MenuLine::Separator);
-        }
-        group = Some(entry.group);
+    let entries = catalog
+        .menu(menu, context, &rust_i18n::locale())
+        .into_iter();
+    let added = entries.map(|entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
-        let keys = keymap.shortcuts(&entry.command).first().map(shown_keys);
         let mark = entry.setting.map(|setting| project.settings.get(setting));
-        lines.push(MenuLine::Item(ShownItem {
-            keys,
-            is_checked: match mark {
-                Some(Ok(Value::Boolean(is_on))) => Some(is_on),
-                _ => None,
+        Added {
+            group: entry.group,
+            item: Item {
+                keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
+                is_available: entry.is_available && !lacks_element,
+                is_checked: match mark {
+                    Some(Ok(Value::Boolean(is_on))) => Some(is_on),
+                    _ => None,
+                },
+                ..Item::new(entry.command, entry.title)
             },
-            command: entry.command,
-            title: entry.title,
-            is_available: entry.is_available && !lacks_element,
-        }));
-    }
-    lines
+        }
+    });
+    arranged(added.collect(), &THEMES, title_of)
 }
 
 /// The keys as Find Action shows them on macOS, one keystroke after another: `⌘C`, `⇧F6`.
@@ -265,122 +295,30 @@ pub fn shown_keys(keys: &Keys) -> String {
     strokes.collect::<Vec<_>>().join(" ")
 }
 
-/// The open menu of the window `window`, drawn over everything at the place of the pointer.
-pub(super) fn overlay(s: &State, window: &str) -> Option<El> {
-    let open = s
-        .tool_windows
-        .menu
-        .as_ref()
-        .filter(|open| open.window == window)?;
-    let look = &s.look;
-    let mut menu = col()
-        .key(menu_key(window))
-        .role("menu")
-        .min_w(MENU_WIDTH)
-        .padding(4.)
-        .radius(8.)
-        .fill(look.popup())
-        .border(1., look.border());
-    menu = match open.place {
-        Place::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
-        Place::UnderTheButton => {
-            menu.anchored(options_key(window).as_str(), Side::Bottom, Align::End, 4.)
-        }
+/// The open menu of the window `window` and its submenus, drawn over everything at the place of the pointer.
+pub(super) fn overlay(s: &State, window: &str) -> Vec<El> {
+    let open = s.tool_windows.menu.as_ref();
+    let Some(open) = open.filter(|open| open.window == window) else {
+        return Vec::new();
     };
-    menu = menu
-        .anchored_margin(8.)
-        .on_escape(|s: &mut State, _tx: &mut Tx| s.tool_windows.menu = None)
-        // A press elsewhere closes it.
-        .on_any_press(|s: &mut State, _button, at, _tx: &mut Tx| {
-            if !(0. ..=at.w).contains(&at.x) || !(0. ..=at.h).contains(&at.y) {
-                s.tool_windows.menu = None;
-            }
-        });
-    let has_marks = open
-        .lines
-        .iter()
-        .any(|line| matches!(line, MenuLine::Item(item) if item.is_checked.is_some()));
-    let mut index = 0;
-    for line in &open.lines {
-        match line {
-            MenuLine::Separator => {
-                menu = menu.child(
-                    rune::el()
-                        .role("separator")
-                        .h(1.)
-                        .my(4.)
-                        .mx(4.)
-                        .fill(look.border()),
-                );
-            }
-            MenuLine::Item(item) => {
-                menu = menu.child(item_row(
-                    window,
-                    item,
-                    open.highlighted == Some(index),
-                    has_marks,
-                    look,
-                ));
-                index += 1;
-            }
-        }
-    }
-    Some(menu)
-}
-
-fn item_row(window: &str, item: &ShownItem, highlighted: bool, has_marks: bool, look: &Look) -> El {
-    let color = if item.is_available {
-        look.text()
-    } else {
-        look.muted().alpha(0.6)
+    let names = Names {
+        menu: menu_key(window),
+        submenu: format!("tool-window-submenu-{window}"),
+        item: menu_item_key(window, ""),
+        theme: submenu_key(window, ""),
     };
-    let mut row = row()
-        .key(menu_item_key(window, &item.command))
-        .role("menuitem")
-        .label(item.title.clone())
-        .disabled(!item.is_available)
-        .w_full()
-        .h(ROW_HEIGHT)
-        .px(8.)
-        .gap(24.)
-        .center_y()
-        .radius(PLATE_RADIUS);
-    if let Some(is_checked) = item.is_checked {
-        row = row.says_checked(is_checked);
-    }
-    let title = text(item.title.clone()).color(color).truncate();
-    row = row.child(match has_marks {
-        false => title.grow(1.),
-        true => rune::row()
-            .grow(1.)
-            .min_w(0.)
-            .gap(8.)
-            .center_y()
-            .child(match item.is_checked {
-                Some(true) => {
-                    icons::glyph(Glyph::Check).element(look.dark, CHECK, Some(look.text()))
-                }
-                _ => rune::el().size(CHECK, CHECK),
-            })
-            .child(title.grow(1.)),
-    });
-    if let Some(keys) = &item.keys {
-        row = row.description(keys.clone()).child(
-            text(keys.clone())
-                .font(TextStyle::new(TEXT_SIZE, 400.))
-                .color(look.muted()),
-        );
-    }
-    if highlighted {
-        row = row.fill(look.selected_row());
-    }
-    if item.is_available {
-        let command = item.command.clone();
-        row = row
-            .hover(look.hover())
-            .on_press(move |s: &mut State, tx: &mut Tx| choose(s, &command, tx));
-    }
-    row
+    view::overlay(&open.menu, &names, MENU_WIDTH, WHOSE, &s.look, |menu| {
+        let menu = match open.spot {
+            Spot::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
+            Spot::UnderTheButton => {
+                menu.anchored(options_key(window).as_str(), Side::Bottom, Align::End, 4.)
+            }
+        };
+        // The keys of the window are the menu's; this is for the focus that went elsewhere.
+        menu.on_escape(|s: &mut State, tx: &mut Tx| {
+            view::press(s, Press::Escape, WHOSE, tx);
+        })
+    })
 }
 
 /// An item was chosen: the menu closes and the command runs where the menu was opened, with the element it was opened
@@ -395,68 +333,18 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
     }
 }
 
-/// The keys of the menu itself while it is open in the window: Escape closes it, the arrows move over its items, Enter
-/// chooses one.
+/// The keys of the menu itself while it is open in the window: Escape closes it or its submenu, the arrows move over its
+/// items and into a submenu, Enter chooses one.
 pub(super) fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(open) = s
-        .tool_windows
-        .menu
-        .as_mut()
-        .filter(|open| open.window == window)
-    else {
-        return false;
-    };
-    let items: Vec<&ShownItem> = open
-        .lines
-        .iter()
-        .filter_map(|line| match line {
-            MenuLine::Item(item) => Some(item),
-            MenuLine::Separator => None,
-        })
-        .collect();
-    let available: Vec<usize> = (0..items.len())
-        .filter(|&index| items[index].is_available)
-        .collect();
-    match &event.key {
-        Key::Escape => {
-            s.tool_windows.menu = None;
-            true
-        }
-        Key::Down | Key::Up => {
-            let now = open
-                .highlighted
-                .and_then(|index| available.iter().position(|&a| a == index));
-            let next = match (&event.key, now) {
-                (_, None) if available.is_empty() => None,
-                (Key::Down, None) => Some(0),
-                (Key::Up, None) => Some(available.len() - 1),
-                (Key::Down, Some(now)) => Some((now + 1) % available.len()),
-                (_, Some(now)) => Some((now + available.len() - 1) % available.len()),
-                (_, None) => None,
-            };
-            open.highlighted = next.map(|next| available[next]);
-            true
-        }
-        Key::Enter => {
-            let command = open
-                .highlighted
-                .and_then(|index| items.get(index))
-                .map(|item| item.command.clone());
-            match command {
-                Some(command) => choose(s, &command, tx),
-                None => s.tool_windows.menu = None,
-            }
-            true
-        }
-        _ => false,
-    }
+    let open = s.tool_windows.menu.as_ref();
+    open.is_some_and(|open| open.window == window) && view::key(s, event, WHOSE, tx)
 }
 
 impl super::ToolWindows {
     /// The lines of the menu of the right button of a window while it is open.
-    pub fn menu(&self, window: &str) -> Option<Vec<MenuLine>> {
+    pub fn menu(&self, window: &str) -> Option<Vec<Line>> {
         let open = self.menu.as_ref().filter(|open| open.window == window)?;
-        Some(open.lines.clone())
+        Some(open.menu.lines().to_vec())
     }
 }
 

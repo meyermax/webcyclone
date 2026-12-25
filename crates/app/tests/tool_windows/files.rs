@@ -17,10 +17,10 @@ use webcyclone_ui::{
     },
     palettes::Kind,
     testing::{
-        TestProject, WAIT, click, element_text, focused, open_file, press_keys, settle, type_text,
-        wait_until,
+        TestProject, WAIT, click, element_text, focused, open_file, open_the_submenu_of,
+        press_keys, settle, shown_in_menu, type_text, wait_until,
     },
-    tool_windows::{MenuLine, menu_item_key, row_key},
+    tool_windows::{menu_item_key, row_key, submenu_key},
 };
 
 use super::{TREE, double_click, open, support};
@@ -95,19 +95,14 @@ impl Window {
         self.rt.secondary_up(x, y);
         settle(&mut self.rt, 2);
         let lines = self.rt.state.tool_windows.menu(TREE);
-        let lines = lines.expect("the menu is open").into_iter();
-        lines
-            .map(|line| match line {
-                MenuLine::Separator => "—".to_owned(),
-                MenuLine::Item(item) if item.is_available => item.title,
-                MenuLine::Item(item) => format!("{} (off)", item.title),
-            })
-            .collect()
+        shown_in_menu(&lines.expect("the menu is open"))
     }
 
     /// An item of the menu of a row.
     fn choose(&mut self, path: &str, item: &str) {
         self.menu_of(path);
+        let lines = self.rt.state.tool_windows.menu(TREE).unwrap_or_default();
+        open_the_submenu_of(&mut self.rt, &lines, item, |name| submenu_key(TREE, name));
         click(&mut self.rt, &menu_item_key(TREE, item));
         settle(&mut self.rt, 1);
     }
@@ -208,28 +203,26 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Cut File",
         "Copy File",
-        "Copy Path",
-        "Copy Path From Project Root",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
         "Paste File",
         "—",
         "Find Usages",
         "Find in Files…",
         "Replace in Files…",
         "—",
-        "Rename File…",
-        "Move…",
-        "Copy File To…",
+        "Refactor ▸ Rename File…, Move…, Copy File To…, —, Safe Delete…",
         "—",
         "Reformat Code",
         "Optimize Imports",
         "—",
         "Delete…",
-        "Safe Delete…",
         "—",
         "Open in Right Split",
-        "Reveal in Finder",
         #[cfg(feature = "builtin-terminal")]
-        "Open in Terminal",
+        "Open In ▸ Reveal in Finder, Open in Terminal",
+        // One item is no menu.
+        #[cfg(not(feature = "builtin-terminal"))]
+        "Reveal in Finder",
     ];
     let of_git = ["—", "Show Diff of Selected File"];
     let shown = window.menu_of("notes.txt");
