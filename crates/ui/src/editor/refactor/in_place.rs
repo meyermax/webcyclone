@@ -1,14 +1,15 @@
 //! The new name in the text (N18, docs/decisions/0187): it is selected in all of its places at once, and typing changes
 //! them together, by the places of the templates (`editor::templates::stops`). Shift+Tab changes the word that declares
-//! it, Escape takes the whole refactoring back, as in WebStorm.
+//! it, Alt+Shift+O writes the documentation of the function (N47), Escape takes the whole refactoring back, as in
+//! WebStorm.
 
 use std::{ops::Range, sync::Arc};
 
-use rune::{Align, Caret, Cx, El, Key, KeyEvent, Mods, Side, TextStyle, Tx, row, text};
+use rune::{Align, Caret, Cursor, Cx, El, Key, KeyEvent, Mods, Side, TextStyle, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
-use super::code::Named;
+use super::code::{Draft, Named};
 use crate::{
     editor::{
         Editor, Tab, completion, edits,
@@ -18,11 +19,15 @@ use crate::{
         text as texts,
     },
     surface::{CONTROL_RADIUS, row_ground},
+    tool_windows::check_box,
     window::State,
 };
 
 /// The key of the card with the words that declare the name.
 pub const WORDS: &str = "refactor-words";
+
+/// The key of its check box of the documentation.
+pub const DOCUMENTATION: &str = "refactor-documentation";
 
 /// The key of a word of it.
 pub fn word_key(word: &str) -> String {
@@ -52,6 +57,20 @@ pub fn chosen(editor: &Editor, words: Words) -> &'static str {
     last.next().or(words.first()).copied().unwrap_or_default()
 }
 
+/// What a refactoring makes.
+pub struct Drafts {
+    pub plain: Draft,
+    /// The same with a documentation of the function; `None`: it is not about one.
+    pub documented: Option<Draft>,
+}
+
+impl Drafts {
+    fn named(&self, is_documented: bool, name: &str) -> Named {
+        let documented = self.documented.as_ref().filter(|_| is_documented);
+        documented.unwrap_or(&self.plain).clone().named(name)
+    }
+}
+
 /// A name that the person types in its places.
 pub struct Naming {
     /// The text without the refactoring, and what was selected in it.
@@ -62,24 +81,49 @@ pub struct Naming {
     declared: usize,
     /// One of them may stand before the place that declares it.
     words: Words,
+    drafts: Drafts,
+    is_documented: bool,
 }
 
 /// Makes the edits and selects the name in all of its places. `false`: the text was not changed.
-pub fn begin(editor: &mut Editor, id: u64, named: &Named, words: Words) -> bool {
+pub fn begin(editor: &mut Editor, id: u64, drafts: Drafts, name: &str, words: Words) -> bool {
     let Some(tab) = editor.tab(id) else {
         return false;
     };
     let before: Arc<str> = tab.edit.text.as_str().into();
     let selected = (tab.edit.anchor, tab.edit.focus);
+    let is_documented = editor.parts.refactor.is_documented && drafts.documented.is_some();
+    let named = drafts.named(is_documented, name);
+    let naming = Naming {
+        before,
+        selected,
+        places: named.names.len(),
+        declared: named.declared,
+        words,
+        drafts,
+        is_documented,
+    };
+    put(editor, id, &named.edits, &named, (0, name.len()), naming)
+}
+
+/// Makes `edits`, after which the text is the one of `named`, with `selected` of the name in each of its places.
+fn put(
+    editor: &mut Editor,
+    id: u64,
+    made: &[(Range<usize>, String)],
+    named: &Named,
+    selected: (usize, usize),
+    naming: Naming,
+) -> bool {
     let (Some(first), Some(last)) = (named.names.first(), named.names.last()) else {
         return false;
     };
     let (from, to) = (first.start, last.end);
     let carets = named.names.iter();
     let carets: Vec<Caret> = carets
-        .map(|name| Caret::selection(name.start, name.end))
+        .map(|name| Caret::selection(name.start + selected.0, name.start + selected.1))
         .collect();
-    if !edits::make_with_carets(editor, id, &named.edits, &carets) {
+    if !edits::make_with_carets(editor, id, made, &carets) {
         return false;
     }
     completion::heard(editor, id);
@@ -95,16 +139,10 @@ pub fn begin(editor: &mut Editor, id: u64, named: &Named, words: Words) -> bool 
         end: end - from,
     };
     let stops = &mut tab.parts.completion.stops;
-    stops.edited(&named.edits, now.clone());
+    stops.edited(made, now.clone());
     // The carets are there already.
     stops.begin(stops::Kind::Template, &places, from, now);
-    tab.parts.refactor.naming = Some(Naming {
-        before,
-        selected,
-        places: named.names.len(),
-        declared: named.declared,
-        words,
-    });
+    tab.parts.refactor.naming = Some(naming);
     sight::want(editor, id);
     editor.touched();
     true
@@ -140,7 +178,8 @@ pub fn follow(tab: &mut Tab) {
 }
 
 /// A key while the name is typed. Whether it was taken: Tab and Enter end it by the places of the templates.
-pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
+/// `typed` is the letter of the key without the modifiers: Alt and a letter is a sign on macOS.
+pub fn key(editor: &mut Editor, event: &KeyEvent, typed: Option<char>) -> bool {
     let id = editor.front().filter(|tab| declared_place(tab).is_some());
     let Some(id) = id.map(|tab| tab.id) else {
         return false;
@@ -149,7 +188,15 @@ pub fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
         shift: true,
         ..Mods::NONE
     };
-    match event.key {
+    let alt_shift = Mods { alt: true, ..shift };
+    match &event.key {
+        Key::Text(text)
+            if event.mods == alt_shift
+                && (typed == Some('o') || text.eq_ignore_ascii_case("o")) =>
+        {
+            document(editor, id);
+            true
+        }
         Key::Escape if event.mods == Mods::NONE => take_back(editor, id),
         // The way of the templates goes to its end.
         Key::Tab | Key::Enter if event.mods == Mods::NONE => {
@@ -207,6 +254,50 @@ fn declare_with(editor: &mut Editor, id: u64, word: &'static str) {
     editor.touched();
 }
 
+/// Writes the documentation of the function, or takes it away; the next one is written as this one is.
+fn document(editor: &mut Editor, id: u64) {
+    // What was typed since the last frame moves the places first.
+    completion::text_changed(editor, id);
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    let place = declared_place(tab);
+    let word = word_of(tab).map(|(word, _)| word);
+    let naming = &mut tab.parts.refactor.naming;
+    let naming = naming.take_if(|it| place.is_some() && it.drafts.documented.is_some());
+    let (Some(place), Some(mut naming)) = (place, naming) else {
+        return;
+    };
+    // The carets stay where they are in the name.
+    let mut carets = tab.edit.carets().into_iter();
+    let is_there = |caret: &Caret| {
+        let has = |at: usize| (place.start..=place.end).contains(&at);
+        has(caret.anchor) && has(caret.focus)
+    };
+    let selected = carets.find(is_there);
+    let selected = selected.map(|it| (it.anchor - place.start, it.focus - place.start));
+    let is_documented = !naming.is_documented;
+    let name = tab.edit.text[place].to_owned();
+    let named = naming.drafts.named(is_documented, &name);
+    let after = named.applied(&naming.before);
+    let change = texts::change(&tab.edit.text, &after, (0, 0));
+    tab.parts.completion.stops.clear();
+    naming.is_documented = is_documented;
+    naming.places = named.names.len();
+    naming.declared = named.declared;
+    editor.parts.refactor.is_documented = is_documented;
+    if let Some(change) = change {
+        let start = change.replaced.start;
+        let new = after[start..start + change.inserted].to_owned();
+        let selected = selected.unwrap_or((name.len(), name.len()));
+        let edit = [(change.replaced, new)];
+        put(editor, id, &edit, &named, selected, naming);
+    }
+    if let Some(word) = word {
+        declare_with(editor, id, word);
+    }
+}
+
 /// Takes the refactoring back: the text is the one before it.
 fn take_back(editor: &mut Editor, id: u64) -> bool {
     let Some(tab) = editor.tab_mut(id) else {
@@ -232,28 +323,78 @@ fn take_back(editor: &mut Editor, id: u64) -> bool {
 /// The words over the name, with the keys.
 pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
     let tab = s.editor.front()?;
-    let (now, _) = word_of(tab)?;
+    let naming = tab.parts.refactor.naming.as_ref()?;
+    let now = word_of(tab).map(|(word, _)| word);
+    let has_documentation = naming.drafts.documented.is_some();
+    if now.is_none() && !has_documentation {
+        return None;
+    }
     // Between a key and the next frame the places are of the text before it.
     if tab.edit.text.len() != tab.snapshot.len() {
         return None;
     }
     let place = place_of(s, cx, declared_place(tab)?)?;
-    let all = tab.parts.refactor.naming.as_ref()?.words;
     let look = &s.look;
     let title = t!("editor.refactor.words.title").into_owned();
-    let keys = text(t!("editor.refactor.words.keys").into_owned())
+    let keys = match now {
+        Some(_) => t!("editor.refactor.words.keys"),
+        None => t!("editor.refactor.words.keys_of_a_name"),
+    };
+    let keys = text(keys.into_owned())
         .font(TextStyle::new(UI_TEXT_SIZE, 420.))
         .color(look.muted());
-    let words = row()
-        .role("radiogroup")
-        .label(title)
-        .gap(2.)
-        .children(all.iter().map(|word| word_view(word, *word == now, look)));
-    let card = card(WORDS, look)
-        .px(4.)
-        .py(4.)
-        .child(row().gap(8.).center_y().child(words).child(keys));
+    let words = now.map(|now| {
+        let words = naming.words.iter();
+        row()
+            .role("radiogroup")
+            .label(title)
+            .gap(2.)
+            .children(words.map(|word| word_view(word, *word == now, look)))
+    });
+    let documentation = has_documentation.then(|| documentation_view(naming.is_documented, look));
+    let card = card(WORDS, look).px(4.).py(4.).child(
+        row()
+            .gap(8.)
+            .center_y()
+            .children(words)
+            .children(documentation)
+            .child(keys),
+    );
     Some(card.anchored_rect(place, Side::Top, Align::Start, GAP))
+}
+
+/// The check box of the documentation, with its key.
+fn documentation_view(is_on: bool, look: &Look) -> El {
+    let font = TextStyle::new(UI_TEXT_SIZE, 420.);
+    let label = t!("editor.refactor.words.documentation").into_owned();
+    row()
+        .key(DOCUMENTATION)
+        .role("checkbox")
+        .label(label.clone())
+        .says_checked(is_on)
+        .cursor(Cursor::Pointer)
+        .h(22.)
+        .px(4.)
+        .gap(6.)
+        .center_y()
+        .on_press(|s: &mut State, _: &mut Tx| {
+            if let Some(id) = s.editor.front {
+                document(&mut s.editor, id);
+            }
+        })
+        .child(check_box(is_on, look).a11y_hidden())
+        .child(
+            text(label)
+                .font(font)
+                .color(look.popup_text())
+                .a11y_hidden(),
+        )
+        .child(
+            text(t!("editor.refactor.words.documentation_keys").into_owned())
+                .font(font)
+                .color(look.muted())
+                .a11y_hidden(),
+        )
 }
 
 fn word_view(word: &'static str, is_on: bool, look: &Look) -> El {

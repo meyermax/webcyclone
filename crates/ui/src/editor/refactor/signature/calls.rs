@@ -140,67 +140,74 @@ pub fn laid(code: &Code, first: Option<usize>, owner: usize, parts: &[String]) -
     }
 }
 
-/// Gives calls other arguments: `make` has the texts of the ones a call gives; `None`: it does not know what to do. The
-/// places of the calls that stay as they are come back.
+/// Gives calls other arguments, as [`give`] does it. The places of the calls that stay as they are come back.
 pub fn changed(
     code: &Code,
     calls: &[Id],
     edited: &mut Edited,
     make: impl Fn(&[String]) -> Option<Vec<String>>,
 ) -> Vec<Range<usize>> {
-    let syntax = &code.syntax;
-    // The inner ones first: an argument may be such a call too.
     let mut calls = calls.to_vec();
-    calls.sort_by_key(|call| syntax.range(*call).len());
+    calls.sort_by_key(|call| (code.syntax.range(*call).len(), *call));
     calls.dedup();
-    let mut left = Vec::new();
-    for call in calls {
-        let own = syntax.range(call);
-        let arguments: Vec<Id> = syntax.all(call, Role::Argument).collect();
-        let head = [Role::Callee, Role::TypeArgument];
-        let head = head.into_iter().flat_map(|role| syntax.all(call, role));
-        let head = head.map(|id| syntax.range(id).end).max();
-        let head = head.unwrap_or(own.start);
-        // `new A` has no parentheses.
-        let open = code.text[head..own.end].find('(').map(|at| head + at + 1);
-        let inside = match open {
-            Some(open) => open..own.end - 1,
-            None => own.end..own.end,
-        };
-        // Between the arguments are commas and, now and then, a comment, which would be lost.
-        let starts = arguments.iter().map(|id| syntax.range(*id).start);
-        let ends = arguments.iter().map(|id| syntax.range(*id).end);
-        let mut gaps = std::iter::once(inside.start)
-            .chain(ends)
-            .zip(starts.chain([inside.end]));
-        let has_a_comment = gaps.any(|(from, to)| code.text[from..to].contains('/'));
-        let is_spread = |id: &Id| syntax.kind(*id) == Kind::Spread;
-        if has_a_comment || arguments.iter().any(is_spread) {
-            left.push(own);
-            continue;
-        }
-        let given = arguments.iter().map(|id| code.of(*id).to_owned());
-        let given: Vec<String> = given.collect();
-        // Whether the call is known is asked with the text as it is; then the inner calls are changed ones.
-        let Some(same) = make(&given) else {
-            left.push(own);
-            continue;
-        };
-        if same == given {
-            continue;
-        }
-        let given = arguments
-            .iter()
-            .map(|id| edited.take(code, syntax.range(*id)));
-        let given: Vec<String> = given.collect();
-        let new = make(&given).unwrap_or(same);
-        let first = arguments.first().map(|id| syntax.range(*id).start);
-        let first = first.filter(|start| code.begins_its_line(*start));
-        let text = laid(code, first, own.start, &new);
-        edited.edits.push(match open {
-            Some(_) => (inside, text),
-            None => (inside, format!("({text})")),
-        });
+    let left = calls
+        .into_iter()
+        .filter(|call| !give(code, *call, edited, &make));
+    left.map(|call| code.syntax.range(call)).collect()
+}
+
+/// Gives a call other arguments: `make` has the texts of the ones it gives; `None`: it does not know what to do. Whether the
+/// call is as it should be then. An argument may be such a call too: the inner ones have to come first.
+pub fn give(
+    code: &Code,
+    call: Id,
+    edited: &mut Edited,
+    make: impl Fn(&[String]) -> Option<Vec<String>>,
+) -> bool {
+    let syntax = &code.syntax;
+    let own = syntax.range(call);
+    let arguments: Vec<Id> = syntax.all(call, Role::Argument).collect();
+    let head = [Role::Callee, Role::TypeArgument];
+    let head = head.into_iter().flat_map(|role| syntax.all(call, role));
+    let head = head.map(|id| syntax.range(id).end).max();
+    let head = head.unwrap_or(own.start);
+    // `new A` has no parentheses.
+    let open = code.text[head..own.end].find('(').map(|at| head + at + 1);
+    let inside = match open {
+        Some(open) => open..own.end - 1,
+        None => own.end..own.end,
+    };
+    // Between the arguments are commas and, now and then, a comment, which would be lost.
+    let starts = arguments.iter().map(|id| syntax.range(*id).start);
+    let ends = arguments.iter().map(|id| syntax.range(*id).end);
+    let mut gaps = std::iter::once(inside.start)
+        .chain(ends)
+        .zip(starts.chain([inside.end]));
+    let has_a_comment = gaps.any(|(from, to)| code.text[from..to].contains('/'));
+    let is_spread = |id: &Id| syntax.kind(*id) == Kind::Spread;
+    if has_a_comment || arguments.iter().any(is_spread) {
+        return false;
     }
-    left
+    let given = arguments.iter().map(|id| code.of(*id).to_owned());
+    let given: Vec<String> = given.collect();
+    // Whether the call is known is asked with the text as it is; then the inner calls are changed ones.
+    let Some(same) = make(&given) else {
+        return false;
+    };
+    if same == given {
+        return true;
+    }
+    let given = arguments
+        .iter()
+        .map(|id| edited.take(code, syntax.range(*id)));
+    let given: Vec<String> = given.collect();
+    let new = make(&given).unwrap_or(same);
+    let first = arguments.first().map(|id| syntax.range(*id).start);
+    let first = first.filter(|start| code.begins_its_line(*start));
+    let text = laid(code, first, own.start, &new);
+    edited.edits.push(match open {
+        Some(_) => (inside, text),
+        None => (inside, format!("({text})")),
+    });
+    true
 }

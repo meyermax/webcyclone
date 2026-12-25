@@ -41,6 +41,7 @@ pub mod in_place;
 pub mod inline;
 pub mod intentions;
 pub mod interface;
+pub mod interface_usages;
 pub mod introduce;
 mod json;
 pub mod mentions;
