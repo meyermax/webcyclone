@@ -212,7 +212,7 @@ pub(crate) fn listen(program: &Arc<Program>, project: &Project) {
 
 /// What the settings file of the user says about [`SETTING`]: on, unless it says `false`. A file that cannot be read
 /// or is not TOML is the store's to tell about.
-fn switched_on(settings: Option<&Path>) -> bool {
+pub(crate) fn switched_on(settings: Option<&Path>) -> bool {
     let Some(settings) = settings else {
         return true;
     };

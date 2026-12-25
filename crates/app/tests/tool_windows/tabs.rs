@@ -6,11 +6,14 @@ use webcyclone_ui::{
     State,
     editor::{
         refactor::view::{FIELD_ID, is_asked},
-        tabs::overlay::item_key,
+        tabs::{
+            menu::Shown,
+            overlay::{item_key, submenu_key},
+        },
     },
     testing::{
-        TestProject, click, element_text, focused, open_file, press_keys, settle, type_text,
-        wait_until,
+        TestProject, click, element_text, focused, open_file, open_the_submenu_of, press_keys,
+        settle, type_text, wait_until,
     },
     tool_windows::row_key,
 };
@@ -35,6 +38,12 @@ fn choose(rt: &mut Runtime<State>, path: &str, item: &str) {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt, 2);
+    let open = rt.state.editor.parts.tabs.open.as_ref();
+    let Some(Shown::Menu(menu)) = open.map(|open| &open.shown) else {
+        panic!("the menu of the tab is open");
+    };
+    let lines = menu.lines().to_vec();
+    open_the_submenu_of(rt, &lines, item, submenu_key);
     click(rt, &item_key(item));
     settle(rt, 1);
 }
@@ -106,6 +115,8 @@ fn e23_a_file_selected_in_the_project_is_previewed() {
         focused(&mut rt).is_some_and(|key| key.contains(TREE)),
         "the focus is in the tree"
     );
+    // The first click was on this row too: within half a second the next one would be the second of a double click.
+    settle(&mut rt, 40);
     double_click(&mut rt, &row_key(TREE, "one.txt"));
     wait_until(&mut rt, "the file that stays", |s| {
         let front = s.editor.front();

@@ -38,8 +38,9 @@ pub(crate) struct WantedCommand {
 
 /// A menu that a view asked for.
 pub(crate) struct WantedMenu {
-    /// The tool window of the view.
+    /// The tool window of the view, or the `editor-view` with what its tab was opened with.
     pub(crate) window: String,
+    pub(crate) key: String,
     pub(crate) at: (f32, f32),
     pub(crate) lines: Vec<MenuLine>,
     /// The frames it waited for the focus to come into the view.
@@ -155,9 +156,9 @@ impl ViewHost for OfView {
     }
 
     fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>) {
-        let window = self.view.clone();
         let menu = WantedMenu {
-            window,
+            window: self.view.clone(),
+            key: self.key.clone(),
             at,
             lines,
             waited: 0,
