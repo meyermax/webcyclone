@@ -200,6 +200,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `tests.rerun` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.rerun-failed` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.rerun-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.debug-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.debug-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.debug-failed` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.debug-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.update-snapshots` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.toggle-auto-test` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.stop` | stops the tests that the person runs | ask the person to do it in WebCyclone |
