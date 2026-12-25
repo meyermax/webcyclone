@@ -438,11 +438,11 @@ fn contributions() -> Vec<Contribution> {
             id: ASK.into(),
             title_key: "commands.ask".into(),
             condition: None,
-            parameters: vec![Parameter {
-                name: REQUEST.into(),
-                kind: ValueKind::Text,
-                required: false,
-            }],
+            // The answer of the field comes as `text`.
+            parameters: vec![
+                parameter(REQUEST, ValueKind::Text, false),
+                parameter(TEXT, ValueKind::Text, false),
+            ],
         }
         .into(),
         TextPrompt {

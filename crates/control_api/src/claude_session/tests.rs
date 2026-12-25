@@ -491,7 +491,11 @@ fn named(text: &str) -> Vec<&str> {
 }
 
 /// The values the text may name that are neither a method, a page nor a code: what it says about this session.
-const OTHER_NAMES: [&str; 3] = [
+const OTHER_NAMES: [&str; 6] = [
+    // The sources of the search of WebCyclone.
+    "lsp.symbols",
+    "search.files",
+    "search.text",
     // The key of the server of MCP of the folder.
     SERVER,
     // How `ctl` is called.

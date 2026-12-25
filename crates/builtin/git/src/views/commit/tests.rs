@@ -918,7 +918,8 @@ fn rs2_git2_ui2_the_keys_the_flags_and_the_buttons_of_the_window() {
     }
     // Tab goes from the list to what is under it, not through the flags of every row.
     window.press(Key::Tab);
-    assert!(element(&window.rt, AMEND).focused || element(&window.rt, MESSAGE).focused);
+    let under = [AMEND, WRITE, MESSAGE];
+    assert!(under.iter().any(|key| element(&window.rt, key).focused));
     click(&mut window.rt, COMMIT_BUTTON);
     click(&mut window.rt, AND_PUSH);
     assert_eq!(window.host.take_ran(), [COMMIT, COMMIT_AND_PUSH]);

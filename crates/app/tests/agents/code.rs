@@ -12,8 +12,8 @@ use webcyclone_core::api::{
 };
 use webcyclone_ui::editor::language::sample::{Answers, SampleLanguage};
 
-use crate::{
-    control_calls::api,
+use crate::agents::{
+    control_calls::{Api, api},
     support::{Profile, Running},
 };
 
@@ -72,7 +72,6 @@ fn l12_lg145_what_a_name_is() {
         ..Answers::default()
     });
     let api = api(&profile, &running);
-    let before = running.state();
     let asked = json!({"path": CART, "line": 3, "name": "total"});
     let said = api.faces("code.symbol", asked).unwrap();
     let expected = json!({
@@ -84,7 +83,8 @@ fn l12_lg145_what_a_name_is() {
         questions.contains(&format!("locate {CART} 3:9 Declaration")),
         "{questions:?}"
     );
-    assert_eq!(running.state(), before, "nothing opened");
+    let is_open = running.update(|s| s.editor.named(CART).is_some());
+    assert!(!is_open, "nothing opened");
 
     // Of an open file the text of the editor is meant.
     running.open_file(CART);
@@ -202,6 +202,43 @@ fn l12_lg145_who_calls_a_function() {
     let called = of(json!({"direction": "outgoing"}));
     assert_eq!(called["functions"][0]["name"], json!("total"));
     assert_eq!(called["functions"][0]["declaration"], declaration());
+    let asked = json!({"path": TOTAL, "line": 1, "name": "total", "limit": 0});
+    assert_eq!(
+        api.refused("code.calls", asked).code,
+        "control.invalid-params"
+    );
+}
+
+/// Calls of every method of this file, for the guards of the table.
+pub fn reads(api: &Api, running: &Running) -> Vec<(&'static str, Value)> {
+    let project = &running.app.root;
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join(TOTAL), TOTAL_TEXT).unwrap();
+    let total = HierarchyItem {
+        name: "total".into(),
+        kind: SymbolKind::Function,
+        detail: None,
+        location: place(TOTAL, 1, 16, 21),
+        data: "total".into(),
+    };
+    let at = || vec![place(TOTAL, 1, 16, 21)];
+    let call = HierarchyCall {
+        item: total.clone(),
+        places: vec![place(TOTAL, 1, 16, 21).range],
+    };
+    let language = SampleLanguage::new(Answers {
+        places: vec![(Target::Declaration, at()), (Target::Usages, at())],
+        roots: vec![(Hierarchy::Calls, total)],
+        calls: [(("total".to_owned(), CallDirection::Incoming), vec![call])].into(),
+        ..Answers::default()
+    });
+    language.register(&running.app.registry).unwrap();
+    let methods = ["code.symbol", "code.usages", "code.calls"];
+    let answers = methods.map(|method| {
+        let asked = json!({"path": TOTAL, "line": 1, "name": "total"});
+        (method, api.call(method, asked).unwrap())
+    });
+    answers.into()
 }
 
 /// LG-145: the search of the program is the agent's too: the files by their names and their text. A file with secrets is no

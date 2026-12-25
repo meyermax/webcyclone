@@ -462,6 +462,17 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     running.type_text("x");
     let mut commit = String::new();
     let main = folder.join("src/main.ts");
+    // A project without a language server refuses it, and no plugin has heard of it.
+    let about_the_code = |method: &'static str| -> (&'static str, Runs, Scenario) {
+        let asked = json!({"path": crate::agents::support::FILE, "line": 0, "character": 0});
+        (
+            method,
+            Runs::Nothing,
+            Box::new(move |running, _| {
+                let _ = call(running, method, asked.clone());
+            }),
+        )
+    };
     let reads =
         |method: &'static str, params: serde_json::Value| -> (&'static str, Runs, Scenario) {
             (
@@ -511,6 +522,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
                 .unwrap();
             }),
         ),
+        // The provider of the language is asked: none of this plugin's, and there may be no other.
+        about_the_code("code.symbol"),
+        about_the_code("code.usages"),
+        about_the_code("code.calls"),
         reads("notifications.list", json!({})),
         reads("status-bar.items", json!({})),
         reads("window.elements", json!({})),

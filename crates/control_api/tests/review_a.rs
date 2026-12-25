@@ -67,7 +67,7 @@ fn ag6_ag1_review_a_every_limit_an_input_schema_names_is_one_the_server_checks()
 /// Reads the parameters of the method with its own input type, as its handler does.
 fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors::ApiError> {
     use webcyclone_control_api::{
-        changes, diagnostics, notifications, plugins, search, tool_windows, window,
+        changes, code, diagnostics, notifications, plugins, search, tool_windows, window,
     };
     match method {
         "changes.list" => parse::<changes::ChangesListInput>(method, params).map(drop),
@@ -87,6 +87,19 @@ fn read(method: &str, params: Value) -> Result<(), webcyclone_core::api::errors:
         }
         "notifications.list" => {
             parse::<notifications::NotificationsListInput>(method, params).map(drop)
+        }
+        // The place of a name: its line is required.
+        "code.symbol" | "code.usages" | "code.calls" => {
+            let mut params = params;
+            params["path"] = Value::from("a.ts");
+            if params.get("line").is_none() {
+                params["line"] = Value::from(0);
+            }
+            match method {
+                "code.symbol" => parse::<code::CodeSymbolInput>(method, params).map(drop),
+                "code.usages" => parse::<code::CodeUsagesInput>(method, params).map(drop),
+                _ => parse::<code::CodeCallsInput>(method, params).map(drop),
+            }
         }
         "window.elements" => parse::<window::WindowElementsInput>(method, params).map(drop),
         other => panic!("{other} has a range now: read it here with its input type"),

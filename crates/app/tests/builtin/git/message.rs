@@ -11,15 +11,37 @@ use webcyclone_builtin_git::{
     commit::group_keys,
     diff::{self, DiffKey, Difference},
 };
-use webcyclone_core::testing::wait;
+use webcyclone_core::{
+    TrustLevel,
+    api::{
+        settings::Setting,
+        values::{Value, ValueKind},
+    },
+    testing::{plugins::plugin, wait},
+};
+
+/// The setting with the program of Claude Code.
+const PROGRAM: &str = "agent.claude-path";
 
 /// The program answers with `Written` and keeps what it was given.
 fn with_an_agent(fixture: &Fixture, running: &Running) {
     let (program, input) = (fixture.path("claude"), fixture.path("input"));
     let script = format!("#!/bin/sh\ncat > '{}'\nprintf Written\n", input.display());
     executable(&program, &script);
+    // The plugin `agent` has the setting; here only its setting is there.
+    let setting = Setting {
+        key: PROGRAM.into(),
+        kind: ValueKind::Text,
+        default: Value::Text("claude".into()),
+        description_key: "title".into(),
+        choices: Vec::new(),
+        program: true,
+    };
+    let agent = plugin("agent", vec![setting.into()]);
+    let registry = &running.host.registry;
+    registry.register(agent, TrustLevel::BuiltIn).unwrap();
     let program = program.display().to_string();
-    running.host.settings.set("agent.claude-path", program);
+    running.host.settings.set(PROGRAM, program);
 }
 
 fn until(what: &str, is_so: impl Fn() -> bool) {
