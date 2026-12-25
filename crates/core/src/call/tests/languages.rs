@@ -148,6 +148,14 @@ fn nav2_every_feature_asks_its_function() {
     }
     let preview = calls.preview_code_action("a.ts", &document, "item");
     assert_eq!(wait(preview.unwrap()), Ok(Some(Vec::new())));
+    let method = calls.hierarchy_method("a.ts", "item", "run").unwrap();
+    assert_eq!(wait(method).unwrap().location.unwrap().path, "run");
+    let members = calls.members(&document).unwrap();
+    assert_eq!(wait(members).unwrap().unwrap().value[0].name, "own");
+    let inherited = calls.inherited_members(&document, AT).unwrap();
+    assert_eq!(wait(inherited).unwrap().unwrap().value[0].name, "inherited");
+    let sources = calls.sources(&document, AT).unwrap();
+    assert_eq!(wait(sources).unwrap().unwrap().value[0].path, "a.js");
 
     assert_eq!(
         take(&log),
@@ -180,6 +188,10 @@ fn nav2_every_feature_asks_its_function() {
             "types a.ts item Supertypes",
             "types a.ts item Subtypes",
             "preview-code-action a.ts a.ts item",
+            "method a.ts item run",
+            "members a.ts a.ts",
+            "inherited-members a.ts a.ts 7 1:2",
+            "sources a.ts a.ts 7 1:2",
         ]
     );
 }
