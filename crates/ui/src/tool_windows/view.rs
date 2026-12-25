@@ -46,6 +46,7 @@ use crate::{
         CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, PADDING, PLATE_MARGIN, PLATE_RADIUS,
         WITHOUT_FOCUS,
     },
+    navigation::signs::Signs,
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     scroll_bars,
     surface::CONTROL_RADIUS,
@@ -299,7 +300,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
                 if let Some(panel) = s.tool_windows.panels.get_mut(&window) {
                     panel.select_tab(&tab_id);
                 }
-                tx.focus(content_key(&window), false);
+                crate::shell::away::focus(s, &window, content_key(&window), tx);
             });
         item = match shown {
             true => item.fill(look.selected_row()),
@@ -558,6 +559,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
             let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
+            let signs = crate::navigation::signs::of_row(s, window, &element.id);
             let row = element_row(
                 window,
                 panel.is_tree(),
@@ -569,6 +571,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 statuses.as_deref(),
                 cut,
                 is_excluded,
+                signs.as_ref(),
                 panel.searched().unwrap_or_default(),
                 levels,
                 &s.tool_windows.marks,
@@ -626,6 +629,7 @@ fn element_row(
     statuses: Option<&Statuses>,
     cut: Option<&str>,
     is_excluded: bool,
+    signs: Option<&Signs>,
     searched: &str,
     levels: options::Levels,
     marks: &Marks,
@@ -635,7 +639,7 @@ fn element_row(
     let key = row_key(window, &element.id);
     let measures = look.measures();
     let path = element.path.as_deref();
-    let state = statuses::state(statuses, path);
+    let state = statuses::state(statuses, path).or(signs.and_then(|signs| signs.change));
     let outside = statuses::outside(statuses, path, element.is_directory());
     let is_left_out = |path: &str| marks.is_excluded(path, element.is_directory());
     let outside = outside.or_else(|| path.is_some_and(is_left_out).then_some(Outside::Excluded));
@@ -703,6 +707,10 @@ fn element_row(
                 .key(format!("{key}/{ROW_ICON_ID}"))
                 .mr(ICON_GAP),
         );
+    }
+    if let Some(signs) = signs {
+        let lock = signs.lock(look, format!("{key}/lock"));
+        plate = plate.children(lock.map(|lock| lock.mr(ICON_GAP)));
     }
     // The label keeps its width up to the whole row, the gray text gets what is left.
     let mut label = label_of(element, searched, look)
@@ -777,6 +785,9 @@ fn element_row(
     // Under the plate, across the row (UI-19).
     if outside.is_some() {
         row = row.fill(statuses::outside_background(look));
+    }
+    if let Some(signs) = signs {
+        row = signs.told(row);
     }
     let press_window = window.to_owned();
     let press_id = element.id.to_string();
@@ -1122,12 +1133,13 @@ fn rows_in_sight(panel: &Panel, row_height: f32) -> usize {
 }
 
 /// The selected row of a window that moved is scrolled into sight (a key, a selection of the plugin, a row that came).
-pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
+/// `shown` are the tool windows of the window of `tx`.
+pub(super) fn reveal(s: &mut State, shown: &[String], tx: &mut Tx) -> bool {
     let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let mut changed = false;
     for (id, panel) in &mut tool_windows.panels {
-        if !panel.reveal || !panel.displayed {
+        if !panel.reveal || !panel.displayed || !shown.contains(id) {
             continue;
         }
         let row = match &mut panel.content {

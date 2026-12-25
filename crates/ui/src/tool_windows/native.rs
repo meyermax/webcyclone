@@ -37,7 +37,7 @@ use crate::{
     editor::Editor,
     key_contexts,
     project::Project,
-    shell::{Focus, frame::slot_key},
+    shell::{Focus, away, frame::slot_key},
     window::State,
 };
 
@@ -183,7 +183,7 @@ pub(super) fn run_wanted(s: &mut State, host: &Host, wanted: WantedCommand, tx: 
         return crate::palettes::run_bound(s, &wanted.command, &context, tx);
     }
     let focus = view_of(s, id, &wanted.key).and_then(|view| view.focus_key());
-    tx.focus(focus.unwrap_or_else(|| content_key(id)), false);
+    focus_view(s, id, focus, tx);
     host.wait(wanted);
 }
 
@@ -196,8 +196,13 @@ pub(super) fn open_wanted_menu(s: &mut State, host: &Host, wanted: WantedMenu, t
         return super::menu::open_of_view(s, wanted, &place, tx);
     }
     let focus = view_of(s, &wanted.window, &wanted.key).and_then(|view| view.focus_key());
-    tx.focus(focus.unwrap_or_else(|| content_key(&wanted.window)), false);
+    focus_view(s, &wanted.window, focus, tx);
     host.wait_with_menu(wanted);
+}
+
+/// The focus goes to the element a view takes it with, or to the content of its window.
+fn focus_view(s: &mut State, id: &str, key: Option<String>, tx: &mut Tx) {
+    away::focus(s, id, key.unwrap_or_else(|| content_key(id)), tx);
 }
 
 /// Whether the focus is within the view `id`. The place of a view gives the focus on to the view ([`focus_inside`]), where
@@ -219,7 +224,7 @@ pub(super) fn focus_inside(s: &State, shown: &[String], tx: &mut Tx) {
     let content = content_key(id);
     let outside = tx
         .focused()
-        .is_some_and(|key| key == content || key == slot_key(slot));
+        .is_some_and(|key| key == content || key == slot_key(slot) || key == away::CARD_KEY);
     // A menu of the window has its keys while it is open.
     if !outside || s.tool_windows.menu(id).is_some() {
         return;

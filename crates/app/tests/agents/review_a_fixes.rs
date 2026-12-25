@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 24] = [
+const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
         "git.task-pattern",
         "the pattern of the number of a task in a branch (G39)",

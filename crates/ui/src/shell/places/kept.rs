@@ -2,7 +2,7 @@
 //! set of projects and for a layout with a name.
 //!
 //! ```toml
-//! layout = { version = 1, order = [{ location = "left", half = "second", windows = ["navigation.structure"] }], second = [{ location = "left", open = true, front = "navigation.structure" }], share = { left = 0.6 } }
+//! layout = { version = 1, mode = [{ window = "terminal.window", as = "float", open = true, bounds = [100.0, 80.0, 700.0, 400.0] }], order = [{ location = "left", half = "second", windows = ["navigation.structure"] }], second = [{ location = "left", open = true, front = "navigation.structure" }], share = { left = 0.6 }, size = { "git.log" = 320.0 }, names_width = 72.0 }
 //! ```
 //!
 //! It has a version of its own: the version of the file stays, so a build that knows nothing of it still reads the file.
@@ -12,7 +12,7 @@
 use toml::{Table, Value};
 use webcyclone_core::api::tool_windows::Dock;
 
-use super::{Arrangement, Half, HalfState, PlaceState, SIDES, Slot};
+use super::{Arrangement, Half, HalfState, PlaceState, SIDES, Shown, Slot, ViewMode};
 
 /// The version this build writes and reads.
 const VERSION: i64 = 1;
@@ -46,6 +46,47 @@ fn number(value: &Value) -> Option<f32> {
         _ => return None,
     };
     (number.is_finite() && number.abs() <= 1e6).then_some(number as f32)
+}
+
+/// The View Modes by their names in the file.
+const MODES: [(&str, ViewMode); 5] = [
+    ("pinned", ViewMode::Pinned),
+    ("unpinned", ViewMode::Unpinned),
+    ("undocked", ViewMode::Undocked),
+    ("float", ViewMode::Float),
+    ("window", ViewMode::Window),
+];
+
+fn shown(table: &Table) -> Option<Shown> {
+    let name = table.get("as")?.as_str()?;
+    let (_, mode) = MODES.into_iter().find(|(known, _)| *known == name)?;
+    let bounds = table.get("bounds").and_then(Value::as_array);
+    let bounds = bounds.and_then(|bounds| {
+        let bounds: Vec<f32> = bounds.iter().filter_map(number).collect();
+        <[f32; 4]>::try_from(bounds).ok()
+    });
+    let is_open = table.get("open").and_then(Value::as_bool);
+    Some(Shown {
+        id: table.get("window")?.as_str()?.to_owned(),
+        mode,
+        is_open: mode.is_away() && is_open.unwrap_or_default(),
+        bounds: bounds.filter(|[_, _, width, height]| *width > 0. && *height > 0.),
+    })
+}
+
+fn shown_table(shown: &Shown) -> Table {
+    let name = MODES.into_iter().find(|(_, mode)| *mode == shown.mode);
+    let name = name.map_or("pinned", |(name, _)| name);
+    let mut table = Table::from_iter([
+        ("window".to_owned(), Value::String(shown.id.clone())),
+        ("as".to_owned(), Value::String(name.to_owned())),
+        ("open".to_owned(), Value::Boolean(shown.is_open)),
+    ]);
+    if let Some(bounds) = shown.bounds {
+        let bounds = bounds.map(|number| Value::Float(number.into()));
+        table.insert("bounds".to_owned(), Value::Array(bounds.into()));
+    }
+    table
 }
 
 /// The first half of a side: what the versions before the halves wrote too.
@@ -110,10 +151,16 @@ pub(crate) fn read(value: Option<&Value>) -> Arrangement {
         let share = shares?.get(location(dock))?.as_float()?;
         Some((dock, share as f32))
     };
+    let sizes = table.get("size").and_then(Value::as_table);
+    let sizes = sizes.into_iter().flatten();
+    let size = |(id, size): (&String, &Value)| Some((id.clone(), number(size)?));
     Arrangement {
         orders: list("order").filter_map(order).collect(),
         seconds: list("second").filter_map(second).collect(),
         shares: SIDES.into_iter().filter_map(share).collect(),
+        modes: list("mode").filter_map(shown).collect(),
+        sizes: sizes.filter_map(size).collect(),
+        names_width: table.get("names_width").and_then(number),
     }
 }
 
@@ -150,12 +197,22 @@ pub(crate) fn written(arrangement: &Arrangement) -> Option<Value> {
         let share = Value::Float(f64::from(*share));
         (location(*dock).to_owned(), share)
     });
-    Some(Value::Table(Table::from_iter([
+    let modes = arrangement.modes.iter();
+    let modes = modes.map(|shown| Value::Table(shown_table(shown)));
+    let sizes = arrangement.sizes.iter();
+    let sizes = sizes.map(|(id, size)| (id.clone(), Value::Float(f64::from(*size))));
+    let mut table = Table::from_iter([
         ("version".to_owned(), Value::Integer(VERSION)),
+        ("mode".to_owned(), Value::Array(modes.collect())),
         ("order".to_owned(), Value::Array(orders.collect())),
         ("second".to_owned(), Value::Array(seconds.collect())),
         ("share".to_owned(), Value::Table(shares.collect())),
-    ])))
+        ("size".to_owned(), Value::Table(sizes.collect())),
+    ]);
+    if let Some(width) = arrangement.names_width {
+        table.insert("names_width".to_owned(), Value::Float(width.into()));
+    }
+    Some(Value::Table(table))
 }
 
 #[cfg(test)]
@@ -177,6 +234,22 @@ mod tests {
                 front: Some("structure".into()),
             }],
             shares: vec![(Dock::Left, 0.625)],
+            modes: vec![
+                Shown {
+                    id: "notes".into(),
+                    mode: ViewMode::Float,
+                    is_open: true,
+                    bounds: Some([10., -20., 300., 200.]),
+                },
+                Shown {
+                    id: "todo".into(),
+                    mode: ViewMode::Undocked,
+                    is_open: false,
+                    bounds: None,
+                },
+            ],
+            sizes: vec![("git.log".into(), 320.5)],
+            names_width: Some(72.),
         }
     }
 
@@ -209,6 +282,14 @@ mod tests {
             ]
             second = [{ location = "left" }, { location = "left", open = true }]
             share = { left = "much", right = 0.25 }
+            size = { a = "big", b = 250 }
+            names_width = "wide"
+            mode = [
+                { window = "a", as = "sideways", open = true },
+                { as = "float" },
+                { window = "b", as = "window", bounds = [1, 2, 0, 4] },
+                { window = "c", as = "unpinned", open = true, bounds = [1, 2, "3", 4] },
+            ]
             "#,
         );
         let expected = Arrangement {
@@ -219,6 +300,16 @@ mod tests {
                 front: None,
             }],
             shares: vec![(Dock::Right, 0.25)],
+            modes: [("b", ViewMode::Window), ("c", ViewMode::Unpinned)]
+                .map(|(id, mode)| Shown {
+                    id: id.into(),
+                    mode,
+                    is_open: false,
+                    bounds: None,
+                })
+                .into(),
+            sizes: vec![("b".into(), 250.)],
+            names_width: None,
         };
         assert_eq!(read(Some(&half_broken)), expected);
     }

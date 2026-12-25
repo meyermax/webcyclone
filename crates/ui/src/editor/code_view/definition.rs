@@ -27,7 +27,7 @@ use crate::{
         Editor, follow_the_front,
         language::{
             link,
-            tools::definition::{Definitions, ask_definition},
+            tools::definition::{Definitions, ask_definition, of_row::ask_of_the_row},
             view,
         },
         view::PAD_Y,
@@ -43,8 +43,9 @@ pub const QUICK_TYPE_DEFINITION: &str = "editor.quick-type-definition";
 /// The same keys on a file of the window Project: the text of the file (NV-21).
 pub const QUICK_DEFINITION_OF_FILE: &str = "editor.quick-definition-of-file";
 /// The window Project, and where the command is for.
-const PROJECT: &str = "project-tree.project";
-pub const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
+pub const PROJECT: &str = "project-tree.project";
+pub const ON_A_FILE: &str =
+    "tool-window == project-tree.project && !several-elements && project-element == file";
 
 /// The keys of the elements.
 pub const POPUP: &str = "quick-definition";
@@ -55,7 +56,12 @@ pub const PLACES: &str = "quick-definition-places";
 pub const EDIT_SOURCE: &str = "quick-definition-edit-source";
 pub const IN_FIND: &str = "quick-definition-in-find";
 
+/// The words that there is no code of an item.
+pub const NOTHING: &str = "quick-definition-nothing";
+
 const WIDTH: f32 = 720.;
+/// Beside the list of completion, which has a width of its own.
+const WIDTH_BESIDE: f32 = 520.;
 const HEADER: f32 = 30.;
 /// The title of the preview.
 const TITLE: f32 = 30.;
@@ -75,6 +81,12 @@ enum About {
     },
     /// A row of the window Project: the popup has the keys, and gives them back to the window.
     File(String),
+    /// A row of the list of completion: the code is beside the list and follows what is chosen in it.
+    Row {
+        tab: u64,
+        /// The version of the text and the item that the code was asked for last.
+        asked: (u32, usize),
+    },
 }
 
 /// The popup while it is open.
@@ -122,8 +134,26 @@ pub fn run(s: &mut State, command: &str) -> bool {
     if s.editor.dirty {
         follow_the_front(&mut s.editor);
     }
-    ask_definition(&mut s.editor, target);
+    if target != Target::Declaration || !ask_of_the_chosen(s) {
+        ask_definition(&mut s.editor, target);
+    }
     true
+}
+
+/// Asks for the declaration of the chosen row of the list of completion. `false`: there is no list.
+fn ask_of_the_chosen(s: &mut State) -> bool {
+    let search = s
+        .project
+        .as_ref()
+        .map(|project| project.services.search.clone());
+    search.is_some_and(|search| ask_of_the_row(&mut s.editor, search))
+}
+
+/// Escape closes the code beside the list before the list. Whether there was some.
+pub(in crate::editor) fn close_of_a_row(editor: &mut Editor) -> bool {
+    let open = &mut editor.parts.code_view.definition;
+    let is_of_a_row = |open: &mut Definition| matches!(open.about, About::Row { .. });
+    open.take_if(is_of_a_row).is_some()
 }
 
 /// The places are known, or more of them. Whether something is shown anew.
@@ -144,25 +174,63 @@ pub(in crate::editor) fn heard(editor: &mut Editor, found: Definitions) -> bool 
         }
         return true;
     }
-    *open = Some(Definition {
-        about: About::Name {
+    let about = match found.row {
+        Some(row) => About::Row {
+            tab: id,
+            asked: (found.version, row),
+        },
+        None => About::Name {
             tab: id,
             version: found.version,
             caret,
             range: found.range,
         },
+    };
+    *open = Some(Definition {
+        about,
         name: found.name,
         places: found.places,
         chosen: 0,
         preview: Preview::new(PREVIEW, preview_of).from_the_top(),
     });
-    editor.language.close();
+    if found.row.is_none() {
+        editor.language.close();
+    }
+    true
+}
+
+/// The code beside the list is of what is chosen in it now: another item is asked about. Whether the list is there.
+fn follow_the_list(s: &mut State) -> bool {
+    let editor = &s.editor;
+    let chosen = editor.language.chosen_row();
+    let Some((chosen, tab)) = chosen.zip(editor.front()) else {
+        return false;
+    };
+    // What was typed is in the list a moment later.
+    if editor.dirty {
+        return true;
+    }
+    let now = (tab.version, chosen);
+    let front = tab.id;
+    let open = s.editor.parts.code_view.definition.as_mut();
+    let Some(About::Row { tab, asked }) = open.map(|open| &mut open.about) else {
+        return false;
+    };
+    if *tab != front {
+        return false;
+    }
+    if std::mem::replace(asked, now) != now {
+        ask_of_the_chosen(s);
+    }
     true
 }
 
 /// What it does in each frame: another text, another tab or a move of the caret closes it; the code of the chosen place
 /// is read. Whether something changed.
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let open = s.editor.parts.code_view.definition.as_ref();
+    let is_beside =
+        open.is_some_and(|open| matches!(open.about, About::Row { .. })) && follow_the_list(s);
     let Some(open) = &mut s.editor.parts.code_view.definition else {
         return false;
     };
@@ -181,6 +249,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
             now == (*id, *version, *caret) && !s.editor.dirty
         }),
         About::File(_) => s.shell.places.is_shown(PROJECT),
+        About::Row { .. } => is_beside,
     };
     if !is_current {
         close(s);
@@ -266,6 +335,7 @@ fn edit_source(s: &mut State) {
     let is_a_file = open.is_some_and(|open| matches!(open.about, About::File(_)));
     close(s);
     if let Some(place) = place {
+        s.editor.language.close();
         crate::editor::take_focus(&mut s.editor);
         // The caret of a file that is open stays.
         match is_a_file {
@@ -342,11 +412,24 @@ fn lines_of(code: &str, line: usize) -> usize {
 /// The popup at the name.
 pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
     let open = s.editor.parts.code_view.definition.as_ref()?;
-    let look = &s.look;
     let beside = match &open.about {
         About::Name { range, .. } => view::place_of(s, cx, range.clone())?,
         About::File(path) => cx.window_layout(&row_key(PROJECT, path))?,
+        // It is a part of the list.
+        About::Row { .. } => return None,
     };
+    let card = card_of(s, open);
+    Some(card.anchored_rect(beside, Side::Bottom, Align::Start, view::GAP))
+}
+
+/// The code of the chosen item, for the place beside the list of completion.
+pub(in crate::editor) fn beside_the_list(s: &State) -> Option<El> {
+    let open = s.editor.parts.code_view.definition.as_ref()?;
+    matches!(open.about, About::Row { .. }).then(|| card_of(s, open).w(WIDTH_BESIDE))
+}
+
+fn card_of(s: &State, open: &Definition) -> El {
+    let look = &s.look;
     let lines = match (open.preview.text(), open.preview.place()) {
         // A file is read as far as there is room.
         (Some(code), _) if matches!(open.about, About::File(_)) => code.lines().count(),
@@ -369,10 +452,22 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
                 close(s);
             }
         })
-        .child(header(open, look))
-        .child(code_preview::view(s, &open.preview).h(code));
-    let card = match &open.about {
-        About::Name { .. } => card,
+        .child(header(open, look));
+    let card = match open.places.is_empty() {
+        true => card.child(
+            text(t!("editor.tools.no_declaration", name = open.name).into_owned())
+                .key(NOTHING)
+                .role("status")
+                .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+                .color(look.muted())
+                .wrap()
+                .px(12.)
+                .py(8.),
+        ),
+        false => card.child(code_preview::view(s, &open.preview).h(code)),
+    };
+    match &open.about {
+        About::Name { .. } | About::Row { .. } => card,
         About::File(_) => card.focusable(true).no_focus_ring().on_key(
             |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
                 if event.key == Key::Escape {
@@ -382,8 +477,7 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
                 key(s, event)
             },
         ),
-    };
-    Some(card.anchored_rect(beside, Side::Bottom, Align::Start, view::GAP))
+    }
 }
 
 fn header(open: &Definition, look: &Look) -> El {
@@ -439,6 +533,9 @@ fn header(open: &Definition, look: &Look) -> El {
                     .child(words(which)),
             )
             .child(arrow(NEXT, true));
+    }
+    if open.places.is_empty() {
+        return header;
     }
     let source = t!("editor.code_view.documentation.edit_source").into_owned();
     let find = t!("editor.code_view.definition.in_find").into_owned();
