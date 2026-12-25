@@ -1692,6 +1692,15 @@ pub const CLOSED: &[Closed] = &[
     // The issues of Jira (G55): who the person is there is theirs to say.
     asks("git.jira-log-in", TYPE, ASK),
     asks("git.jira-log-out", ACCOUNTS, ASK),
+    // SonarQube (L30, docs/decisions/0209): the issues of the server are read by their window and by the diagnostics.
+    asks("git.sonar-log-in", TYPE, ASK),
+    asks("git.sonar-log-out", ACCOUNTS, ASK),
+    asks("git.sonar-choose-project", CHOOSE, ASK),
+    asks("git.sonar-search-projects", TYPE, ASK),
+    asks("git.sonar-search-projects-by", CHOOSE, ASK),
+    asks("git.sonar-take-project", CHOOSE, ASK),
+    asks("git.sonar-browse", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.sonar-rule", BROWSER, GIVE_THE_ADDRESS),
     // The tasks (R33): the state of an issue is changed for everybody.
     asks(
         "git.open-task",
@@ -1946,6 +1955,11 @@ pub const CLOSED: &[Closed] = &[
          editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
     ),
     // --- The part `source`.
+    asks(
+        "lsp.services",
+        "opens a list where a person chooses what to do with the language services",
+        "lsp.restart, lsp.restart-checks and lsp.check-project",
+    ),
     asks("editor.generate", CHOOSE, "edit the file yourself"),
     asks(
         "project-tree.reformat-code",
@@ -1956,6 +1970,16 @@ pub const CLOSED: &[Closed] = &[
         "project-tree.optimize-imports",
         CHOOSE,
         "editor.open-file with the `path` of a file, then editor.optimize-imports",
+    ),
+    asks(
+        "project-tree.reformat-with-prettier",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat-with-prettier",
+    ),
+    asks(
+        "editor.reformat-files-with-prettier",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat-with-prettier",
     ),
     asks(
         "editor.reformat-files",

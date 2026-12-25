@@ -34,6 +34,7 @@ pub mod review;
 mod rewrite;
 mod rows;
 mod shared;
+pub mod sonar;
 pub mod task;
 #[cfg(test)]
 mod testing;
@@ -78,6 +79,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     add_review_with(views, crate::review::source(&git));
     add_new_review_with(views, crate::review::source(&git));
     jira::add_jira_with(views, crate::jira::source(&git));
+    sonar::add_sonar_with(views, crate::sonar::source(&git));
     task::add_task_with(views, crate::tasks::source(&git));
 }
 

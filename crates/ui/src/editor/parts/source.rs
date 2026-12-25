@@ -22,7 +22,7 @@ use crate::{
         source::{
             self, Background, aligning, bulk,
             generate::{self, parents::Which},
-            go_to_test, imports, prepared, reformat_file, saving, tidy,
+            go_to_test, imports, prepared, prettier, reformat_file, saving, tidy,
         },
     },
     key_contexts,
@@ -77,7 +77,7 @@ pub(super) const PART: Part = Part {
 };
 
 /// The commands with the keys of their titles.
-const COMMANDS: [(&str, &str); 8] = [
+const COMMANDS: [(&str, &str); 9] = [
     (generate::GENERATE, "editor.source.commands.generate"),
     (
         generate::IMPLEMENT,
@@ -93,6 +93,10 @@ const COMMANDS: [(&str, &str); 8] = [
         "editor.source.commands.reformat_file",
     ),
     (
+        prettier::REFORMAT,
+        "editor.source.commands.reformat_with_prettier",
+    ),
+    (
         imports::TOGGLE_HINTS,
         "editor.source.commands.toggle_import_hints",
     ),
@@ -104,7 +108,7 @@ const COMMANDS: [(&str, &str); 8] = [
 ];
 
 /// The settings that are on or off, with what they are without a word of the person.
-const SWITCHES: [(&str, bool, &str); 11] = [
+const SWITCHES: [(&str, bool, &str); 12] = [
     (
         generate::SAYS_OVERRIDE,
         true,
@@ -136,6 +140,7 @@ const SWITCHES: [(&str, bool, &str); 11] = [
         false,
         "editor.source.settings.optimize_imports_on_save",
     ),
+    (saving::FIX, false, "editor.source.settings.fix_on_save"),
     (
         saving::KEEP_AT_THE_CARET,
         true,
@@ -215,6 +220,10 @@ fn contributions() -> Vec<Contribution> {
     let of_files = [
         (bulk::REFORMAT, "editor.source.commands.reformat_files"),
         (
+            prettier::REFORMAT_FILES,
+            "editor.source.commands.reformat_files_with_prettier",
+        ),
+        (
             bulk::OPTIMIZE,
             "editor.source.commands.optimize_imports_in_files",
         ),
@@ -282,7 +291,8 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
-        bulk::REFORMAT | bulk::OPTIMIZE => {
+        prettier::REFORMAT => prettier::reformat(&mut s.editor),
+        bulk::REFORMAT | bulk::OPTIMIZE | prettier::REFORMAT_FILES => {
             let text = |name: &str| {
                 let argument = args.iter().find(|argument| argument.name == name)?;
                 match &argument.value {
@@ -291,11 +301,10 @@ fn run(
                 }
             };
             let (directory, path) = (text(bulk::DIRECTORY), text(bulk::PATH));
-            let is_imports = command == bulk::OPTIMIZE;
             bulk::open(
                 &mut s.editor,
                 s.project.as_ref(),
-                is_imports,
+                bulk::What::of(command),
                 directory,
                 path,
             );

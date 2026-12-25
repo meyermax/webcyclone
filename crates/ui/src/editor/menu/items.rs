@@ -21,6 +21,7 @@ use super::{
             signature::changing::CHANGE_SIGNATURE,
             this::REFACTOR_THIS,
         },
+        source::prettier,
         splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
@@ -40,11 +41,13 @@ const CLIPBOARD: i32 = 10;
 const PLACES: i32 = 20;
 /// Rename…, Refactor, Generate….
 const REFACTORING: i32 = 30;
+/// Reformat with Prettier.
+const FORMATTING: i32 = 40;
 /// Open in Right Split, Open In.
 pub const OPENING: i32 = 60;
 
 /// The command, its group and its order there. The orders leave room for the items of the others.
-const ITEMS: [(&str, i32, i32); 13] = [
+const ITEMS: [(&str, i32, i32); 14] = [
     (language::SHOW_INTENTIONS, ACTIONS, 10),
     (plugin::CUT, CLIPBOARD, 10),
     (plugin::COPY, CLIPBOARD, 20),
@@ -57,6 +60,7 @@ const ITEMS: [(&str, i32, i32); 13] = [
     (language::GO_TO_TYPE_DECLARATION, PLACES, 22),
     (FIND_IN_FILES, PLACES, 30),
     (language::RENAME, REFACTORING, 10),
+    (prettier::REFORMAT, FORMATTING, 10),
     (SHOW_IN_RIGHT_SPLIT, OPENING, 10),
 ];
 

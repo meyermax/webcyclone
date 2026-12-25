@@ -25,6 +25,7 @@ use webcyclone_core::{
 
 use super::{
     Said, ask, bulk,
+    prettier::may_format,
     tidy::{Parts, Step},
 };
 use crate::{
@@ -189,7 +190,8 @@ fn steps_of(editor: &Editor, path: &str, imports: bool, format: bool) -> Vec<Ste
     let language = language_of(editor, path);
     let can = |feature| services.calls.has_feature(&language, feature);
     let imports = (imports && can(Feature::CodeActions)).then_some(Step::Imports);
-    let format = (format && can(Feature::Formatting)).then_some(Step::Format(Parts::Whole));
+    let format = format && can(Feature::Formatting) && may_format(&language, path);
+    let format = format.then_some(Step::Format(Parts::Whole));
     imports.into_iter().chain(format).collect()
 }
 

@@ -67,11 +67,43 @@ pub(crate) struct Inspection {
     changed: BTreeSet<String>,
 }
 
-/// A problem with the edit that ESLint has for it.
+/// A problem with the edit that ESLint has for it, and the ones that it offers to choose from.
 #[derive(Clone, Debug, PartialEq)]
-struct Problem {
-    of: Diagnostic,
+pub(crate) struct Problem {
+    pub(crate) of: Diagnostic,
     fix: Option<Fix>,
+    /// The checker corrects it with the whole file only.
+    fixed_with_the_file: bool,
+    suggestions: Vec<(String, Fix)>,
+}
+
+impl Problem {
+    pub(crate) fn new(of: Diagnostic) -> Self {
+        Self {
+            of,
+            fix: None,
+            fixed_with_the_file: false,
+            suggestions: Vec::new(),
+        }
+    }
+
+    pub(crate) fn is_fixable(&self) -> bool {
+        self.fix.is_some() || self.fixed_with_the_file
+    }
+
+    pub(crate) fn is_at(&self, at: Range) -> bool {
+        self.of.range.start <= at.end && at.start <= self.of.range.end
+    }
+}
+
+impl Inspection {
+    pub(crate) fn of(&self, path: &str) -> &[Problem] {
+        self.found.get(path).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn put(&mut self, path: &str, problems: Vec<Problem>) {
+        self.found.insert(path.to_owned(), problems);
+    }
 }
 
 /// Offsets in UTF-16 of the text without the mark of the order of bytes.
@@ -175,7 +207,7 @@ impl Lsp {
                 }
                 self.take_problems(outcome.unwrap_or_default(), None);
                 // Whoever shows the problems asks again, and learns why there are none.
-                self.publish_problems("package-lock.json", &[]);
+                self.publish_problems("package-lock.json", None, &[]);
                 continue;
             }
             if !self.state().inspection.changed.is_empty() {
@@ -336,12 +368,16 @@ impl Lsp {
         let unsaved = self.unsaved_documents();
         let found = found.into_iter().filter(|(path, problems)| {
             // Their places are not the ones of the text that a person sees.
-            !problems.is_empty() && !unsaved.contains(path)
+            !problems.is_empty() && !unsaved.contains(path) && !self.is_looked_at(path)
         });
         let found: BTreeMap<_, _> = found.take(MOST_FILES).collect();
         let gone: Vec<String> = {
-            let known = &mut self.state().inspection.found;
-            let is_replaced = |path: &String| only.is_none_or(|only| only.contains(path));
+            let state = &mut *self.state();
+            let (known, live) = (&mut state.inspection.found, &state.live.versions);
+            // An open document has the problems of its text, whatever is on the disk.
+            let is_replaced = |path: &String| {
+                only.is_none_or(|only| only.contains(path)) && !live.contains_key(path)
+            };
             let gone = known
                 .keys()
                 .filter(|path| is_replaced(path) && !found.contains_key(*path));
@@ -351,37 +387,47 @@ impl Lsp {
             gone
         };
         for path in &gone {
-            self.publish_problems(path, &[]);
+            self.publish_problems(path, None, &[]);
         }
         for (path, problems) in &found {
-            self.publish_problems(path, problems);
+            self.publish_problems(path, None, problems);
         }
     }
 
-    fn publish_problems(&self, path: &str, problems: &[Problem]) {
+    /// `version`: of the open document whose text ESLint read; `None`: it read the file.
+    pub(crate) fn publish_problems(&self, path: &str, version: Option<u32>, problems: &[Problem]) {
         let problems = problems.iter().map(|problem| problem.of.clone());
         let diagnostics = &self.host.diagnostics;
-        let _ = diagnostics.publish(PROVIDER.into(), path.into(), None, problems.collect());
+        let _ = diagnostics.publish(PROVIDER.into(), path.into(), version, problems.collect());
     }
 
-    /// The text of a document is not the one ESLint read any more.
+    /// The text of a document is not the one ESLint read any more. The one that it looks at all the time keeps its problems
+    /// until the next look: they go with the text.
     pub(crate) fn lose_problems(&self, path: &str) {
+        if self.is_looked_at(path) {
+            return;
+        }
         let lost = self.state().inspection.found.remove(path);
         if lost.is_some() {
-            self.publish_problems(path, &[]);
+            self.publish_problems(path, None, &[]);
         }
     }
 
     /// Files were written: the ones of the inspection are looked at again.
     pub(crate) fn inspect_changed(&self, changes: &[FileChange]) {
         let is_wanted = {
-            let state = &mut self.state().inspection;
+            let state = &mut *self.state();
             // Nobody inspected anything, or could not.
-            let Some(paths) = state.paths.clone().filter(|_| state.failed.is_none()) else {
+            let inspection = &state.inspection;
+            let paths = inspection.paths.clone();
+            let Some(paths) = paths.filter(|_| inspection.failed.is_none()) else {
                 return;
             };
             let changed = changes.iter().map(|change| &change.path);
-            let changed = changed.filter(|path| is_of(path, &paths) && is_source(path));
+            let live = &state.live.versions;
+            let changed = changed
+                .filter(|path| is_of(path, &paths) && is_source(path) && !live.contains_key(*path));
+            let state = &mut state.inspection;
             let before = state.changed.len();
             state.changed.extend(changed.cloned());
             state.changed.len() > before
@@ -397,21 +443,33 @@ impl Lsp {
     /// The fixes of ESLint for a place: each is an edit of the text it read, which is the one of the document.
     pub(crate) fn fixes_at(&self, path: &str, at: Range) -> Vec<CodeAction> {
         let state = self.state();
-        let problems = state.inspection.found.get(path).into_iter().flatten();
-        let here = problems.enumerate().filter(|(_, problem)| {
-            let place = problem.of.range;
-            problem.fix.is_some() && place.start <= at.end && at.start <= place.end
-        });
-        let actions = here.map(|(number, problem)| CodeAction {
-            title: format!(
-                "ESLint: fix '{}'",
-                problem.of.code.as_deref().unwrap_or_default()
-            ),
-            kind: CodeActionKind::QuickFix,
-            preferred: true,
-            data: number.to_string(),
-        });
-        actions.collect()
+        let checker = state.live.checker_of(path);
+        let problems = state.inspection.of(path).iter().enumerate();
+        let mut actions = Vec::new();
+        for (number, problem) in problems.filter(|(_, problem)| problem.is_at(at)) {
+            let action = |title: String, preferred: bool, data: String| CodeAction {
+                title,
+                kind: CodeActionKind::QuickFix,
+                preferred,
+                data,
+            };
+            let rule = problem.of.code.as_deref().unwrap_or_default();
+            if problem.fix.is_some() {
+                let title = format!("{checker}: fix '{rule}'");
+                actions.push(action(title, true, number.to_string()));
+            }
+            let suggestions = problem.suggestions.iter().enumerate();
+            actions.extend(suggestions.map(|(which, (title, _))| {
+                action(
+                    format!("{checker}: {title}"),
+                    false,
+                    format!("{number}.{which}"),
+                )
+            }));
+        }
+        drop(state);
+        actions.extend(self.actions_about(path, at));
+        actions
     }
 
     /// The edit of a fix.
@@ -421,12 +479,21 @@ impl Lsp {
         data: &str,
     ) -> Result<Vec<DocumentEdits>, ApiError> {
         let path = &document.path;
-        let number: usize = data.parse().map_err(|_| self.stale(path))?;
+        let (number, which) = match data.split_once('.') {
+            Some((number, which)) => (number, which.parse::<usize>().ok()),
+            None => (data, None),
+        };
+        let number: usize = number.parse().map_err(|_| self.stale(path))?;
         let fix = {
             let state = self.state();
-            let problems = state.inspection.found.get(path);
-            let problem = problems.and_then(|problems| problems.get(number));
-            problem.and_then(|problem| problem.fix.clone())
+            // The offsets are the ones of the text that ESLint read.
+            let version = state.live.versions.get(path);
+            let is_fresh = version.is_none_or(|version| *version == document.version);
+            let problem = state.inspection.of(path).get(number).filter(|_| is_fresh);
+            problem.and_then(|problem| match which {
+                Some(which) => problem.suggestions.get(which).map(|(_, fix)| fix.clone()),
+                None => problem.fix.clone(),
+            })
         };
         let text = self.host.documents.text(path.clone());
         let text = text.filter(|text| text.version == document.version);
@@ -444,7 +511,7 @@ impl Lsp {
     }
 }
 
-fn not_inspected(why: impl Into<String>, expected: &str) -> ApiError {
+pub(crate) fn not_inspected(why: impl Into<String>, expected: &str) -> ApiError {
     ApiError {
         code: "lsp.not-inspected".into(),
         place: "plugin lsp, ESLint of the project".into(),
@@ -518,13 +585,15 @@ fn read(output: &[u8], root: &str) -> Option<BTreeMap<String, Vec<Problem>>> {
             continue;
         };
         let messages = file["messages"].as_array().into_iter().flatten();
-        let problems: Vec<Problem> = messages.filter_map(problem).collect();
+        let problems = messages.filter_map(|message| problem(message, SOURCE));
+        let problems: Vec<Problem> = problems.collect();
         found.insert(path.to_owned(), problems);
     }
     Some(found)
 }
 
-fn problem(message: &Value) -> Option<Problem> {
+/// A message in the form of ESLint, which the script gives the ones of the other checkers too. `source`: whose it is.
+pub(crate) fn problem(message: &Value, source: &str) -> Option<Problem> {
     let rule = message["ruleId"].as_str();
     let line = message["line"].as_u64();
     // «File ignored because …» has no rule and no place: it is about the question and not about the file.
@@ -537,12 +606,13 @@ fn problem(message: &Value) -> Option<Problem> {
     };
     let start = place(&message["line"], &message["column"]).unwrap_or(Position::new(0, 0));
     let end = place(&message["endLine"], &message["endColumn"]).filter(|end| *end >= start);
-    let fix = &message["fix"];
-    let number = |value: &Value| usize::try_from(value.as_u64()?).ok();
-    let fix = number(&fix["range"][0])
-        .zip(number(&fix["range"][1]))
-        .zip(fix["text"].as_str());
+    let suggestions = message["suggestions"].as_array().into_iter().flatten();
+    let suggestions =
+        suggestions.filter_map(|it| Some((it["desc"].as_str()?.to_owned(), fix_in(&it["fix"])?)));
     Some(Problem {
+        fix: fix_in(&message["fix"]),
+        fixed_with_the_file: message["fixable"] == true,
+        suggestions: suggestions.collect(),
         of: Diagnostic {
             range: Range::new(start, end.unwrap_or(start)),
             severity: match message["severity"].as_u64() {
@@ -551,15 +621,19 @@ fn problem(message: &Value) -> Option<Problem> {
             },
             message: message["message"].as_str()?.to_owned(),
             code: rule.map(str::to_owned),
-            source: Some(SOURCE.into()),
+            source: Some(source.into()),
             tags: Vec::new(),
             related: Vec::new(),
         },
-        fix: fix.map(|((start, end), text)| Fix {
-            start,
-            end,
-            text: text.to_owned(),
-        }),
+    })
+}
+
+fn fix_in(fix: &Value) -> Option<Fix> {
+    let number = |value: &Value| usize::try_from(value.as_u64()?).ok();
+    Some(Fix {
+        start: number(&fix["range"][0])?,
+        end: number(&fix["range"][1])?,
+        text: fix["text"].as_str()?.to_owned(),
     })
 }
 
@@ -604,6 +678,11 @@ mod tests {
         };
         assert_eq!(of_a[0].fix, Some(fix));
         assert_eq!(of_a[1].fix, None);
+        let offered = r#"{"ruleId": "eqeqeq", "severity": 2, "message": "Use ===.", "line": 1, "column": 1, "suggestions": [
+            {"desc": "Use '===' instead of '=='.", "fix": {"range": [2, 4], "text": "==="}}, {"desc": "no fix"}]}"#;
+        let offered = problem(&serde_json::from_str(offered).unwrap(), SOURCE).unwrap();
+        assert_eq!(offered.suggestions.len(), 1);
+        assert_eq!(offered.suggestions[0].0, "Use '===' instead of '=='.");
         assert_eq!(read(b"Oops!", "/work/app"), None);
     }
 

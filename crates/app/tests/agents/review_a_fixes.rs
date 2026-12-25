@@ -910,6 +910,19 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "git.task-query",
         "which issues of Jira are in the list of the tasks (R33)",
     ),
+    ("lsp.eslint-files", "the masks of the files of ESLint (L6)"),
+    (
+        "lsp.eslint-severity",
+        "how the problems of ESLint are marked (L6)",
+    ),
+    (
+        "lsp.prettier-files",
+        "the masks of the files of Prettier (L8)",
+    ),
+    (
+        "lsp.stylelint-files",
+        "the masks of the files of Stylelint (L46)",
+    ),
     (
         "lsp.import-not-from",
         "the modules nothing is imported from by itself (N25)",
@@ -1006,9 +1019,18 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The program docker (R31, docs/decisions/0205).
             "docker.path",
             "git.path",
+            "lsp.eslint",
+            "lsp.eslint-config",
+            "lsp.eslint-package",
             "lsp.node",
+            "lsp.old-linters",
+            "lsp.prettier",
+            "lsp.prettier-package",
             // Whether that program checks the whole project (docs/decisions/0184).
             "lsp.project-errors",
+            "lsp.stylelint",
+            "lsp.stylelint-config",
+            "lsp.stylelint-package",
             // Which TypeScript answers (L2, docs/decisions/0210).
             "lsp.typescript-package",
             // Whether the program of the server runs at all (docs/decisions/0120).

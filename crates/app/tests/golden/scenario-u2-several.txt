@@ -193,6 +193,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-git.sonarqube",
+                      "name": "SonarQube",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-terminal.window",
                       "name": "Terminal",
                       "role": "button"
@@ -866,6 +878,24 @@
                   "description": "⌃⌥O",
                   "key": "tool-window-menu-item-project-tree.project-project-tree.optimize-imports",
                   "name": "Optimize Imports",
+                  "role": "menu-item"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "name": "⌥⇧⌘P",
+                      "role": "label"
+                    }
+                  ],
+                  "description": "⌥⇧⌘P",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.reformat-with-prettier",
+                  "name": "Reformat with Prettier",
                   "role": "menu-item"
                 },
                 {

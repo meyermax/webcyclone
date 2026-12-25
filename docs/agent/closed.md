@@ -510,6 +510,14 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.review-open-issue` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `git.jira-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.jira-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.sonar-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.sonar-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.sonar-choose-project` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-search-projects` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.sonar-search-projects-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-take-project` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-browse` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.sonar-rule` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.open-task` | opens a list where a person chooses | git.task-prepare with `issue`, the number of the issue |
 | `git.search-tasks` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.search-tasks-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -584,9 +592,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
 | `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
+| `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart, lsp.restart-checks and lsp.check-project |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
+| `project-tree.reformat-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
+| `editor.reformat-files-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
