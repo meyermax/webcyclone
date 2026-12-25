@@ -528,7 +528,7 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
         table.insert("splits".into(), Value::Table(splits));
     }
-    let places = state.places.iter().map(place_table);
+    let places = state.places.iter().map(kept::place_table);
     table.insert(
         "place".into(),
         Value::Array(places.map(Value::Table).collect()),
