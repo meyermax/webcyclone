@@ -180,7 +180,8 @@ fn u1_a_button_is_dragged_along_the_stripe() {
     let to = (x + width / 2., y + height * 0.2);
     drag(&mut rt, from, to);
     let mark = rect(&rt, GAP_KEY);
-    assert!(near(mark[1] + mark[3] / 2., y - look::STRIPE_GAP / 2.));
+    let middle = mark[1] + mark[3] / 2.;
+    assert!(near(middle, y - look::STRIPE_GAP / 2.), "{mark:?} over {y}");
     let place = rect(&rt, PLACE_KEY);
     assert!(place[0] < 60. && place[1] < 60., "where the window goes");
     drop_at(&mut rt, to);
