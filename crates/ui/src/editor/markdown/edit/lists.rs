@@ -244,8 +244,10 @@ pub fn numbered(text: &str) -> String {
         };
         if is_a_list {
             written.push_str(&renumbered(&text[start..end]));
-            let others = text[start..end].split('\n').skip(1);
-            others.for_each(|line| drop(fences.has(line)));
+            // A code in an item may go on after its last line.
+            for line in text[start..end].split('\n').skip(1) {
+                fences.has(line);
+            }
         } else {
             written.push_str(line);
         }
@@ -304,7 +306,7 @@ fn with(text: &str, list: &Range<usize>, gone: Range<usize>, new: &str) -> Strin
 }
 
 /// The item above a line that it is under, or that is at its side: the nearest one that is not deeper than `depth`.
-fn item_above<'a>(lines: &'a str, depth: usize) -> Option<(&'a str, Item)> {
+fn item_above(lines: &str, depth: usize) -> Option<(&str, Item)> {
     let above = lines.lines().rev();
     let mut items = above.filter_map(|line| Some((line, item_of(line)?)));
     items.find(|(line, _)| indent_of(line) <= depth)
