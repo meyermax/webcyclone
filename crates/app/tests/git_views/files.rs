@@ -195,9 +195,9 @@ fn g6_gt29_gt31_add_and_ignore_in_the_window_project() {
     };
     click(&mut rt, &row_key(TREE, NEW));
     #[cfg(target_os = "macos")]
-    crate::kit::command_key(&mut rt, 'a', true, false);
+    crate::git_views::kit::command_key(&mut rt, 'a', true, false);
     #[cfg(not(target_os = "macos"))]
-    crate::kit::execute(&mut rt, "git.add-file", vec![Argument::new("element", NEW)]);
+    crate::git_views::kit::execute(&mut rt, "git.add-file", vec![Argument::new("element", NEW)]);
     wait_for(&mut rt, "the file is added", |rt| {
         state_of(rt, NEW) == Some(FileState::Added)
     });
