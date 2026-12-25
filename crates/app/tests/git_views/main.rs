@@ -29,4 +29,5 @@ mod server;
 mod settings;
 mod tasks;
 mod texts;
+mod title;
 mod two;

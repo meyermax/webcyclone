@@ -49,6 +49,7 @@ use crate::{
     navigation::signs::Signs,
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     scopes, scroll_bars,
+    shell::title_branch,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
     window::State,
@@ -560,6 +561,9 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let cut = s.tool_windows.cut.as_deref();
             let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
             let signs = crate::navigation::signs::of_row(s, window, &element.id);
+            let is_root = window == options::PROJECT && element.path.as_deref() == Some("");
+            // The branch at the root of the project (G36, docs/decisions/0195).
+            let branch = title_branch::words(s).filter(|_| is_root);
             let row = element_row(
                 window,
                 panel.is_tree(),
@@ -572,6 +576,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 cut,
                 is_excluded,
                 signs.as_ref(),
+                branch,
                 panel.searched().unwrap_or_default(),
                 levels,
                 &s.tool_windows.marks,
@@ -638,6 +643,7 @@ fn element_row(
     cut: Option<&str>,
     is_excluded: bool,
     signs: Option<&Signs>,
+    branch: Option<&str>,
     searched: &str,
     levels: options::Levels,
     marks: &Marks,
@@ -743,7 +749,7 @@ fn element_row(
     let library = (outside == Some(Outside::LibraryRoot))
         .then(|| t!("tool_windows.library_root").into_owned());
     // What the directory is, after its name.
-    let kind = library.or(mark);
+    let kind = library.or(mark).or_else(|| branch.map(str::to_owned));
     if let Some(words) = &kind {
         plate = plate.child(
             text(words.clone())

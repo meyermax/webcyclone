@@ -99,10 +99,15 @@ fn g23_gt159_the_servers_are_asked_by_themselves() {
 
     running.host.settings.set(incoming::EVERY, 0_i64);
     assert!(!look(&running, now), "off");
+    let tooltip = running.status_item("git.branch").unwrap().tooltip.unwrap();
+    assert!(!tooltip.contains("Last fetch"), "{tooltip}");
     running.host.settings.set(incoming::EVERY, 10_i64);
     assert!(look(&running, now));
     running.settled();
     assert_eq!(running.branch_item().as_deref(), Some("main ↓2"));
+    // G36, GT-01: the tooltip says how old the arrows are.
+    let tooltip = running.status_item("git.branch").unwrap().tooltip.unwrap();
+    assert!(tooltip.contains(". Last fetch: 20"), "{tooltip}");
     assert!(running.told().is_empty());
     assert!(!work.join("one.txt").exists());
 

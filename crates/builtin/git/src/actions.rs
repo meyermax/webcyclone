@@ -488,7 +488,12 @@ impl Git {
                         let text = message(key)
                             .with("ahead", ahead.to_string())
                             .with("behind", behind.to_string());
-                        let tooltip = message("status.tooltip-upstream")
+                        // As old as the last Fetch is what the arrows say (G36).
+                        let tooltip = match self.last_answer() {
+                            Some(time) => message("status.tooltip-fetched").with("time", time),
+                            None => message("status.tooltip-upstream"),
+                        };
+                        let tooltip = tooltip
                             .with("upstream", upstream.name.clone())
                             .with("ahead", ahead.to_string())
                             .with("behind", behind.to_string());

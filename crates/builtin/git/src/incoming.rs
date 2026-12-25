@@ -57,6 +57,8 @@ pub(crate) struct Incoming {
     /// When the servers were asked last, by a person or by the task: by the clock of the wall, so that the time a computer
     /// slept counts.
     asked: Option<SystemTime>,
+    /// When a server answered last: the tooltip of the branch says it (G36).
+    answered: Option<SystemTime>,
     /// The repositories whose server gave no access to the task.
     refused: BTreeSet<PathBuf>,
     /// What the last update brought in, as the filter of the log has it: `<before>..<tip of the server>`.
@@ -148,9 +150,17 @@ impl Git {
 
     /// A person fetched or updated, and the server answered.
     pub(crate) fn has_fetched(&self) {
+        let now = SystemTime::now();
         let mut incoming = self.incoming();
-        incoming.asked = Some(SystemTime::now());
+        (incoming.asked, incoming.answered) = (Some(now), Some(now));
         incoming.refused.clear();
+    }
+
+    /// When a server answered last since the project opened, as a person reads it: `2026-12-26 14:05`.
+    pub(crate) fn last_answer(&self) -> Option<String> {
+        let answered = jiff::Timestamp::try_from(self.incoming().answered?).ok()?;
+        let answered = answered.to_zoned(jiff::tz::TimeZone::system());
+        Some(answered.strftime("%Y-%m-%d %H:%M").to_string())
     }
 
     /// The option of `git fetch` for the tags.
@@ -216,7 +226,8 @@ impl Git {
                     self.incoming().refused.insert(target.directory);
                 }
                 // Without a network: again after the same time.
-                Some(_) => {}
+                Some(Err(_)) => {}
+                Some(Ok(_)) => self.incoming().answered = Some(now),
             }
             asked = true;
         }
