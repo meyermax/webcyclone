@@ -223,7 +223,7 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
 
     // The list of the values, in the quotes that are there.
     put_caret(&mut rt, text.find("quick").unwrap());
-    press_keys(&mut rt, "ctrl-space");
+    run(&mut rt, "editor.complete", Vec::new());
     lists(&mut rt, &["fast", "slow"]);
     settle(&mut rt, 2);
     press_keys(&mut rt, "enter");
@@ -401,7 +401,7 @@ fn l4_lg064_a_file_of_gitlab_ci() {
 
     put_caret(&mut rt, CI.find("\n  extra").unwrap());
     typed(&mut rt, "\nw");
-    press_keys(&mut rt, "ctrl-space");
+    run(&mut rt, "editor.complete", Vec::new());
     lists(&mut rt, &["when"]);
     press_keys(&mut rt, "enter");
     settle(&mut rt, 2);
@@ -410,14 +410,14 @@ fn l4_lg064_a_file_of_gitlab_ci() {
         "{}",
         front_text(&rt)
     );
-    press_keys(&mut rt, "ctrl-space");
+    run(&mut rt, "editor.complete", Vec::new());
     lists(&mut rt, &["always", "never"]);
     press_keys(&mut rt, "escape");
 
     let text = front_text(&rt);
     put_caret(&mut rt, text.find("stage: 1").unwrap() + 8);
     press_keys(&mut rt, "backspace");
-    press_keys(&mut rt, "ctrl-space");
+    run(&mut rt, "editor.complete", Vec::new());
     lists(&mut rt, &["lint", "ship"]);
     press_keys(&mut rt, "escape");
     assert!(list(&rt).is_empty());
