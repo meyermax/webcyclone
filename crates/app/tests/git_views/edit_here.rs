@@ -6,7 +6,7 @@ use webcyclone_builtin_agent::inline::{ACCEPT, AGAIN, DISCARD, EDIT_HERE, STOP, 
 use webcyclone_ui::{
     State,
     palettes::Kind,
-    testing::{open_file, select, wait_until},
+    testing::{open_file, press_keys, select, wait_until},
 };
 
 use crate::git_views::{
@@ -38,6 +38,7 @@ fn ask(rt: &mut Runtime<State>, command: &str, before: &str, words: &str) {
     dialog(rt, Kind::Prompt, TITLE);
     let open = rt.state.palettes.open.as_ref().expect("the field");
     assert_eq!(open.query.text, before);
+    press_keys(rt, "cmd-a");
     type_text(rt, words);
     press(rt, Key::Enter, Mods::NONE);
     wait_until(rt, "the field closes", |s| s.palettes.open.is_none());

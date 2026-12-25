@@ -61,6 +61,14 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
 | `agent.ask` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `agent.fix-problem` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.tell` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `git.send-notes-to-the-agent` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.edit-here` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
+| `agent.edit-here-as` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.accept-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `agent.discard-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `agent.ask-for-the-edit-again` | opens a field where a person types | you are an agent: do it yourself, or ask the person |
+| `agent.stop-edit` | stops what the person asked an agent for | ask the person to do it in WebCyclone |
 | `app.download-rust-compiler` | asks the person to allow the download of the compiler of Rust, which only a person allows | ask the person to allow the download of the compiler of Rust in WebCyclone |
 | `app.create-launcher` | puts the command `webcyclone` into a directory where the shell of the person looks for programs | ask the person to choose Create Command-Line Launcher in WebCyclone |
 | `plugins.port` | is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port | call the method plugins.port: you get the task, and its change rolls back |
