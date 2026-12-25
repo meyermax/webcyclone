@@ -295,8 +295,8 @@ mod tests {
         // One in another, as deep as it may be, and one more.
         let deep = |name: &str| {
             let at: usize = name.parse().ok()?;
-            Some(format!("#parse(\"{}\")\n", at - 1))
-                .filter(|_| at > 1)
+            (at > 1)
+                .then(|| format!("#parse(\"{}\")\n", at - 1))
                 .or(Some("end\n".into()))
         };
         let of = |depth: usize| with_includes(&format!("#parse(\"{depth}\")\n"), &deep);
