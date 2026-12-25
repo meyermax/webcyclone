@@ -35,7 +35,7 @@ use webcyclone_core::{
 };
 
 use crate::{
-    icons, look,
+    icons,
     messages::{Message, MessageKind, error_line},
     project::Project,
     surface::{self, CONTROL_RADIUS, Face},
@@ -299,7 +299,12 @@ pub fn overlay(s: &State, _cx: &mut Cx<State>) -> Option<El> {
     }
     let mut column = col()
         .key(STACK_KEY)
-        .pin(None, None, Some(EDGE), Some(look::STATUS_BAR_HEIGHT + 8.))
+        .pin(
+            None,
+            None,
+            Some(EDGE),
+            Some(s.look.measures().status_bar + 8.),
+        )
         .w(WIDTH)
         .gap(8.);
     for card in stack {

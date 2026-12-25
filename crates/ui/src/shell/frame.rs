@@ -13,6 +13,7 @@
 use rune::{Color, Cursor, Cx, Drag, El, Phase, Transition, Tx, col, el, row};
 use rust_i18n::t;
 use webcyclone_core::api::tool_windows::Dock;
+use webcyclone_view_api::Measures;
 
 use crate::{look, project::Project, tool_windows, window::State};
 
@@ -97,14 +98,11 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
 
 /// The room of the places in a window of `size`: between the stripes, between the title bar and the status bar, less
 /// the bands at the edges.
-pub fn room(size: (f32, f32), right_stripe: bool) -> Room {
-    let stripes = look::STRIPE_WIDTH * if right_stripe { 2. } else { 1. };
+pub fn room(size: (f32, f32), right_stripe: bool, measures: &Measures) -> Room {
+    let stripes = measures.stripe * if right_stripe { 2. } else { 1. };
     Room {
-        width: size.0 - stripes - 2. * look::ISLAND_MARGIN,
-        height: size.1
-            - look::TITLE_BAR_HEIGHT
-            - look::STATUS_BAR_HEIGHT
-            - 2. * look::ISLAND_MARGIN,
+        width: size.0 - stripes - measures.gap,
+        height: size.1 - look::TITLE_BAR_HEIGHT - measures.status_bar - measures.gap,
     }
 }
 
@@ -116,9 +114,9 @@ fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let size = cx.window_size();
     // What the tabs of the system take of the window is not the room of the islands.
     let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
-    let room = room(size, right_stripe);
+    let room = room(size, right_stripe, s.look.measures());
     s.shell.room.set(room);
-    let height = stripes::column_height(size);
+    let height = stripes::column_height(size, s.look.measures());
     let mut body = row().key("body").grow(1.).min_h(0.);
     if has_stripes {
         body = body.child(stripes::left(s, project, height));
@@ -158,7 +156,7 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
         .grow(1.)
         .min_w(0.)
         .h_full()
-        .padding(look::ISLAND_MARGIN)
+        .padding(look.measures().margin())
         .child(middle);
     // Under a window at the left or at the right that has all the room there is nothing: it would be longer than what it
     // is in otherwise.
@@ -187,7 +185,7 @@ fn extent(places: &places::Places, dock: Dock, room: Room) -> f32 {
 /// move and is not wrapped anew.
 fn under_the_maximized(s: &State, dock: Dock, room: Room) -> Option<El> {
     maximized_at(s, dock)?;
-    let size = s.shell.places.drawn_size(dock, room) - look::ISLAND_GAP;
+    let size = s.shell.places.drawn_size(dock, room) - s.look.measures().gap;
     let place = el().key(format!("{}-room", side_key(dock)));
     Some(match dock {
         Dock::Bottom => place.h(size).w_full(),
@@ -210,7 +208,7 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
     let places = &s.shell.places;
     if let Some((slot, id)) = maximized_at(s, dock) {
         let (cards, margin) = match dock {
-            Dock::Bottom => (row(), Some(look::ISLAND_MARGIN)),
+            Dock::Bottom => (row(), Some(s.look.measures().margin())),
             Dock::Left | Dock::Right => (col(), Some(0.)),
         };
         return cards
@@ -220,7 +218,7 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
             .transition(Transition::none())
             .child(place(s, cx, slot, id).grow(1.));
     }
-    let size = places.drawn_size(dock, room) - look::ISLAND_GAP;
+    let size = places.drawn_size(dock, room) - s.look.measures().gap;
     let first = places.shown(Slot::first(dock));
     let second = places.shown(Slot::second(dock));
     // The same element around one card and around two: a card that stays keeps what it has when the other one comes.
@@ -237,7 +235,7 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
         cards = cards.child(match second {
             None => card.grow(1.),
             Some(_) => {
-                let both = (extent(places, dock, room) - look::ISLAND_GAP).max(0.);
+                let both = (extent(places, dock, room) - s.look.measures().gap).max(0.);
                 let own = both * places.share(dock);
                 match dock {
                     Dock::Bottom => card.w(own),
@@ -321,8 +319,8 @@ fn edge(s: &State, dock: Dock) -> El {
         .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| drag_edge(s, dock, drag, tx))
         .child(edge_mark(look, dock, dragging));
     match dock {
-        Dock::Bottom => edge.h(look::ISLAND_GAP).w_full(),
-        Dock::Left | Dock::Right => edge.w(look::ISLAND_GAP).h_full(),
+        Dock::Bottom => edge.h(look.measures().gap).w_full(),
+        Dock::Left | Dock::Right => edge.w(look.measures().gap).h_full(),
     }
 }
 
@@ -351,16 +349,17 @@ fn line(s: &State, dock: Dock) -> El {
         .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| drag_line(s, dock, drag, tx))
         .child(mark.key(format!("{}-mark", line_key(dock))));
     match is_across {
-        true => line.w(look::ISLAND_GAP).h_full(),
-        false => line.h(look::ISLAND_GAP).w_full(),
+        true => line.w(s.look.measures().gap).h_full(),
+        false => line.h(s.look.measures().gap).w_full(),
     }
 }
 
 /// A drag of the line between the halves of a side: it follows the pointer from where it was when the drag began.
 fn drag_line(s: &mut State, dock: Dock, drag: &mut Drag, tx: &mut Tx) {
     let room = s.shell.room.get();
+    let gap = s.look.measures().gap;
     let places = &mut s.shell.places;
-    let both = (extent(places, dock, room) - look::ISLAND_GAP).max(1.);
+    let both = (extent(places, dock, room) - gap).max(1.);
     let travel = match dock {
         Dock::Bottom => drag.dx,
         Dock::Left | Dock::Right => drag.dy,

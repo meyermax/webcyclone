@@ -18,11 +18,13 @@
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`status_widgets`]: which of them the person sees (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
+//! - [`compact`]: Compact Mode (U14);
 //! - [`history`]: the tool window Notifications, where a missed card is found (U12).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
 pub mod cards;
+pub mod compact;
 pub mod frame;
 pub mod history;
 pub mod moving;
@@ -427,6 +429,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         plugin::SHOW_BACKGROUND_OPERATIONS => {
             status_bar::toggle_list(s);
+            None
+        }
+        compact::TOGGLE => {
+            compact::toggle(s);
             None
         }
         history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),

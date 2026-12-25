@@ -3,7 +3,10 @@
 //! what it draws and what it tells the plugin when a person clicks, presses keys and types.
 
 use rune::{Key, KeyEvent, Mods, Runtime};
-use webcyclone_core::api::{settings::Settings as _, values::Value};
+use webcyclone_core::{
+    SettingsLayer,
+    api::{settings::Settings as _, values::Value},
+};
 
 use super::{
     action_key, content_key, form_view, menu, row_key,
@@ -32,7 +35,8 @@ fn ru4_a_tool_window_of_a_plugin_is_in_its_place_with_its_title() {
         title.contains(SAMPLE_TITLE),
         "a screen reader reads the title: {title}"
     );
-    assert_eq!(rt.state.tool_windows.native_views.len(), 1);
+    // The ones of the plugin, and the window Notifications of the core.
+    assert_eq!(rt.state.tool_windows.native_views.len(), 2);
     // The host made the view of the window and draws it in its place (docs/decisions/0052).
     assert!(rt.find("sample-view").is_some(), "the native view is drawn");
 }
@@ -1133,4 +1137,28 @@ fn rs12_a_screen_reader_selects_a_row_of_a_tree() {
     settle(&mut rt, 2);
     let selected = rt.state.tool_windows.selected_element(TREE);
     assert_eq!(selected.as_deref(), Some("dir-1"));
+}
+
+/// U14: in Compact Mode the rows are lower and still one under another, while the tree is shown.
+#[test]
+fn u14_the_rows_are_lower_in_compact_mode() {
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    settle(&mut rt, 2);
+    let assert_rows = |rt: &Runtime<State>, height: f32| {
+        let of = |row: &str| crate::testing::rect(rt, &row_key(TREE, row));
+        let (first, last) = (of("dir-0"), of("dir-2"));
+        assert_eq!((first[3], last[1] - first[1]), (height, 2. * height));
+    };
+    assert_rows(&rt, crate::look::ROW_HEIGHT);
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let on = Value::Boolean(true);
+    let call = settings.set(SettingsLayer::User, crate::shell::compact::SETTING, on);
+    call.unwrap().detach();
+    wait_until(&mut rt, "the mode", |s| s.look.is_compact);
+    settle(&mut rt, 40);
+    assert_rows(&rt, webcyclone_view_api::Measures::COMPACT.row);
 }

@@ -239,15 +239,16 @@ pub(super) fn over_a_stripe(s: &State, side: Dock, drawn: Drawn, column: El) -> 
     let Some((_, mark)) = gap.filter(|(at, _)| *at == side) else {
         return column;
     };
+    let m = s.look.measures();
     column.child(
         el().key(GAP_KEY)
             .pin(
-                Some(look::STRIPE_GAP),
+                Some((m.stripe - m.stripe_button) / 2.),
                 Some(mark - GAP_HEIGHT / 2.),
                 None,
                 None,
             )
-            .size(look::STRIPE_BUTTON, GAP_HEIGHT)
+            .size(m.stripe_button, GAP_HEIGHT)
             .fill(s.look.accent())
             // It is where the pointer is, without a spring.
             .transition(Transition::none())
@@ -296,7 +297,7 @@ pub(super) fn over_the_room(s: &State, room: Room, cards: El) -> El {
         return cards;
     };
     let [left, top, width, height] = part_of(target.slot);
-    let margin = look::ISLAND_MARGIN;
+    let margin = s.look.measures().margin();
     let (left, top) = (margin + left * room.width, margin + top * room.height);
     cards.child(
         el().key(PLACE_KEY)

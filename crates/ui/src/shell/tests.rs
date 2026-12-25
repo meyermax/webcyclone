@@ -2,6 +2,7 @@
 //! (`crate::testing`) and the plugins of `plugin`. The names keep the requirement of `main` the test carries over
 //! (`ui2_`, `ui11_`, `pl9_`…) after the one of stage R.
 
+mod compact;
 mod history;
 mod moving;
 mod plugin;
@@ -21,6 +22,8 @@ use webcyclone_core::{
         tool_windows::Dock,
     },
 };
+
+use webcyclone_view_api::Measures;
 
 use super::{
     Focus, cards,
@@ -364,7 +367,9 @@ fn ru3_ui14_the_stripes_have_square_buttons_with_big_icons_apart() {
 #[test]
 fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
     let (alike, one) = ([0; 3], [0; 1]);
-    let fitting = |height, top: &[u8], bottom: &[u8]| stripes::fitting(height, top, bottom, true);
+    let fitting = |height, top: &[u8], bottom: &[u8]| {
+        stripes::fitting(&Measures::REGULAR, height, top, bottom, true)
+    };
     assert_eq!(fitting(None, &alike, &[0, 0]), (3, 2));
     // 3 gaps, 4 squares (3 and "…") with 3 gaps, 1 with none: 12 + 128 + 12 + 32.
     assert_eq!(fitting(Some(184.), &alike, &one), (3, 1));

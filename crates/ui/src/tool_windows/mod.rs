@@ -329,6 +329,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     };
     let shown = s.shell.shown.clone();
+    let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
@@ -398,7 +399,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     // The tables in sight ask for the pages around the rows in sight.
     for panel in tool_windows.panels.values_mut() {
-        changed |= table_view::follow_scroll(panel, &requester);
+        changed |= table_view::follow_scroll(panel, &requester, row_height);
     }
     // The commands the handlers of the plugins pass to their views, and what the views learnt on their threads.
     let places = &s.shell.places;

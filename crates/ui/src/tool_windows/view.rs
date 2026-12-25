@@ -33,8 +33,8 @@ use crate::{
     code_preview::beside,
     icons,
     look::{
-        CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
-        PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
+        CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, PADDING, PLATE_MARGIN, PLATE_RADIUS,
+        WITHOUT_FOCUS,
     },
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     scroll_bars,
@@ -44,7 +44,6 @@ use crate::{
 };
 
 /// The height of the title of a tool window (UI-11, docs/decisions/0138).
-pub const TITLE_HEIGHT: f32 = 32.;
 
 /// How much faster than the tabs the name of a window gives up its width in a narrow place (UI-25): the name is cut
 /// first, the tabs after it, the buttons never.
@@ -216,7 +215,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
     let mut bar = row()
         .key(title_key(id))
         .w_full()
-        .h(TITLE_HEIGHT)
+        .h(look.measures().title)
         .pl(PADDING)
         .pr(4.)
         .gap(4.)
@@ -274,7 +273,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
             .role("tab")
             .label(tab.label.clone())
             .says_selected(shown)
-            .h(TITLE_BUTTON)
+            .h(look.measures().title_button)
             .px(8.)
             .center_y()
             .radius(PLATE_RADIUS)
@@ -330,13 +329,14 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         let available = catalog.check(&action.command, &context).is_ok() && !lacks_element;
         let window = panel.id().to_owned();
         let id = action.command.clone();
+        let size = s.look.measures().title_button;
         let mut button = row()
             .key(action_key(panel.id(), &action.command))
             .role("button")
             .label(title.clone())
             .help(tooltip(s, &title, &action.command))
             .disabled(!available)
-            .size(TITLE_BUTTON, TITLE_BUTTON)
+            .size(size, size)
             .center()
             .radius(CONTROL_RADIUS)
             .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
@@ -356,6 +356,7 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
 /// The button "⋮": the menu of what is about the window (docs/decisions/0194), and where it stands (U1).
 fn options(s: &State, panel: &Panel) -> El {
     let look = &s.look;
+    let size = look.measures().title_button;
     let window = panel.id().to_owned();
     let label = t!("tool_windows.options").into_owned();
     row()
@@ -363,7 +364,7 @@ fn options(s: &State, panel: &Panel) -> El {
         .role("button")
         .label(label.clone())
         .help(label)
-        .size(TITLE_BUTTON, TITLE_BUTTON)
+        .size(size, size)
         .center()
         .radius(CONTROL_RADIUS)
         .hover(look.button_hover())
@@ -398,6 +399,7 @@ pub(super) fn run_in(s: &mut State, window: &str, command: &str, tx: &mut Tx) {
 /// its keys would there (UI-4).
 fn minimize(s: &State, id: &str) -> El {
     let look = &s.look;
+    let size = look.measures().title_button;
     let label = t!("tool_windows.hide").into_owned();
     let tooltip = tooltip(s, &label, HIDE_ACTIVE_TOOL_WINDOW);
     let window = id.to_owned();
@@ -406,7 +408,7 @@ fn minimize(s: &State, id: &str) -> El {
         .role("button")
         .label(label)
         .help(tooltip)
-        .size(TITLE_BUTTON, TITLE_BUTTON)
+        .size(size, size)
         .center()
         .radius(CONTROL_RADIUS)
         .hover(look.button_hover())
@@ -465,7 +467,7 @@ fn elements(panel: &Panel, look: &Look) -> El {
         .growth(GrowthSpec::default())
         .virtual_rows(
             count,
-            ROW_HEIGHT,
+            look.measures().row,
             move |s: &State, index| row_key_at(s, &keys_of, index),
             move |s: &State, index| row_at(s, &rows_of, index),
         )
@@ -508,14 +510,15 @@ fn row_key_at<'a>(s: &'a State, window: &str, index: usize) -> Cow<'a, str> {
 
 /// What a row draws, by its place in the rows.
 fn row_at(s: &State, window: &str, index: usize) -> El {
+    let look = &s.look;
+    let measures = look.measures();
     let Some(panel) = s.tool_windows.panel(window) else {
-        return el().h(ROW_HEIGHT);
+        return el().h(measures.row);
     };
     let Content::Elements(elements) = &panel.content else {
-        return el().h(ROW_HEIGHT);
+        return el().h(measures.row);
     };
-    let look = &s.look;
-    let base = || row().w_full().h(ROW_HEIGHT).px(PLATE_MARGIN);
+    let base = || row().w_full().h(measures.row).px(PLATE_MARGIN);
     let plate = |depth: usize| {
         row()
             .w_full()
@@ -523,7 +526,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             .min_w(0.)
             .center_y()
             .radius(PLATE_RADIUS)
-            .pl(PADDING + INDENT * depth as f32)
+            .pl(PADDING + measures.indent * depth as f32)
             .pr(PADDING)
     };
     match elements.row(index) {
@@ -561,14 +564,14 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let words = t!("tool_windows.loading").into_owned();
             base().role("status").label(words.clone()).child(
                 plate(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                    .pl(PADDING + measures.indent * depth as f32 + CHEVRON_PLACE)
                     .child(text(words).color(look.muted())),
             )
         }
         Some(RowView::Failed { depth, reason }) => {
             base().role("alert").label(reason.to_string()).child(
                 plate(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                    .pl(PADDING + measures.indent * depth as f32 + CHEVRON_PLACE)
                     .child(
                         text(reason.to_string())
                             .color(look.color(error_role()))
@@ -596,6 +599,7 @@ fn element_row(
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
+    let measures = look.measures();
     let path = element.path.as_deref();
     let state = statuses::state(statuses, path);
     let outside = statuses::outside(statuses, path, element.expandable);
@@ -607,7 +611,7 @@ fn element_row(
         .min_w(0.)
         .center_y()
         .radius(PLATE_RADIUS)
-        .pl(PADDING + INDENT * depth as f32)
+        .pl(PADDING + measures.indent * depth as f32)
         .pr(PADDING);
     plate = match selected {
         true if has_focus => plate.fill(look.selected_row()),
@@ -697,7 +701,7 @@ fn element_row(
         .label(element.label.to_string())
         .says_selected(selected)
         .w_full()
-        .h(ROW_HEIGHT)
+        .h(measures.row)
         .px(PLATE_MARGIN);
     if is_tree {
         row = row.level(depth as u32 + 1);
@@ -825,7 +829,7 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
                 .growth(GrowthSpec::default())
                 .virtual_rows(
                     text_of.lines.len(),
-                    ROW_HEIGHT * 0.75,
+                    look.measures().row * 0.75,
                     move |_: &State, index| Cow::Owned(format!("{keys_of}-line-{index}")),
                     move |s: &State, index| {
                         let line = s
@@ -922,7 +926,9 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let in_sight = s
         .tool_windows
         .panel(window)
-        .map_or(PAGE_BEFORE_LAYOUT, rows_in_sight) as isize;
+        .map_or(PAGE_BEFORE_LAYOUT, |panel| {
+            rows_in_sight(panel, s.look.measures().row)
+        }) as isize;
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
@@ -971,15 +977,16 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// How many rows a page goes: the rows the list shows, less one, at least one.
-fn rows_in_sight(panel: &Panel) -> usize {
+fn rows_in_sight(panel: &Panel, row_height: f32) -> usize {
     let shown = panel
         .viewport
-        .map(|position| (position.viewport[1] / ROW_HEIGHT).floor() as usize);
+        .map(|position| (position.viewport[1] / row_height).floor() as usize);
     shown.unwrap_or(PAGE_BEFORE_LAYOUT).saturating_sub(1).max(1)
 }
 
 /// The selected row of a window that moved is scrolled into sight (a key, a selection of the plugin, a row that came).
 pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
+    let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let mut changed = false;
     for (id, panel) in &mut tool_windows.panels {
@@ -990,7 +997,7 @@ pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
             Content::Elements(elements) => elements.selected_row(),
             Content::Table(state) => {
                 let row = state.table.take_reveal().map(|row| row as usize);
-                table_view::show_rows_in_sight(state, panel.viewport);
+                table_view::show_rows_in_sight(state, panel.viewport, row_height);
                 row
             }
             _ => None,
@@ -999,8 +1006,8 @@ pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
             continue;
         };
         if let Some(position) = panel.viewport {
-            let top = row as f32 * ROW_HEIGHT;
-            let bottom = top + ROW_HEIGHT;
+            let top = row as f32 * row_height;
+            let bottom = top + row_height;
             let (offset, height) = (position.offset[1], position.viewport[1]);
             if top < offset {
                 tx.scroll_to_y(rows_key(id), top);

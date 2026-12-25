@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use rune::Color;
 use webcyclone_plugin_api::themes::{Appearance, Color as ThemeColor, ColorRole, Theme};
 
+use crate::Measures;
+
 /// The size of the text of the interface: a tool window and its title, the tabs, the palettes, the status bar
 /// (UI-17, docs/decisions/0142).
 pub const UI_TEXT_SIZE: f32 = 13.;
@@ -32,6 +34,8 @@ pub struct Look {
     pub code_size: f32,
     /// The height of a line of the code in points, as the editors have it: the lines of a difference are as high.
     pub code_line: f32,
+    /// Compact Mode (U14, docs/decisions/0188): the rows and the bars are lower.
+    pub is_compact: bool,
 }
 
 impl Default for Look {
@@ -54,6 +58,7 @@ impl Look {
             code_family: CODE_FAMILY.into(),
             code_size: CODE_SIZE,
             code_line: CODE_LINE,
+            is_compact: false,
         }
     }
 
@@ -66,6 +71,14 @@ impl Look {
             code_family: CODE_FAMILY.into(),
             code_size: CODE_SIZE,
             code_line: CODE_LINE,
+            is_compact: false,
+        }
+    }
+
+    pub fn measures(&self) -> &'static Measures {
+        match self.is_compact {
+            true => &Measures::COMPACT,
+            false => &Measures::REGULAR,
         }
     }
 

@@ -169,7 +169,7 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "appearance",
         &[
-            ("", &["ui.theme", "ui.zoom"]),
+            ("", &["ui.theme", "ui.zoom", "ui.compact-mode"]),
             (
                 "presentation",
                 &["ui.presentation-zoom", "ui.presentation-assistant"],

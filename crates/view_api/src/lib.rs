@@ -26,6 +26,7 @@ pub const PRIVATE: &str = "webcyclone-private";
 pub use says::{CHECKED, SELECTED, Says, UNCHECKED};
 
 mod main_thread;
+mod measures;
 pub mod theme;
 mod views;
 
@@ -33,6 +34,7 @@ pub use host::{CodeColors, CodeKinds, Glyph, MenuLine, ViewHost};
 pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };
+pub use measures::Measures;
 pub use theme::{CODE_FAMILY, CODE_SIZE, Look, UI_TEXT_SIZE};
 pub use views::{
     ContentTab, ContentTabs, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, Texts, not_open,
