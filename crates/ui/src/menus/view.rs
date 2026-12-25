@@ -2,7 +2,8 @@
 //! everything: no menu of the system, so that a test without a screen sees it and a reader of the screen reads a menu.
 
 use rune::{
-    Align, El, Key, KeyEvent, PointerButton, PointerEvent, Side, TextStyle, Tx, col, el, row, text,
+    Align, El, Key, KeyEvent, PointerButton, PointerEvent, PointerPress, Side, TextStyle, Tx, col,
+    el, row, text,
 };
 use webcyclone_view_api::{Glyph, Look, Says as _};
 
@@ -26,6 +27,8 @@ pub struct Open {
     place: Place,
     /// The press that goes down is in a submenu, which hears of it before the menu.
     is_in_a_submenu: bool,
+    /// What a person typed to go to a line.
+    typed: String,
 }
 
 impl Open {
@@ -35,6 +38,7 @@ impl Open {
             lines,
             place,
             is_in_a_submenu: false,
+            typed: String::new(),
         })
     }
 
@@ -88,9 +92,30 @@ pub fn key(s: &mut State, event: &KeyEvent, whose: Whose, tx: &mut Tx) -> bool {
         Key::Right => Press::Right,
         Key::Enter => Press::Enter,
         Key::Escape => Press::Escape,
+        Key::Text(ref text) if !event.mods.cmd && !event.mods.ctrl && !event.mods.alt => {
+            return typed(s, text, whose);
+        }
         _ => return false,
     };
     self::press(s, press, whose, tx)
+}
+
+/// What is typed goes to the line that has it. When none has it together with what was typed before, a person began
+/// anew.
+fn typed(s: &mut State, text: &str, whose: Whose) -> bool {
+    let Some(open) = (whose.open)(s) else {
+        return false;
+    };
+    let whole = format!("{}{text}", open.typed);
+    let found = [whole, text.to_owned()].into_iter().find_map(|typed| {
+        let place = model::typed(&open.lines, &open.place, &typed)?;
+        Some((place, typed))
+    });
+    if let Some((place, typed)) = found {
+        open.place = place;
+        open.typed = typed;
+    }
+    true
 }
 
 /// The same for a key that came another way; `false`: the menu is not open.
@@ -98,6 +123,7 @@ pub fn press(s: &mut State, press: Press, whose: Whose, tx: &mut Tx) -> bool {
     let Some(open) = (whose.open)(s) else {
         return false;
     };
+    open.typed.clear();
     match model::press(&open.lines, &open.place, press) {
         Does::Goes(place) => open.place = place,
         Does::Chooses(command) => (whose.choose)(s, &command, tx),
@@ -203,6 +229,7 @@ fn rows(
         let is_a_submenu = matches!(line, Line::Submenu { .. });
         let points = move |s: &mut State| {
             if let Some(open) = (whose.open)(s) {
+                open.typed.clear();
                 open.place = open.place.pointed(level, at, is_a_submenu);
             }
         };
@@ -235,14 +262,9 @@ fn rows(
                 row.on_press(move |s: &mut State, _: &mut Tx| points(s))
             }
         };
-        // The pointer over a gray item closes the submenu of another line too.
-        plate = plate.child(row.on_hover_change(
-            move |s: &mut State, is_over: bool, _: &mut Tx| {
-                if is_over {
-                    points(s);
-                }
-            },
-        ));
+        // The pointer over a gray item closes the submenu of another line too. A menu that opens under a pointer that rests
+        // keeps the line it opened with.
+        plate = plate.child(row.on_pointer_move(move |s: &mut State, _: PointerPress| points(s)));
     }
     plate
 }

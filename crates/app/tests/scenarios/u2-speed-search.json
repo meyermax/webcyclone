@@ -1,0 +1,6 @@
+[
+  {"t": 0.5, "type": "tap", "key": "tool-window-row-project-tree.project-README.md", "wait_s": 5},
+  {"t": 1.0, "type": "type", "text": "s", "every": 0.03},
+  {"t": 1.5, "type": "key", "name": "Down"},
+  {"t": 2.0, "type": "mark", "name": "searched"}
+]

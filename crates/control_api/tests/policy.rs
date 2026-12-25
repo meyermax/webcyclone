@@ -372,6 +372,8 @@ fn ag5_ag6_a_closed_command_says_why_and_what_to_do_instead() {
         "editor.paste",
         "terminal.copy",
         "terminal.paste",
+        "terminal.copy-output",
+        "terminal.copy-command",
     ] {
         let row = CLOSED.iter().find(|row| row.command == command);
         assert_eq!(

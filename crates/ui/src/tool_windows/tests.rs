@@ -3,16 +3,20 @@
 //! what it draws and what it tells the plugin when a person clicks, presses keys and types.
 
 use rune::{Key, KeyEvent, Mods, Runtime};
-use webcyclone_core::api::{settings::Settings as _, values::Value};
+use webcyclone_core::{
+    SettingsLayer,
+    api::{settings::Settings as _, values::Value},
+};
 
 use super::{
-    action_key, content_key, form_view, menu, row_key,
+    action_key, content_key, form_view, menu, options, row_key,
     sample::{self, FORM, LIST, SampleLog, Size, TABLE, TEXT, TREE},
+    speed_search::search_key,
     table_view, title_key, view,
 };
 use crate::testing::{
-    SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, register_sample,
-    sample_views, settle, shown_in_menu, wait_until,
+    SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, press_keys,
+    register_sample, sample_views, settle, shown_in_menu, wait_until,
 };
 use crate::{menus::Line, window::State};
 
@@ -1127,4 +1131,151 @@ fn rs12_a_screen_reader_selects_a_row_of_a_tree() {
     settle(&mut rt, 2);
     let selected = rt.state.tool_windows.selected_element(TREE);
     assert_eq!(selected.as_deref(), Some("dir-1"));
+}
+
+fn typed(rt: &mut Runtime<State>, text: &str) {
+    key(rt, Key::Text(text.to_owned()));
+}
+
+/// The tree with the first directory open and selected, and the focus in it: `dir-0`, `file-0.ts`, `file-1.ts`, `dir-1`,
+/// `dir-2`.
+fn with_a_tree() -> (TestProject, Runtime<State>, SampleLog) {
+    let (project, mut rt, log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    click(&mut rt, &row_key(TREE, "dir-0"));
+    key(&mut rt, Key::Right);
+    wait_until(&mut rt, "the children of dir-0", |s| {
+        s.tool_windows.rows(TREE).len() == 5
+    });
+    (project, rt, log)
+}
+
+fn searched(rt: &Runtime<State>) -> Option<&str> {
+    rt.state.tool_windows.searched(TREE)
+}
+
+fn selected(rt: &Runtime<State>) -> Option<String> {
+    rt.state.tool_windows.selected_element(TREE)
+}
+
+/// U6: what is typed selects the nearest row that has it, the arrows, Home and End go over such rows round, and the plate
+/// says what was typed and whether a row has it. Without a match the selection stays.
+#[test]
+fn u6_what_is_typed_selects_the_rows_that_have_it() {
+    let (_project, mut rt, log) = with_a_tree();
+    assert_eq!(searched(&rt), None);
+    typed(&mut rt, "1");
+    assert_eq!(searched(&rt), Some("1"));
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-1.ts"));
+    wait_for_log(&mut rt, &log, "event tw.tree selected dir-0/file-1.ts");
+    let over = |rt: &Runtime<State>| element_text(rt, &search_key(TREE)).expect("the plate");
+    assert!(!over(&rt).contains("nothing matches"), "{}", over(&rt));
+    for (press, row) in [
+        (Key::Down, "dir-1"),
+        (Key::Down, "dir-0/file-1.ts"),
+        (Key::Up, "dir-1"),
+        (Key::Up, "dir-0/file-1.ts"),
+        (Key::End, "dir-1"),
+        (Key::Home, "dir-0/file-1.ts"),
+    ] {
+        key(&mut rt, press.clone());
+        assert_eq!(selected(&rt).as_deref(), Some(row), "{press:?}");
+    }
+    // The selected row stays while it has what is typed.
+    typed(&mut rt, ".");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-1.ts"));
+    typed(&mut rt, "x");
+    assert!(over(&rt).contains("1.x: nothing matches"), "{}", over(&rt));
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-1.ts"));
+}
+
+/// U6: Backspace takes back a letter and never goes on to the window, Escape closes the search and only it, Enter opens
+/// the row that was found. With nothing typed the arrows go over all the rows.
+#[test]
+fn u6_the_keys_of_the_search() {
+    let (_project, mut rt, log) = with_a_tree();
+    typed(&mut rt, "1");
+    key(&mut rt, Key::Backspace);
+    key(&mut rt, Key::Backspace);
+    assert_eq!(searched(&rt), Some(""));
+    key(&mut rt, Key::Down);
+    assert_eq!(selected(&rt).as_deref(), Some("dir-1"));
+    typed(&mut rt, "FILE");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-0.ts"), "round");
+    key(&mut rt, Key::Escape);
+    assert_eq!(searched(&rt), None);
+    assert!(rt.state.shell.places.has_focus(TREE), "the focus stays");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-0.ts"));
+    typed(&mut rt, "-1");
+    key(&mut rt, Key::Enter);
+    wait_for_log(&mut rt, &log, "event tw.tree activated dir-0/file-1.ts");
+    assert_eq!(searched(&rt), None);
+    // Space begins no search: it is the key of the check boxes.
+    typed(&mut rt, " ");
+    assert_eq!(searched(&rt), None);
+}
+
+/// U6: ⌘F opens the search with nothing typed; a press on a row and the focus that goes to another window close it.
+#[test]
+fn u6_the_search_opens_with_its_keys_and_closes_when_the_person_goes_on() {
+    let (_project, mut rt, _log) = with_a_tree();
+    press_keys(&mut rt, "cmd-f");
+    wait_until(&mut rt, "the search is open", |s| {
+        s.tool_windows.searched(TREE) == Some("")
+    });
+    let hint = element_text(&rt, &search_key(TREE)).expect("the plate");
+    assert!(hint.contains("Type to find"), "{hint}");
+    typed(&mut rt, "2");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-2"));
+    click(&mut rt, &row_key(TREE, "dir-1"));
+    assert_eq!(searched(&rt), None);
+    assert_eq!(selected(&rt).as_deref(), Some("dir-1"));
+
+    typed(&mut rt, "2");
+    assert_eq!(searched(&rt), Some("2"));
+    show(&mut rt, LIST);
+    wait_until(&mut rt, "the list has rows", |s| {
+        s.tool_windows.rows(LIST).len() > 1
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, &row_key(LIST, "item-0"));
+    settle(&mut rt, 2);
+    assert!(rt.state.shell.places.has_focus(LIST));
+    assert_eq!(searched(&rt), None);
+}
+
+/// U7: the settings of the trees draw a line down from each directory above a row, and put the levels closer.
+#[test]
+fn u7_the_levels_of_a_tree_have_lines_and_stand_closer() {
+    let (_project, mut rt, _log) = with_a_tree();
+    let child = row_key(TREE, "dir-0/file-1.ts");
+    let guide = format!("{child}/guide-0");
+    let turn = |rt: &mut Runtime<State>, setting: &str| {
+        let project = rt.state.project.clone().expect("the project");
+        let set = project
+            .settings
+            .set(SettingsLayer::User, setting, Value::Boolean(true));
+        set.expect("the setting is known").detach();
+        let is_on = |s: &State| {
+            let settings = &s.project.as_ref().expect("the project").settings;
+            matches!(settings.get(setting.into()), Ok(Value::Boolean(true)))
+        };
+        wait_until(rt, "the setting is on", is_on);
+        settle(rt, 2);
+    };
+    assert!(rt.find(&guide).is_none());
+    turn(&mut rt, options::GUIDES);
+    let x = |rt: &Runtime<State>, key: &str| crate::testing::rect(rt, key)[0];
+    assert!(rt.find(&guide).is_some());
+    let of_the_parent = format!("{}/guide-0", row_key(TREE, "dir-0"));
+    assert!(rt.find(&of_the_parent).is_none(), "nothing is above it");
+    let label = format!("{child}/label");
+    let before = x(&rt, &label);
+    assert!(x(&rt, &guide) < before);
+    turn(&mut rt, options::COMPACT);
+    settle(&mut rt, 30);
+    assert_eq!(before - x(&rt, &label), 8.);
 }

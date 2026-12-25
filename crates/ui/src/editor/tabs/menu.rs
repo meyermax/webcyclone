@@ -27,6 +27,7 @@ use crate::{
         closing::{close_together, together},
         files::REVEAL_FILE,
         history,
+        menu::open_in::{self, NEW_TERMINAL},
         parts::tabs as part,
         plugin,
         splits::commands as splits,
@@ -43,9 +44,8 @@ use crate::{
     window::State,
 };
 
-/// Commands of the plugins of the build; one that is not there has no item.
+/// A command of a plugin of the build; one that is not there has no item.
 const RENAME: &str = "project-tree.rename";
-const NEW_TERMINAL: &str = "terminal.new-tab-in-directory";
 
 /// What an item of a list does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +64,8 @@ pub enum Act {
     RenameFile,
     RevealInFinder,
     OpenInTerminal,
+    /// A command of [`open_in`], about the file of the tab (U35).
+    OpenIn(&'static str),
     /// Of the list of the tabs out of sight: the tab comes to the front.
     Show(u64),
 }
@@ -101,7 +103,14 @@ const GROUPS: [&[Act]; 7] = [
     &[Act::Pin, Act::Unpin, Act::KeepOpen],
     &[Act::ReopenClosedTab],
     &[Act::RenameFile],
-    &[Act::RevealInFinder, Act::OpenInTerminal],
+    &[
+        Act::RevealInFinder,
+        Act::OpenIn(open_in::ASSOCIATED),
+        Act::OpenIn(open_in::BROWSER),
+        Act::OpenInTerminal,
+        Act::OpenIn(open_in::FILE_PATH),
+        Act::OpenIn(open_in::HOSTING),
+    ],
 ];
 
 /// The submenus, by the names of the items.
@@ -112,7 +121,14 @@ static THEMES: [Theme; 2] = [
     },
     Theme {
         name: "open-in",
-        commands: &["reveal", "terminal"],
+        commands: &[
+            "reveal",
+            "terminal",
+            open_in::ASSOCIATED,
+            open_in::BROWSER,
+            open_in::FILE_PATH,
+            open_in::HOSTING,
+        ],
     },
 ];
 
@@ -195,6 +211,7 @@ impl Act {
             Self::RenameFile => ("rename", None),
             Self::RevealInFinder => ("reveal", None),
             Self::OpenInTerminal => ("terminal", None),
+            Self::OpenIn(command) => (command, Some(command)),
             Self::Show(_) => ("show", None),
         }
     }
@@ -227,6 +244,10 @@ impl Act {
             Self::RenameFile => t!("editor.tab.menu.rename_file"),
             Self::RevealInFinder => t!("editor.tab.menu.reveal_in_finder"),
             Self::OpenInTerminal => t!("editor.tab.menu.open_in_terminal"),
+            Self::OpenIn(open_in::ASSOCIATED) => t!("editor.menu.commands.open_in_associated"),
+            Self::OpenIn(open_in::BROWSER) => t!("editor.menu.commands.open_in_browser"),
+            Self::OpenIn(open_in::FILE_PATH) => t!("editor.menu.commands.open_file_path"),
+            Self::OpenIn(_) => t!("editor.menu.commands.open_on_hosting"),
             // Its title is the name of the tab.
             Self::Show(_) => t!("editor.tab.commands.show_hidden"),
         };
@@ -262,13 +283,19 @@ impl Act {
             Self::CopyPathFromProjectRoot | Self::RevealInFinder => in_the_project,
             Self::RenameFile => in_the_project && has_command(s, RENAME),
             Self::OpenInTerminal => in_the_project && has_command(s, NEW_TERMINAL),
+            Self::OpenIn(command) => {
+                file.is_some_and(|tab| open_in::is_shown(s, command, &tab.name))
+            }
             Self::Show(_) => false,
         }
     }
 
     /// Nothing can be done with a file that is gone from the disk.
     fn needs_the_file(self) -> bool {
-        matches!(self, Self::RenameFile | Self::RevealInFinder)
+        matches!(
+            self,
+            Self::RenameFile | Self::RevealInFinder | Self::OpenIn(_)
+        )
     }
 
     fn item(self, s: &State, of: u64) -> menus::Item {
@@ -433,7 +460,7 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
             }
         }
         Act::Show(tab) => bring_to_front(&mut s.editor, tab),
-        Act::RenameFile | Act::RevealInFinder | Act::OpenInTerminal => {}
+        Act::RenameFile | Act::RevealInFinder | Act::OpenInTerminal | Act::OpenIn(_) => {}
     }
     // A tab that came to the front or that is asked about has the focus already.
     if s.editor.front == front && s.editor.closing.is_none() {
@@ -445,6 +472,20 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
         Act::RenameFile => (RENAME, Argument::new("element", name.clone())),
         Act::RevealInFinder => (REVEAL_FILE, Argument::new(plugin::PATH, name.clone())),
         Act::OpenInTerminal => (NEW_TERMINAL, Argument::new("directory", directory)),
+        Act::OpenIn(command) => {
+            let args = [Argument::new(plugin::PATH, name.clone())];
+            if let Some(Err(error)) = open_in::run(s, command, &args, tx)
+                && let Some(project) = &s.project
+            {
+                project.messages.command_refused(error);
+            }
+            // The list of the directories stands where the menu was.
+            if let (Some(list), About::Tab { at, .. }) = (&mut s.editor.parts.menu.open, open.about)
+            {
+                list.stands_at(at);
+            }
+            return;
+        }
         _ => return,
     };
     if let Some(project) = &s.project {

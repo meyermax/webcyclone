@@ -33,6 +33,13 @@ new_session = "New Predefined Session…"
 start_ssh_session = "Start SSH Session…"
 new_shell_session = "New Terminal Tab with a Shell"
 new_ssh_session = "New SSH Session"
+previous_command = "Previous Command in the Terminal"
+next_command = "Next Command in the Terminal"
+select_output = "Select Command Output"
+copy_output = "Copy Command Output"
+copy_command = "Copy Command"
+fold_output = "Fold or Unfold Command Output"
+complete = "Complete the Command in the Terminal"
 
 # What a new tab may run besides the shell of the settings (U55, docs/decisions/0190).
 [sessions]
@@ -43,6 +50,16 @@ servers = "SSH"
 another_server = "SSH Session…"
 server_title = "SSH Session"
 server_placeholder = "user@host, host:port or a name from ~/.ssh/config"
+
+# The list at the cursor of the shell (U29, docs/decisions/0190).
+[completions]
+title = "Completions of the shell"
+nothing = "No suggestions"
+command = "command"
+file = "file"
+directory = "directory"
+word = "argument"
+line = "history"
 
 # The bar of the search in the output (docs/decisions/0190).
 [find]
@@ -64,6 +81,7 @@ screen = "The screen of %{title}"
 close_running = "%{program} is running in this tab. Press Enter or Close Terminal Tab again to close the tab and end it; any other key keeps it."
 paste_refused = "The paste of %{size} was not sent: %{reason}."
 link = "Opens %{target}"
+folded_lines = "⋯ %{count} lines"
 failed = "The terminal failed, and its programs were ended. Hide the window and show it again for a new shell."
 failed_in_the_editors = "The terminal failed, and its programs were ended. Close this tab and open a new terminal."
 
@@ -103,8 +121,13 @@ cursor-shape = "Terminal: the shape of the cursor in the programs that do not ch
 scrollback = "Terminal: how many lines a tab keeps above the screen, up to 100000. Ten thousand take about 50 MB"
 minimum-contrast = "Terminal: the least contrast of the text with its background, from 1 to 21. Text that is harder to read gets a darker or a lighter color; 1 leaves the colors as they are"
 restore = "Terminal: what of the tabs comes back when the project is opened again. The output is on the disk of this computer in the folder of the application, which only you can read: the last 1000 lines of a tab. With \"Nothing\" nothing is kept"
+shell-integration = "Terminal: a line between the commands, whose output can be selected, copied and folded, and the list of completions. zsh and bash of a new tab get a script of the application for it, your own files stay as they are; other shells may mark their commands themselves"
+completion = "Terminal: when the list of completions of the shell opens. The shell answers each question itself, so with \"While you type\" a slow completion slows the typing down. Works in zsh"
 
 [choices]
+complete-on-request = "With the shortcut only"
+complete-parameters = "While you type what comes after a command"
+complete-always = "While you type"
 restore-output = "The tabs, their directories and output"
 restore-tabs = "The tabs and their directories"
 restore-nothing = "Nothing"

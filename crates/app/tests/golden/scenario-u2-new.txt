@@ -1,0 +1,54 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "role": "heading",
+                  "key": "palette-title",
+                  "name": "New TypeScript File"
+                },
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection"
+                  ],
+                  "value": "",
+                  "key": "palette-query",
+                  "role": "text-input",
+                  "states": [
+                    "focused"
+                  ]
+                }
+              ],
+              "key": "text-prompt",
+              "name": "New TypeScript File",
+              "role": "dialog"
+            }
+          ],
+          "key": "palette-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
