@@ -257,11 +257,14 @@ fn scroll(tab: &Tab, line: f32, height: f32, tx: &mut Tx) {
     if let Some(old) = scrolls.by_the_person.take() {
         let to = place.of_the_text(across(groups, Side::Old, place.line_of_the_old(old)));
         let to = to.clamp(0., place.most);
+        // The text is there already: nothing follows, and its next scroll is one of the person.
+        if (to - now).abs() < 0.5 {
+            scrolls.beside.set(Some(now));
+            return;
+        }
         scrolls.beside.set(Some(to));
         scrolls.is_follower.set(true);
-        if (to - now).abs() >= 0.5 {
-            tx.scroll_to_instant(scroll_key(tab.id), x, to);
-        }
+        tx.scroll_to_instant(scroll_key(tab.id), x, to);
         return;
     }
     if scrolls.beside.get() == Some(now) {

@@ -195,7 +195,7 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let shown = git_of(&lines).expect("the submenu");
     assert!(
         shown.starts_with(
-            "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback… (off)"
+            "Git ▸ Commit File…, Add (off), —, Annotate with Git Blame, Show Diff, Show History, Show History for Selection, Rollback… (off)"
         )
     );
     open_the_submenu_of(&mut rt, &lines, "git.commit-file", text_menu::submenu_key);

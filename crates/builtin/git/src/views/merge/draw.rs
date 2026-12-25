@@ -4,8 +4,8 @@
 use std::{borrow::Cow, ops::Range, rc::Rc};
 
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Tx, TxHandler,
-    WheelEvent, col, el, row, text, text_input,
+    Color, El, GrowthSpec, Key, KeyEvent, KeyHandler, ScrollSpec, Span, TextEdit, TextStyle, Tx,
+    TxHandler, WheelEvent, col, el, row, text, text_input,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -653,12 +653,9 @@ fn colors(
 }
 
 /// The writing of the result of a chunk ends: what is written stays, or is forgotten.
-fn ends(core: &Rc<Core>, is_kept: bool) -> TxHandler {
-    let core = core.clone();
-    TxHandler::any(move |tx: &mut Tx| {
-        core.written(is_kept);
-        tx.focus(ROOT, false);
-    })
+fn end(core: &Core, is_kept: bool, tx: &mut Tx) {
+    core.written(is_kept);
+    tx.focus(ROOT, false);
 }
 
 /// The field for the result of a chunk: Cmd+Enter keeps what is written, Escape forgets it.
@@ -671,7 +668,6 @@ fn written(core: &Rc<Core>, field: &TextEdit, given: &Given, look: &Look) -> El 
         .key(FIELD)
         .label(label.clone())
         .return_inserts_newline(true)
-        .on_submit_handler(ends(core, true))
         .w_full()
         .px(EDGE)
         .py(4.)
@@ -680,25 +676,29 @@ fn written(core: &Rc<Core>, field: &TextEdit, given: &Given, look: &Look) -> El 
         Some(host) => host.field(FIELD, input),
         None => input,
     };
+    // Before the field: Rune's takes both of these keys.
+    let keys = core.clone();
+    let input =
+        input.on_input_key_handler(KeyHandler::any(move |event: &KeyEvent, tx: &mut Tx| {
+            let is_kept = match event.key {
+                Key::Enter if event.mods.cmd || event.mods.ctrl => true,
+                Key::Escape => false,
+                _ => return false,
+            };
+            end(&keys, is_kept, tx);
+            true
+        }));
     let button = |key, title: &str, face, is_kept: bool| {
-        let press = ends(core, is_kept);
+        let core = core.clone();
+        let press = TxHandler::any(move |tx: &mut Tx| end(&core, is_kept, tx));
         controls::small(controls::button(key, given.text(title), face, look, press))
     };
-    let keys = core.clone();
     col()
         .key("git-merge-written")
         .w_full()
         .h(WRITTEN)
         .shrink_by(0.)
         .border_sides([1., 0., 0., 0.], look.border())
-        .on_key_any(move |event: &KeyEvent, tx: &mut Tx| {
-            if event.key != Key::Escape {
-                return false;
-            }
-            keys.written(false);
-            tx.focus(ROOT, false);
-            true
-        })
         .child(
             row()
                 .w_full()

@@ -20,7 +20,7 @@ use super::{
 use crate::{
     editor::plugin::UNDO,
     testing::{
-        TestProject, click, element, headless, open_file, press_keys, settle, type_text,
+        TestProject, answer_of, click, element, headless, open_file, press_keys, settle, type_text,
         until_open, wait_until,
     },
 };
@@ -79,7 +79,9 @@ fn until_compared(rt: &mut Runtime<State>) {
 }
 
 fn run(rt: &mut Runtime<State>, command: &'static str) {
-    rt.update(move |s, tx| drop(crate::window::run_command(s, command, Vec::new(), tx)));
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let call = calls.run_command(command, Vec::new()).unwrap();
+    answer_of(rt, call).unwrap();
     settle(rt, 3);
 }
 
