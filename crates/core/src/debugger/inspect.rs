@@ -101,6 +101,16 @@ impl Session {
         worked_out(self.ask(thread, method, params).await)
     }
 
+    /// The value of code in a program that goes on, as in its own console: what has to be waited for is, and what the code
+    /// declares stays.
+    pub async fn run_code(&self, thread: &ThreadKey, code: &str) -> Result<Remote, String> {
+        let params = json!({
+            "expression": as_an_expression(code), "objectGroup": GROUP, "includeCommandLineAPI": true, "silent": true,
+            "generatePreview": true, "replMode": true, "awaitPromise": true,
+        });
+        worked_out(self.ask(thread, "Runtime.evaluate", params).await)
+    }
+
     /// The variables of a frame as they are now, by their names; one that has no value yet is not there. The object of a
     /// scope says how they were when the program stopped, whatever was changed since.
     pub async fn variables(

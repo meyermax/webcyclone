@@ -6,10 +6,12 @@
 //! - [`process`]: a process with its threads.
 //! - [`session`]: the run: finds the processes, connects, and is what the window holds.
 //! - [`inspect`]: what the person looks at while it stands: values, expressions.
+//! - [`console`]: what the program writes to its console.
 //! - [`breakpoints`], [`values`], [`source_map`], [`places`]: what they speak about.
 //! - [`socket`]: the connection.
 
 pub mod breakpoints;
+pub mod console;
 pub mod inspect;
 pub mod isolate;
 pub mod places;
@@ -26,6 +28,6 @@ mod tests;
 
 pub use breakpoints::{Breakpoint, Log};
 pub use isolate::{Answer, Errors, Frame, Go, Place, Scope, Set, Stop, Wanted, Why};
-pub use session::{Said, SaidWhat, Session, ThreadKey, ThreadShown};
+pub use session::{Said, Session, ThreadKey, ThreadShown};
 pub use source_map::Spot;
 pub use values::{Property, Remote};

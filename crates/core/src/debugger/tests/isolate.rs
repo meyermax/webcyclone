@@ -941,3 +941,26 @@ fn r12_rn63_a_worker_of_a_process() {
     process.receive(&ended.to_string(), &files);
     assert_eq!(process.threads().count(), 1);
 }
+
+/// R21, RN-50: a message of the console has the line of the person that wrote it, past the libraries; one that Node.js says
+/// twice comes once.
+#[test]
+fn r21_rn50_a_message_has_its_line() {
+    let mut played = Played::new(wanted([]), Written::default());
+    let (library, own) = ("file:///work/node_modules/log/i.js", "file:///work/a.js");
+    played.loads("7", library, "");
+    played.loads("1", own, "");
+    let mut says = |kind: &str, stack: Value| {
+        let params = json!({"type": kind, "args": [], "stackTrace": {"callFrames": stack}});
+        played.event("Runtime.consoleAPICalled", params)
+    };
+    let frame = |script: &str, url: &str, line: u32| json!({"scriptId": script, "url": url, "lineNumber": line, "columnNumber": 0});
+    let news = says("log", json!([frame("7", library, 1), frame("1", own, 2)]));
+    let [News::Console(message)] = &news[..] else {
+        panic!("{news:?}");
+    };
+    let place = Place::File("/work/a.js".into(), Spot::new(2, 0));
+    assert_eq!(message.place, Some(place));
+    let node = frame("9", "node:internal/console/constructor", 5);
+    assert_eq!(says("log", json!([node])), []);
+}

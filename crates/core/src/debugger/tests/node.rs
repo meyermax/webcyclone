@@ -15,6 +15,7 @@ struct Run {
     root: PathBuf,
     session: Session,
     program: Option<Child>,
+    heard: async_channel::Receiver<Said>,
 }
 
 impl Run {
@@ -36,7 +37,7 @@ impl Run {
             breakpoints: breakpoints.collect(),
             ..Wanted::default()
         };
-        let (said, _) = async_channel::unbounded();
+        let (said, heard) = async_channel::unbounded();
         let folder = place.path().join("a session");
         let session = Session::start(folder, wanted, said, || {}).unwrap();
         Self {
@@ -44,6 +45,7 @@ impl Run {
             root,
             session,
             program: None,
+            heard,
         }
     }
 
@@ -379,4 +381,91 @@ console.log(one + two);
     assert_eq!(run.stands(2).1, "main.js:10");
     run.session.go(&thread, Go::Resume);
     assert_eq!(run.ends(), "3\n");
+}
+
+/// R21, RN-50: what the program writes to its console comes once, with its line; code is worked out while the program runs,
+/// and code without an end is given up in its time.
+#[test]
+#[ignore = "needs Node.js"]
+fn r21_real_the_console() {
+    use super::super::{
+        console::{Level, Piece, What},
+        inspect::Manner,
+    };
+
+    let main = "'use strict';
+console.log('%ca%c is %o', 'color: red', '', { b: 1 });
+console.group('outer');
+console.warn('careful');
+console.groupEnd();
+console.table([{ a: 1 }]);
+console.assert(false, 'not so');
+console.trace('here');
+let n = 1;
+debugger;
+globalThis.done = () => clearInterval(timer);
+const timer = setInterval(() => {}, 1000);
+";
+    let mut run = Run::new(&[("main.js", main)], &[]);
+    run.starts("main.js");
+    let (thread, _) = run.stands(1);
+    let mut said = Vec::new();
+    while let Ok(message) = run.heard.try_recv() {
+        let Some(Place::File(path, at)) = message.message.place else {
+            panic!("{:?}", message.message);
+        };
+        assert!(path.ends_with("main.js"), "{path:?}");
+        let words = |pieces: Vec<Piece>| {
+            let words = pieces.into_iter().map(|piece| match piece {
+                Piece::Text(text, _) => text.lines().next().unwrap_or_default().to_owned(),
+                Piece::Value(value) => value.preview.unwrap_or(value.text),
+            });
+            words.collect::<String>()
+        };
+        said.push((
+            at.line + 1,
+            match message.message.what {
+                What::Says(level, pieces) => format!("{level:?} {}", words(pieces)),
+                What::Opens(pieces, _) => format!("opens {}", words(pieces)),
+                What::Closes => "closes".to_owned(),
+                What::Clears => "clears".to_owned(),
+            },
+        ));
+    }
+    // The text of a table and of a stack is made by Node.js: its own line is no line of the person.
+    let expected = [
+        (2, "Log a is {b: 1}"),
+        (3, "opens outer"),
+        (4, "Warning careful"),
+        (5, "closes"),
+        (6, "Log ┌─────────┬───┐"),
+        (7, "Error Assertion failed: not so"),
+        (8, "Log Trace: here"),
+    ];
+    let expected: Vec<(u32, String)> = expected.map(|(line, words)| (line, words.into())).into();
+    assert_eq!(said, expected);
+
+    let session = run.session.clone();
+    let stop = session.threads().remove(0).stop.unwrap();
+    let frame = Some(&stop.frames[0]);
+    let within = Manner {
+        within: Some(std::time::Duration::from_millis(200)),
+        ..Manner::default()
+    };
+    let endless = block_on(session.evaluate(&thread, frame, "while (true) {}", within));
+    assert_eq!(endless, Err("Execution was terminated".into()));
+    let after = block_on(session.evaluate(&thread, frame, "n + 1", within));
+    assert_eq!(after.unwrap().text, "2");
+    session.go(&thread, Go::Resume);
+    let code = |code: &str| block_on(session.run_code(&thread, code)).map(|value| value.text);
+    wait_for("the end of the file", || {
+        (code("typeof done") == Ok("function".into())).then_some(())
+    });
+    assert_eq!(
+        code("const own = await Promise.resolve(5); own + 1"),
+        Ok("6".into())
+    );
+    assert_eq!(code("own"), Ok("5".into()));
+    assert_eq!(code("done()"), Ok("undefined".into()));
+    drop(run.ends());
 }

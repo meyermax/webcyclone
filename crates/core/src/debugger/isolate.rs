@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use super::{
     breakpoints::Breakpoint,
+    console::{self, Console, Message},
     places::{self, LIBRARIES, is_of_a_library, path_of},
     source_map::{MapPlace, SourceMap, Spot, place_of},
     values::{Remote, text_of},
@@ -151,10 +152,8 @@ pub enum News {
     State,
     /// Where the breakpoints are: [`Isolate::set`].
     Breakpoints,
-    /// `console.…` of the program: the parameters of `Runtime.consoleAPICalled`.
-    Console(Value),
-    /// An error that nobody caught: the parameters of `Runtime.exceptionThrown`.
-    Thrown(Value),
+    /// `console.…` of the program, or an error that nobody caught.
+    Console(Message),
     /// A thread of the program: the id of its session and its name.
     Worker(String, String),
     /// A message of a thread.
@@ -275,6 +274,7 @@ pub struct Isolate {
     stops: u64,
     /// The first line is a stop like others: the person attached to a program that waits there.
     stays_at_start: bool,
+    console: Console,
 }
 
 struct Target {
@@ -324,6 +324,7 @@ impl Isolate {
             standing: None,
             stops: 0,
             stays_at_start,
+            console: Console::default(),
         };
         isolate.tell("Runtime.enable", json!({}));
         isolate.tell("Debugger.enable", json!({}));
@@ -524,8 +525,16 @@ impl Isolate {
                 let was = self.stop.take();
                 was.map(|_| News::State).into_iter().collect()
             }
-            "Runtime.consoleAPICalled" => vec![News::Console(params)],
-            "Runtime.exceptionThrown" => vec![News::Thrown(params)],
+            "Runtime.consoleAPICalled" => {
+                let what = self.console.read(&params);
+                let place = self.own_place(&params["stackTrace"]);
+                let message = what.map(|what| Message { what, place });
+                message.map(News::Console).into_iter().collect()
+            }
+            "Runtime.exceptionThrown" => vec![News::Console(Message {
+                what: console::thrown(&params),
+                place: self.own_place(&params["exceptionDetails"]["stackTrace"]),
+            })],
             "NodeWorker.attachedToWorker" => {
                 let title = params.pointer("/workerInfo/title").and_then(Value::as_str);
                 let title = title.unwrap_or_default().to_owned();
@@ -1221,6 +1230,16 @@ impl Isolate {
             this: None,
             returned: None,
         }
+    }
+
+    /// The innermost place of a stack that is of the person.
+    fn own_place(&self, stack: &Value) -> Option<Place> {
+        let mut frames = stack["callFrames"].as_array()?.iter();
+        frames.find_map(|frame| {
+            let script = text_of(frame, "scriptId").unwrap_or_default();
+            let (place, is_library) = self.place(script, "", spot_of(frame)?);
+            (!is_library && matches!(place, Place::File(..))).then_some(place)
+        })
     }
 
     /// Where a place of a script is for the person, and whether it is a code of others.

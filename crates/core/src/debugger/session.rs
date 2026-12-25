@@ -27,6 +27,7 @@ use serde_json::Value;
 
 use super::{
     breakpoints::Breakpoint,
+    console,
     isolate::{Answer, Files, Go, Isolate, News, Set, Stop, Wanted},
     process::{Process, ThreadId},
     socket::{self, Address, Message, Reader, Writer},
@@ -63,15 +64,7 @@ pub struct ThreadShown {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
     pub thread: ThreadKey,
-    pub what: SaidWhat,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum SaidWhat {
-    /// The parameters of `Runtime.consoleAPICalled`.
-    Console(Value),
-    /// The ones of `Runtime.exceptionThrown`.
-    Thrown(Value),
+    pub message: console::Message,
 }
 
 /// A clone is the same session.
@@ -485,19 +478,18 @@ fn read_all(session: &Weak<Inner>, number: u32, mut reader: Reader) {
         };
         let news = connected.process.receive(&text, &*inner.files);
         connected.send();
-        let mut is_seen = false;
+        let (mut is_seen, mut is_said) = (false, false);
         let mut has_ended = false;
         for (thread, news) in news {
-            let said = |what: SaidWhat| Said {
-                thread: ThreadKey {
-                    process: number,
-                    thread: thread.clone(),
-                },
-                what,
-            };
             match news {
-                News::Console(params) => drop(inner.said.try_send(said(SaidWhat::Console(params)))),
-                News::Thrown(params) => drop(inner.said.try_send(said(SaidWhat::Thrown(params)))),
+                News::Console(message) => {
+                    let thread = ThreadKey {
+                        process: number,
+                        thread,
+                    };
+                    let _ = inner.said.try_send(Said { thread, message });
+                    is_said = true;
+                }
                 News::Ended => has_ended = true,
                 _ => is_seen = true,
             }
@@ -508,6 +500,8 @@ fn read_all(session: &Weak<Inner>, number: u32, mut reader: Reader) {
         drop(state);
         if is_seen {
             inner.changed();
+        } else if is_said {
+            (inner.wake)();
         }
     }
     if let Some(inner) = session.upgrade() {
