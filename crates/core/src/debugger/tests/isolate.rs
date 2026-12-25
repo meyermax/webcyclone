@@ -1043,18 +1043,25 @@ fn r22_rn55_the_forced_steps() {
     let (asked, _) = played.answer("Debugger.setBlackboxPatterns", json!({}));
     assert_ne!(asked["patterns"], json!([]));
 
-    let mut played = standing([breakpoint(1, "/work/a.js", 7)]);
     let of_node = ("load", "9", 10, 0);
-    played.isolate.go(Go::ForceOver);
-    assert_eq!(played.methods(), ["stepOver"]);
     let called = [("f", "1", 7, 0), ("main", "1", 2, 4), of_node];
-    assert_eq!(played.pauses("other", &[], &called), [], "`debugger;`");
-    let (back, then) = played.lands(("main", "1", 2, 4));
-    assert!(!back.is_empty());
-    assert_eq!(then, "resume");
-    let news = played.pauses("other", &["land 0"], &[("main", "1", 3, 0), of_node]);
-    assert_eq!(news, [News::State]);
-    assert_eq!(played.stands(), Some(("/work/a.js:4:0".into(), Why::Asked)));
+    // `debugger;` in the first line of the function is a stop of the step too: Node.js says both reasons then.
+    let both = json!({"reasons": [{"reason": "step"}, {"reason": "other"}]});
+    for (reason, data) in [("other", Value::Null), ("ambiguous", both)] {
+        let mut played = standing([breakpoint(1, "/work/a.js", 7)]);
+        played.isolate.go(Go::ForceOver);
+        assert_eq!(played.methods(), ["stepOver"]);
+        let params = json!({
+            "reason": reason, "data": data, "hitBreakpoints": [], "callFrames": frames(&called),
+        });
+        assert_eq!(played.event("Debugger.paused", params), [], "{reason}");
+        let (back, then) = played.lands(("main", "1", 2, 4));
+        assert!(!back.is_empty());
+        assert_eq!(then, "resume");
+        let news = played.pauses("other", &["land 0"], &[("main", "1", 3, 0), of_node]);
+        assert_eq!(news, [News::State]);
+        assert_eq!(played.stands(), Some(("/work/a.js:4:0".into(), Why::Asked)));
+    }
     // Without the force it stops there.
     let mut played = standing([]);
     played.isolate.go(Go::Over);
