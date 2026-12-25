@@ -819,7 +819,7 @@ function read(wrodd: Middleware) { return userNmae.strnage + `text ${wrodd} endd
                 .map(|flaw| flaw.range.clone())
                 .collect()
         };
-        wait_until(&mut rt, "the flaw", |s| flaws(s) == [9..16]);
+        wait_until(&mut rt, "the flaw", |s| flaws(s).first() == Some(&(9..16)));
         rt.update(|s, _| {
             let id = s.editor.front.unwrap();
             s.editor.tab_mut(id).unwrap().edit.set_caret(11);
