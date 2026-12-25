@@ -315,7 +315,7 @@ console.log(JSON.stringify(look('x')));
     assert_eq!(evaluate("changed", still), Ok("1".into()));
 
     let set = |place: At, expression: &str| {
-        block_on(session.set(&thread, frame, &place, expression)).map(|value| value.text)
+        block_on(session.set_value(&thread, frame, &place, expression)).map(|value| value.text)
     };
     let variable = At::Variable {
         scope: 0,

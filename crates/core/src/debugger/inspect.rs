@@ -82,7 +82,7 @@ impl Session {
     }
 
     /// Gives a variable or a part of an object the value of an expression; the value that is there then.
-    pub async fn set(
+    pub async fn set_value(
         &self,
         thread: &ThreadKey,
         frame: &Frame,
