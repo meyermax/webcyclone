@@ -155,7 +155,7 @@ mod tests {
         );
         assert_eq!(of("Привет, мир! Ёлка"), ["Привет", "Ёлка"]);
         let part = words("one three five", 4..9);
-        assert_eq!(part, [4..9]);
+        assert_eq!((part.len(), &part[0]), (1, &(4..9)));
     }
 
     /// L31: a suggestion is written as the word it takes the place of.
