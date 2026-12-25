@@ -13,7 +13,7 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 17] = [
+pub(super) const PARTS: [Part; 18] = [
     COMPLETION,
     FIND,
     CARETS,
@@ -30,6 +30,7 @@ pub(super) const PARTS: [Part; 17] = [
     SCHEMES,
     SCRATCHES,
     LOCAL_HISTORY,
+    TOOL_WINDOWS,
     ROWS,
 ];
 
@@ -115,6 +116,19 @@ const LOCAL_HISTORY_CLASHES: Clashes = &[
     // Show Project History (U18, docs/decisions/0193).
     (Platform::Macos, "alt-shift-c Typing"),
 ];
+
+/// The tool windows (U3, docs/decisions/0188).
+const TOOL_WINDOWS: Part = Part {
+    commands: &["ui.maximize-tool-window", "ui.restore-layout"],
+    macos: &[
+        "cmd-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
+    windows_linux: &[
+        "ctrl-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
+};
 
 /// The part `completion`.
 const COMPLETION_CLASHES: Clashes = &[

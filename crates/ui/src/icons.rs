@@ -53,6 +53,8 @@ const OWN: &[(&str, &str)] = &[
     (CLOCK, include_str!("../assets/icons/clock.svg")),
     (FUNNEL, include_str!("../assets/icons/funnel.svg")),
     (BOOKMARK, include_str!("../assets/icons/bookmark.svg")),
+    (BELL, include_str!("../assets/icons/bell.svg")),
+    (BELL_BIG, include_str!("../assets/icons/bell@20x20.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -83,6 +85,8 @@ const CLOCK: &str = "webcyclone/icons/clock.svg";
 const FUNNEL: &str = "webcyclone/icons/funnel.svg";
 // A line that the person marked (docs/decisions/0185).
 const BOOKMARK: &str = "webcyclone/icons/bookmark.svg";
+const BELL: &str = "webcyclone/icons/bell.svg";
+const BELL_BIG: &str = "webcyclone/icons/bell@20x20.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -718,6 +722,11 @@ pub fn funnel() -> Picture {
 /// The bookmark in the place of the number of its line (N39).
 pub fn bookmark() -> Picture {
     Picture::mask(BOOKMARK, Tone::Plain)
+}
+
+/// The bell of the window Notifications (U12).
+pub fn bell() -> Picture {
+    Picture::tool_window(BELL, BELL_BIG)
 }
 
 /// The cross of a card, of a list: closes it.

@@ -34,7 +34,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -45,7 +46,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -56,7 +58,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"
@@ -67,7 +70,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -78,7 +82,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -103,7 +108,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -114,7 +120,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -125,7 +132,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -136,7 +144,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -147,7 +156,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -158,7 +168,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -194,101 +205,335 @@
                       "role": "group",
                       "children": [
                         {
-                          "actions": [
-                            "focus"
-                          ],
                           "role": "group",
                           "children": [
                             {
                               "actions": [
                                 "focus"
                               ],
-                              "role": "region",
+                              "role": "group",
                               "children": [
                                 {
-                                  "role": "group",
+                                  "actions": [
+                                    "focus"
+                                  ],
+                                  "role": "region",
                                   "children": [
                                     {
-                                      "role": "tab-list",
+                                      "role": "group",
                                       "children": [
                                         {
-                                          "actions": [
-                                            "click"
+                                          "role": "tab-list",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "states": [
+                                                "selected"
+                                              ],
+                                              "key": "tool-window-tab-git.commit-window-commit",
+                                              "name": "Commit",
+                                              "role": "tab"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "states": [
+                                                "unselected"
+                                              ],
+                                              "key": "tool-window-tab-git.commit-window-shelf",
+                                              "name": "Shelf",
+                                              "role": "tab"
+                                            }
                                           ],
-                                          "states": [
-                                            "selected"
-                                          ],
-                                          "key": "tool-window-tab-git.commit-window-commit",
-                                          "name": "Commit",
-                                          "role": "tab"
+                                          "key": "tool-window-tabs-git.commit-window",
+                                          "name": "Commit"
                                         },
                                         {
                                           "actions": [
                                             "click"
                                           ],
-                                          "states": [
-                                            "unselected"
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
                                           ],
-                                          "key": "tool-window-tab-git.commit-window-shelf",
-                                          "name": "Shelf",
-                                          "role": "tab"
+                                          "key": "tool-window-options-git.commit-window",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-git.commit-window",
+                                          "name": "Hide"
                                         }
                                       ],
-                                      "key": "tool-window-tabs-git.commit-window",
-                                      "name": "Commit"
+                                      "key": "tool-window-title-git.commit-window"
                                     },
                                     {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "role": "button",
-                                      "key": "tool-window-hide-git.commit-window",
-                                      "name": "Hide"
-                                    }
-                                  ],
-                                  "key": "tool-window-title-git.commit-window"
-                                },
-                                {
-                                  "role": "group",
-                                  "children": [
-                                    {
-                                      "role": "toolbar",
+                                      "role": "group",
                                       "children": [
                                         {
-                                          "actions": [
-                                            "click",
-                                            "focus"
+                                          "role": "toolbar",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.refresh-commit-window",
+                                              "name": "Refresh"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.rollback",
+                                              "name": "Rollback…"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.show-commit-diff",
+                                              "name": "Show Diff"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.shelve",
+                                              "name": "Shelve Changes…"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "states": [
+                                                "unchecked"
+                                              ],
+                                              "key": "git.group-changes-by-directory",
+                                              "name": "Group by Directory",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.select-opened-file-in-changes",
+                                              "name": "Select Opened File"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.expand-all-in-commit-window",
+                                              "name": "Expand All"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.collapse-all-in-commit-window",
+                                              "name": "Collapse All"
+                                            }
                                           ],
-                                          "role": "button",
-                                          "key": "git.refresh-commit-window",
-                                          "name": "Refresh"
+                                          "key": "commit-toolbar",
+                                          "name": "Actions of the changes"
                                         },
                                         {
-                                          "actions": [
-                                            "click",
-                                            "focus"
+                                          "role": "group",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "focus",
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
+                                              ],
+                                              "states": [
+                                                "clips"
+                                              ],
+                                              "children": [
+                                                {
+                                                  "actions": [
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "setSize": 3,
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "context-menu",
+                                                        "collapse",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "expanded",
+                                                        "unselected"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "button",
+                                                          "key": "commit-arrow:section:changes"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "commit-check:section:changes",
+                                                          "name": "In the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "Changes"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "2 files"
+                                                        }
+                                                      ],
+                                                      "key": "commit-row:section:changes",
+                                                      "level": 1,
+                                                      "name": "Changes",
+                                                      "position": 1,
+                                                      "role": "tree-item"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "context-menu",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "unselected"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "commit-check:file:README.md",
+                                                          "name": "In the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "README.md"
+                                                        }
+                                                      ],
+                                                      "description": "Modified",
+                                                      "key": "commit-row:file:README.md",
+                                                      "level": 2,
+                                                      "name": "README.md",
+                                                      "position": 2,
+                                                      "role": "tree-item"
+                                                    },
+                                                    {
+                                                      "actions": [
+                                                        "click",
+                                                        "context-menu",
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "states": [
+                                                        "selected"
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "states": [
+                                                            "checked"
+                                                          ],
+                                                          "key": "commit-check:file:src%2Fgreet.ts",
+                                                          "name": "In the commit",
+                                                          "role": "check-box"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "greet.ts"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "src"
+                                                        }
+                                                      ],
+                                                      "description": "Modified, src",
+                                                      "key": "commit-row:file:src%2Fgreet.ts",
+                                                      "level": 2,
+                                                      "name": "greet.ts",
+                                                      "position": 3,
+                                                      "role": "tree-item"
+                                                    }
+                                                  ],
+                                                  "key": "commit-changes-rows",
+                                                  "role": "group"
+                                                }
+                                              ],
+                                              "key": "commit-changes",
+                                              "name": "Changes to commit",
+                                              "role": "tree"
+                                            }
                                           ],
-                                          "role": "button",
-                                          "key": "git.rollback",
-                                          "name": "Rollback…"
+                                          "key": "commit-changes-scroll-area"
                                         },
                                         {
-                                          "actions": [
-                                            "click",
-                                            "focus"
+                                          "states": [
+                                            "live-polite"
                                           ],
-                                          "role": "button",
-                                          "key": "git.show-commit-diff",
-                                          "name": "Show Diff"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "focus"
-                                          ],
-                                          "role": "button",
-                                          "key": "git.shelve",
-                                          "name": "Shelve Changes…"
+                                          "key": "commit-count",
+                                          "name": "2 of 2 files chosen",
+                                          "role": "status"
                                         },
                                         {
                                           "actions": [
@@ -298,293 +543,79 @@
                                           "states": [
                                             "unchecked"
                                           ],
-                                          "key": "git.group-changes-by-directory",
-                                          "name": "Group by Directory",
-                                          "role": "button"
+                                          "description": "Replace the last commit with the chosen changes and the message",
+                                          "key": "commit-amend",
+                                          "name": "Amend",
+                                          "role": "check-box"
                                         },
                                         {
-                                          "actions": [
-                                            "click",
-                                            "focus"
-                                          ],
-                                          "role": "button",
-                                          "key": "git.select-opened-file-in-changes",
-                                          "name": "Select Opened File"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "focus"
-                                          ],
-                                          "role": "button",
-                                          "key": "git.expand-all-in-commit-window",
-                                          "name": "Expand All"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click",
-                                            "focus"
-                                          ],
-                                          "role": "button",
-                                          "key": "git.collapse-all-in-commit-window",
-                                          "name": "Collapse All"
-                                        }
-                                      ],
-                                      "key": "commit-toolbar",
-                                      "name": "Actions of the changes"
-                                    },
-                                    {
-                                      "role": "group",
-                                      "children": [
-                                        {
-                                          "actions": [
-                                            "focus",
-                                            "scroll-up",
-                                            "scroll-down",
-                                            "set-scroll-offset"
-                                          ],
-                                          "states": [
-                                            "clips"
-                                          ],
+                                          "role": "group",
                                           "children": [
                                             {
                                               "actions": [
-                                                "scroll-into-view"
+                                                "scroll-up",
+                                                "scroll-down",
+                                                "set-scroll-offset"
                                               ],
-                                              "setSize": 3,
+                                              "states": [
+                                                "clips"
+                                              ],
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "click",
-                                                    "context-menu",
-                                                    "collapse",
+                                                    "focus",
+                                                    "set-value",
+                                                    "replace-selected-text",
+                                                    "set-text-selection",
                                                     "scroll-into-view"
                                                   ],
-                                                  "states": [
-                                                    "expanded",
-                                                    "unselected"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "button",
-                                                      "key": "commit-arrow:section:changes"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "states": [
-                                                        "checked"
-                                                      ],
-                                                      "key": "commit-check:section:changes",
-                                                      "name": "In the commit",
-                                                      "role": "check-box"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "Changes"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "2 files"
-                                                    }
-                                                  ],
-                                                  "key": "commit-row:section:changes",
-                                                  "level": 1,
-                                                  "name": "Changes",
-                                                  "position": 1,
-                                                  "role": "tree-item"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "context-menu",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "unselected"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "states": [
-                                                        "checked"
-                                                      ],
-                                                      "key": "commit-check:file:README.md",
-                                                      "name": "In the commit",
-                                                      "role": "check-box"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "README.md"
-                                                    }
-                                                  ],
-                                                  "description": "Modified",
-                                                  "key": "commit-row:file:README.md",
-                                                  "level": 2,
-                                                  "name": "README.md",
-                                                  "position": 2,
-                                                  "role": "tree-item"
-                                                },
-                                                {
-                                                  "actions": [
-                                                    "click",
-                                                    "context-menu",
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "states": [
-                                                    "selected"
-                                                  ],
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "states": [
-                                                        "checked"
-                                                      ],
-                                                      "key": "commit-check:file:src%2Fgreet.ts",
-                                                      "name": "In the commit",
-                                                      "role": "check-box"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "greet.ts"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "name": "src"
-                                                    }
-                                                  ],
-                                                  "description": "Modified, src",
-                                                  "key": "commit-row:file:src%2Fgreet.ts",
-                                                  "level": 2,
-                                                  "name": "greet.ts",
-                                                  "position": 3,
-                                                  "role": "tree-item"
+                                                  "value": "",
+                                                  "key": "commit-message",
+                                                  "name": "Commit message",
+                                                  "placeholder": "Commit message",
+                                                  "role": "multiline-text-input"
                                                 }
                                               ],
-                                              "key": "commit-changes-rows",
-                                              "role": "group"
+                                              "key": "commit-message-place",
+                                              "role": "scroll-view"
                                             }
                                           ],
-                                          "key": "commit-changes",
-                                          "name": "Changes to commit",
-                                          "role": "tree"
-                                        }
-                                      ],
-                                      "key": "commit-changes-scroll-area"
-                                    },
-                                    {
-                                      "states": [
-                                        "live-polite"
-                                      ],
-                                      "key": "commit-count",
-                                      "name": "2 of 2 files chosen",
-                                      "role": "status"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click",
-                                        "focus"
-                                      ],
-                                      "states": [
-                                        "unchecked"
-                                      ],
-                                      "description": "Replace the last commit with the chosen changes and the message",
-                                      "key": "commit-amend",
-                                      "name": "Amend",
-                                      "role": "check-box"
-                                    },
-                                    {
-                                      "role": "group",
-                                      "children": [
+                                          "key": "commit-message-place-scroll-area"
+                                        },
                                         {
                                           "actions": [
-                                            "scroll-up",
-                                            "scroll-down",
-                                            "set-scroll-offset"
+                                            "click",
+                                            "focus"
                                           ],
-                                          "states": [
-                                            "clips"
+                                          "role": "button",
+                                          "key": "commit-commit",
+                                          "name": "Commit"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
                                           ],
-                                          "children": [
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "focus",
-                                                "set-value",
-                                                "replace-selected-text",
-                                                "set-text-selection",
-                                                "scroll-into-view"
-                                              ],
-                                              "value": "",
-                                              "key": "commit-message",
-                                              "name": "Commit message",
-                                              "placeholder": "Commit message",
-                                              "role": "multiline-text-input"
-                                            }
-                                          ],
-                                          "key": "commit-message-place",
-                                          "role": "scroll-view"
+                                          "role": "button",
+                                          "key": "commit-and-push",
+                                          "name": "Commit and Push"
                                         }
                                       ],
-                                      "key": "commit-message-place-scroll-area"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click",
-                                        "focus"
-                                      ],
-                                      "role": "button",
-                                      "key": "commit-commit",
-                                      "name": "Commit"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click",
-                                        "focus"
-                                      ],
-                                      "role": "button",
-                                      "key": "commit-and-push",
-                                      "name": "Commit and Push"
+                                      "key": "git-commit-window"
                                     }
                                   ],
-                                  "key": "git-commit-window"
+                                  "key": "tool-window-git.commit-window",
+                                  "name": "Commit"
                                 }
                               ],
-                              "key": "tool-window-git.commit-window",
-                              "name": "Commit"
+                              "key": "place-left"
                             }
                           ],
-                          "key": "place-left"
+                          "key": "place-left-island"
                         }
                       ],
-                      "key": "place-left-island"
+                      "key": "side-left"
                     },
                     {
                       "role": "splitter",
@@ -1085,6 +1116,30 @@
                 }
               ],
               "key": "islands"
+            },
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-right-top"
+                }
+              ],
+              "key": "stripe-right"
             }
           ],
           "key": "body"

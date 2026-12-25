@@ -1262,6 +1262,18 @@ keys = "cmd-shift-n"
 command = "local-history.show-project"
 keys = "alt-shift-c"
 
+# --- The tool windows (docs/decisions/0188).
+
+# OpenIDEA, MaximizeToolWindow (see NOTICE).
+[[bindings]]
+command = "ui.maximize-tool-window"
+keys = "cmd-shift-'"
+
+# OpenIDEA, RestoreDefaultLayout (see NOTICE).
+[[bindings]]
+command = "ui.restore-layout"
+keys = "shift-f12"
+
 # --- The trees and the lists of the tool windows (docs/decisions/0189).
 
 # The key of the reference (U35): the directories above a file.

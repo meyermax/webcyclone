@@ -70,8 +70,8 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
         pinned = 0;
     }
     let around = match room::layout(editor) {
-        Layout::Scroll | Layout::Squeeze if pinned == 0 => around.h(look::TAB_BAR_HEIGHT),
-        _ => around.min_h(look::TAB_BAR_HEIGHT),
+        Layout::Scroll | Layout::Squeeze if pinned == 0 => around.h(s.look.measures().title),
+        _ => around.min_h(s.look.measures().title),
     }
     .center_y()
     .fill(s.look.color(ColorRole::TabBarBackground))
@@ -107,10 +107,13 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     let others = row().w_full().center_y();
     let others = match room::layout(editor) {
         Layout::Rows => others,
-        _ => others.h(look::TAB_BAR_HEIGHT),
+        _ => others.h(s.look.measures().title),
     }
     .children(room::view(s, bar, tabs.split_off(pinned), inset));
-    let rows = col().w_full().child(room::rows(tabs, inset)).child(others);
+    let rows = col()
+        .w_full()
+        .child(room::rows(tabs, inset, s.look.measures().title))
+        .child(others);
     drag::bar(bar, around.child(rows))
 }
 
@@ -174,7 +177,7 @@ fn tab_element(
         false => (Color::TRANSPARENT, Color::TRANSPARENT),
     };
     // The button has some room around it, the other end of the tab has its padding.
-    let padding = look::TAB_PADDING;
+    let padding = look.measures().tab_padding;
     let (left, right, before, after) = match looks.cross {
         // A pin says that the tab is pinned.
         Cross::Hidden if !is_pinned => (padding, padding, None, None),
