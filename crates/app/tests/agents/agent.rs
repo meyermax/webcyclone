@@ -1172,3 +1172,48 @@ fn l35_lg125_a_request_about_the_code() {
     assert_eq!(labels[0], "Explain Code");
     assert_eq!(labels[6..], ["Count", "Ask…"]);
 }
+
+/// L39, LG-137, LG-148: Codex starts in a tab with the server of MCP of this process for this session and this project only;
+/// one that takes no server for a session starts as it is; a name that is not known starts nothing.
+#[test]
+fn l39_lg137_another_agent_in_a_tab() {
+    use webcyclone_builtin_agent::{NAME, START_OTHER};
+    let profile = Profile::new();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    let project_before = files_of(&profile.project());
+    let start = |name: &str| {
+        let arguments = vec![Argument::new(NAME, name.to_owned())];
+        running.execute_by_person(START_OTHER, arguments);
+    };
+    start("codex");
+    running.until("Codex starts", |running| tabs(running) == ["Codex"]);
+    let (command, _) = played().running().pop().unwrap();
+    let arguments = command.arguments.join(" ");
+    let root = profile.project().canonicalize().unwrap();
+    for words in [
+        "mcp_servers.webcyclone.command=",
+        "mcp_servers.webcyclone.args=",
+        BINARY,
+        root.to_str().unwrap(),
+    ] {
+        assert!(arguments.contains(words), "{words}: {arguments}");
+    }
+    let named = |command: &ProcessCommand| {
+        let mut variables = command.environment.iter();
+        variables.any(|one| one.name == "WEBCYCLONE_AGENT" && one.value.as_deref() == Some("codex"))
+    };
+    assert!(named(&command), "{command:?}");
+
+    start("gemini");
+    running.until("Gemini starts", |running| tabs(running).len() == 2);
+    let (command, _) = played().running().pop().unwrap();
+    assert!(!command.arguments.join(" ").contains("mcp"), "{command:?}");
+    start("another");
+    assert_eq!(commands_run(&running), 2);
+    assert_eq!(
+        files_of(&profile.project()),
+        project_before,
+        "nothing in the project"
+    );
+}
