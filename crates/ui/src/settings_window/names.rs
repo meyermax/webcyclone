@@ -13,6 +13,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "ui.presentation-zoom" => t!("settings_names.ui_presentation_zoom"),
         "ui.presentation-assistant" => t!("settings_names.ui_presentation_assistant"),
         "ui.status-bar" => t!("settings_names.ui_status_bar"),
+        "ui.quiet-notifications" => t!("settings_names.ui_quiet_notifications"),
         "ui.hidden-status-widgets" => t!("settings_names.ui_hidden_status_widgets"),
         "ui.double-tap-interval" => t!("settings_names.ui_double_tap_interval"),
         "ui.recent-files-first" => t!("settings_names.ui_recent_files_first"),

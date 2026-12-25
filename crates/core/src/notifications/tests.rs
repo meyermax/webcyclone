@@ -236,3 +236,33 @@ fn u12_the_history_is_read_and_forgotten() {
     store.forget(latest);
     assert_eq!(store.past("en").len(), 1);
 }
+
+/// U40: a kind the person does not want on the screen is in the history only; when it comes back, the old one does not.
+#[test]
+fn u40_a_quiet_kind_is_in_the_history_only() {
+    let store = NotificationStore::new(registry());
+    store.set_quiet(BTreeSet::from(["a.missing".to_owned()]));
+    store.show("a.missing".into(), version("7")).unwrap();
+    store.show("a.update".into(), version("7")).unwrap();
+    let on_the_screen = |store: &NotificationStore| -> Vec<String> {
+        store.shown("en").into_iter().map(|it| it.id).collect()
+    };
+    assert_eq!(on_the_screen(&store), ["a.update"]);
+    let past = store.past("en");
+    let past: Vec<_> = past
+        .iter()
+        .map(|past| (past.notification.id.as_str(), past.shown))
+        .collect();
+    assert_eq!(past, [("a.update", true), ("a.missing", false)]);
+    // The same again is no news.
+    store.show("a.missing".into(), version("7")).unwrap();
+    assert_eq!(store.past("en").len(), 2);
+
+    let mut updates = store.subscribe();
+    store.set_quiet(BTreeSet::from(["a.update".to_owned()]));
+    let changed = updates.try_next();
+    assert!(changed.contains("a.missing") && changed.contains("a.update"));
+    assert!(on_the_screen(&store).is_empty());
+    store.show("a.missing".into(), version("7")).unwrap();
+    assert_eq!(on_the_screen(&store), ["a.missing"]);
+}

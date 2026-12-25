@@ -4,18 +4,26 @@ use std::sync::atomic::Ordering;
 
 use rune::Runtime;
 use webcyclone_core::{
-    HIDES_AFTER,
-    api::{diagnostics::Severity, notifications::Notifications as _},
+    HIDES_AFTER, SettingsLayer,
+    api::{
+        diagnostics::Severity, notifications::Notifications as _, settings::Settings as _,
+        values::Value,
+    },
 };
 
 use super::{command, error, opened, plugin, with_t};
 use crate::{
     shell::{
         cards,
-        history::{self, CLEAR_KEY, Entry, TOGGLE, UNREAD_KEY, WINDOW, action_key, remove_key},
+        history::{
+            self, CLEAR_KEY, Entry, KINDS_TAB, TOGGLE, UNREAD_KEY, WINDOW, action_key,
+            kinds::{How, SETTING, choice_key},
+            remove_key,
+        },
         stripes,
     },
     testing::{click, element, element_text, settle, wait_until},
+    tool_windows::content_tab_key,
     window::State,
 };
 
@@ -168,4 +176,110 @@ fn u12_the_messages_of_the_window_are_in_the_history() {
     let key = entry(&rt.state, "error f").source.key();
     let drawn = element_text(&rt, &key).unwrap();
     assert!(drawn.contains("Just now"), "{drawn}");
+}
+
+/// U40, UI-87: the tab Kinds chooses how a kind is heard of: only in the window, or nowhere; the setting is the person's, so
+/// the one of a project silences nothing.
+#[test]
+fn u40_a_kind_is_only_in_the_window_or_nowhere() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let store = rt.state.project.as_ref().unwrap().services.clone();
+    let store = store.notifications;
+    command(&mut rt, TOGGLE);
+    click(&mut rt, &content_tab_key(WINDOW, KINDS_TAB));
+    settle(&mut rt, 2);
+    let kind = element_text(&rt, "notification-kind-t.info").unwrap();
+    assert!(kind.contains("Pushed … commits"), "{kind}");
+    let checked = |rt: &Runtime<State>, how: How| {
+        let choice = element_text(rt, &choice_key("t.info", how)).unwrap();
+        choice.contains("checked")
+    };
+    assert!(checked(&rt, How::Card) && !checked(&rt, How::Window));
+
+    let choose = |rt: &mut Runtime<State>, how: How, line: &str| {
+        click(rt, &choice_key("t.info", how));
+        let value = Value::Texts(vec![line.to_owned()]);
+        wait_until(rt, "the setting", |s| {
+            let settings = &s.project.as_ref().unwrap().settings;
+            settings.get(SETTING.into()).as_ref() == Ok(&value)
+        });
+        settle(rt, 2);
+        assert!(checked(rt, how));
+    };
+    choose(&mut rt, How::Window, "t.info: window");
+    command(&mut rt, TOGGLE);
+    store.show("t.info".into(), Vec::new()).unwrap();
+    wait_until(&mut rt, "it is in the history", |s| entries(s).len() == 1);
+    settle(&mut rt, 2);
+    assert!(rt.state.shell.cards.notifications.is_empty(), "no card");
+    assert_eq!(unread(&rt), Some(Severity::Information));
+
+    command(&mut rt, TOGGLE);
+    choose(&mut rt, How::Off, "t.info: off");
+    wait_until(&mut rt, "nowhere", |s| entries(s).is_empty());
+    assert_eq!(unread(&rt), None);
+
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let of_the_project = Value::Texts(vec!["t.install: off".into()]);
+    let call = settings.set(SettingsLayer::Project, SETTING, of_the_project);
+    call.unwrap().detach();
+    wait_until(&mut rt, "the value of the project", |s| {
+        let settings = &s.project.as_ref().unwrap().settings;
+        settings.origin(SETTING) == Ok(Some(SettingsLayer::Project))
+    });
+    store.show("t.install".into(), Vec::new()).unwrap();
+    wait_until(&mut rt, "its card", |s| {
+        s.shell.cards.notifications.len() == 1
+    });
+}
+
+/// U40, UI-89: the commands close the card at the top, or all of them; what they said stays in the history.
+#[test]
+fn u40_the_cards_are_closed_by_commands() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let services = rt.state.project.as_ref().unwrap().services.clone();
+    let messages = rt.state.project.as_ref().unwrap().messages.clone();
+    services
+        .notifications
+        .show("t.info".into(), Vec::new())
+        .unwrap();
+    services
+        .notifications
+        .show("t.install".into(), Vec::new())
+        .unwrap();
+    messages.not_used(vec![error("a")]);
+    wait_until(&mut rt, "the cards", |s| {
+        s.shell.cards.notifications.len() == 2 && s.shell.cards.not_used.len() == 1
+    });
+    command(&mut rt, cards::CLOSE_FIRST);
+    assert!(
+        rt.state.shell.cards.not_used.is_empty(),
+        "the one at the top"
+    );
+    assert_eq!(rt.state.shell.cards.notifications.len(), 2);
+    command(&mut rt, cards::CLOSE_FIRST);
+    let left: Vec<&str> = rt
+        .state
+        .shell
+        .cards
+        .notifications
+        .iter()
+        .map(|it| &*it.id)
+        .collect();
+    assert_eq!(left, ["t.install"]);
+    services
+        .notifications
+        .show("t.info".into(), Vec::new())
+        .unwrap();
+    messages.command_failed(error("b"));
+    wait_until(&mut rt, "one more of each", |s| {
+        s.shell.cards.notifications.len() == 2 && s.shell.cards.commands.len() == 1
+    });
+    command(&mut rt, cards::CLOSE_ALL);
+    let cards = &rt.state.shell.cards;
+    assert!(cards.notifications.is_empty() && cards.commands.is_empty());
+    assert_eq!(entries(&rt.state).len(), 5);
+    assert_eq!(unread(&rt), None);
 }

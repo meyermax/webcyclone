@@ -51,6 +51,8 @@ struct State {
     /// Counts every call of `show`, also of one with the same arguments.
     shows: u64,
     history: VecDeque<Past>,
+    /// The kinds the person does not want on the screen.
+    quiet: BTreeSet<String>,
     subscribers: Subscribers<String>,
 }
 
@@ -137,7 +139,8 @@ impl NotificationStore {
         shown.sort_by_key(|(_, shown)| shown.number);
         let shown = shown
             .into_iter()
-            .filter_map(|(id, shown)| self.to_draw(*id, &shown.arguments, shown.show, locale));
+            .filter_map(|(id, shown)| self.to_draw(*id, &shown.arguments, shown.show, locale))
+            .filter(|shown| !state.quiet.contains(&shown.id));
         shown.collect()
     }
 
@@ -162,7 +165,8 @@ impl NotificationStore {
             let shown = state
                 .shown
                 .get(&past.id)
-                .is_some_and(|shown| shown.show == past.show);
+                .is_some_and(|shown| shown.show == past.show)
+                && !state.quiet.contains(&notification.id);
             Some(PastNotification {
                 notification,
                 plugin: entry.plugin.to_string(),
@@ -175,6 +179,24 @@ impl NotificationStore {
             })
         });
         past.collect()
+    }
+
+    /// The kinds of notifications — their ids — the person does not want on the screen (U40, docs/decisions/0188): they are
+    /// in the history only. What was shown of a kind that comes back to the screen is old, and stays there.
+    pub fn set_quiet(&self, quiet: BTreeSet<String>) {
+        let mut state = lock(&self.state);
+        if state.quiet == quiet {
+            return;
+        }
+        let was_quiet = std::mem::replace(&mut state.quiet, quiet);
+        let back: Vec<String> = was_quiet.difference(&state.quiet).cloned().collect();
+        for id in &back {
+            if let Some(entry) = self.registry.find::<Notification>(id) {
+                state.shown.remove(&entry.id);
+            }
+        }
+        let changed: Vec<String> = state.quiet.difference(&was_quiet).cloned().collect();
+        state.subscribers.notify(back.into_iter().chain(changed));
     }
 
     /// The person closed the notification: it is hidden and read, and what it was about goes on.

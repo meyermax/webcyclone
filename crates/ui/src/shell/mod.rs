@@ -144,6 +144,7 @@ impl Shell {
         shell.sync_shown();
         shell.status.read_items(project);
         shell.status.read_operations(project);
+        shell.history.borrow_mut().read_the_choices(project);
         shell.cards.read_notifications(project);
         shell.history.borrow_mut().refresh(project);
         shell.cards.refused = writes::is_refused();
@@ -344,7 +345,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let status =
         !inboxes.status.drain().is_empty() || points.contains(&ExtensionPoint::StatusItems);
     let notifications = !inboxes.notifications.drain().is_empty()
-        || points.contains(&ExtensionPoint::Notifications);
+        | points.contains(&ExtensionPoint::Notifications)
+        | s.shell.history.borrow_mut().read_the_choices(project);
     let operations = !inboxes.operations.drain().is_empty();
     let writes = !inboxes.writes.drain().is_empty();
     let windows = points.contains(&ExtensionPoint::ToolWindows);
@@ -428,6 +430,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             None
         }
         history::TOGGLE => s.shell.places.toggle(history::WINDOW, true),
+        cards::CLOSE_FIRST | cards::CLOSE_ALL => {
+            cards::close(s, command == cards::CLOSE_ALL);
+            None
+        }
         _ if status_widgets::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) => return Done::Did(Ok(())),
         _ => return Done::NotMine(args),

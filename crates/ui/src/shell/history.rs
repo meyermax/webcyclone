@@ -5,8 +5,10 @@
 //! The notifications are kept by the core (`NotificationStore`), the messages of the window — a command that did not work,
 //! what is not used — here. Neither is written to the disk: the history lasts as long as the window of the project.
 
+pub mod kinds;
+
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::VecDeque,
     rc::Rc,
     time::{Duration, SystemTime},
@@ -19,14 +21,16 @@ use webcyclone_core::{
     api::{
         commands::Command,
         diagnostics::Severity,
+        errors::ApiError,
         icons::Icon,
         manifest::Contribution,
         theme::ColorRole,
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     },
 };
-use webcyclone_view_api::{Look, NativeView, NativeViews};
+use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, NativeViews};
 
+use self::kinds::{How, Kind, Quiet};
 use crate::{
     icons,
     messages::{Message, MessageKind, error_line},
@@ -47,13 +51,16 @@ pub const TIMELINE_KEY: &str = "notifications-timeline";
 pub const CLEAR_KEY: &str = "notifications-clear-all";
 /// The dot on its button at the edge of the window.
 pub const UNREAD_KEY: &str = "notifications-unread";
+/// The ids of the tabs of its content: what was shown, and how the person hears of each kind (U40).
+pub const HISTORY_TAB: &str = "history";
+pub const KINDS_TAB: &str = "kinds";
 
 const PADDING: f32 = 12.;
 /// The time of an entry is counted from now: the window looks again when the first of them changes.
 const WAKE: WakeKey = WakeKey::new(0x5512_0001);
 
-/// The command and the window, for the plugin `ui`.
-pub(crate) fn contributions() -> [Contribution; 2] {
+/// The command, the window and the setting of the kinds, for the plugin `ui`.
+pub(crate) fn contributions() -> [Contribution; 3] {
     let toggle = Command {
         id: TOGGLE.into(),
         title_key: "commands.toggle_notifications".into(),
@@ -71,7 +78,7 @@ pub(crate) fn contributions() -> [Contribution; 2] {
         open_at_start: false,
         actions: Vec::new(),
     };
-    [toggle.into(), window.into()]
+    [toggle.into(), window.into(), kinds::contribution()]
 }
 
 /// Whose an entry is.
@@ -133,11 +140,26 @@ pub struct History {
     /// The latest last, at most [`HISTORY`].
     said: VecDeque<Said>,
     last: u64,
+    /// The kinds that are no cards, as the setting says.
+    quiet: Quiet,
+    kinds: Vec<Kind>,
     /// Grows with every change.
     version: u64,
 }
 
 impl History {
+    /// Reads how the person hears of the kinds. Whether it changed.
+    pub(super) fn read_the_choices(&mut self, project: &Project) -> bool {
+        let quiet = kinds::quiet(&project.settings);
+        if quiet == self.quiet {
+            return false;
+        }
+        let ids = quiet.keys().cloned().collect();
+        project.services.notifications.set_quiet(ids);
+        self.quiet = quiet;
+        true
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
@@ -188,7 +210,11 @@ impl History {
     /// Reads the notifications of the project again. Whether something changed.
     pub(super) fn refresh(&mut self, project: &Project) -> bool {
         let past = project.services.notifications.past(&rust_i18n::locale());
-        let notifications = past.into_iter().map(|past| {
+        let past = past.into_iter().filter(|past| {
+            let how = self.quiet.get(&past.notification.id);
+            how != Some(&How::Off)
+        });
+        let notifications = past.map(|past| {
             let shown = past.notification;
             let actions = match past.can_act {
                 true => shown.actions,
@@ -228,9 +254,10 @@ impl History {
         });
         let mut entries: Vec<Entry> = notifications.chain(said).collect();
         entries.sort_by_key(|entry| std::cmp::Reverse(entry.at));
-        let changed = entries != self.entries;
+        let kinds = kinds::all(project, &self.quiet);
+        let changed = entries != self.entries || kinds != self.kinds;
         if changed {
-            self.entries = entries;
+            (self.entries, self.kinds) = (entries, kinds);
             self.version += 1;
         }
         changed
@@ -333,6 +360,7 @@ pub(crate) fn views(history: &Rc<RefCell<History>>) -> NativeViews {
     views.add(WINDOW, move |_| {
         Box::new(View {
             history: history.clone(),
+            has_kinds: Cell::default(),
             drawn: RefCell::default(),
         })
     });
@@ -341,22 +369,19 @@ pub(crate) fn views(history: &Rc<RefCell<History>>) -> NativeViews {
 
 struct View {
     history: Rc<RefCell<History>>,
-    /// The version of the history that was drawn last, and how old its entries were.
-    drawn: RefCell<(u64, Vec<Age>)>,
+    /// The tab of the kinds is shown.
+    has_kinds: Cell<bool>,
+    /// The version of the history that was drawn last, and how old its entries were; `None`: it has to be drawn.
+    drawn: RefCell<Option<(u64, Vec<Age>)>>,
 }
 
-impl NativeView for View {
-    fn title(&self) -> String {
-        t!("notifications.title").into_owned()
-    }
-
-    fn view(&self, look: &Look) -> El {
-        let history = self.history.borrow();
-        let ages = history.ages(SystemTime::now());
-        let entries = history.entries.iter().zip(&ages);
+impl View {
+    /// What was shown, or that nothing was.
+    fn list(&self, history: &History, ages: &[Age], look: &Look) -> El {
+        let entries = history.entries.iter().zip(ages);
         let (suggestions, timeline): (Vec<_>, Vec<_>) =
             entries.partition(|(entry, _)| entry.is_suggestion);
-        let mut list = col().key(LIST_KEY).role("list").w_full().pb(PADDING);
+        let mut list = col().key(LIST_KEY).role("list");
         if history.entries.is_empty() {
             let nothing = t!("notifications.nothing").into_owned();
             let nothing = text(nothing.clone())
@@ -384,25 +409,79 @@ impl NativeView for View {
             list = list.child(heading);
             list = list.children(timeline.into_iter().map(|it| entry(it, look)));
         }
-        *self.drawn.borrow_mut() = (history.version, ages);
-        let list = list.h_full().min_h(0.).scroll(ScrollSpec::default());
-        scroll_bars::down(list, look).w_full().h_full().min_h(0.)
-    }
-
-    fn poll(&self, _now: f64) -> bool {
-        let history = self.history.borrow();
-        let (version, ages) = &*self.drawn.borrow();
-        history.version != *version || history.ages(SystemTime::now()) != *ages
+        list
     }
 }
 
-fn heading(key: &'static str, title: &str, look: &Look) -> El {
+impl NativeView for View {
+    fn title(&self) -> String {
+        t!("notifications.title").into_owned()
+    }
+
+    fn view(&self, look: &Look) -> El {
+        let history = self.history.borrow();
+        let ages = history.ages(SystemTime::now());
+        let content = match self.has_kinds.get() {
+            true => col()
+                .key(KINDS_TAB)
+                .children(kinds::view(&history.kinds, look)),
+            false => self.list(&history, &ages, look),
+        };
+        *self.drawn.borrow_mut() = Some((history.version, ages));
+        let content = content
+            .w_full()
+            .h_full()
+            .min_h(0.)
+            .pb(PADDING)
+            .scroll(ScrollSpec::default());
+        scroll_bars::down(content, look).w_full().h_full().min_h(0.)
+    }
+
+    fn poll(&self, _now: f64) -> bool {
+        let drawn = self.drawn.borrow();
+        let Some((version, ages)) = &*drawn else {
+            return true;
+        };
+        let history = self.history.borrow();
+        history.version != *version || history.ages(SystemTime::now()) != *ages
+    }
+
+    fn content_tabs(&self) -> Option<ContentTabs> {
+        let tab = |id: &str, label: String| ContentTab {
+            id: id.into(),
+            label,
+        };
+        let tabs = vec![
+            tab(HISTORY_TAB, t!("notifications.history").into_owned()),
+            tab(KINDS_TAB, t!("notifications.kinds").into_owned()),
+        ];
+        let selected = match self.has_kinds.get() {
+            true => KINDS_TAB,
+            false => HISTORY_TAB,
+        };
+        Some(ContentTabs {
+            tabs,
+            selected: selected.into(),
+        })
+    }
+
+    fn select_tab(&self, id: &str) -> Result<(), ApiError> {
+        if ![HISTORY_TAB, KINDS_TAB].contains(&id) {
+            return Err(webcyclone_view_api::not_open(&format!("tab {id}")));
+        }
+        self.has_kinds.set(id == KINDS_TAB);
+        *self.drawn.borrow_mut() = None;
+        Ok(())
+    }
+}
+
+fn heading(key: impl Into<String>, title: &str, look: &Look) -> El {
     let title = text(title.to_owned())
         .role("heading")
         .font(TextStyle::new(12., 600.))
         .color(look.muted());
     row()
-        .key(key)
+        .key(key.into())
         .w_full()
         .h(32.)
         .px(PADDING)

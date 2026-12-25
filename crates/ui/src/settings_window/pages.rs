@@ -175,6 +175,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
             ),
             ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
+            ("notifications", &["ui.quiet-notifications"]),
         ],
     ),
     (
@@ -605,6 +606,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "agents" => t!("settings_groups.agents"),
         "status-bar" => t!("settings_groups.status_bar"),
         "presentation" => t!("settings_groups.presentation"),
+        "notifications" => t!("settings_groups.notifications"),
         "mouse" => t!("settings_groups.mouse"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),
@@ -636,7 +638,11 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 }
 
 /// The settings that count in the file of the person only: a file of a project says nothing about them.
-const ONLY_YOURS: &[&str] = &["app.reopen-projects", "app.control-api"];
+const ONLY_YOURS: &[&str] = &[
+    "app.reopen-projects",
+    "app.control-api",
+    "ui.quiet-notifications",
+];
 
 pub fn is_only_yours(key: &str) -> bool {
     ONLY_YOURS.contains(&key)
