@@ -782,6 +782,8 @@ fn g29_gt185_the_notes_of_the_person() {
     assert!(found(&window.rt, &delete_key(1)).is_none());
     assert!(found(&window.rt, &resolve_key("d1")).is_none());
     click(&mut window.rt, &edit_key(2));
+    // What stood under the note moves down to give the field its place: a person does not press before that.
+    settle(&mut window.rt, 60);
     assert_eq!(element(&window.rt, COMMENT).text.as_deref(), Some("So"));
     assert!(found(&window.rt, SAY_LATER).is_none(), "it is said already");
     window.type_text("!");
