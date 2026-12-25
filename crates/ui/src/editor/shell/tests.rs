@@ -6,14 +6,15 @@ use std::{fs, os::unix::fs::PermissionsExt as _};
 use rune::{Key, Runtime};
 use webcyclone_core::api::diagnostics::{Diagnostic, Severity};
 
-use super::plugin::EXPLAIN;
+use super::plugin::{EXPLAIN, LANGUAGE};
 use crate::{
     editor::{
         language::tests::{answered, press, put_caret},
         menu::view::items,
+        runs::{launch::Phase, margin::mark_key},
         tests::{front_text, open, until_text, window},
     },
-    testing::{TestProject, press_keys, select, settle, wait_until},
+    testing::{TestProject, click, element, press_keys, select, settle, wait_until},
     window::State,
 };
 
@@ -132,4 +133,27 @@ fn l25_lg072_the_menu_explains_a_command() {
     assert!(has(&rt));
     open(&mut rt, "a.ts");
     assert!(!has(&rt));
+}
+
+/// L25, RN-21: the arrow before the first line runs the script; the settings of a shell have none.
+#[test]
+fn l25_rn21_the_arrow_of_a_script() {
+    let project = TestProject::new()
+        .file(FILE, "#!/bin/sh\nexit 3\n")
+        .file(".bashrc", "a=1\n");
+    let mut rt = window(&project);
+    open(&mut rt, ".bashrc");
+    assert_eq!(rt.state.editor.front().unwrap().language, LANGUAGE);
+    assert!(rt.find(&mark_key(0)).is_none());
+    open(&mut rt, FILE);
+    let label = |rt: &Runtime<State>| element(rt, &mark_key(0)).label.clone().unwrap();
+    assert_eq!(label(&rt), "Run “deploy.sh”");
+    click(&mut rt, &mark_key(0));
+    wait_until(&mut rt, "the end of the script", |s| {
+        let launches = s.project.as_ref().unwrap().runs.launches.lock();
+        let mut all = launches.all().iter();
+        all.any(|it| it.name == "deploy.sh" && matches!(it.phase, Phase::Over(Some(3))))
+    });
+    settle(&mut rt, 2);
+    assert_eq!(label(&rt), "Run “deploy.sh”: failed the last time");
 }
