@@ -71,36 +71,27 @@ thread_local! {
     pub(super) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How the lines are broken: as the field does it.
+/// What the settings, the place and the font want of the rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Measure {
+struct Wanted {
     width: f32,
     style: TextStyle,
     tab_size: usize,
     /// The rows after the first one begin under the first letter of the line.
     is_indented: bool,
+}
+
+/// How the lines are broken: as the field does it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Measure {
+    of: Wanted,
     /// A row has room for so many letters whatever they are.
     fits: usize,
 }
 
-/// What the settings, the place and the font want of the rows.
-#[derive(Clone, Copy, PartialEq)]
-struct Wanted {
-    width: f32,
-    style: TextStyle,
-    tab_size: usize,
-    is_indented: bool,
-}
-
 impl Measure {
-    fn new(
-        Wanted {
-            width,
-            style,
-            tab_size,
-            is_indented,
-        }: Wanted,
-    ) -> Self {
+    fn new(of: Wanted) -> Self {
+        let style = of.style;
         let [narrow, digit, wide] = ["i", "0", "W"].map(|sign| rune::text::advance(sign, style));
         // A font a person chose may have letters of different widths: the widest are less than three digits.
         let cell = match (wide - narrow).abs() < 0.01 {
@@ -108,11 +99,8 @@ impl Measure {
             false => 3. * digit,
         };
         Self {
-            width,
-            style,
-            tab_size,
-            is_indented,
-            fits: (width / cell.max(1.)) as usize,
+            of,
+            fits: (of.width / cell.max(1.)) as usize,
         }
     }
 
@@ -127,14 +115,14 @@ impl Measure {
             let options = RichLayoutOptions::new()
                 .direction(Direction::Ltr)
                 .wrap_anywhere();
-            let rows = rune::text::measure_lines_with(cells, self.style, Some(width), options);
+            let rows = rune::text::measure_lines_with(cells, self.of.style, Some(width), options);
             rows.into_iter().map(|(row, _)| row.start).collect()
         };
-        let mut starts = measured(cells, self.width);
+        let mut starts = measured(cells, self.of.width);
         let indent = self.indent_of(cells);
         if let Some(&second) = starts.get(1).filter(|_| indent > 0.) {
             // The other rows are narrower than the first one.
-            let rest = measured(&cells[second..], self.width - indent);
+            let rest = measured(&cells[second..], self.of.width - indent);
             starts.truncate(1);
             starts.extend(rest.into_iter().map(|start| second + start));
         }
@@ -147,11 +135,11 @@ impl Measure {
     /// How far from the left the rows after the first one of a line of cells begin: under its first letter, and not
     /// behind the middle, as the field has them.
     fn indent_of(&self, cells: &str) -> f32 {
-        if !self.is_indented {
+        if !self.of.is_indented {
             return 0.;
         }
         let blanks = cells.bytes().take_while(|&byte| byte == b' ').count();
-        rune::text::advance(&cells[..blanks], self.style).min(self.width / 2.)
+        rune::text::advance(&cells[..blanks], self.of.style).min(self.of.width / 2.)
     }
 
     /// Where a row of a line of cells begins: `part` is its number in the line, from zero.
@@ -165,14 +153,14 @@ impl Measure {
     fn rows_of(&self, line: &str) -> usize {
         // No letter is wider than its bytes, but a tab is.
         let fits = |line: &str| {
-            line.len() <= self.fits / self.tab_size || {
+            line.len() <= self.fits / self.of.tab_size || {
                 let tabs = line.bytes().filter(|&byte| byte == b'\t').count();
-                line.len() + tabs * (self.tab_size - 1) <= self.fits
+                line.len() + tabs * (self.of.tab_size - 1) <= self.fits
             }
         };
         match fits(line) {
             true => 1,
-            false => self.starts(&cells(line, self.tab_size)).len(),
+            false => self.starts(&cells(line, self.of.tab_size)).len(),
         }
     }
 
@@ -215,12 +203,12 @@ impl Wraps {
 
     /// How wide the field is; `None`: as wide as its longest line.
     pub(in crate::editor) fn width_of_the_field(&self) -> Option<f32> {
-        self.measure.map(|measure| measure.width + 2. * PAD_X)
+        self.measure.map(|measure| measure.of.width + 2. * PAD_X)
     }
 
     /// Whether the field begins the rows after the first one of a line under its first letter.
     pub(in crate::editor) fn is_indented(&self) -> bool {
-        self.measure.is_some_and(|measure| measure.is_indented)
+        self.measure.is_some_and(|measure| measure.of.is_indented)
     }
 
     /// How many rows a line would have without the hints in it.
@@ -443,13 +431,7 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
         }
     });
     let wraps = &tab.parts.code_view.wraps;
-    let now = wraps.measure;
-    let now = now.map(|now| Wanted {
-        width: now.width,
-        style: now.style,
-        tab_size: now.tab_size,
-        is_indented: now.is_indented,
-    });
+    let now = wraps.measure.map(|measure| measure.of);
     let is_same = now == wanted;
     let of = stamp(&tab.parts.code_view.folding);
     if is_same && (wanted.is_none() || wraps.of == Some(of)) {
@@ -566,7 +548,7 @@ impl Tab {
         let Some(measure) = &self.parts.code_view.wraps.measure else {
             return (0..usize::MAX, 0.);
         };
-        let cells = cells(line, measure.tab_size);
+        let cells = cells(line, measure.of.tab_size);
         let starts = measure.starts(&cells);
         let start = starts.get(part).copied().unwrap_or(usize::MAX);
         let end = starts.get(part + 1).copied().unwrap_or(usize::MAX);
