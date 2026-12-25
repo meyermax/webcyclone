@@ -426,6 +426,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     contributions.extend(super::start::settings());
     contributions.extend(super::form::settings());
     contributions.extend(super::checks::contributions());
+    contributions.extend(super::lists::contributions());
     contributions
 }
 
@@ -441,6 +442,9 @@ impl Git {
             return Some(done);
         }
         if let Some(done) = self.amend_command(command, &_args).await {
+            return Some(done);
+        }
+        if let Some(done) = self.lists_command(command, &_args) {
             return Some(done);
         }
         if let Some(done) = self.checks_command(command, &_args) {

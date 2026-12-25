@@ -526,6 +526,7 @@ impl Git {
                 self.read_show_ignored();
                 self.read_without_hooks();
                 self.read_steps();
+                self.read_lists();
                 self.read_previews();
                 self.discover().await;
                 self.state().discovered = true;
@@ -727,7 +728,9 @@ impl Git {
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
         self.commit.set_outside(statuses.outside);
-        self.commit.set_changes(statuses.changes);
+        if self.commit.set_changes(statuses.changes) {
+            self.keep_lists();
+        }
         if let Some(paths) = self.commit.wish_come_true() {
             self.nothing_to_commit(&paths);
         }
@@ -1092,8 +1095,8 @@ mod tests {
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
         // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
         // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40);
-        // Rename of the shelf (G41).
-        assert_eq!(bound, 84);
+        // Rename of the shelf (G41); Set Active, Edit and Move of the changelists (G37).
+        assert_eq!(bound, 90);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

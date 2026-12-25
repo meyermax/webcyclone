@@ -12,6 +12,7 @@ mod checks;
 mod commit;
 mod diff;
 mod files;
+mod lists;
 mod log;
 mod look_c;
 mod message;

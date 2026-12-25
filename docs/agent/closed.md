@@ -260,6 +260,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.clear-stashes` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
 | `git.stash-with-untracked` | opens a field where a person types | git.stash-create with `text`, the message, and `untracked`, true |
 | `git.stash-keep-index` | opens a field where a person types | git.stash-create with `text`, the message, and `keep-index`, true |
+| `git.new-changelist` | opens a field where a person types | git.create-changelist with `text`, the name, and `paths`, one a line |
+| `git.edit-changelist` | opens a field where a person types | git.rename-changelist with `text`, the name, and `list`, its number |
+| `git.move-to-changelist` | opens a list where a person chooses | git.move-files-to-changelist with `list`, its number, and `paths`, one a line |
 | `git.create-patch` | opens a field where a person types | run git diff in a terminal |
 | `git.create-patch-of-file` | opens a field where a person types | run git diff in a terminal |
 | `git.create-patch-of-commit` | opens a field where a person types | run git format-patch in a terminal |

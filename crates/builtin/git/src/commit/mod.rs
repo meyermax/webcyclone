@@ -31,6 +31,7 @@ pub mod choosing;
 pub(crate) mod commands;
 pub mod form;
 pub(crate) mod ignored;
+pub mod lists;
 pub(crate) mod message;
 mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
@@ -244,6 +245,8 @@ pub struct State {
     /// What waits in the repository, such as a merge.
     pub operation: Option<Operation>,
     pub choice: Choice,
+    /// The changelists (G37).
+    pub lists: lists::Lists,
     /// The sections and directories the user collapsed, by the ids of their rows.
     pub collapsed: BTreeSet<String>,
     /// The row the user is on.
@@ -593,14 +596,15 @@ impl Commit {
         }
     }
 
-    /// The changes of a new status.
-    pub fn set_changes(&self, changes: Vec<Change>) {
-        let tree = Arc::new(Tree::new(changes));
+    /// The changes of a new status; whether the files of the lists are others than before (G37).
+    pub fn set_changes(&self, changes: Vec<Change>) -> bool {
         let mut state = self.lock();
-        state.tree = Some(tree);
+        let is_other = state.follow_the_lists(&changes);
+        state.tree = Some(Arc::new(Tree::with_lists(changes, &state.lists)));
         state.repository = Some(true);
         state.follow_the_rollback();
         self.changed(state);
+        is_other
     }
 
     /// The project has no repository (any more).

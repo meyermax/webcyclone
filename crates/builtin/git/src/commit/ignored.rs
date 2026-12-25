@@ -67,16 +67,16 @@ impl State {
         let Some(cursor) = &self.cursor else {
             return Vec::new();
         };
-        let of_a_directory = [Section::Changes, Section::Untracked];
-        let directory = of_a_directory.iter().find_map(|section| {
-            let rest = cursor.strip_prefix("directory:")?;
-            rest.strip_prefix(section.id())?.strip_prefix(':')
-        });
+        let tree = self.tree.clone().unwrap_or_default();
+        // The section of a directory may be gone by now with the last of its files.
+        let first = format!("directory:{}:", Section::Changes.id());
+        let directory = tree
+            .directory_of(cursor)
+            .or_else(|| cursor.strip_prefix(first.as_str()));
         let one = cursor.strip_prefix("file:").or(directory);
         if let Some(path) = one.or(cursor.strip_prefix("ignored:")) {
             return vec![path.to_owned()];
         }
-        let tree = self.tree.clone().unwrap_or_default();
         let changes = tree.changes_under(cursor).into_iter();
         changes.map(|change| change.in_project.clone()).collect()
     }

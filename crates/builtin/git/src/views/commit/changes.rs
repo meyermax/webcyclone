@@ -41,6 +41,7 @@ use crate::{
         checks::{self, Finding, Step},
         commands::CHANGES_KEY,
         form::{REFORMAT, Remark, remarks},
+        lists::{self, Lists},
         message::{EDIT_LAST, HISTORY, TOGGLE_HOOKS},
         selected::{COPY_PATH, COPY_RELATIVE_PATH, DELETE, FOLLOW, PREVIEW},
     },
@@ -109,6 +110,9 @@ struct Can {
     /// The difference follows the selection, and the row is about files (G38).
     previews: bool,
     has_paths: bool,
+    /// The row of a changelist, and whether it has files that can go into another one (G37).
+    of_a_list: Option<OfAList>,
+    can_move: bool,
     /// The row is about changes, and not about what git leaves out (G42).
     has_changes: bool,
     can_delete: bool,
@@ -122,6 +126,12 @@ struct Can {
     without_hooks: bool,
     /// What is done before a commit; `None`: its flags are not shown (G40).
     steps: Option<BTreeSet<Step>>,
+}
+
+/// What a changelist can do.
+struct OfAList {
+    is_active: bool,
+    is_first: bool,
 }
 
 impl Can {
@@ -162,6 +172,14 @@ impl Can {
             previews: state.previews,
             has_paths: !state.paths_at_cursor().is_empty(),
             has_changes: !at_cursor.is_empty(),
+            can_move: at_cursor.iter().any(is_tracked),
+            of_a_list: state.cursor.as_deref().and_then(|cursor| {
+                let list = state.lists.at(cursor)?;
+                (list.row() == cursor).then(|| OfAList {
+                    is_active: state.lists.is_active(list.id),
+                    is_first: list.id == state.lists.all()[0].id,
+                })
+            }),
             can_delete: state.cursor.as_deref().is_some_and(is_ignored)
                 || is_a_row_of_files && at_cursor.iter().any(|it| it.kind != Kind::Deleted),
             add: has_new || state.cursor.as_deref().is_some_and(is_ignored),
@@ -217,7 +235,7 @@ pub(super) fn kind_key(kind: &Kind) -> &'static str {
 pub(super) fn label_of(
     given: &Given,
     row: &Row,
-    tree: &Tree,
+    (tree, lists): (&Tree, &Lists),
     grouped: bool,
 ) -> (String, Option<String>) {
     let files = |count: usize| {
@@ -227,6 +245,20 @@ pub(super) fn label_of(
         }))
     };
     match &row.what {
+        RowKind::Section(Section::Changes) => {
+            let list = lists.at(&row.id);
+            let name = list.map(|list| list.name.clone());
+            let name = name.filter(|name| !name.is_empty());
+            let files = files(row.files);
+            let is_active = list.is_some_and(|list| lists.is_active(list.id));
+            let detail = match lists.are_several() && is_active {
+                true => {
+                    files.map(|files| format!("{files}, {}", given.text("commit.lists.active")))
+                }
+                false => files,
+            };
+            (name.unwrap_or_else(|| given.text("commit.changes")), detail)
+        }
         RowKind::Section(section) => {
             let key = match section {
                 Section::Changes => "commit.changes",
@@ -445,6 +477,22 @@ impl Core {
             item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
             item(SHELVE, "commit.buttons.shelve", can.shelve),
             item(SAVE, "commit.buttons.save", can.has_chosen),
+        ]);
+        lines.push(MenuLine::Separator);
+        lines.extend(can.of_a_list.into_iter().flat_map(|of| {
+            [
+                item(
+                    lists::SET_ACTIVE,
+                    "commit.buttons.set-active",
+                    !of.is_active,
+                ),
+                item(lists::EDIT, "commit.buttons.edit-list", true),
+                item(lists::DELETE, "commit.buttons.delete-list", !of.is_first),
+            ]
+        }));
+        lines.extend([
+            item(lists::MOVE, "commit.buttons.move-to-list", can.can_move),
+            item(lists::NEW, "commit.buttons.new-list", true),
             MenuLine::Separator,
             item(CREATE, "commit.buttons.create-patch", can.has_changes),
             item(COPY, "commit.buttons.copy-patch", can.has_changes),
@@ -478,6 +526,7 @@ struct Drawing {
     look: Look,
     rows: Arc<Rows>,
     tree: Arc<Tree>,
+    lists: Lists,
     cursor: Option<String>,
     grouped: bool,
     locked: bool,
@@ -489,7 +538,7 @@ impl Drawing {
             return row();
         };
         let (given, look) = (&self.given, &self.look);
-        let (label, detail) = label_of(given, shown, &self.tree, self.grouped);
+        let (label, detail) = label_of(given, shown, (&self.tree, &self.lists), self.grouped);
         let (icon, color, description, locked) = match &shown.what {
             RowKind::Section(section) => {
                 let locked = self.locked && *section == Section::Changes;
@@ -549,7 +598,12 @@ impl Drawing {
             icon,
             label,
             color,
-            strong: matches!(shown.what, RowKind::Section(_)),
+            // The active one of several lists stands out.
+            strong: matches!(shown.what, RowKind::Section(_))
+                && self
+                    .lists
+                    .at(&shown.id)
+                    .is_none_or(|list| self.lists.is_active(list.id)),
             detail,
             selected: self.cursor.as_deref() == Some(shown.id.as_str()),
             ..Drawn::default()
@@ -772,6 +826,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
             look: look.clone(),
             rows: state.rows(),
             tree: state.tree.clone().unwrap_or_default(),
+            lists: state.lists.clone(),
             cursor: state.cursor.clone(),
             grouped: state.grouped,
             locked: state.is_locked(),

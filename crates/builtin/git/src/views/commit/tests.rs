@@ -3,6 +3,7 @@
 //! what the rows of this one draw.
 
 mod checks;
+mod lists;
 mod message;
 mod new_files;
 mod patch;
@@ -569,6 +570,11 @@ fn rs2_ui27_the_menu_of_a_row() {
             "git.save-to-shelf",
             "git.create-patch",
             "git.copy-as-patch",
+            "git.set-active-changelist",
+            "git.edit-changelist",
+            "git.delete-changelist",
+            "git.move-to-changelist",
+            "git.new-changelist",
         ];
         menu.retain(|(command, _)| !own.contains(&command.as_str()));
         menu

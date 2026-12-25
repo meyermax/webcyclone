@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree,
-    commit::{checks, choosing, commands as commit, form, message, selected},
+    commit::{checks, choosing, commands as commit, form, lists, message, selected},
     confirm, conflicts,
     diff::commands as diff,
     files,
@@ -178,7 +178,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 37] = [
+pub(crate) const KEYS: [Keys; 40] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -356,6 +356,28 @@ pub(crate) const KEYS: [Keys; 37] = [
         &["cmd-d"],
         &["ctrl-d"],
         Some(IN_THE_SHELF),
+    ),
+    // The changelists (G37, GT-27) have the keys of the reference; the data has no actions for them.
+    keys(
+        lists::SET_ACTIVE,
+        "Set Active Changelist",
+        &["ctrl-space"],
+        &["ctrl-space"],
+        Some(IN_THE_CHANGES),
+    ),
+    keys(
+        lists::EDIT,
+        "Edit Changelist…",
+        &["f2"],
+        &["f2"],
+        Some(IN_THE_CHANGES),
+    ),
+    keys(
+        lists::MOVE,
+        "Move to Another Changelist…",
+        &["cmd-shift-m"],
+        &["alt-shift-m"],
+        Some(IN_THE_CHANGES),
     ),
     // The reference has F2 on an entry of its shelf (G41, GT-62); in the data it is the next problem of an editor.
     keys(

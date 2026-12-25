@@ -1012,6 +1012,22 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "git.stash-create with `text`, the message, and `keep-index`, true",
     ),
+    // The changelists (G37).
+    asks(
+        "git.new-changelist",
+        TYPE,
+        "git.create-changelist with `text`, the name, and `paths`, one a line",
+    ),
+    asks(
+        "git.edit-changelist",
+        TYPE,
+        "git.rename-changelist with `text`, the name, and `list`, its number",
+    ),
+    asks(
+        "git.move-to-changelist",
+        CHOOSE,
+        "git.move-files-to-changelist with `list`, its number, and `paths`, one a line",
+    ),
     // The patches (G42).
     asks("git.create-patch", TYPE, "run git diff in a terminal"),
     asks(

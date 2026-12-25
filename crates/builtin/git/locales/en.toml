@@ -181,6 +181,14 @@ apply-patch-from = "Apply Patch From"
 apply-chosen-patch = "Apply Chosen Files of Patch"
 cancel-patch = "Cancel Apply Patch"
 preview-patched-file = "Preview Patched File"
+new-changelist = "New Changelist…"
+set-active-changelist = "Set Active Changelist"
+edit-changelist = "Edit Changelist…"
+delete-changelist = "Delete Changelist"
+move-to-changelist = "Move to Another Changelist…"
+create-changelist = "Create Changelist"
+rename-changelist = "Rename Changelist"
+move-files-to-changelist = "Move Files to Changelist"
 # The window Git, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
 toggle-log = "Git"
 refresh-log = "Refresh Git Log"
@@ -620,6 +628,11 @@ collapse-all = "Collapse All"
 refresh = "Refresh"
 create-patch = "Create Patch…"
 copy-patch = "Copy as Patch to Clipboard"
+set-active = "Set Active Changelist"
+edit-list = "Edit Changelist…"
+delete-list = "Delete Changelist"
+move-to-list = "Move to Another Changelist…"
+new-list = "New Changelist…"
 save = "Save to Shelf"
 rollback = "Rollback…"
 show-diff = "Show Diff"
@@ -662,6 +675,19 @@ long-lines = "%{count} lines are longer than %{limit} characters, the first of t
 reformat = "Reformat"
 
 # The list of the messages of the commits made before (G7).
+# The changelists (G37).
+[commit.lists]
+active = "active"
+new-title = "New Changelist"
+name-title = "Edit Changelist"
+move-title = "Move to Another Changelist"
+placeholder = "The name of the changelist"
+find = "Find a changelist"
+taken = "There is a changelist of this name"
+none = "Select a changelist first"
+first = "The first changelist stays: rename it, or move its files"
+nothing-to-move = "Select changes of files that Git tracks first"
+
 # What is looked at before a commit (G40), and what it found.
 [commit.checks]
 title = "Before the commit"
