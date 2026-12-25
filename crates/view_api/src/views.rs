@@ -24,6 +24,14 @@ pub const NOT_OPEN: &str = "native-views.not-open";
 /// docs/decisions/0063).
 pub const FAILED: &str = "native-views.failed";
 
+/// A file or a directory that was dropped on a view: a plugin does not look at the disk itself (AR-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dropped {
+    /// On the disk.
+    pub path: PathBuf,
+    pub is_directory: bool,
+}
+
 /// A view a plugin draws itself: the content of a tool window whose content is `native`, or an editor tab of an
 /// `editor-view`. Everything is called on the main thread while the person waits for the frame (AR-4): what takes
 /// time runs in the background and the view shows it when it is there.
@@ -112,9 +120,9 @@ pub trait NativeView {
     /// The person changed the text of a field of the view, which [`NativeView::field`] has now.
     fn typed(&self, _key: &str) {}
 
-    /// Files and directories were dropped on a place of the view (`ViewHost::takes_files`), by the key the view gave it:
-    /// their paths on the disk, in their order.
-    fn take_files(&self, _key: &str, _files: &[PathBuf]) {}
+    /// Files and directories were dropped on a place of the view (`ViewHost::takes_files`), by the key the view gave it, in
+    /// their order.
+    fn take_files(&self, _key: &str, _files: &[Dropped]) {}
 
     /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
     /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the

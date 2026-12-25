@@ -53,7 +53,8 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 use webcyclone_view_api::{
-    Glyph, Look, NativeView, NativeViews, OVERLAYS, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
+    Dropped, Glyph, Look, NativeView, NativeViews, OVERLAYS, Says as _, UI_TEXT_SIZE, ViewHost,
+    not_open,
 };
 
 use completion::Completion;
@@ -617,7 +618,7 @@ impl NativeView for TerminalView {
         self.guarded((), |terminal| terminal.window = Some(window));
     }
 
-    fn take_files(&self, key: &str, files: &[PathBuf]) {
+    fn take_files(&self, key: &str, files: &[Dropped]) {
         self.guarded((), |terminal| terminal.files_dropped(key, files));
     }
 

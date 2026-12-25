@@ -2,12 +2,12 @@
 //! paste does, written so that a shell reads each as one word; nothing runs before the person presses Enter. On the bar of
 //! the tabs a new tab opens in the directory, or in the one the file is in.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rune::El;
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Dropped, Look};
 
-use super::{TABS, Terminal, tasks::spawn, texts};
+use super::{TABS, Terminal, texts};
 use crate::Request;
 
 /// The key of the place of a terminal for the window; the bar of the tabs has its own, [`TABS`].
@@ -25,7 +25,7 @@ impl Terminal {
         }
     }
 
-    pub(super) fn files_dropped(&mut self, place: &str, files: &[PathBuf]) {
+    pub(super) fn files_dropped(&mut self, place: &str, files: &[Dropped]) {
         if place == TABS {
             return self.open_beside(files);
         }
@@ -37,7 +37,7 @@ impl Terminal {
         self.keep_tab();
         // What is typed before the shell is there waits for it.
         self.start_waiting(self.active);
-        let words: Vec<String> = files.iter().filter_map(|file| word(file)).collect();
+        let words: Vec<String> = files.iter().filter_map(|file| word(&file.path)).collect();
         if !words.is_empty() {
             // The next one is a word of its own.
             self.pasted(format!("{} ", words.join(" ")));
@@ -48,21 +48,15 @@ impl Terminal {
         self.changed = true;
     }
 
-    /// Where the first one is, off the main thread: the disk may be slow.
-    fn open_beside(&self, files: &[PathBuf]) {
-        let Some(file) = files.first().cloned() else {
-            return;
-        };
-        let shared = self.shared.clone();
-        spawn("drop", move || {
-            let directory = match file.is_dir() {
-                true => Some(file.as_path()),
-                false => file.parent(),
-            };
-            if let Some(directory) = directory.and_then(Path::to_str) {
-                shared.ask(Request::ShellIn(directory.to_owned()));
-            }
+    /// Where the first one is.
+    fn open_beside(&self, files: &[Dropped]) {
+        let directory = files.first().and_then(|file| match file.is_directory {
+            true => Some(file.path.as_path()),
+            false => file.path.parent(),
         });
+        if let Some(directory) = directory.and_then(Path::to_str) {
+            self.shared.ask(Request::ShellIn(directory.to_owned()));
+        }
     }
 }
 

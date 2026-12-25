@@ -11,7 +11,7 @@ use std::{
 };
 
 use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, el};
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Dropped, Look};
 
 use super::native;
 use crate::{editor::refactor::dragged, window::State};
@@ -86,9 +86,14 @@ fn give(s: &mut State, place: &Place, files: &[PathBuf], tx: &mut Tx) {
     let Some(view) = native::view_of(s, &place.view, &place.key) else {
         return;
     };
+    let files = files.iter().map(|path| Dropped {
+        is_directory: path.is_dir(),
+        path: path.clone(),
+    });
+    let files: Vec<Dropped> = files.collect();
     // A view that panics takes nothing (REL-1).
     let given = catch_unwind(AssertUnwindSafe(|| {
-        view.take_files(&place.name, files);
+        view.take_files(&place.name, &files);
         view.focus_key()
     }));
     if let Ok(Some(key)) = given {
