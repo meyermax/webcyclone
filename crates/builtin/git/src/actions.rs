@@ -766,6 +766,14 @@ impl CommandHandler for Git {
                     if let Some(done) = self.smart_command(&command, &args) {
                         return done;
                     }
+                    // A file against a branch or an earlier version (G34, docs/decisions/0195).
+                    if let Some(done) = self.against_command(&command, &args).await {
+                        return done;
+                    }
+                    // A merge, a rebase and a pull with options (G33, docs/decisions/0195).
+                    if let Some(done) = self.ways_command(&command, &args).await {
+                        return done;
+                    }
                     // The branches that nobody needs any more (G32, docs/decisions/0195).
                     if let Some(done) = self.clean_up_command(&command, &args).await {
                         return done;
@@ -893,7 +901,7 @@ impl CommandHandler for Git {
                 PULL => self.update_project(),
                 PUSH => self.show_push(None),
                 PUSH_NOW => self.enqueue(Operation::Push),
-                CHECKOUT => self.enqueue(Operation::Checkout { branch }),
+                CHECKOUT => self.checkout_or_ask(branch).await,
                 DELETE_BRANCH => self.enqueue(Operation::Delete { branch }),
                 MERGE => self.enqueue(Operation::Merge { branch }),
                 REBASE => self.enqueue(Operation::Rebase { branch }),
@@ -943,6 +951,12 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
                         return Ok(items);
+                    }
+                    if let Some(items) = self.against_items(&list, context.as_deref()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.ways_items(&list, context.as_deref()).await {
+                        return items;
                     }
                     if let Some(items) = self.clean_up_items(&list).await {
                         return items;

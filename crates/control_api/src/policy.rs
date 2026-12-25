@@ -1114,6 +1114,51 @@ pub const CLOSED: &[Closed] = &[
     ),
     clipboard("git.branch-copy-name"),
     asks(
+        "git.compare-with-revision",
+        CHOOSE,
+        "git.compare-file-against with `path` and `revision`, any name git knows",
+    ),
+    asks(
+        "git.compare-with-branch",
+        CHOOSE,
+        "git.compare-file-against with `path` and `revision`, any name git knows",
+    ),
+    asks(
+        "git.get-from-branch",
+        CHOOSE,
+        "git.take-file-from with `path` and `revision`: the person is asked when changes would be lost",
+    ),
+    asks(
+        "git.branch-files-diff",
+        CHOOSE,
+        "git.versions-diff with `old`, `new` and `path`",
+    ),
+    asks(
+        "git.merge-with-options",
+        CHOOSE,
+        "git.join-branch with `branch`, `kind` merge and `way`: merge, no-ff, ff-only, squash or no-commit",
+    ),
+    asks(
+        "git.rebase-with-options",
+        CHOOSE,
+        "git.join-branch with `branch`, `kind` rebase and `way`: rebase, rebase-merges, update-refs or autosquash",
+    ),
+    asks(
+        "git.pull-with-options",
+        CHOOSE,
+        "git.join-branch with `branch`, `kind` pull and `way`: merge, rebase, no-ff, ff-only, squash or no-commit",
+    ),
+    asks(
+        "git.reset-to-remote-branch",
+        "asks the person to confirm that local commits are dropped",
+        ASK,
+    ),
+    asks(
+        "git.branch-reset-to-tracked",
+        "asks the person to confirm that local commits are dropped",
+        ASK,
+    ),
+    asks(
         "git.new-branch-only",
         TYPE,
         "git.create-branch with `text`, the name, and `stay`, any text",

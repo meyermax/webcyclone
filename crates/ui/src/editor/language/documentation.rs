@@ -180,7 +180,7 @@ pub(super) fn follow(s: &mut State, address: &str, tx: &mut Tx) {
     }
 }
 
-fn is_a_page(address: &str) -> bool {
+pub(in crate::editor) fn is_a_page(address: &str) -> bool {
     let lower = address.get(..8).unwrap_or(address).to_ascii_lowercase();
     lower.starts_with("https://") || lower.starts_with("http://")
 }
@@ -210,7 +210,7 @@ fn place_of(address: &str) -> Option<Location> {
 }
 
 /// The characters behind `%20` and the like; `None` when they are none.
-fn decoded(path: &str) -> Option<String> {
+pub(in crate::editor) fn decoded(path: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(path.len());
     let mut rest = path.bytes();
     while let Some(byte) = rest.next() {

@@ -56,16 +56,16 @@ pub const ADD_IGNORED: &str = "git.add-ignored";
 const PATHS: &str = "paths";
 
 /// The selected rows of the window Project, and the file of a tab.
-const ELEMENT: &str = "element";
+pub(crate) const ELEMENT: &str = "element";
 const ELEMENTS: &str = "elements";
-const PATH: &str = "path";
+pub(crate) const PATH: &str = "path";
 
-const PROJECT: &str = "project-tree.project";
-const ON_FILES: &str = "editor || tool-window == project-tree.project";
+pub(crate) const PROJECT: &str = "project-tree.project";
+pub(crate) const ON_FILES: &str = "editor || tool-window == project-tree.project";
 
 /// The groups of Git ▸, the same in the menu of the text and in the one of the tree.
 const CHANGES: i32 = 70;
-const HISTORY: i32 = 71;
+pub(crate) const HISTORY: i32 = 71;
 const REMOTE: i32 = 72;
 
 /// The items with their groups and orders. The neighbours have room between them: Annotate, Compare with…, Show History.
@@ -292,7 +292,7 @@ impl Git {
     }
 
     /// The paths of the project a command is about.
-    async fn asked_about(&self, args: &[Argument]) -> Vec<String> {
+    pub(crate) async fn asked_about(&self, args: &[Argument]) -> Vec<String> {
         let value = |name: &str| {
             let argument = args.iter().find(|argument| argument.name == name);
             argument.map(|argument| &argument.value)

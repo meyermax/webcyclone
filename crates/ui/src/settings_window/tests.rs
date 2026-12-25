@@ -1167,6 +1167,7 @@ fn u45_ui116_the_pages_are_a_tree() {
         "Editor",
         "Version Control",
         "Directories",
+        "Languages & Frameworks",
         "Tools",
         "Other Settings",
     ];
