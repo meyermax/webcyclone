@@ -122,9 +122,10 @@ pub(crate) fn select(place: Place, path: &str, project: &Project) -> Result<(), 
     }
 }
 
-/// The first bookmark of a file, as the window Bookmarks names it.
+/// The first bookmark of the lines of a file, or the one of the file itself, as the window Bookmarks names it.
 fn bookmark_in(path: &str, project: &Project) -> Option<bookmarks::Node> {
     let all = project.bookmarks.bookmarks.lock();
-    let first = all.in_file(path).first().map(|bookmark| bookmark.id);
-    first.map(bookmarks::Node::Bookmark)
+    let first = all.in_file(path).first().copied();
+    let found = first.or_else(|| all.whole(path));
+    found.map(|bookmark| bookmarks::Node::Bookmark(bookmark.id))
 }

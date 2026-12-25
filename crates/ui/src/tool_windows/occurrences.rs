@@ -7,6 +7,7 @@ use super::{
     elements::{Elements, RowView},
     panel::{Content, Panel},
 };
+use crate::key_contexts::ProjectElement;
 
 /// The next occurrence after the row `from`, or before it; without a row the first one, or the last one.
 fn next(elements: &Elements, from: Option<usize>, forward: bool) -> Option<usize> {
@@ -83,5 +84,10 @@ impl ToolWindows {
     /// The id of the selected element of a window.
     pub fn selected_node(&self, id: &str) -> Option<String> {
         self.panel(id).and_then(Panel::selected_element)
+    }
+
+    /// What it is in the project, when the window is a tree of files.
+    pub fn selected_kind(&self, id: &str) -> Option<ProjectElement> {
+        self.panel(id).and_then(Panel::selected_kind)
     }
 }
