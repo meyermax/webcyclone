@@ -1208,6 +1208,11 @@ pub const CLOSED: &[Closed] = &[
         "opens a tab where a person merges a file",
         "resolve the conflicts in the file yourself",
     ),
+    asks(
+        "git.merge-of-path",
+        "opens a tab where a person merges a file",
+        "resolve the conflicts in the file yourself",
+    ),
     asks("git.merge-compare", CHOOSE, "compare the files yourself"),
     asks(
         "git.merge-edit",

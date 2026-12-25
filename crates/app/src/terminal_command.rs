@@ -171,12 +171,16 @@ fn of_files(command: &'static str, args: &[OsString], cwd: &Path) -> Result<Aske
         path.map_err(|path| Wrong::NotUtf8(path.into()))
     };
     if command == DIFF {
+        // As the reference takes them: both sides, then what they have in common.
+        let base = (files.len() == 3).then(|| files.pop()).flatten();
         let [old, new] = <[PathBuf; 2]>::try_from(files).map_err(|_| Wrong::Files(DIFF))?;
-        is_file(&old)?;
-        is_file(&new)?;
+        for file in [&old, &new].into_iter().chain(&base) {
+            is_file(file)?;
+        }
         let path = OpenPath {
             path: text(new)?,
             against: Some(text(old)?),
+            middle: base.map(text).transpose()?,
             ..OpenPath::default()
         };
         return Ok(Asked::Open {
@@ -217,7 +221,7 @@ fn path_of(arg: &OsStr, cwd: &Path) -> Result<OpenPath, Wrong> {
             path,
             line,
             column,
-            against: None,
+            ..OpenPath::default()
         }),
         Err(path) => Err(Wrong::NotUtf8(path.into())),
     }
@@ -292,6 +296,7 @@ fn merged(merge: &Merge, cwd: &Path) -> Result<(), String> {
     let path = OpenPath {
         path: merge.result.clone(),
         line: merge.first_conflict(),
+        is_in_conflict: merge.is_in_conflict(),
         ..OpenPath::default()
     };
     open(vec![path], true, cwd)?;
@@ -472,7 +477,7 @@ mod tests {
             path: cwd.join(name).to_str().unwrap().to_owned(),
             line,
             column,
-            against: None,
+            ..OpenPath::default()
         }
     }
 
@@ -671,7 +676,13 @@ mod tests {
             asked(&["./diff"]),
             Ok(Asked::Open { waits: false, .. })
         ));
-        for args in [&["diff"][..], &["diff", "a"], &["diff", "a", "b", "a"]] {
+        let mut three = of("a", "b");
+        if let Asked::Open { paths, .. } = &mut three {
+            paths[0].middle = path(cwd, "diff", None, None).path.into();
+        }
+        assert_eq!(asked(&["diff", "a", "b", "./diff"]), Ok(three));
+        let too_many = &["diff", "a", "b", "a", "b"];
+        for args in [&["diff"][..], &["diff", "a"], too_many] {
             assert_eq!(asked(args), Err(Wrong::Files(DIFF)), "{args:?}");
         }
         assert_eq!(

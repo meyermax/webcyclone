@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use webcyclone_plugin_api::{
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     errors::ApiError,
     manifest::Contribution,
@@ -29,6 +29,9 @@ pub const MERGE_VIEW: &str = "git.merge-of-file";
 const KEY: &str = "conflicts";
 
 pub const RESOLVE: &str = "git.resolve-conflicts";
+/// Opens the merge of a file that is in conflict, by its path: `webcyclone merge` of a terminal, for `git mergetool` (U49).
+pub const MERGE_OF_PATH: &str = "git.merge-of-path";
+const PATH: &str = "path";
 
 /// Of the window with the files.
 pub const ACCEPT_YOURS: &str = "git.conflicts-accept-yours";
@@ -163,6 +166,18 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(RESOLVE, "commands.resolve-conflicts", None),
+        // Only the command of a terminal gives the path.
+        Command {
+            id: MERGE_OF_PATH.into(),
+            title_key: "commands.conflicts-merge".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: PATH.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
         switch(TAKES_CHANGES, false, "settings.merge-takes-changes"),
         switch(RESOLVES_IMPORTS, true, "settings.merge-resolves-imports"),
         notification(
@@ -216,6 +231,9 @@ impl Git {
                 false => self.say(NO_CONFLICTS),
             });
         }
+        if command == MERGE_OF_PATH {
+            return Some(self.merge_of_path(args).await);
+        }
         if !is_of_a_view(command) {
             return None;
         }
@@ -223,6 +241,36 @@ impl Git {
             Some(main_thread) => main_thread.run(command.to_owned(), args.to_vec()).await,
             None => Err(no_views(command)),
         })
+    }
+
+    async fn merge_of_path(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let path = args.iter().find(|argument| argument.name == PATH);
+        let path = path.and_then(|argument| match &argument.value {
+            Value::Text(path) => Some(path.as_str()),
+            _ => None,
+        });
+        let path = path.unwrap_or_default();
+        // The tab is named by the path in the repository, whose root may be above the one of the project.
+        let in_project = self.in_project(path).await;
+        let known = self.known_repository().await;
+        let name =
+            known.and_then(|(opened, root)| opened.location.in_repository(&in_project, &root));
+        let name = name.unwrap_or(in_project);
+        let now = self.conflicts().await;
+        let is_in_conflict = now.is_ok_and(|now| now.files.iter().any(|it| it.path == name));
+        if !is_in_conflict {
+            return Err(ApiError {
+                code: "git.no-conflict".into(),
+                place: path.to_owned(),
+                message: "git has no conflict of the file".into(),
+                expected: "a file of the repository of the project that a merge left in conflict"
+                    .into(),
+                fix: "open the file itself: the marks of a conflict are in its text".into(),
+                source: None,
+            });
+        }
+        let views = &self.host.native_views;
+        views.open(MERGE_VIEW.into(), name, true)
     }
 
     fn open_conflicts(&self, focus: bool) -> Result<(), ApiError> {
