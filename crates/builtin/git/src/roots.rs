@@ -396,6 +396,17 @@ impl Git {
         (wanted, all.collect())
     }
 
+    /// The number of the repository that the window works with.
+    pub(crate) fn number_of_the_chosen(&self) -> u8 {
+        let state = self.state();
+        let Some(chosen) = &state.repository else {
+            return 0;
+        };
+        let mut roots = (0_u8..).zip(&state.roots);
+        let found = roots.find(|(_, opened)| Arc::ptr_eq(opened, chosen));
+        found.map_or(0, |(number, _)| number)
+    }
+
     /// Where the repository with this number is ([`crate::log::Commit::root`]).
     pub(crate) fn location_of(&self, root: u8) -> Option<Location> {
         let opened = self.state().roots.get(usize::from(root)).cloned();

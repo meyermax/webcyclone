@@ -142,6 +142,10 @@ impl LogSource for FileLog {
         self.log.absolute_path(root, path)
     }
 
+    fn root(&self) -> u8 {
+        self.log.root()
+    }
+
     fn root_name(&self, root: u8) -> Option<String> {
         self.log.root_name(root)
     }

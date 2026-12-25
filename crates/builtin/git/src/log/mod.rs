@@ -440,6 +440,11 @@ pub trait LogSource: Send + Sync {
         None
     }
 
+    /// The number of the repository that the window works with now (G51).
+    fn root(&self) -> u8 {
+        0
+    }
+
     /// The name of the folder of the working tree: the root of the files of a commit (UI-26).
     fn root_name(&self, _root: u8) -> Option<String> {
         None

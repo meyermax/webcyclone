@@ -6,7 +6,11 @@ use std::{path::Path, sync::Arc};
 use webcyclone_builtin_git::{
     PROVIDER,
     diff::{self, Content, DiffKey},
-    history::{CHECKOUT, pick::CHERRY_PICK},
+    history::{
+        CHECKOUT,
+        pick::CHERRY_PICK,
+        show::{SHOW_HISTORY, SHOW_REPOSITORY},
+    },
     log::{
         self, Fed, Filter, ObjectId, References,
         commands::{CHOOSE_ROOT, FILTER_ROOT, LOG_ROOTS},
@@ -502,6 +506,24 @@ fn g51_gt179_a_command_of_a_commit_goes_to_its_repository() {
     assert_eq!(head(&fixture, &library), before);
     assert_eq!(head(&fixture, &root), own);
     assert_eq!(running.git.location().unwrap().workdir, library);
+
+    // So are the files at a commit, and the history of a file.
+    let source = log::source(&running.git);
+    let element = vec![Argument::new("element", own.as_str())];
+    running.command(SHOW_REPOSITORY, element).unwrap();
+    assert_eq!(
+        (source.root(), running.git.location().unwrap().workdir),
+        (0, root)
+    );
+    let entries = wait(source.files_at(id(&last), "")).unwrap();
+    assert!(
+        entries.contains(&("three".to_owned(), false)),
+        "{entries:?}"
+    );
+    let path = vec![Argument::new("path", "ui/two")];
+    running.command(SHOW_HISTORY, path).unwrap();
+    assert_eq!(source.root(), 1);
+    assert!(running.told().is_empty());
 }
 
 /// GT-179: the filter of the repositories by its command and its list; a path takes it away, and it takes a path away.

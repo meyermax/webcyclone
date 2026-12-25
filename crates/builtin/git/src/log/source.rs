@@ -288,6 +288,10 @@ impl LogSource for GitLog {
         let _ = self.0.host.commands.execute(OPEN_FILE.into(), arguments);
     }
 
+    fn root(&self) -> u8 {
+        self.0.number_of_the_chosen()
+    }
+
     fn root_name(&self, root: u8) -> Option<String> {
         let location = self.0.location_of(root)?;
         let name = location.workdir.file_name()?;

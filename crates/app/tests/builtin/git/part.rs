@@ -28,7 +28,7 @@ fn change(running: &Running, command: &str, commit: &str, paths: &[&str]) -> Str
     let files = files.filter(|combined| paths.contains(&combined.file.path.as_str()));
     let files: Vec<Combined> = files.collect();
     assert_eq!(files.len(), paths.len());
-    log::source(&running.git).change_files(command, &files);
+    wait(log::source(&running.git).change_files(command, &files));
     running.operated();
     running.the_told()
 }
@@ -113,7 +113,7 @@ fn g43_gt114_changes_that_do_not_fit() {
 
     let before = id(&fixture, &root, "HEAD~1");
     let of_both = combined(&[details(&running, &last), details(&running, &before)]);
-    log::source(&running.git).change_files(TAKE_FILES, &of_both);
+    wait(log::source(&running.git).change_files(TAKE_FILES, &of_both));
     let told = "git.changes-of-one-commit: Select one commit to take or to revert the changes of its files";
     assert_eq!(running.the_told(), told);
 }
@@ -179,7 +179,7 @@ fn g43_gt110_the_files_of_a_merge() {
     let second = of_the_merge.parents[1];
     let b = of_the_merge.against_parents[1][1].clone();
     let b = Combined::of_one(of_the_merge.id, b, Some(second));
-    log::source(&running.git).change_files(REVERT_FILES, &[b]);
+    wait(log::source(&running.git).change_files(REVERT_FILES, &[b]));
     running.operated();
     assert!(!root.join("b.txt").exists(), "topic has no such file");
 }
