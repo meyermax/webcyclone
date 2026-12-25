@@ -654,6 +654,7 @@ impl Panel {
     pub(crate) fn several_selected(&self) -> Vec<String> {
         match &self.content {
             Content::Elements(elements) => elements.several_selected(),
+            Content::Native(Native::View(view)) => view.elements(),
             _ => Vec::new(),
         }
     }
