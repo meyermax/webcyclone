@@ -1,0 +1,7 @@
+[
+  {"t": 0.3, "type": "double-click", "key": "commit-row:file:src%2Fgreet.ts", "wait_s": 5},
+  {"t": 1.5, "type": "tap", "key": "git.diff-ignore-differences", "wait_s": 5},
+  {"t": 2.2, "type": "tap", "key": "tool-window-menu-item-native-tab-1-git.diff-ignore=whitespace", "wait_s": 5},
+  {"t": 3.2, "type": "tap", "key": "git.diff-options", "wait_s": 5},
+  {"t": 4.2, "type": "mark", "name": "one line differs, and the other choices"}
+]
