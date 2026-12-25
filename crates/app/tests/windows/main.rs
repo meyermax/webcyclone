@@ -2,6 +2,14 @@
 //! build, without a screen: their pages, their settings, their keys. What the window does with a plugin of its own is
 //! tested beside it (`crates/ui/src/settings_window/tests.rs`).
 
+#[cfg(all(
+    feature = "builtin-git",
+    feature = "builtin-terminal",
+    feature = "builtin-agent",
+    feature = "builtin-plugins",
+    feature = "builtin-lsp"
+))]
+mod menu;
 #[cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 mod restored;
 #[cfg(feature = "builtin-terminal")]

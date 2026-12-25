@@ -5,6 +5,9 @@
       "role": "group",
       "children": [
         {
+          "actions": [
+            "context-menu"
+          ],
           "role": "group",
           "children": [
             {
@@ -19,6 +22,22 @@
               "key": "project-button",
               "name": "Project sample: open projects and recent ones",
               "role": "button"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-search",
+              "name": "Search Everywhere"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-settings",
+              "name": "Settings and more"
             }
           ],
           "key": "title-bar"
@@ -1175,6 +1194,25 @@
           ],
           "role": "group",
           "children": [
+            {
+              "role": "navigation",
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-0",
+                  "name": "sample",
+                  "role": "button"
+                }
+              ],
+              "key": "navigation-bar",
+              "name": "Navigation bar"
+            },
             {
               "role": "group",
               "key": "status-left"

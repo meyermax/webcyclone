@@ -196,7 +196,7 @@ fn n7_an_open_file_is_edited_in_its_tab() {
     // The person goes on in the tab.
     let tab = window.rt.state.editor.front().unwrap().id;
     window.click(&format!("editor-text-{tab}"));
-    press_keys(&mut window.rt, "cmd-up");
+    press_keys(&mut window.rt, "cmd-home");
     type_text(&mut window.rt, "in the tab ");
     settle(&mut window.rt, 2);
     assert_eq!(window.code_text(), of_tab(&window));

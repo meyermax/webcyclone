@@ -222,8 +222,8 @@ fn trim_path(path: &str, end: usize, has_position: bool) -> (&str, usize) {
 }
 
 /// The files a path may name, in the order they are tried: absolute as it is, `~/` from the home directory,
-/// relative from each of `directories` and then from `root`. Only files of the project are links on stage 3
-/// (owner's question 9 of docs/decisions/0050 is open, [`in_project`]): the paths are from the root.
+/// relative from each of `directories` and then from `root`. The files of the project come first, by their paths from the
+/// root; the ones out of it have their whole paths (R19, docs/decisions/0202).
 pub fn candidates(
     path: &str,
     directories: &[PathBuf],
@@ -239,19 +239,27 @@ pub fn candidates(
         let from = directories.iter().map(PathBuf::as_path).chain([root]);
         from.map(|directory| directory.join(path)).collect()
     };
-    let mut names: Vec<String> = Vec::new();
+    let (mut names, mut outside): (Vec<String>, Vec<String>) = Default::default();
     for file in absolute {
-        if let Some(name) = in_project(&file, root)
-            && !names.contains(&name)
-        {
-            names.push(name);
+        let (into, name) = match in_project(&file, root) {
+            Some(name) => (&mut names, name),
+            None => {
+                let file = normalized(&file);
+                if file == normalized(root) {
+                    continue;
+                }
+                (&mut outside, file.to_string_lossy().into_owned())
+            }
+        };
+        if !into.contains(&name) {
+            into.push(name);
         }
     }
+    names.extend(outside);
     names
 }
 
-/// The path of a file from the root of the project, `None` for a file outside of it: the one place of the
-/// rule "a file outside of the project is not a link" (owner's question 9 of docs/decisions/0050).
+/// The path of a file from the root of the project, `None` for a file outside of it and for the root itself.
 pub fn in_project(file: &Path, root: &Path) -> Option<String> {
     let file = normalized(file);
     let relative = file.strip_prefix(normalized(root)).ok()?;
@@ -384,30 +392,31 @@ mod tests {
         );
     }
 
-    /// RUN-3: a relative path is tried from the directory of the line, then the shell's, then the root; a file
-    /// outside of the project is not a link on stage 3.
+    /// RUN-3, R19: a relative path is tried from the directory of the line, then the shell's, then the root; the files of
+    /// the project come before the ones out of it.
     #[test]
-    fn run3_only_a_file_of_the_project_is_a_link() {
+    fn run3_r19_the_files_a_path_may_name() {
         let root = Path::new("/project");
         let directories = [PathBuf::from("/project/sub"), PathBuf::from("/tmp")];
         assert_eq!(
             candidates("src/a.ts", &directories, root, None),
-            ["sub/src/a.ts", "src/a.ts"]
+            ["sub/src/a.ts", "src/a.ts", "/tmp/src/a.ts"]
         );
         assert_eq!(
             candidates("../a.ts", &directories, root, None),
-            ["a.ts"],
-            "from /project/sub; /tmp/../a.ts and /a.ts are outside"
+            ["a.ts", "/a.ts"],
+            "from /project/sub; /tmp/../a.ts and /project/../a.ts are one file"
         );
         assert_eq!(
             candidates("/project/./b/../c.ts", &[], root, None),
             ["c.ts"]
         );
-        assert!(candidates("/etc/hosts", &[], root, None).is_empty());
-        assert!(
-            candidates("~/x.ts", &[], root, Some(Path::new("/Users/me"))).is_empty(),
-            "the home is not the project"
+        assert_eq!(candidates("/etc/hosts", &[], root, None), ["/etc/hosts"]);
+        assert_eq!(
+            candidates("~/x.ts", &[], root, Some(Path::new("/Users/me"))),
+            ["/Users/me/x.ts"]
         );
+        assert!(candidates("/project", &[], root, None).is_empty());
         assert_eq!(in_project(Path::new("/project"), root), None);
         assert_eq!(
             place("a.ts".into(), Some(12), Some(5)),
