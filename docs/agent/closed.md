@@ -218,6 +218,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |
+| `git.push-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-rebase` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |

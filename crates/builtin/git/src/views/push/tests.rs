@@ -55,6 +55,7 @@ fn goes(remote: &str, branch: &str) -> Goes {
         is_new: false,
         may_be_upstream: false,
         behind: 0,
+        is_protected: false,
     }
 }
 
@@ -67,6 +68,8 @@ struct Fake {
     gate: Arc<LogState>,
     opened: Mutex<Vec<(Range, String)>>,
     pushed: Mutex<Vec<Order>>,
+    /// The orders of Force Push and the keys of their windows.
+    forced: Mutex<Vec<(Order, String)>>,
     closed: Mutex<Vec<String>>,
     news: Arc<LogState>,
 }
@@ -122,6 +125,10 @@ impl PushSource for Fake {
         self.pushed.lock().unwrap().push(order);
     }
 
+    fn push_by_force(&self, order: Order, key: &str) {
+        self.forced.lock().unwrap().push((order, key.into()));
+    }
+
     fn close(&self, key: &str) {
         self.closed.lock().unwrap().push(key.into());
     }
@@ -146,6 +153,7 @@ fn opened(plan: Result<Plan, String>, branch: &str) -> Opened {
         gate: LogState::new(),
         opened: Mutex::default(),
         pushed: Mutex::default(),
+        forced: Mutex::default(),
         closed: Mutex::default(),
         news: LogState::new(),
     });
@@ -438,4 +446,46 @@ fn g24_gt164_the_window_follows_the_repository() {
     });
     assert_eq!(window.rows(COMMITS).len(), 2);
     assert!(is_selected(&window.rt, &commit_key(0)));
+}
+
+/// GT-165, GT-166: the arrow beside Push has Force Push, for a branch that the remote has and that is not protected; it
+/// is there also when there is no commit to push. The window stays: the person is asked first.
+#[test]
+fn g25_gt165_force_push_is_behind_the_arrow() {
+    let available = |change: &dyn Fn(&mut Goes)| {
+        let mut plan = plan();
+        change(plan.goes.as_mut().unwrap());
+        let mut window = opened(Ok(plan), "topic");
+        click(&mut window.rt, MORE_BUTTON);
+        let menu = window.host.take_menu();
+        assert_eq!(menu.len(), 1);
+        assert_eq!(menu[0].0, FORCE);
+        run(&mut window.rt, FORCE);
+        let forced = std::mem::take(&mut *window.source.forced.lock().unwrap());
+        assert_eq!(forced.len(), usize::from(menu[0].1), "the command too");
+        assert_eq!(window.source.closed.lock().unwrap().len(), 0);
+        assert_eq!(window.pushed(), []);
+        menu[0].1
+    };
+    assert!(available(&|_| {}));
+    assert!(!available(&|goes| goes.is_protected = true));
+    assert!(!available(&|goes| goes.is_new = true));
+    assert!(!available(&|goes| goes.target.as_configured = true));
+
+    let mut behind = plan();
+    behind.commits.clear();
+    behind.oldest = None;
+    behind.goes.as_mut().unwrap().behind = 2;
+    let mut window = opened(Ok(behind), "topic");
+    assert!(is_off(&window.rt, PUSH_BUTTON));
+    focus(&mut window.rt, MORE_BUTTON);
+    press(&mut window.rt, Key::Enter);
+    assert_eq!(window.host.take_ran(), [FORCE], "the keyboard has no menu");
+    run(&mut window.rt, FORCE);
+    let order = Order {
+        branch: "main".into(),
+        target: goes("origin", "main").target,
+    };
+    let forced = std::mem::take(&mut *window.source.forced.lock().unwrap());
+    assert_eq!(forced, [(order, "topic".to_owned())]);
 }

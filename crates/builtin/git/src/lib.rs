@@ -169,6 +169,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         changes: diff::Changes::new(),
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
+        pushing: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         diff_tabs: diff::DiffTabs::new(),
@@ -280,6 +281,9 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(hosting::contributions());
     // The window Push Commits (G24, docs/decisions/0199).
     contributions.extend(push::commands::contributions());
+    // Force Push, and the ways out of a refused push (G25).
+    contributions.extend(push::force::contributions());
+    contributions.extend(push::rejected::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -302,6 +306,8 @@ pub struct Git {
     commit: Arc<commit::Commit>,
     /// The lines that `git.show-diff` asked the tabs to show, by their keys.
     diff_lines: Mutex<HashMap<String, usize>>,
+    /// The push that the server refused, and the one the person is asked about (G25).
+    pushing: Mutex<push::rejected::Pushing>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).

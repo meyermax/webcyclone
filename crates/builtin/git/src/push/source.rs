@@ -5,12 +5,18 @@ use std::sync::Arc;
 
 use webcyclone_plugin_api::BoxFuture;
 
-use super::{Destination, Order, Plan, PushSource, Range, commands::WINDOW, files, plan};
+use super::{
+    Destination, Order, Plan, PushSource, Range,
+    commands::{WINDOW, is_of},
+    files,
+    force::Force,
+    plan,
+};
 use crate::{
     Git,
     diff::DiffKey,
     log::{ChangedFile, LogState},
-    operations::Operation,
+    operations::{Operation, short},
     repository::Read,
     worker,
 };
@@ -47,12 +53,18 @@ impl PushSource for GitPush {
         to: Option<Destination>,
     ) -> BoxFuture<'static, Result<Plan, String>> {
         let branch = branch.to_owned();
+        let patterns = self.0.protected_patterns();
         self.read(move |repository| {
             let branch = match branch.is_empty() {
                 false => branch,
                 true => current(repository)?,
             };
-            plan(repository, &branch, to.as_ref())
+            let mut plan = plan(repository, &branch, to.as_ref())?;
+            if let Some(goes) = &mut plan.goes {
+                let name = short(&goes.target.branch);
+                goes.is_protected = patterns.iter().any(|pattern| is_of(pattern, name));
+            }
+            Ok(plan)
         })
     }
 
@@ -68,6 +80,15 @@ impl PushSource for GitPush {
 
     fn push(&self, order: Order) {
         let _ = self.0.enqueue(Operation::PushTo(Box::new(order)));
+    }
+
+    fn push_by_force(&self, order: Order, key: &str) {
+        let force = Force {
+            order,
+            window: Some(key.to_owned()),
+            seen: None,
+        };
+        let _ = self.0.enqueue(Operation::ForcePush(Box::new(force)));
     }
 
     fn close(&self, key: &str) {

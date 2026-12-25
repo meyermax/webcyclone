@@ -1,8 +1,8 @@
-//! The window Push Commits (G24, docs/decisions/0199) on real repositories, with a bare one instead of a server: what a
+//! The window Push Commits (G24, docs/decisions/0199), Force Push and a refused push (G25) on real repositories, with a bare one instead of a server: what a
 //! push would send, the files of it, a target that the person names, and when Commit and Push shows the window. The
 //! window itself is in `crates/builtin/git/src/views/push` and `tests/git_views/push.rs`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use webcyclone_builtin_git::{
     branch_actions,
@@ -10,6 +10,8 @@ use webcyclone_builtin_git::{
     push::{
         self, Destination, Order, Plan, Range,
         commands::{ASK, ASK_FOR_PROTECTED, PROTECTED, TARGETS},
+        force::CONFIRM,
+        rejected::{FORCE as FORCE_REJECTED, MERGE, REBASE, UPDATE},
     },
 };
 use webcyclone_core::{
@@ -254,4 +256,277 @@ fn g24_gt168_commit_and_push_shows_the_window() {
     fixture.git(&work, &["switch", "-q", "-c", "release/1"]);
     running.settled();
     assert!(asks(&[]));
+}
+
+/// Another person pushes a commit to a branch of the server.
+fn pushed_by_another(fixture: &Fixture, origin: &Path, branch: &str, subject: &str) -> String {
+    let work = fixture.path(&format!("another {subject}"));
+    let (origin, to) = (origin.to_str().unwrap(), work.to_str().unwrap());
+    fixture.git(&fixture.top, &["clone", "-q", "-b", branch, origin, to]);
+    fixture.commit(&work, &format!("{subject}.txt"), "theirs\n", subject);
+    fixture.git(&work, &["push", "-q", "origin", branch]);
+    fixture.git(&work, &["rev-parse", "HEAD"])
+}
+
+/// A clone on `topic`, which is on the server with one commit, and whose last commit was changed since.
+fn with_a_changed_commit(fixture: &Fixture) -> (PathBuf, PathBuf) {
+    let (origin, work) = server(fixture);
+    fixture.git(&work, &["switch", "-q", "-c", "topic"]);
+    fixture.commit(&work, "t.txt", "t\n", "topic");
+    fixture.git(&work, &["push", "-q", "-u", "origin", "topic"]);
+    fixture.git(&work, &["commit", "-q", "--amend", "-m", "topic again"]);
+    (origin, work)
+}
+
+fn force(running: &Running) {
+    let order = Order {
+        branch: "topic".into(),
+        target: plan(running, "", None).goes.unwrap().target,
+    };
+    push::source(&running.git).push_by_force(order, "");
+    running.operated();
+}
+
+/// The question that was asked since the last call: what it names and the answer that its button gives.
+fn question(running: &Running) -> Option<(String, Vec<Argument>)> {
+    let log = running.host.take_log().into_iter();
+    let asked = format!("confirm {CONFIRM} ");
+    let line = log.filter_map(|line| line.strip_prefix(&asked).map(str::to_owned));
+    let line = line.last()?;
+    let (texts, answer) = line.split_once(" -> git.force-push-confirmed ")?;
+    let answer = answer.split(' ').filter_map(|argument| {
+        let (name, value) = argument.split_once('=')?;
+        Some(Argument::new(name, value))
+    });
+    Some((texts.to_owned(), answer.collect()))
+}
+
+/// GT-165: Force Push fetches first and names what the server loses, also what came after the last fetch; the answer
+/// replaces the branch there. A second answer to the same question does nothing.
+#[test]
+fn g25_gt165_force_push_asks_what_may_go() {
+    let fixture = Fixture::new();
+    let (origin, work) = with_a_changed_commit(&fixture);
+    pushed_by_another(&fixture, &origin, "topic", "theirs");
+    let running = start_in(&fixture, &work, Start::default());
+    let before = reference(&fixture, &origin, "refs/heads/topic");
+    force(&running);
+    let (text, answer) = question(&running).expect("a question");
+    assert_eq!(
+        text,
+        "branch=topic target=origin/topic count=2 commits=theirs\ntopic"
+    );
+    assert_eq!(running.told(), [""; 0]);
+    assert_eq!(reference(&fixture, &origin, "refs/heads/topic"), before);
+
+    running.confirmed(CONFIRM, answer.clone()).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.force-pushed: Force-pushed topic to origin/topic. Commits replaced there: 2"
+    );
+    let now = reference(&fixture, &origin, "refs/heads/topic");
+    assert_eq!(now, reference(&fixture, &work, "topic"));
+    let theirs = pushed_by_another(&fixture, &origin, "topic", "later");
+    running.confirmed(CONFIRM, answer).unwrap();
+    assert_eq!(running.told(), [""; 0]);
+    assert_eq!(
+        reference(&fixture, &origin, "refs/heads/topic"),
+        Some(theirs)
+    );
+}
+
+/// GT-165: what came to the server after the question is not replaced, and a branch that changed since is asked about
+/// again.
+#[test]
+fn g25_gt165_nothing_is_replaced_that_was_not_named() {
+    let fixture = Fixture::new();
+    let (origin, work) = with_a_changed_commit(&fixture);
+    let running = start_in(&fixture, &work, Start::default());
+    force(&running);
+    let (_, answer) = question(&running).expect("a question");
+    let theirs = pushed_by_another(&fixture, &origin, "topic", "theirs");
+    running.confirmed(CONFIRM, answer).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.force-push-stale: "), "{told}");
+    let there = || reference(&fixture, &origin, "refs/heads/topic");
+    assert_eq!(there().as_ref(), Some(&theirs));
+
+    force(&running);
+    let (first, answer) = question(&running).expect("a question");
+    assert!(first.ends_with("commits=theirs\ntopic"), "{first}");
+    fixture.commit(&work, "more.txt", "m\n", "more");
+    running.settled();
+    running.confirmed(CONFIRM, answer.clone()).unwrap();
+    assert_eq!(there().as_ref(), Some(&theirs), "the branch has moved");
+    let (_, second) = question(&running).expect("another question");
+    assert_ne!(second, answer);
+    running.confirmed(CONFIRM, second).unwrap();
+    assert_eq!(there(), reference(&fixture, &work, "topic"));
+}
+
+/// GT-165: where nothing is lost there is no question: it is a push as any other.
+#[test]
+fn g25_gt165_a_push_that_loses_nothing_is_not_asked_about() {
+    let fixture = Fixture::new();
+    let (_, work) = with_a_changed_commit(&fixture);
+    fixture.git(&work, &["reset", "-q", "--hard", "origin/topic"]);
+    fixture.commit(&work, "more.txt", "m\n", "more");
+    let running = start_in(&fixture, &work, Start::default());
+    force(&running);
+    assert_eq!(question(&running), None);
+    assert_eq!(
+        running.the_told(),
+        "git.pushed: Pushed topic to origin/topic. Commits pushed: 1"
+    );
+}
+
+/// GT-166: a protected branch is not pushed by force, and its commits are not amended; both follow the setting.
+#[test]
+fn g25_gt166_the_protected_branches() {
+    let fixture = Fixture::new();
+    let (origin, work) = with_a_changed_commit(&fixture);
+    let before = reference(&fixture, &origin, "refs/heads/topic");
+    let running = start_in(&fixture, &work, Start::default());
+    let goes = plan(&running, "", None).goes.unwrap();
+    assert!(!goes.is_protected);
+    let protect = |pattern: &str| {
+        let patterns = vec![pattern.to_owned()];
+        running.host.settings.set(PROTECTED, patterns);
+    };
+    protect("top*");
+    assert!(plan(&running, "", None).goes.unwrap().is_protected);
+    force(&running);
+    let told = running.the_told();
+    assert!(
+        told.starts_with("git.force-push-protected: topic is"),
+        "{told}"
+    );
+    assert_eq!(question(&running), None);
+    assert_eq!(reference(&fixture, &origin, "refs/heads/topic"), before);
+
+    let amend = || {
+        running.command("git.toggle-amend", Vec::new()).unwrap();
+        let is_on = running.git.commit().lock().amend;
+        running.git.commit().set_amend(false);
+        (is_on, running.told())
+    };
+    assert_eq!(amend(), (true, vec![]), "this commit is not on the server");
+    fixture.git(&work, &["reset", "-q", "--hard", "origin/topic"]);
+    running.settled();
+    let (is_on, told) = amend();
+    assert!(!is_on);
+    assert!(
+        told[0].starts_with(
+            "git.amend-protected: The last commit is on origin/topic, a protected branch"
+        ),
+        "{told:?}"
+    );
+    protect("another");
+    assert_eq!(amend(), (true, vec![]));
+    // The commit before the last one of a protected branch is on it too.
+    protect("main");
+    fixture.git(&work, &["reset", "-q", "--hard", "origin/main"]);
+    pushed_by_another(&fixture, &origin, "main", "theirs");
+    fixture.git(&work, &["fetch", "-q"]);
+    running.settled();
+    assert!(!amend().0);
+}
+
+/// GT-167: a refused push of the current branch offers Rebase and Merge, which bring in what the server has and push
+/// again; Force Push asks. The setting does the update by itself.
+#[test]
+fn g25_gt167_the_ways_out_of_a_refused_push() {
+    let fixture = Fixture::new();
+    let (origin, work) = server(&fixture);
+    let running = start_in(&fixture, &work, Start::default());
+    running.command(REBASE, Vec::new()).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.nothing-rejected: "), "{told}");
+    let there = || reference(&fixture, &origin, "refs/heads/main");
+    let subjects = || {
+        let log = fixture.git(&work, &["log", "-3", "--format=%s"]);
+        log.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let refused = |subject: &str| {
+        pushed_by_another(&fixture, &origin, "main", &format!("their {subject}"));
+        fixture.commit(&work, &format!("{subject}.txt"), "mine\n", subject);
+        running.settled();
+        running.command("git.push-now", Vec::new()).unwrap();
+        running.told()
+    };
+    let told = refused("rebased");
+    assert!(told[0].starts_with("git.push-rejected: "), "{told:?}");
+    running.command(REBASE, Vec::new()).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.pushed: Pushed main to origin/main. Commits pushed: 1"
+    );
+    assert_eq!(subjects()[..2], ["rebased", "their rebased"]);
+    assert_eq!(there(), reference(&fixture, &work, "HEAD"));
+
+    let told = refused("merged");
+    assert!(told[0].starts_with("git.push-rejected: "), "{told:?}");
+    running.command(MERGE, Vec::new()).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.pushed: "), "{told}");
+    assert_eq!(subjects()[0], "Merge remote-tracking branch 'origin/main'");
+    assert_eq!(there(), reference(&fixture, &work, "HEAD"));
+
+    // Once for all: nobody is asked.
+    running.host.settings.set(UPDATE, "rebase");
+    let told = refused("by itself");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("git.pushed: "), "{told:?}");
+    assert_eq!(subjects()[..2], ["by itself", "their by itself"]);
+    assert_eq!(there(), reference(&fixture, &work, "HEAD"));
+}
+
+/// GT-167: the update stops at a conflict as Update Project does and sends nothing; the button of a push of a branch
+/// that is not the current one any more changes nothing.
+#[test]
+fn g25_gt167_the_update_does_not_go_on_over_a_conflict() {
+    let fixture = Fixture::new();
+    let (origin, work) = server(&fixture);
+    let theirs = pushed_by_another(&fixture, &origin, "main", "theirs");
+    let running = start_in(&fixture, &work, Start::default());
+    fixture.commit(&work, "theirs.txt", "mine\n", "mine");
+    running.settled();
+    running.command("git.push-now", Vec::new()).unwrap();
+    running.told();
+    fixture.git(&work, &["switch", "-q", "-c", "topic"]);
+    running.settled();
+    running.command(MERGE, Vec::new()).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.push-another-branch: "), "{told}");
+    assert_eq!(fixture.git(&work, &["log", "-1", "--format=%s"]), "mine");
+
+    fixture.git(&work, &["switch", "-q", "main"]);
+    running.settled();
+    running.command(REBASE, Vec::new()).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.failed.conflict-rebase: "), "{told}");
+    assert_eq!(
+        reference(&fixture, &origin, "refs/heads/main"),
+        Some(theirs)
+    );
+}
+
+/// GT-167: a push of another branch than the current one that is refused is told as before: there is nothing to rebase
+/// here.
+#[test]
+fn g25_gt167_another_branch_is_only_told_about() {
+    let fixture = Fixture::new();
+    let (origin, work) = with_a_changed_commit(&fixture);
+    fixture.git(&work, &["switch", "-q", "main"]);
+    let running = start_in(&fixture, &work, Start::default());
+    let told = send(&running, plan(&running, "topic", None));
+    assert!(told.starts_with("git.failed.non-fast-forward: "), "{told}");
+    // Force Push is for it too.
+    running.command(FORCE_REJECTED, Vec::new()).unwrap();
+    let (_, answer) = question(&running).expect("a question");
+    running.confirmed(CONFIRM, answer).unwrap();
+    assert_eq!(
+        reference(&fixture, &origin, "refs/heads/topic"),
+        reference(&fixture, &work, "topic")
+    );
 }

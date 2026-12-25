@@ -838,6 +838,10 @@ pub const CLOSED: &[Closed] = &[
         SENDS,
         "git.commit, then git.push, which shows the window where the person sends the commits",
     ),
+    asks("git.push-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-rebase", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
     asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.

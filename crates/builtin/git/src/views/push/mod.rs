@@ -8,7 +8,8 @@
 //! ([`super::alarm`]). A commit, a fetch and another branch read the window again.
 //!
 //! The name of the target is a field while it is changed: Enter takes it, Escape leaves the one that was. Nothing is sent
-//! while the commits of a new target are not read yet: the person pushes what is seen.
+//! while the commits of a new target are not read yet: the person pushes what is seen. The arrow beside Push has Force
+//! Push (G25).
 
 use std::{
     cell::{Cell, RefCell},
@@ -26,6 +27,7 @@ use crate::push::{
     commands::{
         CANCEL, EDIT_TARGET, PUSH_COMMITS, PUSH_TO, SHOW_DIFF, TO_BRANCH, TO_REMOTE, WINDOW,
     },
+    force::FORCE,
 };
 
 mod draw;
@@ -34,8 +36,8 @@ mod model;
 mod tests;
 
 pub use draw::{
-    BRANCH, CANCEL_BUTTON, COMMITS, FILES, NAME, NEW, PUSH_BUTTON, REMOTE, STATUS, TARGET,
-    UPSTREAM, commit_key, file_key,
+    BRANCH, CANCEL_BUTTON, COMMITS, FILES, MORE_BUTTON, NAME, NEW, PUSH_BUTTON, REMOTE, STATUS,
+    TARGET, UPSTREAM, commit_key, file_key,
 };
 use model::Model;
 
@@ -158,6 +160,14 @@ impl Core {
         }
     }
 
+    /// Force Push asks before it sends: the window stays until the person has said yes.
+    fn push_by_force(&self) {
+        let order = self.model.borrow().forced();
+        if let Some(order) = order {
+            self.source.push_by_force(order, &self.key);
+        }
+    }
+
     /// Selects a row of the commits and reads its files.
     fn select(&self, row: usize) {
         let mut model = self.model.borrow_mut();
@@ -230,6 +240,7 @@ impl NativeView for PushWindow {
         };
         match command {
             PUSH_COMMITS => core.push(),
+            FORCE => core.push_by_force(),
             EDIT_TARGET => self.edit(),
             PUSH_TO => {
                 if let Some((remote, branch)) = text(TO_REMOTE).zip(text(TO_BRANCH)) {

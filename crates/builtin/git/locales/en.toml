@@ -8,6 +8,7 @@ path = "The program git that commits, switches branches, pushes and pulls: a pat
 push-window-after-commit = "Commit and Push shows the window Push Commits before it sends the commits. Off, they are sent at once"
 push-window-only-for-protected = "Commit and Push shows the window Push Commits only when the commits go to a protected branch"
 protected-branches = "The protected branches of the remotes, a name or a pattern on a line: * is any text, as in release/*"
+push-rejected-update = "When the server has commits that the branch does not, a rejected push"
 
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
@@ -72,6 +73,11 @@ push-choose-target = "Choose the Branch of the Remote…"
 push-to = "Push to a Branch of a Remote"
 push-show-diff = "Show Diff"
 push-cancel = "Cancel"
+push-force = "Force Push…"
+force-push-confirmed = "Force Push the Commits"
+push-rejected-rebase = "Rebase and Push the Rejected Commits"
+push-rejected-merge = "Merge and Push the Rejected Commits"
+push-rejected-force = "Force Push the Rejected Commits…"
 cancel = "Cancel Git Operation"
 branch-actions = "Branch Actions"
 create-branch = "Create Branch"
@@ -233,6 +239,11 @@ tooltip-rebasing = "A rebase of %{branch} waits: resolve the conflicts, then Con
 tooltip-operation = "An operation of git on %{branch} waits: Continue Merge or Rebase finishes it, Abort Merge or Rebase goes back. Click to see the files with conflicts"
 
 # The status item of the operation that runs.
+[choices.push-rejected]
+ask = "Asks what to do"
+rebase = "Rebases the branch and pushes again"
+merge = "Merges the commits of the server and pushes again"
+
 [progress]
 create = "Creating %{branch}…"
 checkout = "Checking out %{branch}…"
@@ -263,6 +274,7 @@ checkout-rebase = "Rebasing %{branch} onto %{onto}…"
 checkout-update = "Checking out and updating %{branch}…"
 update-branch = "Updating %{branch}…"
 push-branch = "Pushing %{branch}…"
+force-push = "Looking what a Force Push of %{branch} replaces…"
 rename = "Renaming %{branch}…"
 
 # What came of an operation.
@@ -291,6 +303,22 @@ behind = "The push will be refused: %{target} has commits that %{branch} does no
 as-configured = "Where %{remote} gets the commits is written in the configuration of git (remote.%{remote}.push or push.default)"
 only-the-branch = "The remote has all the commits: only the new branch %{target} is made"
 nothing = "Nothing to push: %{target} has every commit of %{branch}"
+more = "More ways to push"
+force-title = "Force Push to %{target}?"
+force = "%{target} becomes the same as %{branch} and loses the commits that %{branch} does not have (%{count}):\n%{commits}\nWhoever has taken them already has to put their own branch in order."
+force-button = "Force Push"
+force-pushed = "Force-pushed %{branch} to %{upstream}. Commits replaced there: %{count}"
+force-stale = "Nothing is replaced: %{target} has changed since you were asked. Force Push again to see what is there now"
+force-protected = "%{branch} is a protected branch: Force Push to %{target} is not allowed. Settings has the list of the protected branches"
+force-unnamed = "Force Push needs the name of the branch of the remote, and where %{branch} goes only the configuration of git says (remote.<name>.push or push.default)"
+amend-protected = "The last commit is on %{target}, a protected branch: it cannot be amended. Make a new commit instead. Settings has the list of the protected branches"
+rejected = "The push is rejected: %{target} has commits that %{branch} does not. Rebase or Merge brings them in and pushes again, Force Push replaces them"
+rejected-rebase = "Rebase"
+rejected-merge = "Merge"
+rejected-force = "Force Push…"
+rejected-settings = "Settings…"
+nothing-rejected = "No push was rejected since the project is open"
+another-branch = "Nothing is pushed: %{branch}, whose push was rejected, is not the current branch any more"
 
 [pages]
 no-repository = "There is no page to show: the project is not in a Git repository"
@@ -562,7 +590,7 @@ amended = "Amended the last commit: %{commit} %{subject}"
 no-shelved-selected = "Select shelved changes in the tab Shelf first"
 no-shelved-file-selected = "Select a file of the shelved changes to compare"
 amended-pushing = "Amended the last commit: %{commit} %{subject}. Pushing it now; if the push fails, the commit stays"
-amended-push-rejected = "The push of the amended commit was rejected: the remote branch has the commit as it was before the amend. WebCyclone does not force a push; to replace the commit there, push with --force-with-lease in a terminal\n%{git}"
+amended-push-rejected = "The push of the amended commit was rejected: the remote branch has the commit as it was before the amend. Force Push replaces it there\n%{git}"
 
 # The tool window Git (step 8 of stage 3, docs/decisions/0059).
 [tool_windows]

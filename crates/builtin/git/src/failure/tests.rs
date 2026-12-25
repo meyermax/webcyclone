@@ -253,6 +253,10 @@ fn git5_the_refusals_of_the_network_are_told_apart() {
         Reason::FetchFirst
     );
     assert_eq!(
+        push("!\trefs/heads/main:refs/heads/main\t[rejected] (stale info)"),
+        Reason::FetchFirst
+    );
+    assert_eq!(
         push("!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)"),
         Reason::NonFastForward
     );
