@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     editor::{
-        Tab,
+        Editor, Tab,
         bookmarks::margin::ByLine,
         code_view::{
             margin::open_menu,
@@ -27,6 +27,7 @@ use crate::{
             rows::Rows,
             settings::is_on,
         },
+        refactor::intentions::list::{Refactoring, Row},
         splits::view::enter_tab,
         text::offset_near,
         view::{PAD_X, PAD_Y},
@@ -329,6 +330,31 @@ pub(crate) fn inside(
         )
     });
     marks.collect()
+}
+
+/// What Alt+Enter offers on the line of a breakpoint (RN-45).
+pub(in crate::editor) fn rows(editor: &Editor) -> Vec<Row> {
+    let Some(tab) = editor.front() else {
+        return Vec::new();
+    };
+    let history = editor.history.borrow();
+    let breakpoints = history.breakpoints().lock();
+    let Some(breakpoint) = breakpoints.at(&tab.name, tab.caret_line as u32) else {
+        return Vec::new();
+    };
+    let turn = match breakpoint.is_on {
+        true => t!("editor.debugger.menu.disable"),
+        false => t!("editor.debugger.menu.enable"),
+    };
+    let rows = [
+        (t!("editor.debugger.menu.remove"), plugin::TOGGLE),
+        (turn, plugin::TURN),
+        (t!("editor.debugger.menu.edit"), plugin::CONDITIONAL),
+    ];
+    let rows = rows.map(|(title, command)| {
+        Row::Command(Refactoring::new(title.into_owned(), command, Vec::new()))
+    });
+    rows.into()
 }
 
 fn item(title: std::borrow::Cow<'_, str>, is_checked: bool, button: Button) -> Line {

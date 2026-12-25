@@ -8,7 +8,7 @@ use webcyclone_core::{api::themes::ColorRole, debugger::inspect::Manner};
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{
-    console,
+    complete, console,
     expression::{self, without_types},
     plugin::WINDOW,
     variables::{self, RESULT},
@@ -157,6 +157,7 @@ fn evaluate(s: &mut State) {
     if code.is_empty() {
         return;
     }
+    own.complete.close();
     if own.console.is_shown {
         own.evaluating.remember(&code);
         own.evaluating.field.replace_text("");
@@ -191,7 +192,25 @@ fn evaluate(s: &mut State) {
     }));
 }
 
+/// The keys of the names under the field, while they are there.
+fn key_of_the_names(s: &mut State, event: &KeyEvent) -> bool {
+    let own = &mut s.editor.parts.debugger;
+    if event.mods != Mods::NONE || own.complete.chosen().is_none() {
+        return false;
+    }
+    match event.key {
+        Key::Up => own.complete.go(false),
+        Key::Down => own.complete.go(true),
+        Key::Enter | Key::Tab => complete::accept(s),
+        Key::Escape => own.complete.close(),
+        _ => false,
+    }
+}
+
 fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if key_of_the_names(s, event) {
+        return true;
+    }
     let own = &mut s.editor.parts.debugger.evaluating;
     let caret = own.field.focus.min(own.field.text.len());
     let (before, after) = own.field.text.split_at(caret);
@@ -238,6 +257,7 @@ pub(super) fn field(s: &State) -> Option<El> {
         .caret_color(look.color(ColorRole::Caret))
         .color(look.text())
         .on_edit_opt(|s: &mut State| Some(&mut s.editor.parts.debugger.evaluating.field))
+        .on_input_change(|s: &mut State, _: &mut Tx| complete::ask(s))
         .on_input_key(key);
     let lines = field.text.matches('\n').count() + 1;
     let seen = lines.min(LINES) as f32;

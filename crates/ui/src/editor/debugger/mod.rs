@@ -10,6 +10,7 @@
 //!   threads and the buttons.
 //! - [`expression`], [`evaluate`], [`quick`]: what the code at a place is for the program, the field that works an
 //!   expression out, and the popup with a value over the code (R10, R11).
+//! - [`complete`]: the names under the field of an expression (R21).
 //! - [`inline`]: the values after the lines of the code (R11).
 //! - [`watches`]: the expressions that every stop works out (R21).
 //! - [`console`]: what the programs write to their console, and the code that they run for the person (R21).
@@ -21,6 +22,7 @@
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
 pub mod attach;
+pub mod complete;
 pub mod console;
 pub mod evaluate;
 pub mod expression;
@@ -117,6 +119,7 @@ pub struct InWindow {
     pub(crate) is_debugged: bool,
     /// The field over the variables, and the popup with a value over the code.
     pub evaluating: evaluate::Evaluating,
+    pub complete: complete::Complete,
     pub quick: quick::Quick,
     /// The values after the lines of the code.
     pub inline: inline::Inline,
@@ -643,6 +646,8 @@ fn show_the_variables(s: &mut State) {
     };
     if parts.looking.look(at) {
         quick::close(s);
+        // Another call has other names.
+        s.editor.parts.debugger.complete.close();
         // A window that was never shown has nothing to read again.
         let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
     }
@@ -942,7 +947,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
     follow_the_watches(s);
     let of_the_program = follow(s, tx) | quick::poll(s) | inline::poll(s) | console::poll(s);
-    let changed = of_the_program | list::poll(s, tx);
+    let changed = of_the_program | list::poll(s, tx) | complete::poll(s);
     evaluate::poll(s, tx);
     let Some(project) = &s.project else {
         return false;

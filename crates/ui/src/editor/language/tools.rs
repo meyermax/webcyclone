@@ -684,6 +684,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let typos = (wanted == Wanted::List && is_here).then(|| {
         let mut rows = packages::types::rows(editor);
         rows.extend(spelling::rows(editor));
+        rows.extend(crate::editor::debugger::margin::rows(editor));
         rows
     });
     let such = (wanted == Wanted::List)

@@ -43,6 +43,46 @@ pub fn at(language: &str, text: &str, place: Range<usize>) -> Option<Expression>
     })
 }
 
+/// The value whose code ends at a place of what is being typed: what a dot after it is of. The rest may be no code yet.
+pub fn ends_at(code: &str, end: usize) -> Option<String> {
+    let code = &code[..end];
+    // The longest one that ends there: from each place where one may begin.
+    let mut starts = code.char_indices().map(|(at, _)| at);
+    starts.find_map(|start| {
+        let part = &code[start..];
+        let begins = |sign: char| {
+            sign.is_alphanumeric() || matches!(sign, '_' | '$' | '(' | '[' | '"' | '\'' | '`')
+        };
+        let is_inside = code[..start].ends_with(|sign: char| {
+            sign.is_alphanumeric() || matches!(sign, '_' | '$' | '.' | ')' | ']' | '"' | '\'' | '`')
+        });
+        if !part.starts_with(begins) || is_inside {
+            return None;
+        }
+        let syntax = Syntax::of("typescript", part)?;
+        let whole = syntax.children(syntax.root());
+        let [statement] = whole else {
+            return None;
+        };
+        let value = syntax.child(*statement, Role::Value)?;
+        let is_a_value = matches!(
+            syntax.kind(value),
+            Kind::Name
+                | Kind::This
+                | Kind::Member
+                | Kind::Index
+                | Kind::Call
+                | Kind::NonNull
+                | Kind::Parenthesized
+                | Kind::String
+                | Kind::Template
+                | Kind::Array
+        );
+        let is_whole = syntax.is_whole(syntax.root()) && syntax.range(value) == (0..part.len());
+        (is_a_value && is_whole).then(|| without_types(part))
+    })
+}
+
 /// A name of a value, and the expression that it is the end of.
 fn of_a_name(syntax: &Syntax, id: Id) -> Option<(Id, Id)> {
     let around = syntax.parent(id);
@@ -195,6 +235,20 @@ mod tests {
             assert_eq!(at(nothing), None, "{nothing}");
         }
         assert_eq!(super::at("plaintext", "order", 0..0), None);
+    }
+
+    /// R21: the value before a dot, in code that is not at its end yet.
+    #[test]
+    fn r21_the_value_before_a_dot() {
+        let of = |code: &str| ends_at(code, code.len());
+        let some = |code: &str| Some(code.to_owned());
+        assert_eq!(of("f(order.items[0]"), some("order.items[0]"));
+        assert_eq!(of("1 + (a as B).c()"), some("(a).c()"));
+        assert_eq!(of("if (this"), some("this"));
+        assert_eq!(of("x = [1, 2]"), some("[1, 2]"));
+        for nothing in ["", "1 +", "f(", "a, "] {
+            assert_eq!(of(nothing), None, "{nothing}");
+        }
     }
 
     /// R10: what is selected is taken as it is, without the blanks around it.

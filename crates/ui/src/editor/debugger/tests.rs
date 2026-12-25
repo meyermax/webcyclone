@@ -13,6 +13,7 @@ use webcyclone_core::{
 };
 
 use super::{
+    complete,
     evaluate::FIELD,
     frames::{NOTHING, button_key, frame_key, tab_key},
     inline, list,
@@ -28,6 +29,7 @@ use crate::{
         self,
         code_view::menu,
         language::view::HOVER,
+        refactor::intentions::list::Row,
         view::{PAD_X, PAD_Y, text_key},
     },
     key_contexts::{DEBUGGER, STANDS},
@@ -522,6 +524,10 @@ fn served(rt: &mut Runtime<State>, root: &Path) -> Served {
             "Debugger.evaluateOnCallFrame" if has(r#""expression":"one""#) => {
                 r#"{"result": {"type": "function", "description": "function one() {}", "objectId": "one"}}"#
             }
+            "Debugger.evaluateOnCallFrame" if has("getOwnPropertyNames") => match has("})(order)") {
+                true => r#"{"result": {"type": "string", "value": "id\ntotal\n0"}}"#,
+                false => r#"{"result": {"type": "string", "value": "process\nconsole"}}"#,
+            },
             "Debugger.evaluateOnCallFrame" if has("Object.create(null)") => {
                 r#"{"result": {"type": "object", "description": "Object", "objectId": "the variables now"}}"#
             }
@@ -1378,4 +1384,67 @@ fn r12_rn61_the_debugger_waits_for_a_program() {
     wait_until(&mut rt, "it is over", |s| {
         !s.editor.parts.debugger.is_debugged
     });
+}
+
+/// R21, RN-50: the names of the call come under the field with the first letter, after a dot the ones of the value; Tab and
+/// Enter put the chosen one in, and Enter works out what is whole.
+#[test]
+fn r21_rn50_the_names_under_the_field() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    until_row(&mut rt, "s0/order");
+    run(&mut rt, plugin::EVALUATE, &[]);
+    let own = |s: &State| s.editor.parts.debugger.evaluating.field.clone();
+    wait_until(&mut rt, "the focus is in the field", |s| own(s).focused);
+    type_text(&mut rt, "or");
+    until_there(&mut rt, &complete::row_key(0));
+    assert_eq!(words(&rt, &complete::row_key(0)), "order");
+    press_keys(&mut rt, "tab");
+    assert_eq!(own(&rt.state).text, "order");
+    settle(&mut rt, 2);
+    assert!(rt.find(complete::LIST).is_none());
+    type_text(&mut rt, ".");
+    until_there(&mut rt, &complete::row_key(1));
+    assert_eq!(words(&rt, &complete::row_key(0)), "id");
+    assert!(
+        rt.find(&complete::row_key(2)).is_none(),
+        "a number is no name"
+    );
+    press_keys(&mut rt, "down");
+    press_keys(&mut rt, "enter");
+    assert_eq!(own(&rt.state).text, "order.total");
+    press_keys(&mut rt, "enter");
+    until_row(&mut rt, RESULT);
+    let asked = inspector.asked("Debugger.evaluateOnCallFrame");
+    let names = asked.iter().find(|it| it.contains("getOwnPropertyNames"));
+    assert!(names.unwrap().contains(r#""throwOnSideEffect":true"#));
+}
+
+/// R22, RN-45: Alt+Enter on the line of a breakpoint offers to take it away, to turn it off and to give it a condition.
+#[test]
+fn r22_rn45_what_can_be_done_with_the_breakpoint_of_a_line() {
+    let project = project();
+    let mut rt = window(&project);
+    caret(&mut rt, 2);
+    let titles = |rt: &Runtime<State>| -> Vec<String> {
+        let rows = super::margin::rows(&rt.state.editor).into_iter();
+        rows.map(|row| match row {
+            Row::Command(refactoring) => refactoring.title,
+            Row::Edits { title, .. } => title,
+        })
+        .collect()
+    };
+    assert_eq!(titles(&rt), [""; 0]);
+    run(&mut rt, plugin::TOGGLE, &[]);
+    let offered = [
+        "Remove Breakpoint",
+        "Disable Breakpoint",
+        "Edit Condition of the Breakpoint…",
+    ];
+    assert_eq!(titles(&rt), offered);
+    run(&mut rt, plugin::TURN, &[]);
+    assert_eq!(titles(&rt)[1], "Enable Breakpoint");
 }

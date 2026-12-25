@@ -353,6 +353,26 @@ pub async fn value_of_a_watch(looking: &Looking, id: u64, expression: &str) -> O
     looking.known(&node)
 }
 
+/// The names of the variables of the call that the person looks at, the innermost first.
+pub async fn names(looking: &Looking) -> Vec<String> {
+    let Some(at) = looking.at() else {
+        return Vec::new();
+    };
+    let Some(frame) = at.stop.frames.get(at.frame) else {
+        return Vec::new();
+    };
+    let mut names = vec!["this".to_owned()];
+    // The global ones are asked for as the names of an object.
+    for scope in frame.scopes.iter().filter(|scope| scope.kind != "global") {
+        let Some(object) = &scope.object.object else {
+            continue;
+        };
+        let there = at.session.parts(&at.thread, object).await;
+        names.extend(there.unwrap_or_default().into_iter().map(|part| part.name));
+    }
+    names
+}
+
 /// The values of some variables of the call that the person looks at, by their names: each of the innermost scope that has
 /// it. Functions and classes are none, what they are is said by the code.
 pub async fn values_of(looking: &Looking, names: &HashSet<&str>) -> HashMap<String, Remote> {

@@ -123,6 +123,9 @@ says_stack = "Log Stack Trace"
 expression = "Evaluate and Log…"
 once = "Remove Once Hit"
 remove = "Remove Breakpoint"
+disable = "Disable Breakpoint"
+enable = "Enable Breakpoint"
+edit = "Edit Condition of the Breakpoint…"
 
 # The window of all the breakpoints.
 [editor.debugger.list]
