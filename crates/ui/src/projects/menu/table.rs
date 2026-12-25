@@ -54,6 +54,7 @@ const APPLICATION: &[Entry] = &[
 ];
 
 const FILE: &[Entry] = &[
+    Do("editor.new-in-project"),
     Do("app.open"),
     Do("app.open-project"),
     Under(|| t!("commands.recent_projects"), RECENT),
