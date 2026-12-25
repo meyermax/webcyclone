@@ -350,7 +350,8 @@ fn l27_lg080_a_link_leads_to_a_heading() {
         front.is_some_and(|tab| tab.name == "docs/my-notes.md" && tab.caret_line == 2)
     });
     open(&mut rt, "docs/a.md");
-    put_caret(&mut rt, front_text(&rt).find("here)").unwrap() + 1);
+    let own = front_text(&rt).find("here)").unwrap();
+    put_caret(&mut rt, own + 1);
     run(&rt, GO_TO_DECLARATION, Vec::new());
     wait_until(&mut rt, "the heading", |s| {
         let front = s.editor.front();

@@ -119,8 +119,8 @@ fn targets_of(line: &str, is_a_comment: &mut bool) -> Vec<Range<usize>> {
         } else if rest.starts_with("<!--") {
             *is_a_comment = true;
             at += 4;
-        } else if rest.starts_with('\\') {
-            at += 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+        } else if let Some(rest) = rest.strip_prefix('\\') {
+            at += 1 + rest.chars().next().map_or(0, char::len_utf8);
         } else if rest.starts_with('`') {
             let count = rest.len() - rest.trim_start_matches('`').len();
             at += count;
