@@ -111,6 +111,8 @@ impl Lsp {
                 fraction: None,
                 stoppable: false,
             }));
+            let wanted = self.wanted_version();
+            self.state().wanted = wanted;
             let Some(program) = self.program().await? else {
                 return Ok(());
             };
@@ -645,6 +647,11 @@ impl Lsp {
 
     fn tick(&self, process: u32, ticks: &mut Ticks) {
         ticks.since_start += 1;
+        // The person chose another TypeScript.
+        if self.wanted_version() != self.state().wanted {
+            let _ = self.restart();
+            return;
+        }
         let (starting, waits) = {
             let state = self.state();
             (state.hello.is_some(), !state.waiting.is_empty())
