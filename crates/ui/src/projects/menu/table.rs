@@ -388,7 +388,8 @@ const TOOLS: &[Entry] = &[
 ];
 
 const GIT: &[Entry] = &[
-    Named("git.toggle-commit-window", || t!("menu.commit")),
+    // The field of the message, as Cmd+K; the window itself is among the tool windows.
+    Named("git.show-commit-window", || t!("menu.commit")),
     Do("git.push"),
     Do("git.pull"),
     Do("git.fetch"),
@@ -404,6 +405,7 @@ const GIT: &[Entry] = &[
     Do("git.toggle-log"),
     Line,
     Under(|| t!("menu.uncommitted_changes"), UNCOMMITTED),
+    Under(|| t!("menu.patch"), PATCH),
     Do("git.show-diff"),
     Do("git.show-file-diff"),
     Do("editor.annotate"),
@@ -424,6 +426,14 @@ const UNCOMMITTED: &[Entry] = &[
     Do("git.unstash"),
     Line,
     Do("git.rollback"),
+];
+
+const PATCH: &[Entry] = &[
+    Do("git.create-patch"),
+    Do("git.copy-as-patch"),
+    Line,
+    Do("git.apply-patch"),
+    Do("git.apply-patch-from-clipboard"),
 ];
 
 const WINDOW: &[Entry] = &[

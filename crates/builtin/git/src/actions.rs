@@ -808,6 +808,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.commit_command(&command, args.clone()).await {
                         return done;
                     }
+                    // The patches (G42, docs/decisions/0196).
+                    if let Some(done) = self.patch_command(&command, &args).await {
+                        return done;
+                    }
                     // The pages on GitLab and GitHub (G31, docs/decisions/0199).
                     if let Some(done) = self.hosting_command(&command, &args).await {
                         return done;
@@ -885,6 +889,9 @@ impl PickListHandler for Git {
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
                         return items;
                     }
+                    if let Some(items) = self.list_items(&list, context.as_deref()) {
+                        return Ok(items);
+                    }
                     if let Some(items) = self.compared_items(&list, context.as_deref()).await {
                         return items;
                     }
@@ -914,6 +921,12 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.stash_items(&list, context).await {
                         return items;
+                    }
+                    if let Some(items) = self.amend_items(&list).await {
+                        return Ok(items);
+                    }
+                    if let Some(items) = self.message_items(&list) {
+                        return Ok(items);
                     }
                     Err(unexpected(&format!("pick list {list}")))
                 }

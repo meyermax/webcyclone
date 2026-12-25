@@ -27,6 +27,7 @@ use webcyclone_core::{
         clipboard::Clipboard,
         errors::ApiError,
         notifications::Notifications,
+        storage::{Storage, Store},
         texts::MessageArgument,
         vcs::{FileBase, FileState, FileStatus, Vcs},
         vcs_handler::VcsHandler,
@@ -210,9 +211,41 @@ impl Notifications for Told {
     }
 }
 
+/// What the plugin keeps, in memory.
+#[derive(Default)]
+struct Memory(Mutex<BTreeMap<(Store, String), String>>);
+
+impl Storage for Memory {
+    fn get(&self, store: Store, key: String) -> Result<Option<String>, ApiError> {
+        Ok(self.0.lock().unwrap().get(&(store, key)).cloned())
+    }
+
+    fn keys(&self, store: Store, prefix: String) -> Result<Vec<String>, ApiError> {
+        let kept = self.0.lock().unwrap();
+        let keys = kept.keys().filter(|(of, _)| *of == store);
+        let keys = keys
+            .map(|(_, key)| key)
+            .filter(|key| key.starts_with(&prefix));
+        Ok(keys.cloned().collect())
+    }
+
+    fn set(&self, store: Store, key: String, value: Option<String>) -> Result<(), ApiError> {
+        let mut kept = self.0.lock().unwrap();
+        match value {
+            Some(value) => kept.insert((store, key), value),
+            None => kept.remove(&(store, key)),
+        };
+        Ok(())
+    }
+
+    fn flush(&self, _: Store) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 /// The clipboard of the test, never the one of the system: what the plugin copied last.
 #[derive(Default)]
-pub struct Copied(Mutex<Option<String>>);
+pub struct Copied(pub Mutex<Option<String>>);
 
 impl Copied {
     /// The text, once.
@@ -317,6 +350,7 @@ pub fn start(root: &Path, how: Start) -> Running {
         vcs: vcs.clone(),
         notifications: told.clone(),
         clipboard: copied.clone(),
+        storage: Arc::new(Memory::default()),
         ..host.host()
     };
     if how.disk_documents {

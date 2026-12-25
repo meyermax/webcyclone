@@ -29,13 +29,11 @@ use crate::{
     actions::{BRANCH_ACTIONS, FETCH, NEW_BRANCH, PULL, PUSH, upstream_detail},
     branch_tree::{Listing, TAG},
     branches::{LOCAL, Local, REMOTE},
-    commit::commands::WINDOW as COMMIT_WINDOW,
+    commit::message::SHOW as SHOW_COMMIT,
     operations::Operation,
     repository::{Read, ReadError},
 };
 
-/// Shows the window Commit and commits nothing.
-pub const SHOW_COMMIT: &str = "git.show-commit-window";
 /// Asks for a tag, a branch or a hash, and goes there.
 pub const CHECKOUT_REVISION: &str = "git.checkout-revision";
 /// The command of the field, with what was typed.
@@ -257,7 +255,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         required: true,
     };
     vec![
-        command(SHOW_COMMIT, "commands.show-commit-window", Vec::new()),
         command(CHECKOUT_REVISION, "commands.checkout-revision", Vec::new()),
         command(
             CHECKOUT_REVISION_NAMED,
@@ -328,7 +325,6 @@ impl Git {
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
         match command {
-            SHOW_COMMIT => Some(self.host.tool_windows.show(COMMIT_WINDOW.into(), true)),
             CHECKOUT_REVISION | CHECKOUT_REVISION_NAMED if !self.repository_now().await => {
                 Some(self.say("git.no-repository-branches"))
             }
