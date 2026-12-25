@@ -91,7 +91,10 @@ fn begins_a_pattern(last: Option<&Token<'_>>) -> bool {
         return true;
     };
     match last.kind {
-        Kind::Name => matches!(last.text, "return" | "case" | "typeof" | "in" | "of" | "await"),
+        Kind::Name => matches!(
+            last.text,
+            "return" | "case" | "typeof" | "in" | "of" | "await"
+        ),
         Kind::Sign(sign) => !matches!(sign, ')' | ']' | '}'),
         Kind::Text(_) | Kind::Number | Kind::Pattern => false,
     }
@@ -221,10 +224,25 @@ mod tests {
     fn r29_the_tokens_of_a_file() {
         let text = "// @Get('no')\n@Get(\"it\\'s\") /* ' */ a(`/x/${b.c({d: 1})}/y`) / 2 / 3";
         let expected = [
-            "@", "Get", "(", "'it's'", ")", "a", "(", "'/x/{b.c({d: 1})}/y'", ")", "/", "2", "/", "3",
+            "@",
+            "Get",
+            "(",
+            "'it's'",
+            ")",
+            "a",
+            "(",
+            "'/x/{b.c({d: 1})}/y'",
+            ")",
+            "/",
+            "2",
+            "/",
+            "3",
         ];
         assert_eq!(said(text), expected);
-        assert_eq!(said("x = /['\"/]+/gi; y"), ["x", "=", "/['\"/]+/gi", ";", "y"]);
+        assert_eq!(
+            said("x = /['\"/]+/gi; y"),
+            ["x", "=", "/['\"/]+/gi", ";", "y"]
+        );
         // A quote without its end goes no further than its line.
         assert_eq!(said("'a\nb"), ["'a'", "b"]);
         let last = tokens("a 'б' c").pop().unwrap();
@@ -237,7 +255,10 @@ mod tests {
         let tokens = tokens("f('a', [b, c], (d, e) => { f(g, h); },)");
         let parts = inside(&tokens, 1);
         let firsts = parts.iter().map(|part| (part[0].text, part.len()));
-        assert_eq!(firsts.collect::<Vec<_>>(), [("'a'", 1), ("[", 5), ("(", 16)]);
+        assert_eq!(
+            firsts.collect::<Vec<_>>(),
+            [("'a'", 1), ("[", 5), ("(", 16)]
+        );
         assert_eq!(inside(&super::tokens("f()"), 1).len(), 0);
         assert_eq!(closing(&super::tokens("f(a"), 1), 2);
     }

@@ -99,7 +99,7 @@ impl FileRoutes {
 }
 
 /// The lines that a file with something of a route has: a regular expression for the search in the project.
-pub const LINES: &str = r"@(Controller|Resolver)\s*\(|\b(setGlobalPrefix|enableVersioning)\s*\(|\b(express|fastify|hono|koa-router|@koa/router)['\x22]|\bexport\s+(async\s+)?(function|const)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|\bexport\s+default\b.*\b(handler|req)\b";
+pub const LINES: &str = r"@Controller\s*\(|\b(setGlobalPrefix|enableVersioning)\s*\(|['\x22](express|fastify|hono|@hono/zod-openapi|koa-router|@koa/router)['\x22]|\bexport\s+(async\s+)?(function|const)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b|\bas\s+(GET|POST|PUT|PATCH|DELETE)\b|\bexport\s+default\b.*\b(handler|req)\b";
 /// The files that may have one.
 pub const FILES: [&str; 6] = ["*.ts", "*.tsx", "*.mts", "*.js", "*.mjs", "*.cjs"];
 

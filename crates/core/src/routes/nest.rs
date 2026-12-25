@@ -84,6 +84,23 @@ pub(super) fn read(source: &Source<'_>, file: &mut FileRoutes) {
     }
 }
 
+/// Whether what stands beside the method is the name of a message and no path.
+pub(super) fn is_a_message(method: &str) -> bool {
+    NAMES.contains(&method)
+}
+
+impl Source<'_> {
+    /// The paths of a method; a message may have an object for a name: `{ cmd: 'sum' }`.
+    fn paths_or_pattern(&self, method: &str, argument: Option<&[Token<'_>]>) -> Vec<String> {
+        match argument {
+            Some([first, .., last]) if is_a_message(method) && first.is('{') => {
+                vec![self.text[first.start..last.end()].to_owned()]
+            }
+            _ => self.paths(argument),
+        }
+    }
+}
+
 fn follows_a_dot(tokens: &[Token<'_>], at: usize) -> bool {
     at > 0 && tokens[at - 1].is('.')
 }
@@ -122,7 +139,14 @@ fn class(source: &Source<'_>, controller: &Decorator<'_, '_>, file: &mut FileRou
     at = open + 1;
     while at < end {
         if let Some(first) = decorator(tokens, at) {
-            at = member_of(source, first, &prefixes, &name, version.as_ref(), file);
+            at = member_of(
+                source,
+                first,
+                &prefixes,
+                name.as_ref(),
+                version.as_ref(),
+                file,
+            );
         } else if matches!(tokens[at].kind, Kind::Sign('(' | '[' | '{')) {
             // A body, or the parameters with decorators of their own: `@Query()` is no route.
             at = closing(tokens, at) + 1;
@@ -138,7 +162,7 @@ fn member_of(
     source: &Source<'_>,
     first: Decorator<'_, '_>,
     prefixes: &[String],
-    owner: &Option<String>,
+    owner: Option<&String>,
     version: Option<&String>,
     file: &mut FileRoutes,
 ) -> usize {
@@ -157,7 +181,7 @@ fn member_of(
             let parts = decorator_.arguments.iter().map(|part| source.text_of(part));
             routes.push(("GRPC", vec![parts.collect::<Vec<_>>().join("/")]));
         } else if let Some((_, method)) = method {
-            routes.push((method, source.paths(argument)));
+            routes.push((*method, source.paths_or_pattern(method, argument)));
         }
         at = decorator_.end;
         next = decorator(tokens, at);
@@ -171,7 +195,7 @@ fn member_of(
     };
     for (method, paths) in routes {
         for path in paths {
-            let whole: Vec<String> = match NAMES.contains(&method) {
+            let whole: Vec<String> = match is_a_message(method) {
                 true => vec![path],
                 false => prefixes
                     .iter()
@@ -183,8 +207,8 @@ fn member_of(
                 path,
                 framework: Framework::NestJs,
                 handler: Some(handler.text.to_owned()),
-                owner: owner.clone(),
-                version: own_version.clone().filter(|_| !NAMES.contains(&method)),
+                owner: owner.cloned(),
+                version: own_version.clone().filter(|_| !is_a_message(method)),
                 at: source.position(handler.start),
             }));
         }
@@ -201,7 +225,10 @@ mod tests {
         routes
             .map(|route| {
                 let handler = route.handler.unwrap_or_default();
-                format!("{} {} {handler} {}", route.method, route.path, route.at.line)
+                format!(
+                    "{} {} {handler} {}",
+                    route.method, route.path, route.at.line
+                )
             })
             .collect()
     }
@@ -285,7 +312,7 @@ class A {
 ";
         let expected = [
             "MESSAGE orders.create create 2",
-            "EVENT  paid 3",
+            "EVENT { cmd: 'paid' } paid 3",
             "GRPC Orders/Find find 4",
         ];
         assert_eq!(said(text), expected);
@@ -294,7 +321,8 @@ class A {
     /// R29: the prefix and the versions that the file of the start gives go before the routes of the other files.
     #[test]
     fn r29_nv192_the_prefix_of_the_application() {
-        let main = "app.setGlobalPrefix('api');\napp.enableVersioning({ type: VersioningType.URI });";
+        let main =
+            "app.setGlobalPrefix('api');\napp.enableVersioning({ type: VersioningType.URI });";
         let users = "\
 @Controller({ path: 'users', version: '1' })
 class A { @Get() a() {} @Version('2') @Get() b() {} }
@@ -310,6 +338,9 @@ class B { @Get() c() {} @EventPattern('x') d() {} }
         let whole = ["/api/v1/users", "/api/v2/users", "/api/plain", "x"];
         assert_eq!(paths(main), whole);
         let by_header = main.replace("URI", "HEADER");
-        assert_eq!(paths(&by_header), ["/api/users", "/api/users", "/api/plain", "x"]);
+        assert_eq!(
+            paths(&by_header),
+            ["/api/users", "/api/users", "/api/plain", "x"]
+        );
     }
 }

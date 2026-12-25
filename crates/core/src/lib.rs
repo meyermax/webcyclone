@@ -46,6 +46,7 @@ mod processes;
 mod project;
 mod project_paths;
 mod registry;
+pub mod routes;
 mod runtime;
 pub mod rust_build;
 pub mod rust_toolchain;
