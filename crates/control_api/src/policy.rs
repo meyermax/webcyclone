@@ -170,6 +170,8 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
+const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
@@ -1041,6 +1043,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.associate-with-file-type",
         CHOOSE,
         "settings.set with `editor.file-types`",
+    ),
+    // --- The part `http` (R27).
+    person("editor.http-send", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    person("editor.http-send-all", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    asks("editor.http-cancel", "ends the requests of the person", ASK),
+    asks("editor.http-environment", CHOOSE, ASK),
+    asks(
+        "editor.http-open-body",
+        "opens what a server answered the person",
+        ASK,
     ),
     // --- The part `menu`.
     clipboard("editor.copy-files"),

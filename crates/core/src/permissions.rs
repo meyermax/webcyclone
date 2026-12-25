@@ -83,7 +83,7 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 /// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 59] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -158,6 +158,9 @@ pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
     "editor.open-in-associated-application",
     "editor.open-in-browser",
     "editor.open-on-hosting",
+    // A request goes to a server with what the person has in their files (R27, docs/decisions/0205).
+    "editor.http-send",
+    "editor.http-send-all",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not

@@ -1187,3 +1187,9 @@ context = "tool-window == project-tree.project"
 command = "editor.speed-search"
 keys = "ctrl-f"
 context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+
+# The HTTP client (R27, docs/decisions/0205): the request at the caret.
+[[bindings]]
+command = "editor.http-send"
+keys = "ctrl-alt-r"
+context = "editor && editor-language == http"

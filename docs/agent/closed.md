@@ -82,6 +82,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `editor.http-send` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
+| `editor.http-send-all` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 

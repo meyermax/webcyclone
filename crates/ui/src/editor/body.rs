@@ -24,7 +24,7 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    guides, parts,
+    guides, http, parts,
     splits::view::enter_tab,
     words,
 };
@@ -136,7 +136,10 @@ impl Gutter {
         let centered = tab.parts.code_view.centered;
         Self {
             lead: centered.map_or(0., |centered| centered.lead),
-            marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
+            marks: when(
+                tab.parts.code_view.marks.is_on() || http::file_of(tab).is_some(),
+                marks::LANE,
+            ),
             strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
             numbers: digits + GUTTER_RIGHT,
         }
@@ -260,6 +263,13 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 s.editor.height.points_of(id),
             )
         }))
+        .children(http::marks(
+            tab,
+            rows,
+            look,
+            gutter.lead + GUTTER_LEFT,
+            line,
+        ))
         .children(bookmarks::margin::view(
             &bookmarks,
             tab,

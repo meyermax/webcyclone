@@ -12,6 +12,7 @@ pub mod carets;
 pub mod code_view;
 pub mod completion;
 pub mod find;
+pub mod http;
 pub mod kinds;
 pub mod menu;
 pub mod problems;
@@ -120,7 +121,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 15] = [
+pub const PARTS: [Part; 16] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -136,6 +137,7 @@ pub const PARTS: [Part; 15] = [
     source::PART,
     bookmarks::PART,
     todo::PART,
+    http::PART,
     autosave::PART,
 ];
 
@@ -148,6 +150,7 @@ pub struct OfWindow {
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
     pub find: find::InWindow,
+    pub http: http::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
     pub problems: problems::InWindow,
@@ -168,6 +171,7 @@ pub struct OfTab {
     pub code_view: code_view::InTab,
     pub completion: completion::InTab,
     pub find: find::InTab,
+    pub http: http::InTab,
     pub kinds: kinds::InTab,
     pub menu: menu::InTab,
     pub problems: problems::InTab,

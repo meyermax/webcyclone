@@ -3,9 +3,11 @@
 //! Request in Editor". Nothing here draws or keeps a state of the window.
 
 mod parse;
+mod pretty;
 mod send;
 mod variables;
 
 pub use parse::{Body, Field, HttpFile, Piece, Request, Tags, parse};
-pub use send::{Answer, LONGEST_ANSWER, Outgoing, Refusal, outgoing, send};
+pub use pretty::pretty_json;
+pub use send::{Answer, LONGEST_ANSWER, Outgoing, Refusal, curl, outgoing, send};
 pub use variables::{Chance, Environments, FILES, Fill, Filled, places};

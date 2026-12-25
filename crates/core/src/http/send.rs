@@ -18,7 +18,10 @@ use std::{
 use serde_json::Value;
 
 use super::{Body, Fill, Request, Tags};
-use crate::downloads::{to_base64, unique};
+use crate::{
+    downloads::{system_curl, to_base64, unique},
+    system_programs::find_system_program,
+};
 
 /// More of an answer is not kept.
 pub const LONGEST_ANSWER: usize = 32 * 1024 * 1024;
@@ -212,6 +215,12 @@ fn whole_address(address: &str, host: Option<&str>) -> Option<String> {
         }
     }
     Some(address)
+}
+
+/// The `curl` that sends the requests: the one of the system, never one of the project.
+pub fn curl(project: Option<&Path>) -> Result<PathBuf, String> {
+    let path = std::env::var_os("PATH");
+    find_system_program("curl", &system_curl(), path.as_deref(), project)
 }
 
 /// Sends a request and follows its redirects. `directory` is one of the application: what curl cannot take through its input
