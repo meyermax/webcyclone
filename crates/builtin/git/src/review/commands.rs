@@ -453,7 +453,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(ACCOUNTS, "commands.review-accounts", there),
-        command(LOG_IN, "commands.review-log-in", Some(IN_EITHER)),
+        command(LOG_IN, "commands.review-log-in", None),
         command(LOG_OUT, "commands.review-log-out", there),
         command(MAKE_TOKEN, "commands.review-make-token", there),
         of_a_row(FILTER, "commands.reviews-filter", [BY, VALUE]),
