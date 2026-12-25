@@ -70,7 +70,7 @@ const OF_THE_WINDOW: [&str; 5] = [
 fn now(s: &State) -> [bool; 5] {
     let mode = s.view_modes.mode();
     [
-        wraps::is_on(&s.editor),
+        wraps::wraps_in_front(&s.editor),
         carets::is_in_columns(&s.editor),
         mode == Mode::Presentation,
         mode == Mode::DistractionFree,

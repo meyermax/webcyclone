@@ -54,24 +54,31 @@ fn registry(scope: Scope) -> Registry {
     registry
 }
 
-fn made(of: Of, change: impl FnOnce(&mut Facts)) -> Vec<Item> {
+/// What a test says of the window; the rest is as in a window where nothing happened.
+#[derive(Default)]
+struct Given {
+    is_full_screen: bool,
+    has_others: bool,
+    context: ContextKeys,
+    marks: HashMap<&'static str, bool>,
+    recent: Vec<PathBuf>,
+}
+
+fn made(of: Of, given: Given) -> Vec<Item> {
     let registry = registry(match of {
         Of::Project => Scope::Project,
         _ => Scope::Process,
     });
-    let (keymap, context, marks) = (Keymap::default(), ContextKeys::default(), HashMap::new());
-    let mut facts = Facts {
+    items(&Facts {
         of,
-        is_full_screen: false,
-        has_others: false,
-        keymap: &keymap,
+        is_full_screen: given.is_full_screen,
+        has_others: given.has_others,
+        keymap: &Keymap::default(),
         registry: &registry,
-        context: &context,
-        marks: &marks,
-        recent: &[],
-    };
-    change(&mut facts);
-    items(&facts)
+        context: &given.context,
+        marks: &given.marks,
+        recent: &given.recent,
+    })
 }
 
 /// The commands that can be chosen.
@@ -102,12 +109,18 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
     let waiting: BTreeSet<_> = always.iter().copied().chain(of_projects).collect();
     let mut project = waiting.clone();
     project.extend([plugin::TRUST_PROJECT, plugin::RELOAD_ALL, "editor.save-all"]);
-    assert_eq!(enabled(&made(Of::Welcome, |_| {})), always);
-    assert_eq!(enabled(&made(Of::Nothing, |_| {})), always);
-    assert_eq!(enabled(&made(Of::Waiting, |_| {})), waiting);
-    assert_eq!(enabled(&made(Of::Project, |_| {})), project);
+    assert_eq!(enabled(&made(Of::Welcome, Given::default())), always);
+    assert_eq!(enabled(&made(Of::Nothing, Given::default())), always);
+    assert_eq!(enabled(&made(Of::Waiting, Given::default())), waiting);
+    assert_eq!(enabled(&made(Of::Project, Given::default())), project);
     // Close Other Projects waits for another one.
-    let others = made(Of::Project, |facts| facts.has_others = true);
+    let others = made(
+        Of::Project,
+        Given {
+            has_others: true,
+            ..Given::default()
+        },
+    );
     project.insert(plugin::CLOSE_OTHERS);
     assert_eq!(enabled(&others), project);
 }
@@ -116,7 +129,7 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
 /// line stays behind it; the item of a command that does not work where the focus is waits for it.
 #[test]
 fn u42_an_item_is_there_when_its_command_is() {
-    let items = made(Of::Project, |_| {});
+    let items = made(Of::Project, Given::default());
     assert_eq!(
         paths(&items),
         [
@@ -148,7 +161,13 @@ fn u42_an_item_is_there_when_its_command_is() {
     assert!(!find(&items, "editor.find").unwrap().is_enabled);
     let mut editor = ContextKeys::new();
     editor.add("editor");
-    let items = made(Of::Project, |facts| facts.context = &editor);
+    let items = made(
+        Of::Project,
+        Given {
+            context: editor,
+            ..Given::default()
+        },
+    );
     assert!(find(&items, "editor.find").unwrap().is_enabled);
     assert!(find(&items, "editor.save-all").unwrap().is_enabled);
 }
@@ -158,7 +177,13 @@ fn u42_an_item_is_there_when_its_command_is() {
 fn u42_what_is_on_has_a_check_mark() {
     for is_on in [true, false] {
         let marks = HashMap::from([("editor.toggle-soft-wrap", is_on)]);
-        let items = made(Of::Project, |facts| facts.marks = &marks);
+        let items = made(
+            Of::Project,
+            Given {
+                marks,
+                ..Given::default()
+            },
+        );
         assert_eq!(
             find(&items, "editor.toggle-soft-wrap").unwrap().is_on,
             Some(is_on)
@@ -174,7 +199,11 @@ fn u41_the_last_projects_are_in_the_menu() {
     let recent: Vec<PathBuf> = ["/work/app", "/old/app", "/work/lib"]
         .map(PathBuf::from)
         .into();
-    let items = made(Of::Welcome, |facts| facts.recent = &recent);
+    let given = Given {
+        recent: recent.clone(),
+        ..Given::default()
+    };
+    let items = made(Of::Welcome, given);
     let all = paths(&items);
     let of_recent: Vec<&str> = all
         .iter()
@@ -186,8 +215,14 @@ fn u41_the_last_projects_are_in_the_menu() {
         [&titles[0], &titles[1], "lib", "-", "All Recent Projects…"]
     );
     assert_ne!(titles[0], titles[1]);
-    let many: Vec<PathBuf> = (0..40).map(|at| format!("/work/{at}").into()).collect();
-    let items = made(Of::Welcome, |facts| facts.recent = &many);
+    let many = (0..40).map(|at| format!("/work/{at}").into()).collect();
+    let items = made(
+        Of::Welcome,
+        Given {
+            recent: many,
+            ..Given::default()
+        },
+    );
     let shown = paths(&items)
         .into_iter()
         .filter(|path| path.starts_with("File > Recent Projects > "));
@@ -199,7 +234,13 @@ fn u41_the_last_projects_are_in_the_menu() {
 #[test]
 fn rs12_ui8_the_menu_window_has_no_second_zoom_and_says_what_the_full_screen_does() {
     for (is_full_screen, title) in [(false, "Enter Full Screen"), (true, "Exit Full Screen")] {
-        let items = made(Of::Project, |facts| facts.is_full_screen = is_full_screen);
+        let items = made(
+            Of::Project,
+            Given {
+                is_full_screen,
+                ..Given::default()
+            },
+        );
         let all = paths(&items);
         let of_the_screen: Vec<_> = all
             .iter()

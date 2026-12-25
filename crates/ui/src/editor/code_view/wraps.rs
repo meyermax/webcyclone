@@ -404,7 +404,7 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
 }
 
 /// Whether the long lines of the tab in front go on below.
-pub fn is_on(editor: &crate::editor::Editor) -> bool {
+pub fn wraps_in_front(editor: &crate::editor::Editor) -> bool {
     let tab = editor.front();
     tab.is_some_and(|tab| tab.parts.code_view.wraps.is_on())
 }
