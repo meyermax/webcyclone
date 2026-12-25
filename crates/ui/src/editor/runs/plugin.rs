@@ -12,6 +12,7 @@ use webcyclone_core::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
+        dialogs::TextPrompt,
         errors::ApiError,
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
@@ -70,6 +71,9 @@ const TO_RUN: &str = "runs.to-run";
 const TO_DEBUG: &str = "runs.to-debug";
 const RUNNING: &str = "runs.running";
 
+/// Asks for `$Prompt$` of a run (RN-19): the answer comes to [`START`] as [`TEXT`].
+pub const PROMPT: &str = "runs.prompt";
+pub const TEXT: &str = "text";
 /// Which start [`STOP`] ends, by its number; without it the last one.
 pub const LAUNCH: &str = "launch";
 pub const NAME: &str = "name";
@@ -450,7 +454,11 @@ fn contributions() -> Vec<Contribution> {
                 title_key: title.into(),
                 condition: condition.map(str::to_owned),
                 parameters: match id {
-                    START => vec![parameter(NAME, true), parameter(HOW, false)],
+                    START => vec![
+                        parameter(NAME, true),
+                        parameter(HOW, false),
+                        parameter(TEXT, false),
+                    ],
                     STOP => vec![parameter(LAUNCH, false)],
                     RERUN => vec![parameter(TERMINAL, false)],
                     _ if is_of_a_row(id) => vec![parameter(ELEMENT, false)],
@@ -473,6 +481,13 @@ fn contributions() -> Vec<Contribution> {
         all.push(list.into());
     }
     all.extend(items());
+    let prompt = TextPrompt {
+        id: PROMPT.into(),
+        title_key: "editor.runs.prompt.title".into(),
+        placeholder_key: Some("editor.runs.prompt.placeholder".into()),
+        command: START.into(),
+    };
+    all.push(prompt.into());
     // Both name programs that run (SEC-1): only the person says them.
     let text = |key: &str, description: &str, program| {
         Contribution::from(Setting {

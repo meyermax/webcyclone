@@ -16,7 +16,7 @@ use webcyclone_core::{
         errors::ApiError,
         processes::{EnvironmentVariable, ProcessCommand},
     },
-    run_configurations::{Around, Configuration, Kind, List, Step, Wrong, program_of},
+    run_configurations::{Around, Configuration, Kind, List, PROMPT, Step, Wrong, program_of},
 };
 
 use webcyclone_view_api::OF_A_RUN;
@@ -33,6 +33,7 @@ use crate::{
             runs::{Debugging, How},
         },
     },
+    external_tools::Filling,
     messages::Messages,
 };
 
@@ -173,6 +174,8 @@ pub struct Desk {
     pub runtime: Arc<dyn Runtime>,
     pub bell: Bell,
     pub messages: Messages,
+    /// What the person typed for `$Prompt$` (RN-19).
+    pub prompt: String,
 }
 
 /// Why a run did not start, for the person.
@@ -226,7 +229,8 @@ impl Desk {
     /// Starts a run that is none of the list, such as the file in front (RN-04).
     pub async fn start_unlisted(&self, run: &Configuration, how: How) -> Result<u64, ApiError> {
         let list = self.parts.runs.lock().list.clone();
-        self.start_one(&list, run, how, 0).await
+        let run = list.from_the_template(run.clone());
+        self.start_one(&list, &run, how, 0).await
     }
 
     /// `depth`: how many runs wait for this one. A circle of steps cannot be made in the window, but a file may have one.
@@ -324,8 +328,23 @@ impl Desk {
             );
             return started.await.map(Program::Tests);
         }
-        let command = self.command_of(run)?;
+        let command = self.command_of(&self.filled(run).await)?;
         self.start_program(run.name.clone(), command, how).await
+    }
+
+    /// The run with its macros put in: the file in front, the root of the project, what the person typed.
+    async fn filled(&self, run: &Configuration) -> Configuration {
+        let mut run = run.clone();
+        let mut texts = run.texts_mut();
+        if texts.iter().any(|text| text.contains('$')) {
+            let filling = Filling::of(&self.parts.host).await;
+            for text in &mut texts {
+                // What the person typed is not looked through.
+                let parts = text.split(PROMPT).map(|part| filling.put_into(part));
+                **text = parts.collect::<Vec<_>>().join(&self.prompt);
+            }
+        }
+        run
     }
 
     /// Reads the disk.

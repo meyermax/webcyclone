@@ -1,5 +1,6 @@
 //! Where the runs of a project are (R16, docs/decisions/0201): the ones of the person in the store that the plugin has for the
-//! project, the ones for everybody in files of the project, one for each, which go into version control.
+//! project, the ones for everybody in files of the project, one for each, which go into version control. The runs of WebStorm
+//! are read from its own files (RN-15) and never written.
 
 use std::{
     collections::BTreeMap,
@@ -14,6 +15,7 @@ use webcyclone_core::{
     run_configurations::{
         Configuration, List,
         kept::{FOLDER, file_name, read, written},
+        webstorm,
     },
     write_whole, writes,
 };
@@ -42,20 +44,38 @@ pub fn of_the_store(text: Option<&str>) -> Kept {
         Some(version) if version > VERSION => return Kept::Newer,
         _ => return Kept::Nothing,
     }
-    let all = table.get("run").and_then(Value::as_array);
-    let all = all.into_iter().flatten().filter_map(Value::as_table);
+    let array = |key: &str| {
+        let array = table.get(key).and_then(Value::as_array);
+        array.into_iter().flatten()
+    };
+    let runs = |key: &str| {
+        let tables = array(key).filter_map(Value::as_table);
+        tables.filter_map(|run| read(run).ok()).collect()
+    };
+    let at_start = array("at-start").filter_map(Value::as_str);
     let selected = table.get("selected").and_then(Value::as_str);
     Kept::Read(List {
-        all: all.filter_map(|run| read(run).ok()).collect(),
+        all: runs("run"),
         selected: selected.map(str::to_owned),
+        templates: runs("template"),
+        at_start: at_start.map(str::to_owned).collect(),
     })
 }
 
 pub fn for_the_store(list: &List) -> String {
-    let own = list.all.iter().filter(|run| !run.is_shared);
-    let own = own.map(|run| Value::Table(written(run)));
+    let own = list.all.iter().filter(|run| !run.is_a_file());
+    let table_of = |run: &Configuration| Value::Table(written(run));
     let mut table = Table::new();
-    table.insert("run".into(), Value::Array(own.collect()));
+    table.insert("run".into(), Value::Array(own.map(table_of).collect()));
+    let templates: Vec<Value> = list.templates.iter().map(table_of).collect();
+    if !templates.is_empty() {
+        table.insert("template".into(), Value::Array(templates));
+    }
+    let at_start = list.at_start.iter().cloned().map(Value::String);
+    let at_start: Vec<Value> = at_start.collect();
+    if !at_start.is_empty() {
+        table.insert("at-start".into(), Value::Array(at_start));
+    }
     if let Some(selected) = &list.selected {
         table.insert("selected".into(), Value::String(selected.clone()));
     }
@@ -68,24 +88,55 @@ pub fn for_the_store(list: &List) -> String {
 pub struct Files {
     /// By the path of the file.
     pub runs: BTreeMap<PathBuf, Configuration>,
+    pub of_webstorm: Vec<Configuration>,
     pub errors: Vec<ApiError>,
 }
 
 /// Whether a change of this path of the project is one of the files.
 pub fn is_a_file(path: &str) -> bool {
-    let rest = path.strip_prefix(FOLDER);
-    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    let is_in = |folder: &str| {
+        let rest = path.strip_prefix(folder);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    is_in(FOLDER) || path == webstorm::WORKSPACE || webstorm::FOLDERS.into_iter().any(is_in)
 }
 
-/// Reads the folder. A file with a mistake is told and left out.
-pub fn read_the_files(root: &Path) -> Files {
-    let folder = root.join(FOLDER);
-    let mut files = Files::default();
-    let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
+/// The files of a folder with an extension, in the order of their names.
+fn files_of(folder: &Path, extension: &str) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut paths: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
-    paths.retain(|path| path.extension().is_some_and(|it| it == "toml"));
+    paths.retain(|path| path.extension().is_some_and(|it| it == extension));
     paths.sort();
-    for path in paths {
+    paths
+}
+
+/// The runs that the project has for WebStorm, each name once: the files for everybody first. What cannot be read is left out:
+/// the files are not ours.
+fn of_webstorm(root: &Path) -> Vec<Configuration> {
+    /// A workspace has much more than the runs, but not this much.
+    const LARGEST: u64 = 8 * 1024 * 1024;
+    let folders = webstorm::FOLDERS.into_iter();
+    let files = folders.flat_map(|folder| files_of(&root.join(folder), "xml"));
+    let mut found: Vec<Configuration> = Vec::new();
+    for path in files.chain([root.join(webstorm::WORKSPACE)]) {
+        let is_small = fs::metadata(&path).is_ok_and(|it| it.len() <= LARGEST);
+        let text = is_small.then(|| fs::read_to_string(&path).ok()).flatten();
+        for run in webstorm::read(&text.unwrap_or_default()) {
+            if found.iter().all(|other| other.name != run.name) {
+                found.push(run);
+            }
+        }
+    }
+    found
+}
+
+/// Reads the folder and what WebStorm has. A file of ours with a mistake is told and left out.
+pub fn read_the_files(root: &Path) -> Files {
+    let mut files = Files {
+        of_webstorm: of_webstorm(root),
+        ..Files::default()
+    };
+    for path in files_of(&root.join(FOLDER), "toml") {
         let error = |message: String| {
             ErrorCode::SettingsInvalidFile.error(
                 format!("file {}", path.display()),
@@ -131,8 +182,18 @@ pub fn read_the_files(root: &Path) -> Files {
 
 impl Files {
     /// The list with the runs of the files as they are now: they stand where they stood, new ones at the end; a run of the
-    /// person with the name of one of them gets another name.
+    /// person with the name of one of them gets another name. A run of WebStorm is there only while no other has its name.
     pub fn put_into(&self, list: &mut List) {
+        list.all.retain_mut(|run| {
+            let mut own = self.of_webstorm.iter();
+            match own.find(|it| run.is_of_webstorm && it.name == run.name) {
+                Some(now) => {
+                    *run = now.clone();
+                    true
+                }
+                None => !run.is_of_webstorm,
+            }
+        });
         let mut new: Vec<&Configuration> = self.runs.values().collect();
         list.all.retain_mut(|run| {
             let at = new.iter().position(|it| it.name == run.name);
@@ -146,6 +207,8 @@ impl Files {
             }
         });
         for run in new {
+            list.all
+                .retain(|it| !(it.is_of_webstorm && it.name == run.name));
             if list.get(&run.name).is_some() {
                 let free = list.free_name(&run.name);
                 if let Some(own) = list.all.iter_mut().find(|it| it.name == run.name) {
@@ -154,6 +217,11 @@ impl Files {
                 list.renamed(&run.name, &free);
             }
             list.all.push(run.clone());
+        }
+        for run in &self.of_webstorm {
+            if list.get(&run.name).is_none() {
+                list.all.push(run.clone());
+            }
         }
         let is_there = |name: &String| list.get(name).is_some();
         if !list.selected.as_ref().is_some_and(is_there) {
@@ -264,11 +332,15 @@ mod tests {
         let list = List {
             all: vec![run("a", "ls", false), run("b", "pwd", true)],
             selected: Some("b".into()),
+            templates: vec![run("command", "exit 1", false)],
+            at_start: vec!["b".into()],
         };
         let Kept::Read(kept) = of_the_store(Some(&for_the_store(&list))) else {
             panic!("it is there");
         };
         assert_eq!(names(&kept), ["a"]);
+        assert_eq!(kept.templates, list.templates);
+        assert_eq!(kept.at_start, ["b"]);
         assert_eq!(kept.selected.as_deref(), Some("b"));
         assert_eq!(of_the_store(Some("version = 2")), Kept::Newer);
         assert_eq!(of_the_store(None), Kept::Nothing);
@@ -288,7 +360,7 @@ mod tests {
         let mut files = read_the_files(root);
         let mut list = List {
             all: vec![run("api/dev", "ls", true), run("own", "pwd", false)],
-            selected: None,
+            ..List::default()
         };
         write_all(files.follow(root, &list));
         let file = root.join(FOLDER).join("api_dev.toml");
@@ -316,5 +388,62 @@ mod tests {
         read_the_files(root).put_into(&mut list);
         assert_eq!(names(&list), ["own (1)", "own*"]);
         assert!(is_a_file(".webcyclone/runs/x.toml") && !is_a_file(".webcyclone/runs.toml"));
+    }
+
+    /// RN-15: the runs of WebStorm are in the list as its files have them, but not in the place of a run of the person or of the
+    /// project; nothing of them is written.
+    #[test]
+    fn r16_rn15_the_runs_of_webstorm() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let one = |name: &str, script: &str| {
+            format!(
+                "<component name=\"ProjectRunConfigurationManager\"><configuration name=\"{name}\" \
+                 type=\"js.build_tools.npm\"><scripts><script value=\"{script}\" /></scripts></configuration></component>"
+            )
+        };
+        let folder = root.join(".idea/runConfigurations");
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(root.join(".run")).unwrap();
+        fs::write(folder.join("dev.xml"), one("dev", "dev")).unwrap();
+        fs::write(folder.join("own.xml"), one("own", "x")).unwrap();
+        fs::write(folder.join("bad.xml"), "<component").unwrap();
+        fs::write(root.join(".run/web.run.xml"), one("web", "web")).unwrap();
+        let workspace = one("mine", "x").replace("ProjectRunConfigurationManager", "RunManager");
+        let workspace = format!("<project>{workspace}</project>");
+        fs::write(root.join(".idea/workspace.xml"), workspace).unwrap();
+        let mut list = List::default();
+        list.all.push(run("own", "pwd", false));
+        let mut files = read_the_files(root);
+        assert!(files.errors.is_empty(), "they are not our files");
+        files.put_into(&mut list);
+        assert_eq!(names(&list), ["own", "dev", "web", "mine"]);
+        assert!(files.follow(root, &list).is_empty());
+        let kept = of_the_store(Some(&for_the_store(&list)));
+        assert!(matches!(kept, Kept::Read(kept) if names(&kept) == ["own"]));
+
+        list.selected = Some("dev".into());
+        fs::write(folder.join("dev.xml"), one("dev", "start")).unwrap();
+        fs::remove_file(root.join(".run/web.run.xml")).unwrap();
+        read_the_files(root).put_into(&mut list);
+        assert_eq!(names(&list), ["own", "dev", "mine"]);
+        let kind = &list.get("dev").unwrap().kind;
+        assert!(matches!(kind, Kind::Npm { script, .. } if script == "start"));
+        assert_eq!(list.selected.as_deref(), Some("dev"));
+
+        // A run of ours with the name takes its place.
+        let shared = "name = \"dev\"\nkind = \"command\"";
+        fs::create_dir_all(root.join(FOLDER)).unwrap();
+        fs::write(root.join(FOLDER).join("dev.toml"), shared).unwrap();
+        read_the_files(root).put_into(&mut list);
+        assert_eq!(names(&list), ["own", "mine", "dev*"]);
+        for path in [
+            ".idea/workspace.xml",
+            ".idea/runConfigurations/a.xml",
+            ".run/a.run.xml",
+        ] {
+            assert!(is_a_file(path), "{path}");
+        }
+        assert!(!is_a_file(".idea/vcs.xml"));
     }
 }

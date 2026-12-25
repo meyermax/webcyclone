@@ -535,3 +535,127 @@ fn r2_rn05_the_menus_name_what_runs() {
     settle(&mut rt, 2);
     assert_eq!(names(&rt.state), ["main.js"]);
 }
+
+/// RN-13, RN-15: a template is where every new run of its kind begins; a run of WebStorm is shown as its file has it, and a
+/// change makes it a run of the person, which the file does not take back.
+#[test]
+fn r16_rn13_rn15_the_templates_and_the_runs_of_webstorm() {
+    let of_webstorm = "<component name=\"ProjectRunConfigurationManager\"><configuration name=\"dev\" \
+        type=\"js.build_tools.npm\"><scripts><script value=\"start:dev\" /></scripts></configuration></component>";
+    let project = project().file(".idea/runConfigurations/dev.xml", of_webstorm);
+    let mut rt = window(&project, "package.json");
+    assert_eq!(names(&rt.state), ["dev"]);
+    let types = |rt: &mut Runtime<State>, field: &str, words: &'static str| {
+        rt.click(&configurations::field_key(field));
+        settle(rt, 1);
+        type_text(rt, words);
+        settle(rt, 1);
+    };
+    run(&mut rt, plugin::EDIT, Vec::new());
+    assert!(rt.find(configurations::NOTE).is_some());
+    assert!(rt.find(configurations::REMOVE).is_none());
+    click(&mut rt, configurations::TEMPLATES);
+    settle(&mut rt, 2);
+    assert!(rt.find(&configurations::add_key("npm")).is_none());
+    // The second one is the one of npm.
+    click(&mut rt, &configurations::row_key(1));
+    settle(&mut rt, 2);
+    assert!(rt.find(&configurations::field_key("name")).is_none());
+    types(&mut rt, "environment", "PORT=3000");
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    let list = |rt: &Runtime<State>| {
+        let runs = rt.state.project.as_ref().unwrap().runs.runs.lock();
+        runs.list.clone()
+    };
+    let now = list(&rt);
+    let kinds: Vec<&str> = now.templates.iter().map(|it| it.kind.id()).collect();
+    assert_eq!(kinds, ["npm"], "the others say nothing");
+    assert!(now.all[0].is_of_webstorm);
+    caret(&mut rt, "build");
+    run(&mut rt, plugin::RUN_HERE, Vec::new());
+    until_over(&mut rt, 1);
+    let made = list(&rt).get("build").unwrap().environment.clone();
+    assert_eq!(made, [("PORT".to_owned(), "3000".to_owned())]);
+
+    run(&mut rt, plugin::EDIT, Vec::new());
+    click(&mut rt, &configurations::row_key(0));
+    settle(&mut rt, 2);
+    types(&mut rt, "arguments", "--watch");
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    assert!(!list(&rt).all[0].is_of_webstorm);
+    fs::write(project.root().join(".idea/runConfigurations/x.xml"), "").unwrap();
+    settle(&mut rt, 30);
+    let own = list(&rt).get("dev").unwrap().clone();
+    assert!(matches!(own.kind, Kind::Npm { arguments, .. } if arguments == "--watch"));
+}
+
+/// RN-19: the macros are the file in front and the root; what is none of them is the shell's. A run that asks starts with the
+/// answer.
+#[test]
+fn r17_rn19_the_macros_of_a_run() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    // What the person types is not looked through: the quotes keep it from the shell.
+    let line = "echo $FileName$ '$HOME$' '$Prompt$' > said; test $$ -gt 0";
+    add(
+        &mut rt,
+        vec![
+            command("file", "echo $FileRelativePath$ $FileExt$ > said"),
+            command("asks", line),
+        ],
+    );
+    let said = || fs::read_to_string(project.root().join("said")).unwrap_or_default();
+    start(&mut rt, "file");
+    until_over(&mut rt, 1);
+    assert_eq!(said(), "main.js js\n");
+    start(&mut rt, "asks");
+    wait_until(&mut rt, "the question", |s| s.palettes.open.is_some());
+    assert_eq!(launches(&rt.state).len(), 1);
+    type_text(&mut rt, "$FileName$ it");
+    press_keys(&mut rt, "enter");
+    until_over(&mut rt, 2);
+    assert_eq!(said(), "main.js $HOME$ $FileName$ it\n");
+    assert_eq!(launches(&rt.state)[1].1, Phase::Over(Some(0)));
+}
+
+/// RN-22: a run that is marked starts with the project, and in a project that nobody trusts not before that.
+#[test]
+fn r17_rn22_the_runs_that_start_with_the_project() {
+    let project = project();
+    {
+        let mut rt = window(&project, "main.js");
+        add(
+            &mut rt,
+            vec![command("one", "exit 0"), command("two", "exit 0")],
+        );
+        run(&mut rt, plugin::EDIT, Vec::new());
+        click(&mut rt, &configurations::row_key(1));
+        settle(&mut rt, 2);
+        click(&mut rt, configurations::AT_START);
+        click(&mut rt, configurations::OK);
+        settle(&mut rt, 2);
+        assert!(
+            launches(&rt.state).is_empty(),
+            "the project is open already"
+        );
+        let storage = rt.state.project.as_ref().unwrap().runs.host.storage.clone();
+        wait_until(&mut rt, "it is kept", |_| {
+            let kept = storage.get(Store::Project, super::kept::KEY.into());
+            matches!(kept, Ok(Some(text)) if text.contains("at-start"))
+        });
+        let closing = rt.state.project.as_ref().unwrap().close();
+        futures_lite::future::block_on(closing);
+    }
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    open_file(&mut rt, "main.js");
+    wait_until(&mut rt, "the runs of the last time", |s| {
+        matches!(s.editor.parts.runs.reading, super::Reading::Done)
+    });
+    settle(&mut rt, 20);
+    assert!(launches(&rt.state).is_empty());
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    until_over(&mut rt, 1);
+    assert_eq!(launches(&rt.state)[0].0, "two");
+}

@@ -25,6 +25,8 @@ use crate::{
 /// The keys of the window, for the tests and the scenarios.
 pub const CARD: &str = "run-configurations";
 const LAYER: &str = "run-configurations-layer";
+/// What is said of the chosen run above its fields.
+pub const NOTE: &str = "run-configurations-note";
 pub const LIST: &str = "run-configurations-list";
 pub const FORM: &str = "run-configurations-form";
 pub const COPY: &str = "run-configurations-copy";
@@ -38,6 +40,10 @@ pub const RUN: &str = "run-configurations-run";
 pub const SHARED: &str = "run-configurations-shared";
 pub const REPEATS: &str = "run-configurations-repeats";
 pub const WRONG: &str = "run-configurations-wrong";
+/// The check box of a run that starts with the project (RN-22).
+pub const AT_START: &str = "run-configurations-at-start";
+/// Goes to the templates (RN-13) and back.
+pub const TEMPLATES: &str = "run-configurations-templates";
 
 pub fn row_key(at: usize) -> String {
     format!("run-configurations-row-{at}")
@@ -95,6 +101,8 @@ struct Field {
 pub struct Window {
     /// The list as the person has it here.
     pub draft: List,
+    /// The templates are edited, not the runs.
+    edits_templates: bool,
     chosen: Option<usize>,
     fields: Vec<Field>,
     /// The scripts of the `package.json` of the chosen run.
@@ -257,6 +265,7 @@ impl Window {
         let selected = list.selected.clone();
         let mut window = Self {
             draft: list,
+            edits_templates: false,
             chosen: None,
             fields: Vec::new(),
             scripts: Vec::new(),
@@ -268,15 +277,51 @@ impl Window {
         window
     }
 
+    /// What the list at the left has: the runs, or the templates.
+    fn all(&self) -> &[Configuration] {
+        match self.edits_templates {
+            true => &self.draft.templates,
+            false => &self.draft.all,
+        }
+    }
+
     fn run(&self) -> Option<&Configuration> {
-        self.draft.all.get(self.chosen?)
+        self.all().get(self.chosen?)
+    }
+
+    fn run_mut(&mut self) -> Option<&mut Configuration> {
+        let all = match self.edits_templates {
+            true => &mut self.draft.templates,
+            false => &mut self.draft.all,
+        };
+        all.get_mut(self.chosen?)
+    }
+
+    /// Goes to the templates, a run of each kind that has something to say in advance, or back to the runs.
+    fn turn_the_templates(&mut self) {
+        self.edits_templates = !self.edits_templates;
+        if self.edits_templates {
+            for kind in KINDS.into_iter().filter(|kind| *kind != "compound") {
+                let is_there = self.draft.templates.iter().any(|it| it.kind.id() == kind);
+                if let Some(empty) = Kind::empty(kind).filter(|_| !is_there) {
+                    let template = Configuration::new(kind, empty);
+                    self.draft.templates.push(template);
+                }
+            }
+        }
+        let first = (!self.all().is_empty()).then_some(0);
+        self.choose(first);
     }
 
     /// The fields are the ones of another run.
     fn choose(&mut self, at: Option<usize>) {
-        self.chosen = at.filter(|at| *at < self.draft.all.len());
+        self.chosen = at.filter(|at| *at < self.all().len());
+        let is_a_template = self.edits_templates;
         let fields = self.run().map(|run| {
             let names = names_of(&run.kind).into_iter();
+            // What a run is about is its own.
+            let own = [NAME, FOLDER, FILE, PACKAGE, SCRIPT, PATH, NAMES, COMMAND];
+            let names = names.filter(|name| !is_a_template || !own.contains(name));
             let fields = names.map(|name| Field {
                 name,
                 edit: TextEdit::new(value_of(run, name)),
@@ -288,15 +333,18 @@ impl Window {
 
     /// What was typed goes into the run. A new name of it goes into the runs that name it.
     fn typed(&mut self) {
-        let Some(at) = self.chosen else {
+        let fields = std::mem::take(&mut self.fields);
+        let names = self.run_mut().map(|run| {
+            let before = run.name.clone();
+            for field in &fields {
+                put(run, field.name, field.edit.text.as_str().to_owned());
+            }
+            (before, run.name.clone())
+        });
+        self.fields = fields;
+        let Some((before, after)) = names else {
             return;
         };
-        let before = self.draft.all[at].name.clone();
-        for field in &self.fields {
-            let value = field.edit.text.as_str().to_owned();
-            put(&mut self.draft.all[at], field.name, value);
-        }
-        let after = self.draft.all[at].name.clone();
         let is_only_one = self
             .draft
             .all
@@ -315,9 +363,36 @@ impl Window {
         self.choose(Some(self.draft.all.len() - 1));
     }
 
+    /// The chosen run starts with the project, or does not any more.
+    fn turn_the_start(&mut self) {
+        let Some(name) = self.run().map(|run| run.name.clone()) else {
+            return;
+        };
+        let at_start = &mut self.draft.at_start;
+        match at_start.iter().position(|it| *it == name) {
+            Some(at) => drop(at_start.remove(at)),
+            None => at_start.push(name),
+        }
+    }
+
+    /// The list as the project gets it: without the templates that say nothing; a run of WebStorm that was changed is one of
+    /// the person.
+    fn finished(&self, before: &List) -> List {
+        let mut list = self.draft.clone();
+        list.templates.retain(|template| {
+            let empty = Kind::empty(template.kind.id());
+            empty.is_none_or(|empty| *template != Configuration::new(template.kind.id(), empty))
+        });
+        for run in &mut list.all {
+            let is_as_it_was = before.get(&run.name) == Some(&*run);
+            run.is_of_webstorm &= is_as_it_was;
+        }
+        list
+    }
+
     /// Turns another run on or off: one of a compound, else a step before the run.
     fn turn(&mut self, name: &str) {
-        let Some(run) = self.chosen.and_then(|at| self.draft.all.get_mut(at)) else {
+        let Some(run) = self.run_mut() else {
             return;
         };
         if let Kind::Compound { runs } = &mut run.kind {
@@ -387,8 +462,8 @@ fn apply(s: &mut State) -> bool {
     if window.wrong().is_some() {
         return false;
     }
-    let draft = window.draft.clone();
-    project.runs.runs.change(|list| *list = draft);
+    let runs = &project.runs.runs;
+    runs.change(|list| *list = window.finished(list));
     true
 }
 
@@ -402,6 +477,7 @@ fn accept(s: &mut State) {
 fn accept_and_run(s: &mut State) {
     let window = s.editor.parts.runs.window.as_ref();
     let name = window
+        .filter(|window| !window.edits_templates)
         .and_then(|window| window.run())
         .map(|run| run.name.clone());
     if let Some(name) = name
@@ -457,7 +533,7 @@ fn key(s: &mut State, event: &KeyEvent) -> bool {
 /// The keys of the list: the arrows go over the runs.
 fn key_of_the_list(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let window = s.editor.parts.runs.window.as_ref();
-    let Some((at, count)) = window.map(|it| (it.chosen.unwrap_or(0), it.draft.all.len())) else {
+    let Some((at, count)) = window.map(|it| (it.chosen.unwrap_or(0), it.all().len())) else {
         return false;
     };
     let next = match event.key {
@@ -578,7 +654,12 @@ fn list(window: &Window, look: &Look) -> El {
         .on_key(key_of_the_list)
         .scroll(ScrollSpec::default());
     rows = rows.autofocus();
-    for (at, run) in window.draft.all.iter().enumerate() {
+    let is_a_template = window.edits_templates;
+    for (at, run) in window.all().iter().enumerate() {
+        let name = match is_a_template {
+            true => kind_title(run.kind.id()),
+            false => run.name.clone(),
+        };
         let is_on = window.chosen == Some(at);
         let color = if run.is_temporary {
             look.muted()
@@ -596,7 +677,7 @@ fn list(window: &Window, look: &Look) -> El {
             row()
                 .key(row_key(at))
                 .role("option")
-                .label(format!("{}, {}", run.name, kind_title(run.kind.id())))
+                .label(format!("{name}, {}", kind_title(run.kind.id())))
                 .says_selected(is_on)
                 .h(LINE)
                 .px(8.)
@@ -614,7 +695,7 @@ fn list(window: &Window, look: &Look) -> El {
                         .a11y_hidden(),
                 )
                 .child(
-                    text(run.name.clone())
+                    text(name)
                         .font(TEXT)
                         .color(color)
                         .truncate()
@@ -633,7 +714,8 @@ fn list(window: &Window, look: &Look) -> El {
                 change(s, |window| {
                     if let Some(empty) = Kind::empty(kind) {
                         let name = t!("editor.runs.window.unnamed").into_owned();
-                        window.add(Configuration::new(name, empty));
+                        let new = Configuration::new(name, empty);
+                        window.add(window.draft.from_the_template(new));
                     }
                 });
             },
@@ -648,6 +730,7 @@ fn list(window: &Window, look: &Look) -> El {
                 if let Some(run) = window.run().cloned() {
                     window.add(Configuration {
                         is_temporary: false,
+                        is_of_webstorm: false,
                         ..run
                     });
                 }
@@ -688,21 +771,34 @@ fn list(window: &Window, look: &Look) -> El {
             });
         })
     });
-    col()
+    let words = match is_a_template {
+        true => t!("editor.runs.window.back"),
+        false => t!("editor.runs.window.templates"),
+    };
+    let templates = small(TEMPLATES.into(), words.into_owned(), look, |s| {
+        change(s, Window::turn_the_templates);
+    });
+    let left = col()
         .w(LEFT)
         .h_full()
         .gap(8.)
         .shrink_by(0.)
-        .child(scroll_bars::down(rows, look))
-        .child(row().w_full().flex_wrap().gap(4.).children(kinds))
+        .child(scroll_bars::down(rows, look));
+    if is_a_template {
+        return left.child(row().w_full().child(templates));
+    }
+    // The files of WebStorm are not ours to remove.
+    let is_removed = window.run().is_none_or(|run| !run.is_of_webstorm);
+    left.child(row().w_full().flex_wrap().gap(4.).children(kinds))
         .child(
             row()
                 .w_full()
                 .gap(4.)
                 .child(copy)
-                .child(remove)
+                .children(is_removed.then_some(remove))
                 .children(moves),
         )
+        .child(row().w_full().child(templates))
 }
 
 fn form(s: &State, window: &Window, look: &Look) -> El {
@@ -717,7 +813,19 @@ fn form(s: &State, window: &Window, look: &Look) -> El {
         let nothing = t!("editor.runs.window.nothing").into_owned();
         return area.child(text(nothing).font(TEXT).color(look.muted()));
     };
+    let note = |words: std::borrow::Cow<'_, str>| {
+        text(words.into_owned())
+            .key(NOTE)
+            .font(TEXT)
+            .color(look.muted())
+    };
+    let is_a_template = window.edits_templates;
     let mut area = area;
+    if is_a_template {
+        area = area.child(note(t!("editor.runs.window.about_templates")));
+    } else if run.is_of_webstorm {
+        area = area.child(note(t!("editor.runs.window.of_webstorm")));
+    }
     for (at, field) in window.fields.iter().enumerate() {
         area = area.child(field_view(s, at, field, look));
         if field.name == SCRIPT && !window.scripts.is_empty() {
@@ -731,7 +839,15 @@ fn form(s: &State, window: &Window, look: &Look) -> El {
         run.is_shared,
         |s, _| turn_the_chosen(s, |run| run.is_shared = !run.is_shared),
     );
-    area = area.child(shared);
+    if !is_a_template {
+        let is_at_start = window.draft.at_start.contains(&run.name);
+        let words = t!("editor.runs.window.at_start").into_owned();
+        area =
+            area.child(shared)
+                .child(dialog::check(look, AT_START, words, is_at_start, |s, _| {
+                    change(s, Window::turn_the_start)
+                }));
+    }
     if !matches!(run.kind, Kind::Compound { .. } | Kind::Tests(_)) {
         area = area.child(dialog::check(
             look,
@@ -748,8 +864,7 @@ fn form(s: &State, window: &Window, look: &Look) -> El {
 /// Changes the chosen run by a check box. What a person keeps for everybody is no temporary one.
 fn turn_the_chosen(s: &mut State, turn: impl FnOnce(&mut Configuration)) {
     change(s, |window| {
-        let run = window.chosen.and_then(|at| window.draft.all.get_mut(at));
-        if let Some(run) = run {
+        if let Some(run) = window.run_mut() {
             turn(run);
             run.is_temporary &= !run.is_shared;
         }
@@ -849,8 +964,10 @@ fn others(window: &Window, run: &Configuration, look: &Look) -> El {
             .any(|it| matches!(it, Step::Run(own) if own == name)),
     };
     let others = window.draft.all.iter().filter(|other| {
-        other.name != run.name
-            && (is_on(&other.name) || !window.draft.is_a_circle(&run.name, &other.name))
+        // A template is no run: its name is the one of its kind.
+        window.edits_templates
+            || other.name != run.name
+                && (is_on(&other.name) || !window.draft.is_a_circle(&run.name, &other.name))
     });
     let checks: Vec<El> = others
         .map(|other| {

@@ -106,6 +106,7 @@ pub fn read(table: &Table) -> Read {
         folder: of("folder"),
         is_temporary: is(table, "temporary"),
         is_shared: false,
+        is_of_webstorm: false,
     })
 }
 

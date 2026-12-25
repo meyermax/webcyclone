@@ -52,6 +52,7 @@ use super::{
 use crate::{
     bell::{Bell, Inbox, answer_of, forward},
     project::Project,
+    shell,
     window::State,
 };
 
@@ -77,6 +78,8 @@ pub struct InWindow {
     seen: u64,
     /// The window Run is there.
     has_its_window: bool,
+    /// The runs that start with the project (RN-22), until it is trusted.
+    at_start: Vec<String>,
     /// Run/Debug Configurations, while it is open.
     pub window: Option<Box<window::Window>>,
 }
@@ -107,6 +110,7 @@ pub fn desk(s: &State) -> Option<Desk> {
         runtime: project.runtime.clone(),
         bell: s.bell.clone(),
         messages: project.messages.clone(),
+        prompt: String::new(),
     })
 }
 
@@ -178,16 +182,39 @@ enum Wanted {
     Own(Box<Configuration>),
 }
 
-/// Starts a run by its name.
+/// Starts a run by its name. One that asks for something is started when the person has typed it: the answer comes with the
+/// command [`plugin::START`].
 pub fn start(s: &mut State, name: &str, how: How) {
-    begin(s, Wanted::Named(name.to_owned()), how);
+    let Some(parts) = parts(s) else {
+        return;
+    };
+    let asks = {
+        let runs = parts.runs.lock();
+        let started = runs.list.started_by(name).unwrap_or_default();
+        started.iter().any(|run| run.asks())
+    };
+    if asks {
+        let arguments = vec![
+            Argument::new(plugin::NAME, name),
+            Argument::new(plugin::HOW, word_of(how)),
+        ];
+        let dialogs = &parts.host.dialogs;
+        let asked = dialogs.ask_text(plugin::PROMPT.into(), String::new(), None, arguments);
+        if let Err(error) = asked {
+            shell::said(s, error);
+        }
+        return;
+    }
+    begin(s, Wanted::Named(name.to_owned()), how, String::new());
 }
 
-/// Starts it with everything written before that. What keeps it from starting is said in the window.
-fn begin(s: &mut State, wanted: Wanted, how: How) {
+/// Starts it with everything written before that. What keeps it from starting is said in the window. `prompt`: what the
+/// person typed for it.
+fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
     let Some(desk) = desk(s) else {
         return;
     };
+    let desk = Desk { prompt, ..desk };
     let has_tests = match &wanted {
         Wanted::Named(name) => has_tests(&desk.parts.runs.lock().list, name),
         Wanted::Own(run) => matches!(run.kind, Kind::Tests(_)),
@@ -236,6 +263,14 @@ fn does(s: &mut State, run: Configuration, does: Does) {
     match does {
         Does::Start(how) => start_the_code(s, run, how),
         Does::Modify => window::open(s, Some(run)),
+    }
+}
+
+fn word_of(how: How) -> &'static str {
+    match how {
+        How::Run => "run",
+        How::Debug => "debug",
+        How::Cover => "cover",
     }
 }
 
@@ -298,12 +333,15 @@ pub fn run(
                     true => Wanted::Named(before.name.clone()),
                     false => Wanted::Own(Box::new((*before.run).clone())),
                 };
-                begin(s, wanted, before.how);
+                begin(s, wanted, before.how, String::new());
             }
         }
         plugin::START => {
             let name = text_of(args, plugin::NAME).unwrap_or_default().to_owned();
-            start(s, &name, how_of(args));
+            match text_of(args, plugin::TEXT) {
+                Some(typed) => begin(s, Wanted::Named(name), how_of(args), typed.to_owned()),
+                None => start(s, &name, how_of(args)),
+            }
         }
         plugin::STOP => {
             let which = text_of(args, plugin::LAUNCH).and_then(|id| id.parse().ok());
@@ -337,7 +375,7 @@ fn run_the_front(s: &mut State, how: How) -> Result<(), ApiError> {
     follow_the_front(&mut s.editor);
     let run = s.editor.front().and_then(code::of_the_whole_file);
     let run = run.ok_or_else(nothing_to_run)?;
-    begin(s, Wanted::Own(Box::new(run)), how);
+    begin(s, Wanted::Own(Box::new(run)), how, String::new());
     Ok(())
 }
 
@@ -402,6 +440,7 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
                 match kept::of_the_store(text.as_deref()) {
                     Kept::Nothing => Reading::Done,
                     Kept::Read(kept) => {
+                        own.at_start.clone_from(&kept.at_start);
                         runs.change(|list| *list = kept);
                         Reading::Done
                     }
@@ -428,7 +467,7 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
         project
             .messages
             .withdraw(std::mem::take(&mut own.files.errors));
-        has_new_files = own.files.runs != files.runs || !files.errors.is_empty();
+        has_new_files = own.files != files || !files.errors.is_empty();
         own.files = files;
     }
     if has_new_files {
@@ -442,8 +481,16 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
         keep(project, own);
     }
     let started = project.runs.launches.lock().version;
-    let has_new_scripts = margin::follow(&mut s.editor.tabs);
-    is_new | has_new_scripts | (std::mem::replace(&mut own.seen, started) != started)
+    let is_news = is_new | (std::mem::replace(&mut own.seen, started) != started);
+    // The files are in the list now, and a run of theirs may be one of these.
+    let at_start = match project.trust.is_trusted() {
+        true => std::mem::take(&mut own.at_start),
+        false => Vec::new(),
+    };
+    for name in at_start {
+        start(s, &name, How::Run);
+    }
+    is_news | margin::follow(&mut s.editor.tabs)
 }
 
 /// The runs of the person go into the store, the ones for everybody into their files.

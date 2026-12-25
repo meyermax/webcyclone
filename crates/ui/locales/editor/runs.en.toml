@@ -41,6 +41,11 @@ more = "More Run/Debug"
 [editor.runs.marks]
 again = "Run “%{name}”: %{state} the last time"
 
+# What a run asks for when it starts: `$Prompt$` in its fields.
+[editor.runs.prompt]
+title = "What to Run With"
+placeholder = "The text for $Prompt$"
+
 [editor.runs.settings]
 node = "Node.js that runs the files, a path; empty: the first one that your shell finds"
 before_a_commit = "The run that starts before a commit when Run Tests is on in the window Commit, by its name; empty: the tests that the files of the commit have to do with"
@@ -66,6 +71,11 @@ shared = "Store as a file of the project, in .webcyclone/runs"
 repeats = "Allow several at once"
 runs = "Starts together"
 runs_before = "Runs before launch"
+at_start = "Start when the project opens"
+templates = "Templates…"
+back = "Back to the Runs"
+about_templates = "Every new run of this kind begins with these fields"
+of_webstorm = "From the files of WebStorm: a change makes it a run of your own, and the files stay as they are"
 unnamed = "Unnamed"
 no_name = "A run has no name"
 same_name = "Two runs are called “%{name}”"
