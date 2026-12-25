@@ -121,6 +121,14 @@ impl DiffSource for GitSource {
     fn set_collapsed(&self, collapsed: bool) {
         self.0.set_diffs_collapsed(collapsed);
     }
+
+    fn by_lines(&self) -> bool {
+        self.0.diffs_are_by_lines()
+    }
+
+    fn set_by_lines(&self, by_lines: bool) {
+        self.0.set_diffs_by_lines(by_lines);
+    }
 }
 
 /// The file of a revert changed after the tab read it.

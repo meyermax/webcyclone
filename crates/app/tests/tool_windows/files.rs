@@ -366,15 +366,11 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Local History ▸ Show History, Put Label…",
     ];
-    let of_git = [
-        "—",
-        "Compare Files",
-        "Compare File with Editor",
-        "Show Diff of Selected File",
-    ];
+    // There is no Git ▸: the project has no repository (G4). Files are compared without one.
+    let compare = ["—", "Compare Files", "Compare File with Editor"];
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
-    assert_eq!(shown[of_a_file.len()..], of_git);
+    assert_eq!(shown[of_a_file.len()..], compare);
 }
 
 /// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the

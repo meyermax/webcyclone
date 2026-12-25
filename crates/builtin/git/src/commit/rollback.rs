@@ -14,8 +14,8 @@
 use super::{Change, Kind};
 use crate::{
     Git,
+    files::run_about,
     operations::{Operation, Told},
-    run::{Access, GitRun},
 };
 
 /// The paths of the repository git takes back for these changes: with the files on the disk, and in the index only.
@@ -52,20 +52,8 @@ impl Git {
             if paths.is_empty() {
                 continue;
             }
-            let mut arguments = vec!["restore", "--source=HEAD", "--staged"];
-            if worktree {
-                arguments.push("--worktree");
-            }
-            arguments.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-            let mut input = Vec::new();
-            for path in &paths {
-                input.extend_from_slice(path.as_bytes());
-                input.push(0);
-            }
-            let run = GitRun {
-                environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
-                ..GitRun::new(Access::Write, arguments).with_input(input)
-            };
+            let restore = ["restore", "--source=HEAD", "--staged"].into_iter();
+            let run = run_about(restore.chain(worktree.then_some("--worktree")), &paths);
             if let Err(failure) = self.run_git_as(operation, run).await {
                 return Some(self.failed(&failure, operation));
             }
