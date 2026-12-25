@@ -19,7 +19,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    super::code_view,
+    super::{code_view, grey},
     column::{column_key, line_key},
     inline::{Part, inline_key},
     lines::Blamed,
@@ -362,7 +362,7 @@ fn g17_a_new_file_has_no_words() {
     assert_eq!((words(&rt), sample.asked()), (None, 1));
 }
 
-/// GT-128, GT-129, GT-131, GT-132: the menu of the column changes what it shows, and has the commands of the plugin git where that
+/// GT-128, GT-129, GT-131, GT-132, G13, G31: the menu of the column changes what it shows, and has the commands of the plugin git where that
 /// plugin is there: they get the file and the revision of the line.
 #[test]
 fn g47_gt129_the_menu_of_the_column() {
@@ -414,15 +414,25 @@ fn g47_gt129_the_menu_of_the_column() {
     });
     assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
 
-    let of_git = [column::DIFF, column::HIDE].map(|command| {
-        webcyclone_core::testing::text_command(command, &[("path", true), ("revision", true)])
+    let of_a_line = [
+        column::DIFF,
+        column::HIDE,
+        column::OPEN_ISSUE,
+        column::OPEN_PAGE,
+    ]
+    .map(|command| {
+        let parameters = [("path", true), ("revision", true)];
+        webcyclone_core::api::manifest::Contribution::from(webcyclone_core::testing::text_command(
+            command,
+            &parameters,
+        ))
     });
     let plugin = Plugin {
         handlers: Handlers {
             command_handler: Some(Arc::new(sample.clone())),
             ..Handlers::default()
         },
-        ..webcyclone_core::testing::plugin("git", of_git.map(Into::into).into())
+        ..webcyclone_core::testing::plugin("git", of_a_line.into())
     };
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
     registry.register(plugin, TrustLevel::BuiltIn).unwrap();
@@ -430,6 +440,8 @@ fn g47_gt129_the_menu_of_the_column() {
     sample.take();
     for (title, command) in [
         ("Show Diff", column::DIFF),
+        ("Open the Issue in Browser", column::OPEN_ISSUE),
+        ("View Commit in Browser", column::OPEN_PAGE),
         ("Hide This Revision", column::HIDE),
     ] {
         let items = open(&mut rt);
@@ -440,4 +452,37 @@ fn g47_gt129_the_menu_of_the_column() {
             log.lock().unwrap().contains(&expected)
         });
     }
+}
+
+/// Offers the same to every question.
+struct Offers;
+
+impl grey::Source for Offers {
+    fn ask(&self, _: grey::Asked) -> BoxFuture<'static, Result<Vec<String>, String>> {
+        Box::pin(async { Ok(vec![" and more".to_owned()]) })
+    }
+}
+
+/// L9, G17: grey text behind the caret stands where the words are: they come back when it goes.
+#[test]
+fn g17_l9_grey_text_has_the_place_of_the_words() {
+    let sample = Sample::default();
+    let (_project, mut rt) = window(&sample);
+    until_blamed(&mut rt);
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    rt.state.editor.parts.grey.source = Some(Arc::new(Offers));
+    rt.update(|s, _| s.editor.front_mut().unwrap().edit.set_selection(3, 3));
+    settle(&mut rt, 2);
+    assert!(words(&rt).is_some());
+    run(&mut rt, grey::SHOW);
+    wait_until(&mut rt, "the suggestion", |s| {
+        grey::is_in(s, s.editor.front().unwrap())
+    });
+    settle(&mut rt, 2);
+    assert!(element_of(&rt, grey::FIRST_LINE).is_some());
+    assert_eq!(words(&rt), None);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert_eq!(element_of(&rt, grey::FIRST_LINE), None);
+    assert!(words(&rt).is_some());
 }

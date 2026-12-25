@@ -12,10 +12,11 @@ use crate::{
             folding::view::placeholder_key,
             margin::LINE_NUMBERS,
             menu::item_key,
+            place::cells,
             rows::Rows,
             settings::choice,
             whitespaces::blanks_key,
-            wraps::{CONFIGURE, MEASURED, TOGGLE, sign_key},
+            wraps::{CONFIGURE, INDENT, MEASURED, TOGGLE, sign_key},
         },
         splits::{
             layout::Node,
@@ -498,4 +499,73 @@ fn e40_nfr1_a_key_measures_its_line_only() {
     let measured = MEASURED.get() - before;
     assert!(measured < 20, "{measured} for a key");
     assert_as_drawn(&rt, "after the key");
+}
+
+/// E40, RS-11: the rows after the first one of a line begin under its first letter, or in the middle when that is further:
+/// a press puts the caret at the letter that is counted there. Without the setting they begin at the left.
+#[test]
+fn e40_rs11_the_rows_of_a_line_begin_under_its_first_letter() {
+    let words = "the quick brown fox jumps over the lazy dog ".repeat(6);
+    let lines = [
+        format!("    - {words}"),
+        format!("{}{words}", " ".repeat(120)),
+        format!("\t\t- {words}"),
+        format!(
+            "      {}",
+            "широкая электрификация южных губерний ".repeat(6)
+        ),
+        format!("  {}", "x".repeat(400)),
+        format!("- {words}"),
+        "the end".to_owned(),
+    ];
+    for is_indented in [true, false] {
+        let settings = format!("[editor]\nsoft-wrap-indent = {is_indented}\n");
+        let (_project, mut rt) = started("notes.md", &lines.join("\n"), &settings);
+        let what = format!("with {INDENT} = {is_indented}");
+        assert_as_drawn(&rt, &what);
+        let style = rt.state.code_font.style();
+        let (cell, height) = (rune::text::advance("0", style), style.line_px());
+        let id = rt.state.editor.front().unwrap().id;
+        let (field, viewport) = (rect(&rt, &text_key(id)), rect(&rt, &scroll_key(id)));
+        let half = (field[2] - 2. * PAD_X) / 2.;
+        let mut pressed = 0;
+        for (line, words) in lines.iter().enumerate() {
+            // The letters that begin a row after the first one, with their places.
+            let tab = rt.state.editor.front().unwrap();
+            let start = tab.start_of(line);
+            let mut top = tab.box_of(&(start..start + 1), style)[1];
+            let mut firsts = Vec::new();
+            for (at, letter) in words.char_indices() {
+                let at = start + at;
+                let there = tab.box_of(&(at..at + letter.len_utf8()), style);
+                if there[1] > top {
+                    top = there[1];
+                    firsts.push((at, at + letter.len_utf8(), there));
+                }
+            }
+            let shown = cells(words, tab.indentation.size as usize);
+            let blanks = shown.len() - shown.trim_start().len();
+            let expected = match is_indented {
+                true => (blanks as f32 * cell).min(half),
+                false => 0.,
+            };
+            for (at, next, [left, top, ..]) in firsts {
+                let is_there = (left - PAD_X - expected).abs() < 0.5;
+                assert!(is_there, "{what}, the line {line}: {left}, not {expected}");
+                let y = field[1] + top + height / 2.;
+                if y > viewport[1] + viewport[3] - height {
+                    continue;
+                }
+                for (at, x) in [(at, left), (next, left + cell)] {
+                    rt.pointer_down(field[0] + x + 1., y);
+                    rt.pointer_up(field[0] + x + 1., y);
+                    settle(&mut rt, 1);
+                    let focus = rt.state.editor.front().unwrap().edit.focus;
+                    assert_eq!(focus, at, "{what}, the line {line}");
+                    pressed += 1;
+                }
+            }
+        }
+        assert!(pressed > 10, "{what}: {pressed} letters were in sight");
+    }
 }

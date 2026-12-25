@@ -65,7 +65,7 @@ impl Keymap {
             .filter(|(_, other)| other.command != command)
             .collect();
         // A command only a person runs gives way to what a lower layer binds, wherever that works.
-        let is_for_a_person = crate::permissions::PERSON_ONLY_COMMANDS.contains(&command);
+        let is_for_a_person = crate::permissions::is_for_a_person(command);
         let is_above = |other: &Binding| {
             let of_the_user = matches!(other.source, super::Source::User { .. });
             let overlaps = other.keys.starts_with(keys) || keys.starts_with(&other.keys);

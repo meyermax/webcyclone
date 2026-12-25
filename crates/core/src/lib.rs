@@ -38,6 +38,7 @@ pub mod nearest;
 mod notifications;
 mod operations;
 mod own;
+pub mod package_versions;
 mod paths;
 mod permissions;
 mod pick_lists;
@@ -56,9 +57,11 @@ mod seen;
 mod services;
 mod settings;
 mod shown;
+pub mod spelling;
 mod status_items;
 mod storage;
 mod strings;
+pub mod suggestions;
 mod syntax;
 mod system;
 mod system_programs;
@@ -122,10 +125,11 @@ pub use operations::{
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{
-    AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Answer as PermissionAnswer, GRANTS_FILE, Grant,
-    GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission, RULES as PERMISSION_RULES,
-    SHOWING_COMMANDS, Scope, allows_command, allows_host, allows_program,
-    decide as decide_permissions, fingerprint, granted_of, host_of, line_of, need_of, not_granted,
+    AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Answer as PermissionAnswer, EXTERNAL_TOOL,
+    GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission,
+    RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope, allows_command, allows_host,
+    allows_program, decide as decide_permissions, fingerprint, granted_of, host_of,
+    is_for_a_person, line_of, need_of, not_granted,
 };
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel, contribution_trust};
