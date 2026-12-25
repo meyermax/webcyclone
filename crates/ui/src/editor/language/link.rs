@@ -25,7 +25,9 @@ use super::{
 };
 use crate::{
     editor::{
-        Editor, follow_the_front,
+        Editor,
+        code_view::hints,
+        follow_the_front,
         plugin::{OPEN_FILE, PATH},
         structure::Structure,
         text,
@@ -124,6 +126,7 @@ pub(super) fn is_a_jump(mods: Mods) -> bool {
 
 /// The modifier keys changed (`App::on_modifiers`).
 pub fn modifiers(editor: &mut Editor, mods: Mods) {
+    hints::modifiers(editor, mods);
     let held = is_a_jump(mods);
     if std::mem::replace(&mut editor.language.link.held, held) != held {
         if held {
@@ -323,7 +326,7 @@ pub(super) fn go(editor: &mut Editor) {
 }
 
 /// Opens a file as every jump does: Back returns to where the caret was (NAV-7). The caret of an open file stays.
-fn open(editor: &mut Editor, file: &str) {
+pub(in crate::editor) fn open(editor: &mut Editor, file: &str) {
     open_with(editor, vec![Argument::new(PATH, file)]);
 }
 

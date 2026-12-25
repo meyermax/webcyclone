@@ -3,14 +3,14 @@
 use rust_i18n::t;
 use webcyclone_core::api::values::{Value, ValueKind};
 
-/// The text of a field. A list of texts is written with commas between the items.
+/// The text of a field. A list of texts has an item on each line: an item may have a comma or a space in it.
 pub(super) fn text_of(value: &Value) -> String {
     match value {
         Value::Boolean(value) => value.to_string(),
         Value::Integer(value) => value.to_string(),
         Value::Number(value) => value.to_string(),
         Value::Text(value) => value.clone(),
-        Value::Texts(values) => values.join(", "),
+        Value::Texts(values) => values.join("\n"),
     }
 }
 
@@ -33,7 +33,7 @@ pub(super) fn value_of(kind: ValueKind, text: &str) -> Result<Value, String> {
         },
         ValueKind::Text => Ok(text.into()),
         ValueKind::Texts => {
-            let items = trimmed.split(',').map(str::trim);
+            let items = text.lines().map(str::trim);
             let items = items.filter(|item| !item.is_empty()).map(str::to_owned);
             Ok(Value::Texts(items.collect()))
         }
@@ -62,7 +62,7 @@ mod tests {
             Value::from(-12),
             Value::from(1.5),
             Value::from("a, text"),
-            Value::Texts(vec!["one".into(), "two".into()]),
+            Value::Texts(vec!["one, and".into(), "--two=2,3".into()]),
             Value::Texts(Vec::new()),
         ] {
             let text = text_of(&value);
@@ -72,7 +72,7 @@ mod tests {
         assert_eq!(value_of(ValueKind::Number, "3"), Ok(3.0.into()));
         assert_eq!(value_of(ValueKind::Text, " x "), Ok(" x ".into()));
         assert_eq!(
-            value_of(ValueKind::Texts, "a,, b ,"),
+            value_of(ValueKind::Texts, "a\n\n b \n"),
             Ok(Value::Texts(vec!["a".into(), "b".into()]))
         );
     }
