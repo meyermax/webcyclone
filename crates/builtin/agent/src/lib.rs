@@ -15,6 +15,9 @@
 //!   back from the terminal to the editor. [`REFERENCE`] (⌥⌘K) writes the file and the selected lines into its prompt
 //!   (L10, docs/decisions/0212). Which file the person is at goes to it by itself, by a hook of the folder of the session
 //!   (`webcyclone_control_api::hook`), unless [`SHARE_SELECTION`] is off.
+//! - [`ACTIONS`] lists what can be asked about the selected code (L35): a request goes into the prompt of the Claude Code
+//!   that runs, and the person sends it; without one it begins a session. [`FIX_PROBLEM`] is the row of the list of
+//!   Alt+Enter at a problem.
 //! - The settings [`CLAUDE_PATH`] and [`CLAUDE_ARGUMENTS`] name a program and its arguments: only a person changes
 //!   them (`program`, docs/decisions/0102).
 //! - What keeps Claude Code from starting is a card with what to do: a project that is not trusted, the control API
@@ -34,17 +37,24 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
+    dialogs::TextPrompt,
     errors::ApiError,
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
+    menus::{Menu, MenuItem},
     notifications::{Notification, NotificationAction},
+    pick_list_handler::PickListHandler,
+    pick_lists::{PickAnchor, PickItem, PickList},
+    search::CommandTarget,
     settings::Setting,
     status_bar::{Side, Status, StatusItem, StatusLevel},
-    texts::{Message, MessageArgument},
+    text::{Position, Range},
+    texts::{Label, Message, MessageArgument},
     values::{Value, ValueKind},
 };
 
 mod reference;
+mod requests;
 mod watch;
 
 use reference::reference;
@@ -58,6 +68,19 @@ pub const PROMPT: &str = "prompt";
 pub const OPEN: &str = "agent.open-claude-code";
 /// Writes the file in front and its selected lines into the prompt of Claude Code: `@src/auth.ts#L1-99`.
 pub const REFERENCE: &str = "agent.insert-reference";
+/// Lists what can be asked about the code at hand (L35): the requests that are there, the ones of the person, and a field for
+/// their words. A row runs [`ASK`] with the words.
+pub const ACTIONS: &str = "agent.actions";
+pub const ASK: &str = "agent.ask";
+/// The argument of [`ASK`]: without it the field is shown. `{code}` in it is the place of the code.
+pub const REQUEST: &str = "request";
+const ASK_WORDS: &str = "agent.ask-words";
+/// The request to fix a problem of the code: its words and its line, from zero.
+pub const FIX_PROBLEM: &str = "agent.fix-problem";
+pub const PROBLEM: &str = "problem";
+pub const LINE: &str = "line";
+/// The requests of the person, `Title :: words`.
+pub const REQUESTS: &str = "agent.requests";
 /// Whether Claude Code hears with each message which file the person is at and what is selected there.
 pub const SHARE_SELECTION: &str = "agent.share-selection";
 /// The button in the status bar.
@@ -110,6 +133,7 @@ pub fn plugin(host: Host) -> Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(agent.clone()),
+            pick_list_handler: Some(agent.clone()),
             background_handler: Some(agent),
             ..Handlers::default()
         },
@@ -267,6 +291,66 @@ fn contributions() -> Vec<Contribution> {
             program: false,
         }
         .into(),
+        // L35 (docs/decisions/0212).
+        command(ACTIONS, "commands.actions"),
+        PickList {
+            id: ACTIONS.into(),
+            title_key: "requests.title".into(),
+            placeholder_key: None,
+        }
+        .into(),
+        Command {
+            id: ASK.into(),
+            title_key: "commands.ask".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: REQUEST.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
+        }
+        .into(),
+        TextPrompt {
+            id: ASK_WORDS.into(),
+            title_key: "requests.ask-title".into(),
+            placeholder_key: Some("requests.ask-placeholder".into()),
+            command: ASK.into(),
+        }
+        .into(),
+        Command {
+            id: FIX_PROBLEM.into(),
+            title_key: "commands.fix-problem".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: PROBLEM.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                },
+                Parameter {
+                    name: LINE.into(),
+                    kind: ValueKind::Integer,
+                    required: true,
+                },
+            ],
+        }
+        .into(),
+        MenuItem {
+            command: ACTIONS.into(),
+            menu: Menu::Editor,
+            group: 5,
+            order: 10,
+        }
+        .into(),
+        Setting {
+            key: REQUESTS.into(),
+            kind: ValueKind::Texts,
+            default: Value::Texts(Vec::new()),
+            description_key: "settings.requests".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
         StatusItem {
             id: BUTTON.into(),
             side: Side::Right,
@@ -334,6 +418,69 @@ impl Agent {
             ),
             None => self.start(None).await,
         }
+    }
+
+    /// The words go into the prompt of the Claude Code that runs, where the person sends them; without one they are the
+    /// first message of a new session.
+    async fn say(&self, words: String) -> Result<(), ApiError> {
+        let Some(run) = self.watch.last() else {
+            return self.start(Some(words)).await;
+        };
+        let arguments = vec![
+            Argument::new(RUN, Value::Integer(run.into())),
+            Argument::new(TEXT, words),
+        ];
+        self.host.commands.execute(TYPE_INTO_RUN.into(), arguments)
+    }
+
+    /// Asks about the code at hand; without a file in front the words go as they are.
+    async fn ask(&self, words: &str) -> Result<(), ApiError> {
+        let code = self
+            .host
+            .documents
+            .active()
+            .map(|active| requests::code_at(&active.path, active.selection, active.caret));
+        self.say(requests::filled(words, &code.unwrap_or_default()))
+            .await
+    }
+
+    async fn fix(&self, problem: &str, line: u32) -> Result<(), ApiError> {
+        let Some(active) = self.host.documents.active() else {
+            return Ok(());
+        };
+        let at = Position::new(line, 0);
+        let code = requests::code_at(&active.path, Range::at(at), at);
+        self.say(requests::fix(problem, &code)).await
+    }
+
+    /// The rows of the list: what is there, what the person wrote, the field.
+    fn actions(&self) -> Vec<PickItem> {
+        let row = |label: Label, words: Option<String>| PickItem {
+            label,
+            detail: None,
+            icon: None,
+            group_key: None,
+            pinned: false,
+            command: CommandTarget {
+                command: ASK.into(),
+                arguments: words
+                    .into_iter()
+                    .map(|words| Argument::new(REQUEST, words))
+                    .collect(),
+            },
+        };
+        let known = requests::KNOWN.iter().map(|known| {
+            let title = Label::Message(Message::new(known.title));
+            row(title, Some(known.words.to_owned()))
+        });
+        let own = match self.host.settings.get(REQUESTS.into()) {
+            Ok(Value::Texts(own)) => own,
+            _ => Vec::new(),
+        };
+        let own = own.iter().filter_map(|written| requests::own(written));
+        let own = own.map(|(title, words)| row(Label::Data(title), Some(words)));
+        let words = row(Label::Message(Message::new("requests.ask")), None);
+        known.chain(own).chain([words]).collect()
     }
 
     /// Writes where the person is into the prompt of the Claude Code that runs. Without one it is started: what is
@@ -423,15 +570,55 @@ impl Agent {
 impl CommandHandler for Agent {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let prompt = args.into_iter().find_map(|arg| match arg.value {
-                Value::Text(text) if arg.name == PROMPT && !text.trim().is_empty() => Some(text),
+            let text = |name: &str| {
+                let argument = args.iter().find(|argument| argument.name == name)?;
+                match &argument.value {
+                    Value::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+                    _ => None,
+                }
+            };
+            let line = args.iter().find_map(|argument| match argument.value {
+                Value::Integer(line) if argument.name == LINE => u32::try_from(line).ok(),
                 _ => None,
             });
+            let prompt = text(PROMPT);
             match command.as_str() {
                 START => self.start(prompt).await,
                 OPEN => self.open().await,
                 REFERENCE => self.insert_reference().await,
+                ACTIONS => {
+                    let lists = &self.host.pick_lists;
+                    lists.show(ACTIONS.into(), None, PickAnchor::Center)
+                }
+                // The answer of the field comes as `text`.
+                ASK => match text(REQUEST).or_else(|| text(TEXT)) {
+                    Some(words) => self.ask(&words).await,
+                    None if args.iter().any(|argument| argument.name == TEXT) => Ok(()),
+                    None => {
+                        let dialogs = &self.host.dialogs;
+                        dialogs.ask_text(ASK_WORDS.into(), String::new(), None, Vec::new())
+                    }
+                },
+                FIX_PROBLEM => match text(PROBLEM).zip(line) {
+                    Some((problem, line)) => self.fix(&problem, line).await,
+                    None => Ok(()),
+                },
                 _ => Err(unexpected("command", &command)),
+            }
+        })
+    }
+}
+
+impl PickListHandler for Agent {
+    fn items(
+        &self,
+        list: String,
+        _context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        Box::pin(async move {
+            match list.as_str() {
+                ACTIONS => Ok(self.actions()),
+                _ => Err(unexpected("pick list", &list)),
             }
         })
     }

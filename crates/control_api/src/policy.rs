@@ -170,6 +170,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const DO_IT_YOURSELF: &str = "you are an agent: do it yourself, or ask the person";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
@@ -285,6 +286,18 @@ pub const CLOSED: &[Closed] = &[
         "agent.insert-reference",
         "writes into the prompt of Claude Code, where a person writes",
         "documents.list says which file and lines the person is at",
+    ),
+    // The requests of a person about the code (L35).
+    person("agent.actions", CHOOSE, DO_IT_YOURSELF),
+    person(
+        "agent.ask",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.fix-problem",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
     ),
     person(
         "app.download-rust-compiler",

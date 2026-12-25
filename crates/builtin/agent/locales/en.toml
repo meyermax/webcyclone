@@ -5,12 +5,29 @@ name = "Agent"
 start = "Agent: Start Claude Code"
 open = "Agent: Open Claude Code"
 insert-reference = "Agent: Insert a Reference to the Code"
+actions = "AI Actions…"
+ask = "Agent: Ask About the Code…"
+fix-problem = "Agent: Fix a Problem"
 
 [settings]
 claude-path = "The program of Claude Code that Agent: Start Claude Code runs in a tab of the terminal: a name looked for in the PATH of the shell, or an absolute path. Only a person changes it."
 claude-arguments = "The arguments Claude Code gets after the ones WebCyclone gives its session. Only a person changes them."
 
 share-selection = "Claude Code that WebCyclone started hears with each message which file is open in front and what is selected in it. Of files with passwords and keys, such as .env, it hears nothing."
+
+requests = "What the list AI Actions has besides its own requests: a line for each, Title :: words. {code} in the words is the file and the selected lines."
+
+[requests]
+title = "AI Actions"
+explain = "Explain Code"
+find-problems = "Find Problems"
+refactor = "Suggest Refactoring"
+document = "Write Documentation"
+test = "Generate Unit Tests"
+convert = "Convert to Another Language"
+ask = "Ask…"
+ask-title = "Ask Claude Code"
+ask-placeholder = "The file and the selected lines go with it"
 
 [status]
 claude = "Claude"

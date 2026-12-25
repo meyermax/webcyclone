@@ -1124,3 +1124,51 @@ fn l10_lg133_claude_code_hears_where_the_person_is() {
     running.open_file("src/sum.ts");
     assert_eq!(heard(&faces, &quiet), "");
 }
+
+/// L35, LG-125, LG-126: a request about the selected code stands in the prompt of Claude Code and waits for the person to send
+/// it; the ones of the person are in the list after the ones that are there. Without Claude Code it begins a session.
+#[test]
+fn l35_lg125_a_request_about_the_code() {
+    use webcyclone_builtin_agent::{ACTIONS, ASK, FIX_PROBLEM, REQUEST, REQUESTS};
+    let profile = Profile::new();
+    std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
+    let setting = REQUESTS.strip_prefix("agent.").unwrap();
+    let own = r#"["Count :: Count the lines of {code} twice", ":: nothing"]"#;
+    std::fs::write(profile.settings(), format!("[agent]\n{setting} = {own}\n")).unwrap();
+    let running = at_the_code(&profile);
+    let _faces = Faces::start(&profile, &running);
+    running.open_file("src/sum.ts");
+    let ask = |words: &str| {
+        let arguments = vec![Argument::new(REQUEST, words.to_owned())];
+        running.execute_by_person(ASK, arguments);
+    };
+    ask("Explain {code}");
+    running.until("Claude Code starts", |running| {
+        tabs(running) == ["Claude Code"]
+    });
+    let (command, _) = played().running().pop().unwrap();
+    let arguments = command.arguments.join(" ");
+    assert!(arguments.contains("Explain @src/sum.ts#L1"), "{arguments}");
+    assert_eq!(played().typed(), "");
+
+    let of = |text: &str| CODE.find(text).unwrap();
+    running.select(of("let sum")..of(" c;"));
+    ask("Explain {code}");
+    running.until("the request", |_| {
+        played().typed() == "Explain @src/sum.ts#L2-3"
+    });
+    let arguments = vec![
+        Argument::new("problem", "Wrong\n sum".to_owned()),
+        Argument::new("line", CommandValue::Integer(1)),
+    ];
+    running.execute_by_person(FIX_PROBLEM, arguments);
+    let fixed = "Fix this problem, and say what caused it: Wrong sum @src/sum.ts#L2";
+    running.until("the problem", |_| played().typed().ends_with(fixed));
+    assert_eq!(commands_run(&running), 1);
+
+    running.execute_by_person(ACTIONS, Vec::new());
+    running.until("the list", |running| running.palette_labels().len() == 8);
+    let labels = running.palette_labels();
+    assert_eq!(labels[0], "Explain Code");
+    assert_eq!(labels[6..], ["Count", "Ask…"]);
+}

@@ -58,6 +58,15 @@ pub struct Refactoring {
 }
 
 impl Refactoring {
+    /// What an agent can do here (L35, docs/decisions/0212): the plugin of the agent has the commands.
+    pub fn of_an_agent(title: String, command: &'static str, args: Vec<Argument>) -> Self {
+        Self {
+            title,
+            command,
+            args,
+        }
+    }
+
     /// Runs it as its key does.
     pub fn run(self, editor: &Editor) {
         asked::run(editor, self.command, self.args);
