@@ -347,6 +347,13 @@ impl Git {
         if !self.repository_now().await {
             return Some(self.say("git.no-repository-branches"));
         }
+        // Before a name or an answer is asked: it would come to nothing.
+        if !self.host.project.is_trusted() {
+            let commit = String::new();
+            let checkout = Operation::History(Step::Checkout { commit });
+            self.tell(self.failed(&Failure::untrusted(), &checkout));
+            return Some(Ok(()));
+        }
         let named = match text(arguments, of) {
             // A tag at the last commit.
             None if command == CREATE_TAG => Some("HEAD".to_owned()),
@@ -409,7 +416,9 @@ impl Git {
         let arguments = ["rev-list", "--count"].iter().chain(revisions);
         let run = GitRun::new(Access::Read, arguments.copied().chain(["--"]));
         let output = self.queue.run(&target, run).await?;
-        let count = String::from_utf8_lossy(&output.stdout).trim().parse();
+        let count = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse::<usize>();
         count.map_err(|_| Failure::new(Reason::Other, "git rev-list gave no number"))
     }
 

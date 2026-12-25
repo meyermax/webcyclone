@@ -34,7 +34,10 @@ fn ahead(fixture: &Fixture) -> (PathBuf, PathBuf) {
     let (origin, work) = (fixture.path("origin.git"), fixture.path("work"));
     let clone = |options: &[&str], from: &Path, to: &Path| {
         let paths = [from.to_str().unwrap(), to.to_str().unwrap()];
-        fixture.git(&fixture.top, &[&["clone", "-q"], options, &paths].concat());
+        fixture.git(
+            &fixture.top,
+            &[&["clone", "-q"][..], options, &paths].concat(),
+        );
     };
     clone(&["--bare"], &seed, &origin);
     clone(&[], &origin, &work);

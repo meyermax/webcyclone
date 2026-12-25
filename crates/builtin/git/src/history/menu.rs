@@ -58,7 +58,7 @@ struct Reference<'a> {
     full: String,
 }
 
-fn references<'a>(labels: &'a [Label]) -> Vec<Reference<'a>> {
+fn references(labels: &[Label]) -> Vec<Reference<'_>> {
     let mut labels: Vec<&Label> = labels.iter().collect();
     labels.sort_by_key(|label| label.kind);
     let references = labels.into_iter().filter_map(|label| {

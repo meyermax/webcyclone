@@ -36,6 +36,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git,
     branches::{self, Branches, LOCAL, NameProblem, REMOTE},
+    history::Rewritten,
     operations::{self, Cancelled, Operation, short},
     repository::{Head, Operation as InProgress, Snapshot},
 };
