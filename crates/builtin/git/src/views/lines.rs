@@ -54,7 +54,6 @@ struct Data {
 struct Inner {
     now: Option<Result<Rc<Vec<Entry>>, Problem>>,
     selected: usize,
-    note: Option<String>,
     seen: u64,
     given: Given,
 }
@@ -78,7 +77,6 @@ impl LinesView {
             inner: RefCell::new(Inner {
                 now: None,
                 selected: 0,
-                note: None,
                 seen: 0,
                 given: Given::default(),
             }),

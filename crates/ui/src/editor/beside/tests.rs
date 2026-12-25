@@ -20,7 +20,7 @@ use super::{
 use crate::{
     editor::plugin::UNDO,
     testing::{
-        TestProject, click, element, focused, headless, open_file, press_keys, settle, type_text,
+        TestProject, click, element, headless, open_file, press_keys, settle, type_text,
         until_open, wait_until,
     },
 };
@@ -106,9 +106,9 @@ fn g18_gt136_the_text_is_edited_beside_its_old_version() {
     let (_project, mut rt) = window(OLD, NEW);
     let id = front(&rt);
     let key = crate::editor::view::text_key(id);
-    assert!(focused(&rt, &key));
+    assert!(element(&rt, &key).focused);
     run(&mut rt, COMPARE);
-    assert!(focused(&rt, &key));
+    assert!(element(&rt, &key).focused);
     let (old, new) = (element(&rt, &side_key(id)).rect, element(&rt, &key).rect);
     assert!(old[0] + old[2] <= new[0], "{old:?} {new:?}");
     let shown = |rt: &Runtime<State>, line: usize| {
@@ -131,13 +131,13 @@ fn g18_gt136_the_text_is_edited_beside_its_old_version() {
     click(&mut rt, &arrow_key(0));
     settle(&mut rt, 2);
     assert_eq!(text_of(&rt), NEW.replace("sum", "total"));
-    assert!(focused(&rt, &key));
+    assert!(element(&rt, &key).focused);
     run(&mut rt, UNDO);
     assert_eq!(text_of(&rt), NEW);
 
     run(&mut rt, COMPARE);
     assert!(!is_there(&rt, &side_key(id)));
-    assert!(focused(&rt, &key));
+    assert!(element(&rt, &key).focused);
 }
 
 /// GT-136, Append: with Cmd held the old lines come after the new ones, also after a last line without a line break.

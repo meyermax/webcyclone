@@ -1,8 +1,6 @@
 //! What a person chooses for the differences (G19, G48, docs/decisions/0198): what is ignored, how it is painted, the
 //! lists of the bar.
 
-use std::ops::Range;
-
 use webcyclone_plugin_api::values::Value;
 use webcyclone_view_api::MenuLine;
 
@@ -93,22 +91,23 @@ fn g48_gt138_how_a_changed_line_is_painted() {
     let (mut rt, view, _) = open(&source, &DiffKey::working(PATH));
     let marks = |view: &DiffView| {
         let dress = view.core.inner.borrow().dress.clone();
-        dress.words(false, 0, 0).to_vec()
+        let words = dress.words(false, 0, 0).iter();
+        words.map(|word| (word.start, word.end)).collect::<Vec<_>>()
     };
-    let until_marked = |rt: &mut Runtime<Stage>, view: &Rc<DiffView>, wanted: &[Range<usize>]| {
+    let until_marked = |rt: &mut Runtime<Stage>, view: &Rc<DiffView>, wanted: &[(usize, usize)]| {
         let shown = view.clone();
         wait_until(rt, &format!("the marks {wanted:?}"), move |_| {
             marks(&shown) == wanted
         });
     };
-    until_marked(&mut rt, &view, &[0..6]);
+    until_marked(&mut rt, &view, &[(0, 6)]);
     let has_ground = |rt: &Runtime<Stage>| element(rt, "line-0").fill != rune::Color::TRANSPARENT;
     assert!(has_ground(&rt));
     let paint = |rt: &mut Runtime<Stage>, how: Highlighting| {
         choose(&source, rt, &view, |options| options.highlighting = how);
     };
     paint(&mut rt, Highlighting::Characters);
-    until_marked(&mut rt, &view, &[5..6]);
+    until_marked(&mut rt, &view, &[(5, 6)]);
     paint(&mut rt, Highlighting::Lines);
     until_marked(&mut rt, &view, &[]);
     assert_eq!(groups(&view), 1);

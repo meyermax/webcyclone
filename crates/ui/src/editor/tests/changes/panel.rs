@@ -49,7 +49,8 @@ fn g48_gt134_the_old_lines_are_copied() {
     settle(&mut rt, 2);
     click(&mut rt, COPY);
     settle(&mut rt, 2);
-    assert_eq!(clipboard.text().as_deref(), Some("let c = 3;\n"));
+    let copied = clipboard.text().expect("the copied text").to_string();
+    assert_eq!(copied, "let c = 3;\n");
     assert!(is_there(&rt, PANEL));
     assert_eq!(text_of(&rt), TEXT);
 }
