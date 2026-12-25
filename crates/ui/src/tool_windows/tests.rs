@@ -36,7 +36,8 @@ fn ru4_a_tool_window_of_a_plugin_is_in_its_place_with_its_title() {
         title.contains(SAMPLE_TITLE),
         "a screen reader reads the title: {title}"
     );
-    assert_eq!(rt.state.tool_windows.native_views.len(), 1);
+    // The ones of the plugin, and the window Notifications of the core.
+    assert_eq!(rt.state.tool_windows.native_views.len(), 2);
     // The host made the view of the window and draws it in its place (docs/decisions/0052).
     assert!(rt.find("sample-view").is_some(), "the native view is drawn");
 }
@@ -256,8 +257,9 @@ fn ru4_ui23_the_menu_of_the_right_button_runs_a_command_on_the_row() {
     );
 }
 
-/// The contract (docs/decisions/0194), UI-11: a window with items for the menu of its title has the button "⋮". The menu
-/// hangs under it, an item of a setting has a mark while the setting is on, and its command turns it.
+/// The contract (docs/decisions/0194), UI-11, U1: the menu of the title has the items of the plugins, then what every
+/// window has. It hangs under its button "⋮", an item of a setting has a mark while the setting is on, and its command
+/// turns it.
 #[test]
 fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
     let shown = |rt: &Runtime<State>| -> Vec<String> {
@@ -270,10 +272,6 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
         lines.collect()
     };
     let (_project, mut rt, _log) = open(Size::default());
-    show(&mut rt, TREE);
-    settle(&mut rt, 2);
-    let button = view::options_key(TREE);
-    assert!(rt.find(&button).is_none(), "nothing for its menu");
     show(&mut rt, LIST);
     wait_until(&mut rt, "the list", |s| s.tool_windows.has_content(LIST));
     settle(&mut rt, 2);
@@ -282,7 +280,16 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
     settle(&mut rt, 2);
     assert_eq!(
         shown(&rt),
-        ["Refresh None", "—", "Enable Preview Tab Some(false)"]
+        [
+            "Refresh None",
+            "—",
+            "Enable Preview Tab Some(false)",
+            "—",
+            "Move To ▸",
+            "Resize ▸",
+            "—",
+            "Hide None"
+        ]
     );
     let under = crate::testing::rect(&rt, &button);
     let menu = crate::testing::rect(&rt, &menu::menu_key(LIST));
@@ -1131,6 +1138,30 @@ fn rs12_a_screen_reader_selects_a_row_of_a_tree() {
     settle(&mut rt, 2);
     let selected = rt.state.tool_windows.selected_element(TREE);
     assert_eq!(selected.as_deref(), Some("dir-1"));
+}
+
+/// U14: in Compact Mode the rows are lower and still one under another, while the tree is shown.
+#[test]
+fn u14_the_rows_are_lower_in_compact_mode() {
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    settle(&mut rt, 2);
+    let assert_rows = |rt: &Runtime<State>, height: f32| {
+        let of = |row: &str| crate::testing::rect(rt, &row_key(TREE, row));
+        let (first, last) = (of("dir-0"), of("dir-2"));
+        assert_eq!((first[3], last[1] - first[1]), (height, 2. * height));
+    };
+    assert_rows(&rt, crate::look::ROW_HEIGHT);
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let on = Value::Boolean(true);
+    let call = settings.set(SettingsLayer::User, crate::shell::compact::SETTING, on);
+    call.unwrap().detach();
+    wait_until(&mut rt, "the mode", |s| s.look.is_compact);
+    settle(&mut rt, 40);
+    assert_rows(&rt, webcyclone_view_api::Measures::COMPACT.row);
 }
 
 fn typed(rt: &mut Runtime<State>, text: &str) {
