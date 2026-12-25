@@ -190,6 +190,10 @@ const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it wit
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
+/// What the commands of the debugger do.
+const BREAKPOINTS: &str = "changes the breakpoints of the person";
+const DEBUGS: &str = "works with the program that the person debugs";
+
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
 /// - only a person runs them: every command of `core::PERSON_ONLY_COMMANDS` (a test compares the two lists, so a
@@ -665,6 +669,25 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The breakpoints of the person and the program that they debug (docs/decisions/0203).
+    asks("debugger.toggle-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-temporary-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
+    asks("debugger.add-conditional-breakpoint", TYPE, ASK),
+    asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),
+    asks("debugger.set-condition", BREAKPOINTS, ASK),
+    asks("debugger.set-expression", BREAKPOINTS, ASK),
+    asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),
+    asks("debugger.stop", DEBUGS, ASK),
+    asks("debugger.resume", DEBUGS, ASK),
+    asks("debugger.pause", DEBUGS, ASK),
+    asks("debugger.step-over", DEBUGS, ASK),
+    asks("debugger.step-into", DEBUGS, ASK),
+    asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(
@@ -993,6 +1016,21 @@ pub const CLOSED: &[Closed] = &[
         "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
     ),
     clipboard("git.branch-copy-name"),
+    asks(
+        "git.new-branch-only",
+        TYPE,
+        "git.create-branch with `text`, the name, and `stay`, any text",
+    ),
+    asks(
+        "git.clean-up-branches",
+        CHOOSE,
+        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
+    ),
+    asks(
+        "git.delete-merged-branches",
+        "asks the person to confirm that the merged branches are deleted",
+        "git.delete-branch with `branch`, one after another",
+    ),
     asks(
         "git.branch-tracked",
         CHOOSE,

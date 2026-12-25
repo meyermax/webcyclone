@@ -202,6 +202,24 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `debugger.toggle-breakpoint` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.toggle-temporary-breakpoint` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.toggle-breakpoint-enabled` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.add-conditional-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.add-logging-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.mute-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-all-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-breakpoints-in-file` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.set-condition` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.set-expression` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
+| `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.pause` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.step-over` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.step-out` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.run-to-cursor` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
 | `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
 | `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
@@ -272,6 +290,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
 | `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
+| `git.new-branch-only` | opens a field where a person types | git.create-branch with `text`, the name, and `stay`, any text |
+| `git.clean-up-branches` | opens a list where a person chooses | git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones |
+| `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | git.delete-branch with `branch`, one after another |
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |

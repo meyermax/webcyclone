@@ -909,11 +909,18 @@
                                                           ],
                                                           "role": "label",
                                                           "name": "main"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "name": "★"
                                                         }
                                                       ],
                                                       "key": "git-log-branch-refs%2Fheads%2Fmain",
                                                       "level": 2,
-                                                      "name": "main, the current branch",
+                                                      "name": "main, the current branch, favorite",
                                                       "position": 3,
                                                       "role": "tree-item"
                                                     },
