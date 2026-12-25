@@ -13,6 +13,7 @@ mod support;
 mod checkout;
 mod commit;
 mod diff;
+mod files;
 mod kit;
 mod log;
 mod marks;

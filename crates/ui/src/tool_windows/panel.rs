@@ -662,6 +662,14 @@ impl Panel {
         }
     }
 
+    /// The paths of the selected nodes of a tree of files, and whether each is a directory (G4).
+    pub(crate) fn selected_paths(&self) -> Vec<(String, bool)> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_paths(),
+            _ => Vec::new(),
+        }
+    }
+
     /// What the selected nodes that have a path are in the project (UI-23, U10).
     pub(crate) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
         match &self.content {

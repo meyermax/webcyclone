@@ -450,7 +450,10 @@ impl Git {
                 self.commit.shelf_changed();
                 self.want(crate::Wanted::SNAPSHOT.with(crate::Wanted::STATUSES))
             }
-            ROLLBACK => self.ask_to_roll_back(),
+            ROLLBACK => {
+                let changes = self.commit.lock().changes_at_cursor();
+                self.ask_to_roll_back(changes)
+            }
             SHELVE => self.shelve(),
             SELECT_OPENED_FILE => {
                 let active = self.host.documents.active().map(|active| active.path);
@@ -503,14 +506,11 @@ impl Git {
         self.commit.set_grouped(grouped);
     }
 
-    /// Rollback…: the tracked changes under the selected row, after the person confirmed (UI-27). A file the reference
+    /// Rollback…: the tracked ones of these changes — under the selected row, or of the files of a menu —, after the person
+    /// confirmed (UI-27). A file the reference
     /// would delete — an added one, the new name of a rename — is only taken out of git and stays on the disk.
-    fn ask_to_roll_back(&self) -> Result<(), ApiError> {
-        let (changes, locked) = {
-            let mut state = self.commit.lock();
-            (state.changes_at_cursor(), state.is_locked())
-        };
-        if locked {
+    pub(crate) fn ask_to_roll_back(&self, changes: Vec<Change>) -> Result<(), ApiError> {
+        if self.commit.lock().is_locked() {
             return self.say("git.not-during-operation");
         }
         let changes: Vec<Change> = changes
@@ -728,7 +728,7 @@ fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
 }
 
 /// The files a question names: the first few, and how many more.
-fn shown_files(paths: &[String]) -> String {
+pub(crate) fn shown_files(paths: &[String]) -> String {
     const SHOWN: usize = 5;
     let mut shown = paths
         .iter()
