@@ -5,7 +5,7 @@ use webcyclone_ui::{
     code_preview::beside::{AUTOSCROLL, autoscroll_key},
     editor::language::windows::FIND_WINDOW,
     find_window::{
-        EXPAND_ALL, REMOVE, REPLACE_SELECTED as REPLACE_SELECTED_COMMAND, SETTINGS,
+        EXPAND_ALL, PIN_TAB, REMOVE, REPLACE_SELECTED as REPLACE_SELECTED_COMMAND, SETTINGS, run,
         view::{REPLACE_ALL, REPLACE_SELECTED, REPLACES},
     },
     testing::{element, element_text, focused, press_keys, settle, wait_until},
@@ -220,6 +220,15 @@ fn n33_the_tab_of_a_replacement() {
     window.press("escape");
     window.replace_by(REPLACE_ALL);
     assert!(window.on_disk(GUIDE).ends_with("needle once more\n"));
+    assert_eq!(window.tabs(), [-1]);
+
+    // A pinned one stays with nothing in it.
+    window.looked_over("needle", "pin");
+    window
+        .rt
+        .update(|s, tx| run(s, PIN_TAB, tx).unwrap().unwrap());
+    window.replace_by(REPLACE_ALL);
+    assert!(window.on_disk(GUIDE).ends_with("pin once more\n"));
     assert_eq!(window.tabs(), [-1]);
 }
 

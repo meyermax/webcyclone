@@ -195,11 +195,20 @@ fn n5_one_usage_opens_and_a_slow_answer_has_its_list() {
     press_keys(&mut window.rt, "alt-cmd-f7");
     settle(&mut window.rt, (OPENS_AFTER * 60.) as usize + 5);
     assert!(is_read(&window.rt, STATUS, "Searching…"));
+    // A question that did not come to the server yet is not cancelled there.
+    let mut said = Vec::new();
+    for _ in 0..4000 {
+        said.extend(window.asked());
+        if !said.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!said.is_empty(), "the question");
     press_keys(&mut window.rt, "escape");
     settle(&mut window.rt, 2);
     assert!(is_closed(&window));
-    let mut said = Vec::new();
-    for _ in 0..400 {
+    for _ in 0..4000 {
         said.extend(window.asked());
         if said.iter().any(|asked| asked.starts_with("cancelled")) {
             break;

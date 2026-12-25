@@ -611,6 +611,31 @@ mod tests {
         assert_eq!(searches.to_select(), Some(format!("{second}/usage:0")));
     }
 
+    /// N32: more places of a file may come after it was read: it is read again for them.
+    #[test]
+    fn n32_a_file_with_new_places_is_read_again() {
+        let mut searches = Searches::default();
+        let id = searches.add(found("a"));
+        let search = searches.get_mut(id).unwrap();
+        assert_eq!(search.unknown().files, ["a.ts"]);
+        let before = search.found().clone();
+        let facts = crate::find_window::facts::of_file(
+            "a.ts",
+            "a; a;",
+            before.places.iter().enumerate(),
+            true,
+        );
+        search.learn(Known {
+            files: HashMap::from([("a.ts".to_owned(), Arc::new(facts))]),
+            ..Known::default()
+        });
+        assert!(search.unknown().files.is_empty());
+        let mut more = found("a");
+        more.places.push(more.places[0].clone());
+        searches.update(id, more);
+        assert_eq!(searches.get(id).unwrap().unknown().files, ["a.ts"]);
+    }
+
     /// N36: a search takes the place of the one in front, or of the last one when that is pinned; pinned ones stay, and the
     /// same search stays in its tab.
     #[test]

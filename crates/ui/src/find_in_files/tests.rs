@@ -19,6 +19,7 @@ use webcyclone_core::{
 
 use super::{
     CARD, FindInFiles, QUERY, REPLACE_ALL,
+    kept::Kept,
     replace::{self, DETAIL, QUESTION},
     row_key, view,
     within::Context,
@@ -127,6 +128,10 @@ fn window() -> Window {
     }));
     let registered = services.registry.register(source, TrustLevel::BuiltIn);
     registered.unwrap();
+    // What the window had in the run before would take the place of what a test sets.
+    wait_until(&mut rt, "what is kept", |s| {
+        matches!(s.find_in_files.stored, Kept::Read(_))
+    });
     Window {
         project,
         rt,
@@ -321,6 +326,30 @@ fn n35_a_source_that_stopped_is_not_the_end() {
     assert!(shown.lines.is_empty() && shown.is_cut);
 }
 
+/// N9: Escape gives the focus back to the tool window that had it.
+#[test]
+fn n9_the_tool_window_gets_its_focus_back() {
+    let mut window = window();
+    window.open();
+    window.paste("found");
+    window.gate.try_send(()).unwrap();
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    press_keys(&mut window.rt, "cmd-enter");
+    wait_until(&mut window.rt, "the focus in the tool window", |s| {
+        s.shell.places.has_focus(FIND_WINDOW)
+    });
+    settle(&mut window.rt, 2);
+    let list = Some(crate::tool_windows::content_key(FIND_WINDOW));
+    assert_eq!(focused(&mut window.rt), list);
+    window.open();
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    assert!(!window.dialog().is_open);
+    assert_eq!(focused(&mut window.rt), list);
+}
+
 /// N9: a window that closes cancels its search, gives the focus back and keeps its texts; opened again it looks for the
 /// same.
 #[test]
@@ -508,6 +537,40 @@ fn n11_a_library_is_left_alone() {
         window.says(),
         "node_modules/x/index.ts is not your own file: open it to change it"
     );
+}
+
+/// N33: Replace All of the tool window leaves the files of a library too: their places stay in the list.
+#[test]
+fn n33_a_library_stays_in_the_list() {
+    const PACKAGE: &str = "node_modules/x/index.ts";
+    let mut window = window();
+    let root = window.project.root().to_owned();
+    std::fs::create_dir_all(root.join("node_modules/x")).unwrap();
+    std::fs::write(root.join("first.ts"), "a\nb\nc\n  const library = 1;\n").unwrap();
+    for path in ["second.ts", PACKAGE] {
+        std::fs::write(root.join(path), "  const library = 1;\n").unwrap();
+    }
+    window.replacing("library");
+    window.gate.try_send(()).unwrap();
+    wait_until(&mut window.rt, "the end", |s| {
+        s.find_in_files.live().has_ended()
+    });
+    press_keys(&mut window.rt, "cmd-enter");
+    let has = |s: &State, path: &str| {
+        let rows = s.tool_windows.rows(FIND_WINDOW);
+        rows.iter().any(|row| row.trim() == path)
+    };
+    wait_until(&mut window.rt, "the places", |s| {
+        has(s, "first.ts") && has(s, PACKAGE)
+    });
+    window.rt.update(|s, tx| {
+        find_window::run(s, find_window::REPLACE_ALL, tx);
+    });
+    wait_until(&mut window.rt, "the library alone", |s| {
+        !has(s, "first.ts") && !has(s, "second.ts") && has(s, PACKAGE)
+    });
+    assert_eq!(window.on_disk("second.ts"), "  const made = 1;\n");
+    assert_eq!(window.on_disk(PACKAGE), "  const library = 1;\n");
 }
 
 /// N11: a search that did not come to its end has not all the matches: nothing is replaced.

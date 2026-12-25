@@ -38,13 +38,14 @@ pub use found::{Found, Place, Progress, What};
 pub use service::Service;
 
 use crate::{
-    bell::Inbox,
+    bell::{Inbox, answer_of},
     code_preview::beside,
     editor::{
         language::{
             tools,
-            windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+            windows::{FIND_WINDOW, PROBLEMS_WINDOW, open_arguments},
         },
+        plugin::OPEN_FILE,
         refactor::asked,
     },
     find_in_files::{
@@ -274,6 +275,11 @@ pub struct FindWindow {
     last_list: Option<&'static str>,
     /// The files that the window changes now.
     replacing: Option<replace::Replacing>,
+    /// The place that Next Occurrence goes to when the one before it is open: commands that start together end in any
+    /// order, and the last place is to be in front.
+    next: Option<Location>,
+    /// The end of the command that opens a place for Next Occurrence.
+    opening: Option<Inbox<()>>,
 }
 
 struct Running {
@@ -358,6 +364,7 @@ fn start(s: &mut State, tab: u64, asked: Asked, replaces: bool, usages: Option<F
 
 /// The lines that came since the last frame go to their tabs; the usages that waited for their file are asked for.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    open_the_next(s);
     let last = s.shell.places.last();
     if let Some(list) = LISTS.into_iter().find(|list| Some(*list) == last) {
         s.find_window.last_list = Some(list);
@@ -692,8 +699,31 @@ fn go_to_occurrence(s: &mut State, forward: bool) -> bool {
         return false;
     };
     s.tool_windows.select_node(FIND_WINDOW, &node);
-    shared.open(&place);
+    s.find_window.next = Some(place);
+    open_the_next(s);
     true
+}
+
+/// Opens the place that Next Occurrence came to last, unless another one opens now.
+fn open_the_next(s: &mut State) {
+    let window = &mut s.find_window;
+    if let Some(opening) = &window.opening
+        && opening.drain().is_empty()
+    {
+        return;
+    }
+    window.opening = None;
+    let (Some(place), Some(project)) = (window.next.take(), &s.project) else {
+        return;
+    };
+    let Some(shared) = project.language.shared() else {
+        return;
+    };
+    if let Ok(call) = shared.calls.run_command(OPEN_FILE, open_arguments(&place)) {
+        window.opening = Some(answer_of(project, &s.bell, async move {
+            let _ = call.await;
+        }));
+    }
 }
 
 /// Runs a command of the window. `None`: not one of them.

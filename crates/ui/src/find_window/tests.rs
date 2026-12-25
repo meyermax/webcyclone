@@ -551,6 +551,25 @@ fn n32_what_becomes_of_the_usages() {
     window.until_rows(&["1 usage of a.ts in 1 file", OTHER, "user;"]);
 }
 
+/// N32: without the usages only the lines of the texts with the name are there.
+#[test]
+fn n32_the_texts_alone() {
+    let mut window = window();
+    window.has_texts();
+    window.finds(vec![place(OTHER, 0, 0, 4)]);
+    window.open_the_settings();
+    window.press(dialog::USAGES);
+    window.press(dialog::TEXTS);
+    window.press_find();
+    window.until_rows(&[
+        "2 usages of user in 2 files",
+        USER,
+        "user;",
+        NOTES,
+        "The user",
+    ]);
+}
+
 /// N32: the lines of the texts that a search still waits for do not come into the tab after the next search took it.
 #[test]
 fn n32_the_texts_of_the_search_before_do_not_come() {
