@@ -4,7 +4,7 @@
 use rune::{Key, Mods, Runtime, clipboard::MemoryClipboard};
 
 use super::{
-    copy,
+    copy, git,
     items::{THEMES, title_of},
     open_in,
     view::{MENU, SUBMENU, item_key, submenu_key},
@@ -140,7 +140,12 @@ fn e19_the_menu_names_what_there_is() {
     for theme in &THEMES {
         let title = title_of(theme);
         assert!(title != theme.name && !title.contains('.'), "{title}");
-        assert!(theme.commands.iter().all(|id| id.starts_with("editor.")));
+        // Git ▸ has the commands of the plugin of git (G4).
+        let own = match theme.name == git::NAME {
+            true => "git.",
+            false => "editor.",
+        };
+        assert!(theme.commands.iter().all(|id| id.starts_with(own)));
     }
     right_click(&mut rt, 0, 0);
     let mut shown = lines(&rt);
