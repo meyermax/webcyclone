@@ -64,6 +64,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.change-export` | makes a default export a named one or back in all the project, as Refactor This of a person says | edit the files yourself |
 | `editor.change-parameters` | makes one object of the parameters of a function in all of its calls, as Refactor This of a person says | edit the files yourself |
 | `editor.change-function` | gives a function another signature and its calls other arguments, as the dialog Change Signature of a person says | edit the files yourself |
+| `editor.move-declarations` | moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says | edit the files yourself |
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
 | `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
 | `project-tree.paste-as` | is the answer of the field of a name of Paste | editor.copy-file copies a file to a new path |
@@ -179,6 +180,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
 | `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
 | `editor.change-signature` | asks for the name, the type and the parameters of the function at the caret | edit the files yourself |
+| `editor.move-symbol` | asks where what the file declares at the caret goes, or the file itself | edit the files yourself; editor.copy-file copies a file to a new path |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |
@@ -221,6 +223,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.configure-sticky-lines` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-breadcrumbs` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-soft-wrap` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.hierarchy-view-options` | opens a list where a person chooses | settings.set for the order and the scope of the window Hierarchy |
 | `editor.configure-inlay-hints` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |

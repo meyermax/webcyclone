@@ -837,6 +837,21 @@ keys = "cmd-y"
 context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
 
 [[bindings]]
+command = "editor.call-hierarchy"
+keys = "ctrl-alt-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.type-hierarchy"
+keys = "ctrl-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.hierarchy-jump-to-source"
+keys = "f4"
+context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
 command = "editor.go-to-related-symbol"
 keys = "ctrl-cmd-up"
 context = "editor"
@@ -925,7 +940,7 @@ context = "editor"
 
 # OpenIDEA, refactor.move (see NOTICE).
 [[bindings]]
-command = "editor.move"
+command = "editor.move-symbol"
 keys = "f6"
 context = "editor"
 

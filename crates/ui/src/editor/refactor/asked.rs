@@ -20,6 +20,7 @@ use webcyclone_core::{
 
 use super::{
     copying::{self, COPY_TO, OPENS},
+    declarations::{self, MOVE_DECLARATIONS},
     delete::{self, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
     deleting::{self, DELETE_SYMBOL},
     exports::{self, CHANGE_EXPORT},
@@ -63,9 +64,9 @@ pub const PREVIEW: &str = "preview";
 pub const DO_REFACTOR: &str = "editor.do-refactor";
 pub const CANCEL_REFACTORING: &str = "editor.cancel-refactoring";
 
-/// The group of Rename… in the menu of the text, and the place behind it.
+/// The group of Rename… in the menu of the text, and the place of Copy behind the one of Move.
 pub const MENU_GROUP: i32 = 30;
-const MENU_ORDER: i32 = 20;
+const MENU_ORDER: i32 = 21;
 
 /// The parameters of `editor.move-file` besides the paths.
 pub fn parameters() -> impl Iterator<Item = Parameter> {
@@ -185,6 +186,13 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             parameters: changing::parameters(),
         }
         .into(),
+        Command {
+            id: MOVE_DECLARATIONS.into(),
+            title_key: "editor.refactor.commands.move_declarations".into(),
+            condition: None,
+            parameters: declarations::parameters(),
+        }
+        .into(),
         of_a_path(
             SAFE_DELETE_FILE,
             "editor.refactor.commands.safe_delete_file",
@@ -199,8 +207,7 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         .into(),
         of_the_preview(DO_REFACTOR, "editor.refactor.commands.do_refactor").into(),
         of_the_preview(CANCEL_REFACTORING, "editor.refactor.commands.cancel").into(),
-        in_the_menu(MOVE, MENU_ORDER),
-        in_the_menu(COPY_TO, MENU_ORDER + 1),
+        in_the_menu(COPY_TO, MENU_ORDER),
         Setting {
             key: UPDATE_IMPORTS.into(),
             kind: ValueKind::Text,

@@ -571,6 +571,14 @@ const PLACES: &[(&str, &[Group])] = &[
                     "navigation.file-structure-narrow-down",
                 ],
             ),
+            (
+                "hierarchy-window",
+                &[
+                    "editor.hierarchy-scope",
+                    "editor.hierarchy-sort-alphabetically",
+                    "editor.hierarchy-autoscroll-to-source",
+                ],
+            ),
         ],
     ),
     (
@@ -621,6 +629,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),
         "file-structure" => t!("settings_groups.file_structure"),
+        "hierarchy-window" => t!("settings_groups.hierarchy_window"),
         "font" => t!("settings_pages.font"),
         _ => return None,
     })

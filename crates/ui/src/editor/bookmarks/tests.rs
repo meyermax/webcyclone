@@ -117,7 +117,7 @@ fn n39_nv92_the_caret_goes_from_bookmark_to_bookmark() {
     let project = project();
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
-    for line in [2, 4] {
+    for line in [1, 3, 5] {
         caret(&mut rt, line);
         run(&mut rt, plugin::TOGGLE, &[]);
     }
@@ -131,7 +131,7 @@ fn n39_nv92_the_caret_goes_from_bookmark_to_bookmark() {
         run(&mut rt, command, &[]);
         seen.push(caret_line(&rt));
     }
-    assert_eq!(seen, [2, 4, 2, 4]);
+    assert_eq!(seen, [1, 3, 1, 5]);
 }
 
 /// NV-93: a digit marks the line and goes to it from another file; in the card a letter is chosen by its key or by a

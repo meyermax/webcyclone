@@ -120,9 +120,13 @@ fn n3_nv16_the_files_that_moved_or_went_are_followed() {
     desk.wait("the tab in front", |desk| {
         desk.front().rt.state.editor.front().is_some()
     });
-    desk.wait("the one that is there", |desk| {
-        names(desk) == ["src/one.ts"]
+    // Nobody asks for Recent Files, which looks on the disk itself: Back would stop at the file that is gone.
+    desk.wait("the disk was looked at", |desk| {
+        let history = &desk.front().rt.state.editor.history;
+        let kept = history.borrow().kept(true).recent;
+        !kept.iter().any(|file| file.path == "gone.ts")
     });
+    assert_eq!(names(&mut desk), ["src/one.ts"]);
     go(&mut desk, Direction::Back, "src/one.ts", 0, 0);
 }
 

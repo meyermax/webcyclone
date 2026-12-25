@@ -8987,7 +8987,7 @@ Example: `webcyclone ctl commands.list --json '{"plugin":"acme.hello"}'` answers
       "id": "acme.hello.say-hello",
       "keys": [
         {
-          "keys": "ctrl-alt-h",
+          "keys": "ctrl-alt-g",
           "layer": "plugin",
           "plugin": "acme.hello"
         }
@@ -9803,7 +9803,7 @@ Adds a binding to `keymap.toml` of the user: the strongest layer, so it wins ove
 - Since: 0.1.0.
 - Errors: `commands.unknown`, `keymap.not-an-action`, `keymap.invalid-keys`, `conditions.syntax`, `keymap.invalid-file`, `keymap.unreadable-file`, `paths.no-config-directory` and the refusals of the repository.
 
-Example: `webcyclone ctl keymap.bind --json '{"command":"acme.hello.say-hello","keys":"ctrl-alt-h"}'` answers
+Example: `webcyclone ctl keymap.bind --json '{"command":"acme.hello.say-hello","keys":"ctrl-alt-g"}'` answers
 
 ```json
 {
@@ -9811,7 +9811,7 @@ Example: `webcyclone ctl keymap.bind --json '{"command":"acme.hello.say-hello","
   "command": "acme.hello.say-hello",
   "keys": [
     {
-      "keys": "ctrl-alt-h",
+      "keys": "ctrl-alt-g",
       "layer": "user",
       "line": 4
     }

@@ -201,6 +201,16 @@ fn n4_the_popup_goes_when_the_place_is_another_one() {
     assert!(popup(&rt).is_none(), "a move of the caret");
     put_caret(&mut rt, at);
     opened(&mut rt, "alt-space");
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        tab.edit.set_caret(at + 1);
+        s.editor.touched();
+        crate::editor::follow_the_front(&mut s.editor);
+    });
+    settle(&mut rt, 2);
+    assert!(popup(&rt).is_none(), "a move that the editor followed");
+    put_caret(&mut rt, at);
+    opened(&mut rt, "alt-space");
     let open = popup(&rt).unwrap();
     let version = rt.state.editor.front().unwrap().version;
     let late = super::super::tools::definition::Definitions {

@@ -121,11 +121,23 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
     let id = text_of(args, plugin::ELEMENT).filter(|id| notes.selected.as_deref() == Some(*id));
     let note = id.and_then(Node::of).and_then(|node| notes.place_of(&node));
     drop(notes);
-    Some(note.map_or(Ok(()), |note| {
-        let path = Argument::new(PATH, note.path.as_str());
-        s.editor.parts.todo.shows = Some((note, None));
-        preview::run(s, &[path])
-    }))
+    Some(note.map_or(Ok(()), |note| show_in_the_preview(s, note)))
+}
+
+/// The editors show a place in the tab of the preview, and the focus stays where it is: Autoscroll to Source of a tree.
+pub(in crate::editor) fn show_in_the_preview(
+    s: &mut State,
+    place: Location,
+) -> Result<(), ApiError> {
+    let path = Argument::new(PATH, place.path.as_str());
+    s.editor.parts.todo.shows = Some((place, None));
+    preview::run(s, &[path])
+}
+
+/// The place of the selected note, of a file its first one: its code is shown beside the list.
+pub fn selected_place(s: &State) -> Option<Location> {
+    let node = Node::of(&s.tool_windows.selected_node(plugin::WINDOW)?)?;
+    s.project.as_ref()?.todo.lock().place_of(&node)
 }
 
 /// The notes in sight, in their colors.
