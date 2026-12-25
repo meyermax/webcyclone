@@ -29,7 +29,7 @@ use crate::{
     Git,
     branch_tree::{HEAD, TAG},
     branches::{LOCAL, REMOTE},
-    history::{file::OF_A_FILE, part::OF_FILES, show::OF_THE_TAB},
+    history::{file::OF_A_FILE, part::OF_FILES, rewrite::OF_THE_PLAN, show::OF_THE_TAB},
     run::{Access, GitRun},
 };
 
@@ -378,7 +378,13 @@ fn full_name(repository: &gix::Repository, name: &str) -> Option<String> {
 
 /// The commands the window does, the ones of a file of a commit and of the history of a file among them.
 fn is_of_the_view(command: &str) -> bool {
-    let of_the_view = [&OF_THE_VIEW[..], &OF_A_FILE, &OF_FILES, &OF_THE_TAB];
+    let of_the_view = [
+        &OF_THE_VIEW[..],
+        &OF_A_FILE,
+        &OF_FILES,
+        &OF_THE_TAB,
+        &OF_THE_PLAN,
+    ];
     of_the_view
         .iter()
         .any(|commands| commands.contains(&command))

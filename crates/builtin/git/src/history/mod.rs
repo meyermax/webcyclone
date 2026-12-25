@@ -15,6 +15,7 @@
 //! - [`file`]: a file of a commit against the working one, as it was then, and back into the working tree;
 //! - [`pick`]: Cherry-Pick and Revert Commit;
 //! - [`part`]: the same with some of the files of a commit;
+//! - [`rewrite`]: Edit Commit Message, Squash, Fixup, Drop, Interactively Rebase from Here;
 //! - [`show`]: Show History of a file and of a folder;
 //! - [`reset`]: Reset Current Branch to Here, Reset HEAD, Undo Commit, and the way back.
 
@@ -24,6 +25,7 @@ pub mod menu;
 pub mod part;
 pub mod pick;
 pub mod reset;
+pub mod rewrite;
 pub mod show;
 
 use webcyclone_plugin_api::{
@@ -41,6 +43,7 @@ use self::{
     part::Part,
     pick::{CHERRY_PICK, Pick, REVERT},
     reset::{RESET_TO_HERE, UNDO_COMMIT, Way},
+    rewrite::Rewrite,
 };
 use crate::{
     Git,
@@ -127,6 +130,8 @@ pub enum Step {
         commit: String,
         way: Way,
     },
+    /// Commits of the branch are made anew by a plan.
+    Rewrite(Box<Rewrite>),
     /// The last commit is taken apart.
     Undo {
         commit: String,
@@ -168,6 +173,7 @@ impl Step {
             | Self::RebaseOnto { .. }
             | Self::Pick { .. }
             | Self::PickFiles { .. }
+            | Self::Rewrite(_)
             | Self::Get { .. } => true,
             Self::Reset { way, .. } | Self::GoBack(Rewritten { way, .. }) => {
                 way.changes_the_work_tree()
@@ -198,6 +204,7 @@ impl Step {
                 Message::new("progress.undo-commit").with(COMMIT, shown(commit))
             }
             Self::PickFiles { pick, .. } => part::progress(*pick),
+            Self::Rewrite(planned) => rewrite::progress(planned),
             Self::Get { path, .. } => file::progress(path),
             Self::GoBack(rewritten) => {
                 let branch = rewritten.branch.as_deref().unwrap_or(HEAD);
@@ -314,12 +321,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     contributions.extend(compare::contributions());
     contributions.extend(file::contributions());
     contributions.extend(part::contributions());
+    contributions.extend(rewrite::contributions());
     contributions.extend(show::contributions());
     contributions.extend(pick::contributions());
     contributions.extend(reset::contributions());
     for (id, text_key, severity) in notifications() {
         let actions = match id {
-            "git.rebased-onto-commit" | "git.reset-done" | "git.commit-undone" => {
+            id if WITH_THE_WAY_BACK.contains(&id) || rewrite::WITH_THE_WAY_BACK.contains(&id) => {
                 vec![NotificationAction {
                     title_key: "notifications.history-undo".into(),
                     command: GO_BACK.into(),
@@ -340,6 +348,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     contributions
 }
 
+/// The outcomes after which the branch may go back.
+const WITH_THE_WAY_BACK: [&str; 3] = [
+    "git.rebased-onto-commit",
+    "git.reset-done",
+    "git.commit-undone",
+];
+
 /// What came of the actions, and what they need.
 fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity)> {
     let of_a_commit = NOTIFICATIONS.into_iter().chain(pick::NOTIFICATIONS);
@@ -348,6 +363,7 @@ fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity
         .chain(compare::NOTIFICATIONS)
         .chain(file::NOTIFICATIONS)
         .chain(part::NOTIFICATIONS)
+        .chain(rewrite::NOTIFICATIONS)
         .chain(show::NOTIFICATIONS)
 }
 
@@ -463,6 +479,7 @@ impl Git {
             compare::COMPARE_VERSIONS | compare::COMPARE_LOCAL | compare::VERSIONS_DIFF => ELEMENT,
             command if COMMIT_ACTIONS.contains(&command) => ELEMENT,
             command if reset::COMMANDS.contains(&command) => COMMIT,
+            command if rewrite::COMMANDS.contains(&command) => ELEMENT,
             _ => return None,
         };
         if !self.repository_now().await {
@@ -484,6 +501,9 @@ impl Git {
             _ => {}
         }
         if let Some(done) = self.reset_command(command, arguments).await {
+            return Some(done);
+        }
+        if let Some(done) = self.rewrite_command(command, arguments).await {
             return Some(done);
         }
         let named = match text(arguments, of) {
@@ -766,6 +786,7 @@ impl Git {
             Step::Reset { commit, way } => self.reset(operation, commit, *way).await,
             Step::Undo { commit } => self.undo(operation, commit).await,
             Step::PickFiles { pick, part } => self.pick_files(operation, *pick, part).await,
+            Step::Rewrite(planned) => self.rewrite(operation, planned).await,
             Step::Get { commit, path } => self.get_file(operation, commit, path).await,
             Step::GoBack(rewritten) => self.go_back(operation, rewritten).await,
         };

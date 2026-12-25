@@ -46,7 +46,10 @@ use issues::Issues;
 use select::Part;
 pub use several::Combined;
 
-use crate::diff::{DiffKey, DiffSource};
+use crate::{
+    diff::{DiffKey, DiffSource},
+    history::rewrite::Rewrite,
+};
 
 /// The log as the plugin reads it, for the window and the tests.
 pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
@@ -331,6 +334,9 @@ pub trait LogSource: Send + Sync {
         None
     }
 
+    /// Makes the commits of a plan anew (G11, G12).
+    fn rewrite(&self, _planned: Rewrite) {}
+
     /// What a folder of the project has at a commit (G43): the names, and whether each is a folder.
     fn files_at(
         &self,
@@ -513,6 +519,8 @@ struct StateInner {
     issues: (Vec<String>, Arc<Issues>),
     /// The file whose history a command asked for (G15), and when.
     file: Option<(u64, AskedFile)>,
+    /// The plan of commits made anew that a command asked to show (G11), and when.
+    rewrite: Option<(u64, Rewrite)>,
     /// The commit whose files a command asked for (G43), and when.
     repository_at: Option<(u64, ObjectId)>,
     /// When a command asked for the tab of the log.
@@ -570,6 +578,8 @@ pub struct News {
     pub tree: Option<TreeRequest>,
     /// The file whose history is to be shown (G15).
     pub file: Option<AskedFile>,
+    /// The plan of commits made anew that is to be shown (G11).
+    pub rewrite: Option<Rewrite>,
     /// The commit whose files are to be shown (G43).
     pub repository_at: Option<ObjectId>,
     /// The tab of the log is to be in front.
@@ -718,6 +728,11 @@ impl LogState {
         self.bump(|inner, generation| inner.in_front = generation);
     }
 
+    /// Asks to show a plan of commits made anew (G11): the person changes it and starts it, or not.
+    pub fn ask_rewrite(&self, rewrite: Rewrite) {
+        self.bump(|inner, generation| inner.rewrite = Some((generation, rewrite)));
+    }
+
     /// Asks for the files of the project at a commit (G43): the window shows them when it is open, or when it opens.
     pub fn ask_repository(&self, commit: ObjectId) {
         self.bump(|inner, generation| inner.repository_at = Some((generation, commit)));
@@ -796,6 +811,11 @@ impl LogState {
                 .filter(|(when, _)| *when > seen)
                 .map(|(_, request)| request),
             in_front: inner.in_front > seen,
+            rewrite: inner
+                .rewrite
+                .as_ref()
+                .filter(|(when, _)| *when > seen)
+                .map(|(_, rewrite)| rewrite.clone()),
             repository_at: inner
                 .repository_at
                 .filter(|(when, _)| *when > seen)

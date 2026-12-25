@@ -233,6 +233,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.log-compare-versions` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
 | `git.log-compare-local` | opens a list where a person chooses | git.branch-file-diff with `branch`, the commit, and `path` |
 | `git.log-file-get` | asks the person to confirm that the changes of the file are thrown away | git restore --source=<commit> --worktree -- <path> in your own terminal |
+| `git.log-edit-message` | opens a field where a person types | git commit --amend or git rebase --interactive in your own terminal |
+| `git.log-squash` | opens a field where a person types | git rebase --interactive in your own terminal |
+| `git.log-drop` | asks the person to confirm that commits leave the branch | ask the person to do it in WebCyclone |
+| `git.log-rebase-interactively` | opens a list where a person chooses | git rebase --interactive in your own terminal |
 | `git.log-select-branches` | opens a field where a person types | git.log-branches-typed with `text`, such as main, -topic, a..b |
 | `git.log-select-users` | opens a field where a person types | git.log-authors-typed with `text`, the names with commas between them |
 | `git.log-select-paths` | opens a field where a person types | git.log-paths-typed with `text`, the paths with commas between them |

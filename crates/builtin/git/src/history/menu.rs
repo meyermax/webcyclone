@@ -8,6 +8,7 @@ use super::{
     compare::{COMPARE_LOCAL, COMPARE_VERSIONS},
     pick::{CHERRY_PICK, REVERT},
     reset::{RESET_TO_HERE, UNDO_COMMIT},
+    rewrite::{DROP, EDIT_MESSAGE, FIXUP, INTERACTIVE, SQUASH, SQUASH_INTO},
     show::SHOW_REPOSITORY,
     shown,
 };
@@ -131,6 +132,18 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
     marks.extend(submenus(&tags, TAGS, of_tags, place.current));
     marks.push(item(NEW_BRANCH, "history.menu.new-branch"));
     marks.push(item(NEW_TAG, "history.menu.new-tag"));
+    // A merge is not made anew (G11).
+    let made_anew = |line: Line| match place.is_merge {
+        true => gray(line),
+        false => line,
+    };
+    let rewritten = vec![
+        made_anew(item(EDIT_MESSAGE, "history.menu.edit-message")),
+        made_anew(item(FIXUP, "history.menu.fixup")),
+        made_anew(item(SQUASH_INTO, "history.menu.squash-into")),
+        made_anew(item(DROP, "history.menu.drop")),
+        made_anew(item(INTERACTIVE, "history.menu.rebase-interactively")),
+    ];
     let groups = [
         vec![
             item(COPY_REVISION, "commands.log-copy-revision"),
@@ -142,6 +155,7 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
             item(COMPARE_LOCAL, "history.menu.compare-local"),
         ],
         changes,
+        rewritten,
         history,
         marks,
     ];
@@ -165,7 +179,11 @@ pub fn menu_of_several(count: usize, has_merge: bool) -> Vec<Line> {
             "history.menu.compare-versions",
             count == 2,
         )],
-        vec![item(REVERT, "history.menu.revert-several", !has_merge)],
+        vec![
+            item(REVERT, "history.menu.revert-several", !has_merge),
+            item(SQUASH, "history.menu.squash", !has_merge),
+            item(DROP, "history.menu.drop-several", !has_merge),
+        ],
     ])
 }
 
@@ -346,6 +364,12 @@ mod tests {
             "reset-to-here 01234567 main",
             "revert 01234567 main",
             "—",
+            "edit-message 01234567 main",
+            "fixup 01234567 main",
+            "squash-into 01234567 main",
+            "drop 01234567 main",
+            "rebase-interactively 01234567 main",
+            "—",
             "rebase-onto 01234567 main",
             "push-up-to 01234567 main",
             "—",
@@ -357,8 +381,8 @@ mod tests {
             ..place
         };
         expected[1] = "cherry-pick 01234567 main (gray)";
-        expected[9] = "rebase-onto 01234567 main (gray)";
-        expected.insert(8, "undo-commit 01234567 main");
+        expected[16] = "rebase-onto 01234567 main (gray)";
+        expected.insert(9, "undo-commit 01234567 main");
         assert_eq!(read(&menu(&at_head)), expected);
         let detached = Place {
             current: None,
@@ -375,6 +399,12 @@ mod tests {
             "reset-to-here 01234567 HEAD",
             "revert 01234567 HEAD",
             "undo-commit 01234567 HEAD",
+            "—",
+            "edit-message 01234567 HEAD",
+            "fixup 01234567 HEAD",
+            "squash-into 01234567 HEAD",
+            "drop 01234567 HEAD",
+            "rebase-interactively 01234567 HEAD",
             "—",
             "new-branch 01234567 HEAD",
             "new-tag 01234567 HEAD",
@@ -405,12 +435,20 @@ mod tests {
             is_head: false,
             is_merge: true,
         };
-        assert_eq!(grays(&merge), ["cherry-pick", "revert"]);
+        let not_anew = [
+            "edit-message",
+            "fixup",
+            "squash-into",
+            "drop",
+            "rebase-interactively",
+        ];
+        let with = |first: &[&str], last: &[&str]| [first, &not_anew[..], last].concat();
+        assert_eq!(grays(&merge), with(&["cherry-pick", "revert"], &[]));
         let last = Place {
             is_head: true,
             ..merge
         };
-        let of_the_last = ["cherry-pick", "revert", "undo-commit", "rebase-onto"];
+        let of_the_last = with(&["cherry-pick", "revert", "undo-commit"], &["rebase-onto"]);
         assert_eq!(grays(&last), of_the_last);
         let labels = [
             label(LabelKind::Current, "main"),

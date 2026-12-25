@@ -911,6 +911,27 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the changes of the file are thrown away",
         "git restore --source=<commit> --worktree -- <path> in your own terminal",
     ),
+    // Commits made anew (G11, G12, docs/decisions/0197).
+    asks(
+        "git.log-edit-message",
+        TYPE,
+        "git commit --amend or git rebase --interactive in your own terminal",
+    ),
+    asks(
+        "git.log-squash",
+        TYPE,
+        "git rebase --interactive in your own terminal",
+    ),
+    asks(
+        "git.log-drop",
+        "asks the person to confirm that commits leave the branch",
+        ASK,
+    ),
+    asks(
+        "git.log-rebase-interactively",
+        CHOOSE,
+        "git rebase --interactive in your own terminal",
+    ),
     // The fields of the filters of the log and Go to Hash/Branch/Tag (G44, docs/decisions/0197).
     asks(
         "git.log-select-branches",

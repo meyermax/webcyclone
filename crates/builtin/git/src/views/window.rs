@@ -1,5 +1,5 @@
 //! The tool window Git (GIT-6, UI-25, docs/decisions/0059, 0150, 0157, 0167): the log and the console of the commands of
-//! `git` as the tabs of its title, and between them, while there are such, the history of a file (G15) and the files at a commit (G43). The core draws the tabs and asks the view which one it shows
+//! `git` as the tabs of its title, and between them, while there are such, the history of a file (G15), the files at a commit (G43) and the plan of commits made anew (G11). The core draws the tabs and asks the view which one it shows
 //! ([`NativeView::content_tabs`]); the view keeps both and draws the one in front, so the log goes on reading and the
 //! console on hearing its lines while the other tab is shown.
 //!
@@ -22,10 +22,14 @@ use super::{
     history::FileTab,
     log::{BRANCH_SEARCH, Log, SEARCH},
     repository::{REPOSITORY, RepositoryTab},
+    rewrite::{PLAN_MESSAGE, RewriteTab},
 };
 use crate::{
     console::{CLEAR, CONSOLE_TAB, COPY, Console, LOG_TAB, SCROLL_TO_END, SOFT_WRAP},
-    history::show::{CLOSE, HISTORY_TAB, REPOSITORY_TAB},
+    history::{
+        rewrite::REWRITE_TAB,
+        show::{CLOSE, HISTORY_TAB, REPOSITORY_TAB},
+    },
     log::{AskedFile, LogSource},
 };
 
@@ -37,11 +41,19 @@ pub enum Tab {
     History,
     /// The files of the project at a commit (G43), the same.
     Repository,
+    /// The plan of commits made anew (G11, G12), the same.
+    Rewrite,
     Console,
 }
 
 impl Tab {
-    pub const ALL: [Self; 4] = [Self::Log, Self::History, Self::Repository, Self::Console];
+    pub const ALL: [Self; 5] = [
+        Self::Log,
+        Self::History,
+        Self::Repository,
+        Self::Rewrite,
+        Self::Console,
+    ];
 
     /// What the core keeps between runs and the conditions see as `tool-window-tab`.
     pub fn id(self) -> &'static str {
@@ -49,6 +61,7 @@ impl Tab {
             Self::Log => LOG_TAB,
             Self::History => HISTORY_TAB,
             Self::Repository => REPOSITORY_TAB,
+            Self::Rewrite => REWRITE_TAB,
             Self::Console => CONSOLE_TAB,
         }
     }
@@ -62,6 +75,7 @@ impl Tab {
             Self::Log => "console.tab-log",
             Self::History => "console.tab-history",
             Self::Repository => "console.tab-repository",
+            Self::Rewrite => "console.tab-rewrite",
             Self::Console => "console.tab-console",
         }
     }
@@ -74,11 +88,14 @@ pub struct GitWindow {
     source: Arc<dyn LogSource>,
     history: RefCell<Option<Rc<FileTab>>>,
     repository: RefCell<Option<Rc<RepositoryTab>>>,
+    rewrite: RefCell<Option<Rc<RewriteTab>>>,
     console: Rc<ConsoleTab>,
     window: RefCell<Option<Waker>>,
     /// The field "Text or hash", and the one that searches in the branches.
     search: RefCell<TextEdit>,
     branch_search: RefCell<TextEdit>,
+    /// The message of the plan.
+    plan_message: RefCell<TextEdit>,
 }
 
 impl GitWindow {
@@ -90,6 +107,8 @@ impl GitWindow {
             source,
             history: RefCell::default(),
             repository: RefCell::default(),
+            rewrite: RefCell::default(),
+            plan_message: RefCell::default(),
             console: ConsoleTab::new(console),
             window: RefCell::default(),
             search: RefCell::new(TextEdit::new(query)),
@@ -129,6 +148,10 @@ impl GitWindow {
         self.history.borrow().clone()
     }
 
+    fn rewrite(&self) -> Option<Rc<RewriteTab>> {
+        self.rewrite.borrow().clone()
+    }
+
     fn repository(&self) -> Option<Rc<RepositoryTab>> {
         self.repository.borrow().clone()
     }
@@ -150,7 +173,7 @@ impl GitWindow {
                     files.come_back();
                 }
             }
-            Tab::Console => {}
+            Tab::Rewrite | Tab::Console => {}
         }
     }
 
@@ -182,6 +205,14 @@ impl GitWindow {
             self.show(Tab::Repository);
             is_asked = true;
         }
+        let rewrite = self.log.take_asked_rewrite();
+        if let Some((rewrite, window)) = rewrite.zip(self.window.borrow().clone()) {
+            let given = self.log.given();
+            let tab = RewriteTab::new(self.source.clone(), rewrite, given, window);
+            self.rewrite.replace(Some(tab));
+            self.show(Tab::Rewrite);
+            is_asked = true;
+        }
         is_asked
     }
 
@@ -190,7 +221,7 @@ impl GitWindow {
         match self.tab.get() {
             Tab::Log => Some(self.log.clone()),
             Tab::History => Some(self.history()?.log.clone()),
-            Tab::Repository | Tab::Console => None,
+            Tab::Repository | Tab::Rewrite | Tab::Console => None,
         }
     }
 }
@@ -224,6 +255,10 @@ impl NativeView for GitWindow {
                 Some(files) => files.view(look),
                 None => el(),
             },
+            Tab::Rewrite => match self.rewrite() {
+                Some(rewrite) => rewrite.view(&self.plan_message.borrow(), look),
+                None => el(),
+            },
             Tab::Console => self.console.view(look),
         }
     }
@@ -233,6 +268,10 @@ impl NativeView for GitWindow {
         let asked = self.take_asked();
         let history = self.history().is_some_and(|history| history.poll(now));
         let files = self.repository().is_some_and(|files| files.poll());
+        let rewrite = self.rewrite().filter(|rewrite| rewrite.poll());
+        if let Some(rewrite) = &rewrite {
+            follow(&self.plan_message, rewrite.message().unwrap_or_default());
+        }
         let (console, show) = self.console.poll();
         if show {
             self.show(Tab::Console);
@@ -245,7 +284,7 @@ impl NativeView for GitWindow {
                 follow(&self.branch_search, query);
             }
         }
-        log || asked || history || files || console || show
+        log || asked || history || files || rewrite.is_some() || console || show
     }
 
     fn settle(&self, tx: &mut Tx) {
@@ -260,6 +299,11 @@ impl NativeView for GitWindow {
         {
             files.settle(tx);
         }
+        if self.tab.get() == Tab::Rewrite
+            && let Some(rewrite) = self.rewrite()
+        {
+            rewrite.settle(tx);
+        }
         self.console.settle(tx);
     }
 
@@ -270,9 +314,18 @@ impl NativeView for GitWindow {
                 match self.tab.get() {
                     Tab::History => drop(self.history.replace(None)),
                     Tab::Repository => drop(self.repository.replace(None)),
+                    Tab::Rewrite => drop(self.rewrite.replace(None)),
                     Tab::Log | Tab::Console => return Ok(()),
                 }
                 self.show(Tab::Log);
+                Ok(())
+            }
+            _ if self.tab.get() == Tab::Rewrite => {
+                let rewrite = self.rewrite().ok_or_else(|| not_open(command))?;
+                if rewrite.run(command)? {
+                    self.rewrite.replace(None);
+                    self.show(Tab::Log);
+                }
                 Ok(())
             }
             _ => match (self.tab.get(), self.history(), self.repository()) {
@@ -296,6 +349,9 @@ impl NativeView for GitWindow {
         if let Some(files) = self.repository() {
             files.give(|given| given.texts = Some(texts.clone()));
         }
+        if let Some(rewrite) = self.rewrite() {
+            rewrite.give(|given| given.texts = Some(texts.clone()));
+        }
         let (log, console) = (texts.clone(), texts);
         self.log.give(|given| given.texts = Some(log));
         self.console.give(|given| given.texts = Some(console));
@@ -314,6 +370,7 @@ impl NativeView for GitWindow {
             let label = match tab {
                 Tab::History => label.with("name", history.as_ref()?.name()),
                 Tab::Repository => label.with("commit", files.as_ref()?.name()),
+                Tab::Rewrite => self.rewrite().map(|_| label)?,
                 Tab::Log | Tab::Console => label,
             };
             Some(ContentTab {
@@ -331,6 +388,7 @@ impl NativeView for GitWindow {
         let is_there = |tab: &Tab| match tab {
             Tab::History => self.history().is_some(),
             Tab::Repository => self.repository().is_some(),
+            Tab::Rewrite => self.rewrite().is_some(),
             Tab::Log | Tab::Console => true,
         };
         let tab = Tab::of(id).filter(is_there);
@@ -352,6 +410,9 @@ impl NativeView for GitWindow {
     fn focus_key(&self) -> Option<String> {
         let key = match self.tab.get() {
             Tab::Repository => REPOSITORY,
+            Tab::Rewrite => self
+                .rewrite()
+                .map_or(CONSOLE, |rewrite| rewrite.focus_key()),
             _ => self.commits().map_or(CONSOLE, |log| log.focus_key()),
         };
         Some(key.into())
@@ -361,6 +422,7 @@ impl NativeView for GitWindow {
         match key {
             SEARCH => Some(self.search.get_mut()),
             BRANCH_SEARCH => Some(self.branch_search.get_mut()),
+            PLAN_MESSAGE => Some(self.plan_message.get_mut()),
             _ => None,
         }
     }
@@ -368,6 +430,11 @@ impl NativeView for GitWindow {
     fn typed(&self, key: &str) {
         match key {
             SEARCH => self.log.search(&self.search.borrow().text),
+            PLAN_MESSAGE => {
+                if let Some(rewrite) = self.rewrite() {
+                    rewrite.write(&self.plan_message.borrow().text);
+                }
+            }
             _ => self.log.search_branches(&self.branch_search.borrow().text),
         }
     }

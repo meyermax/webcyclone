@@ -15,7 +15,7 @@ use super::{
     history::{self, FileHistory},
     issues::{Issues, NOT_OPENED},
 };
-use crate::{Git, diff::DiffSource, operations::Told, worker};
+use crate::{Git, diff::DiffSource, history::rewrite::Rewrite, operations::Told, worker};
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
@@ -156,6 +156,11 @@ impl LogSource for GitLog {
 
     fn differences(&self) -> Option<Arc<dyn DiffSource>> {
         Some(crate::diff::source(&self.0))
+    }
+
+    fn rewrite(&self, planned: Rewrite) {
+        // What comes of it the operation says itself.
+        let _ = self.0.start_rewrite(planned);
     }
 
     fn files_at(

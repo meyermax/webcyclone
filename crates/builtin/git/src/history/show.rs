@@ -35,8 +35,7 @@ pub const OF_THE_TAB: [&str; 3] = [ALL_BRANCHES, CLOSE, ALL_FILES];
 
 pub const IN_THE_HISTORY: &str = "tool-window == git.log && tool-window-tab == history";
 
-const IN_A_TAB: &str =
-    "tool-window == git.log && (tool-window-tab == history || tool-window-tab == repository)";
+const IN_A_TAB: &str = "tool-window == git.log && (tool-window-tab == history || tool-window-tab == repository || tool-window-tab == rewrite)";
 
 const ELEMENT: &str = "element";
 const PATH: &str = "path";

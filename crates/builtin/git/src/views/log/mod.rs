@@ -32,6 +32,7 @@ use crate::{
     diff::DiffKey,
     history::{
         file, part,
+        rewrite::Rewrite,
         show::{ALL_BRANCHES, ALL_FILES},
     },
     log::{
@@ -206,6 +207,7 @@ pub(super) struct Log {
     /// What a command asked of the window: the history of a file (G15), the log in front.
     asked_file: RefCell<Option<AskedFile>>,
     asked_repository: Cell<Option<ObjectId>>,
+    asked_rewrite: RefCell<Option<Rewrite>>,
     in_front: Cell<bool>,
 }
 
@@ -234,6 +236,7 @@ impl Log {
             panel: Width::new(PANEL_WIDTH_KEY, panel, &*source),
             asked_file: RefCell::new(news.file),
             asked_repository: Cell::new(news.repository_at),
+            asked_rewrite: RefCell::new(news.rewrite),
             in_front: Cell::new(false),
             source,
             alarm,
@@ -264,6 +267,11 @@ impl Log {
     /// The file whose history a command asked for since the last call (G15), and whether the log is to be in front.
     pub(super) fn take_asked(&self) -> (Option<AskedFile>, bool) {
         (self.asked_file.take(), self.in_front.take())
+    }
+
+    /// The plan of commits made anew that a command asked to show since the last call (G11).
+    pub(super) fn take_asked_rewrite(&self) -> Option<Rewrite> {
+        self.asked_rewrite.take()
     }
 
     /// The commit whose files a command asked for since the last call (G43).
@@ -358,6 +366,9 @@ impl Log {
     fn remember_what_was_asked(&self, news: &News) {
         if let Some(file) = &news.file {
             self.asked_file.replace(Some(file.clone()));
+        }
+        if let Some(rewrite) = &news.rewrite {
+            self.asked_rewrite.replace(Some(rewrite.clone()));
         }
         if news.repository_at.is_some() {
             self.asked_repository.set(news.repository_at);

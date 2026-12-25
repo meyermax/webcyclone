@@ -728,7 +728,7 @@ fn lines(arguments: &[Argument], name: &str) -> Vec<String> {
 }
 
 /// The files a question names: the first few, and how many more.
-fn shown_files(paths: &[String]) -> String {
+pub(crate) fn shown_files(paths: &[String]) -> String {
     const SHOWN: usize = 5;
     let mut shown = paths
         .iter()

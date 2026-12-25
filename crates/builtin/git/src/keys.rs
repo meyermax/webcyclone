@@ -44,7 +44,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 58] = [
+pub const WRITES: [&str; 70] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -106,6 +106,18 @@ pub const WRITES: [&str; 58] = [
     history::reset::RESET_TO,
     history::reset::RESET_HARD,
     history::reset::RESET_HARD_CONFIRMED,
+    history::file::GET,
+    history::file::GET_CONFIRMED,
+    history::part::TAKE_FILES,
+    history::part::REVERT_FILES,
+    history::rewrite::EDIT_MESSAGE,
+    history::rewrite::SQUASH,
+    history::rewrite::DROP,
+    history::rewrite::DROP_CONFIRMED,
+    history::rewrite::INTERACTIVE,
+    history::rewrite::FIXUP,
+    history::rewrite::SQUASH_INTO,
+    history::rewrite::START,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -127,6 +139,10 @@ const IN_THE_LOG: &str =
 const IN_THE_HISTORY: &str =
     "tool-window == git.log && tool-window-tab == history && !editor && !view";
 const ON_COMMITS: &str = "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history) && !git-branches && !editor && !view";
+/// One commit selected in the log, and the plan of commits made anew (G11, G12).
+const ON_A_COMMIT_OF_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log && !several-elements && !git-log-file && !git-branches && !editor && !view";
+const IN_THE_PLAN: &str =
+    "tool-window == git.log && tool-window-tab == rewrite && !editor && !view";
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
@@ -159,7 +175,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 31] = [
+pub(crate) const KEYS: [Keys; 35] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -368,6 +384,34 @@ pub(crate) const KEYS: [Keys; 31] = [
         &["alt-cmd-shift-c"],
         &["ctrl-alt-shift-c"],
         Some(ON_COMMITS),
+    ),
+    keys(
+        history::rewrite::EDIT_MESSAGE,
+        "vcs.log.editCommitMessage",
+        &["f2", "shift-f6"],
+        &["f2", "shift-f6"],
+        Some(ON_A_COMMIT_OF_THE_LOG),
+    ),
+    keys(
+        history::rewrite::START,
+        "vcs.rebase.start",
+        &["cmd-enter"],
+        &["ctrl-enter"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::rewrite::UP,
+        "vcs.rebase.moveUp",
+        &["alt-up"],
+        &["alt-up"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::rewrite::DOWN,
+        "vcs.rebase.moveDown",
+        &["alt-down"],
+        &["alt-down"],
+        Some(IN_THE_PLAN),
     ),
     keys(
         history::show::ALL_FILES,
