@@ -156,7 +156,7 @@ fn git5_a_branch_made_from_a_remote_branch_is_pushed_to_its_own_name() {
         "WIP on my feature",
     );
     running.settled();
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.pushed-new: Pushed feature to the new branch origin/feature, which is its upstream from now on"
@@ -183,7 +183,7 @@ fn git5_a_branch_made_from_a_remote_branch_is_pushed_to_its_own_name() {
         git_says(&fixture, &work, &["push", "--dry-run"]).contains("does not match"),
         "git push refuses"
     );
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.pushed-new: Pushed other to the new branch origin/other, which is its upstream from now on"
@@ -210,7 +210,7 @@ fn git5_a_push_goes_where_git_push_goes() {
     fixture.commit(&work, "mine.txt", "mine\n", "my change for a pull request");
     let upstream_before = reference(&fixture, &upstream, "refs/heads/main");
     let running = start_in(&fixture, &work, Start::default());
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.pushed: Pushed main to origin/main. Commits pushed: 1"
@@ -239,7 +239,7 @@ fn git5_a_push_goes_where_git_push_goes() {
     );
     fixture.commit(&work, "topic.txt", "topic\n", "topic");
     running.settled();
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.pushed: Pushed topic to upstream/main. Commits pushed: 1"
