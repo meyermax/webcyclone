@@ -59,6 +59,15 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.do-refactor` | is the button of the preview of a refactoring that a person looks at | edit the files yourself |
 | `editor.cancel-refactoring` | is the button of the preview of a refactoring that a person looks at | leave the preview to the person |
 | `editor.delete-file` | asks the person whether to move a file or a directory of the project to the Trash | ask the person to delete it in the window Project |
+| `scratches.rename-as` | gives a scratch file of the person another name | ask the person to do it in WebCyclone |
+| `scratches.move-as` | makes a scratch file of the person a file of the project | ask the person to do it in WebCyclone |
+| `scratches.delete` | asks the person whether to move a scratch file to the Trash | ask the person to do it in WebCyclone |
+| `file-templates.delete` | asks the person whether to move a template of theirs to the Trash | ask the person to do it in WebCyclone |
+| `local-history.revert` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.undo-change` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.do-revert` | is the button of a question to the person | ask the person to do it in WebCyclone |
+| `local-history.clear` | asks the person whether to delete what the files were | ask the person to do it in WebCyclone |
+| `local-history.do-clear` | is the button of a question to the person | ask the person to do it in WebCyclone |
 | `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
 | `navigation.structure-safe-delete` | asks the person whether to delete the symbol of a row | edit the files yourself |
 | `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
@@ -105,6 +114,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.compare-with-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -179,6 +190,19 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
+| `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `scratches.rename` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `scratches.move-to-project` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.new-file` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `file-templates.ask-name` | opens a field where a person types | write a file where you need it and show it with editor.open-file |
+| `file-templates.make` | opens a field where a person types | write a file where you need it and show it with editor.open-file |
+| `file-templates.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `file-templates.new-template` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.save-file` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.save-as` | makes a template of the person | ask the person to do it in WebCyclone |
+| `local-history.put-label` | opens a field where a person types | local-history.put-label-as takes the name of the moment |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
@@ -234,6 +258,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
+| `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
+| `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |
@@ -261,6 +287,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
 | `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
@@ -289,7 +317,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.http-new-file` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
-| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file |
+| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |

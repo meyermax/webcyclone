@@ -24,6 +24,7 @@ use super::{
 use crate::{
     icons, look,
     plugin::HIDE_ALL_TOOL_WINDOWS,
+    scopes,
     shell::{self, title_bar::home_relative},
     surface::CONTROL_RADIUS,
     window::State,
@@ -275,6 +276,12 @@ fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool, is_preview: bool) 
     let picture = icons::file_picture(tab.title());
     let element = tab_element(s, tab.id, picture, &whole, tab.name.clone(), name, in_front)
         .help(home_relative(&tab.file));
+    // The color of its scope (U50); the tab in front has the ground of the text.
+    let ground = scopes::background(s, &tab.name, false).filter(|_| !in_front);
+    let element = match ground {
+        Some(color) => element.fill(color),
+        None => element,
+    };
     let state = match tab.is_modified() {
         true => Some(t!("editor.modified")),
         false => is_preview.then(|| t!("editor.tab.preview")),

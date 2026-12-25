@@ -12,6 +12,7 @@ use crate::{
         http,
         kinds::level::{self, Level},
         language::{documentation, hierarchy},
+        problems::inspection,
     },
     icons,
     shell::{frame::EDITORS_KEY, moving},
@@ -46,6 +47,8 @@ pub enum Act {
     Hierarchy(hierarchy::Button),
     /// An environment of the HTTP client is chosen (R27).
     Http(http::Choose),
+    /// Inspect Code looks through a scope with this name (U50).
+    Inspect(String),
     /// What an item of the menu of the button of a tool window does.
     ToolWindow(moving::Press),
 }
@@ -189,6 +192,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Documentation(button)) => documentation::press(s, button),
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
         Some(Act::Http(choice)) => http::choose(s, choice),
+        Some(Act::Inspect(name)) => inspection::scope(s, &name),
         Some(Act::ToolWindow(press)) => moving::press(s, press, tx),
         None => {}
     }
