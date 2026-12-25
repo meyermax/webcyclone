@@ -361,6 +361,34 @@ fn place_of(placement: &WindowPlacement, displays: &[Display]) -> Option<WindowP
     place_on(bounds(placement), &screens(displays))
 }
 
+/// The left and the top edge, the width and the height of a window that stands as the person placed it: one that fills the
+/// screen or is hidden does not.
+pub(crate) fn stands_at(placement: &WindowPlacement) -> Option<[f32; 4]> {
+    let is_placed = !(placement.maximized || placement.minimized || placement.full_screen);
+    let bounds = bounds(placement);
+    is_placed.then_some([bounds.x, bounds.y, bounds.width, bounds.height])
+}
+
+/// These bounds on the display with their middle, whole; `None`: there is no such display now.
+pub(crate) fn on_a_display(bounds: [f32; 4]) -> Option<[f32; 4]> {
+    on_a_screen(bounds, &screens(&rune::displays()))
+}
+
+fn on_a_screen([x, y, width, height]: [f32; 4], screens: &[Screen]) -> Option<[f32; 4]> {
+    let middle = (x + width / 2., y + height / 2.);
+    let screen = screens.iter().find(|screen| {
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = screen.bounds;
+        (x..x + width).contains(&middle.0) && (y..y + height).contains(&middle.1)
+    })?;
+    let fitting = fit(Rect::new(x, y, width, height), screen.work_area);
+    Some([fitting.x, fitting.y, fitting.width, fitting.height])
+}
+
 fn bounds(placement: &WindowPlacement) -> Rect {
     let (x, y) = placement.logical_position();
     let (width, height) = placement.logical_content_size();

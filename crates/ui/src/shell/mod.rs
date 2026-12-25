@@ -18,12 +18,14 @@
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`status_widgets`]: which of them the person sees (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
+//! - [`away`]: how a tool window is shown, and the windows of the system some of them have (U25);
 //! - [`compact`]: Compact Mode (U14);
 //! - [`layouts`]: the layouts of the tool windows (U26);
 //! - [`history`]: the tool window Notifications, where a missed card is found (U12).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
 
+pub mod away;
 pub mod cards;
 pub mod compact;
 pub mod frame;
@@ -91,6 +93,8 @@ pub struct Shell {
     pub history: Rc<RefCell<history::History>>,
     /// What the commands of the layouts wait for.
     layouts: layouts::Waiting,
+    /// The windows of the system that tool windows have of their own.
+    away: away::Away,
     inboxes: Option<Inboxes>,
 }
 
@@ -291,10 +295,11 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
                 // The content hears the keys of its rows; a native view takes the focus in its place itself (R5).
                 let key = match tool_windows::hears_keys(s, &id) {
                     true => tool_windows::content_key(&id),
+                    false if s.shell.places.is_away(&id) => away::CARD_KEY.to_owned(),
                     false => frame::slot_key(slot).to_owned(),
                 };
-                s.shell.places.focus_moved(Focus::ToolWindow(id));
-                tx.focus(key, false);
+                s.shell.places.focus_moved(Focus::ToolWindow(id.clone()));
+                away::focus(s, &id, key, tx);
             }
         }
         Some(MoveFocus::Editors) => focus_editors(s, tx),
@@ -306,6 +311,9 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
 pub fn focus_editors(s: &mut State, tx: &mut Tx) {
     s.shell.places.focus_moved(Focus::Editors);
     s.shell.sync_shown();
+    if away::is_here(s, tx) {
+        return away::to_editors(s);
+    }
     if !crate::editor::take_focus(&mut s.editor) && !crate::editor::views::focus(s, tx) {
         tx.focus(frame::EDITORS_KEY, false);
     }
@@ -447,7 +455,9 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         }
         _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if status_widgets::run(s, command, tx) => None,
-        _ if moving::run(s, command, tx) => return Done::Did(Ok(())),
+        _ if moving::run(s, command, tx) || away::run(s, command, tx) => {
+            return Done::Did(Ok(()));
+        }
         _ => return Done::NotMine(args),
     };
     move_focus(s, moved, tx);

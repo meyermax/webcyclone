@@ -90,6 +90,16 @@ fn u1_the_menu_of_the_button_moves_the_window() {
     let mut expected = vec!["Hide".to_owned(), "—".into(), "[Move To]".into()];
     expected.push("*Left Top".into());
     expected.extend(places[1..].iter().map(|it| it.to_string()));
+    let modes = [
+        "—",
+        "[View Mode]",
+        "*Dock Pinned",
+        "Dock Unpinned",
+        "Undock",
+        "Float",
+        "Window",
+    ];
+    expected.extend(modes.map(str::to_owned));
     assert_eq!(menu_of(&mut rt, "t.left"), expected);
     chooses(&mut rt, "Right Bottom");
     let below = Slot::second(Dock::Right);
@@ -135,7 +145,7 @@ fn u1_the_menu_of_the_title_moves_the_window() {
     assert_eq!(
         shown(&lines),
         "Move To(*Left Top, Left Bottom, Bottom Left, Bottom Right, Right Top, Right Bottom), \
-         Resize(Stretch Tool Window, Shrink Tool Window, |, Maximize Tool Window), |, Hide"
+         View Mode(*Dock Pinned, Dock Unpinned, Undock, Float, Window), Resize(Stretch Tool Window, Shrink Tool Window, |, Maximize Tool Window), |, Hide"
     );
     click(&mut rt, &submenu_key("t.left", MOVE_TO));
     settle(&mut rt, 2);

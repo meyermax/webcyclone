@@ -346,7 +346,10 @@ impl Places {
 
     /// The tool windows whose windows of the system are open, the ones the registry has.
     pub fn away(&self) -> impl Iterator<Item = &Shown> {
-        let open = self.modes.iter().filter(|it| it.mode.is_away() && it.is_open);
+        let open = self
+            .modes
+            .iter()
+            .filter(|it| it.mode.is_away() && it.is_open);
         open.filter(|it| self.window(&it.id).is_some())
     }
 
@@ -359,7 +362,9 @@ impl Places {
     /// Whether a side lies over the editors: a window it shows is undocked.
     pub fn is_over(&self, dock: Dock) -> bool {
         let shown = halves(dock).into_iter().filter_map(|slot| self.shown(slot));
-        shown.into_iter().any(|id| self.mode(id) == ViewMode::Undocked)
+        shown
+            .into_iter()
+            .any(|id| self.mode(id) == ViewMode::Undocked)
     }
 
     /// The first window of a place that can be in front of it.
@@ -446,8 +451,13 @@ impl Places {
 
     /// The tool windows that are seen now, in the order of [`SLOTS`], then the ones in windows of the system.
     pub fn all_shown(&self) -> impl Iterator<Item = &str> {
-        let docked = SLOTS.into_iter().filter_map(|slot| self.shown(slot));
-        docked.chain(self.away().map(|it| it.id.as_str()))
+        let away = self.away().map(|it| it.id.as_str());
+        self.shown_in_places().chain(away)
+    }
+
+    /// The tool windows that are seen in the window of the project, in the order of [`SLOTS`].
+    pub fn shown_in_places(&self) -> impl Iterator<Item = &str> {
+        SLOTS.into_iter().filter_map(|slot| self.shown(slot))
     }
 
     /// Whether the tool window is in front of a shown place, or its window of the system is open.
@@ -732,8 +742,7 @@ impl Places {
         }
         // Each window goes to its place anew; one that is seen is seen there, but for the ones in windows of the system:
         // the arrangement says which of them are open.
-        let shown = SLOTS.into_iter().filter_map(|slot| self.shown(slot));
-        let shown: Vec<String> = shown.map(str::to_owned).collect();
+        let shown: Vec<String> = self.shown_in_places().map(str::to_owned).collect();
         self.modes.clear();
         for shown in &arrangement.modes {
             if self.modes.len() < KNOWN_WINDOWS && self.shown_as(&shown.id).is_none() {
@@ -953,7 +962,7 @@ impl Places {
     }
 
     fn open_size(&self, dock: Dock) -> f32 {
-        if self.is_side_open(dock) {
+        if self.is_side_open(dock) && !self.is_over(dock) {
             self.size(dock)
         } else {
             0.

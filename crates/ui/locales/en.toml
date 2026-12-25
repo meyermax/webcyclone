@@ -115,6 +115,11 @@ move_tool_window_bottom_left = "Move Tool Window to Bottom Left"
 move_tool_window_bottom_right = "Move Tool Window to Bottom Right"
 move_tool_window_right_top = "Move Tool Window to Right Top"
 move_tool_window_right_bottom = "Move Tool Window to Right Bottom"
+tool_window_dock_pinned = "Tool Window View Mode: Dock Pinned"
+tool_window_dock_unpinned = "Tool Window View Mode: Dock Unpinned"
+tool_window_undock = "Tool Window View Mode: Undock"
+tool_window_float = "Tool Window View Mode: Float"
+tool_window_window = "Tool Window View Mode: Window"
 hide_all_tool_windows = "Hide All Tool Windows"
 jump_to_last_tool_window = "Jump to Last Tool Window"
 more_tool_windows = "More Tool Windows"
@@ -357,6 +362,15 @@ bottom_left = "Bottom Left"
 bottom_right = "Bottom Right"
 right_top = "Right Top"
 right_bottom = "Right Bottom"
+
+# How a tool window is shown (docs/decisions/0188).
+[tool_window_mode]
+title = "View Mode"
+dock_pinned = "Dock Pinned"
+dock_unpinned = "Dock Unpinned"
+undock = "Undock"
+float = "Float"
+window = "Window"
 
 # The layouts of the tool windows (docs/decisions/0188).
 [layouts]

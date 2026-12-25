@@ -2,6 +2,7 @@
 //! (`crate::testing`) and the plugins of `plugin`. The names keep the requirement of `main` the test carries over
 //! (`ui2_`, `ui11_`, `pl9_`…) after the one of stage R.
 
+mod away;
 mod compact;
 mod history;
 mod layouts;

@@ -133,7 +133,9 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     let places = &s.shell.places;
     let look = &s.look;
     let mut middle = row().key("islands-middle").grow(1.).min_h(0.);
-    if places.is_side_open(Dock::Left) {
+    if is_over(s, Dock::Left) {
+        middle = middle.child(over(s, cx, Dock::Left, room));
+    } else if places.is_side_open(Dock::Left) {
         middle = middle
             .children(under_the_maximized(s, Dock::Left, room))
             .child(side(s, cx, Dock::Left, room))
@@ -145,7 +147,9 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
             .grow(1.)
             .min_w(0.),
     );
-    if places.is_side_open(Dock::Right) {
+    if is_over(s, Dock::Right) {
+        middle = middle.child(over(s, cx, Dock::Right, room));
+    } else if places.is_side_open(Dock::Right) {
         middle = middle
             .child(edge(s, Dock::Right))
             .children(under_the_maximized(s, Dock::Right, room))
@@ -161,7 +165,11 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     // Under a window at the left or at the right that has all the room there is nothing: it would be longer than what it
     // is in otherwise.
     let maximized = places.maximized().and_then(|id| places.slot_of(id));
-    if places.is_side_open(Dock::Bottom) && maximized.is_none_or(|slot| slot.dock == Dock::Bottom) {
+    if is_over(s, Dock::Bottom) {
+        cards = cards.child(over(s, cx, Dock::Bottom, room));
+    } else if places.is_side_open(Dock::Bottom)
+        && maximized.is_none_or(|slot| slot.dock == Dock::Bottom)
+    {
         cards = cards
             .child(edge(s, Dock::Bottom))
             .children(under_the_maximized(s, Dock::Bottom, room))
@@ -170,11 +178,47 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     moving::over_the_room(s, room, cards)
 }
 
+/// Whether a side lies over the editors, which keep their room (UI-26). One whose window has all the room is drawn as any
+/// other.
+fn is_over(s: &State, dock: Dock) -> bool {
+    let places = &s.shell.places;
+    places.is_side_open(dock) && places.is_over(dock) && places.maximized().is_none()
+}
+
+/// A side over the editors: its cards and its edge at the side of the room, on the color between the cards.
+fn over(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
+    let margin = Some(match dock {
+        Dock::Bottom => s.look.measures().margin(),
+        Dock::Left | Dock::Right => 0.,
+    });
+    let (cards, edge) = (side(s, cx, dock, room), edge(s, dock));
+    let over = match dock {
+        Dock::Left => row()
+            .pin(margin, margin, None, margin)
+            .child(cards)
+            .child(edge),
+        Dock::Right => row()
+            .pin(None, margin, margin, margin)
+            .child(edge)
+            .child(cards),
+        Dock::Bottom => col()
+            .pin(margin, None, margin, margin)
+            .child(edge)
+            .child(cards),
+    };
+    over.key(format!("{}-over", side_key(dock)))
+        .fill(s.look.underlay())
+        .paint_order(2)
+        .transition(Transition::none())
+}
+
 /// How long a side is, along the line of the stripe, in `room`: what its two halves share.
 fn extent(places: &places::Places, dock: Dock, room: Room) -> f32 {
     match dock {
         Dock::Bottom => room.width,
-        Dock::Left | Dock::Right if places.is_side_open(Dock::Bottom) => {
+        Dock::Left | Dock::Right
+            if places.is_side_open(Dock::Bottom) && !places.is_over(Dock::Bottom) =>
+        {
             room.height - places.drawn_size(Dock::Bottom, room)
         }
         Dock::Left | Dock::Right => room.height,

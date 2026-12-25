@@ -10,8 +10,8 @@ use rust_i18n::t;
 use webcyclone_core::api::{commands::Command, manifest::Contribution, tool_windows::Dock};
 
 use super::{
-    Room,
-    places::{Half, SLOTS, Slot},
+    Room, away,
+    places::{Half, SLOTS, Slot, ViewMode},
     stripes::Drawn,
 };
 use crate::{
@@ -119,6 +119,7 @@ pub(crate) fn places_of(s: &State, window: &str) -> [(&'static str, String, bool
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
     Move(String, Slot),
+    Mode(String, ViewMode),
     Hide(String),
     /// An item of the menu of the layouts (U26).
     Layout(super::layouts::Press),
@@ -145,6 +146,12 @@ pub(super) fn open_menu(s: &mut State, window: &str, at: PointerPress, tx: &mut 
         let press = Press::Move(window.to_owned(), slot);
         item(name(slot), now == Some(slot), press)
     }));
+    lines.push(Line::Separator);
+    lines.push(Line::Title(t!("tool_window_mode.title").into_owned()));
+    lines.extend(
+        away::modes(s, window)
+            .map(|(mode, name, is_it)| item(name, is_it, Press::Mode(window.to_owned(), mode))),
+    );
     menu::open_over_the_window(s, Menu::new(Place::At(at.x, at.y), lines), tx);
 }
 
@@ -152,6 +159,7 @@ pub(super) fn open_menu(s: &mut State, window: &str, at: PointerPress, tx: &mut 
 pub(crate) fn press(s: &mut State, press: Press, tx: &mut Tx) {
     match press {
         Press::Move(window, slot) => move_window(s, &window, slot, None, tx),
+        Press::Mode(window, mode) => away::set_mode(s, &window, mode, tx),
         Press::Layout(press) => super::layouts::press(s, press),
         Press::Hide(window) => {
             let focus = s.shell.places.hide(&window);
