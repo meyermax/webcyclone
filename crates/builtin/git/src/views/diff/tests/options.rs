@@ -1,6 +1,8 @@
 //! What a person chooses for the differences (G19, G48, docs/decisions/0198): what is ignored, how it is painted, the
 //! lists of the bar.
 
+use std::ops::Range;
+
 use webcyclone_plugin_api::values::Value;
 use webcyclone_view_api::MenuLine;
 

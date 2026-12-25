@@ -214,8 +214,8 @@ mod tests {
     /// GT-123: the commits with what they did to the lines, without the headers of the patches.
     #[test]
     fn g47_gt123_the_commits_of_some_lines() {
-        let output = "\u{1}aaaa\0Анна\01700000000\0Second\0\n\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n\
-                      @@ -2,1 +2,1 @@\n-two\n+TWO\n\n\u{1}bbbb\0Boris\01600000000\0First\0\n\n\
+        let output = "\u{1}aaaa\0Анна\x001700000000\0Second\0\n\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n\
+                      @@ -2,1 +2,1 @@\n-two\n+TWO\n\n\u{1}bbbb\0Boris\x001600000000\0First\0\n\n\
                       diff --git a/a.ts b/a.ts\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +2,1 @@\n+two\n";
         let entries = entries(output.as_bytes());
         assert_eq!(entries.len(), 2);

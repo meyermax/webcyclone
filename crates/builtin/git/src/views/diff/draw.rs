@@ -651,7 +651,7 @@ pub(super) struct Drawing {
     pub(super) rows: Rc<Rows>,
     old: Arc<Text>,
     new: Arc<Text>,
-    difference: Arc<crate::diff::Difference>,
+    pub(super) difference: Arc<crate::diff::Difference>,
     dress: Rc<Dress>,
     pub(super) given: Given,
     pub(super) look: Look,
@@ -865,7 +865,7 @@ impl Drawing {
     }
 
     /// Whether a row goes on with the line above it.
-    fn goes_on(&self, row: usize) -> bool {
+    pub(super) fn goes_on(&self, row: usize) -> bool {
         self.rows.part(row) > 0
     }
 

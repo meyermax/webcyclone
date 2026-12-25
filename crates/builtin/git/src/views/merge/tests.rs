@@ -8,7 +8,10 @@ use webcyclone_plugin_api::BoxFuture;
 use super::*;
 use crate::{
     diff::Changes,
-    merge::{Conflicts, commands::COMPARES},
+    merge::{
+        Conflicts,
+        commands::{COMPARES, IN_THE_CHUNKS},
+    },
     views::testing::{
         FakeHost, LINE, SIZE, Stage, click, element, found, is_off, label, run, settle, stage_of,
         wait_until,

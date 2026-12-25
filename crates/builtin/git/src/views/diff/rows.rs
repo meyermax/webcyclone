@@ -286,7 +286,8 @@ impl Stretch {
         };
         let mut at = from;
         for part in quiet {
-            made.pairs(&mut at, part.old.start.saturating_sub(at.0));
+            let before = part.old.start.saturating_sub(at.0);
+            made.pairs(&mut at, before);
             made.pairs(&mut at, part.old.len().min(part.new.len()));
             // In one column the text is the one of the new side.
             if split {
@@ -299,7 +300,8 @@ impl Stretch {
             }
             at = (part.old.end, part.new.end);
         }
-        made.pairs(&mut at, to.0.saturating_sub(at.0));
+        let after = to.0.saturating_sub(at.0);
+        made.pairs(&mut at, after);
         made.places.push(to);
         made
     }

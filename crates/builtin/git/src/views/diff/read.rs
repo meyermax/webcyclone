@@ -13,8 +13,7 @@ use super::{
 };
 use crate::{
     diff::{
-        DiffKey, DiffSource, Difference, Either, Highlighting, Ignore, Options, Problem, Sides,
-        first_of,
+        DiffKey, DiffSource, Difference, Either, Highlighting, Options, Problem, Sides, first_of,
     },
     views::shared::{Shared, wait_while},
 };
