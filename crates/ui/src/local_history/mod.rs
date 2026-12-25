@@ -874,7 +874,7 @@ impl Handler {
 const ABOUT: &str = "about";
 
 impl CommandHandler for Handler {
-    fn execute(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move { self.do_it(&command, &args).await })
     }
 }

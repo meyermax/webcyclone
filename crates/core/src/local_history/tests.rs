@@ -330,7 +330,7 @@ fn u18_ui159_a_big_file_has_no_text() {
     hears(&history, &["a.ts"]);
     assert_eq!(
         history.states("a.ts")[0].was,
-        Was::Text(TextId::of(big[1..].as_bytes()))
+        Was::Text(TextId::of(&big.as_bytes()[1..]))
     );
 }
 

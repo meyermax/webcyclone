@@ -567,8 +567,8 @@ pub fn open(
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
     // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
-    let data = paths.as_ref().map(Paths::data_dir);
-    if !data.is_some_and(|data| root.starts_with(data)) {
+    let of_the_program = paths.as_ref().map(Paths::data_dir);
+    if !of_the_program.is_some_and(|directory| root.starts_with(directory)) {
         crate::local_history::start(
             &local_history,
             &watcher,

@@ -141,12 +141,12 @@ impl Files<'_> {
             };
             let edits = line_edits(&current, &wanted).into_iter();
             let edits: Vec<TextEdit> = edits
-                .map(|(range, text)| TextEdit {
+                .map(|(range, new_text)| TextEdit {
                     range: Range {
                         start: position(&current, range.start),
                         end: position(&current, range.end),
                     },
-                    text,
+                    new_text,
                 })
                 .collect();
             if !edits.is_empty() || is_modified {

@@ -830,7 +830,7 @@ mod tests {
             let then =
                 std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
             store.file.set_modified(then).unwrap();
-            open = Some(store).filter(|_| name == "open").or(open);
+            open = (name == "open").then_some(store).or(open);
         }
         fs::write(of("a file of another"), "x").unwrap();
         sweep(all.path(), 30);
