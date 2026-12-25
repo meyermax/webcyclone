@@ -21,6 +21,7 @@
 
 use webcyclone_core::api::tool_windows::Dock;
 
+use super::options::Options;
 use crate::look;
 
 /// How much a place grows or shrinks by one keystroke (UI-2).
@@ -125,6 +126,10 @@ pub struct Arrangement {
     pub shares: Vec<(Dock, f32)>,
     /// The windows that are shown otherwise than docked and pinned.
     pub modes: Vec<Shown>,
+    /// The sizes of the windows the person changed while each had one of its own (UI-31).
+    pub sizes: Vec<(String, f32)>,
+    /// How wide the columns of buttons with names are, when the person moved their edge (UI-33).
+    pub names_width: Option<f32>,
 }
 
 /// How a tool window is shown (UI-25, UI-26, UI-27, docs/decisions/0188): the View Mode of WebStorm.
@@ -223,13 +228,23 @@ pub struct Room {
     pub height: f32,
 }
 
+/// How wide a column of buttons with names is before the person moves its edge, and its bounds (UI-33).
+pub const NAMES_WIDTH: f32 = 64.;
+const NAMES_WIDTHS: (f32, f32) = (48., 160.);
+
 /// The places of the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Places {
+    /// What the person chose for all of them (U54).
+    pub options: Options,
     /// The halves of the sides: [`SLOTS`].
     places: [Place; 6],
     /// The sizes of the sides: [`SIDES`].
     sizes: [f32; 3],
+    /// The sizes of the windows that have one of their own (UI-31).
+    own_sizes: Vec<(String, f32)>,
+    /// How wide the columns of buttons with names are.
+    names_width: f32,
     /// How much of a side its first half takes: [`SIDES`].
     shares: [f32; 3],
     /// The windows of the registry as they came last, each on the side its plugin wants.
@@ -258,7 +273,10 @@ impl Default for Places {
     fn default() -> Self {
         Self {
             places: SLOTS.map(|_| Place::default()),
+            options: Options::default(),
             sizes: SIDES.map(default_size),
+            own_sizes: Vec::new(),
+            names_width: NAMES_WIDTH,
             shares: [HALF; 3],
             registry: Vec::new(),
             orders: Vec::new(),
@@ -430,7 +448,67 @@ impl Places {
 
     /// The size of a side as the person left it, whether it is shown or not.
     pub fn size(&self, dock: Dock) -> f32 {
-        self.sizes[side(dock)]
+        let own = self.own_size(dock);
+        own.unwrap_or(self.sizes[side(dock)])
+    }
+
+    /// The size of the window a side shows, when the person gave it one of its own (UI-31).
+    fn own_size(&self, dock: Dock) -> Option<f32> {
+        if !self.options.has_own_sizes {
+            return None;
+        }
+        let mut shown = halves(dock).into_iter().filter_map(|slot| self.shown(slot));
+        let id = shown.next()?;
+        let mut sizes = self.own_sizes.iter();
+        sizes.find(|(known, _)| known == id).map(|(_, size)| *size)
+    }
+
+    /// The person gave a side that is shown a size. Returns whether it changed.
+    fn set_size(&mut self, dock: Dock, size: f32) -> bool {
+        let before = self.size(dock);
+        if !self.options.has_own_sizes {
+            self.sizes[side(dock)] = size;
+            return before != size;
+        }
+        let shown = halves(dock).into_iter().filter_map(|slot| self.shown(slot));
+        let shown: Vec<String> = shown.map(str::to_owned).collect();
+        self.own_sizes.retain(|(id, _)| !shown.contains(id));
+        self.own_sizes
+            .extend(shown.into_iter().map(|id| (id, size)));
+        let over = self.own_sizes.len().saturating_sub(KNOWN_WINDOWS);
+        self.own_sizes.drain(..over);
+        before != size
+    }
+
+    /// Whether the two halves of a side stand beside one another; the ones of the bottom always do.
+    pub fn is_in_a_row(&self, dock: Dock) -> bool {
+        match dock {
+            Dock::Bottom => true,
+            Dock::Left => self.options.is_beside_left,
+            Dock::Right => self.options.is_beside_right,
+        }
+    }
+
+    /// How many windows as wide as the size of the side it shows now: two that stand beside one another are not half as wide
+    /// each.
+    fn columns(&self, dock: Dock) -> f32 {
+        let are_both = halves(dock).iter().all(|slot| self.is_open(*slot));
+        match dock != Dock::Bottom && self.is_in_a_row(dock) && are_both {
+            true => 2.,
+            false => 1.,
+        }
+    }
+
+    /// How wide the columns of buttons with names are.
+    pub fn names_width(&self) -> f32 {
+        self.names_width
+    }
+
+    /// The edge of a column of buttons with names was dragged.
+    pub fn names_width_to(&mut self, width: f32) {
+        if width.is_finite() {
+            self.names_width = width.clamp(NAMES_WIDTHS.0, NAMES_WIDTHS.1);
+        }
     }
 
     /// How much of a side its first half takes while both are shown.
@@ -700,6 +778,8 @@ impl Places {
             orders: self.orders.clone(),
             seconds: seconds.filter_map(|slot| self.half_state(slot)).collect(),
             shares: shares.filter(|(_, share)| *share != HALF).collect(),
+            sizes: self.own_sizes.clone(),
+            names_width: (self.names_width != NAMES_WIDTH).then_some(self.names_width),
             modes: self.modes.clone(),
         }
     }
@@ -741,6 +821,11 @@ impl Places {
             }
         }
         self.orders = orders;
+        let sizes = arrangement.sizes.iter().take(KNOWN_WINDOWS);
+        let sizes = sizes.filter_map(|(id, size)| Some((id.clone(), fitting(*size)?)));
+        self.own_sizes = sizes.collect();
+        self.names_width = NAMES_WIDTH;
+        self.names_width_to(arrangement.names_width.unwrap_or(NAMES_WIDTH));
         self.shares = [HALF; 3];
         for (dock, share) in &arrangement.shares {
             self.share_to(*dock, *share);
@@ -911,6 +996,21 @@ impl Places {
         was
     }
 
+    /// Hide Side and Hide Bottom Tool Windows (UI-35). Returns where the focus goes: out of what is hidden.
+    pub fn hide_sides(&mut self, docks: &[Dock]) -> Option<MoveFocus> {
+        let had_focus = match &self.focus {
+            Focus::ToolWindow(id) if !self.is_away(id) => {
+                let slot = self.slot_of(id);
+                slot.is_some_and(|slot| docks.contains(&slot.dock))
+            }
+            _ => false,
+        };
+        for dock in docks {
+            self.hide_place(*dock);
+        }
+        had_focus.then_some(MoveFocus::Editors)
+    }
+
     /// Hide All Tool Windows: hides the places that are shown; when none is, shows the ones it hid. The windows of the
     /// system stay: they take no room of the editors.
     pub fn hide_all(&mut self) -> Option<MoveFocus> {
@@ -954,14 +1054,14 @@ impl Places {
         if !self.is_side_open(dock) || self.maximized().is_some() || self.is_away(id) {
             return false;
         }
-        let now = self.size(dock);
+        let columns = self.columns(dock);
+        let now = self.size(dock) * columns;
         let wanted = if by > 0. {
             (now + by).min(self.most(dock, room)).max(now)
         } else {
-            (now + by).max(SMALLEST).min(now)
+            (now + by).max(SMALLEST * columns).min(now)
         };
-        self.sizes[side(dock)] = wanted;
-        wanted != now
+        self.set_size(dock, wanted / columns)
     }
 
     /// The biggest a place may be in `room`: the editors keep [`EDITORS_AT_LEAST`], beside the other side place when it
@@ -977,7 +1077,7 @@ impl Places {
 
     fn open_size(&self, dock: Dock) -> f32 {
         if self.is_side_open(dock) && !self.is_over(dock) {
-            self.size(dock)
+            self.size(dock) * self.columns(dock)
         } else {
             0.
         }
@@ -986,7 +1086,15 @@ impl Places {
     /// The size of a place as it is drawn in `room`: as the person left it, smaller when the window is too small for
     /// it.
     pub fn drawn_size(&self, dock: Dock, room: Room) -> f32 {
-        self.size(dock).min(self.most(dock, room))
+        (self.size(dock) * self.columns(dock)).min(self.most(dock, room))
+    }
+
+    /// The same of a side that takes room of the editors; 0 for one that is hidden, or lies over them.
+    pub fn taken(&self, dock: Dock, room: Room) -> f32 {
+        match self.is_side_open(dock) && !self.is_over(dock) {
+            true => self.drawn_size(dock, room),
+            false => 0.,
+        }
     }
 
     /// The edge of a place was dragged to `size`: the place takes it within its bounds in `room`.
@@ -994,8 +1102,9 @@ impl Places {
         if !self.is_side_open(dock) || !size.is_finite() {
             return false;
         }
-        let size = size.clamp(SMALLEST, self.most(dock, room));
-        std::mem::replace(&mut self.sizes[side(dock)], size) != size
+        let columns = self.columns(dock);
+        let size = size.min(self.most(dock, room)).max(SMALLEST * columns);
+        self.set_size(dock, size / columns)
     }
 
     /// The first halves of the sides that have tool windows now, on the left, on the right and at the bottom; one that has
@@ -1011,7 +1120,7 @@ impl Places {
             Some(PlaceState {
                 location,
                 is_open: state.as_ref().is_some_and(|state| state.is_open),
-                size: self.size(location),
+                size: self.sizes[side(location)],
                 front: state.and_then(|state| state.front),
             })
         });

@@ -906,6 +906,8 @@ mod tests {
                     is_open: true,
                     bounds: Some([100., 80., 700., 400.]),
                 }],
+                sizes: vec![("git.log".into(), 320.5)],
+                names_width: Some(72.),
             },
             windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {

@@ -98,6 +98,8 @@ fn u1_the_menu_of_the_button_moves_the_window() {
         "Undock",
         "Float",
         "Window",
+        "—",
+        "Show Tool Window Names",
     ];
     expected.extend(modes.map(str::to_owned));
     assert_eq!(menu_of(&mut rt, "t.left"), expected);

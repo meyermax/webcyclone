@@ -20,6 +20,7 @@
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
 //! - [`away`]: how a tool window is shown, and the windows of the system some of them have (U25);
 //! - [`compact`]: Compact Mode (U14);
+//! - [`options`]: what the person chose for all the tool windows (U54);
 //! - [`layouts`]: the layouts of the tool windows (U26);
 //! - [`history`]: the tool window Notifications, where a missed card is found (U12).
 //!
@@ -32,6 +33,7 @@ pub mod frame;
 pub mod history;
 pub mod layouts;
 pub mod moving;
+pub mod options;
 pub mod places;
 pub mod recent;
 pub mod status_bar;
@@ -150,6 +152,7 @@ impl Shell {
             inboxes: Some(inboxes),
             ..Self::default()
         };
+        shell.places.options = options::Options::of(&project.settings);
         shell.places.sync(&tool_windows_of(project), 0.);
         shell.sync_shown();
         shell.status.read_items(project);
@@ -366,7 +369,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let windows = points.contains(&ExtensionPoint::ToolWindows);
     // What moves with a spring when the core changes it: the places and the cards. The status bar and the title bar
     // take what the core says at once: a window that opens draws no frames of motion for them (R1 at rest: 0).
-    let mut moved = false;
+    let options = options::Options::of(&project.settings);
+    let mut moved = std::mem::replace(&mut s.shell.places.options, options) != options;
     if windows {
         let moved_focus = s.shell.places.sync(&tool_windows_of(project), now);
         s.shell.sync_shown();
@@ -454,6 +458,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             None
         }
         _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
+        _ if options::is_command(command) => options::run(s, command),
         _ if status_widgets::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) || away::run(s, command, tx) => {
             return Done::Did(Ok(()));

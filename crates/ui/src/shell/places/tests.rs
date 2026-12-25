@@ -692,3 +692,71 @@ fn u12_a_hidden_window_that_comes_first_leaves_the_place_to_the_one_of_the_start
         assert_eq!(places.shown(RIGHT), was_open.then_some("own"));
     }
 }
+
+/// U54, UI-31: with the choice each window has the size it was given, and the side keeps its own for the others; without it
+/// the size is of the side again.
+#[test]
+fn u54_a_window_has_a_size_of_its_own() {
+    let mut places = synced();
+    places.options.has_own_sizes = true;
+    places.show("project", false);
+    assert!(places.drag_to(Dock::Left, 420., ROOM));
+    assert!(!places.drag_to(Dock::Left, 420., ROOM));
+    places.show("structure", false);
+    let usual = default_size(Dock::Left);
+    assert_eq!(places.size(Dock::Left), usual, "it has none yet");
+    places.focus_moved(Focus::ToolWindow("structure".into()));
+    assert!(places.resize_focused(RESIZE_STEP, ROOM));
+    assert_eq!(places.size(Dock::Left), usual + RESIZE_STEP);
+    places.show("project", false);
+    assert_eq!(places.size(Dock::Left), 420.);
+    let states = places.place_states();
+    assert!(states.iter().all(|state| state.size != 420.));
+
+    let kept = places.arrangement();
+    let mut next = synced();
+    next.options.has_own_sizes = true;
+    next.arrange(&kept);
+    next.show("project", false);
+    assert_eq!(next.size(Dock::Left), 420.);
+    next.options.has_own_sizes = false;
+    assert_eq!(next.size(Dock::Left), usual);
+    next.arrange(&Arrangement::default());
+    next.options.has_own_sizes = true;
+    assert_eq!(next.size(Dock::Left), usual);
+}
+
+/// U54, UI-32: two windows beside one another have the width of one each, as far as the editors have their room.
+#[test]
+fn u54_two_windows_beside_one_another_are_twice_as_wide() {
+    let mut places = synced();
+    places.options.is_beside_left = true;
+    places.hide("notes");
+    let one = places.size(Dock::Left);
+    places.move_to("structure", Slot::second(Dock::Left), None);
+    places.show("project", false);
+    assert_eq!(places.drawn_size(Dock::Left, ROOM), one);
+    places.show("structure", true);
+    places.focus_moved(Focus::ToolWindow("structure".into()));
+    assert_eq!(places.drawn_size(Dock::Left, ROOM), one * 2.);
+    assert_eq!(places.taken(Dock::Left, ROOM), one * 2.);
+    assert!(places.drag_to(Dock::Left, one * 2. + 40., ROOM));
+    assert_eq!(places.size(Dock::Left), one + 20.);
+    assert!(places.drag_to(Dock::Left, 10., ROOM));
+    assert_eq!(places.size(Dock::Left), SMALLEST);
+    assert!(places.is_in_a_row(Dock::Bottom) && !places.is_in_a_row(Dock::Right));
+}
+
+/// U54, UI-35: Hide Side and Hide Bottom hide what is there, and the focus leaves only what is hidden.
+#[test]
+fn u54_the_sides_and_the_bottom_are_hidden_apart() {
+    let mut places = synced();
+    places.show("project", false);
+    places.show("terminal", true);
+    places.focus_moved(Focus::ToolWindow("terminal".into()));
+    assert_eq!(places.hide_sides(&[Dock::Left, Dock::Right]), None);
+    assert_eq!(places.seen(), ["terminal"]);
+    let moved = places.hide_sides(&[Dock::Bottom]);
+    assert_eq!(moved, Some(MoveFocus::Editors));
+    assert!(places.seen().is_empty());
+}
