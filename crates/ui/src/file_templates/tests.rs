@@ -100,6 +100,44 @@ fn read(project: &TestProject, path: &str) -> Option<String> {
     fs::read_to_string(project.root().join(path)).ok()
 }
 
+/// LG-042: in a project of NestJS there are templates of its parts, and the nearest module has the new class; a project
+/// without it has none.
+#[test]
+fn l19_lg042_a_service_of_nest() {
+    let module = "import { Module } from '@nestjs/common';\n\n@Module({\n  providers: [],\n})\nexport class AppModule {}\n";
+    let project = TestProject::new()
+        .file(
+            "package.json",
+            r#"{ "dependencies": { "@nestjs/common": "11" } }"#,
+        )
+        .file("src/app.module.ts", module);
+    let mut rt = window(&project);
+    run(&mut rt, NEW, &[(ELEMENT, "src")]);
+    until_asked(&mut rt, "show-list file-templates.templates");
+    let own = [
+        "NestJS Module",
+        "NestJS Controller",
+        "NestJS Service",
+        "NestJS Resource",
+    ];
+    let shown = rows(&mut rt);
+    assert!(
+        own.iter().all(|name| shown.iter().any(|row| row == name)),
+        "{shown:?}"
+    );
+    take(&mut rt, "NestJS Service");
+    until_asked(&mut rt, "ask-text file-templates.name");
+    answer(&mut rt, "price list");
+    until_in_front(&mut rt, "src/price-list/price-list.service.ts");
+    let text = read(&project, "src/price-list/price-list.service.ts").unwrap();
+    assert!(text.contains("export class PriceListService {}"), "{text}");
+    wait_until(&mut rt, "the module", |_| {
+        let module = read(&project, "src/app.module.ts").unwrap();
+        module.contains("providers: [PriceListService]")
+            && module.contains("from './price-list/price-list.service';")
+    });
+}
+
 /// UI-57: one template makes several files at once, in the directory of the row, with the directories its paths name; the
 /// first one opens. When one of them is there nothing is made, and the name is asked for again.
 #[test]
