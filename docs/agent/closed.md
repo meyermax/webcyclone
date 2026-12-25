@@ -479,6 +479,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.hierarchy-view-options` | opens a list where a person chooses | settings.set for the order and the scope of the window Hierarchy |
 | `editor.configure-inlay-hints` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
+| `editor.check-regexp` | opens a field where a person types | try the regular expression yourself |
+| `editor.explain-regexp` | opens a field where a person types | try the regular expression yourself |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
