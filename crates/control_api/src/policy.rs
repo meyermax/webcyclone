@@ -578,6 +578,17 @@ pub const CLOSED: &[Closed] = &[
     asks("runs.choose-and-run", CHOOSE, RUN_IT_YOURSELF),
     asks("runs.choose-and-debug", CHOOSE, RUN_IT_YOURSELF),
     asks("runs.show-running", CHOOSE, ASK),
+    asks("runs.choose-runtime", CHOOSE, ASK),
+    asks(
+        "runs.use-runtime",
+        "says which program runs the files of the person",
+        ASK,
+    ),
+    asks(
+        "runs.use-manager",
+        "says which program runs the scripts of the person",
+        ASK,
+    ),
     asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),

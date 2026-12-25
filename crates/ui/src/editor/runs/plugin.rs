@@ -7,13 +7,14 @@ use std::{
 };
 
 use webcyclone_core::{
-    ProjectPaths, SettingsStore,
+    ProjectPaths, SettingsStore, UserPath,
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
         dialogs::TextPrompt,
         errors::ApiError,
+        icons::{ActionIcon, Icon},
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
         menus::{Menu, MenuItem},
@@ -28,9 +29,11 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::MainThreadCommands;
 
-use super::{launch::Launches, margin::Does};
+use super::{launch::Launches, margin::Does, runtimes};
 use crate::{
-    editor::{bookmarks::plugin::PROJECT_WINDOW, test_runs::runs::How},
+    editor::{
+        bookmarks::plugin::PROJECT_WINDOW, code_view::settings::choice, test_runs::runs::How,
+    },
     key_contexts,
 };
 
@@ -67,9 +70,15 @@ pub const EDIT: &str = "runs.edit-configurations";
 pub const CHOOSE_AND_RUN: &str = "runs.choose-and-run";
 pub const CHOOSE_AND_DEBUG: &str = "runs.choose-and-debug";
 pub const SHOW_RUNNING: &str = "runs.show-running";
+/// The list of what may run the files and the scripts (R18), and what its items do with their [`PROGRAM`].
+pub const CHOOSE_RUNTIME: &str = "runs.choose-runtime";
+pub const USE_RUNTIME: &str = "runs.use-runtime";
+pub const USE_MANAGER: &str = "runs.use-manager";
+pub const PROGRAM: &str = "program";
 const TO_RUN: &str = "runs.to-run";
 const TO_DEBUG: &str = "runs.to-debug";
 const RUNNING: &str = "runs.running";
+const RUNTIMES: &str = "runs.runtimes";
 
 /// One field for all of it (R15), and what its rows do besides [`START`]: a script by [`PACKAGE`] and [`SCRIPT`], a [`LINE`]
 /// for the shell.
@@ -88,7 +97,7 @@ pub const LAUNCH: &str = "launch";
 pub const NAME: &str = "name";
 pub const HOW: &str = "how";
 
-/// Node.js that runs the files; empty: the first one in the `PATH` of the shell of the person (R18).
+/// Node.js, Bun or Deno that runs the files; empty: the first Node.js in the `PATH` of the shell of the person (R18).
 pub const NODE: &str = "runs.node";
 /// The package manager; empty: by the lock file.
 pub const MANAGER: &str = "runs.package-manager";
@@ -141,6 +150,8 @@ pub struct Parts {
     pub host: Host,
     pub paths: Arc<ProjectPaths>,
     pub settings: SettingsStore,
+    /// Where Node.js of the person is: the program may have been started from the Dock.
+    pub user_path: UserPath,
 }
 
 impl Parts {
@@ -157,6 +168,7 @@ pub fn plugin(
     main_thread: MainThreadCommands,
     paths: Arc<ProjectPaths>,
     settings: SettingsStore,
+    user_path: UserPath,
 ) -> (Plugin, Parts) {
     let parts = Parts {
         runs: Shared::default(),
@@ -164,6 +176,7 @@ pub fn plugin(
         host,
         paths,
         settings,
+        user_path,
     };
     let handler = Arc::new(Handler {
         parts: parts.clone(),
@@ -192,6 +205,7 @@ impl CommandHandler for Handler {
                 CHOOSE_AND_RUN => TO_RUN,
                 CHOOSE_AND_DEBUG => TO_DEBUG,
                 SHOW_RUNNING => RUNNING,
+                CHOOSE_RUNTIME => RUNTIMES,
                 _ => return self.main_thread.run(command, args).await,
             };
             let lists = &self.parts.host.pick_lists;
@@ -206,14 +220,19 @@ impl PickListHandler for Handler {
         list: String,
         _context: Option<String>,
     ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
-        let items = match list.as_str() {
-            TO_RUN => self.runs("run"),
-            TO_DEBUG => self.runs("debug"),
-            _ => self.running(),
-        };
-        Box::pin(std::future::ready(Ok(items)))
+        Box::pin(async move {
+            Ok(match list.as_str() {
+                TO_RUN => self.runs("run"),
+                TO_DEBUG => self.runs("debug"),
+                RUNTIMES => self.runtimes().await,
+                _ => self.running(),
+            })
+        })
     }
 }
+
+/// A choice of a program: what it is called, what stands beside that, and the program; empty: none is chosen.
+type Choice = (Label, Option<String>, String);
 
 /// An item that runs a command of the plugin.
 fn item(label: Label, detail: Option<String>, command: &str, arguments: Vec<Argument>) -> PickItem {
@@ -253,6 +272,49 @@ impl Handler {
         std::iter::once(edit).chain(runs).collect()
     }
 
+    /// What runs the files, and what runs the scripts; the chosen ones have a mark.
+    async fn runtimes(&self) -> Vec<PickItem> {
+        let path = self.parts.user_path.get().await.path.clone();
+        let of_a_group = |group: &str, command: &str, setting: &str, programs: Vec<Choice>| {
+            let now = choice(&self.parts.settings, setting);
+            let items = programs.into_iter().map(|(label, detail, program)| {
+                let is_chosen = now.trim() == program;
+                PickItem {
+                    icon: is_chosen.then_some(Icon::Action(ActionIcon::Run)),
+                    group_key: Some(group.into()),
+                    ..item(
+                        label,
+                        detail,
+                        command,
+                        vec![Argument::new(PROGRAM, program)],
+                    )
+                }
+            });
+            items.collect::<Vec<_>>()
+        };
+        let message = |key: &str| Label::Message(Message::new(key));
+        let first = (message("editor.runs.runtimes.first"), None, String::new());
+        let found = runtimes::found(&path).into_iter().map(|runtime| {
+            let program = runtime.program.to_string_lossy().into_owned();
+            (Label::Data(runtime.name), Some(program.clone()), program)
+        });
+        let by_lock = (message("editor.runs.runtimes.by_lock"), None, String::new());
+        let managers = ["npm", "pnpm", "yarn", "bun"].map(|name| {
+            let label = Label::Data(name.to_owned());
+            (label, None, name.to_owned())
+        });
+        let runtimes = std::iter::once(first).chain(found).collect();
+        let managers = std::iter::once(by_lock).chain(managers).collect();
+        let mut items = of_a_group("editor.runs.runtimes.runtime", USE_RUNTIME, NODE, runtimes);
+        items.extend(of_a_group(
+            "editor.runs.runtimes.manager",
+            USE_MANAGER,
+            MANAGER,
+            managers,
+        ));
+        items
+    }
+
     fn running(&self) -> Vec<PickItem> {
         let launches = self.parts.launches.lock();
         let mut items: Vec<PickItem> = launches
@@ -272,7 +334,10 @@ impl Handler {
 
 /// Whether the window does the command itself, in the keystroke that runs it.
 pub fn is_window_command(command: &str) -> bool {
-    let is_a_list = matches!(command, CHOOSE_AND_RUN | CHOOSE_AND_DEBUG | SHOW_RUNNING);
+    let is_a_list = matches!(
+        command,
+        CHOOSE_AND_RUN | CHOOSE_AND_DEBUG | SHOW_RUNNING | CHOOSE_RUNTIME
+    );
     command.starts_with("runs.") && !is_a_list
 }
 
@@ -302,7 +367,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 20] = [
+const COMMANDS: [Described; 23] = [
     (
         RUN,
         "editor.runs.commands.run",
@@ -328,6 +393,24 @@ const COMMANDS: [Described; 20] = [
         "editor.runs.commands.anything",
         None,
         ["ctrl ctrl", "ctrl ctrl"],
+    ),
+    (
+        CHOOSE_RUNTIME,
+        "editor.runs.commands.choose_runtime",
+        None,
+        ["", ""],
+    ),
+    (
+        USE_RUNTIME,
+        "editor.runs.commands.use_runtime",
+        None,
+        ["", ""],
+    ),
+    (
+        USE_MANAGER,
+        "editor.runs.commands.use_manager",
+        None,
+        ["", ""],
     ),
     (RUN_SCRIPT, "editor.runs.commands.script", None, ["", ""]),
     (RUN_LINE, "editor.runs.commands.line", None, ["", ""]),
@@ -477,6 +560,7 @@ fn contributions() -> Vec<Contribution> {
                         parameter(TEXT, false),
                     ],
                     STOP => vec![parameter(LAUNCH, false)],
+                    USE_RUNTIME | USE_MANAGER => vec![parameter(PROGRAM, true)],
                     RUN_SCRIPT => vec![
                         parameter(PACKAGE, true),
                         parameter(SCRIPT, true),
@@ -495,6 +579,7 @@ fn contributions() -> Vec<Contribution> {
         (TO_RUN, "editor.runs.commands.choose_and_run"),
         (TO_DEBUG, "editor.runs.commands.choose_and_debug"),
         (RUNNING, "editor.runs.commands.show_running"),
+        (RUNTIMES, "editor.runs.commands.choose_runtime"),
     ] {
         let list = PickList {
             id: list.into(),

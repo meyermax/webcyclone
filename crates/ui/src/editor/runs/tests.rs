@@ -702,3 +702,38 @@ fn r15_rn27_run_anything() {
     settle(&mut rt, 2);
     assert!(rt.state.palettes.open.is_none());
 }
+
+/// RN-88, RN-90: what runs the files and the scripts is chosen in a list, and the next start takes it.
+#[test]
+fn r18_rn90_the_choice_of_a_runtime() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    let open = |rt: &mut Runtime<State>| {
+        rt.state.execute(plugin::CHOOSE_RUNTIME, Vec::new());
+        wait_until(rt, "the list", |s| {
+            palettes::labels(s).iter().any(|label| label == "pnpm")
+        });
+    };
+    open(&mut rt);
+    let labels = palettes::labels(&rt.state);
+    assert_eq!(labels[0], "The first Node.js that your shell finds");
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "By the lock file of the project")
+    );
+    let at = labels.iter().position(|label| label == "pnpm").unwrap();
+    rt.update(move |s, tx| palettes::choose(s, at, tx));
+    wait_until(&mut rt, "the setting", |s| {
+        let settings = &s.project.as_ref().unwrap().settings;
+        editor::code_view::settings::choice(settings, plugin::MANAGER) == "pnpm"
+    });
+    // The program is one that the test plays.
+    plays_at(&project.root().join("bin/pnpm"), &[], "exit 0\n");
+    open_file(&mut rt, "package.json");
+    settle(&mut rt, 2);
+    click(&mut rt, &mark_key(2));
+    until_over(&mut rt, 1);
+    assert_eq!(launches(&rt.state)[0].1, Phase::Over(Some(0)));
+    assert_eq!(asked(project.root()), ["run build"]);
+}

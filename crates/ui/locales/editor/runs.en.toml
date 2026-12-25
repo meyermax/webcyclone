@@ -20,6 +20,9 @@ stop = "Stop"
 start = "Run by Name"
 edit = "Edit Configurations…"
 anything = "Run Anything"
+choose_runtime = "JavaScript Runtime…"
+use_runtime = "Use a JavaScript Runtime"
+use_manager = "Use a Package Manager"
 script = "Run a Script"
 line = "Run a Line"
 rerun = "Rerun the Last One"
@@ -49,8 +52,15 @@ again = "Run “%{name}”: %{state} the last time"
 title = "What to Run With"
 placeholder = "The text for $Prompt$"
 
+# What runs the files and the scripts.
+[editor.runs.runtimes]
+runtime = "JavaScript Runtime"
+manager = "Package Manager"
+first = "The first Node.js that your shell finds"
+by_lock = "By the lock file of the project"
+
 [editor.runs.settings]
-node = "Node.js that runs the files, a path; empty: the first one that your shell finds"
+node = "Node.js, Bun or Deno that runs the files, a path; empty: the first Node.js that your shell finds"
 before_a_commit = "The run that starts before a commit when Run Tests is on in the window Commit, by its name; empty: the tests that the files of the commit have to do with"
 manager = "The program that runs the scripts of package.json: npm, pnpm, yarn or bun; empty: by the lock file of the project"
 

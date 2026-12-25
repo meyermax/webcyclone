@@ -8,6 +8,7 @@
 //! - [`commit`]: what runs before a commit.
 //! - [`launch`]: the one start of them all, and what goes on.
 //! - [`margin`]: the arrows before the lines, and what their menus do.
+//! - [`runtimes`]: what may run a file.
 //! - [`widget`]: the selected run in the title bar, with its buttons.
 //! - [`window`]: Run/Debug Configurations.
 //!
@@ -20,6 +21,7 @@ pub mod kept;
 pub mod launch;
 pub mod margin;
 pub mod plugin;
+pub mod runtimes;
 pub mod widget;
 pub mod window;
 
@@ -35,6 +37,7 @@ use webcyclone_core::{
         icons::{ActionIcon, Icon},
         storage::Store,
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
+        values::Value,
     },
     run_configurations::{Configuration, Kind, List, Step},
 };
@@ -47,6 +50,7 @@ use self::{
 };
 use super::{
     bookmarks::plugin::{PROJECT_WINDOW, text_of},
+    code_view::settings,
     follow_the_front,
     plugin::SAVE_ALL,
     test_runs::{self, runs::How},
@@ -328,6 +332,14 @@ pub fn run(
         }
         plugin::EDIT => window::open(s, None),
         plugin::RUN_ANYTHING => anything::open(s, tx),
+        plugin::USE_RUNTIME | plugin::USE_MANAGER => {
+            let setting = match command {
+                plugin::USE_RUNTIME => plugin::NODE,
+                _ => plugin::MANAGER,
+            };
+            let program = text_of(args, plugin::PROGRAM).unwrap_or_default();
+            settings::set(s, setting, Value::Text(program.to_owned()));
+        }
         plugin::RUN_SCRIPT => {
             let of = |name: &str| text_of(args, name).unwrap_or_default();
             let manifest = format!("{}/package.json", of(plugin::PACKAGE));
