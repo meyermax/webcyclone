@@ -987,6 +987,14 @@
                   "states": [
                     "disabled"
                   ],
+                  "key": "tool-window-menu-item-project-tree.project-tests.debug-row",
+                  "name": "Debug Tests",
+                  "role": "menu-item"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
                   "key": "tool-window-menu-item-project-tree.project-tests.cover-row",
                   "name": "Run Tests with Coverage",
                   "role": "menu-item"
