@@ -547,6 +547,44 @@ fn g40_a_new_note_holds_the_commit_back() {
     assert_eq!(head_of(&project), "Checked");
 }
 
+/// G40, RN-81: the core and the plugin together: the tests that the files have to do with run first, and a failed one holds
+/// the commit back.
+#[test]
+fn g40_rn81_the_tests_run_before_the_commit() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = repository();
+    trusted(&project);
+    let jest = concat!(
+        "#!/bin/sh\n",
+        "printf '{\"is\":\"test\",\"file\":\"%s/src/main.test.ts\",\"names\":[\"adds\"],",
+        "\"state\":\"failed\",\"line\":2}\\n' \"$PWD\" >> \"$WEBCYCLONE_TESTS\"\nexit 1\n",
+    );
+    let program = project.root().join("node_modules/.bin/jest");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, jest).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let manifest = r#"{ "devDependencies": { "jest": "29" } }"#;
+    write(&project, "package.json", manifest);
+    write(&project, ".gitignore", "node_modules\n");
+    git(project.root(), &["add", "."]);
+    git(project.root(), &["commit", "-q", "-m", "tools"]);
+    write(&project, FILE, &HEAD.replace("let a;", "let A;"));
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    click(&mut rt, MESSAGE);
+    type_text(&mut rt, "Tested");
+    execute(&mut rt, "git.show-commit-checks", Vec::new());
+    wait_for(&mut rt, "the flags", |rt| has(rt, CHECKS));
+    click(&mut rt, "git.check-tests");
+    wait_for(&mut rt, "the flag is on", |rt| is_on(rt, "git.check-tests"));
+    click(&mut rt, COMMIT_BUTTON);
+    let first = format!("{FOUND}-0");
+    wait_for(&mut rt, "what was found", |rt| has(rt, &first));
+    let said = element(&rt, &first).label.map(|label| label.to_string());
+    assert_eq!(said.as_deref(), Some("src/main.test.ts:2 Tests: adds"));
+    assert_eq!(head_of(&project), "tools");
+}
+
 /// GIT-2, UI-2: Enter in the window shows the difference with a flag for each group; a group left out there makes the file
 /// partly checked in the window, and the commit has exactly the chosen group.
 #[test]

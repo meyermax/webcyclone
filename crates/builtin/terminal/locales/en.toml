@@ -3,6 +3,7 @@ name = "Terminal"
 
 [tool_windows]
 terminal = "Terminal"
+run = "Run"
 
 [commands]
 toggle = "Terminal"
@@ -42,6 +43,10 @@ fold_output = "Fold or Unfold Command Output"
 complete = "Complete the Command in the Terminal"
 pause = "Pause Terminal Output"
 scroll_to_end = "Scroll to the End of the Terminal"
+rerun = "Rerun"
+stop_program = "Stop the Program"
+pin = "Pin Tab"
+close_others = "Close Other Tabs"
 previous_frame = "Up the Stack Trace"
 next_frame = "Down the Stack Trace"
 analyze = "Analyze Stack Trace from Clipboard"
@@ -80,6 +85,7 @@ match_of = "%{number}/%{count}"
 [window]
 paused = "The output is paused. Type anything, or choose Resume Terminal Output, to go on."
 go_on = "Resume Terminal Output"
+unpin = "Unpin Tab"
 asks_for_you = "%{tab} in the terminal asks for you"
 nothing_to_analyze = "There is no text on the clipboard. Copy a stack trace first."
 divider = "Divider between terminals"

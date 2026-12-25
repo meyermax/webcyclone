@@ -193,6 +193,13 @@ impl ToolWindows {
     fn panel(&self, id: &str) -> Option<&Panel> {
         self.panels.get(id)
     }
+
+    /// Whether a selected path of a window is a directory; `None`: it is not selected there.
+    pub(crate) fn is_a_directory(&self, window: &str, path: &str) -> Option<bool> {
+        let selected = self.panel(window)?.selected_paths();
+        let mut selected = selected.into_iter();
+        selected.find_map(|(own, is_directory)| (own == path).then_some(is_directory))
+    }
 }
 
 /// The scenes of the tool windows, for `--scene` (`docs/plans/stage-r/evidence/r2-…`, `scripts/benchmark/r2.txt`).

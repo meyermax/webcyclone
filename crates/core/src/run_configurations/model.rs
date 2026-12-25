@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+/// In a text of a run: what the person types when it starts (RN-19).
+pub const PROMPT: &str = "$Prompt$";
 /// So many temporary runs are kept: the oldest one makes room (RN-07).
 pub const LIMIT_OF_TEMPORARY: usize = 5;
 
@@ -112,6 +114,8 @@ pub struct Configuration {
     pub is_temporary: bool,
     /// It is a file of the project, which goes into version control (RN-14).
     pub is_shared: bool,
+    /// It is a file of WebStorm, which is only read (RN-15, [`super::webstorm`]): a change makes it a run of the person.
+    pub is_of_webstorm: bool,
 }
 
 impl Configuration {
@@ -126,6 +130,55 @@ impl Configuration {
             folder: String::new(),
             is_temporary: false,
             is_shared: false,
+            is_of_webstorm: false,
+        }
+    }
+
+    /// The texts that may have macros in them (RN-19): not the names of a script or of a test.
+    pub fn texts_mut(&mut self) -> Vec<&mut String> {
+        let mut texts = match &mut self.kind {
+            Kind::Node {
+                file,
+                options,
+                arguments,
+            } => vec![file, options, arguments],
+            Kind::Npm {
+                arguments, options, ..
+            } => vec![arguments, options],
+            Kind::Command { line } => vec![line],
+            Kind::Tests(_) | Kind::Compound { .. } => Vec::new(),
+        };
+        texts.push(&mut self.directory);
+        texts.extend(self.environment.iter_mut().map(|(_, value)| value));
+        texts
+    }
+
+    /// Whether the person has to say something before it starts: [`PROMPT`].
+    pub fn asks(&self) -> bool {
+        let mut run = self.clone();
+        run.texts_mut().iter().any(|text| text.contains(PROMPT))
+    }
+
+    /// Whether somebody keeps the run for its person: a file of the project or of WebStorm.
+    pub fn is_a_file(&self) -> bool {
+        self.is_shared || self.is_of_webstorm
+    }
+
+    /// Whether a run of the code is this one, whatever options the person gave it: the same script, file or test.
+    fn is_the_same_code(&self, other: &Self) -> bool {
+        match (&self.kind, &other.kind) {
+            (Kind::Node { file, .. }, Kind::Node { file: other, .. }) => file == other,
+            (
+                Kind::Npm {
+                    package, script, ..
+                },
+                Kind::Npm {
+                    package: other,
+                    script: other_script,
+                    ..
+                },
+            ) => (package, script) == (other, other_script),
+            (one, other) => one == other,
         }
     }
 
@@ -149,7 +202,16 @@ pub struct List {
     pub all: Vec<Configuration>,
     /// The one that the keys run; `None`: the file in front (RN-04).
     pub selected: Option<String>,
+    /// What a new run of a kind begins with (RN-13): at most one of a kind, whose name says nothing.
+    pub templates: Vec<Configuration>,
+    /// The names of the runs that start when the project opens (RN-22). Only the person says it, no file of the project.
+    pub at_start: Vec<String>,
+    /// The lines that the person typed into Run Anything (RN-27), the last one first.
+    pub recent: Vec<String>,
 }
+
+/// So many lines are kept in [`List::recent`].
+const LIMIT_OF_RECENT: usize = 20;
 
 impl List {
     pub fn get(&self, name: &str) -> Option<&Configuration> {
@@ -158,6 +220,67 @@ impl List {
 
     pub fn selected(&self) -> Option<&Configuration> {
         self.get(self.selected.as_deref()?)
+    }
+
+    /// A new run with what the template of its kind has where the run says nothing itself.
+    pub fn from_the_template(&self, new: Configuration) -> Configuration {
+        let mut templates = self.templates.iter();
+        let Some(template) = templates.find(|it| it.kind.id() == new.kind.id()) else {
+            return new;
+        };
+        let or = |own: &str, other: &str| if own.is_empty() { other } else { own }.to_owned();
+        let kind = match (new.kind, &template.kind) {
+            (
+                Kind::Node {
+                    file,
+                    options,
+                    arguments,
+                },
+                Kind::Node {
+                    options: other,
+                    arguments: words,
+                    ..
+                },
+            ) => Kind::Node {
+                file,
+                options: or(&options, other),
+                arguments: or(&arguments, words),
+            },
+            (
+                Kind::Npm {
+                    package,
+                    script,
+                    arguments,
+                    options,
+                },
+                Kind::Npm {
+                    arguments: words,
+                    options: other,
+                    ..
+                },
+            ) => Kind::Npm {
+                package,
+                script,
+                arguments: or(&arguments, words),
+                options: or(&options, other),
+            },
+            (kind, _) => kind,
+        };
+        let is_new = new.environment.is_empty();
+        Configuration {
+            kind,
+            directory: or(&new.directory, &template.directory),
+            environment: match is_new {
+                true => template.environment.clone(),
+                false => new.environment,
+            },
+            before: match new.before.is_empty() {
+                true => template.before.clone(),
+                false => new.before,
+            },
+            may_repeat: new.may_repeat || template.may_repeat,
+            ..new
+        }
     }
 
     /// A name that nobody has: `api`, `api (1)`.
@@ -174,10 +297,11 @@ impl List {
     /// The run of the code that a person pressed Run at: the one that does the same already, or a temporary one. It is
     /// selected. Its name.
     pub fn of_the_code(&mut self, wanted: Configuration) -> String {
-        let is_same = |it: &&Configuration| it.kind == wanted.kind;
-        let known = self.all.iter().find(is_same).map(|it| it.name.clone());
-        let name = known.unwrap_or_else(|| {
+        let mut all = self.all.iter();
+        let known = all.find(|it| it.is_the_same_code(&wanted));
+        let name = known.map(|it| it.name.clone()).unwrap_or_else(|| {
             let name = self.free_name(&wanted.name);
+            let wanted = self.from_the_template(wanted);
             self.all.push(Configuration {
                 name: name.clone(),
                 is_temporary: true,
@@ -193,6 +317,13 @@ impl List {
         });
         self.selected = Some(name.clone());
         name
+    }
+
+    /// A line that the person typed and ran.
+    pub fn typed(&mut self, line: &str) {
+        self.recent.retain(|it| it != line);
+        self.recent.insert(0, line.to_owned());
+        self.recent.truncate(LIMIT_OF_RECENT);
     }
 
     /// Takes a run away; the runs that name it go without it.
@@ -213,6 +344,14 @@ impl List {
     }
 
     fn rename_uses(&mut self, before: &str, after: Option<&str>) {
+        self.at_start.retain_mut(|name| match after {
+            _ if *name != before => true,
+            Some(after) => {
+                after.clone_into(name);
+                true
+            }
+            None => false,
+        });
         for it in &mut self.all {
             it.before.retain_mut(|step| match (step, after) {
                 (Step::Run(name), after) if *name == before => {
@@ -331,7 +470,8 @@ mod tests {
                 compound("both", &["api", "web"]),
                 compound("all", &["both", "api", "all"]),
             ],
-            selected: None,
+            at_start: vec!["api".into(), "web".into()],
+            ..List::default()
         };
         let started = |list: &List, name: &str| {
             let found = list.started_by(name)?.into_iter();
@@ -344,11 +484,64 @@ mod tests {
 
         list.all[0].name = "server".into();
         list.renamed("api", "server");
+        assert_eq!(list.at_start, ["server", "web"]);
         assert_eq!(started(&list, "all").unwrap(), ["server", "web"]);
         list.selected = Some("web".into());
         list.remove("web");
         assert_eq!(started(&list, "all").unwrap(), ["server"]);
         assert_eq!(list.selected.as_deref(), Some("server"));
+        assert_eq!(list.at_start, ["server"]);
+    }
+
+    /// RN-27: a line that is typed again is the first one, once; the oldest ones go.
+    #[test]
+    fn r15_rn27_the_recent_lines() {
+        let mut list = List::default();
+        for number in 0..30 {
+            list.typed(&format!("line {number}"));
+        }
+        list.typed("line 20");
+        assert_eq!(list.recent.len(), LIMIT_OF_RECENT);
+        assert_eq!(list.recent[..3], ["line 20", "line 29", "line 28"]);
+        let again = list.recent.iter().filter(|line| *line == "line 20").count();
+        assert_eq!(again, 1);
+    }
+
+    /// RN-13: a run of the code begins with the template of its kind, and is the same run after the person changed its options.
+    #[test]
+    fn r16_rn13_a_new_run_begins_with_the_template() {
+        let npm = |script: &str, options: &str| Kind::Npm {
+            package: String::new(),
+            script: script.into(),
+            arguments: String::new(),
+            options: options.into(),
+        };
+        let mut list = List::default();
+        list.templates.push(Configuration {
+            environment: vec![("PORT".into(), "3000".into())],
+            directory: "apps".into(),
+            may_repeat: true,
+            ..Configuration::new("", npm("", "--inspect"))
+        });
+        list.of_the_code(Configuration::new("dev", npm("dev", "")));
+        let made = list.get("dev").unwrap().clone();
+        assert_eq!(made.kind, npm("dev", "--inspect"));
+        assert_eq!(made.environment, [("PORT".to_owned(), "3000".to_owned())]);
+        assert_eq!(made.directory, "apps");
+        assert!(made.may_repeat && made.is_temporary);
+        list.all[0].kind = npm("dev", "--other");
+        assert_eq!(
+            list.of_the_code(Configuration::new("dev", npm("dev", ""))),
+            "dev"
+        );
+        assert_eq!(list.all.len(), 1);
+        let own = Configuration {
+            directory: "web".into(),
+            ..Configuration::new("own", npm("a", "--own"))
+        };
+        let own = list.from_the_template(own);
+        assert_eq!((own.kind, own.directory), (npm("a", "--own"), "web".into()));
+        assert_eq!(list.from_the_template(command("x")), command("x"));
     }
 
     /// RN-16: the steps before a run follow the names too.

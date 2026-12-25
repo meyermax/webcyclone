@@ -1,46 +1,24 @@
-//! The arrows before the tests of a text (R13, RN-68, docs/decisions/0204): a press runs the test or the suite of the line,
-//! the right button has the rest. The color and the sign of an arrow say how the test went the last time.
+//! The arrows before the tests of a text (R13, RN-68, docs/decisions/0204), and which of its lines the tests ran. The color and the
+//! sign of an arrow say how the test went the last time; what a press does is the same for everything that runs
+//! (`runs::margin`).
 
 use std::{path::Path, rc::Rc};
 
-use rune::{Cursor, El, PointerPress, TextStyle, Tx, el, text};
+use rune::{El, el};
 use rust_i18n::t;
 use webcyclone_core::{
-    api::{
-        icons::{ActionIcon, Icon},
-        themes::ColorRole,
-    },
+    api::themes::ColorRole,
     test_runs::{Found, State as Went, names},
 };
 use webcyclone_view_api::Look;
 
-use super::{
-    Button, Here,
-    runs::{How, List},
+use super::runs::List;
+use crate::editor::{
+    Tab,
+    code_view::rows::Rows,
+    runs::margin::{Lane, arrow, in_sight},
+    view::PAD_Y,
 };
-use crate::{
-    editor::{
-        Tab,
-        code_view::{
-            menu::{Act, Item, Line, Menu, Place},
-            rows::Rows,
-        },
-        splits::view::enter_tab,
-        view::PAD_Y,
-        words,
-    },
-    icons,
-    window::State,
-};
-
-/// The width of the place of the arrows.
-pub(in crate::editor) const LANE: f32 = 16.;
-const PICTURE: f32 = 14.;
-const SIGN: TextStyle = TextStyle::new(9., 700.);
-
-pub fn mark_key(line: usize) -> String {
-    format!("test-mark-{}", line + 1)
-}
 
 /// How the tests of a text went, by the last run that had them.
 pub(super) fn how_they_went(list: &List, file: &Path, found: &[Found]) -> Vec<Option<Went>> {
@@ -55,7 +33,7 @@ pub(super) fn how_they_went(list: &List, file: &Path, found: &[Found]) -> Vec<Op
 }
 
 /// The words of a state.
-pub(super) fn said(state: Went) -> String {
+pub(in crate::editor) fn said(state: Went) -> String {
     match state {
         Went::Running => t!("editor.tests.states.running"),
         Went::Passed => t!("editor.tests.states.passed"),
@@ -68,7 +46,7 @@ pub(super) fn said(state: Went) -> String {
 }
 
 /// The color of a state, and the sign that says the same without it.
-pub(super) fn look_of(state: Option<Went>, look: &Look) -> (rune::Color, &'static str) {
+pub(in crate::editor) fn look_of(state: Option<Went>, look: &Look) -> (rune::Color, &'static str) {
     match state {
         Some(Went::Passed) => (look.color(ColorRole::Success), "✓"),
         Some(Went::Failed) => (look.color(ColorRole::Error), "!"),
@@ -79,13 +57,6 @@ pub(super) fn look_of(state: Option<Went>, look: &Look) -> (rune::Color, &'stati
     }
 }
 
-/// Where the arrows go: the left edge of their place, the height of a line and of the viewport.
-pub(in crate::editor) struct Lane {
-    pub left: f32,
-    pub line: f32,
-    pub height: f32,
-}
-
 /// The arrows of the lines in sight.
 pub(in crate::editor) fn view(tab: &Tab, rows: &Rows, look: &Look, lane: &Lane) -> Vec<El> {
     let own = &tab.parts.test_runs;
@@ -93,10 +64,8 @@ pub(in crate::editor) fn view(tab: &Tab, rows: &Rows, look: &Look, lane: &Lane) 
         return Vec::new();
     }
     let (found, went): (Rc<Vec<Found>>, _) = (own.found.clone(), own.went.clone());
-    let line = lane.line;
-    let in_sight = words::rows_in_sight(tab, rows, line, lane.height);
-    let (first, last) = (rows.line_at(in_sight.start).0, rows.line_at(in_sight.end).0);
-    let is_seen = |at: usize| (first..=last).contains(&at) && !rows.is_hidden(at);
+    let in_sight = in_sight(tab, rows, lane);
+    let is_seen = |at: usize| in_sight.contains(&at) && !rows.is_hidden(at);
     let mut marks: Vec<El> = Vec::new();
     let mut before = None;
     for (place, one) in found.iter().enumerate() {
@@ -106,51 +75,7 @@ pub(in crate::editor) fn view(tab: &Tab, rows: &Rows, look: &Look, lane: &Lane) 
             continue;
         }
         let state = went.get(place).copied().flatten();
-        let (color, sign) = look_of(state, look);
-        let name = one.title();
-        let name = match state {
-            Some(state) => t!("editor.tests.marks.again", name = name, state = said(state)),
-            None => t!("editor.tests.marks.run", name = name),
-        }
-        .into_owned();
-        let here = Here {
-            tab: tab.id,
-            line: Some(at),
-            how: How::Run,
-        };
-        let top = PAD_Y + rows.of(at) as f32 * line + (line - LANE) / 2.;
-        let picture = icons::picture(&Icon::Action(ActionIcon::Run));
-        let sign = text(sign).font(SIGN).color(color);
-        let (pressed, asked) = (here.clone(), here);
-        let mark = el()
-            .key(mark_key(at))
-            .pin(Some(lane.left), Some(top), None, None)
-            .size(LANE, LANE)
-            .role("button")
-            .label(name.clone())
-            .help(name)
-            .cursor(Cursor::Pointer)
-            .preserve_focus_on_press(true)
-            .on_press(move |s: &mut State, _: &mut Tx| {
-                enter_tab(&mut s.editor, pressed.tab);
-                super::press(s, Button::Run(pressed.clone()));
-            })
-            .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
-                enter_tab(&mut s.editor, asked.tab);
-                s.editor.parts.code_view.menu =
-                    Some(Menu::new(Place::At(at.x, at.y), lines(&asked)));
-            })
-            .child(
-                picture
-                    .element(look.dark, PICTURE, Some(color))
-                    .a11y_hidden(),
-            )
-            .child(
-                el().pin(None, None, Some(0.), Some(-2.))
-                    .child(sign)
-                    .a11y_hidden(),
-            );
-        marks.push(mark);
+        marks.push(arrow(tab.id, rows, look, lane, at, state, &one.title()));
     }
     marks
 }
@@ -173,9 +98,8 @@ pub(in crate::editor) fn coverage(
         return Vec::new();
     };
     let line = lane.line;
-    let in_sight = words::rows_in_sight(tab, rows, line, lane.height);
-    let (first, last) = (rows.line_at(in_sight.start).0, rows.line_at(in_sight.end).0);
-    let there = lines.range(first as u32..=last as u32);
+    let in_sight = in_sight(tab, rows, lane);
+    let there = lines.range(*in_sight.start() as u32..=*in_sight.end() as u32);
     let strips = there.filter_map(|(at, hits)| {
         let at = *at as usize;
         if rows.is_hidden(at) {
@@ -210,39 +134,4 @@ pub(in crate::editor) fn coverage(
 
 pub fn coverage_key(line: usize) -> String {
     format!("test-coverage-{}", line + 1)
-}
-
-/// The menu of an arrow.
-fn lines(here: &Here) -> Vec<Line> {
-    let item = |title: String, here: Here| {
-        Line::Item(Item {
-            title,
-            is_checked: false,
-            act: Act::Tests(Button::Run(here)),
-        })
-    };
-    let with = |how: How| Here {
-        how,
-        ..here.clone()
-    };
-    let whole = Here {
-        line: None,
-        ..here.clone()
-    };
-    vec![
-        item(
-            t!("editor.tests.commands.run_row").into_owned(),
-            here.clone(),
-        ),
-        item(
-            t!("editor.tests.commands.debug_row").into_owned(),
-            with(How::Debug),
-        ),
-        item(
-            t!("editor.tests.commands.cover_row").into_owned(),
-            with(How::Cover),
-        ),
-        Line::Separator,
-        item(t!("editor.tests.commands.run_file").into_owned(), whole),
-    ]
 }

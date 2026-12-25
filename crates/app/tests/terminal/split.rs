@@ -349,7 +349,9 @@ fn u5_ui146_the_menus() {
     let of_the_tab = [
         "terminal.new-tab",
         "terminal.rename-tab",
+        "terminal.pin-tab",
         "terminal.close-tab",
+        "(terminal.close-other-tabs)",
         "-",
     ];
     assert_eq!(given(&menu), [&of_the_tab[..], &split_of_one].concat());

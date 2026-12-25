@@ -8,7 +8,7 @@ use webcyclone_core::{ContextKeys, api::menus::Menu};
 use super::{
     git,
     items::{THEMES, title_of},
-    open_in,
+    open_in, run,
 };
 use crate::{
     editor::{
@@ -187,16 +187,19 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
         .is_some_and(|tab| picture::is_picture(&tab.name));
     let name = s.editor.front().map_or("", |tab| &*tab.name);
     let language = s.editor.front().map_or("", |tab| &*tab.language);
+    let here = run::of_the_text(s);
     let entries = entries
         .into_iter()
         .filter(|entry| is_picture || entry.command != SHOW_PICTURE)
         .filter(|entry| is_shown(&entry.command, language))
         .filter(|entry| open_in::is_shown(s, &entry.command, name))
-        .filter(|entry| git::is_shown(s, &entry.command, name));
+        .filter(|entry| git::is_shown(s, &entry.command, name))
+        .filter(|entry| run::is_shown(&entry.command, here.as_ref()));
     let file = [(name.to_owned(), false)];
     let added = entries.map(|entry| {
         let (title, does) =
             git::item(s, &entry.command, &file, None).unwrap_or((entry.title, true));
+        let title = run::title(&entry.command, here.as_ref()).unwrap_or(title);
         Added {
             group: entry.group,
             item: Item {
