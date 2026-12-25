@@ -91,9 +91,14 @@ fn of_a_reference(line: &str) -> Option<Range<usize>> {
     }
     let after = line.len() - words.len() + words.find("]:")? + 2;
     let start = after + (line[after..].len() - line[after..].trim_start().len());
-    let end = line[start..].find(char::is_whitespace);
-    let end = end.map_or(line.len(), |end| start + end);
-    (start < end).then_some(start..end)
+    let range = match line[start..].strip_prefix('<') {
+        Some(inside) => start + 1..start + 1 + inside.find('>')?,
+        None => {
+            let end = line[start..].find(char::is_whitespace);
+            start..end.map_or(line.len(), |end| start + end)
+        }
+    };
+    (!range.is_empty()).then_some(range)
 }
 
 /// The addresses of a line.
@@ -390,7 +395,7 @@ mod tests {
             ("a [b](c.md) ![d](e.png \"t\")", vec!["c.md", "e.png"]),
             ("[a](<b c.md>) [d](e_(f).md)", vec!["b c.md", "e_(f).md"]),
             ("[![a](b.svg)](c.md)", vec!["b.svg", "c.md"]),
-            ("[a]: b.md \"t\"\n  [c]: <d>", vec!["b.md", "<d>"]),
+            ("[a]: b.md \"t\"\n  [c]: <d e>", vec!["b.md", "d e"]),
             ("[^1]: b.md\n[a](b c.md)\n[a](\n[a]()", vec![]),
             ("`[a](b)` ``c ` [a](b)`` \\[a\\](b) ` [a](c)", vec!["c"]),
             (
