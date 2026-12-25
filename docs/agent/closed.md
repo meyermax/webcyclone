@@ -403,7 +403,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
 | `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
 | `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
-| `git.log-push-up-to-here` | asks the person to confirm that a part of the branch is pushed | ask the person to do it in WebCyclone |
+| `git.log-push-up-to-here` | shows the person the window where a part of the branch is pushed | ask the person to do it in WebCyclone |
 | `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
 | `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
 | `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |

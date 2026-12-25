@@ -1,11 +1,15 @@
 //! What is done with a commit of the log (G8, docs/decisions/0197) on real repositories: Checkout Revision, a branch and a
-//! tag at a commit, Push All up to Here with its question, Rebase onto Selected Commit with its question and the way
+//! tag at a commit, Push All up to Here in the window Push Commits, Rebase onto Selected Commit with its question and the way
 //! back. The commit comes as the parameter `element`, as the log and its menu give it.
 
 use std::path::{Path, PathBuf};
 
-use webcyclone_builtin_git::history::{self, COMMIT_ACTIONS};
-use webcyclone_core::api::commands::Argument;
+use webcyclone_builtin_git::{
+    history::{self, COMMIT_ACTIONS},
+    push::{self, Destination, Order, Plan, rejected::UPDATE},
+    tags::WITH_A_BRANCH,
+};
+use webcyclone_core::{api::commands::Argument, testing::wait};
 
 use super::{
     branching::start_in,
@@ -171,55 +175,76 @@ fn up_to(branch: &str, commit: &str) -> Vec<Argument> {
     ]
 }
 
-/// G8, GT-96: Push All up to Here asks with what goes and what stays, and the commits after it stay here; pushed once
-/// more it has nothing to push.
+/// Push All up to Here: the key of the window that it opens.
+fn window_of_the_push(running: &Running, commit: &str) -> Option<String> {
+    asked(running);
+    running
+        .command(history::PUSH_UP_TO, element(commit))
+        .unwrap();
+    asked(running).into_iter().find_map(|line| {
+        let key = line.strip_prefix("open-view git.push-window ")?;
+        Some(key.strip_suffix(" with focus")?.to_owned())
+    })
+}
+
+fn plan(running: &Running, key: &str) -> Result<Plan, String> {
+    wait(push::source(&running.git).plan(key, None))
+}
+
+/// Push of the window.
+fn send(running: &Running, plan: Plan) -> String {
+    push::source(&running.git).push(Order {
+        up_to: plan.up_to(),
+        repository: plan.repository,
+        branch: plan.branch,
+        target: plan.goes.expect("a remote").target,
+    });
+    running.operated();
+    running.told().join("\n")
+}
+
+/// G8, GT-96: Push All up to Here shows the window Push Commits with the part of the branch, and the commits after it stay
+/// here, also when the tags go with a branch; pushed once more it has nothing to push.
 #[test]
 fn g8_gt96_the_branch_is_pushed_up_to_a_commit() {
     let fixture = Fixture::new();
     let (origin, work) = ahead(&fixture);
+    let third = id(&fixture, &work, "HEAD");
+    fixture.git(&work, &["tag", "-a", "-m", "One", "v1", "HEAD"]);
     fixture.commit(&work, "d.txt", "d\n", "fourth");
-    let third = id(&fixture, &work, "HEAD~1");
+    fixture.git(&work, &["tag", "-a", "-m", "Two", "v2", "HEAD"]);
     let short = &third[..8];
     let running = start_in(&fixture, &work, Start::default());
-    running
-        .command(history::PUSH_UP_TO, element(&third))
-        .unwrap();
-    assert_eq!(
-        asked(&running),
-        [format!(
-            "confirm git.confirm-push-up-to branch=main commit={short} upstream=origin/main later=1 count=2 -> \
-             git.push-up-to-confirmed branch=main commit={third}"
-        )]
-    );
-    assert_ne!(
-        id(&fixture, &origin, "main"),
-        third,
-        "not before the answer"
-    );
-    running
-        .confirmed(history::CONFIRM_PUSH_UP_TO, up_to("main", &third))
-        .unwrap();
-    assert_eq!(
-        running.the_told(),
-        format!("git.pushed-up-to: Pushed main up to {short} to origin/main. Commits pushed: 2")
-    );
+    running.host.settings.set(WITH_A_BRANCH, "current");
+    let key = window_of_the_push(&running, &third);
+    assert_eq!(key, Some(format!("main..{third}")));
+    // By any name that git knows.
+    assert_eq!(window_of_the_push(&running, "HEAD~1"), key);
+    let key = key.unwrap();
+    let part = plan(&running, &key).unwrap();
+    let subjects = part.commits.iter().map(|commit| commit.subject.as_str());
+    assert_eq!(subjects.collect::<Vec<_>>(), ["third", "second"]);
+    assert_eq!((part.stays, part.tip.to_string()), (Some(1), third.clone()));
+    assert!(part.can_push());
+    let told = send(&running, part);
+    let pushed =
+        format!("git.pushed-up-to: Pushed main up to {short} to origin/main. Commits pushed: 2");
+    assert!(told.contains(&pushed), "{told}");
     assert_eq!(id(&fixture, &origin, "main"), third);
-    let already =
-        format!("git.pushed-up-to-already: Nothing to push: origin/main has {short} already");
-    running
-        .command(history::PUSH_UP_TO, element(&third))
-        .unwrap();
-    assert_eq!(running.the_told(), already);
-    assert!(asked(&running).is_empty());
-    // Pushed by somebody while the question was open.
-    running
-        .confirmed(history::CONFIRM_PUSH_UP_TO, up_to("main", &third))
-        .unwrap();
-    assert_eq!(running.the_told(), already);
+    assert_eq!(fixture.git(&origin, &["tag", "--list"]), "v1");
+
+    let there = plan(&running, &key).unwrap();
+    assert!(!there.can_push() && there.commits.is_empty());
+    // An earlier one, which the server has with the ones after it: nothing is wrong with that.
+    let first = id(&fixture, &work, "HEAD~3");
+    let earlier = plan(&running, &format!("main..{first}")).unwrap();
+    assert_eq!(earlier.goes.as_ref().unwrap().behind, 0);
+    assert!(!earlier.can_push());
+    assert_eq!(earlier.stays, Some(3));
 }
 
 /// G8, GT-96: a branch the server does not have is made there and becomes the upstream; the server that went another way
-/// refuses, as a push does.
+/// refuses, and no update is offered: it would make the commit another one.
 #[test]
 fn g8_gt96_a_new_branch_of_the_server_and_a_refusal() {
     let fixture = Fixture::new();
@@ -228,21 +253,11 @@ fn g8_gt96_a_new_branch_of_the_server_and_a_refusal() {
     let second = id(&fixture, &work, "HEAD~1");
     let short = &second[..8];
     let running = start_in(&fixture, &work, Start::default());
-    running
-        .command(history::PUSH_UP_TO, element(&second))
-        .unwrap();
+    let key = window_of_the_push(&running, &second).unwrap();
+    let part = plan(&running, &key).unwrap();
+    assert!(part.goes.as_ref().unwrap().is_new);
     assert_eq!(
-        asked(&running),
-        [format!(
-            "confirm git.confirm-push-up-to-new branch=topic commit={short} upstream=origin/topic later=1 -> \
-             git.push-up-to-confirmed branch=topic commit={second}"
-        )]
-    );
-    running
-        .confirmed(history::CONFIRM_PUSH_UP_TO_NEW, up_to("topic", &second))
-        .unwrap();
-    assert_eq!(
-        running.the_told(),
+        send(&running, part),
         format!("git.pushed-up-to-new: Pushed topic up to {short} to the new branch origin/topic")
     );
     assert_eq!(id(&fixture, &origin, "topic"), second);
@@ -259,16 +274,18 @@ fn g8_gt96_a_new_branch_of_the_server_and_a_refusal() {
     fixture.git(&other, &["push", "-q"]);
     fixture.git(&work, &["switch", "-q", "main"]);
     running.settled();
-    running
-        .confirmed(history::CONFIRM_PUSH_UP_TO, up_to("main", &second))
-        .unwrap();
-    let told = running.the_told();
+    running.host.settings.set(UPDATE, "rebase");
+    let key = window_of_the_push(&running, &second).unwrap();
+    let part = plan(&running, &key).unwrap();
+    let before = id(&fixture, &work, "main");
+    let told = send(&running, part);
     assert!(told.starts_with("git.failed.fetch-first: "), "{told}");
     assert_ne!(id(&fixture, &origin, "main"), second);
+    assert_eq!(id(&fixture, &work, "main"), before, "nothing is rebased");
 }
 
-/// G8, GT-96: why nothing is asked: a commit of another branch, HEAD on no branch, no remote, a push that the
-/// configuration sends elsewhere.
+/// G8, GT-96: why there is no window: a commit of another branch, HEAD on no branch. A repository without a remote, and a
+/// push that the configuration sends elsewhere, have it, and it sends nothing until the person names a branch there.
 #[test]
 fn g8_gt96_when_there_is_nothing_to_push_up_to() {
     let fixture = Fixture::new();
@@ -279,42 +296,43 @@ fn g8_gt96_when_there_is_nothing_to_push_up_to() {
     let short = &of_the_topic[..8];
     fixture.git(&work, &["switch", "-q", "main"]);
     let running = start_in(&fixture, &work, Start::default());
-    let push = || {
-        running
-            .command(history::PUSH_UP_TO, element(&of_the_topic))
-            .unwrap();
-        assert!(asked(&running).is_empty());
-        running.the_told()
-    };
+    assert_eq!(window_of_the_push(&running, &of_the_topic), None);
     assert_eq!(
-        push(),
+        running.the_told(),
         format!(
             "git.not-on-the-branch: {short} is not a commit of the current branch main, so nothing up to it can be \
              pushed"
         )
     );
+    // The branch lost the commit while the window was open.
+    let gone = plan(&running, &format!("main..{of_the_topic}"));
+    assert_eq!(gone.unwrap_err(), "the commit is not on the branch");
+
     fixture.git(&work, &["switch", "-q", "topic"]);
     fixture.git(&work, &["config", "push.default", "nothing"]);
     running.settled();
-    assert_eq!(
-        push(),
-        format!(
-            "git.push-up-to-configured: Your configuration of Git says where a push to origin goes, so a part of the \
-             branch is not pushed from here. Push it in a terminal: git push origin {short}:refs/heads/<branch>"
-        )
-    );
+    let key = window_of_the_push(&running, &of_the_topic).unwrap();
+    let configured = plan(&running, &key).unwrap();
+    assert!(configured.goes.as_ref().unwrap().target.as_configured);
+    assert!(!configured.can_push());
+    let to = Destination {
+        remote: "origin".into(),
+        branch: "topic".into(),
+    };
+    let named = wait(push::source(&running.git).plan(&key, Some(to))).unwrap();
+    assert!(named.can_push());
+
     fixture.git(&work, &["switch", "-q", "--detach"]);
     running.settled();
+    assert_eq!(window_of_the_push(&running, &of_the_topic), None);
     assert_eq!(
-        push(),
+        running.the_told(),
         "git.no-branch-to-push: HEAD is not on a branch, so there is nothing to push. Create a branch first"
     );
     let alone = three(&fixture);
     let without = start_in(&fixture, &alone, Start::default());
-    without
-        .command(history::PUSH_UP_TO, element("HEAD"))
-        .unwrap();
-    assert!(without.the_told().starts_with("git.no-remote: "));
+    let key = window_of_the_push(&without, "HEAD").unwrap();
+    assert_eq!(plan(&without, &key).unwrap().goes, None);
 }
 
 /// Two commits of `topic` from "first", and `main` two commits ahead of it.

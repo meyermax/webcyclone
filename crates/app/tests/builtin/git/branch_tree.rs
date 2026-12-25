@@ -295,6 +295,7 @@ fn ui24_push_of_a_branch_that_is_not_the_current_one() {
         repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.expect("a remote").target,
+        up_to: None,
     });
     running.operated();
     assert_eq!(

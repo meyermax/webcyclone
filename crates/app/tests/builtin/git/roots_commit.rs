@@ -247,6 +247,7 @@ fn g51_gt179_a_push_that_is_refused_is_named() {
         repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.unwrap().target,
+        up_to: None,
     };
     let own = order(wait(source.plan("", None)).unwrap());
     let mut there = order(wait(source.beside()).remove(0));

@@ -33,10 +33,11 @@ use crate::{
     Git,
     actions::text,
     branch_tree::TAG,
-    branches::{Branches, LOCAL, PushTarget, check_name, cleaned},
+    branches::{Branches, PushTarget, check_name, cleaned},
     failure::{Failure, Reason},
     log::ObjectId,
     operations::{Operation, Told},
+    push::Order,
     report::{Pushed, push_report},
     repository::ReadError,
     run::Access,
@@ -788,7 +789,7 @@ impl Git {
     pub(crate) async fn push_the_tags_too(
         &self,
         operation: &Operation,
-        branch: &str,
+        order: &Order,
         target: &PushTarget,
     ) {
         let way = match self.host.settings.get(WITH_A_BRANCH.into()) {
@@ -796,7 +797,8 @@ impl Git {
             _ => return,
         };
         let remote = target.remote.as_str();
-        let what = format!("{LOCAL}{branch}:{}", target.branch);
+        // The same commits again: of a part of a branch the later ones stay here.
+        let what = format!("{}:{}", order.source(), target.branch);
         let words = match way.as_str() {
             "current" => [
                 "push",

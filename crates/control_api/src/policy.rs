@@ -1301,7 +1301,7 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.log-push-up-to-here",
-        "asks the person to confirm that a part of the branch is pushed",
+        "shows the person the window where a part of the branch is pushed",
         ASK,
     ),
     asks(

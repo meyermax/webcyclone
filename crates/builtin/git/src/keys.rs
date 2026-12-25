@@ -131,7 +131,6 @@ pub const WRITES: &[&str] = &[
     history::NEW_TAG,
     history::CREATE_TAG,
     history::PUSH_UP_TO,
-    history::PUSH_UP_TO_CONFIRMED,
     history::REBASE_ONTO,
     history::REBASE_ONTO_CONFIRMED,
     history::GO_BACK,

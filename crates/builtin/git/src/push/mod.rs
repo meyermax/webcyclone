@@ -33,6 +33,39 @@ pub fn source(git: &Arc<crate::Git>) -> Arc<dyn PushSource> {
     Arc::new(source::GitPush(git.clone()))
 }
 
+/// What a push is about: a local branch, or the part of it up to a commit (G8, GT-96).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    /// Short; empty for the current one.
+    pub branch: String,
+    pub up_to: Option<ObjectId>,
+}
+
+impl About {
+    /// The key of a tab of the window: `main`, or `main..<commit>`. No name of a branch has two dots.
+    pub fn of(key: &str) -> Self {
+        let parts = key.split_once("..");
+        let part = parts.and_then(|(branch, commit)| Some((branch, commit.parse().ok()?)));
+        match part {
+            Some((branch, commit)) => Self {
+                branch: branch.to_owned(),
+                up_to: Some(commit),
+            },
+            None => Self {
+                branch: key.to_owned(),
+                up_to: None,
+            },
+        }
+    }
+
+    pub fn key(&self) -> String {
+        match self.up_to {
+            Some(commit) => format!("{}..{commit}", self.branch),
+            None => self.branch.clone(),
+        }
+    }
+}
+
 /// How many commits the window lists: a first push of an old repository has all of them.
 pub const LIMIT: usize = 1_000;
 
@@ -83,8 +116,10 @@ pub struct Plan {
     pub repository: Option<PathBuf>,
     /// The local branch, short.
     pub branch: String,
-    /// The commit it is at.
+    /// The commit it is at, or the one that the push goes up to.
     pub tip: ObjectId,
+    /// How many commits of the branch after `tip` stay here; `None`: the push is of the whole branch.
+    pub stays: Option<usize>,
     /// `None`: the repository has no remote.
     pub goes: Option<Goes>,
     /// The newest first.
@@ -106,8 +141,16 @@ impl Plan {
     /// Whether there is something to send: a commit, a new branch, or what git itself decides.
     pub fn can_push(&self) -> bool {
         self.goes.as_ref().is_some_and(|goes| {
-            goes.is_new || goes.target.as_configured || !self.commits.is_empty()
+            // Git sends a whole branch where the configuration says, and no part of it.
+            let as_git_decides = goes.target.as_configured && self.stays.is_none();
+            let is_named = !goes.target.as_configured;
+            as_git_decides || is_named && (goes.is_new || !self.commits.is_empty())
         })
+    }
+
+    /// The commit that the push goes up to, when it is not of the whole branch.
+    pub fn up_to(&self) -> Option<ObjectId> {
+        self.stays.map(|_| self.tip)
     }
 }
 
@@ -119,6 +162,26 @@ pub struct Order {
     /// The local branch, short.
     pub branch: String,
     pub target: PushTarget,
+    /// The commits of the branch up to this one; `None`: all of them.
+    pub up_to: Option<ObjectId>,
+}
+
+impl Order {
+    /// What git is given to send: the branch, or the commit it goes up to.
+    pub(crate) fn source(&self) -> String {
+        match self.up_to {
+            Some(commit) => commit.to_string(),
+            None => format!("{LOCAL}{}", self.branch),
+        }
+    }
+
+    /// What is pushed, as the person reads it: `main`, or `main (0123abcd)`.
+    pub fn shown(&self) -> String {
+        match self.up_to {
+            Some(commit) => format!("{} ({})", self.branch, commit.to_hex_with_len(8)),
+            None => self.branch.clone(),
+        }
+    }
 }
 
 /// The files that the window shows: of one commit, or of all from the oldest one to the newest.
@@ -130,13 +193,9 @@ pub struct Range {
 
 /// What the window reads through: the plugin, or a source of a test.
 pub trait PushSource: Send + Sync {
-    /// What a push of the branch sends: the current one for an empty name; to the destination that the person named, or
-    /// where Push goes by itself.
-    fn plan(
-        &self,
-        branch: &str,
-        to: Option<Destination>,
-    ) -> BoxFuture<'static, Result<Plan, String>>;
+    /// What a push sends: of the branch or of the part of it that the key of a tab says ([`About`]); to the destination
+    /// that the person named, or where Push goes by itself.
+    fn plan(&self, key: &str, to: Option<Destination>) -> BoxFuture<'static, Result<Plan, String>>;
 
     /// The files that differ between the first parent of the oldest commit and the newest one, by their paths.
     fn files(&self, range: Range) -> BoxFuture<'static, Result<Vec<ChangedFile>, String>>;
@@ -166,23 +225,29 @@ pub trait PushSource: Send + Sync {
     fn news(&self) -> &Arc<LogState>;
 }
 
-/// Reads what a push of `branch` (short) sends.
+/// Reads what a push of a branch, or of a part of it, sends.
 pub(crate) fn plan(
     repository: &gix::Repository,
-    branch: &str,
+    About { branch, up_to }: &About,
     to: Option<&Destination>,
 ) -> Read<Plan> {
-    let tip = repository
+    let branch = branch.as_str();
+    let end = repository
         .find_reference(format!("{LOCAL}{branch}").as_str())
         .map_err(ReadError::of)?
         .peel_to_id()
         .map_err(ReadError::of)?
         .detach();
+    let (tip, stays) = match up_to {
+        Some(commit) => (*commit, Some(after(repository, *commit, end)?)),
+        None => (end, None),
+    };
     let Some(target) = target(repository, branch, to)? else {
         return Ok(Plan {
             repository: None,
             branch: branch.to_owned(),
             tip,
+            stays,
             goes: None,
             commits: Vec::new(),
             more: false,
@@ -197,6 +262,8 @@ pub(crate) fn plan(
     };
     let (commits, more) = outgoing(repository, tip, hidden)?;
     let behind = match there {
+        // The server has the commit already, with the ones after it.
+        Some(_) if up_to.is_some() && commits.is_empty() => 0,
         Some(there) if there != tip => {
             let counts = repository.ahead_behind_counts(tip, there);
             counts.map_or(0, |counts| counts.behind)
@@ -208,6 +275,7 @@ pub(crate) fn plan(
         repository: None,
         branch: branch.to_owned(),
         tip,
+        stays,
         oldest: oldest(repository, tip, &commits)?,
         commits,
         more,
@@ -220,6 +288,16 @@ pub(crate) fn plan(
             target,
         }),
     })
+}
+
+/// How many commits a branch has after one of its own; an error when the commit is not on the branch.
+fn after(repository: &gix::Repository, commit: ObjectId, end: ObjectId) -> Read<usize> {
+    let counts = repository.ahead_behind_counts(end, commit);
+    let counts = counts.map_err(ReadError::of)?;
+    match counts.behind {
+        0 => Ok(counts.ahead),
+        _ => Err(ReadError("the commit is not on the branch".into())),
+    }
 }
 
 /// The files of a range ([`PushSource::files`]).
@@ -336,5 +414,25 @@ fn oldest(
             Some(parent) if listed.contains(&parent) => oldest = parent,
             _ => return Ok(Some(oldest)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// G8, GT-96: the key of a tab says the branch and the commit that the push goes up to.
+    #[test]
+    fn g8_gt96_the_key_of_a_part_of_a_branch() {
+        let commit = ObjectId::from_bytes_or_panic(&[7; 20]);
+        for branch in ["", "main", "card/pay.v1"] {
+            for up_to in [None, Some(commit)] {
+                let branch = branch.to_owned();
+                let about = About { branch, up_to };
+                assert_eq!(About::of(&about.key()), about, "{about:?}");
+            }
+        }
+        // Not a commit: git has no such branch, and says so.
+        assert_eq!(About::of("main..next").branch, "main..next");
     }
 }

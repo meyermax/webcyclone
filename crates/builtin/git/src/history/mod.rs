@@ -51,7 +51,7 @@ use crate::{
     branches::{self, Branches, LOCAL, NameProblem, PushTarget, REMOTE},
     failure::{Failure, Reason},
     operations::{Operation, Told},
-    report::{self, Pushed},
+    push::About,
     repository::Head,
     run::{Access, GitRun},
 };
@@ -80,9 +80,6 @@ pub const COMMIT_ACTIONS: [&str; 9] = [
 pub const NEW_TAG_NAME: &str = "git.new-tag-name";
 pub const CREATE_TAG: &str = "git.create-tag";
 /// The questions and their commands.
-pub const CONFIRM_PUSH_UP_TO: &str = "git.confirm-push-up-to";
-pub const CONFIRM_PUSH_UP_TO_NEW: &str = "git.confirm-push-up-to-new";
-pub const PUSH_UP_TO_CONFIRMED: &str = "git.push-up-to-confirmed";
 pub const CONFIRM_REBASE_ONTO: &str = "git.confirm-rebase-onto";
 pub const CONFIRM_REBASE_ONTO_PUSHED: &str = "git.confirm-rebase-onto-pushed";
 pub const REBASE_ONTO_CONFIRMED: &str = "git.rebase-onto-confirmed";
@@ -109,11 +106,6 @@ pub enum Step {
     /// A tag without a message.
     Tag {
         name: String,
-        commit: String,
-    },
-    /// The branch goes to where Push would push it, up to the commit.
-    PushUpTo {
-        branch: String,
         commit: String,
     },
     /// The current branch onto the commit.
@@ -163,10 +155,6 @@ pub struct Rewritten {
 }
 
 impl Step {
-    pub(crate) fn is_of_the_network(&self) -> bool {
-        matches!(self, Self::PushUpTo { .. })
-    }
-
     pub(crate) fn changes_the_work_tree(&self) -> bool {
         match self {
             Self::Checkout { .. }
@@ -178,7 +166,7 @@ impl Step {
             Self::Reset { way, .. } | Self::GoBack(Rewritten { way, .. }) => {
                 way.changes_the_work_tree()
             }
-            Self::Tag { .. } | Self::PushUpTo { .. } | Self::Undo { .. } => false,
+            Self::Tag { .. } | Self::Undo { .. } => false,
         }
     }
 
@@ -189,7 +177,6 @@ impl Step {
                 Message::new("progress.checkout").with(BRANCH, shown(commit))
             }
             Self::Tag { name, .. } => Message::new("progress.tag").with("tag", name.as_str()),
-            Self::PushUpTo { .. } => Message::new("progress.push"),
             Self::RebaseOnto { commit } => {
                 Message::new("progress.rebase").with(BRANCH, shown(commit))
             }
@@ -270,12 +257,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             &[("text", true), (COMMIT, false)],
         ),
         command(
-            PUSH_UP_TO_CONFIRMED,
-            "commands.push-up-to-confirmed",
-            None,
-            &[(BRANCH, true), (COMMIT, true)],
-        ),
-        command(
             REBASE_ONTO_CONFIRMED,
             "commands.rebase-onto-confirmed",
             None,
@@ -289,20 +270,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             command: CREATE_TAG.into(),
         }
         .into(),
-        confirmation(
-            CONFIRM_PUSH_UP_TO,
-            "history.push-up-to.title",
-            "history.push-up-to.question",
-            "history.push-up-to.button",
-            PUSH_UP_TO_CONFIRMED,
-        ),
-        confirmation(
-            CONFIRM_PUSH_UP_TO_NEW,
-            "history.push-up-to.title",
-            "history.push-up-to.question-new",
-            "history.push-up-to.button",
-            PUSH_UP_TO_CONFIRMED,
-        ),
         confirmation(
             CONFIRM_REBASE_ONTO,
             "history.rebase-onto.title",
@@ -395,11 +362,6 @@ const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
         Severity::Information,
     ),
     (
-        "git.push-up-to-configured",
-        "outcomes.push-up-to-configured",
-        Severity::Warning,
-    ),
-    (
         "git.not-on-the-branch",
         "outcomes.not-on-the-branch",
         Severity::Warning,
@@ -466,9 +428,7 @@ impl Git {
             return Some(shown);
         }
         let of = match command {
-            CREATE_TAG | PUSH_UP_TO_CONFIRMED | REBASE_ONTO_CONFIRMED | file::GET_CONFIRMED => {
-                COMMIT
-            }
+            CREATE_TAG | REBASE_ONTO_CONFIRMED | file::GET_CONFIRMED => COMMIT,
             GO_BACK => {
                 let rewritten = self.branching.rewritten().clone();
                 return Some(match rewritten {
@@ -540,8 +500,7 @@ impl Git {
                 let typed = text(arguments, "text").unwrap_or_default();
                 self.create_tag(typed, commit).await
             }
-            PUSH_UP_TO => self.ask_to_push_up_to(commit).await,
-            PUSH_UP_TO_CONFIRMED => self.step(Step::PushUpTo { branch, commit }),
+            PUSH_UP_TO => self.show_push_up_to(commit).await,
             REBASE_ONTO => self.ask_to_rebase_onto(commit).await,
             _ => match self.current_branch() {
                 Some(current) if current == branch => self.step(Step::RebaseOnto { commit }),
@@ -644,73 +603,24 @@ impl Git {
         }
     }
 
-    /// Push All up to Here: what goes where, asked before it goes.
-    async fn ask_to_push_up_to(&self, commit: String) -> Result<(), ApiError> {
+    /// Push All up to Here: the window Push Commits for the part of the current branch.
+    async fn show_push_up_to(&self, commit: String) -> Result<(), ApiError> {
         let Some(branch) = self.current_branch() else {
             return self.say("git.no-branch-to-push");
         };
-        let step = Step::PushUpTo {
-            branch: branch.clone(),
-            commit: commit.clone(),
-        };
-        match self.about_push_up_to(&branch, &commit).await {
-            Ok(Err(told)) => self.tell(told),
-            Err(failure) => self.tell(self.failed(&failure, &Operation::History(step))),
-            Ok(Ok((question, texts))) => {
-                let arguments = vec![Argument::new(BRANCH, branch), Argument::new(COMMIT, commit)];
-                return self.host.dialogs.confirm(question.into(), texts, arguments);
-            }
-        }
-        Ok(())
-    }
-
-    /// The question of the push, or why there is nothing to push.
-    async fn about_push_up_to(
-        &self,
-        branch: &str,
-        commit: &str,
-    ) -> Result<Result<(&'static str, Vec<MessageArgument>), Told>, Failure> {
         let tip = format!("{LOCAL}{branch}");
-        if self.count(&[commit, &format!("^{tip}")]).await? > 0 {
-            return Ok(Err(Told::new("git.not-on-the-branch")
-                .with(BRANCH, branch)
-                .with(COMMIT, shown(commit))));
-        }
-        let Some(target) = self.target_of(branch).await? else {
-            return Ok(Err(Told::new("git.no-remote")));
+        // Out of the branch, the full id of the commit, whatever the command was given.
+        let up_to = match self.count(&[&commit, &format!("^{tip}")]).await {
+            Ok(0) => self.commit_named(commit.clone()).await,
+            _ => None,
         };
-        if target.as_configured {
-            return Ok(Err(Told::new("git.push-up-to-configured")
-                .with("remote", target.remote)
-                .with(COMMIT, shown(commit))));
+        let up_to = up_to.and_then(|commit| commit.parse().ok());
+        if up_to.is_none() {
+            let told = Told::new("git.not-on-the-branch").with(BRANCH, branch);
+            self.tell(told.with(COMMIT, shown(&commit)));
+            return Ok(());
         }
-        let later = self
-            .count(&[&tip, &format!("^{commit}")])
-            .await?
-            .to_string();
-        let there = format!("{REMOTE}{}", target.shown);
-        let known = self.commit_named(there.clone()).await;
-        let mut texts = vec![
-            (BRANCH, branch.to_owned()),
-            (COMMIT, shown(commit).to_owned()),
-            ("upstream", target.shown.clone()),
-            ("later", later),
-        ];
-        let question = match known {
-            None => CONFIRM_PUSH_UP_TO_NEW,
-            Some(_) => {
-                let count = self.count(&[commit, &format!("^{there}")]).await?;
-                if count == 0 {
-                    return Ok(Err(Told::new("git.pushed-up-to-already")
-                        .with(COMMIT, shown(commit))
-                        .with("upstream", target.shown)));
-                }
-                texts.push(("count", count.to_string()));
-                CONFIRM_PUSH_UP_TO
-            }
-        };
-        let texts: Vec<(&str, &str)> = texts.iter().map(|(name, it)| (*name, &**it)).collect();
-        Ok(Ok((question, words(&texts))))
+        self.show_push_of(&About { branch, up_to })
     }
 
     /// Rebase onto Selected Commit: what is made anew, asked before it is.
@@ -790,7 +700,6 @@ impl Git {
                         .with(COMMIT, shown(commit))
                 })
             }
-            Step::PushUpTo { branch, commit } => self.push_up_to(operation, branch, commit).await,
             Step::RebaseOnto { commit } => self.rebase_onto_commit(operation, commit).await,
             Step::Pick { pick, commits } => self.pick(operation, *pick, commits).await,
             Step::Reset { commit, way } => self.reset(operation, commit, *way).await,
@@ -810,46 +719,6 @@ impl Git {
     ) -> Result<crate::run::Output, Failure> {
         let arguments = arguments.iter().map(|it| (*it).to_owned()).collect();
         self.run_git(operation, Access::Write, arguments).await
-    }
-
-    async fn push_up_to(
-        &self,
-        operation: &Operation,
-        branch: &str,
-        commit: &str,
-    ) -> Result<Told, Failure> {
-        let Some(target) = self.target_of(branch).await? else {
-            return Ok(Told::new("git.no-remote"));
-        };
-        let what = format!("{commit}:{}", target.branch);
-        let remote = target.remote.as_str();
-        let arguments = ["push", "--porcelain", "--progress", remote, what.as_str()];
-        let arguments = arguments.map(str::to_owned).to_vec();
-        let output = self.run_git(operation, Access::Network, arguments).await?;
-        if target.set_upstream {
-            // `git push -u` takes only a branch. The push is done: without the upstream it stays so.
-            let upstream = format!("--set-upstream-to={}", target.shown);
-            let _ = self.git(operation, &["branch", &upstream, branch]).await;
-        }
-        let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
-        let mut pushed = pushed.into_iter();
-        let pushed = pushed.find(|(reference, _)| *reference == target.branch);
-        let outcome = |id: &'static str| {
-            Told::new(id)
-                .with(BRANCH, branch)
-                .with(COMMIT, shown(commit))
-                .with("upstream", target.shown.as_str())
-        };
-        Ok(match pushed.map(|(_, pushed)| pushed) {
-            Some(Pushed::Created) => outcome("git.pushed-up-to-new"),
-            Some(Pushed::UpToDate) => outcome("git.pushed-up-to-already"),
-            Some(Pushed::FastForward { old, new }) => {
-                let count = self.count_commits(old, new).await;
-                let count = count.map_or_else(|| "?".into(), |count| count.to_string());
-                outcome("git.pushed-up-to").with("count", count)
-            }
-            _ => outcome("git.pushed-up-to").with("count", "?"),
-        })
     }
 
     async fn rebase_onto_commit(
