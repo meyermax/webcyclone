@@ -289,7 +289,7 @@ mod tests {
         };
         put_caret(&mut rt, text.find("a == 2").unwrap());
         choose(&mut rt, "Add Braces");
-        let after = "export const a = 1;\nif (a == 2) {\n  b();\n}\n";
+        let after = "export const a = 1;\nif (a == 2) {\n    b();\n}\n";
         wait_until(&mut rt, "the braces", |s| has(s, after));
         settle(&mut rt, 2);
         press_keys(&mut rt, "cmd-z");
