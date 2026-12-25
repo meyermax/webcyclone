@@ -221,6 +221,11 @@ mod tests {
             ],
         };
         assert_eq!(read(answer, true), Some(Own::Completions(expected)));
+        // What is said of a match may have commas in it.
+        let Some(Own::Completions(said)) = read("key;C;g;g;w,go,one, two,three", true) else {
+            panic!("no completions");
+        };
+        assert_eq!(said.matches, [of(Kind::Word, "go", "one, two,three")]);
         let none = Completions::default();
         assert_eq!(read("key;C;;", true), Some(Own::Completions(none)));
     }
