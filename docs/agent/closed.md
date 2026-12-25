@@ -116,6 +116,12 @@ And every command `external-tools.run-…`: it starts a program that the person 
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-selected-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-selected-relative-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-as-patch` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-patch-of-file` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-patch-of-commit` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.apply-patch-from-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.compare-with-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -301,11 +307,41 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.stash` | opens a field where a person types | git.stash-create with `text`, the message |
 | `git.unstash` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
 | `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
-| `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
+| `git.stash-drop` | asks the person to confirm that a stash is dropped | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
-| `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
+| `git.rollback-chosen` | rolls back the files a person checked in the window Commit | ask the person to do it in WebCyclone |
+| `git.delete-selected` | asks the person to confirm that files go to the Trash | ask the person to do it in WebCyclone |
+| `git.add-file` | adds new files to git, and asks the person about the ones the repository ignores | run git add in a terminal |
+| `git.add-selected` | adds the files a person selected in the window Commit, and asks about the ones the repository ignores | run git add in a terminal |
+| `git.message-history` | opens a list where a person chooses | git.use-message with `text`, the message |
+| `git.amend-earlier` | opens a list where a person chooses | git.amend-this with `commit`, its id |
+| `git.toggle-hooks` | turns off the hooks that check the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-imports` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-format` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-errors` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-notes` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, then git.commit |
+| `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | git.commit |
+| `git.drop-shelved` | asks the person to confirm that shelved changes are dropped | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
+| `git.save-to-shelf` | copies the files a person checked in the window Commit, or opens a field where a person types the name | git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line |
+| `git.rename-shelved` | opens a field where a person types | git.rename-shelved-to with `text`, the name, and `stash`, its id |
+| `git.branch-from-shelved` | opens a field where a person types | git.branch-from-stash with `text`, the name of the branch, and `stash`, its id |
+| `git.drop-unshelved` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
+| `git.clear-stashes` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
+| `git.stash-with-untracked` | opens a field where a person types | git.stash-create with `text`, the message, and `untracked`, true |
+| `git.stash-keep-index` | opens a field where a person types | git.stash-create with `text`, the message, and `keep-index`, true |
+| `git.new-changelist` | opens a field where a person types | git.create-changelist with `text`, the name, and `paths`, one a line |
+| `git.edit-changelist` | opens a field where a person types | git.rename-changelist with `text`, the name, and `list`, its number |
+| `git.move-to-changelist` | opens a list where a person chooses | git.move-files-to-changelist with `list`, its number, and `paths`, one a line |
+| `git.create-patch` | opens a field where a person types | run git diff in a terminal |
+| `git.create-patch-of-file` | opens a field where a person types | run git diff in a terminal |
+| `git.create-patch-of-commit` | opens a field where a person types | run git format-patch in a terminal |
+| `git.create-patch-as` | writes a file where a person said | run git diff in a terminal |
+| `git.apply-patch` | opens a field where a person types | run git apply in a terminal |
+| `git.apply-patch-from` | opens a list where a person chooses | run git apply in a terminal |
+| `git.apply-chosen-patch` | applies the files of a patch that a person checked | run git apply in a terminal |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
 | `git.skip-commit` | asks the person to confirm that a commit is left out of a rebase | ask the person to do it in WebCyclone |
@@ -414,6 +450,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
+| `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |
