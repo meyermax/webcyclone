@@ -26,9 +26,10 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 /// Whether the person lets an agent hear it (`agent.share-selection` of the plugin `agent`).
 pub const SETTING: &str = "agent.share-selection";
 
-/// A longer selection is named by its lines only: the agent reads the file itself.
+/// A longer selection is named by its lines only: the agent reads the file itself. Claude Code takes 10,000 characters of a
+/// hook, the words around the selection too, and puts more than that into a file.
 const MOST_LINES: usize = 200;
-const MOST_BYTES: usize = 16 * 1024;
+const MOST_BYTES: usize = 8 * 1024;
 
 /// Prints what the agent hears about an event; an event of another version of the folder is nothing.
 pub fn run(data_dir: &Path, target: &Target, event: &str) {
