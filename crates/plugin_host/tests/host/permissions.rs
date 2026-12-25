@@ -392,6 +392,15 @@ fn permission_pairs() -> Vec<Pair> {
             ),
         ),
         pair(
+            "project.read-times",
+            (nothing, "project.read-times|src", NOT_GRANTED),
+            (
+                reads_project,
+                "project.read-times|src",
+                Expect::Is("ok:[\"b.ts\"]"),
+            ),
+        ),
+        pair(
             "documents.open-documents",
             (nothing, "documents.open-documents", Expect::Is("ok:[]")),
             (
