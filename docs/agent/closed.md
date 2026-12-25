@@ -59,6 +59,9 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.do-refactor` | is the button of the preview of a refactoring that a person looks at | edit the files yourself |
 | `editor.cancel-refactoring` | is the button of the preview of a refactoring that a person looks at | leave the preview to the person |
 | `editor.delete-file` | asks the person whether to move a file or a directory of the project to the Trash | ask the person to delete it in the window Project |
+| `scratches.rename-as` | gives a scratch file of the person another name | ask the person to do it in WebCyclone |
+| `scratches.move-as` | makes a scratch file of the person a file of the project | ask the person to do it in WebCyclone |
+| `scratches.delete` | asks the person whether to move a scratch file to the Trash | ask the person to do it in WebCyclone |
 | `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
 | `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
 | `editor.delete-symbol` | deletes what the code declares, as the dialog Safe Delete of a person says | edit the files yourself |
@@ -156,6 +159,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
+| `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `scratches.rename` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `scratches.move-to-project` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
