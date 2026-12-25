@@ -511,7 +511,7 @@ fn is_secret_name(name: &str) -> bool {
 }
 
 /// The name and the password of every address: `https://name:password@host/…` is `https://***@host/…`.
-fn mask_addresses(text: &str) -> String {
+pub(crate) fn mask_addresses(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("://") {

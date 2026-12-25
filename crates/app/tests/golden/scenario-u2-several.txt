@@ -967,6 +967,25 @@
                   "states": [
                     "disabled"
                   ],
+                  "key": "tool-window-menu-item-project-tree.project-tests.run-row",
+                  "name": "Run Tests",
+                  "role": "menu-item"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "tool-window-menu-item-project-tree.project-tests.cover-row",
+                  "name": "Run Tests with Coverage",
+                  "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
                   "children": [
                     {
                       "states": [
