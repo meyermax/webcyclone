@@ -13,6 +13,7 @@
 //! - [`marks`], [`blocks`] and [`integration`]: where the commands of the shell are in its output, their folding, and the
 //!   scripts that make the shell say it;
 //! - [`links`]: paths and links in the text of the screen;
+//! - [`frames`]: the frames of a stack trace in the output, and a trace from the clipboard;
 //! - [`shell`]: what the shell of a new tab is;
 //! - [`sessions`]: what else a tab may run, another shell or `ssh`, and the list to choose it from;
 //! - [`settings`]: the shell, the font and Option as Meta of the settings (step 11 of stage 3);
@@ -24,6 +25,7 @@
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
 pub mod blocks;
+pub mod frames;
 pub mod integration;
 pub mod kept;
 pub mod limits;
@@ -49,12 +51,14 @@ use webcyclone_plugin_api::{
     BoxFuture, Handlers, Host, Plugin, VERSION,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
     dialogs::TextPrompt,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     native_views::EditorView,
+    notifications::Notification,
     pick_list_handler::PickListHandler,
     pick_lists::{PickAnchor, PickItem, PickList},
     processes::{Process, ProcessCommand},
@@ -114,6 +118,18 @@ pub const TAB: &str = "tab";
 /// at, else the one of the selection, else the last one in sight.
 pub const PREVIOUS_COMMAND: &str = "terminal.previous-command";
 pub const NEXT_COMMAND: &str = "terminal.next-command";
+/// The output stops and goes on, and its end comes into sight (R6).
+pub const PAUSE: &str = "terminal.pause-output";
+pub const SCROLL_TO_END: &str = "terminal.scroll-to-end";
+/// Up and Down the Stack Trace: the frames in the output, each opens in the editor (R19, [`frames`]). They have no keys of
+/// their own: Next Occurrence of the core, whose keys go through every list of places, runs them, also from the editor
+/// that the frame before opened in.
+pub const PREVIOUS_FRAME: &str = "terminal.previous-frame";
+pub const NEXT_FRAME: &str = "terminal.next-frame";
+/// Analyze Stack Trace…: the text on the clipboard in a tab with its links.
+pub const ANALYZE: &str = "terminal.analyze-stack-trace";
+/// The clipboard has no text.
+const NOTHING_TO_ANALYZE: &str = "terminal.nothing-to-analyze";
 pub const SELECT_OUTPUT: &str = "terminal.select-output";
 pub const COPY_OUTPUT: &str = "terminal.copy-output";
 pub const COPY_COMMAND: &str = "terminal.copy-command";
@@ -193,7 +209,7 @@ pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
 /// Find is Cmd+F with Cmd+G, as in the editor and in the terminals of macOS; the ones of Windows and Linux have
 /// Ctrl+Shift+F, since Ctrl+F is a key of the shell. F3 is a key of programs too (`mc`, `htop`): there the next match has
 /// it in the field of the search only ([`FIND_KEYS`]).
-pub const VIEW_KEYS: [(&str, &str, &str); 12] = [
+pub const VIEW_KEYS: [(&str, &str, &str); 13] = [
     (NEW_TAB, "cmd-t", "ctrl-shift-t"),
     (CLOSE_TAB, "cmd-w", "ctrl-f4"),
     (NEXT_TAB, "cmd-}", "alt-right"),
@@ -206,6 +222,7 @@ pub const VIEW_KEYS: [(&str, &str, &str); 12] = [
     (FIND_PREVIOUS, "cmd-shift-g", ""),
     (PREVIOUS_COMMAND, "cmd-up", ""),
     (NEXT_COMMAND, "cmd-down", ""),
+    (SCROLL_TO_END, "cmd-end", ""),
 ];
 
 /// The keys of [`COMPLETE`] on macOS and elsewhere: the ones of the completion in the editor, where Ctrl+Space is of the
@@ -219,7 +236,7 @@ pub const SPLIT_KEYS: [(&str, &str); 2] =
 
 /// The commands of [`VIEW_KEYS`] that a tab of the editors has too: the others are about the tabs of the window, and the
 /// editors have the same keys for theirs.
-const OF_A_TERMINAL: [&str; 8] = [
+const OF_A_TERMINAL: [&str; 9] = [
     COPY,
     PASTE,
     CLEAR,
@@ -228,6 +245,7 @@ const OF_A_TERMINAL: [&str; 8] = [
     FIND_PREVIOUS,
     PREVIOUS_COMMAND,
     NEXT_COMMAND,
+    SCROLL_TO_END,
 ];
 
 /// The key that takes a tab into the editors and back, on every platform.
@@ -272,6 +290,8 @@ pub enum Request {
     ShellIn(String),
     /// A new tab with what a person chose (U55).
     Session(Runs),
+    /// A new tab that shows a text and runs nothing (R19).
+    Text(String),
 }
 
 impl Shared {
@@ -401,7 +421,18 @@ impl CommandHandler for Handler {
                 | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
                 | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW | PREVIOUS_COMMAND
                 | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND | FOLD_OUTPUT
-                | COMPLETE => self.main_thread.run(command, args).await,
+                | COMPLETE | PREVIOUS_FRAME | NEXT_FRAME | PAUSE | SCROLL_TO_END => {
+                    self.main_thread.run(command, args).await
+                }
+                ANALYZE => {
+                    let text = self.host.clipboard.read_text().await?.unwrap_or_default();
+                    if text.trim().is_empty() {
+                        let nothing = NOTHING_TO_ANALYZE.into();
+                        return self.host.notifications.show(nothing, Vec::new());
+                    }
+                    self.shared.ask(Request::Text(text));
+                    self.host.tool_windows.show(WINDOW.into(), true)
+                }
                 _ => Err(unexpected(&format!("command {command}"))),
             }
         })
@@ -587,6 +618,14 @@ fn contributions() -> Vec<Contribution> {
             command: RENAME_TAB_TO.into(),
         }
         .into(),
+        command(ANALYZE, "commands.analyze", None),
+        Notification {
+            id: NOTHING_TO_ANALYZE.into(),
+            severity: Severity::Information,
+            text_key: "window.nothing_to_analyze".into(),
+            actions: Vec::new(),
+        }
+        .into(),
         command(NEW_SESSION, "commands.new_session", None),
         command(START_SSH_SESSION, "commands.start_ssh_session", None),
         Command {
@@ -662,6 +701,10 @@ fn contributions() -> Vec<Contribution> {
         (COPY_COMMAND, "commands.copy_command"),
         (FOLD_OUTPUT, "commands.fold_output"),
         (COMPLETE, "commands.complete"),
+        (PREVIOUS_FRAME, "commands.previous_frame"),
+        (NEXT_FRAME, "commands.next_frame"),
+        (PAUSE, "commands.pause"),
+        (SCROLL_TO_END, "commands.scroll_to_end"),
     ] {
         contributions.push(command(id, title, condition));
     }
@@ -760,6 +803,7 @@ mod tests {
                 START_SSH_SESSION,
                 NEW_SHELL_SESSION,
                 NEW_SSH_SESSION,
+                ANALYZE,
             ];
             if let Contribution::Command(command) = contribution
                 && !from_outside.contains(&command.id.as_str())

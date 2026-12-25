@@ -338,6 +338,8 @@ fn u5_ui146_the_menus() {
         "terminal.paste",
         "terminal.clear",
         "terminal.find",
+        "terminal.pause-output",
+        "terminal.scroll-to-end",
         "-",
     ];
     let menu = press_right(&mut rt, SCREEN);

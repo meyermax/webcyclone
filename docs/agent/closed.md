@@ -109,6 +109,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.analyze-stack-trace` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -208,6 +209,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-other-projects` | closes the other projects, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
 | `ui.quick-switch-scheme` | opens a list where a person chooses | ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window |
 | `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |

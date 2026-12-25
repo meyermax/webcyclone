@@ -493,6 +493,7 @@ pub const CLOSED: &[Closed] = &[
     clipboard("terminal.paste"),
     clipboard("terminal.copy-output"),
     clipboard("terminal.copy-command"),
+    clipboard("terminal.analyze-stack-trace"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
@@ -714,6 +715,16 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "app.close-project",
         "closes the project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-all-projects",
+        "closes every project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-other-projects",
+        "closes the other projects, asking the person about unsaved documents and work that is not finished",
         ASK,
     ),
     asks(

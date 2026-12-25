@@ -51,7 +51,8 @@ pub use menu::{
     MOVE_TO, NEW_IN_PROJECT, menu_item_key, menu_item_of_key, menu_key, shown_keys, submenu_key,
 };
 pub(crate) use menu::{
-    contributions as list_of_new, on_key as key_of_the_menu, open_list, overlay as menus_of_a_view,
+    contributions as list_of_new, lines as lines_of_the_menu, on_key as key_of_the_menu, open_list,
+    overlay as menus_of_a_view,
 };
 pub use native::check as check_native_views;
 pub(crate) use native::{ViewMaker, closes};

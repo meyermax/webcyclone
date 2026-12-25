@@ -14,15 +14,17 @@ pub const MARGIN: f32 = 16.;
 /// From this scale on the pixels are far enough apart for a grid between them.
 pub const GRID_FROM: f32 = 4.;
 
+/// The extensions of the pictures the viewer shows.
+pub const EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"];
+
 /// Whether the file is a picture the viewer shows, by its name.
 pub fn is_picture(name: &str) -> bool {
     let extension = Path::new(name).extension();
     let extension = extension.and_then(std::ffi::OsStr::to_str);
-    let extension = extension.map(str::to_ascii_lowercase);
-    matches!(
-        extension.as_deref(),
-        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico")
-    )
+    extension.is_some_and(|extension| {
+        let mut known = EXTENSIONS.iter();
+        known.any(|known| extension.eq_ignore_ascii_case(known))
+    })
 }
 
 /// An SVG is a text too: its file opens as one, and as a picture by a command.

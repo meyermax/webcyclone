@@ -388,6 +388,26 @@ impl Walk {
     }
 }
 
+/// Every file of a directory and of the ones in it that version control does not leave out (U39).
+pub(in crate::editor) async fn files_of(
+    project: &LocalProject,
+    statuses: Arc<Statuses>,
+    directory: String,
+) -> Vec<String> {
+    let walk = Walk {
+        chosen: Chosen {
+            subdirectories: true,
+            only_changed: false,
+            imports: false,
+        },
+        mask: String::new(),
+        statuses,
+    };
+    let mut files = Vec::new();
+    walk.files(project, directory, &mut files).await;
+    files
+}
+
 /// The files that somebody can do, and the first questions about them.
 fn take(editor: &mut Editor, files: Vec<String>) {
     let Some(open) = &editor.parts.source.bulk.open else {

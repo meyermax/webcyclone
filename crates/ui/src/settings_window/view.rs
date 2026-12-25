@@ -848,6 +848,7 @@ fn keymap_row(index: usize, found: &KeymapRow, look: &Look) -> El {
         .child(shortcut.w(SHORTCUT_WIDTH))
         .child(small(found.context.clone().unwrap_or_default()).w(CONTEXT_WIDTH))
         .child(small(found.source_text.clone()).w(SOURCE_WIDTH));
+    let (command, clicked) = (found.command.clone(), found.command.clone());
     let issues = found.issues.iter().map(|issue| {
         text(issue.text())
             .h(ISSUE_LINE)
@@ -862,10 +863,18 @@ fn keymap_row(index: usize, found: &KeymapRow, look: &Look) -> El {
         .a11y_value(found.keys_text())
         .description(found.issue_text())
         .w_full()
+        .on_double_press(move |s: &mut State, tx: &mut Tx| give_keys(s, &command, tx))
+        .on_secondary_press(move |s: &mut State, _, tx: &mut Tx| give_keys(s, &clicked, tx))
         .px(8.)
         .border_sides([0., 0., 1., 0.], look.border())
         .child(line.a11y_hidden())
         .children(issues.map(El::a11y_hidden))
+}
+
+/// Opens the window that gives a command its keys (U15).
+fn give_keys(s: &mut State, command: &str, tx: &mut Tx) {
+    let back = Some(KEYMAP_SEARCH_ID.to_owned());
+    crate::assign_keys::open(s, command, back, tx);
 }
 
 /// What is wrong with a file, and the button that opens it.
