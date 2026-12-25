@@ -13,32 +13,24 @@ pub mod window;
 
 use std::sync::Arc;
 
-use rune::{Cursor, El, TextHighlight, Tx, el, row, text};
+use super::{
+    Editor, Tab,
+    code_view::menu::{self, Act, Item, Line, Menu, Place},
+    follow_the_front, no_editor,
+    run_marks::{Mark, Press, lines_of},
+};
+use crate::window::State;
+use rune::{Cursor, El, TextHighlight, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     api::{
         commands::Command,
         errors::ApiError,
-        icons::{ActionIcon, Icon},
         languages::{Delimiters, Language},
         manifest::Contribution,
     },
     http::{self, HttpFile},
 };
-use webcyclone_view_api::Look;
-
-use super::{
-    Editor, Tab,
-    code_view::{
-        marks,
-        menu::{self, Act, Item, Line, Menu, Place},
-        rows::Rows,
-    },
-    follow_the_front, no_editor,
-    splits::view::enter_tab,
-    view::PAD_Y,
-};
-use crate::{icons, window::State};
 
 /// The id of the language of the files.
 pub const LANGUAGE: &str = "http";
@@ -74,8 +66,6 @@ pub const BAR: &str = "http-bar";
 pub const ENVIRONMENT_BUTTON: &str = "http-environment";
 pub const SEND_ALL_BUTTON: &str = "http-send-all";
 pub const RESPONSES_BUTTON: &str = "http-responses";
-/// The size of the picture of a mark.
-const PICTURE: f32 = 12.;
 /// A longer file is a text without marks and colors.
 const LONGEST: usize = 1024 * 1024;
 
@@ -97,8 +87,9 @@ pub struct InWindow {
 /// What it keeps for the tab of a document.
 #[derive(Default)]
 pub struct InTab {
-    /// The requests of a version of the text.
+    /// The requests of a version of the text, and the marks that send them.
     read: Option<(u32, Arc<HttpFile>)>,
+    marks: Vec<Mark>,
 }
 
 pub fn contributions() -> Vec<Contribution> {
@@ -142,8 +133,40 @@ pub fn read(editor: &mut Editor, id: u64) {
         return;
     };
     let is_of_requests = tab.language == LANGUAGE && tab.snapshot.len() <= LONGEST;
-    tab.parts.http.read =
-        is_of_requests.then(|| (tab.version, Arc::new(http::parse(&tab.snapshot))));
+    let file = is_of_requests.then(|| Arc::new(http::parse(&tab.snapshot)));
+    let marks = file.as_deref().map(|file| marks_of(&tab.snapshot, file));
+    tab.parts.http = InTab {
+        read: file.map(|file| (tab.version, file)),
+        marks: marks.unwrap_or_default(),
+    };
+}
+
+/// A mark in the line of each request.
+fn marks_of(text: &str, file: &HttpFile) -> Vec<Mark> {
+    let starts = file
+        .requests
+        .iter()
+        .map(|request| match request.method.text.is_empty() {
+            true => request.address.range.start,
+            false => request.method.range.start,
+        });
+    let starts: Vec<usize> = starts.collect();
+    let lines = lines_of(text, starts.iter().copied());
+    let marks = file.requests.iter().zip(starts).zip(lines);
+    let marks = marks.map(|((request, start), line)| Mark {
+        key: mark_key(start),
+        line,
+        title: t!("editor.http.send", name = request.title()).into_owned(),
+        press: Press::Send(start),
+    });
+    marks.collect()
+}
+
+pub fn run_marks(tab: &Tab) -> &[Mark] {
+    match file_of(tab) {
+        Some(_) => &tab.parts.http.marks,
+        None => &[],
+    }
 }
 
 /// Does a command of the part; `None`: it is not one.
@@ -260,38 +283,4 @@ pub fn bar(s: &State, tab: &Tab) -> Option<El> {
         ))
         .child(button(RESPONSES_BUTTON, responses, window::TOGGLE));
     Some(bar)
-}
-
-/// The marks before the numbers of the lines: a press sends the request.
-pub fn marks(tab: &Tab, rows: &Rows, look: &Look, left: f32, line_height: f32) -> Vec<El> {
-    let Some(file) = file_of(tab) else {
-        return Vec::new();
-    };
-    let id = tab.id;
-    let is_dark = look.dark;
-    let run = icons::picture(&Icon::Action(ActionIcon::Run));
-    let marks = file.requests.iter().map(|request| {
-        let start = match request.method.text.is_empty() {
-            true => request.address.range.start,
-            false => request.method.range.start,
-        };
-        let line = tab.snapshot[..start].matches('\n').count();
-        let top = PAD_Y + rows.of(rows.shown(line)) as f32 * line_height;
-        let title = t!("editor.http.send", name = request.title()).into_owned();
-        el().key(mark_key(start))
-            .role("button")
-            .label(title.clone())
-            .help(title)
-            .pin(Some(left), Some(top), None, None)
-            .w(marks::LANE)
-            .h(line_height)
-            .center()
-            .cursor(Cursor::Pointer)
-            .child(run.element(is_dark, PICTURE, None).a11y_hidden())
-            .on_press(move |s: &mut State, _: &mut Tx| {
-                enter_tab(&mut s.editor, id);
-                client::send(s, Some(start));
-            })
-    });
-    marks.collect()
 }
