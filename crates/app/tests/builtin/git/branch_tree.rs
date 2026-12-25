@@ -243,7 +243,7 @@ fn ui24_update_of_a_branch_that_is_not_the_current_one() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.pulled: The project is updated from origin/main"
+        "git.pulled: The project is updated from origin/main. Commits: 1, files: 1"
     );
     // A branch of a remote is not updated by itself.
     running
@@ -271,7 +271,7 @@ fn ui24_checkout_and_update() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.pulled: The project is updated from origin/feature"
+        "git.pulled: The project is updated from origin/feature. Commits: 1, files: 1"
     );
     assert_eq!(fixture.head(&work), "feature");
     assert_eq!(id(&fixture, &work, "HEAD"), id(&fixture, &other, "HEAD"));

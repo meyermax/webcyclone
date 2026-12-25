@@ -169,6 +169,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 command: "app.trust-project".into(),
             }],
             crate::delete::DELETED => crate::delete::of_a_local(),
+            "git.pulled" => crate::incoming::of_an_update(),
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
             "git.failed.conflict-merge"
             | "git.failed.conflict-rebase"
@@ -764,6 +765,10 @@ impl CommandHandler for Git {
                     }
                     // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
                     if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
+                    // What an update brought in (G22, docs/decisions/0195).
+                    if let Some(done) = self.incoming_command(&command) {
                         return done;
                     }
                     // A file against a branch or an earlier version (G34, docs/decisions/0195).

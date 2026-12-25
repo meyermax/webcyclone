@@ -22,6 +22,7 @@ mod files;
 mod history;
 mod history_changes;
 mod hosting;
+mod incoming;
 mod lists;
 mod log;
 mod log_filters;

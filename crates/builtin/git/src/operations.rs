@@ -1032,11 +1032,13 @@ impl Git {
             return Some(Told::new("git.no-remote"));
         }
         let arguments = ["fetch", "--all", "--prune", "--porcelain", "--progress"];
-        let arguments = arguments.map(str::to_owned).to_vec();
+        let arguments = arguments.into_iter().chain(self.tags_option());
+        let arguments = arguments.map(str::to_owned).collect();
         let output = match self.run_git(operation, Access::Network, arguments).await {
             Ok(output) => output,
             Err(failure) => return Some(self.failed(&failure, operation)),
         };
+        self.has_fetched();
         let changes = report::fetch_changes(&String::from_utf8_lossy(&output.stdout));
         let remotes = branches.remotes.join(", ");
         Some(match changes {
@@ -1067,16 +1069,17 @@ impl Git {
         // which changes the files: from the branch the download updated, as `git pull` does (review A,
         // finding 3). An upstream without a branch that tracks it, such as an address, is pulled in one run.
         let tracked = self.upstream_of(&branch).await;
+        let tracking = tracked.as_ref().map(|(_, tracking)| tracking.clone());
         let ran = match tracked {
             Some((remote, tracking)) => {
                 if remote != "." {
-                    let fetch = ["fetch", "--progress", remote.as_str()].map(str::to_owned);
-                    if let Err(failure) = self
-                        .run_git(operation, Access::Network, fetch.to_vec())
-                        .await
-                    {
+                    let fetch = ["fetch", "--progress"].into_iter();
+                    let fetch = fetch.chain(self.tags_option()).chain([remote.as_str()]);
+                    let fetch = fetch.map(str::to_owned).collect();
+                    if let Err(failure) = self.run_git(operation, Access::Network, fetch).await {
                         return Some(self.failed(&failure, operation));
                     }
+                    self.has_fetched();
                 }
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
@@ -1124,13 +1127,16 @@ impl Git {
         let after = self.read_snapshot_now().await;
         match ran {
             Ok(_) => {
-                let moved =
-                    after.as_ref().map(|after| after.head.commit()) != Some(before.head.commit());
-                let id = match moved {
-                    true => "git.pulled",
-                    false => "git.pull-up-to-date",
-                };
-                Some(Told::new(id).with("upstream", upstream.name.clone()))
+                let after = after.as_ref().and_then(|after| after.head.commit());
+                Some(match (before.head.commit(), after) {
+                    (Some(before), Some(after)) if before != after => {
+                        self.what_came(&upstream.name, tracking, before, after)
+                            .await
+                    }
+                    // The first commits of the branch: all of them came.
+                    (None, Some(after)) => self.all_came(&upstream.name, after),
+                    _ => Told::new("git.pull-up-to-date").with("upstream", upstream.name.clone()),
+                })
             }
             Err(failure) => {
                 // A pull that stopped is a merge or a rebase that stopped, as the configuration says.
@@ -1422,8 +1428,10 @@ impl Git {
         };
         let refspec = format!("{merge}:{branch}");
         // Without `--porcelain`: a refusal is in the words of git, which the notification has.
-        let arguments = ["fetch", "--progress", remote.as_str(), refspec.as_str()];
-        let arguments = arguments.map(str::to_owned).to_vec();
+        let arguments = ["fetch", "--progress"].into_iter();
+        let arguments = arguments.chain(self.tags_option());
+        let arguments = arguments.chain([remote.as_str(), refspec.as_str()]);
+        let arguments = arguments.map(str::to_owned).collect();
         if let Err(failure) = self.run_git(operation, Access::Network, arguments).await {
             if failure.text.contains("non-fast-forward") || failure.text.contains("[rejected]") {
                 return Some(

@@ -56,7 +56,12 @@ fn g56_gt205_the_page_says_which_git_it_is() {
     });
     let rt = &mut desk.front().rt;
     assert!(has(rt, &field_key("git.push-window-after-commit")));
-    for list in ["git.push-rejected-update", "git.update-method"] {
+    for list in [
+        "git.push-rejected-update",
+        "git.update-method",
+        "git.fetch-every",
+        "git.fetch-tags",
+    ] {
         let list = format!("{}-trigger", field_key(list));
         assert!(has(rt, &list), "{list}");
     }

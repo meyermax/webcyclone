@@ -611,7 +611,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "git.push-rejected-update",
                 ],
             ),
-            ("git-update", &["git.update-method"]),
+            (
+                "git-update",
+                &["git.update-method", "git.fetch-every", "git.fetch-tags"],
+            ),
             (
                 "changed-lines",
                 &[
