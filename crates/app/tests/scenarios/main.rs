@@ -94,7 +94,7 @@ fn ru9_every_scenario_ends_as_its_golden_text() {
         let code = name.split('-').next().unwrap_or_default();
         assert!(
             code.len() == 2
-                && code.starts_with(['e', 'r', 's', 'u'])
+                && code.starts_with(['e', 'g', 'r', 's', 'u'])
                 && code[1..].chars().all(|c| c.is_ascii_digit()),
             "{name}: the name of a scenario starts with the code of its station, such as r1-, s3- or e4-"
         );
