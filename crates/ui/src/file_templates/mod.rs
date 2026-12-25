@@ -494,6 +494,7 @@ impl Handler {
             file,
             is_directory: false,
         };
+        let found = vec![found];
         let ask = |answer| Request::AskToDelete { found, answer };
         self.parts
             .asker

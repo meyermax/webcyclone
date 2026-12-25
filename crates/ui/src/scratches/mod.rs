@@ -310,6 +310,7 @@ impl Handler {
             RENAME => self.ask(NEW_NAME, last(&found.file), None, &found),
             MOVE_TO_PROJECT => self.ask(PLACE, last(&found.file), None, &found),
             DELETE => {
+                let found = vec![found];
                 let ask = |answer| Request::AskToDelete { found, answer };
                 self.0.asker.ask(&format!("command {command}"), ask).await
             }
