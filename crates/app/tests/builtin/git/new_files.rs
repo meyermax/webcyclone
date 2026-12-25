@@ -11,7 +11,7 @@ use webcyclone_core::api::{commands::Argument, values::Value};
 
 use super::{
     commit::{changes_become, commit, start_on, status},
-    support::{Fixture, Running, write},
+    support::{Fixture, write},
 };
 
 const CONFIRM: &str = "git.confirm-add-ignored";
