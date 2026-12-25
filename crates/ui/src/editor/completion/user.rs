@@ -5,20 +5,20 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Weak},
+    sync::{Arc, LazyLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use webcyclone_core::{
-    ErrorCode, Runtime, WATCH_INTERVAL,
-    api::{BoxFuture, errors::ApiError},
-};
+use webcyclone_core::{ErrorCode, Runtime, api::errors::ApiError};
 
 use crate::{
-    bell::{Bell, Inbox, forward},
-    editor::templates::{
-        file::{self, FILE, Templates},
-        live::{Live, Now, built_in},
+    bell::Bell,
+    editor::{
+        own_files::OwnFiles,
+        templates::{
+            file::{self, FILE, Templates},
+            live::{Live, Now, built_in},
+        },
     },
     messages::Messages,
 };
@@ -32,9 +32,7 @@ pub struct User {
     pub templates: Templates,
     /// The ones of the person and then the ones of the program.
     live: Vec<Arc<Live>>,
-    read: Option<Inbox<Templates>>,
-    /// The task that looks at the file ends with it.
-    alive: Arc<()>,
+    file: OwnFiles<Templates>,
 }
 
 impl Default for User {
@@ -42,8 +40,7 @@ impl Default for User {
         Self {
             templates: Templates::default(),
             live: BUILT_IN.clone(),
-            read: None,
-            alive: Arc::default(),
+            file: OwnFiles::default(),
         }
     }
 }
@@ -59,24 +56,18 @@ impl User {
     }
 
     pub fn is_watched(&self) -> bool {
-        self.read.is_some()
+        self.file.is_watched()
     }
 
     /// Reads the file and then again whenever it changes, for as long as the window has the project.
     pub fn watch(&mut self, path: PathBuf, runtime: &Arc<dyn Runtime>, bell: &Bell) {
-        let source = Watched {
-            path,
-            seen: None,
-            timers: runtime.clone(),
-            window: Arc::downgrade(&self.alive),
-        };
-        self.read = Some(forward(&**runtime, bell, source, Watched::soon));
+        let read_all = |paths: &[PathBuf]| paths.first().map(|path| read(path)).unwrap_or_default();
+        self.file.watch(vec![path], read_all, runtime, bell);
     }
 
     /// Takes what was read. Whether something was.
     pub fn poll(&mut self, messages: &Messages) -> bool {
-        let read = self.read.as_ref().map(Inbox::drain);
-        let Some(templates) = read.and_then(|mut read| read.pop()) else {
+        let Some(templates) = self.file.news() else {
             return false;
         };
         messages.withdraw(std::mem::take(&mut self.templates.errors));
@@ -85,38 +76,6 @@ impl User {
         self.live = own.chain(BUILT_IN.iter().cloned()).collect();
         self.templates = templates;
         true
-    }
-}
-
-/// The file and what it was when it was read last.
-struct Watched {
-    path: PathBuf,
-    seen: Option<Option<(u64, Option<SystemTime>)>>,
-    timers: Arc<dyn Runtime>,
-    window: Weak<()>,
-}
-
-impl Watched {
-    fn soon(&mut self) -> BoxFuture<'_, Option<Templates>> {
-        Box::pin(self.next())
-    }
-
-    async fn next(&mut self) -> Option<Templates> {
-        loop {
-            let metadata = fs::metadata(&self.path).ok();
-            let now = metadata.map(|it| (it.len(), it.modified().ok()));
-            if self.seen.as_ref() != Some(&now) {
-                // A window begins without the file of the person: nothing to say of one that is not there.
-                let is_news = self.seen.is_some() || now.is_some();
-                self.seen = Some(now);
-                if is_news {
-                    return Some(read(&self.path));
-                }
-            }
-            self.timers.timer(WATCH_INTERVAL).await;
-            // The window is gone.
-            self.window.upgrade()?;
-        }
     }
 }
 

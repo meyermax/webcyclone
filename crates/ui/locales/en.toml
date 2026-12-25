@@ -693,6 +693,7 @@ renamed_fix = "save what is not saved, close the project and open the directory 
 settings = "Settings…"
 all_recent_projects = "All Recent Projects…"
 commit = "Commit…"
+local_history = "Local History"
 file_properties = "File Properties"
 manage_settings = "Manage Settings"
 find = "Find"

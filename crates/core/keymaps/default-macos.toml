@@ -1258,6 +1258,20 @@ keys = "ctrl-alt--"
 command = "ui.zoom-reset"
 keys = "ctrl-alt-0"
 
+# --- The scratch files (docs/decisions/0193).
+
+# OpenIDEA, NewScratchFile (see NOTICE).
+[[bindings]]
+command = "scratches.new"
+keys = "cmd-shift-n"
+
+# --- The local history (docs/decisions/0193).
+
+# OpenIDEA, RecentChanges (see NOTICE).
+[[bindings]]
+command = "local-history.show-project"
+keys = "alt-shift-c"
+
 # --- The tool windows (docs/decisions/0188).
 
 # OpenIDEA, MaximizeToolWindow (see NOTICE).

@@ -28,6 +28,8 @@ pub(super) const PARTS: [Part; 18] = [
     SOURCE,
     RECENT,
     SCHEMES,
+    SCRATCHES,
+    LOCAL_HISTORY,
     TOOL_WINDOWS,
     ROWS,
     MOUSE,
@@ -39,7 +41,7 @@ pub(super) const PARTS: [Part; 18] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 13] = [
+pub(super) const CLASHES: [Clashes; 14] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -53,6 +55,7 @@ pub(super) const CLASHES: [Clashes; 13] = [
     PROBLEMS_CLASHES,
     SOURCE_CLASHES,
     RECENT_CLASHES,
+    LOCAL_HISTORY_CLASHES,
 ];
 
 /// What the mouse does (U46, docs/decisions/0191).
@@ -119,6 +122,26 @@ const SCHEMES: Part = Part {
         "alt-shift-0 ui.zoom-reset",
     ],
 };
+
+/// The scratch files (U47, docs/decisions/0193).
+const SCRATCHES: Part = Part {
+    commands: &["scratches.new"],
+    macos: &["cmd-shift-n scratches.new"],
+    windows_linux: &["ctrl-alt-shift-insert scratches.new"],
+};
+
+/// The local history (U18, docs/decisions/0193).
+const LOCAL_HISTORY: Part = Part {
+    commands: &["local-history.show-project"],
+    macos: &["alt-shift-c local-history.show-project"],
+    windows_linux: &["alt-shift-c local-history.show-project"],
+};
+
+/// The local history.
+const LOCAL_HISTORY_CLASHES: Clashes = &[
+    // Show Project History (U18, docs/decisions/0193).
+    (Platform::Macos, "alt-shift-c Typing"),
+];
 
 /// The tool windows (U3, docs/decisions/0188).
 const TOOL_WINDOWS: Part = Part {

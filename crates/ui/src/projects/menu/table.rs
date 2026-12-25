@@ -55,6 +55,7 @@ const APPLICATION: &[Entry] = &[
 
 const FILE: &[Entry] = &[
     Do("editor.new-in-project"),
+    Do("scratches.new"),
     Do("app.open"),
     Do("app.open-project"),
     Under(|| t!("commands.recent_projects"), RECENT),
@@ -66,6 +67,7 @@ const FILE: &[Entry] = &[
     Do("app.reload-all-from-disk"),
     Do("editor.reload-from-disk"),
     Line,
+    Under(|| t!("menu.local_history"), LOCAL_HISTORY),
     Under(|| t!("menu.file_properties"), FILE_PROPERTIES),
     Under(|| t!("menu.manage_settings"), MANAGE_SETTINGS),
     Do("app.trust-project"),
@@ -75,6 +77,13 @@ const RECENT: &[Entry] = &[
     RecentProjects,
     Line,
     Named("app.recent-projects", || t!("menu.all_recent_projects")),
+];
+
+const LOCAL_HISTORY: &[Entry] = &[
+    Do("local-history.show"),
+    Do("local-history.show-selection"),
+    Do("local-history.show-project"),
+    Do("local-history.put-label"),
 ];
 
 const FILE_PROPERTIES: &[Entry] = &[

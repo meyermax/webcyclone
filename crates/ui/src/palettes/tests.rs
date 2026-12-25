@@ -1021,6 +1021,8 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
             "Problems",
             // The window of the plugin `todo` (N40).
             "TODO",
+            // The window of the plugin `local-history` (U18).
+            "Local History",
             "Test.bottom-toggle",
             // The window of the plugin `ui` (U12).
             "Notifications",
