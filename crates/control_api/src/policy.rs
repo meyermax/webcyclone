@@ -357,6 +357,29 @@ pub const CLOSED: &[Closed] = &[
         "asks an agent something in the name of the person",
         DO_IT_YOURSELF,
     ),
+    // The edit of the code where it stands (L34).
+    person("agent.edit-here", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.edit-here-as",
+        "asks an agent something in the name of the person",
+        DO_IT_YOURSELF,
+    ),
+    person(
+        "agent.accept-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person(
+        "agent.discard-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person("agent.ask-for-the-edit-again", TYPE, DO_IT_YOURSELF),
+    person(
+        "agent.stop-edit",
+        "stops what the person asked an agent for",
+        ASK,
+    ),
     person(
         "app.download-rust-compiler",
         "asks the person to allow the download of the compiler of Rust, which only a person allows",

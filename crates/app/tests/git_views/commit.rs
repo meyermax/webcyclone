@@ -570,7 +570,7 @@ fn rs2_git2_a_commit_and_an_amend_from_the_window() {
 
 /// A program in the place of Claude Code: it keeps its arguments and its input, and answers with `says`.
 #[cfg(unix)]
-fn with_an_agent(says: &str) -> (TestProject, tempfile::TempDir) {
+pub fn with_an_agent(says: &str) -> (TestProject, tempfile::TempDir) {
     use std::os::unix::fs::PermissionsExt as _;
     let directory = tempfile::tempdir().expect("a directory");
     let place = directory.path().display();

@@ -122,6 +122,13 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "agent.actions",
     "agent.ask",
     "agent.fix-problem",
+    // The same about an edit in the file, and the answers of the person to it (L34).
+    "agent.edit-here",
+    "agent.edit-here-as",
+    "agent.accept-edit",
+    "agent.discard-edit",
+    "agent.ask-for-the-edit-again",
+    "agent.stop-edit",
     // Start a program, and put settings with the path of this one on the clipboard (L39).
     "agent.start-an-agent",
     "agent.start-other",

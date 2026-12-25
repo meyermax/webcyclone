@@ -18,6 +18,8 @@
 //! - [`ACTIONS`] lists what can be asked about the selected code (L35): a request goes into the prompt of the Claude Code
 //!   that runs, and the person sends it; without one it begins a session. [`FIX_PROBLEM`] is the row of the list of
 //!   Alt+Enter at a problem.
+//! - [`inline::EDIT_HERE`] (⌘\\) asks what to change in the selected code, or what to write at the caret, and shows the
+//!   difference before the file changes (L34).
 //! - The window [`SESSIONS`] has the sessions of Claude Code in this project (L38, [`sessions`]): who works, who asks something,
 //!   and the ones that are over. Enter goes to the tab of one, or goes on with it in a new tab.
 //! - The settings [`CLAUDE_PATH`] and [`CLAUDE_ARGUMENTS`] name a program and its arguments: only a person changes
@@ -63,6 +65,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+pub mod inline;
 mod others;
 mod reference;
 mod requests;
@@ -122,6 +125,7 @@ pub const BUTTON: &str = "agent.claude";
 /// The keys of the reference on macOS and elsewhere.
 const OPEN_KEYS: (&str, &str) = ("cmd-escape", "ctrl-escape");
 const REFERENCE_KEYS: (&str, &str) = ("alt-cmd-k", "ctrl-alt-k");
+const EDIT_KEYS: (&str, &str) = ("cmd-\\", "ctrl-\\");
 /// The program of Claude Code: a name looked for in the `PATH` of the shell, or an absolute path.
 pub const CLAUDE_PATH: &str = "agent.claude-path";
 /// What the program gets after the arguments of the session.
@@ -165,6 +169,7 @@ pub fn plugin(host: Host) -> Plugin {
         first: Mutex::default(),
         sessions: Sessions::default(),
         selected: Mutex::default(),
+        editing: Mutex::default(),
     });
     Plugin {
         manifest: manifest(),
@@ -498,6 +503,9 @@ fn contributions() -> Vec<Contribution> {
     // From the terminal the same keys go back.
     contributions.extend(keys(FOCUS_EDITOR, OPEN_KEYS, "terminal"));
     contributions.extend(keys(REFERENCE, REFERENCE_KEYS, "editor && !terminal"));
+    // L34 (docs/decisions/0212).
+    contributions.extend(inline::contributions());
+    contributions.extend(keys(inline::EDIT_HERE, EDIT_KEYS, "editor && !terminal"));
     contributions
 }
 
@@ -510,6 +518,8 @@ struct Agent {
     sessions: Sessions,
     /// The selected row of the window of the sessions.
     selected: Mutex<Option<String>>,
+    /// The code that the person asked to change (L34).
+    editing: Mutex<inline::Editing>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -829,6 +839,9 @@ impl CommandHandler for Agent {
             let line = number(LINE);
             let row = || text(ELEMENT).or_else(|| lock(&self.selected).clone());
             let prompt = text(PROMPT);
+            if let Some(done) = self.edit_command(&command, text(TEXT)).await {
+                return done;
+            }
             match command.as_str() {
                 START => self.start(prompt).await,
                 OPEN => self.open().await,
@@ -1029,6 +1042,7 @@ impl BackgroundHandler for Agent {
                     self.watch.work(&self.host, over, told).await
                 }
                 STARTING => self.start_now().await,
+                inline::TASK => self.edit_now().await,
                 _ => Err(unexpected("background task", &task)),
             }
         })

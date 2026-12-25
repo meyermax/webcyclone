@@ -13,6 +13,12 @@ fix-problem = "Agent: Fix a Problem"
 open-session = "Agent: Go to the Session"
 forget-session = "Agent: Remove the Session from the List"
 session-event = "Agent: Note How a Session Is"
+edit-here = "Edit the Code Here with Claude…"
+edit-here-as = "Agent: Edit the Code Here"
+accept-edit = "Agent: Accept the Edit"
+discard-edit = "Agent: Discard the Edit"
+edit-again = "Agent: Ask for the Edit Again…"
+stop-edit = "Agent: Stop the Edit"
 
 [settings]
 claude-path = "The program of Claude Code that Agent: Start Claude Code runs in a tab of the terminal: a name looked for in the PATH of the shell, or an absolute path. Only a person changes it."
@@ -38,6 +44,22 @@ convert = "Convert to Another Language"
 ask = "Ask…"
 ask-title = "Ask Claude Code"
 ask-placeholder = "The file and the selected lines go with it"
+
+# The code that is changed where it stands (L34).
+[edit]
+title = "Edit the Code Here"
+placeholder = "What to change in the selected code, or what to write at the caret"
+works = "Claude writes…"
+works-tooltip = "Claude Code writes the edit you asked for: stop it"
+proposes = "Claude Code proposes an edit of %{name}. The file changes when you accept it"
+accept = "Accept"
+discard = "Discard"
+again = "Ask Again…"
+failed = "The edit was not written: %{reason}"
+said-nothing = "Claude Code left the code as it is"
+too-long = "The selected code is too long to be changed at once: select less of it"
+secret = "%{name} may have passwords or keys, so it is not given to Claude Code"
+stale = "The code in %{name} is another one by now: select it and ask again"
 
 [sessions]
 title = "Agent Sessions"
