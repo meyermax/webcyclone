@@ -57,7 +57,7 @@ fn is_shown(rt: &Runtime<State>) -> bool {
 }
 
 /// The tab in front of the window goes to the editors by its keys: what it was opened with there.
-fn to_the_editors(rt: &mut Runtime<State>) -> String {
+pub fn to_the_editors(rt: &mut Runtime<State>) -> String {
     let before = rt.state.editor.views.len();
     press_keys(rt, "alt-shift-enter");
     until(rt, "a tab of the editors", |rt| {
