@@ -185,8 +185,7 @@ pub(in crate::editor) fn placeholders(
         .map(|(row, fold)| {
             let hidden = fold.region.hidden.clone();
             let line_of_the_row = rows.shown(fold.region.first);
-            let (part, before) = tab.in_its_row(line_of_the_row, hidden.start);
-            let x = rune::text::advance(&before, style);
+            let (part, x) = tab.in_its_row(line_of_the_row, hidden.start, style);
             let width = rune::text::advance(&fold.placeholder, style);
             let (unfolded, peeked) = (hidden.clone(), hidden.clone());
             el().key(placeholder_key(hidden.start))
