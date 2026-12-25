@@ -24,7 +24,7 @@ use super::{
 use crate::{
     SettingsLayer, SettingsStore,
     api::{Host, settings::Settings as _, values::Value},
-    http::send::{self, Outgoing},
+    http::{self, Outgoing},
     write_whole,
 };
 
@@ -404,7 +404,7 @@ impl Schemas {
         if !may_be_asked(address) {
             return Err(Reason::NotHttps);
         }
-        let program = send::curl(Some(&self.0.root)).map_err(Reason::Other)?;
+        let program = http::curl(Some(&self.0.root)).map_err(Reason::Other)?;
         let request = Outgoing {
             method: "GET".into(),
             address: address.to_owned(),
@@ -414,7 +414,7 @@ impl Schemas {
             )],
             ..Outgoing::default()
         };
-        let answer = send::send(&program, &request, &std::env::temp_dir(), &|| false);
+        let answer = http::send(&program, &request, &std::env::temp_dir(), &|| false);
         let answer = answer.map_err(Reason::Other)?;
         if answer.status != 200 {
             return Err(Reason::Status(answer.status));
