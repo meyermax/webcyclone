@@ -3,11 +3,14 @@
 //! the path to the caret, the blanks, the wrap of long lines and the size of the font.
 
 pub mod breadcrumbs;
+pub mod centered;
 pub mod contributions;
 pub mod corner;
 pub mod definition;
+pub mod encoding;
 pub mod folding;
 pub mod found;
+pub mod hints;
 pub mod lines;
 pub mod margin;
 pub mod marks;
@@ -20,6 +23,7 @@ pub mod sticky;
 pub mod stripe;
 pub mod todo;
 pub mod usages;
+pub mod vision;
 pub mod whitespaces;
 pub mod wraps;
 pub mod zoom;

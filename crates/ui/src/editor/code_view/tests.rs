@@ -10,7 +10,10 @@ use crate::{
 };
 
 mod breadcrumbs;
+mod centered;
+mod encoding;
 mod folding;
+mod hints;
 mod ligatures;
 mod lines;
 mod margin;
@@ -19,6 +22,7 @@ mod scroll_bars;
 mod sticky;
 mod stripe;
 mod usages;
+mod vision;
 mod wraps;
 mod zoom;
 

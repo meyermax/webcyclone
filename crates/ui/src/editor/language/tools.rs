@@ -39,6 +39,8 @@ use crate::{
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
+/// Go to Related Symbol (N54).
+pub(in crate::editor) mod related;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 
@@ -246,7 +248,7 @@ where
     editor.language.tools.asking = Some(question);
 }
 
-type Places = Request<Option<Answer<Vec<Location>>>>;
+pub(in crate::editor) type Places = Request<Option<Answer<Vec<Location>>>>;
 
 // The places of a name (NAV-3).
 

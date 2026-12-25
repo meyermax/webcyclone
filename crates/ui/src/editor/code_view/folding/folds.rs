@@ -201,6 +201,15 @@ impl Folds {
         self.0.clear();
     }
 
+    /// Whether a placeholder stands for a letter of the text.
+    pub fn hides(&self, at: usize) -> bool {
+        let after = self
+            .0
+            .partition_point(|fold| fold.region.hidden.start <= at);
+        let before = after.checked_sub(1).map(|before| &self.0[before]);
+        before.is_some_and(|fold| at < fold.region.hidden.end)
+    }
+
     /// Unfolds whatever hides a byte of the text: between two characters behind a placeholder there is no place for the
     /// caret. Whether something was unfolded.
     pub fn reveal(&mut self, at: usize) -> bool {
