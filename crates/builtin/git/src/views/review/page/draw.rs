@@ -20,6 +20,7 @@ use webcyclone_view_api::{
 use super::{
     super::{
         super::{
+            jira::words_of,
             log::write_date,
             parts::{BOX, Given, SMALL_TEXT, checkbox, flag, of_change, small},
             rows::{Arrow, List, Row},
@@ -35,8 +36,8 @@ use crate::{
     review::{
         commands::{
             APPROVE, ASK_AGAIN, BROWSE, CHECKOUT, CHOOSE_COMMIT, CLOSE, COPY_ADDRESS, FILES_KEY,
-            LOG_IN, MERGE, OPEN_PIPELINE, POST, REBASE, REFRESH, REOPEN, REQUEST, RESOLVE,
-            REVIEW_MYSELF, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TOGGLE_VIEWED,
+            LOG_IN, MERGE, OPEN_ISSUE, OPEN_PIPELINE, POST, REBASE, REFRESH, REOPEN, REQUEST,
+            RESOLVE, REVIEW_MYSELF, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TOGGLE_VIEWED,
         },
         detail::{Act, Detail, Obstacle, Progress, Reviewer, Verdict},
         model::Stage,
@@ -74,6 +75,10 @@ pub fn viewed_key(row: usize) -> String {
 /// The key of a reviewer, by the id on the server; the button that asks them again has `-again` after it.
 pub fn reviewer_key(person: u64) -> String {
     format!("git-review-reviewer-{person}")
+}
+/// The key of an issue of Jira, by its number.
+pub fn issue_key(key: &str) -> String {
+    format!("git-review-issue:{key}")
 }
 pub const fn files_tab() -> &'static str {
     "git-review-tab-files"
@@ -210,6 +215,7 @@ fn head(core: &Rc<Core>, given: &Given, model: &Model, detail: &Detail, look: &L
         .border_sides([0., 0., 1., 0.], look.border())
         .child(title)
         .child(what_it_is(core, given, detail, look))
+        .children(issues(core, given, model, look))
         .child(checks(core, given, detail, look));
     if detail.approvals.is_some() || !detail.reviewers.is_empty() {
         head = head.child(reviewers(core, given, model, detail, look));
@@ -260,6 +266,38 @@ fn what_it_is(core: &Rc<Core>, given: &Given, detail: &Detail, look: &Look) -> E
                 .shrink(),
         )
         .child(muted(given.message(&updated)))
+}
+
+/// The issues of Jira that it names (G55): what each is stands under the pointer, a press opens it in the browser.
+fn issues(core: &Rc<Core>, given: &Given, model: &Model, look: &Look) -> Option<El> {
+    let cards = model.cards.iter().map(|card| {
+        let (spoken, color) = words_of(card, given, look);
+        let words = format!("{} {}", card.key, card.title);
+        let (open, address) = (core.clone(), card.address.clone());
+        pressed(issue_key(&card.key), look)
+            .label(spoken.clone())
+            .help(spoken)
+            .min_w(0.)
+            .shrink()
+            .child(
+                small(words, look.accent())
+                    .truncate()
+                    .min_w(0.)
+                    .shrink()
+                    .a11y_hidden(),
+            )
+            .child(
+                plate(card.status.clone(), color)
+                    .shrink_by(0.)
+                    .a11y_hidden(),
+            )
+            .on_press(TxHandler::any(move |tx: &mut Tx| {
+                let state = open.source.state();
+                state.wants_the_page(Some(address.clone()));
+                open.run_command(OPEN_ISSUE, tx);
+            }))
+    });
+    (!model.cards.is_empty()).then(|| line().children(cards))
 }
 
 /// What the pipeline says, and all that keeps the review from being merged.

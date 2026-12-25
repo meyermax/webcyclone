@@ -53,6 +53,8 @@ pub struct Request {
     pub method: Method,
     pub address: String,
     pub headers: Vec<(&'static str, String)>,
+    /// The name and the word of a server that asks for both.
+    pub user: Option<(String, String)>,
     pub body: Body,
 }
 
@@ -190,6 +192,14 @@ fn configuration(request: &Request) -> Option<String> {
         format!("header = {}", quoted(&header))
     };
     lines.extend(headers.iter().map(|(name, value)| header(name, value)));
+    if let Some((name, word)) = &request.user {
+        // The first colon parts the two.
+        if has_a_line(name) || has_a_line(word) || name.contains(':') {
+            return None;
+        }
+        lines.push("basic".into());
+        lines.push(format!("user = {}", quoted(&format!("{name}:{word}"))));
+    }
     match &request.body {
         Body::Nothing => {}
         Body::Json(body) => {
@@ -272,6 +282,7 @@ mod tests {
             method: Method::Post,
             address: address.into(),
             headers: vec![("PRIVATE-TOKEN", token.into())],
+            user: None,
             body: body.map_or(Body::Nothing, |body| Body::Json(body.to_owned())),
         }
     }
@@ -287,6 +298,16 @@ mod tests {
         assert_eq!(input.as_deref(), Some(expected));
         assert!(configuration(&request("https://a.example", "a\nurl = b", None)).is_none());
         assert!(configuration(&request("https://a.example\r\nX: y", "a", None)).is_none());
+        // G55: a server that asks for a name too.
+        let mut named = request("https://a.example", "secret", None);
+        named.user = Some(("a@b.example".into(), "to\"ken".into()));
+        let input = configuration(&named).unwrap();
+        assert!(
+            input.ends_with("basic\nuser = \"a@b.example:to\\\"ken\"\n"),
+            "{input}"
+        );
+        named.user = Some(("a:b".into(), "token".into()));
+        assert!(configuration(&named).is_none());
         // G29: a name with a quote or a comma in it is still one file.
         let mut upload = request("https://a.example/uploads", "secret", None);
         upload.body = Body::File("/tmp/a \"b\", c.png".into());

@@ -9,6 +9,7 @@ use std::sync::{
 use webcyclone_plugin_api::{BoxFuture, hosting::Kind};
 
 use crate::{
+    jira::Card,
     log::LogState,
     review::{
         Place, Project, ReviewSource, ReviewState,
@@ -92,6 +93,8 @@ pub(super) struct Fake {
     pub(super) opened: Mutex<Vec<(u64, Time)>>,
     pub(super) viewed: Mutex<Viewed>,
     pub(super) people: Mutex<Vec<Person>>,
+    /// The issues that Jira has.
+    pub(super) cards: Mutex<Vec<Card>>,
     // A new one.
     pub(super) beginning: Mutex<Beginning>,
     pub(super) created: Mutex<Vec<NewReview>>,
@@ -121,6 +124,7 @@ impl Fake {
             opened: Mutex::default(),
             viewed: Mutex::default(),
             people: Mutex::default(),
+            cards: Mutex::default(),
             beginning: Mutex::default(),
             created: Mutex::default(),
             left: AtomicUsize::new(0),
@@ -268,6 +272,12 @@ impl ReviewSource for Fake {
         self.created.lock().unwrap().push(new);
         let refusal = self.refusal.lock().unwrap().take();
         self.answered(refusal.map_or(Ok(31), Err))
+    }
+
+    fn cards(&self, text: &str) -> BoxFuture<'static, Vec<Card>> {
+        let cards = self.cards.lock().unwrap();
+        let cards = cards.iter().filter(|card| text.contains(&card.key));
+        self.answered(cards.cloned().collect())
     }
 
     fn open(&self, number: u64) {

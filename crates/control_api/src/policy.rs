@@ -974,6 +974,10 @@ pub const CLOSED: &[Closed] = &[
         "git.review-show-commit with `commit`, the id of the commit",
     ),
     asks("git.review-open-pipeline", BROWSER, ASK),
+    asks("git.review-open-issue", BROWSER, ASK),
+    // The issues of Jira (G55): who the person is there is theirs to say.
+    asks("git.jira-log-in", TYPE, ASK),
+    asks("git.jira-log-out", ACCOUNTS, ASK),
     asks(
         "git.review-toggle-viewed",
         "says what the person has read",

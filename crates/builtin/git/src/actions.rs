@@ -769,6 +769,9 @@ impl CommandHandler for Git {
                         return done;
                     }
                     // The window Merge Requests (G27, docs/decisions/0200).
+                    if let Some(done) = self.jira_command(&command).await {
+                        return done;
+                    }
                     if let Some(done) = self.review_command(&command, &args).await {
                         return done;
                     }

@@ -70,6 +70,8 @@ pub const REOPEN: &str = "git.review-reopen";
 /// Takes the mark of a draft off.
 pub const POST: &str = "git.review-post";
 pub const OPEN_PIPELINE: &str = "git.review-open-pipeline";
+/// Opens the page of the issue of Jira that was pressed.
+pub const OPEN_ISSUE: &str = "git.review-open-issue";
 pub const TOGGLE_VIEWED: &str = "git.review-toggle-viewed";
 pub const CHOOSE_COMMIT: &str = "git.review-choose-commit";
 /// What a row of the commits runs; without a `commit` all the files are shown.
@@ -411,6 +413,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(REOPEN, "commands.review-reopen", on_the_page),
         command(POST, "commands.review-post", on_the_page),
         command(OPEN_PIPELINE, "commands.review-open-pipeline", on_the_page),
+        command(OPEN_ISSUE, "commands.review-open-issue", on_the_page),
         command(TOGGLE_VIEWED, "commands.review-toggle-viewed", on_the_page),
         command(CHOOSE_COMMIT, "commands.review-choose-commit", on_the_page),
         with_one(
@@ -564,6 +567,12 @@ impl Git {
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
             CREATE => return Some(self.begin_to_create()),
+            OPEN_ISSUE => {
+                return Some(match self.reviews.take_the_page() {
+                    Some(address) => self.host.system.open_url(address).await,
+                    None => Ok(()),
+                });
+            }
             OPEN_CURRENT => {
                 return Some(match self.reviews.of_the_branch() {
                     Some(number) => self.open_page(&number.to_string()),

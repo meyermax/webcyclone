@@ -15,6 +15,7 @@ use super::{
     *,
 };
 use crate::{
+    jira::Card,
     log::{ChangeKind, ChangedFile},
     review::{
         Place,
@@ -991,4 +992,43 @@ fn g29_gt185_the_place_opens_the_difference() {
     let diffs = window.diffs();
     assert_eq!(diffs.len(), 1);
     assert_eq!(diffs[0].2, 1, "the second file");
+}
+
+/// G55, GT-202: the issue that the title names says what it is under the pointer, and a press opens it.
+#[test]
+fn g55_gt202_the_issue_of_a_merge_request() {
+    let card = Card {
+        key: "SHOP-12".into(),
+        title: "Pay by card".into(),
+        kind: "Task".into(),
+        status: "In Review".into(),
+        progress: crate::jira::Progress::InProgress,
+        assignee: "Ann".into(),
+        address: "http://localhost/browse/SHOP-12".into(),
+    };
+    let mut window = opened(|source| {
+        *source.cards.lock().unwrap() = vec![card];
+        let detail = &mut *source.detail.lock().unwrap();
+        detail.as_mut().unwrap().review.title = "SHOP-12: cards".into();
+    });
+    let key = issue_key("SHOP-12");
+    let words = window.words(&key);
+    assert!(
+        words.contains("Pay by card") && words.contains("In Review"),
+        "{words}"
+    );
+    let spoken = label(&window.rt, &key).unwrap();
+    assert!(
+        spoken.contains("Task, In Review") && spoken.contains("Ann"),
+        "{spoken}"
+    );
+    click(&mut window.rt, &key);
+    assert_eq!(
+        window.host.take_ran(),
+        [crate::review::commands::OPEN_ISSUE]
+    );
+    let page = window.source.state.take_the_page();
+    assert_eq!(page.as_deref(), Some("http://localhost/browse/SHOP-12"));
+    let plain = opened(|_| {});
+    assert!(found(&plain.rt, &key).is_none());
 }

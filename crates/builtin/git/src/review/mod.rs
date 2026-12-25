@@ -39,7 +39,10 @@ use detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions};
 use model::{Filter, Mine, Page, Person, Review, Stage, Time};
 use server::Trouble;
 
-use crate::diff::{DiffKey, Revision};
+use crate::{
+    diff::{DiffKey, Revision},
+    jira::Card,
+};
 
 /// The project on its server, as the person is known there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,6 +147,9 @@ pub trait ReviewSource: Send + Sync {
     /// Sends the branch and creates it: its number.
     fn create(&self, project: &Project, new: NewReview)
     -> BoxFuture<'static, Result<u64, Trouble>>;
+
+    /// The cards of the issues of Jira whose numbers are in a text (G55).
+    fn cards(&self, text: &str) -> BoxFuture<'static, Vec<Card>>;
 
     /// Shows the page of a review.
     fn open(&self, number: u64);

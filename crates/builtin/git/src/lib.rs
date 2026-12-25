@@ -72,6 +72,7 @@ pub mod diff;
 pub mod failure;
 // The pages on GitLab and GitHub (G31, docs/decisions/0199).
 pub mod hosting;
+pub mod jira;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -162,6 +163,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         host.settings.clone(),
     );
     let accounts = review::accounts::Accounts::new(host.clone());
+    let jira = jira::Jira::new(host.clone());
     let git = Arc::new(Git {
         host,
         queue,
@@ -181,6 +183,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         log: log::LogState::new(),
         reviews: Arc::default(),
         accounts,
+        jira,
         log_worker: Worker::new("git.log"),
         search: Worker::new("git.search"),
     });
@@ -291,6 +294,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(push::rejected::contributions());
     // The window Merge Requests (G27, docs/decisions/0200).
     contributions.extend(review::commands::contributions());
+    contributions.extend(jira::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -330,6 +334,8 @@ pub struct Git {
     /// What the commands tell the window Merge Requests, and who the person is on the servers (G27).
     reviews: Arc<review::ReviewState>,
     accounts: review::accounts::Accounts,
+    /// The issues of the person (G55).
+    jira: Arc<jira::Jira>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
@@ -460,6 +466,10 @@ impl Git {
             differs: opened.differs.clone(),
             unnamed_programs: opened.unnamed_programs,
         })
+    }
+
+    pub(crate) fn jira(&self) -> &Arc<jira::Jira> {
+        &self.jira
     }
 
     /// The queue of the runs of the system `git`.

@@ -14,6 +14,7 @@ use super::{
     talk::{Mention, Shows, What, Writing, id_of},
 };
 use crate::{
+    jira::Card,
     log::ChangedFile,
     review::{
         Offered, Place, Project, ReviewSource, Selected,
@@ -131,6 +132,10 @@ pub(super) struct Model {
     pub(super) row: usize,
 
     pub(super) merging: Option<Merging>,
+    /// The issues that its title and its branch name (G55), and the text that they were asked for.
+    pub(super) cards: Vec<Card>,
+    named: String,
+    carding: Option<BoxFuture<'static, Vec<Card>>>,
     acting: Option<BoxFuture<'static, Result<(), Trouble>>>,
     // The conversations (G29).
     pub(super) shows: Shows,
@@ -254,6 +259,18 @@ impl Model {
                 source.has_opened(project, self.number, detail.review.updated);
             }
             self.has_come = true;
+            let names =
+                |detail: &Detail| format!("{} {}", detail.review.title, detail.review.source);
+            let named = self.detail.get().map(names).unwrap_or_default();
+            if self.named != named {
+                self.carding = Some(source.cards(&named));
+                self.named = named;
+            }
+        }
+        if let Some(carding) = &mut self.carding
+            && let Some(cards) = alarm.look(carding.as_mut())
+        {
+            (self.cards, self.carding) = (cards, None);
         }
         self.commits.look(alarm);
         self.timeline.look(alarm);

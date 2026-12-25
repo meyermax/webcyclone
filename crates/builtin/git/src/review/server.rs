@@ -125,6 +125,7 @@ impl Server {
             method: Method::Post,
             address: format!("{api}/{path}"),
             headers,
+            user: None,
             body: Body::File(file.to_owned()),
         };
         Ok(answer(http::send(&self.processes, request).await?)?.value)
@@ -141,6 +142,7 @@ impl Server {
             method: Method::Post,
             address,
             headers,
+            user: None,
             body: Body::Json(question.to_string()),
         };
         Ok(answer(http::send(&self.processes, request).await?)?.value)
@@ -157,6 +159,7 @@ impl Server {
             method,
             address: format!("{api}/{path}"),
             headers,
+            user: None,
             body: body.map_or(Body::Nothing, |body| Body::Json(body.to_string())),
         };
         Ok(http::send(&self.processes, request).await?)

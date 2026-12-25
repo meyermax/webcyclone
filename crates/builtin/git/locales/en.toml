@@ -84,6 +84,9 @@ review-close = "Close Merge Request"
 review-reopen = "Reopen Merge Request"
 review-post = "Mark as Ready"
 review-open-pipeline = "Open the Pipeline in Browser"
+review-open-issue = "Open the Issue in Browser"
+jira-log-in = "Log In to Jira…"
+jira-log-out = "Log Out of Jira"
 review-toggle-viewed = "Mark as Viewed"
 review-choose-commit = "Changes of a Commit…"
 review-show-commit = "Show the Changes of a Commit"
@@ -847,6 +850,14 @@ copied = "%{name}, copied"
 folder = "%{name}, folder, %{count}"
 
 # The window Merge Requests (G27, docs/decisions/0200).
+# The issues of Jira (G55).
+[jira]
+login = "Log In to Jira"
+mail = "Mail of the account; empty on a server of a company"
+token-hint = "A token of the API from the settings of your account in Jira. WebCyclone keeps it in the keychain of the system"
+card = "%{key} %{title}\n%{kind}, %{status}\n%{assignee}"
+nobody = "Unassigned"
+
 # The page of one merge request (G28).
 [review]
 page = "Merge Request"

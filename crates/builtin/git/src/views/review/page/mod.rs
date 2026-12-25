@@ -41,7 +41,7 @@ mod writing;
 
 pub use draw::{
     CANCEL_MERGE, FILES, MERGE_NOW, MESSAGE, REFUSAL, REMOVE_SOURCE, SQUASH, STATE, STATUS,
-    button_key, file_key, files_tab, reviewer_key, timeline_tab, viewed_key,
+    button_key, file_key, files_tab, issue_key, reviewer_key, timeline_tab, viewed_key,
 };
 pub(in crate::views::review) use model::Part;
 use model::{Half, Model};
@@ -278,14 +278,16 @@ impl Core {
     /// Runs a command of the registry, as its keys do.
     fn command(self: &Rc<Self>, command: &'static str) -> TxHandler {
         let core = self.clone();
-        TxHandler::any(move |tx: &mut Tx| {
-            // The conditions of the commands of the page ask for the focus in it.
-            if !tx.focus_within(draw::ROOT) {
-                let half = core.model.borrow().half;
-                tx.focus(half.list(), false);
-            }
-            core.given.borrow().run(command);
-        })
+        TxHandler::any(move |tx: &mut Tx| core.run_command(command, tx))
+    }
+
+    fn run_command(&self, command: &str, tx: &mut Tx) {
+        // The conditions of the commands of the page ask for the focus in it.
+        if !tx.focus_within(draw::ROOT) {
+            let half = self.model.borrow().half;
+            tx.focus(half.list(), false);
+        }
+        self.given.borrow().run(command);
     }
 
     /// The menu of the selected file.

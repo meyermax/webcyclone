@@ -21,7 +21,7 @@ use super::{
     server::{Server, Token, Trouble},
     viewed::Viewed,
 };
-use crate::{Git, diff::DiffKey, hosting::remote_of, operations::Operation, worker};
+use crate::{Git, diff::DiffKey, hosting::remote_of, jira::Card, operations::Operation, worker};
 
 /// The source of the window of the plugin.
 pub(crate) struct GitReviews(pub(crate) Arc<Git>);
@@ -324,6 +324,11 @@ impl ReviewSource for GitReviews {
                 state.after(seen).await;
             }
         })
+    }
+
+    fn cards(&self, text: &str) -> BoxFuture<'static, Vec<Card>> {
+        let (jira, text) = (self.0.jira().clone(), text.to_owned());
+        Box::pin(async move { jira.cards(&text).await })
     }
 
     fn open(&self, number: u64) {
