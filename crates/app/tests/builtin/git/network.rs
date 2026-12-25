@@ -433,7 +433,7 @@ fn ar4_the_list_and_the_commands_answer_while_git_works() {
     eventually(|| pid.exists());
     assert!(running.git.is_operating());
     let began = Instant::now();
-    assert_eq!(running.picks(None).len(), 6);
+    assert_eq!(running.picks(None).len(), 8);
     wait(
         running
             .host
@@ -496,7 +496,7 @@ fn git4_thousands_of_branches_do_not_slow_the_list() {
     let began = Instant::now();
     let picks = running.picks(None);
     let took = began.elapsed();
-    assert_eq!(picks.len(), 4 + 3001 + 3000);
+    assert_eq!(picks.len(), 6 + 3001 + 3000);
     assert!(took < Duration::from_secs(2), "the items took {took:?}");
     eprintln!("ar4: the items of 6001 branches in {took:?}");
 }

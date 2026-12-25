@@ -500,6 +500,7 @@ pub const CLOSED: &[Closed] = &[
     clipboard("terminal.paste"),
     clipboard("terminal.copy-output"),
     clipboard("terminal.copy-command"),
+    clipboard("terminal.analyze-stack-trace"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
@@ -966,6 +967,11 @@ pub const CLOSED: &[Closed] = &[
         "git.new-branch",
         TYPE,
         "git.create-branch with `text`, the name",
+    ),
+    asks(
+        "git.checkout-revision",
+        TYPE,
+        "git.checkout-revision-named with `text`: a tag, a branch or a hash",
     ),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(

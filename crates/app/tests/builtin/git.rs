@@ -6,6 +6,7 @@
 
 mod base;
 mod blame;
+mod branch_list;
 mod branch_tree;
 mod branching;
 mod commit;
