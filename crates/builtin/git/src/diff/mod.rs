@@ -24,6 +24,7 @@ mod patch;
 pub(crate) mod sides;
 pub mod tabs;
 pub mod texts;
+pub mod three;
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
@@ -204,6 +205,11 @@ pub trait DiffSource: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Goes on with three sides in a tab of its own (U19): the pasted texts of `key` are the outer ones.
+    fn three_sides(&self, _key: &DiffKey) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
     /// Whether the unchanged lines far from a change are folded: what the last switch chose (UI-28).
     fn collapsed(&self) -> bool {
         true
@@ -244,6 +250,21 @@ pub enum Problem {
     GoneText,
     /// Something went wrong: the words of the error, as they are.
     Unreadable(String),
+}
+
+impl Problem {
+    /// What the tab says.
+    pub fn message(&self) -> Message {
+        match self {
+            Self::NoRepository => Message::new("diff.problem.no-repository"),
+            Self::OutsideOfTheRepository => Message::new("diff.problem.outside"),
+            Self::UnknownRevision => Message::new("diff.problem.unknown-revision"),
+            Self::GoneText => Message::new("diff.problem.gone-text"),
+            Self::Unreadable(reason) => {
+                Message::new("diff.problem.unreadable").with("reason", reason.as_str())
+            }
+        }
+    }
 }
 
 /// Two sides and the groups of changed lines between them. Made in the background: the comparison of a file

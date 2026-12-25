@@ -291,11 +291,11 @@ fn parse_revision(text: &str) -> Option<Revision> {
     })
 }
 
-fn escaped(path: &str) -> String {
+pub(super) fn escaped(path: &str) -> String {
     path.replace('%', "%25").replace(' ', "%20")
 }
 
-fn unescaped(text: &str) -> Option<String> {
+pub(super) fn unescaped(text: &str) -> Option<String> {
     let mut path = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('%') {

@@ -169,6 +169,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         collapsed: AtomicBool::new(true),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
+        pasted: diff::three::Pasted::default(),
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
@@ -303,6 +304,8 @@ pub struct Git {
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
     texts: diff::texts::Texts,
+    /// The texts that were pasted to be compared, three at a time (U19).
+    pasted: diff::three::Pasted,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).

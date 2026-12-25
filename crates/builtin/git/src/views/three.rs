@@ -657,7 +657,11 @@ fn rows_of(
         (look.id.clone(), look.dark),
         [look.code_size.to_bits(), look.code_line.to_bits()],
     );
-    let (count, line, drawing) = (drawing.read.three.rows.len(), look.code_line, drawing.clone());
+    let (count, line, drawing) = (
+        drawing.read.three.rows.len(),
+        look.code_line,
+        drawing.clone(),
+    );
     col()
         .key(key)
         .growth(GrowthSpec::default())

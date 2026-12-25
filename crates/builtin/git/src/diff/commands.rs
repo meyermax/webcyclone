@@ -32,7 +32,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{DiffKey, compare, texts::Given};
+use super::{DiffKey, compare, texts::Given, three};
 use crate::Git;
 
 /// The key of the layout of the differences in the global store of the plugin, and its values.
@@ -88,6 +88,8 @@ const NO_REPOSITORY: &str = "git.no-repository-diff";
 
 /// The condition of the commands of a tab of a difference.
 const IN_A_DIFF: &str = "view == git.diff";
+/// Of two sides or of three (`three.rs`).
+const IN_ANY_DIFF: &str = "view == git.diff || view == git.three-sides";
 /// With a file before the one shown, or after it.
 const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
@@ -160,11 +162,16 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             order: 0,
         }
         .into(),
-        command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_A_DIFF)).into(),
+        command(
+            NEXT_DIFFERENCE,
+            "commands.next-difference",
+            Some(IN_ANY_DIFF),
+        )
+        .into(),
         command(
             PREVIOUS_DIFFERENCE,
             "commands.previous-difference",
-            Some(IN_A_DIFF),
+            Some(IN_ANY_DIFF),
         )
         .into(),
         command(
@@ -398,6 +405,7 @@ impl Git {
             | NEXT_FILE
             | COLLAPSE_UNCHANGED
             | compare::SWAP_SIDES
+            | three::THREE_SIDES
             | compare::PASTE => match &self.main_thread {
                 Some(main_thread) => main_thread.run(command.to_owned(), args).await,
                 None => Err(no_views(command)),

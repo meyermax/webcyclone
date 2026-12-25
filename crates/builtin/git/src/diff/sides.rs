@@ -108,6 +108,12 @@ impl DiffSource for GitSource {
         Box::pin(async move { git.paste_into(&key, old).await })
     }
 
+    fn three_sides(&self, key: &DiffKey) -> BoxFuture<'static, Result<(), ApiError>> {
+        let given = self.0.texts.of(key).unwrap_or_default();
+        let sides = [given.old, given.new].map(Option::unwrap_or_default);
+        Box::pin(std::future::ready(self.0.go_on_with_three(sides)))
+    }
+
     fn collapsed(&self) -> bool {
         self.0.diffs_are_collapsed()
     }
@@ -283,7 +289,10 @@ impl Git {
     }
 
     /// The working file: the text of its open document, else the one on the disk.
-    async fn working_side(&self, path: &str) -> Result<(Content, Option<u32>, String), Problem> {
+    pub(super) async fn working_side(
+        &self,
+        path: &str,
+    ) -> Result<(Content, Option<u32>, String), Problem> {
         let documents = &self.host.documents;
         if path == NOTHING {
             return Ok((Content::Absent, None, documents.language_of(path.into())));

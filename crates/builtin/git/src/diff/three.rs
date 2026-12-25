@@ -119,9 +119,8 @@ pub struct Three {
 
 impl Three {
     pub fn new(sides: [Shown; 3]) -> Self {
-        let against = |side: usize| {
-            Difference::new(sides[CENTER].side.clone(), sides[side].side.clone())
-        };
+        let against =
+            |side: usize| Difference::new(sides[CENTER].side.clone(), sides[side].side.clone());
         let differences = [against(0), against(2)];
         if differences.iter().any(Difference::is_binary) {
             return Self {
@@ -372,7 +371,14 @@ mod tests {
         for key in [ThreeKey::Files(files), ThreeKey::Pasted(3)] {
             assert_eq!(ThreeKey::decode(&key.encode()), Some(key));
         }
-        for text in ["", "FILES a b", "FILES a b c d", "FILES a  c", "PASTED x", "a b c"] {
+        for text in [
+            "",
+            "FILES a b",
+            "FILES a b c d",
+            "FILES a  c",
+            "PASTED x",
+            "a b c",
+        ] {
             assert_eq!(ThreeKey::decode(text), None, "{text}");
         }
     }
@@ -418,7 +424,13 @@ mod tests {
         let read = read(["A\nb\nC\nd\ne\n", "a\nb\nc\nd\ne\n", "1\ne\n"]);
         assert_eq!(
             read,
-            ["A a 1 Each", "b b . Each", "C c . Each", "d d . Each", "e e e"]
+            [
+                "A a 1 Each",
+                "b b . Each",
+                "C c . Each",
+                "d d . Each",
+                "e e e"
+            ]
         );
     }
 

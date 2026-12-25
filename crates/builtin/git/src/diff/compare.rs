@@ -2,11 +2,12 @@
 //! one, the clipboard with a file or with what is selected in it, two texts that are pasted. No repository is needed, and
 //! the tab is the one of every difference. No GPUI.
 //!
-//! - `git.compare-selected`: the files that are selected in the window Project; of one, a list asks with which other file;
+//! - `git.compare-selected`: the two or three files that are selected in the window Project; of one, a list asks with which
+//!   other file;
 //! - `git.compare-with`: the file `path` with the file `text`; without `text` a field asks for its path;
 //! - `git.compare-with-editor`: the selected file with the one in the active editor;
 //! - `git.compare-with-clipboard`: the clipboard with what is selected in the active editor, else with its document;
-//! - `git.open-blank-diff`: a tab that two texts are pasted into, `git.diff-paste`;
+//! - `git.open-blank-diff`: a tab that two texts are pasted into, `git.diff-paste`, or three (`three.rs`);
 //! - `git.diff-swap-sides`: where the focus is in a tab of two (`git-diff-of-two`).
 
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     manifest::Contribution,
     menus::{Menu, MenuItem},
+    native_views::EditorView,
     notifications::Notification,
     pick_lists::{PickAnchor, PickItem, PickList},
     positions,
@@ -26,7 +28,12 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{DiffKey, commands::argument, texts::Given};
+use super::{
+    DiffKey,
+    commands::argument,
+    texts::Given,
+    three::{COMPARE_THREE, LEFT, MIDDLE, RIGHT, THREE_SIDES, ThreeKey, VIEW},
+};
 use crate::Git;
 
 pub const COMPARE_SELECTED: &str = "git.compare-selected";
@@ -48,6 +55,7 @@ const PROJECT: &str = "project-tree.project";
 const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
 const IN_A_DIFF_OF_TWO: &str = "view == git.diff && git-diff-of-two";
 const IN_A_BLANK_DIFF: &str = "view == git.diff && git-diff-blank";
+const TAKES_PASTED: &str = "(view == git.diff || view == git.three-sides) && git-diff-blank";
 
 /// The selected row of a tool window, and all of them when there are several (docs/decisions/0147, 0189).
 const ELEMENT: &str = "element";
@@ -128,7 +136,20 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Some(IN_A_DIFF_OF_TWO),
             &[],
         ),
-        command(PASTE, "commands.diff-paste", Some(IN_A_BLANK_DIFF), &[]),
+        command(PASTE, "commands.diff-paste", Some(TAKES_PASTED), &[]),
+        command(
+            THREE_SIDES,
+            "commands.diff-three-sides",
+            Some(IN_A_BLANK_DIFF),
+            &[],
+        ),
+        EditorView { id: VIEW.into() }.into(),
+        command(
+            COMPARE_THREE,
+            "commands.compare-three",
+            None,
+            &[LEFT, MIDDLE, RIGHT].map(|side| (side, ValueKind::Text, true)),
+        ),
         // Before Show Diff of the same group, as the reference has them.
         item(COMPARE_SELECTED, project(), 70, -20),
         item(COMPARE_WITH_EDITOR, project(), 70, -10),
@@ -187,8 +208,20 @@ impl Git {
                         .show(FILES.into(), Some(file.clone()), PickAnchor::Center)
                 }
                 [old, new] => self.open_diff(&DiffKey::files(old, new), true),
+                [left, middle, right] => {
+                    let files = [left, middle, right].map(String::clone);
+                    self.open_three(&ThreeKey::Files(files))
+                }
                 _ => self.say(TOO_MANY),
             },
+            COMPARE_THREE => {
+                let mut files = [LEFT, MIDDLE, RIGHT]
+                    .map(|side| text_of(args, side).unwrap_or_default().to_owned());
+                for file in &mut files {
+                    *file = self.in_project(file).await;
+                }
+                self.open_three(&ThreeKey::Files(files))
+            }
             COMPARE_WITH_EDITOR => {
                 let active = self.host.documents.active().map(|active| active.path);
                 match (text_of(args, ELEMENT), active) {
@@ -248,9 +281,8 @@ impl Git {
         let Some((active, text)) = active else {
             return self.say(NO_EDITOR);
         };
-        let clipboard = self.host.clipboard.read_text().await?;
-        let Some(clipboard) = clipboard.filter(|text| !text.is_empty()) else {
-            return self.say(EMPTY_CLIPBOARD);
+        let Some(clipboard) = self.clipboard_to_compare().await? else {
+            return Ok(());
         };
         let lines = positions::Lines::new(&text);
         let selected = &text[lines.offsets(&text, active.selection)];
@@ -262,7 +294,7 @@ impl Git {
             ),
         };
         let given = Given {
-            old: Some(in_lines(&clipboard)),
+            old: Some(clipboard),
             new,
             language: documents.language_of(active.path),
         };
@@ -287,13 +319,21 @@ impl Git {
     }
 
     pub(crate) async fn paste_into(&self, key: &DiffKey, old: bool) -> Result<(), ApiError> {
-        let clipboard = self.host.clipboard.read_text().await?;
-        let Some(text) = clipboard.filter(|text| !text.is_empty()) else {
-            return self.say(EMPTY_CLIPBOARD);
-        };
-        self.texts.paste(key, old, in_lines(&text), &self.diff_tabs);
-        self.changes.file(&key.path);
+        if let Some(text) = self.clipboard_to_compare().await? {
+            self.texts.paste(key, old, text, &self.diff_tabs);
+            self.changes.file(&key.path);
+        }
         Ok(())
+    }
+
+    /// The text of the clipboard; the person is told when there is none.
+    pub(super) async fn clipboard_to_compare(&self) -> Result<Option<Arc<str>>, ApiError> {
+        let clipboard = self.host.clipboard.read_text().await?;
+        let text = clipboard.filter(|text| !text.is_empty());
+        if text.is_none() {
+            self.say(EMPTY_CLIPBOARD)?;
+        }
+        Ok(text.as_deref().map(in_lines))
     }
 
     /// The files the selected one can be compared with: the one in the active editor, the other open ones, and a field

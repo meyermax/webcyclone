@@ -24,12 +24,13 @@ use super::{
 use crate::{
     commit::Check,
     diff::{
-        Change, Group, Problem, Side,
+        Change, Group, Side,
         commands::{
             COLLAPSE_UNCHANGED, HAS_NEXT_FILE, HAS_PREVIOUS_FILE, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
             NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
         compare::{BLANK, OF_TWO, PASTE, SWAP_SIDES},
+        three::THREE_SIDES,
     },
     views::parts::{
         self, Button, Given, Picture, SMALL_BOX, SMALL_PICTURE, Tool, WIDE_BUTTON, button_color,
@@ -270,6 +271,13 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             inner.pastes_into_old().is_some(),
             None,
         ));
+        bar = bar.child(action(
+            THREE_SIDES,
+            given.text("commands.diff-three-sides"),
+            Picture::Glyph(Glyph::Directories),
+            true,
+            None,
+        ));
     }
     bar = bar.child(el().grow(1.));
     if let Some(hint) = inner.hint() {
@@ -478,16 +486,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let compared = match &inner.shown {
         Shown::Loading => return message(inner, Message::new("diff.loading"), look),
         Shown::Problem(problem) => {
-            let words = match problem {
-                Problem::NoRepository => Message::new("diff.problem.no-repository"),
-                Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
-                Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
-                Problem::GoneText => Message::new("diff.problem.gone-text"),
-                Problem::Unreadable(reason) => {
-                    Message::new("diff.problem.unreadable").with("reason", reason.as_str())
-                }
-            };
-            return message(inner, words, look);
+            return message(inner, problem.message(), look);
         }
         Shown::Difference(compared) => compared,
     };

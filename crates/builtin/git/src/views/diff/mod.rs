@@ -36,6 +36,7 @@ use crate::{
         },
         compare::{PASTE, SWAP_SIDES},
         sides::name_of_side,
+        three::THREE_SIDES,
     },
 };
 
@@ -47,9 +48,11 @@ pub mod rows;
 mod tests;
 pub mod words;
 
+pub(super) use draw::spans;
 pub use draw::{
     BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
 };
+pub(super) use read::kinds_of;
 pub use read::{Compared, Dress, Text};
 use rows::{Anchor, Layout, Opened, Row, Rows, Shows};
 
@@ -451,6 +454,15 @@ impl Core {
         if let Some(swapped) = self.source.swap(&key) {
             self.inner.borrow_mut().paste_into_old = None;
             self.show_file(swapped, None);
+        }
+    }
+
+    /// Three-Side Viewer (`git.diff-three-sides`): the pasted texts go on in a tab with a middle one.
+    fn go_on_with_three(&self) {
+        let inner = self.inner.borrow();
+        if inner.key.is_blank() {
+            let opening = self.source.three_sides(&inner.key);
+            read::act(&self.shared, "diff.jump-failed", opening);
         }
     }
 
@@ -895,6 +907,7 @@ impl NativeView for DiffView {
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),
             SWAP_SIDES => core.swap_sides(),
             PASTE => core.paste(),
+            THREE_SIDES => core.go_on_with_three(),
             _ => return Err(not_open(command)),
         }
         Ok(())
