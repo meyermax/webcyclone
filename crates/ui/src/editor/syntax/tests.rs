@@ -148,6 +148,7 @@ export interface X<Y> extends Z<Y>, A.B { (a: string): void; new (a: string): X<
   [index: number]: string; get c(): string }
 type A1 = | 'a' | -1 | `x${string}` | { [K in keyof T as `a${K}`]?: T[K] } | readonly string[] | [a: string, b?: number, ...c: T[]];
 type A2<T> = T extends (infer U extends string)[] ? U : T extends (...a: any[]) => infer R ? R : never;
+type A3<T> = T extends infer U extends string ? U : never;
 type A3 = typeof import('a') | import('b').C<D> | typeof a.b | (new () => X);
 type A4 = abstract new () => Y; type A5 = (a: string) => a is string;
 function g1(a: string): asserts a is 'b'; function g1(a?: any): void {}

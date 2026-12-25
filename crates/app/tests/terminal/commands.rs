@@ -30,6 +30,7 @@ fn with_scripts() -> tempfile::TempDir {
     folder
 }
 
+/// The project lives as long as its terminal: the settings are the default ones once its folder is gone.
 fn with_settings(settings: &str) -> TestProject {
     project().settings(&format!(
         "[terminal]\nshell-path = \"/bin/zsh\"\n{settings}"
@@ -154,7 +155,8 @@ fn ask(rt: &mut Runtime<Host>) {
 #[test]
 fn u29_ui151_a_line_between_the_commands() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = opened(&project);
     assert_eq!(borders(&rt), [4, 6]);
     let [x, y, width, height] = rect(&rt, &border_key(4));
     let [_, top, _, _] = rect(&rt, GRID);
@@ -185,7 +187,8 @@ fn u29_without_the_setting_nothing_is_marked() {
 #[test]
 fn u29_ui151_the_output_is_copied_and_selected() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = opened(&project);
     let menu = press_right(&mut rt, 2);
     let of_the_command = [COPY_COMMAND, COPY_OUTPUT, SELECT_OUTPUT, FOLD_OUTPUT];
     assert_eq!(menu[4..8], of_the_command);
@@ -214,7 +217,8 @@ fn u29_ui151_the_output_is_copied_and_selected() {
 #[test]
 fn u29_ui151_the_output_is_folded() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = opened(&project);
     let (whole, folded) = (screen(&rt), "$ seq 3\n⋯ 3 lines\n$ pwd\n/work\n$");
     let is = |rt: &mut Runtime<Host>, expected: &str| {
         wait(rt, expected, |rt| screen(rt) == expected);
@@ -242,7 +246,8 @@ fn u29_ui151_the_output_is_folded() {
 #[test]
 fn u29_ui151_from_command_to_command() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = opened(&project);
     played().say(&runs("seq 40", &"x\r\n".repeat(40)));
     wait(&mut rt, "the last command", |rt| borders(rt).len() == 1);
     for (command, first) in [
@@ -264,7 +269,8 @@ fn u29_ui151_from_command_to_command() {
 #[test]
 fn u29_ui150_the_shell_completes() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = opened(&project);
     type_text(&mut rt, "co");
     wait_for_screen(&mut rt, "$ co");
     assert!(!played().typed().contains(ASK), "nobody asked yet");
@@ -335,7 +341,8 @@ fn u29_ui150_the_shell_completes() {
 #[test]
 fn u29_the_list_follows_what_is_typed() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = opened(&project);
     type_text(&mut rt, "c");
     ask(&mut rt);
     answer("c", "c", "w,cat,;w,cot,");
@@ -377,7 +384,8 @@ fn u29_the_list_follows_what_is_typed() {
 #[test]
 fn u29_the_key_of_the_list_is_the_program_s_too() {
     let _scripts = with_scripts();
-    let mut rt = open(&with_settings(""));
+    let project = with_settings("");
+    let mut rt = open(&project);
     focus(&mut rt);
     let keys = if MACOS {
         "ctrl-shift-space"
@@ -420,7 +428,8 @@ fn u29_the_key_of_the_list_is_the_program_s_too() {
 #[test]
 fn u29_ui150_the_list_opens_by_itself() {
     let _scripts = with_scripts();
-    let mut rt = opened(&with_settings("completion = \"parameters\"\n"));
+    let project = with_settings("completion = \"parameters\"\n");
+    let mut rt = opened(&project);
     type_text(&mut rt, "g");
     wait_for_typed(&mut rt, &format!("g{ASK}"));
     answer("g", "g", "c,git,");
@@ -433,10 +442,9 @@ fn u29_ui150_the_list_opens_by_itself() {
     wait_for_list(&mut rt, None);
 
     played().say(&prompt());
-    let mut rt = {
-        drop(rt);
-        opened(&with_settings("completion = \"always\"\n"))
-    };
+    drop(rt);
+    let project = with_settings("completion = \"always\"\n");
+    let mut rt = opened(&project);
     type_text(&mut rt, "g");
     wait_for_typed(&mut rt, &format!("g{ASK}"));
     answer("g", "g", "c,git,;h,git push,");

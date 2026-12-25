@@ -114,6 +114,12 @@ mod tests {
             ),
             "user.ts is /lib/user.ts\n"
         );
+        let text = "user.ts is /src/user.ts\n";
+        assert_eq!(
+            changed("markdown", text, "src/user.ts", "lib/client.ts", false),
+            "user.ts is /lib/client.ts\n",
+            "nothing says where it is"
+        );
     }
 
     #[test]

@@ -58,6 +58,7 @@ mod imports;
 mod insight;
 mod locate;
 mod marks;
+mod members;
 mod navigation;
 pub mod own_checks;
 mod prettier;
@@ -379,6 +380,8 @@ fn contributions() -> Vec<Contribution> {
                 Feature::CallHierarchy,
                 Feature::TypeHierarchy,
                 Feature::CodeActionPreviews,
+                Feature::Members,
+                Feature::SourceDefinitions,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).

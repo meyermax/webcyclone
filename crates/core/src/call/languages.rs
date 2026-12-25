@@ -7,8 +7,8 @@ use crate::{
     api::{
         BoxFuture, Handlers,
         code_insight::{
-            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, TabStop,
-            TypeDirection,
+            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, Member,
+            TabStop, TypeDirection, TypeMethod,
         },
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
@@ -534,6 +534,70 @@ impl Calls {
             provider,
             self.limits.answer,
             ask_insight(move |handler, provider| handler.types(provider, data.clone(), direction)),
+        )
+    }
+
+    /// What a type of a tree of types does with a method; `data` is the one of an item of the tree.
+    pub fn hierarchy_method(
+        &self,
+        provider: &str,
+        data: &str,
+        name: &str,
+    ) -> Result<Request<TypeMethod>, ApiError> {
+        let (data, name) = (data.to_owned(), name.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.method(provider, data.clone(), name.clone())
+            }),
+        )
+    }
+
+    /// The members of the types of a document, with who may use them.
+    pub fn members(
+        &self,
+        document: &Document,
+    ) -> Result<Request<Option<Answer<Vec<Member>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::Members,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.members(provider, asked.clone())),
+        )
+    }
+
+    /// The members that the type whose name is at a position has from the types above it.
+    pub fn inherited_members(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<Vec<Member>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::Members,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.inherited_members(provider, place.clone())
+            }),
+        )
+    }
+
+    /// Where the code of the name at a position is, when its declaration has none. No answer, and no provider with the
+    /// feature: [`Calls::locate`] with the declaration is what there is.
+    pub fn sources(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<Vec<Location>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::SourceDefinitions,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.sources(provider, place.clone())),
         )
     }
 

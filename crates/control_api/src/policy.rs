@@ -372,6 +372,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "editor.extract-class-interface",
+        "extracts an interface of a class and puts it where the class stood in all the project, as the dialog Extract Interface of a person says",
+        "edit the files yourself",
+    ),
+    person(
         "editor.move-declarations",
         "moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says",
         "edit the files yourself",
@@ -793,6 +798,11 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.change-signature",
         "asks for the name, the type and the parameters of the function at the caret",
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.update-usages",
+        "asks what the calls give for the parameters that were written into a function",
         "edit the files yourself",
     ),
     asks(
