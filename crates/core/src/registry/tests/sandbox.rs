@@ -483,7 +483,12 @@ fn pl11_no_third_party_id_is_in_the_namespace_of_the_clients_of_servers() {
 /// (`permissions.invalid-command`) rather than a person being asked to allow it.
 #[test]
 fn ag5_a_plugin_does_not_ask_for_a_command_that_only_a_person_runs() {
-    for command_of_a_person in crate::permissions::PERSON_ONLY_COMMANDS {
+    // A tool of the person too: it has any name (R32, docs/decisions/0202).
+    let tool = "external-tools.run-anything";
+    for command_of_a_person in crate::permissions::PERSON_ONLY_COMMANDS
+        .into_iter()
+        .chain([tool])
+    {
         let registry = Registry::new();
         let mut asking = full_plugin("acme.asks", vec![command("acme.asks.go").into()]);
         asking.manifest.permissions = Some(crate::api::manifest::Permissions {

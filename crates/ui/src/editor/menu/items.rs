@@ -158,5 +158,6 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
     let commands = copy::contributions().into_iter().chain(of_the_rows);
     let commands = commands.chain(open_in::contributions());
     let commands = commands.chain(marks::contributions());
+    let commands = commands.chain([crate::external_tools::command_to_edit()]);
     commands.chain(items).collect()
 }

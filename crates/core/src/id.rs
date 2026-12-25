@@ -31,12 +31,13 @@ pub struct ContributionId(pub(crate) u64);
 /// of the product, also of the ones a build leaves out, and names that the product may need
 /// (docs/decisions/0069, 0070). A built-in plugin has one segment, so no third-party plugin takes its name or
 /// continues it, whichever is registered first.
-pub const RESERVED: [&str; 20] = [
-    // The core: crates/ui, ui/navigation, editor, app.
+pub const RESERVED: [&str; 21] = [
+    // The core: crates/ui, ui/navigation, editor, app, the tools of the person.
     "ui",
     "navigation",
     "editor",
     "app",
+    "external-tools",
     // The built-in plugins: crates/builtin.
     "agent",
     "git",

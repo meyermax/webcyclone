@@ -500,6 +500,15 @@ pub fn open(
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
+    crate::external_tools::start(
+        crate::external_tools::Desk {
+            registry: registry.clone(),
+            host: host.clone(),
+            messages: messages.clone(),
+            directory: paths.as_ref().map(|paths| paths.config_dir().to_owned()),
+        },
+        &runtime,
+    );
 
     let keymap = KeymapStore::new(
         registry.clone(),

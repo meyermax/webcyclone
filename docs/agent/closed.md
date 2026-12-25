@@ -85,6 +85,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 
+And every command `external-tools.run-…`: it starts a program that the person wrote into the file of their external tools. Run the program yourself.
+
 ### The clipboard of the system: `control.clipboard`
 
 | Command | What it does | What to do instead |
@@ -242,6 +244,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-external-tools` | opens the file of the external tools of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
 | `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |

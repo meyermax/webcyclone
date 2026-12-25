@@ -74,8 +74,7 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
     // keymap that binds them later keeps them, so that the person never runs it meaning another command — whoever
     // wrote the binding (AG-5, review A of stage 5). The person unbinds the lower binding first to have it there.
     user.retain(|binding| {
-        let person_only =
-            crate::permissions::PERSON_ONLY_COMMANDS.contains(&binding.command.as_str());
+        let person_only = crate::permissions::is_for_a_person(&binding.command);
         let below = lower.iter().find(|lower| {
             lower.keys.starts_with(&binding.keys) || binding.keys.starts_with(&lower.keys)
         });

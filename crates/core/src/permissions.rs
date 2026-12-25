@@ -160,6 +160,15 @@ pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
     "editor.open-on-hosting",
 ];
 
+/// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person
+/// wrote into a file of theirs, so there is no list of them.
+pub const EXTERNAL_TOOL: &str = "external-tools.run-";
+
+/// Whether only a person runs the command: one of [`PERSON_ONLY_COMMANDS`], or a tool of the person.
+pub fn is_for_a_person(command: &str) -> bool {
+    PERSON_ONLY_COMMANDS.contains(&command) || command.starts_with(EXTERNAL_TOOL)
+}
+
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
 pub const RULES: [(&str, Need); 74] = [

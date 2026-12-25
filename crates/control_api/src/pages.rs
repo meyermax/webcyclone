@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
-use webcyclone_core::ErrorCode;
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode};
 
 use crate::{
     codes,
@@ -257,6 +257,11 @@ pub fn closed_page() -> String {
          ### Only a person runs them: `control.person-only`\n\n",
     );
     table_of(ErrorCode::ControlPersonOnly, &mut page);
+    let _ = writeln!(
+        page,
+        "\nAnd every command `{EXTERNAL_TOOL}…`: it starts a program that the person wrote into the file of their \
+         external tools. Run the program yourself."
+    );
     page.push_str("\n### The clipboard of the system: `control.clipboard`\n\n");
     table_of(ErrorCode::ControlClipboard, &mut page);
     page.push_str(

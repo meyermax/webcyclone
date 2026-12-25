@@ -1350,7 +1350,7 @@ fn asked_for(place: &str, permissions: &Permissions) -> Result<(), ApiError> {
     if let Some(command) = permissions
         .commands
         .iter()
-        .find(|command| crate::permissions::PERSON_ONLY_COMMANDS.contains(&command.as_str()))
+        .find(|command| crate::permissions::is_for_a_person(command))
     {
         return Err(ErrorCode::PermissionsInvalidCommand.error(
             format!("{place}, commands"),
@@ -1482,7 +1482,7 @@ pub(super) fn foreign_commands(
             continue;
         }
         // What only a person runs no permission allows: the advice of `commands` would be refused (review C, C-11).
-        let fix = match crate::permissions::PERSON_ONLY_COMMANDS.contains(&command) {
+        let fix = match crate::permissions::is_for_a_person(command) {
             true => format!(
                 "remove it: `{command}` is run only by a person, in the window Plugins and the questions of \
                  WebCyclone, and no permission allows it to a plugin"

@@ -552,6 +552,10 @@ none_edited = "Nothing was changed yet"
 reading = "Reading…"
 nothing = "No recent place matches"
 
+# External Tools (R32, docs/decisions/0202): the programs of the person as commands.
+[external_tools]
+no_file = "Open a file first: this tool is about the file in front"
+
 [select_in]
 placeholder = "Show the file in"
 file_manager = "Finder"

@@ -21,7 +21,7 @@
 //!    name or any property of the answer of a method that reads, speaks of those things.
 
 use serde_json::Value;
-use webcyclone_core::{ErrorCode, api::errors::ApiError};
+use webcyclone_core::{EXTERNAL_TOOL, ErrorCode, api::errors::ApiError};
 
 use crate::{
     handler::Input,
@@ -955,6 +955,11 @@ pub const CLOSED: &[Closed] = &[
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
         ASK,
     ),
+    asks(
+        "editor.edit-external-tools",
+        "opens the file of the external tools of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
     asks(
@@ -1153,10 +1158,20 @@ pub struct Facts {
     pub unsaved: bool,
 }
 
+/// What a command of External Tools does (R32, docs/decisions/0202): they have no rows, a person names them.
+const TOOL: &str = "starts a program that the person wrote into the file of their external tools";
+
 /// The code `commands.execute` refuses `command` with, and why; `None`: an agent may run it.
 pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &'static str)> {
     if let Some(row) = CLOSED.iter().find(|row| row.command == command) {
         return Some((row.code, row.why, row.instead));
+    }
+    if command.starts_with(EXTERNAL_TOOL) {
+        return Some((
+            ErrorCode::ControlPersonOnly,
+            TOOL,
+            "run the program yourself",
+        ));
     }
     if facts.confirmation_answer {
         return Some((
