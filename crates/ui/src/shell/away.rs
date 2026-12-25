@@ -300,7 +300,10 @@ fn follow_the_places(s: &mut State, tx: &mut Tx) -> bool {
         let is_asked = matches!(&s.shell.away.asked, Some((Some(id), _)) if *id == shown.id);
         let spec = spec(s, &shown.id, shown.mode, shown.bounds, is_dark);
         // One that opens with the project, or is shown without the focus, does not take it from the text.
-        let handle = tx.open_shared_window(spec.open_inactive(!is_asked));
+        let handle = tx.open_shared_window(match is_asked {
+            true => spec,
+            false => spec.open_inactive(),
+        });
         if is_asked {
             tx.focus_window(handle.key());
         }
