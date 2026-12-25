@@ -102,7 +102,7 @@ const KEYS: &str = "tool-window == bookmarks.window && !editor && !terminal && !
 /// The window Project of the plugin `project-tree`: where its rows are a file or a folder, and where the keys of its rows
 /// work, as that plugin says it.
 pub const PROJECT_WINDOW: &str = "project-tree.project";
-const ON_A_ROW: &str = "tool-window == project-tree.project && (project-element == file || project-element == directory)";
+const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory)";
 const KEYS_OF_ROWS: &str =
     "tool-window == project-tree.project && !editor && !terminal && !view && !find-in-files";
 /// Shows a folder in that window.

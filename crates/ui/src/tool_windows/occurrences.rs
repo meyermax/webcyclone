@@ -88,6 +88,7 @@ impl ToolWindows {
 
     /// What it is in the project, when the window is a tree of files.
     pub fn selected_kind(&self, id: &str) -> Option<ProjectElement> {
-        self.panel(id).and_then(Panel::selected_kind)
+        // The row that was selected last is the first one.
+        self.panel(id)?.selected_kinds().into_iter().next()
     }
 }
