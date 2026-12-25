@@ -83,7 +83,7 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 /// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 58] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -158,6 +158,8 @@ pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
     "editor.open-in-associated-application",
     "editor.open-in-browser",
     "editor.open-on-hosting",
+    // Runs the package manager of the project, and with it the scripts of the packages (R26, docs/decisions/0202).
+    "packages.install",
 ];
 
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person

@@ -124,6 +124,10 @@ pub mod bookmarks;
 
 pub mod todo;
 
+// --- The plugin `packages`.
+
+pub mod packages;
+
 #[cfg(test)]
 mod tests;
 
