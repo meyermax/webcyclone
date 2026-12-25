@@ -229,6 +229,27 @@ fn g28_gt183_a_side_that_the_server_does_not_give() {
     });
 }
 
+/// GT-183: a file that is on neither side is one whose commit the server does not have any more: this is said, and the file
+/// is not shown as one without differences.
+#[test]
+fn g28_gt183_the_commit_that_nobody_has() {
+    let told = told();
+    let added = json!([{
+        "old_path": "card.txt", "new_path": "card.txt", "diff": "@@ -0,0 +1 @@\n+card\n",
+        "new_file": true, "renamed_file": false, "deleted_file": false,
+    }]);
+    let files = format!("GET {REVIEW}/diffs?");
+    told.server.answer(&files, 200, &added);
+    let raw = "GET /api/v4/projects/shop%2Fsite/repository/files/";
+    let refusal = json!({"message": "404 Commit Not Found"});
+    told.server.answer(raw, 404, &refusal);
+    let mut rt = page(&told);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "why", |rt| {
+        webcyclone_ui::testing::tree_text(rt).contains("The repository has no such revision")
+    });
+}
+
 /// GT-183: what the person has viewed is there in the next window, until the file changes.
 #[test]
 fn g28_gt183_the_viewed_files_are_remembered() {

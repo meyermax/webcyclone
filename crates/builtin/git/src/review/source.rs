@@ -82,10 +82,11 @@ impl Git {
     /// The bytes of a file in a commit that only the server has (G28); `None`: the commit has no such file.
     pub(crate) async fn file_of_the_server(
         &self,
+        project: &Project,
         commit: &str,
         path: &str,
     ) -> Result<Option<Vec<u8>>, Trouble> {
-        let (server, project) = self.server_of_the_project().await?;
+        let server = self.server_of(&project.account).await?;
         either::text(&server, &project.path, commit, path).await
     }
 
