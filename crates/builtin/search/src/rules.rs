@@ -34,6 +34,16 @@ impl Rules {
         (!rules.is_empty()).then_some(Self(rules))
     }
 
+    /// What the person leaves out: masks, a line or several of them with `;` between.
+    pub(crate) fn excluded(lines: &[String]) -> Option<Self> {
+        Self::parse(&lines.join("\n").replace(';', "\n"))
+    }
+
+    /// Whether the rules leave a path out, whatever other rules say.
+    pub(crate) fn leaves_out(&self, path: &str, is_directory: bool) -> bool {
+        matches!(self.matched(path, is_directory), Match::Ignore(()))
+    }
+
     fn matched(&self, path: &str, is_directory: bool) -> Match<()> {
         match self.0.matched(Path::new(path), is_directory) {
             Match::None => Match::None,

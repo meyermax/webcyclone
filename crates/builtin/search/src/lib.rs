@@ -11,6 +11,8 @@
 //! - The source `search.text` (kind `text`) looks for a text, a whole word or a regular expression in the
 //!   files, also in what is not saved. The directory `node_modules` means the libraries here too, and another directory
 //!   that the rules of the project leave out is read when the query names it.
+//! - The setting `search.excluded` leaves more files and directories out, besides the rules of `.gitignore`: a
+//!   directory that is marked as excluded in the window Project is a line of it (U36, docs/decisions/0189).
 //! - The background task `search.list` builds the list of files when the plugin is registered; the events
 //!   of the project keep it up to date.
 
@@ -31,6 +33,9 @@ use webcyclone_plugin_api::{
     project_handler::ProjectHandler,
     search::{SearchKind, SearchQuery, SearchSource},
     search_handler::SearchHandler,
+    settings::Setting,
+    settings_handler::SettingsHandler,
+    values::{Value, ValueKind},
 };
 
 mod files;
@@ -50,6 +55,8 @@ pub const FILES: &str = "search.files";
 pub const TEXT: &str = "search.text";
 /// The task that builds and updates the list of files.
 pub const LIST: &str = "search.list";
+/// What the search leaves out, written as in `.gitignore`.
+pub const EXCLUDED: &str = "search.excluded";
 /// The task that reads the files of the libraries, when somebody asks for them.
 pub const LIBRARIES: &str = "search.libraries";
 
@@ -64,7 +71,8 @@ pub fn plugin(host: Host) -> Plugin {
         handlers: Handlers {
             search_handler: Some(search.clone()),
             background_handler: Some(search.clone()),
-            project_handler: Some(search),
+            project_handler: Some(search.clone()),
+            settings_handler: Some(search),
             ..Handlers::default()
         },
     }
@@ -112,6 +120,15 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
+        Setting {
+            key: EXCLUDED.into(),
+            kind: ValueKind::Texts,
+            default: Value::Texts(Vec::new()),
+            description_key: "settings.excluded".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
     ]
 }
 
@@ -194,6 +211,18 @@ impl ProjectHandler for Search {
                     let needed = self.files.record_rescan(paths);
                     self.start_list(needed)
                 }
+            }
+        })
+    }
+}
+
+impl SettingsHandler for Search {
+    /// Other files are left out from now on: the list is made anew.
+    fn changed(&self, key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match key == EXCLUDED {
+                true => self.start_list(self.files.record_rescan(Vec::new())),
+                false => Ok(()),
             }
         })
     }
