@@ -7,6 +7,7 @@
 
 mod behavior;
 mod commands;
+mod dropped;
 mod editor_tab;
 mod find;
 mod host;
