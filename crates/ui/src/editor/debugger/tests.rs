@@ -8,14 +8,15 @@ use webcyclone_core::{
     api::{commands::Argument, processes::ProcessCommand},
     debugger::{
         Session, Wanted,
-        testing::{Inspector, wait_for},
+        testing::{Inspector, Served, wait_for},
     },
 };
 
 use super::{
+    frames::{NOTHING, button_key, frame_key},
     margin::mark_key,
     model::{Breakpoint, Turned},
-    plugin::{self, ERRORS},
+    plugin::{self, ERRORS, WINDOW},
     point_key,
 };
 use crate::{
@@ -24,8 +25,10 @@ use crate::{
     palettes::Kind,
     shell::context_keys,
     testing::{
-        TestProject, click, headless, open_file, press_keys, rect, settle, type_text, wait_until,
+        TestProject, click, element, headless, open_file, press_keys, rect, settle, type_text,
+        wait_until,
     },
+    tool_windows::row_key,
     window::{Done, State},
 };
 
@@ -432,4 +435,262 @@ fn r8_rn42_the_errors_of_the_settings() {
         wanted.breakpoints[0].file,
         opened.debugger.root().join("a.js")
     );
+}
+
+/// The program of [`program`], whose inspector answers by itself: `order` is in the scope of the inner call, `n` in the
+/// one of the outer call.
+fn served(rt: &mut Runtime<State>, root: &Path) -> Served {
+    let inspector = program(rt, root);
+    inspector.serve(|method, params| {
+        let has = |text: &str| params.contains(text);
+        let answer = match method {
+            "Runtime.getProperties" if has("scope of inner") => {
+                r#"{"result": [
+                    {"name": "order", "writable": true, "value": {"type": "object", "className": "Order", "description":
+                    "Order", "objectId": "the order", "preview": {"properties": [{"name": "id", "type": "number", "value": "5"}]}}},
+                    {"name": "count", "writable": true, "value": {"type": "number", "value": 1, "description": "1"}}
+                ]}"#
+            }
+            "Runtime.getProperties" if has("the order") => {
+                r#"{"result": [
+                    {"name": "id", "writable": true, "value": {"type": "number", "value": 5, "description": "5"}},
+                    {"name": "total", "get": {"type": "function", "objectId": "get total"}}
+                ]}"#
+            }
+            "Runtime.getProperties" => {
+                r#"{"result": [{"name": "n", "value": {"type": "string", "value": "text"}}]}"#
+            }
+            "Runtime.callFunctionOn" if has("total") => {
+                r#"{"result": {"type": "number", "value": 42, "description": "42"}}"#
+            }
+            "Runtime.callFunctionOn" => {
+                r#"{"result": {"type": "string", "value": "{\n  \"id\": 5\n}"}}"#
+            }
+            "Debugger.evaluateOnCallFrame" if has("nope") => {
+                r#"{"result": {"type": "object", "description": "ReferenceError: nope is not defined\n    at eval"},
+                    "exceptionDetails": {}}"#
+            }
+            "Debugger.evaluateOnCallFrame" => {
+                r#"{"result": {"type": "number", "value": 7, "description": "7"}}"#
+            }
+            _ => return None,
+        };
+        Some(answer.to_owned())
+    })
+}
+
+/// The program stops at `debugger;` in `b.js:3`, called from `a.js:5` through a library.
+fn stands_with_values(inspector: &Served) {
+    let library = r#"{"scriptId": "3", "url": "file:///lib/node_modules/lib/i.js"}"#;
+    inspector.event_of("Debugger.scriptParsed", library);
+    let frame = |id: &str, script: u32, line: u32| {
+        format!(
+            r#"{{"callFrameId": "{id}", "functionName": "{id}", "functionLocation": {{"scriptId": "{script}"}},
+                "location": {{"scriptId": "{script}", "lineNumber": {line}, "columnNumber": 0}},
+                "scopeChain": [{{"type": "local", "object": {{"type": "object", "objectId": "scope of {id}"}}}}]}}"#
+        )
+    };
+    let frames = [
+        frame("inner", 2, 2),
+        frame("each", 3, 7),
+        frame("run", 3, 9),
+        frame("outer", 1, 4),
+    ];
+    let stop = format!(
+        r#"{{"reason": "other", "hitBreakpoints": [], "callFrames": [{}]}}"#,
+        frames.join(", ")
+    );
+    inspector.event_of("Debugger.paused", &stop);
+}
+
+/// The rows of the variables: the name and the value.
+fn variables(rt: &Runtime<State>) -> Vec<String> {
+    let texts = crate::testing::tree_text(rt);
+    let rows = texts
+        .lines()
+        .filter(|line| line.contains(&row_key(WINDOW, "s0")));
+    rows.map(|line| line.trim().to_owned()).collect()
+}
+
+fn until_row(rt: &mut Runtime<State>, node: &str) {
+    let key = row_key(WINDOW, node);
+    for _ in 0..2_000 {
+        settle(rt, 1);
+        if rt.find(&key).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("no row {node}: {:?}", variables(rt));
+}
+
+fn words(rt: &Runtime<State>, key: &str) -> String {
+    element(rt, key).label.unwrap_or_default()
+}
+
+/// R9, RN-46, RN-47: a stop shows the window with the calls, the ones of a library in one line; a press on a call brings its
+/// line and its variables; a press on the line of the library shows its calls.
+#[test]
+fn r9_rn47_the_calls_of_a_stop() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    until_row(&mut rt, "s0");
+    assert_eq!(words(&rt, &frame_key(0)), "inner, b.js:3");
+    assert_eq!(words(&rt, &frame_key(3)), "outer, a.js:5");
+    assert!(rt.find(&frame_key(1)).is_none(), "of a library");
+    until_row(&mut rt, "s0/order");
+
+    click(&mut rt, &frame_key(3));
+    wait_until(&mut rt, "the file", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "a.js")
+    });
+    assert_eq!(caret_line(&rt), 5);
+    until_row(&mut rt, "s0/n");
+    assert!(rt.find(&row_key(WINDOW, "s0/order")).is_none());
+
+    click(&mut rt, "debugger-hidden-2");
+    settle(&mut rt, 2);
+    assert_eq!(words(&rt, &frame_key(1)), "each, i.js:8");
+    click(&mut rt, &button_key(plugin::RESUME));
+    wait_for("the way on", || {
+        (!inspector.asked("Debugger.resume").is_empty()).then_some(())
+    });
+    inspector.event_of("Debugger.resumed", "{}");
+    until_it_stands(&mut rt, false);
+    wait_until(&mut rt, "nothing stands", |s| {
+        s.editor.parts.debugger.standing.is_none()
+    });
+    settle(&mut rt, 2);
+    assert!(rt.find(NOTHING).is_some());
+}
+
+/// R9, RN-48: an object opens, a value that a function works out comes with Enter, a variable gets another value, and what
+/// the program says of a wrong expression comes back into the field.
+#[test]
+fn r9_rn48_the_values_of_a_call() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    until_row(&mut rt, "s0/order");
+    let value = |rt: &Runtime<State>, node: &str| {
+        let parts = &rt.state.project.as_ref().unwrap().debugger;
+        let known = parts.looking.known(node);
+        known.map(|value| super::variables::shown(&value.value))
+    };
+    assert_eq!(value(&rt, "s0/order").unwrap(), "Order {id: 5}");
+    let windows = rt
+        .state
+        .project
+        .as_ref()
+        .unwrap()
+        .debugger
+        .host
+        .tool_windows
+        .clone();
+    windows.select(WINDOW.into(), "s0/order".into()).unwrap();
+    windows.show(WINDOW.into(), true).unwrap();
+    settle(&mut rt, 4);
+    press_keys(&mut rt, "right");
+    until_row(&mut rt, "s0/order/total");
+    assert_eq!(value(&rt, "s0/order/total"), None);
+    windows
+        .select(WINDOW.into(), "s0/order/total".into())
+        .unwrap();
+    settle(&mut rt, 4);
+    press_keys(&mut rt, "enter");
+    let looking = rt.state.project.as_ref().unwrap().debugger.looking.clone();
+    wait_until(&mut rt, "the value", |_| {
+        looking.known("s0/order/total").is_some()
+    });
+    assert_eq!(value(&rt, "s0/order/total").unwrap(), "42");
+
+    let count = [(plugin::ELEMENT, "s0/count")];
+    run(&mut rt, plugin::SET_VALUE, &count);
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    let open = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!((open.kind, open.query.text.as_str()), (Kind::Prompt, "1"));
+    type_text(&mut rt, "nope");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "what is wrong", |s| {
+        let open = s.palettes.open.as_ref();
+        open.is_some_and(|open| open.note.is_some())
+    });
+    let open = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!(open.query.text, "nope");
+    let note = open.note.clone().unwrap();
+    assert!(note.contains("nope is not defined"), "{note}");
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, "count + 6");
+    press_keys(&mut rt, "enter");
+    wait_for("the new value", || {
+        inspector.asked("Debugger.setVariableValue").pop()
+    });
+    let set = inspector.asked("Debugger.setVariableValue").pop().unwrap();
+    assert!(
+        set.contains(r#""variableName":"count""#) && set.contains(r#""value":7"#),
+        "{set}"
+    );
+
+    until_row(&mut rt, "s0/order");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    run(
+        &mut rt,
+        plugin::COPY_VALUE,
+        &[(plugin::ELEMENT, "s0/order")],
+    );
+    let json = "{\n  \"id\": 5\n}";
+    wait_for("the clipboard", || {
+        settle(&mut rt, 1);
+        (clipboard
+            .text()
+            .is_some_and(|text| text.to_string() == json))
+        .then_some(())
+    });
+}
+
+/// R9: a step keeps what is open in the tree: the nodes have the objects of the new stop.
+#[test]
+fn r9_a_step_keeps_the_open_nodes() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    until_row(&mut rt, "s0/order");
+    let windows = rt
+        .state
+        .project
+        .as_ref()
+        .unwrap()
+        .debugger
+        .host
+        .tool_windows
+        .clone();
+    windows.select(WINDOW.into(), "s0/order".into()).unwrap();
+    windows.show(WINDOW.into(), true).unwrap();
+    settle(&mut rt, 4);
+    press_keys(&mut rt, "right");
+    until_row(&mut rt, "s0/order/id");
+    let before = inspector.asked("Runtime.getProperties").len();
+    press_keys(&mut rt, "f8");
+    wait_for("the step", || {
+        (!inspector.asked("Debugger.stepOver").is_empty()).then_some(())
+    });
+    inspector.event_of("Debugger.resumed", "{}");
+    stands_with_values(&inspector);
+    wait_until(&mut rt, "the next stop", |s| {
+        let standing = s.editor.parts.debugger.standing.as_ref();
+        standing.is_some_and(|standing| standing.stop.number == 2)
+    });
+    wait_for("the new values", || {
+        settle(&mut rt, 1);
+        (inspector.asked("Runtime.getProperties").len() >= before + 2).then_some(())
+    });
+    until_row(&mut rt, "s0/order/id");
 }

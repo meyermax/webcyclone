@@ -5,6 +5,7 @@ use std::{
     io::{Read as _, Write as _},
     net::{TcpListener, TcpStream},
     path::Path,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -73,11 +74,7 @@ impl Inspector {
     }
 
     pub fn say(&mut self, message: &Value) {
-        let text = message.to_string();
-        let mut frame = vec![0x81, 126];
-        frame.extend((text.len() as u16).to_be_bytes());
-        frame.extend(text.as_bytes());
-        self.stream.write_all(&frame).unwrap();
+        self.stream.write_all(&frame(message)).unwrap();
     }
 
     pub fn event(&mut self, method: &str, params: Value) {
@@ -96,6 +93,74 @@ impl Inspector {
             serde_json::from_str(params).unwrap_or_else(|error| panic!("{error}: {params}"));
         self.event(method, params);
     }
+}
+
+/// An inspector that answers by itself, on a thread of its own: for a window that asks while it draws.
+pub struct Served {
+    stream: Arc<Mutex<TcpStream>>,
+    asked: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl Inspector {
+    /// From now on every message is answered: with the JSON that `answer` gives for the method and the parameters, else
+    /// with an empty result. A text that begins with `!` is an error.
+    pub fn serve(
+        mut self,
+        answer: impl Fn(&str, &str) -> Option<String> + Send + 'static,
+    ) -> Served {
+        let writes = self.stream.try_clone().unwrap();
+        let served = Served {
+            stream: Arc::new(Mutex::new(writes)),
+            asked: Arc::default(),
+        };
+        let (stream, asked) = (served.stream.clone(), served.asked.clone());
+        // It waits for as long as the test runs.
+        self.stream.set_read_timeout(None).unwrap();
+        thread::spawn(move || {
+            while let Some(message) = self.next() {
+                let method = message["method"].as_str().unwrap_or_default().to_owned();
+                let params = message["params"].to_string();
+                let given = answer(&method, &params).unwrap_or_else(|| "{}".to_owned());
+                asked.lock().unwrap().push((method, params));
+                let id = &message["id"];
+                let reply = match given.strip_prefix('!') {
+                    Some(error) => json!({"id": id, "error": {"message": error}}),
+                    None => {
+                        let given: Value = serde_json::from_str(&given).expect("an answer");
+                        json!({"id": id, "result": given})
+                    }
+                };
+                // The debugger may have left meanwhile.
+                let _ = stream.lock().unwrap().write_all(&frame(&reply));
+            }
+        });
+        served
+    }
+}
+
+impl Served {
+    pub fn event_of(&self, method: &str, params: &str) {
+        let params: Value = serde_json::from_str(params).expect("the parameters");
+        let event = json!({"method": method, "params": params});
+        let mut stream = self.stream.lock().unwrap();
+        stream.write_all(&frame(&event)).unwrap();
+    }
+
+    /// The parameters of every message of the method until now, as JSON.
+    pub fn asked(&self, method: &str) -> Vec<String> {
+        let asked = self.asked.lock().unwrap();
+        let of_it = asked.iter().filter(|(asked, _)| asked == method);
+        of_it.map(|(_, params)| params.clone()).collect()
+    }
+}
+
+/// A message as a server sends it.
+fn frame(message: &Value) -> Vec<u8> {
+    let text = message.to_string();
+    let mut frame = vec![0x81, 126];
+    frame.extend((text.len() as u16).to_be_bytes());
+    frame.extend(text.as_bytes());
+    frame
 }
 
 fn byte(stream: &mut TcpStream) -> Option<u8> {
