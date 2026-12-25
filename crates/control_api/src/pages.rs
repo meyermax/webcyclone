@@ -158,6 +158,7 @@ fn area_title(area: &str) -> &'static str {
         "search" => "Search",
         "secrets" => "Secrets of plugins",
         "settings" => "Settings",
+        "shell" => "Scripts of the shell",
         "status-bar" => "The status bar",
         "storage" => "The storage of a plugin",
         "strings" => "Texts of plugins",

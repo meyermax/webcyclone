@@ -1012,6 +1012,9 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
             "lsp.typescript-version",
+            // ShellCheck and shfmt (L25, docs/decisions/0208).
+            "shell.shellcheck-path",
+            "shell.shfmt-path",
             // The variables of the shell of a tab (U30, docs/decisions/0190).
             "terminal.environment",
             "terminal.shell-arguments",

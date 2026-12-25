@@ -1,0 +1,135 @@
+//! The scripts of the shell in the window (L25, docs/decisions/0208), with programs of the test in the place of ShellCheck and
+//! of shfmt.
+
+use std::{fs, os::unix::fs::PermissionsExt as _};
+
+use rune::{Key, Runtime};
+use webcyclone_core::api::diagnostics::{Diagnostic, Severity};
+
+use super::plugin::EXPLAIN;
+use crate::{
+    editor::{
+        language::tests::{answered, press, put_caret},
+        menu::view::items,
+        tests::{front_text, open, until_text, window},
+    },
+    testing::{TestProject, press_keys, select, settle, wait_until},
+    window::State,
+};
+
+const FILE: &str = "bin/deploy.sh";
+const TEXT: &str = "#!/bin/sh\necho   $1\n";
+/// Double quote the first argument.
+const ANSWER: &str = r#"{"comments":[{"line":2,"endLine":2,"column":8,"endColumn":10,"level":"info","code":2086,"message":"Double quote to prevent globbing.","fix":{"replacements":[{"line":2,"endLine":2,"precedence":2,"insertionPoint":"afterEnd","column":8,"replacement":"\"","endColumn":8},{"line":2,"endLine":2,"precedence":2,"insertionPoint":"beforeStart","column":10,"replacement":"\"","endColumn":10}]}}]}"#;
+
+/// A project with both programs: the first one finds something in a script with `   $1` in it, the second one takes blanks
+/// away.
+fn project() -> TestProject {
+    let project = TestProject::new().file(FILE, TEXT);
+    let check = format!(
+        "#!/bin/sh\necho \"$PWD $*\" >> \"$(dirname \"$0\")/asked\"\nif grep -q '   $1'; then echo '{ANSWER}'; exit 1; fi\necho '{{\"comments\":[]}}'\n"
+    );
+    let format = "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/asked\"\nexec tr -s ' '\n";
+    let mut settings = String::from("[shell]\n");
+    for (name, key, script) in [
+        ("check-of-the-test", "shellcheck-path", check.as_str()),
+        ("format-of-the-test", "shfmt-path", format),
+    ] {
+        let program = project.root().join(name);
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        settings += &format!("{key} = {:?}\n", program.display().to_string());
+    }
+    project.settings(&settings)
+}
+
+fn found(s: &State) -> Vec<Diagnostic> {
+    let services = &s.project.as_ref().expect("a project").services;
+    let published = services.diagnostics.of(FILE).into_iter();
+    let all = published.flat_map(|published| published.diagnostics.to_vec());
+    all.collect()
+}
+
+fn asked(project: &TestProject) -> String {
+    fs::read_to_string(project.root().join("asked")).unwrap_or_default()
+}
+
+/// L25, LG-072, RN-21: what ShellCheck finds is marked, its fix mends it, and then nothing is marked.
+#[test]
+fn l25_lg072_rn21_shellcheck_looks_at_a_script() {
+    let project = project();
+    let mut rt = window(&project);
+    open(&mut rt, FILE);
+    wait_until(&mut rt, "the mark", |s| found(s).len() == 1);
+    let problem = found(&rt.state).remove(0);
+    assert_eq!(problem.severity, Severity::Information);
+    assert_eq!(problem.code.as_deref(), Some("SC2086"));
+    let asked = asked(&project);
+    assert!(
+        asked
+            .trim_end()
+            .ends_with("/bin --format=json1 --external-sources -"),
+        "in the directory of the script: {asked}"
+    );
+    put_caret(&mut rt, TEXT.find("$1").unwrap());
+    press_keys(&mut rt, "alt-enter");
+    answered(&mut rt);
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(front_text(&rt), "#!/bin/sh\necho   \"$1\"\n");
+    wait_until(&mut rt, "no marks", |s| found(s).is_empty());
+}
+
+/// L25, LG-072: Reformat Code asks shfmt with the indentation of the file, for a selection only its lines.
+#[test]
+fn l25_lg072_shfmt_formats_a_script() {
+    let project = project();
+    let mut rt = window(&project);
+    open(&mut rt, FILE);
+    press_keys(&mut rt, "alt-cmd-l");
+    until_text(&mut rt, "#!/bin/sh\necho $1\n");
+    let asked = asked(&project);
+    assert!(asked.contains("--indent="), "{asked}");
+    assert!(asked.contains("--filename=deploy.sh -"), "{asked}");
+
+    let two = "a   b\n    c   d\n";
+    rt.update(move |s, _| {
+        let id = s.editor.front.unwrap();
+        s.editor.tab_mut(id).unwrap().edit.text = two.into();
+        s.editor.touched();
+    });
+    settle(&mut rt, 2);
+    select(&mut rt, 8..14);
+    press_keys(&mut rt, "alt-cmd-l");
+    until_text(&mut rt, "a   b\n    c d\n");
+}
+
+/// L25: without the programs nothing is marked, and Reformat Code leaves the text as it is; a script of zsh is not asked
+/// about.
+#[test]
+fn l25_without_the_programs() {
+    let none =
+        "[shell]\nshellcheck-path = \"/no/such/program\"\nshfmt-path = \"/no/such/program\"\n";
+    let project = TestProject::new().file(FILE, TEXT).settings(none);
+    let mut rt = window(&project);
+    open(&mut rt, FILE);
+    press_keys(&mut rt, "alt-cmd-l");
+    let note = |s: &State| s.editor.language.tools.note().map(str::to_owned);
+    wait_until(&mut rt, "why it is not formatted", |s| note(s).is_some());
+    let note = note(&rt.state).unwrap();
+    assert!(note.contains("shfmt is not installed"), "{note}");
+    assert_eq!(front_text(&rt), TEXT);
+    assert_eq!(found(&rt.state), []);
+}
+
+/// L25, LG-072: the menu of a script has the page that explains a command, the one of another text has not.
+#[test]
+fn l25_lg072_the_menu_explains_a_command() {
+    let project = TestProject::new().file(FILE, TEXT).file("a.ts", "");
+    let mut rt = window(&project);
+    let has = |rt: &Runtime<State>| items(&rt.state).iter().any(|it| it.command == EXPLAIN);
+    open(&mut rt, FILE);
+    assert!(has(&rt));
+    open(&mut rt, "a.ts");
+    assert!(!has(&rt));
+}

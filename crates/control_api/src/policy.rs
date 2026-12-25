@@ -851,6 +851,7 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     clipboard("docker.copy-name"),
+    asks("shell.explain", "opens the browser of the person", ASK),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",

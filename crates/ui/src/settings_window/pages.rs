@@ -107,6 +107,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("debugger", Some("build")),
     ("languages", None),
     ("markdown", Some("languages")),
+    ("shell", Some("languages")),
     ("typescript", Some("languages")),
     ("tools", None),
     ("actions-on-save", Some("tools")),
@@ -163,6 +164,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
         "markdown" => t!("settings_pages.markdown"),
+        "shell" => t!("settings_pages.shell"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
         "claude-code" => t!("settings_pages.claude_code"),
@@ -701,6 +703,13 @@ const PLACES: &[(&str, &[Group])] = &[
                 "editor.test-directories",
                 "editor.resource-directories",
             ],
+        )],
+    ),
+    (
+        "shell",
+        &[(
+            "",
+            &["shell.check", "shell.shellcheck-path", "shell.shfmt-path"],
         )],
     ),
     (

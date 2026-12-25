@@ -568,6 +568,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "shell.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the help in scripts of the shell was asked for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "shell.not-formatted",
+        from: From::BuiltIn,
+        meaning: "shfmt did not format a script of the shell, or is not installed; the message is its own",
+        fix: "mend what the message says, or ask the person to install shfmt",
+    },
+    OtherCode {
         code: "styles.unexpected-call",
         from: From::BuiltIn,
         meaning: "the help in style sheets was asked for something it does not contribute",
