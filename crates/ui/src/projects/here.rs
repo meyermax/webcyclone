@@ -7,7 +7,7 @@ use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
 
 use super::{
-    Looks, Mail, Outside, Program, WindowKind, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, clone, menu, plugin,
     process::Process,
     session::{
         self, Tab,
