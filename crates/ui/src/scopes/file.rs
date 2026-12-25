@@ -85,7 +85,11 @@ impl Scope {
     /// Whether a file of the project is in it.
     pub fn has(&self, path: &str) -> bool {
         let is_in = self.only.as_ref().is_none_or(|only| only.has(path));
-        is_in && !self.without.as_ref().is_some_and(|without| without.has(path))
+        is_in
+            && !self
+                .without
+                .as_ref()
+                .is_some_and(|without| without.has(path))
     }
 
     /// The directories and the files the masks name without a sign that stands for others; `None`: some of the masks have
@@ -108,6 +112,15 @@ impl Scope {
         paths.filter(|paths| !paths.is_empty())
     }
 }
+
+/// Two that are written alike are the same.
+impl PartialEq for Scope {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.name, &self.masks, self.color) == (&other.name, &other.masks, other.color)
+    }
+}
+
+impl Eq for Scope {}
 
 /// The colors by their names.
 const COLORS: [(&str, ColorRole); 7] = [
@@ -293,12 +306,36 @@ mod tests {
             ("[[scope]]\nfiles = [\"a\"]\n", 4, "the scope has no name"),
             ("[[scope]]\nname = \"B\"\n", 4, "the scope `B` has no files"),
             ("[[scope]]\nname = \"\"\n", 5, "`name` is not a name"),
-            ("[[scope]]\nname = \"B\"\nfiles = \"a\"\n", 6, "`files` is not a list of texts"),
-            ("[[scope]]\nname = \"B\"\nfiles = []\n", 6, "the scope `B`: it has no files"),
-            ("[[scope]]\nname = \"B\"\nfiles = [\"a\"]\ncolor = \"pink\"\n", 7, "there is no such color"),
-            ("[[scope]]\nname = \"B\"\nfile = \"a\"\n", 6, "a scope has no `file`"),
-            ("[[scope]]\nname = \"Good\"\nfiles = [\"b\"]\n", 4, "there is a scope `Good` above"),
-            ("[[scopes]]\n", 4, "`scopes` is not a list of tables of this file"),
+            (
+                "[[scope]]\nname = \"B\"\nfiles = \"a\"\n",
+                6,
+                "`files` is not a list of texts",
+            ),
+            (
+                "[[scope]]\nname = \"B\"\nfiles = []\n",
+                6,
+                "the scope `B`: it has no files",
+            ),
+            (
+                "[[scope]]\nname = \"B\"\nfiles = [\"a\"]\ncolor = \"pink\"\n",
+                7,
+                "there is no such color",
+            ),
+            (
+                "[[scope]]\nname = \"B\"\nfile = \"a\"\n",
+                6,
+                "a scope has no `file`",
+            ),
+            (
+                "[[scope]]\nname = \"Good\"\nfiles = [\"b\"]\n",
+                4,
+                "there is a scope `Good` above",
+            ),
+            (
+                "[[scopes]]\n",
+                4,
+                "`scopes` is not a list of tables of this file",
+            ),
         ] {
             let read = parse(&format!("{good}{wrong}"), "scopes.toml");
             let names: Vec<_> = read.scopes.iter().map(|scope| &*scope.name).collect();

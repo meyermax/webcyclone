@@ -898,6 +898,17 @@ pub const CLOSED: &[Closed] = &[
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
         ASK,
     ),
+    // --- The part `scopes`.
+    asks(
+        "editor.edit-scopes",
+        "opens the file of the scopes of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-scopes-of-the-project",
+        "opens the file of the scopes of the project in the editor for a person, making it if there is none",
+        "write the file `.webcyclone/scopes.toml` of the project yourself",
+    ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
     asks(
@@ -1017,7 +1028,8 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.inspect-code",
         "opens a menu where a person chooses what is inspected",
-        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file",
+        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or \
+         editor.inspect-scope",
     ),
     asks(
         "editor.problems-view-options",

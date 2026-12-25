@@ -12,9 +12,7 @@ use std::{fs, io, path::PathBuf, sync::Arc};
 use rune::Color;
 use webcyclone_core::{
     ErrorCode, Paths,
-    api::{
-        commands::Command, errors::ApiError, manifest::Contribution, themes::ColorRole,
-    },
+    api::{commands::Command, errors::ApiError, manifest::Contribution, themes::ColorRole},
     write_whole, writes,
 };
 use webcyclone_view_api::Look;
@@ -31,7 +29,7 @@ pub const EDIT_OF_THE_PROJECT: &str = "editor.edit-scopes-of-the-project";
 const TINT: f32 = 0.12;
 
 /// Every scope there is, in the order of the files.
-pub type Scopes = Arc<Vec<Scope>>;
+pub type Scopes = Arc<Vec<Arc<Scope>>>;
 
 /// What is kept for the window.
 #[derive(Default)]
@@ -46,12 +44,12 @@ impl InWindow {
         &self.all
     }
 
-    pub fn find(&self, name: &str) -> Option<&Scope> {
+    pub fn find(&self, name: &str) -> Option<&Arc<Scope>> {
         find(&self.all, name)
     }
 }
 
-pub fn find<'a>(scopes: &'a [Scope], name: &str) -> Option<&'a Scope> {
+pub fn find<'a>(scopes: &'a [Arc<Scope>], name: &str) -> Option<&'a Arc<Scope>> {
     scopes.iter().find(|scope| scope.name == name)
 }
 
@@ -73,14 +71,23 @@ pub fn contributions() -> Vec<Contribution> {
     ]
 }
 
-/// The background of a file by its scopes, faint; `None`: no scope with a color has it.
-pub fn background(s: &State, path: &str) -> Option<Color> {
-    let role = color_of(&s.editor.parts.scopes.all, path)?;
+/// The background of a file by its scopes, faint; `None`: no scope with a color has it. A directory has the color of a
+/// scope that has everything in it.
+pub fn background(s: &State, path: &str, is_directory: bool) -> Option<Color> {
+    let scopes = &s.editor.parts.scopes.all;
+    let role = match is_directory {
+        // The root of the project is no directory of it.
+        true if path.is_empty() => None,
+        true => color_of(scopes, &format!("{path}/")),
+        false => color_of(scopes, path),
+    }?;
     Some(tint(&s.look, role))
 }
 
-fn color_of(scopes: &[Scope], path: &str) -> Option<ColorRole> {
-    let mut colored = scopes.iter().filter_map(|scope| Some((scope, scope.color?)));
+fn color_of(scopes: &[Arc<Scope>], path: &str) -> Option<ColorRole> {
+    let mut colored = scopes
+        .iter()
+        .filter_map(|scope| Some((scope, scope.color?)));
     colored
         .find(|(scope, _)| scope.has(path))
         .map(|(_, color)| color)
@@ -105,7 +112,10 @@ pub fn poll(s: &mut State) -> bool {
     let own = &mut s.editor.parts.scopes;
     if !own.files.is_watched() {
         let of_the_project = Paths::project_settings(&project.root).with_file_name(FILE);
-        let of_the_person = project.user.as_ref().map(|user| user.config_dir().join(FILE));
+        let of_the_person = project
+            .user
+            .as_ref()
+            .map(|user| user.config_dir().join(FILE));
         // The one of the project first: it wins.
         let paths = [Some(of_the_project), of_the_person];
         let paths = paths.into_iter().flatten().collect();
@@ -118,7 +128,7 @@ pub fn poll(s: &mut State) -> bool {
     messages.withdraw(std::mem::take(&mut own.errors));
     messages.not_used(read.errors.clone());
     own.errors = read.errors;
-    own.all = Arc::new(read.scopes);
+    own.all = Arc::new(read.scopes.into_iter().map(Arc::new).collect());
     true
 }
 
@@ -142,7 +152,7 @@ fn read(paths: &[PathBuf]) -> Read {
         };
         all.errors.extend(read.errors);
         for scope in read.scopes {
-            if find(&all.scopes, &scope.name).is_none() {
+            if !all.scopes.iter().any(|it| it.name == scope.name) {
                 all.scopes.push(scope);
             }
         }
@@ -202,7 +212,11 @@ fn begin(path: &std::path::Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         writes::create_dir_all(parent, None)?;
     }
-    write_whole(path, &path.with_extension("toml.partial"), NEW_FILE.as_bytes())
+    write_whole(
+        path,
+        &path.with_extension("toml.partial"),
+        NEW_FILE.as_bytes(),
+    )
 }
 
 #[cfg(test)]

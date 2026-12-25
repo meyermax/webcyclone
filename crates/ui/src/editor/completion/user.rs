@@ -9,10 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use webcyclone_core::{
-    ErrorCode, Runtime,
-    api::errors::ApiError,
-};
+use webcyclone_core::{ErrorCode, Runtime, api::errors::ApiError};
 
 use crate::{
     bell::Bell,

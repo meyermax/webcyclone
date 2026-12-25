@@ -1,6 +1,8 @@
 //! The two lists of Find in Files to choose from (N35): what of a text counts, and the sets of files. A button opens its
 //! list; the arrows go through it, Enter or a press takes a row, Escape closes it.
 
+use std::sync::Arc;
+
 use rune::{El, KeyEvent};
 
 use super::{
@@ -22,7 +24,7 @@ pub enum Choice {
 
 impl Choice {
     /// The scopes are after the sets of the program (U50).
-    fn titles(self, scopes: &[Scope]) -> Vec<String> {
+    fn titles(self, scopes: &[Arc<Scope>]) -> Vec<String> {
         match self {
             Self::Context => Context::ALL.map(Context::title).into(),
             Self::FileSet => {

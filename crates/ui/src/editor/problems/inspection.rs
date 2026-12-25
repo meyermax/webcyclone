@@ -1,24 +1,31 @@
 //! Inspect Code… (N44, NV-119, docs/decisions/0184): a person chooses what to look through — the whole project, the
-//! files that are not committed, a directory, a file —, the plugins that can look through code do it, and a tab of the
+//! files that are not committed, a scope (U50), a directory, a file —, the plugins that can look through code do it, and a tab of the
 //! window Problems has what is wrong there. Run Again does the same once more.
 
+use std::sync::Arc;
+
 use rust_i18n::t;
-use webcyclone_core::api::{
-    commands::{Argument, Command},
-    errors::ApiError,
-    manifest::Contribution,
-    tool_windows::TreeNode,
-    values::Value,
-    vcs::FileState,
+use webcyclone_core::{
+    ErrorCode,
+    api::{
+        commands::{Argument, Command, Parameter},
+        errors::ApiError,
+        manifest::Contribution,
+        tool_windows::TreeNode,
+        values::{Value, ValueKind},
+        vcs::FileState,
+    },
 };
 
 use super::{Tab, ask_plugins, refresh, row_of};
 use crate::{
     editor::{
         Editor,
-        code_view::menu::{Line, Menu, Place, command},
+        bookmarks::plugin::text_of,
+        code_view::menu::{Act, Item, Line, Menu, Place, command},
         language::windows::{PROBLEMS_WINDOW, Shared},
     },
+    scopes::file,
     tool_windows::action_key,
     window::State,
 };
@@ -31,6 +38,9 @@ pub const UNCOMMITTED: &str = "editor.inspect-uncommitted";
 pub const DIRECTORY: &str = "editor.inspect-directory";
 /// The file in front.
 pub const FILE: &str = "editor.inspect-file";
+/// The files of a scope (U50): its argument [`NAME`] says which.
+pub const SCOPE: &str = "editor.inspect-scope";
+const NAME: &str = "name";
 /// The tab that is shown is found out again.
 pub const AGAIN: &str = "editor.inspect-again";
 
@@ -53,6 +63,7 @@ pub enum Scope {
     Uncommitted(Vec<String>),
     Directory(String),
     File(String),
+    Named(Arc<file::Scope>),
 }
 
 impl Scope {
@@ -62,6 +73,8 @@ impl Scope {
             Self::Project => String::new(),
             Self::Uncommitted(paths) => paths.join("\n"),
             Self::Directory(path) | Self::File(path) => path.clone(),
+            // The window shows of the whole project what is in the scope.
+            Self::Named(scope) => scope.paths().unwrap_or_default().join("\n"),
         }
     }
 
@@ -76,6 +89,7 @@ impl Scope {
             Self::Uncommitted(paths) => paths.iter().any(|of| is_in(of)),
             Self::Directory(of) => is_in(of),
             Self::File(of) => path == of,
+            Self::Named(scope) => scope.has(path),
         }
     }
 
@@ -86,6 +100,7 @@ impl Scope {
             Self::Project => t!("editor.problems.inspect.project").into_owned(),
             Self::Uncommitted(_) => t!("editor.problems.inspect.uncommitted").into_owned(),
             Self::Directory(path) | Self::File(path) => name(path),
+            Self::Named(scope) => scope.name.clone(),
         };
         t!("editor.problems.inspection", scope = of).into_owned()
     }
@@ -109,7 +124,18 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
+    let scope = Command {
+        id: SCOPE.into(),
+        title_key: "editor.problems.commands.inspect_scope".into(),
+        condition: None,
+        parameters: vec![Parameter {
+            name: NAME.into(),
+            kind: ValueKind::Text,
+            required: true,
+        }],
+    };
     vec![
+        scope.into(),
         command(INSPECT, "editor.problems.commands.inspect", None),
         command(PROJECT, "editor.problems.commands.inspect_project", None),
         command(
@@ -131,7 +157,7 @@ pub fn contributions() -> Vec<Contribution> {
     ]
 }
 
-pub fn run(s: &mut State, command: &str) -> Option<Result<(), ApiError>> {
+pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(), ApiError>> {
     let front = || s.editor.current().map(|tab| tab.name.clone());
     let scope = match command {
         INSPECT => {
@@ -149,12 +175,41 @@ pub fn run(s: &mut State, command: &str) -> Option<Result<(), ApiError>> {
             None => Scope::Project,
         }),
         FILE => front().map(Scope::File),
+        SCOPE => {
+            let name = text_of(args, NAME).unwrap_or_default();
+            let Some(of) = s.editor.parts.scopes.find(name) else {
+                return Some(Err(no_scope(s, name)));
+            };
+            Some(Scope::Named(of.clone()))
+        }
         _ => return None,
     };
     if let Some(scope) = scope {
         inspect(&s.editor, scope);
     }
     Some(Ok(()))
+}
+
+/// The menu chose the scope with this name.
+pub fn scope(s: &mut State, name: &str) {
+    if let Some(of) = s.editor.parts.scopes.find(name) {
+        inspect(&s.editor, Scope::Named(of.clone()));
+    }
+}
+
+fn no_scope(s: &State, name: &str) -> ApiError {
+    let scopes = s.editor.parts.scopes.all().iter();
+    let known: Vec<_> = scopes.map(|scope| format!("`{}`", scope.name)).collect();
+    let expected = match known.is_empty() {
+        true => "a scope of the file `scopes.toml`, which has none yet".to_owned(),
+        false => format!("one of {}", known.join(", ")),
+    };
+    ErrorCode::CommandsInvalidArguments.error(
+        format!("command {SCOPE}"),
+        format!("there is no scope `{name}`"),
+        expected,
+        "give the name of a scope that is there, or write it into `.webcyclone/scopes.toml` of the project",
+    )
 }
 
 /// The menu hangs under its button, so the window comes with it.
@@ -174,6 +229,17 @@ fn open_menu(s: &mut State) {
             UNCOMMITTED,
         ),
     ];
+    let scopes = s.editor.parts.scopes.all();
+    if !scopes.is_empty() {
+        lines.push(Line::Separator);
+    }
+    lines.extend(scopes.iter().map(|scope| {
+        Line::Item(Item {
+            title: scope.name.clone(),
+            is_checked: false,
+            act: Act::Inspect(scope.name.clone()),
+        })
+    }));
     if let Some(tab) = s.editor.current() {
         let mut parts = tab.name.rsplit('/');
         let file = parts.next().unwrap_or_default();
@@ -237,6 +303,11 @@ fn again(editor: &Editor) {
     };
     match scope {
         Some(Scope::Uncommitted(_)) => inspect(editor, Scope::Uncommitted(uncommitted(editor))),
+        // As it is written now.
+        Some(Scope::Named(of)) => {
+            let now = editor.parts.scopes.find(&of.name).cloned();
+            inspect(editor, Scope::Named(now.unwrap_or(of)));
+        }
         Some(scope) => inspect(editor, scope),
         None => refresh(&link.windows),
     }
