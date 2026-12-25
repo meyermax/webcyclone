@@ -547,7 +547,7 @@ fn unknown_names(text: &str) -> Vec<String> {
         } else if page.ends_with(".md") {
             documentation::file(page).is_some()
         } else if looks_like_a_method_or_code(value) {
-            table::find(value).is_some() || codes.contains(value)
+            table::find(value).is_some() || codes.contains(value) || OTHER_NAMES.contains(&value)
         } else {
             OTHER_NAMES.contains(&value) || in_the_pages.contains(value)
         };

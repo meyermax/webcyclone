@@ -1065,10 +1065,10 @@ const MESSAGE: &str = "Fix the sum\nin src/sum.ts";
 
 /// What the hook of the folder of the session prints, run by `sh` as Claude Code does.
 fn heard(faces: &Faces, profile: &Profile) -> String {
-    let project = profile.project().canonicalize().unwrap();
+    // The root as the program was given it.
     let folder = claude_session::folder_of(
         Paths::new(profile.settings().parent().unwrap()).data_dir(),
-        &project,
+        profile.project(),
     );
     let text = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
     let hooks: Value = serde_json::from_str(&text).unwrap();
@@ -1168,9 +1168,9 @@ fn l11_lg135_the_window_asks_about_an_edit() {
     let faces = Faces::start(&profile, &running);
     running.execute_by_person(START, Vec::new());
     running.until("Claude Code starts", |running| !tabs(running).is_empty());
-    let project = profile.project().canonicalize().unwrap();
+    let project = profile.project();
     let data = Paths::new(profile.settings().parent().unwrap());
-    let folder = claude_session::folder_of(data.data_dir(), &project);
+    let folder = claude_session::folder_of(data.data_dir(), project);
     let text = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
     let hooks: Value = serde_json::from_str(&text).unwrap();
     let of_the_edits = &hooks["hooks"]["PermissionRequest"][0];
@@ -1385,7 +1385,7 @@ fn l39_lg137_another_agent_in_a_tab() {
     running.until("Codex starts", |running| tabs(running) == ["Codex"]);
     let (command, _) = played().running().pop().unwrap();
     let arguments = command.arguments.join(" ");
-    let root = profile.project().canonicalize().unwrap();
+    let root = profile.project();
     for words in [
         "mcp_servers.webcyclone.command=",
         "mcp_servers.webcyclone.args=",
