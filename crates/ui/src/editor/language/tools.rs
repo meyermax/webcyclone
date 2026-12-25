@@ -34,6 +34,7 @@ use crate::{
             intentions::list::{self, Row},
             rename,
         },
+        regexp,
         source::{
             generate::{self, create::Create},
             go_to_test,
@@ -684,6 +685,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let typos = (wanted == Wanted::List && is_here).then(|| {
         let mut rows = packages::types::rows(editor);
         rows.extend(spelling::rows(editor));
+        rows.extend(regexp::rows(editor));
         rows
     });
     let such = (wanted == Wanted::List)

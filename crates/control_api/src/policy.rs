@@ -169,6 +169,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
+const TRY_IT_YOURSELF: &str = "try the regular expression yourself";
 const TYPE: &str = "opens a field where a person types";
 const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
@@ -1793,6 +1794,9 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "editor.add-byte-order-mark or editor.remove-byte-order-mark",
     ),
+    // --- The part `regexp`.
+    asks("editor.check-regexp", TYPE, TRY_IT_YOURSELF),
+    asks("editor.explain-regexp", TYPE, TRY_IT_YOURSELF),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",
