@@ -1,0 +1,3 @@
+# The plugin `markdown` (L27, docs/decisions/0208).
+[editor.markdown_help]
+title = "Markdown"

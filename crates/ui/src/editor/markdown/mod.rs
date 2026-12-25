@@ -46,6 +46,7 @@ pub mod edit;
 pub mod html;
 pub mod pictures;
 pub mod pieces;
+pub mod plugin;
 #[cfg(test)]
 mod tests;
 pub mod view;
@@ -136,6 +137,8 @@ pub struct Window {
     /// The tab that came to the front takes the focus, and its text may be out of sight.
     wants_focus: bool,
     pub toolbar: edit::toolbar::Toolbar,
+    /// The part of a table that is dragged.
+    pub carried: Option<edit::handles::Carried>,
 }
 
 impl Default for Window {
@@ -144,6 +147,7 @@ impl Default for Window {
             share: 0.5,
             wants_focus: false,
             toolbar: edit::toolbar::Toolbar::default(),
+            carried: None,
         }
     }
 }

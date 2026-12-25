@@ -556,6 +556,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "markdown.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the help in Markdown was asked for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "packages.unexpected-call",
         from: From::BuiltIn,
         meaning: "the packages of `package.json` were asked for something they do not contribute",

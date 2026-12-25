@@ -17,9 +17,9 @@ pub(super) const PART: Part = Part {
     key: markdown::edit::commands::on_key,
     came_to_the_front: markdown::came_to_the_front,
     overlay: |s, cx| {
-        markdown::edit::toolbar::overlay(s, cx)
-            .into_iter()
-            .collect()
+        let mut over = markdown::edit::handles::overlay(s, cx);
+        over.extend(markdown::edit::toolbar::overlay(s, cx));
+        over
     },
     ..Part::NONE
 };

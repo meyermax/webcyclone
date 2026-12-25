@@ -9,7 +9,8 @@ use webcyclone_view_api::Says as _;
 
 use super::{
     commands::{self, HEADINGS, TOOLBAR},
-    is_in_a_code, lists,
+    fences::is_in_a_code,
+    lists,
     marks::{self, Mark},
 };
 use crate::{

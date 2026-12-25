@@ -4,14 +4,15 @@
 use rune::Runtime;
 
 use super::{
-    commands,
+    commands, handles,
     toolbar::{HEADING, KEY, button_key},
 };
 use crate::{
     editor::{
         code_view::menu,
         markdown::PREVIEW,
-        tests::{done, front_text, open, window},
+        menu::view as context_menu,
+        tests::{done, front_text, open, until_text, window},
         typing::change::marked,
     },
     testing::{TestProject, click, press_keys, rect, settle, type_text},
@@ -164,4 +165,107 @@ fn l27_no_buttons_where_they_are_not_wanted() {
     done(&mut rt, PREVIEW);
     settle(&mut rt, 2);
     assert!(!is_there(&rt, KEY));
+}
+
+/// L27, LG-079, ED-146: Tab and Enter go over a table and make it even; with the setting off they are plain keys.
+#[test]
+fn l27_lg079_ed146_the_keys_of_a_table() {
+    let (_project, mut rt) = with("a.md", "|a‸|b|\n|-|-|\n", "");
+    press_keys(&mut rt, "tab");
+    type_text(&mut rt, "cd");
+    press_keys(&mut rt, "tab");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "| a | bcd |\n|---|-----|\n| ‸  |     |\n");
+    type_text(&mut rt, "e");
+    press_keys(&mut rt, "shift-tab");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "| a | bcd‸ |\n|---|-----|\n| e |     |\n");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert_eq!(
+        shown(&rt),
+        "| a | bcd |\n|---|-----|\n| ‸  |     |\n| e |     |\n"
+    );
+
+    let off = "[editor]\nmarkdown-tables = false\n";
+    let (_project, mut rt) = with("a.md", "|a|‸\n|-|\n", off);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "|a|\n\n|-|\n");
+    assert!(!is_there(&rt, handles::COLUMN));
+}
+
+/// L27, LG-079, ED-146: the handles are at the column and the row of the caret; a press opens a menu, a drag carries.
+#[test]
+fn l27_lg079_ed146_the_handles_of_a_table() {
+    const TABLE: &str = "x\n\n| a | b |\n|---|---|\n| c‸ | d |\n| e | f |\n";
+    let (_project, mut rt) = with("a.md", TABLE, "");
+    let column = rect(&rt, handles::COLUMN);
+    let row = rect(&rt, handles::ROW);
+    assert!(row[1] > column[1] && row[0] < column[0] + column[2]);
+
+    click(&mut rt, handles::COLUMN);
+    settle(&mut rt, 2);
+    let menu = menu::opened(&rt.state).expect("the menu of the column");
+    assert_eq!(menu.items().count(), 9);
+    // Insert Column to the Right.
+    click(&mut rt, &menu::item_key(1));
+    settle(&mut rt, 2);
+    assert_eq!(
+        shown(&rt),
+        "x\n\n| a |   | b |\n|---|---|---|\n| c | ‸  | d |\n| e |   | f |\n"
+    );
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+
+    let drag = |rt: &mut Runtime<State>, key: &str, by: [f32; 2]| {
+        let (x, y) = rt.find(key).expect("a handle");
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + by[0], y + by[1]);
+        rt.frame(1. / 60.);
+        assert!(is_there(rt, handles::MARK), "where it would come");
+        rt.pointer_up(x + by[0], y + by[1]);
+        settle(rt, 2);
+        assert!(!is_there(rt, handles::MARK));
+    };
+    drag(&mut rt, handles::ROW, [0., row[3]]);
+    assert_eq!(
+        shown(&rt),
+        "x\n\n| a | b |\n|---|---|\n| e | f |\n| c‸ | d |\n"
+    );
+    drag(&mut rt, handles::COLUMN, [column[2], 0.]);
+    assert_eq!(
+        shown(&rt),
+        "x\n\n| b | a |\n|---|---|\n| f | e |\n| d | c‸ |\n"
+    );
+}
+
+/// L27, LG-079, ED-147: the menu of a Markdown text has Insert; the one of another text has not.
+#[test]
+fn l27_lg079_ed147_the_menu_has_insert() {
+    let (_project, mut rt) = with("a.md", "# a\n\n‸\n", "");
+    done(&mut rt, commands::CONTENTS);
+    let contents = "<!-- TOC -->\n* [a](#a)\n<!-- TOC -->";
+    assert_eq!(front_text(&rt), format!("# a\n\n{contents}\n"));
+    let has_items = |rt: &Runtime<State>| {
+        let items = context_menu::items(&rt.state).into_iter();
+        let commands: Vec<String> = items.map(|item| item.command).collect();
+        let has = |command: &&str| commands.iter().any(|it| it == command);
+        commands::INSERTS.iter().filter(has).count()
+    };
+    assert_eq!(has_items(&rt), 4);
+    let (_project, rt) = with("a.ts", "‸a\n", "");
+    assert_eq!(has_items(&rt), 0);
+}
+
+/// L27, LG-079: Reformat Code makes the tables even and puts the numbers in order, and the caret stays on its line.
+#[test]
+fn l27_lg079_reformat_code() {
+    let (_project, mut rt) = with("a.md", "1. a\n3. b\n\n|a|b|\n|-|-|\n|long|c|\n\nend‸\n", "");
+    press_keys(&mut rt, "alt-cmd-l");
+    until_text(
+        &mut rt,
+        "1. a\n2. b\n\n| a    | b |\n|------|---|\n| long | c |\n\nend\n",
+    );
+    assert!(shown(&rt).ends_with("\n\nend‸\n"));
 }

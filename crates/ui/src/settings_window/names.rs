@@ -222,6 +222,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         }
         "editor.markdown-size" => t!("settings_names.editor_markdown_size"),
         "editor.markdown-lists" => t!("settings_names.editor_markdown_lists"),
+        "editor.markdown-tables" => t!("settings_names.editor_markdown_tables"),
         "editor.markdown-toolbar" => t!("settings_names.editor_markdown_toolbar"),
         "editor.indent-size" => t!("settings_names.editor_indent_size"),
         "editor.generate-override-keyword" => {

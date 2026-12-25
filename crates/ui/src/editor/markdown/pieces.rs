@@ -4,6 +4,8 @@
 
 use rune_kit::markdown::{Block, Dialect, InputTransform, Rendered, parse_cached_with_transform};
 
+use super::html;
+
 /// The blocks of a preview in the lines of its text.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pieces {
@@ -180,6 +182,32 @@ fn between(known: Vec<Option<f32>>, end: f32) -> Vec<f32> {
         at += count;
     }
     starts
+}
+
+/// A heading of a text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heading {
+    /// From one.
+    pub level: u8,
+    pub words: String,
+    /// What a link has after `#`.
+    pub name: String,
+}
+
+/// The headings of a whole text, from its top.
+pub fn outline(text: &str) -> Vec<Heading> {
+    let body = &text[html::settings_before(text)..];
+    let blocks = parse_cached_with_transform(body, Dialect::new(), &html::transform());
+    let named = headings(&blocks).into_iter();
+    let headings = named.filter_map(|(name, at)| match &blocks[at] {
+        Block::Heading(level, inline) => Some(Heading {
+            level: *level,
+            words: inline.text.to_string(),
+            name,
+        }),
+        _ => None,
+    });
+    headings.collect()
 }
 
 /// The headings of the text by the names GitHub gives them: small letters, `-` for a space, no other signs, and a number

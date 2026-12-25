@@ -16,6 +16,7 @@ use crate::{
         bar::tab_key,
         kinds::{commands::SHOW_PICTURE, picture},
         language::view::GAP,
+        markdown::edit::commands::is_shown,
         splits, take_focus,
         view::text_key,
     },
@@ -185,9 +186,11 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
         .front()
         .is_some_and(|tab| picture::is_picture(&tab.name));
     let name = s.editor.front().map_or("", |tab| &*tab.name);
+    let language = s.editor.front().map_or("", |tab| &*tab.language);
     let entries = entries
         .into_iter()
         .filter(|entry| is_picture || entry.command != SHOW_PICTURE)
+        .filter(|entry| is_shown(&entry.command, language))
         .filter(|entry| open_in::is_shown(s, &entry.command, name))
         .filter(|entry| git::is_shown(s, &entry.command, name));
     let file = [(name.to_owned(), false)];

@@ -10,7 +10,9 @@ use webcyclone_core::api::{
 
 use super::{
     super::{
-        language, plugin,
+        language,
+        markdown::edit::commands::INSERTS,
+        plugin,
         refactor::{
             copying::COPY_TO,
             declarations::MOVE_SYMBOL,
@@ -40,6 +42,8 @@ const CLIPBOARD: i32 = 10;
 const PLACES: i32 = 20;
 /// Rename…, Refactor, Generate….
 const REFACTORING: i32 = 30;
+/// Insert, of a Markdown text.
+pub const INSERT: i32 = 35;
 /// Open in Right Split, Open In.
 pub const OPENING: i32 = 60;
 
@@ -61,7 +65,11 @@ const ITEMS: [(&str, i32, i32); 13] = [
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 7] = [
+pub static THEMES: [Theme; 8] = [
+    Theme {
+        name: "insert",
+        commands: &INSERTS,
+    },
     Theme {
         name: "open-in",
         commands: &[
@@ -143,6 +151,7 @@ pub fn title_of(theme: &Theme) -> String {
     let title = match theme.name {
         "copy-paste-special" => t!("editor.menu.themes.copy_paste_special"),
         "go-to" => t!("editor.menu.themes.go_to"),
+        "insert" => t!("editor.menu.themes.insert"),
         "open-in" => return open_in::title(),
         "folding" => t!("editor.menu.themes.folding"),
         "refactor" => t!("editor.menu.themes.refactor"),

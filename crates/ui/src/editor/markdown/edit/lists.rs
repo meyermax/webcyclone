@@ -9,6 +9,7 @@ use std::ops::Range;
 
 use rune::Caret;
 
+use super::fences::{Fences, is_in_a_code};
 use crate::editor::typing::change::{Change, line_end, line_start, lines_of, range_of, selected};
 
 /// Where the caret is in lines that are written anew: a sign nobody types.
@@ -164,11 +165,14 @@ struct Level {
 fn renumbered(lines: &str) -> String {
     let mut written = String::with_capacity(lines.len());
     let mut levels: Vec<Level> = Vec::new();
+    let mut fences = Fences::default();
     for line in lines.split_inclusive('\n') {
         let depth = indent_of(line);
-        let item = item_of(line);
+        // What looks like an item in a code is none.
+        let is_code = fences.has(line.trim_end_matches(['\n', '\r']));
+        let item = item_of(line).filter(|_| !is_code);
         // The line of the caret after its sign is gone is no end of the list.
-        let is_words = item.is_none() && !is_blank(line) && !line.contains(HERE);
+        let is_words = item.is_none() && !is_blank(line) && !is_code && !line.contains(HERE);
         if is_words && depth == 0 {
             levels.clear();
         }
@@ -225,6 +229,34 @@ fn renumbered(lines: &str) -> String {
     written
 }
 
+/// A text whose lists have their numbers in order.
+pub fn numbered(text: &str) -> String {
+    let mut written = String::with_capacity(text.len());
+    let mut fences = Fences::default();
+    let mut start = 0;
+    while start < text.len() {
+        let end = line_end(text, start);
+        let line = &text[start..end];
+        let is_a_list = !fences.has(line) && item_of(line).is_some();
+        let end = match is_a_list {
+            true => start.max(list_around(text, start).end),
+            false => end,
+        };
+        if is_a_list {
+            written.push_str(&renumbered(&text[start..end]));
+            let others = text[start..end].split('\n').skip(1);
+            others.for_each(|line| drop(fences.has(line)));
+        } else {
+            written.push_str(line);
+        }
+        if end < text.len() {
+            written.push('\n');
+        }
+        start = end + 1;
+    }
+    written
+}
+
 /// The lines of a list written anew: only what differs is replaced.
 fn change(text: &str, lines: Range<usize>, new: &str) -> Option<Change> {
     let new = renumbered(new);
@@ -259,7 +291,7 @@ fn change(text: &str, lines: Range<usize>, new: &str) -> Option<Change> {
 fn line_of(text: &str, caret: &Caret) -> Option<Range<usize>> {
     let at = caret.focus;
     let line = line_start(text, at)..line_end(text, at);
-    (caret.is_empty() && !super::is_in_a_code(text, at)).then_some(line)
+    (caret.is_empty() && !is_in_a_code(text, at)).then_some(line)
 }
 
 /// The list with other words in the place of some of its bytes.
@@ -600,6 +632,11 @@ mod tests {
                 ),
                 ("1. a\n1. b‸\n1. c", Some("1. a\n1. b\n1. ‸\n1. c")),
                 ("1. a‸\n1. b", Some("1. a\n1. ‸\n1. b")),
+                // A code of an item is left as it is.
+                (
+                    "1. a‸\n   ```\n   7. x\n   7. y\n   ```\n2. b",
+                    Some("1. a\n2. ‸\n   ```\n   7. x\n   7. y\n   ```\n3. b"),
+                ),
                 // What is under an item stays under it when its number has a digit more.
                 (
                     "8. a‸\n9. b\n   - x\n     - y\n   z",

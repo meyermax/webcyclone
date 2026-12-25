@@ -138,6 +138,7 @@ fn area_title(area: &str) -> &'static str {
         "languages" => "Languages",
         "lsp" => "The built-in language servers and Prettier",
         "manifest" => "`plugin.toml` and the strings of a plugin",
+        "markdown" => "Markdown",
         "native-views" => "Views of built-in plugins",
         "navigation" => "Navigation",
         "notifications" => "Notifications",

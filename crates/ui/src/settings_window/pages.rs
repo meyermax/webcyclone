@@ -713,6 +713,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 "editor.markdown-scroll-together",
                 "editor.markdown-size",
                 "editor.markdown-lists",
+                "editor.markdown-tables",
                 "editor.markdown-toolbar",
             ],
         )],
