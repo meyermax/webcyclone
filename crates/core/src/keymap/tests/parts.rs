@@ -32,6 +32,7 @@ pub(super) const PARTS: &[Part] = &[
     LOCAL_HISTORY,
     TOOL_WINDOWS,
     ROWS,
+    HTTP,
     MOUSE,
     WAY,
 ];
@@ -57,6 +58,13 @@ pub(super) const CLASHES: &[Clashes] = &[
     RECENT_CLASHES,
     LOCAL_HISTORY_CLASHES,
 ];
+
+/// The part `http` (R27, docs/decisions/0205).
+const HTTP: Part = Part {
+    commands: &["editor.http-send"],
+    macos: &["ctrl-enter editor.http-send"],
+    windows_linux: &["ctrl-alt-r editor.http-send"],
+};
 
 /// What the mouse does (U46, docs/decisions/0191).
 const MOUSE: Part = Part {

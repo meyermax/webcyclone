@@ -171,8 +171,22 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "editor.open-in-associated-application",
     "editor.open-in-browser",
     "editor.open-on-hosting",
+    // A request goes to a server with what the person has in their files (R27, docs/decisions/0205).
+    "editor.http-send",
+    "editor.http-send-all",
+    // The instructions of a Dockerfile run on the computer (R31, docs/decisions/0205).
+    "docker.build-image",
+    // The containers of the person (R30).
+    "docker.compose-up",
+    "docker.start",
+    "docker.stop",
+    "docker.restart",
+    "docker.open-terminal",
+    "docker.delete",
+    "docker.delete-now",
     // Runs the package manager of the project, and with it the scripts of the packages (R26, docs/decisions/0202).
     "packages.install",
+    "packages.install-types",
 ];
 
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person

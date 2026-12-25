@@ -88,7 +88,11 @@ fn u47_ui157_a_scratch_file_has_the_language_the_person_chose() {
     run(&mut rt, NEW, &[]);
     until_asked(&mut rt, "show-list scratches.languages");
     let languages = rows(&mut rt);
-    assert_eq!(languages.len(), LANGUAGES.len());
+    // The ones of the parts of the window too: requests and Dockerfiles.
+    assert_eq!(languages.len(), LANGUAGES.len() + 2);
+    for name in ["HTTP Request", "Dockerfile"] {
+        assert!(languages.iter().any(|it| it == name), "{languages:?}");
+    }
     assert_eq!(languages[0], "CSS");
     type_text(&mut rt, "JSON with");
     press_keys(&mut rt, "enter");

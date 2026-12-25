@@ -345,6 +345,18 @@ impl BranchState {
         self.tree.refs().current.branch()
     }
 
+    /// Whether the selected branch is a favorite one; the row of HEAD is its branch.
+    pub(super) fn is_favorite(&self) -> bool {
+        let Some(row) = self.row_of_selected() else {
+            return false;
+        };
+        let refs = self.tree.refs();
+        match (&row.kind, refs.current.branch()) {
+            (RowKind::Head, Some(name)) => refs.favorites.contains(&format!("{LOCAL}{name}")),
+            _ => refs.favorites.contains(&row.id),
+        }
+    }
+
     pub(super) fn menu_of_selected(&self) -> Option<(MenuOf, String, String)> {
         let row = self.row_of_selected()?;
         let current = self.tree.refs().current.branch();

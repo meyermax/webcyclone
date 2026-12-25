@@ -170,6 +170,8 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
+const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
@@ -751,6 +753,64 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "look for the notes with a search in the files",
     ),
+    // The routes of the servers (R29, docs/decisions/0205).
+    asks(
+        "endpoints.filter",
+        CHOOSE,
+        "look for the routes with a search in the files",
+    ),
+    asks(
+        "endpoints.new-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    asks(
+        "endpoints.open-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    clipboard("endpoints.copy-path"),
+    // Docker (R31, docs/decisions/0205).
+    person(
+        "docker.build-image",
+        "runs the instructions of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.compose-up",
+        "runs the services of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.start", "starts a container", RUN_IT_YOURSELF),
+    person("docker.stop", "stops a container", RUN_IT_YOURSELF),
+    person(
+        "docker.restart",
+        "starts a container again",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.open-terminal",
+        "opens a terminal in a container",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.delete", "deletes from Docker", RUN_IT_YOURSELF),
+    person("docker.delete-now", "deletes from Docker", RUN_IT_YOURSELF),
+    asks(
+        "docker.show-log",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.inspect",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.open-in-browser",
+        "opens the browser of the person",
+        ASK,
+    ),
+    clipboard("docker.copy-name"),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",
@@ -856,6 +916,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     person(
         "packages.install",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
+    ),
+    person(
+        "packages.install-types",
         "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
         "run the package manager yourself",
     ),
@@ -1032,6 +1097,21 @@ pub const CLOSED: &[Closed] = &[
         "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
     ),
     clipboard("git.branch-copy-name"),
+    asks(
+        "git.new-branch-only",
+        TYPE,
+        "git.create-branch with `text`, the name, and `stay`, any text",
+    ),
+    asks(
+        "git.clean-up-branches",
+        CHOOSE,
+        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
+    ),
+    asks(
+        "git.delete-merged-branches",
+        "asks the person to confirm that the merged branches are deleted",
+        "git.delete-branch with `branch`, one after another",
+    ),
     asks(
         "git.branch-tracked",
         CHOOSE,
@@ -1643,6 +1723,27 @@ pub const CLOSED: &[Closed] = &[
         "editor.associate-with-file-type",
         CHOOSE,
         "settings.set with `editor.file-types`",
+    ),
+    // --- The part `http` (R27).
+    person("editor.http-send", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    person("editor.http-send-all", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    asks("editor.http-cancel", "ends the requests of the person", ASK),
+    asks("editor.http-environment", CHOOSE, ASK),
+    asks(
+        "editor.http-open-body",
+        "opens what a server answered the person",
+        ASK,
+    ),
+    clipboard("editor.http-copy-as-curl"),
+    asks(
+        "editor.http-import-postman",
+        "makes files for the person out of the ones of Postman",
+        ASK,
+    ),
+    asks(
+        "editor.http-new-file",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
     ),
     // --- The part `menu`.
     clipboard("editor.copy-files"),

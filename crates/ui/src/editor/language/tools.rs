@@ -27,6 +27,7 @@ use super::{
 };
 use crate::{
     editor::{
+        packages,
         plugin::OPEN_FILE,
         problems::intentions::{self, Entry, FixAll, Preview},
         refactor::{
@@ -680,7 +681,11 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let ours = (wanted == Wanted::List && is_here)
         .then(|| list::asked_at(editor))
         .flatten();
-    let typos = (wanted == Wanted::List && is_here).then(|| spelling::rows(editor));
+    let typos = (wanted == Wanted::List && is_here).then(|| {
+        let mut rows = packages::types::rows(editor);
+        rows.extend(spelling::rows(editor));
+        rows
+    });
     let such = (wanted == Wanted::List)
         .then(|| intentions::such_places(editor, range))
         .flatten();
