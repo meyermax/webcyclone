@@ -9,7 +9,7 @@ use serde_json::Value;
 use webcyclone_core::api::commands::Argument;
 use webcyclone_plugin_host::recording;
 
-use crate::recording::{notifications, recording_of, settle_until, start};
+use crate::agents::recording::{notifications, recording_of, settle_until, start};
 
 /// AG-9, REL-1 (review A, О4): the person quits while a plugin is recorded; when the window has ended — the
 /// process ends right after it — the recording is in the folder of the plugin, readable, with `activate` and

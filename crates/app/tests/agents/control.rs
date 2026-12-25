@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use webcyclone_app::control::{self, ControlStartup};
 use webcyclone_core::Paths;
 
-use crate::support::{Profile, Running};
+use crate::agents::support::{Profile, Running};
 
 fn call(socket: &Path, method: &str) -> Value {
     let stream = UnixStream::connect(socket).expect("connects");

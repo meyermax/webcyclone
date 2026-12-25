@@ -21,7 +21,7 @@ use webcyclone_ui::{
 
 use webcyclone_builtin_git::views::commit::{COMMIT_BUTTON, MESSAGE, SAID, change_key};
 
-use crate::{
+use crate::git_views::{
     diff::wait_for_differences,
     kit::{
         FILE, HEAD, OTHER_FILE, answer, dialog, git, has, on_the_disk, repository, trusted,
@@ -93,7 +93,7 @@ fn menu_of_text(rt: &mut Runtime<State>) -> Vec<Line> {
 }
 
 fn close(rt: &mut Runtime<State>) {
-    crate::kit::press(rt, rune::Key::Escape, Mods::NONE);
+    crate::git_views::kit::press(rt, rune::Key::Escape, Mods::NONE);
 }
 
 /// The files of the commit that the window makes with this message.
