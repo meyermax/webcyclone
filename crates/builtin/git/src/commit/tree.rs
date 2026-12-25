@@ -14,6 +14,8 @@ use super::{Change, Kind, choice::Check, choice::Choice, lists::Lists};
 /// A section of the tree. The changes have one for each changelist (G37): the ids of their rows tell them apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Section {
+    /// The files with conflicts, over everything else: nothing is committed before they are resolved (GT-154).
+    Conflicts,
     /// The changes of the files of the repository.
     Changes,
     /// The files git does not track: not chosen until the user chooses them.
@@ -27,6 +29,7 @@ pub enum Section {
 impl Section {
     pub fn id(self) -> &'static str {
         match self {
+            Self::Conflicts => "section:conflicts",
             Self::Changes => "section:changes",
             Self::Untracked => "section:untracked",
             Self::Amended => "section:amended",
@@ -37,6 +40,7 @@ impl Section {
     fn of(kind: &Kind) -> Self {
         match kind {
             Kind::Untracked => Self::Untracked,
+            Kind::Conflicted => Self::Conflicts,
             _ => Self::Changes,
         }
     }
@@ -150,8 +154,9 @@ impl Tree {
         let mut sections = Vec::new();
         let of_the_lists = lists.all().iter();
         let of_the_lists = of_the_lists.map(|list| (Section::Changes, list.row(), Some(list.id)));
-        let untracked = Section::Untracked;
-        let all = of_the_lists.chain([(untracked, untracked.id().to_owned(), None)]);
+        let of_none = |section: Section| (section, section.id().to_owned(), None);
+        let all = [of_none(Section::Conflicts)].into_iter();
+        let all = all.chain(of_the_lists).chain([of_none(Section::Untracked)]);
         for (section, id, list) in all {
             let is_in = |change: &Change| {
                 let is_of_the_list = list.is_none_or(|id| lists.list_of(&change.in_project) == id);
@@ -568,6 +573,35 @@ mod tests {
     }
 
     /// GIT-2: a directory is checked, unchecked or partly by its files.
+    /// GT-154: the files with conflicts are in a section of their own over the lists, whichever list they are of; it goes
+    /// with the last of them.
+    #[test]
+    fn g20_gt154_the_conflicts_have_a_section() {
+        let tree = Tree::new(vec![
+            change("b.ts", Kind::Modified),
+            change("a.ts", Kind::Conflicted),
+            change("c.ts", Kind::Untracked),
+        ]);
+        let ids = |tree: &Tree| {
+            let rows = tree.rows(&Choice::default(), true, &BTreeSet::new(), false);
+            rows.rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(&tree),
+            [
+                "section:conflicts",
+                "file:a.ts",
+                "section:changes",
+                "file:b.ts",
+                "section:untracked",
+                "file:c.ts"
+            ]
+        );
+        assert_eq!(tree.parents_of("a.ts"), ["section:conflicts"]);
+        let resolved = Tree::new(vec![change("a.ts", Kind::Modified)]);
+        assert_eq!(ids(&resolved), ["section:changes", "file:a.ts"]);
+    }
+
     #[test]
     fn git2_a_directory_has_three_states() {
         let tree = Tree::new(vec![

@@ -1,0 +1,4 @@
+# The texts of the part `meaning` of the editors (docs/decisions/0175, 0210): only the table below and the ones in it.
+[editor.meaning.settings]
+by_meaning = "Parameters, classes and types have the colors of the scheme wherever they are named, and a variable that gets another value later is underlined"
+of_each = "Semantic highlighting: each parameter and each variable of a function has a color of its own"
