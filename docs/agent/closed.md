@@ -119,6 +119,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.analyze-stack-trace` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -273,6 +274,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branches` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
+| `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |

@@ -43,6 +43,7 @@ use crate::{
     projects::trust::follow_the_list,
     runtime::{ProjectRuntime, ThreadPool},
     settings_window::OpenFile,
+    shell::signals::{self, Signal, Signals},
     tool_windows::{TabsOfTree, ToolWindowRequests, tool_windows},
 };
 
@@ -78,6 +79,8 @@ pub struct Startup {
     /// How a file opens in the application the system has for it: the files of the person, Open in External Editor. The
     /// tests start none.
     pub open_file: OpenFile,
+    /// How the system shows that long work ended. The tests show nothing.
+    pub signal: Signal,
     /// How a link that a plugin gives opens in the browser; `None`: with the program of the system. The tests open none.
     pub system: Option<SystemService>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
@@ -169,6 +172,7 @@ impl Startup {
                 // What the system says goes nowhere: the person sees that nothing opened.
                 let _ = webcyclone_core::open_with_the_system(file, project);
             }),
+            signal: signals::of_the_system(),
             system: None,
             shared: None,
         }
@@ -230,6 +234,8 @@ pub struct Project {
     pub user: Option<Paths>,
     /// How a file opens outside the program ([`Startup::open_file`]).
     pub open_file: OpenFile,
+    /// The notifications of the system, which end with the project.
+    pub signals: Arc<Signals>,
 }
 
 /// What the core asks the window to do; the window takes it on the main thread when it polls. Not `Clone`: one window
@@ -317,6 +323,7 @@ pub fn open(
         runtime,
         reveal,
         open_file,
+        signal,
         system,
         shared,
     } = startup;
@@ -586,6 +593,12 @@ pub fn open(
         runtime.as_ref(),
     );
     settings.watch(WATCH_INTERVAL);
+    let signals = Arc::new(Signals::follow(
+        &operations,
+        &root,
+        settings.clone(),
+        signal,
+    ));
     keymap.watch(WATCH_INTERVAL);
     // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
     let of_the_program = paths.as_ref().map(Paths::data_dir);
@@ -632,6 +645,7 @@ pub fn open(
         program: None,
         user: paths,
         open_file,
+        signals,
     };
     project.program = joining.map(|joining| joining.joined(&project));
     let requests = Requests {

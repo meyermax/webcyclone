@@ -1,12 +1,15 @@
 //! The bookmarks in the window (N39, NV-92, NV-93, NV-94, docs/decisions/0185).
 
 use rune::Runtime;
-use webcyclone_core::api::{
-    commands::Argument,
-    vcs::{FileState, FileStatus},
+use webcyclone_core::{
+    SettingsLayer,
+    api::{
+        commands::Argument,
+        vcs::{FileState, FileStatus},
+    },
 };
 
-use super::{margin::mark_key, plugin, signs};
+use super::{branches::BY_BRANCH, margin::mark_key, plugin, signs};
 use crate::{
     editor::{
         self,
@@ -220,10 +223,13 @@ fn asked(rt: &Runtime<State>) -> Option<(String, Option<String>)> {
 /// from elsewhere is not among them. Without a tab nothing is asked.
 #[test]
 fn n54_nv95_the_open_tabs_are_a_list() {
-    let project = project();
+    let project = project().file("c.ts", TEXT);
     let mut rt = window(&project);
     run(&mut rt, plugin::OPEN_TABS, &[]);
     assert_eq!(asked(&rt), None);
+    // A file from outside of the project is not one of the list.
+    open(&mut rt, "c.ts");
+    rt.update(|s, _| s.editor.front_mut().unwrap().name = "/elsewhere/c.ts".into());
     open(&mut rt, "b.ts");
     open(&mut rt, "a.ts");
     run(&mut rt, plugin::OPEN_TABS, &[]);
@@ -322,6 +328,15 @@ fn n54_nv96_a_branch_has_its_bookmarks() {
     run(&mut rt, plugin::TOGGLE, &[]);
     assert_eq!(all(&rt), [at("a.ts", 2), at("a.ts", 4)]);
 
+    // The files of the other branch come before its name and move the bookmarks: they are kept as they were.
+    let opened = rt.state.project.as_ref().unwrap();
+    let bookmarks = opened.bookmarks.bookmarks.clone();
+    let now = std::time::Instant::now();
+    bookmarks.lock().from_the_disk("a.ts", now);
+    caret(&mut rt, 1);
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert_eq!(all(&rt), [at("a.ts", 3), at("a.ts", 5)]);
     check_out(&mut rt, &project, "main");
     until_shown(&mut rt, &[at("a.ts", 2)]);
     caret(&mut rt, 2);
@@ -338,16 +353,27 @@ fn n54_nv96_a_branch_has_its_bookmarks() {
     until_shown(&mut rt, &[at("a.ts", 2), at("a.ts", 4)]);
 }
 
-/// N54, NV-96: without the setting the bookmarks are of no branch.
+/// N54, NV-96: without the setting the bookmarks are of no branch, also when it was on before.
 #[test]
 fn n54_nv96_the_branches_share_the_bookmarks() {
-    let project = project().file(".git/HEAD", "ref: refs/heads/main\n");
+    let project = project()
+        .file(".git/HEAD", "ref: refs/heads/main\n")
+        .settings("[bookmarks]\nby-branch = true\n");
     let mut rt = window(&project);
     open(&mut rt, "a.ts");
     caret(&mut rt, 2);
     run(&mut rt, plugin::TOGGLE, &[]);
-    settle(&mut rt, 20);
-    let host = &rt.state.project.as_ref().unwrap().bookmarks.host;
-    let store = webcyclone_core::api::storage::Store::Project;
-    assert_eq!(host.storage.get(store, "branch".into()), Ok(None));
+    let opened = rt.state.project.as_ref().unwrap();
+    let storage = opened.bookmarks.host.storage.clone();
+    let of = move || {
+        let store = webcyclone_core::api::storage::Store::Project;
+        storage.get(store, "branch".into()).unwrap()
+    };
+    wait_until(&mut rt, "the branch", |_| of().as_deref() == Some("main"));
+    let settings = &rt.state.project.as_ref().unwrap().settings;
+    let off = settings.set(SettingsLayer::User, BY_BRANCH, false).unwrap();
+    off.detach();
+    wait_until(&mut rt, "no branch", |_| of().is_none());
+    settle(&mut rt, 2);
+    assert_eq!(all(&rt), [at("a.ts", 2)]);
 }

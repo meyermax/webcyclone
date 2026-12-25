@@ -22,6 +22,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "ui.side-by-side-right" => t!("settings_names.ui_side_by_side_right"),
         "ui.size-of-each-tool-window" => t!("settings_names.ui_size_of_each_tool_window"),
         "ui.quiet-notifications" => t!("settings_names.ui_quiet_notifications"),
+        "ui.system-notifications" => t!("settings_names.ui_system_notifications"),
         "ui.hidden-status-widgets" => t!("settings_names.ui_hidden_status_widgets"),
         "ui.navigation-bar" => t!("settings_names.ui_navigation_bar"),
         "ui.double-tap-interval" => t!("settings_names.ui_double_tap_interval"),
