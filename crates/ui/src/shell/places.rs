@@ -179,8 +179,12 @@ struct Place {
     windows: Vec<Window>,
     front: Option<String>,
     open: bool,
-    /// The window that was in front when the place was left, until it comes: its plugin may register after others.
-    awaited: Option<String>,
+    /// The window that was in front when the place was left, and whether the place was open, until it comes: its plugin may
+    /// register after others.
+    awaited: Option<(String, bool)>,
+    /// Something was said of the place: the person or a plugin showed a window of it, or it is as the last run left it. Until
+    /// then a window that is open at the start opens it, though others came before.
+    is_settled: bool,
 }
 
 /// The size of a place before the person changes it: the ones of `main`.
@@ -678,6 +682,7 @@ impl Places {
         if place.front.is_none() && !is_away {
             place.front = Some(id.to_owned());
             place.open = false;
+            place.is_settled = true;
         }
         place.windows.push(window);
         self.put_in_order(slot);
@@ -772,9 +777,10 @@ impl Places {
         }
     }
 
-    /// The window in front stays there. A place that has no other window is shown when its window is open at the start
-    /// and appears in the project for the first time; a window the project has had finds the place as the person left
-    /// it, hidden when nothing says that (docs/decisions/0090).
+    /// The window in front stays there. A place of which nothing was said yet is shown when a window that is open at the
+    /// start appears in the project for the first time, whatever hidden windows came before it (docs/decisions/0188); a
+    /// window the project has had finds the place as the person left it, hidden when nothing says that
+    /// (docs/decisions/0090).
     fn add(&mut self, slot: Slot, window: Window) {
         let had_place = !self.windows(slot).is_empty();
         let left = if had_place {
@@ -792,13 +798,20 @@ impl Places {
         let is_away = self.is_away(&window.id);
         let place = self.place_mut(slot);
         if !had_place {
-            place.open = wanted && !is_away;
-            place.awaited = left.and_then(|left| left.front);
+            place.is_settled = left.is_some();
+            place.awaited = left.and_then(|left| Some((left.front?, left.is_open)));
         }
-        if place.awaited.as_ref() == Some(&window.id) {
-            place.front = place.awaited.take();
-        } else if place.front.is_none() && !is_away {
+        // A window that has one of the system is never in front of its place.
+        let opens = first_time && wanted && !place.is_settled;
+        if !is_away && (place.front.is_none() || opens) {
             place.front = Some(window.id.clone());
+            place.open = wanted;
+            place.is_settled |= wanted;
+        }
+        let awaited = place.awaited.take_if(|(id, _)| *id == window.id);
+        if let Some((_, was_open)) = awaited.filter(|_| !is_away) {
+            place.front = Some(window.id.clone());
+            place.open |= was_open && !first_time;
         }
         place.windows.push(window);
     }
@@ -843,6 +856,7 @@ impl Places {
             let place = self.place_mut(slot);
             place.front = Some(id.to_owned());
             place.open = true;
+            place.is_settled = true;
             // The person sees another one now.
             place.awaited = None;
             self.maximized.take_if(|maximized| maximized != id);
@@ -1047,6 +1061,7 @@ impl Places {
             place.front = front;
         }
         place.open = state.is_open;
+        place.is_settled = true;
         let Focus::ToolWindow(id) = &self.focus else {
             return None;
         };

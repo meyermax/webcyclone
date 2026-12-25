@@ -27,6 +27,8 @@ use crate::{
     window::State,
 };
 
+/// The documents that are saved by themselves (U48).
+mod autosave;
 /// The marks of the changes against the base of version control (S2).
 mod changes;
 /// The commands of the files of the project (RS-13).

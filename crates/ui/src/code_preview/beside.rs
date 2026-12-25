@@ -22,7 +22,6 @@ use crate::{
         todo::{self, plugin::WINDOW as TODO},
     },
     find_window, icons,
-    tool_windows::content_key,
     window::State,
 };
 
@@ -201,11 +200,11 @@ fn scroll_the_editors(s: &mut State, list: &'static List, now: f64, tx: &mut Tx)
         if is_open || is_late {
             autoscroll.opens = None;
         }
+        // The list had the focus until this frame, and keeps it.
         if let Some((id, _)) = front.filter(|_| is_open && !is_late) {
             if let Some(tab) = s.editor.tab_mut(id) {
                 tab.edit.focused = false;
             }
-            tx.focus(content_key(list.window), false);
             return;
         }
     }

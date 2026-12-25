@@ -653,3 +653,42 @@ fn u54_a_window_that_is_not_pinned_hides_when_the_focus_leaves() {
         assert!(places.is_shown("notes"));
     }
 }
+
+/// U12 with UI-2: a hidden window that came first, as Notifications does, does not keep the place of one that is open at the
+/// start closed: neither for a new project, nor for one that had that window open before the first was there.
+#[test]
+fn u12_a_hidden_window_that_comes_first_leaves_the_place_to_the_one_of_the_start() {
+    let bell = window("bell", Dock::Right, false);
+    let own = window("own", Dock::Right, true);
+    let late = window("late", Dock::Right, true);
+    let mut places = Places::default();
+    places.sync(std::slice::from_ref(&bell), 0.);
+    assert!(!places.is_side_open(Dock::Right));
+    places.sync(&[bell.clone(), own.clone()], 0.);
+    assert_eq!(places.shown(RIGHT), Some("own"));
+    places.sync(&[bell.clone(), own.clone(), late.clone()], 0.);
+    assert_eq!(places.shown(RIGHT), Some("own"), "the first of them stays");
+
+    // The person closed it before the other came.
+    let mut places = Places::default();
+    places.sync(std::slice::from_ref(&bell), 0.);
+    places.show("bell", false);
+    places.hide("bell");
+    places.sync(&[bell.clone(), late], 0.);
+    assert!(!places.is_side_open(Dock::Right));
+
+    for was_open in [true, false] {
+        let mut places = Places::default();
+        let state = PlaceState {
+            location: Dock::Right,
+            is_open: was_open,
+            size: 300.,
+            front: Some("own".into()),
+        };
+        places.restore(&[state], &["own".into()]);
+        places.sync(std::slice::from_ref(&bell), 0.);
+        assert!(!places.is_side_open(Dock::Right), "nobody asked for it");
+        places.sync(&[bell.clone(), own.clone()], 0.);
+        assert_eq!(places.shown(RIGHT), was_open.then_some("own"));
+    }
+}

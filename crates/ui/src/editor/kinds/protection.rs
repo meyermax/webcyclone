@@ -56,6 +56,11 @@ pub(crate) fn is_protected(editor: &Editor, name: &str) -> bool {
     !kinds.allowed.may_edit(name) || kinds.locked.has(name)
 }
 
+/// The person asked for this very file (U23): its edits do not ask whether they are meant.
+pub(crate) fn is_meant(editor: &mut Editor, name: &str) {
+    editor.parts.kinds.allowed.allow(name, Allow::File);
+}
+
 /// Before a change of the text of a tab: whether the person is asked now instead of it.
 pub(in crate::editor) fn asks(
     editor: &mut Editor,

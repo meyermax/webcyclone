@@ -4,7 +4,7 @@
 use webcyclone_ui::{
     editor::language::windows::FIND_WINDOW,
     find_window::{
-        NEXT_OCCURRENCE, PIN_TAB, SETTINGS, menu,
+        NEXT_OCCURRENCE, PIN_TAB, SETTINGS, menu, run,
         view::{ALL_TABS, TABS, close_key, tab_key},
     },
     testing::{element, open_file, press_keys, settle, wait_until},
@@ -26,6 +26,15 @@ impl Window {
             let rows = s.tool_windows.rows(FIND_WINDOW);
             let is_read = !rows.iter().any(|row| row.trim() == "…");
             is_read && rows.first().is_some_and(|row| row.contains(part))
+        });
+        settle(&mut self.rt, 2);
+    }
+
+    /// The rows of the window are so: the ones below the summary are read after it.
+    pub(super) fn until_rows(&mut self, what: &str, are: impl Fn(&[&str]) -> bool) {
+        wait_until(&mut self.rt, what, |s| {
+            let rows = s.tool_windows.rows(FIND_WINDOW);
+            are(&rows.iter().map(|row| row.trim()).collect::<Vec<_>>())
         });
         settle(&mut self.rt, 2);
     }
@@ -89,7 +98,7 @@ fn n6_each_search_in_files_has_a_tab() {
     let chosen = window.rt.state.tool_windows.selected_element(FIND_WINDOW);
     press_keys(&mut window.rt, "ctrl-right");
     window.until_summary("“again”");
-    assert_eq!(window.rows(FIND_WINDOW), rows);
+    window.until_rows("the rows of the tab", |shown| shown == rows);
     press_keys(&mut window.rt, "ctrl-right");
     window.until_summary("“needle”");
     wait_until(&mut window.rt, "what was selected", |s| {
@@ -155,7 +164,7 @@ fn n6_rerun_and_the_settings_of_a_search_in_files() {
     window.click(&tab_key(1));
     press_keys(&mut window.rt, "cmd-r");
     window.until_summary("2 matches of “again” in 1 file");
-    assert_eq!(window.rows(FIND_WINDOW).len(), 4);
+    window.until_rows("four rows", |shown| shown.len() == 4);
     assert_eq!(window.tabs(), [-1]);
 
     window.open();
@@ -196,11 +205,21 @@ fn n6_the_next_place_opens_from_the_editor() {
     press_keys(&mut window.rt, "alt-cmd-down");
     until(&mut window, &places[1]);
     window.execute(webcyclone_ui::plugin::HIDE_ALL_TOOL_WINDOWS, Vec::new());
-    for at in &places[2..] {
+    // Two at once: the second one goes on from the first.
+    window.rt.update(|s, tx| {
+        for _ in 0..2 {
+            run(s, NEXT_OCCURRENCE, tx).unwrap().unwrap();
+        }
+    });
+    until(&mut window, &places[3]);
+    for at in &places[4..] {
         press_keys(&mut window.rt, "alt-cmd-down");
         until(&mut window, at);
     }
-    window.execute(NEXT_OCCURRENCE, Vec::new());
+    // At once: a command that comes by a thread of the core might be late and go on from a place on the way back.
+    window
+        .rt
+        .update(|s, tx| run(s, NEXT_OCCURRENCE, tx).unwrap().unwrap());
     settle(&mut window.rt, 10);
     assert_eq!(window.place().as_ref(), places.last(), "the end");
     for at in places.iter().rev().skip(1) {

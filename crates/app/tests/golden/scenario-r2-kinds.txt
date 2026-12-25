@@ -1892,6 +1892,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-tw.list",
                       "name": "List",
                       "role": "button"

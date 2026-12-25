@@ -1,6 +1,7 @@
 //! The set of windows as the person opens and closes projects (UI-8, UI-9).
 
 use super::*;
+use crate::editor::visits::{Visit, Watch};
 
 /// UI-8, RU-2: without a project there is one window that says so, with Open Project… and Recent Projects; the project
 /// the person chooses opens in a window of its own, in front, and the window without a project goes. The project is the
@@ -103,7 +104,8 @@ fn rs3_ui8_the_same_directory_brings_its_project_to_the_front_by_every_way() {
     assert_eq!(desk.windows.len(), 2);
 }
 
-/// UI-8: a file is no project, nor is a directory that is not there: the window in front says so and what to do.
+/// UI-8: what is not there opens nothing, nor does what is neither a file nor a directory: the window in front says so
+/// and what to do.
 #[test]
 fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
     let person = Person::new();
@@ -121,9 +123,9 @@ fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
     });
     let said = messages(&desk.front().rt).join("\n");
     for text in [
-        "it is a file",
-        "there is no such directory",
-        "open the directory of the project",
+        "it is not a directory",
+        "there is no such file or directory",
+        "a project opens by its directory",
     ] {
         assert!(said.contains(text), "{text}: {said}");
     }
@@ -133,7 +135,11 @@ fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
 /// Opens a path from outside the windows, as the command of a terminal does.
 fn from_outside(desk: &mut Desk, path: PathBuf, place: Option<Position>) {
     let front = &mut desk.front().rt;
-    front.update(move |s, _| open_from_outside(s, vec![(path, place)]));
+    let outside = Outside {
+        place,
+        ..Outside::new(path)
+    };
+    front.update(move |s, _| open_from_outside(s, vec![outside]));
 }
 
 /// The tab in front of the window in front, with its caret.
@@ -181,8 +187,7 @@ fn u20_ui175_a_file_from_outside_opens_in_its_project() {
     assert_eq!(desk.windows.len(), 2);
 }
 
-/// U20: without a project the directory of the file opens with the file; the system gives a file the same way, without
-/// a place.
+/// U20: without a project the repository of the file opens with the file.
 #[test]
 fn u20_a_file_without_a_project_opens_with_its_directory() {
     let person = Person::new();
@@ -194,13 +199,6 @@ fn u20_a_file_without_a_project_opens_with_its_directory() {
     from_outside(&mut desk, file, Some(Position::new(1, 2)));
     wait_for(&mut desk, "shop", "src/deep/f.ts", (1, 2));
     assert_eq!(desk.windows.len(), 1);
-
-    let mut desk = Desk::start(&Person::new(), None);
-    let sent = [shop.root().join("src/deep/f.ts")];
-    desk.front()
-        .rt
-        .update(move |s, _| opened_by_the_system(s, &sent));
-    wait_for(&mut desk, "shop", "src/deep/f.ts", (0, 0));
 }
 
 /// U20, REL-3: a file of a project that waits puts the project together and opens after its tabs, in front of them.
@@ -224,6 +222,86 @@ fn u20_rel3_a_file_opens_after_the_tabs_of_a_project_that_waits() {
     let (tabs, _) = tabs(&desk.front().rt);
     let names: Vec<&str> = tabs.iter().map(|tab| tab.0.as_str()).collect();
     assert_eq!(names, ["f.ts", "g.ts"]);
+}
+
+/// Opens a path from a terminal in the directory `near`, for a command that waits.
+fn visit(desk: &mut Desk, path: PathBuf, near: &Path) -> Watch {
+    let (visit, watch) = Visit::new();
+    let outside = Outside {
+        near: Some(near.to_owned()),
+        visit: Some(visit),
+        ..Outside::new(path)
+    };
+    let front = &mut desk.front().rt;
+    front.update(move |s, _| open_from_outside(s, vec![outside]));
+    watch
+}
+
+fn close_the_tab(desk: &mut Desk) {
+    desk.front().rt.update(|s, _| {
+        let front = s.editor.front().expect("a tab").id;
+        editor::ask_to_close(&mut s.editor, front);
+    });
+}
+
+/// U49, UI-176: a command of a terminal waits until the tab of its file closes, also for a file that was open already;
+/// a file that is in no open project opens in the one the terminal is in, not in the one in front.
+#[test]
+fn u49_ui176_a_command_waits_until_the_tab_closes() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let other = Directory::new("other").file("message", "one\ntwo\n");
+    let message = other.root().join("message").canonicalize().unwrap();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    desk.open(b.root());
+    let watch = visit(&mut desk, message.clone(), a.root());
+    wait_for(&mut desk, "a", &message.to_string_lossy(), (0, 0));
+    desk.settle(30);
+    assert!(watch.lasts());
+    let again = visit(&mut desk, message.clone(), b.root());
+    wait_for(&mut desk, "b", &message.to_string_lossy(), (0, 0));
+    close_the_tab(&mut desk);
+    desk.wait("the end of the second one", |_| !again.lasts());
+    assert!(watch.lasts(), "its tab is in the other window");
+
+    let open = visit(&mut desk, a.root().join("f.ts"), b.root());
+    wait_for(&mut desk, "a", "f.ts", (0, 0));
+    let twice = visit(&mut desk, a.root().join("f.ts"), b.root());
+    desk.settle(30);
+    assert!(open.lasts() && twice.lasts());
+    close_the_tab(&mut desk);
+    desk.wait("the end of both", |_| !open.lasts() && !twice.lasts());
+    assert!(watch.lasts());
+    let key = desk.key_of(a.root());
+    desk.closed(&key);
+    desk.wait("the window is closed", |_| !watch.lasts());
+    for watch in [watch, again, open, twice] {
+        assert_eq!(watch.failed(), None);
+    }
+}
+
+/// U49: a command that waits for a directory waits for its project; what does not open is over at once, with the reason.
+#[test]
+fn u49_a_command_waits_for_a_project_and_not_for_what_is_not_there() {
+    let person = Person::new();
+    let [a, b, _] = three();
+    let binary = Directory::new("binary");
+    std::fs::write(binary.root().join("f.bin"), [0, 159, 146, 150]).unwrap();
+    let mut desk = Desk::start(&person, Some(a.root()));
+    let watch = visit(&mut desk, b.root().to_owned(), a.root());
+    desk.wait("the project", |desk| desk.front_title() == "b");
+    desk.settle(30);
+    assert!(watch.lasts());
+    let key = desk.key_of(b.root());
+    desk.closed(&key);
+    desk.wait("the project is closed", |_| !watch.lasts());
+    assert_eq!(watch.failed(), None);
+
+    for path in [a.root().join("gone.ts"), binary.root().join("f.bin")] {
+        let watch = visit(&mut desk, path, a.root());
+        desk.wait("it does not open", |_| !watch.lasts());
+        assert!(watch.failed().is_some());
+    }
 }
 
 /// UI-8: namesakes have the name of the directory above in their titles, while both are open.

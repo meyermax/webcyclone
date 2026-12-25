@@ -40,12 +40,27 @@ use crate::{
 pub(crate) const USER: &str = "a.ts";
 pub(crate) const OTHER: &str = "b.ts";
 
-/// The text of [`USER`] is in front and has the focus: the keys that follow are for it, not for a tool window.
+/// The text of [`USER`] is in front and has the focus: the keys that follow are for it, not for a tool window. A search
+/// that has just come may take the focus to its window after its rows are there: the file is opened again then.
 fn back_to_the_text(rt: &mut Runtime<State>) {
-    open_file(rt, USER);
-    wait_until(rt, "the focus in the text", |s| {
-        *s.shell.places.focus() == Focus::Editors
-    });
+    for _ in 0..40 {
+        open_file(rt, USER);
+        let mut frames_in_the_text = 0;
+        for _ in 0..40 {
+            settle(rt, 1);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let is_in_the_text = *rt.state.shell.places.focus() == Focus::Editors;
+            frames_in_the_text = if is_in_the_text {
+                frames_in_the_text + 1
+            } else {
+                0
+            };
+            if frames_in_the_text == 10 {
+                return;
+            }
+        }
+    }
+    panic!("the focus is in {:?}", rt.state.shell.places.focus());
 }
 
 /// A project with a name in two files, and the provider that says where its usages are.
@@ -293,6 +308,8 @@ const PACKAGE: &str = "node_modules/x/index.d.ts";
 /// A source of text that finds the name in the line of a usage and in the notes, and remembers what it was asked.
 struct Texts {
     results: SearchResults,
+    /// It answers when the test lets it.
+    gate: Option<async_channel::Receiver<()>>,
     asked: Arc<Mutex<Vec<SearchQuery>>>,
 }
 
@@ -312,6 +329,9 @@ impl SearchHandler for Texts {
             };
             let run = query.run;
             self.asked.lock().unwrap().push(query);
+            if let Some(gate) = &self.gate {
+                let _ = gate.recv().await;
+            }
             let found = vec![
                 line(place(USER, 2, 0, 4), "user;"),
                 line(place(NOTES, 0, 4, 8), "The user"),
@@ -325,6 +345,13 @@ impl SearchHandler for Texts {
 impl Window {
     /// The texts of the project have the name too. The questions that come.
     fn has_texts(&self) -> Arc<Mutex<Vec<SearchQuery>>> {
+        self.has_texts_behind(None)
+    }
+
+    fn has_texts_behind(
+        &self,
+        gate: Option<async_channel::Receiver<()>>,
+    ) -> Arc<Mutex<Vec<SearchQuery>>> {
         let project = self.rt.state.project.as_ref().unwrap();
         let mut source = plugin(
             "held",
@@ -333,6 +360,7 @@ impl Window {
         let asked = Arc::<Mutex<Vec<SearchQuery>>>::default();
         source.handlers.search_handler = Some(Arc::new(Texts {
             results: project.services.search.clone(),
+            gate,
             asked: asked.clone(),
         }));
         let registered = project.registry.register(source, TrustLevel::BuiltIn);
@@ -521,6 +549,79 @@ fn n32_what_becomes_of_the_usages() {
         locations: vec![place(OTHER, 0, 0, 4)],
     });
     window.until_rows(&["1 usage of a.ts in 1 file", OTHER, "user;"]);
+}
+
+/// N32: without the usages only the lines of the texts with the name are there.
+#[test]
+fn n32_the_texts_alone() {
+    let mut window = window();
+    window.has_texts();
+    window.finds(vec![place(OTHER, 0, 0, 4)]);
+    window.open_the_settings();
+    window.press(dialog::USAGES);
+    window.press(dialog::TEXTS);
+    // The libraries are asked about with a question of their own, and this source answers each one alike.
+    window.choose_the_scope(Files::Project);
+    window.press_find();
+    window.until_rows(&[
+        "2 usages of user in 2 files",
+        USER,
+        "user;",
+        NOTES,
+        "The user",
+    ]);
+}
+
+/// N32: the lines of the texts that a search still waits for do not come into the tab after the next search took it.
+#[test]
+fn n32_the_texts_of_the_search_before_do_not_come() {
+    let mut window = window();
+    let (gate, waits) = async_channel::unbounded();
+    let asked = window.has_texts_behind(Some(waits));
+    window.finds(vec![place(OTHER, 0, 0, 4)]);
+    window.open_the_settings();
+    window.press(dialog::TEXTS);
+    window.press(dialog::NEW_TAB);
+    window.press_find();
+    wait_until(&mut window.rt, "the question about the texts", |_| {
+        !asked.lock().unwrap().is_empty()
+    });
+    window.until_rows(&["1 usage of user in 1 file so far…", OTHER, "user;"]);
+    window.open_the_settings();
+    window.press(dialog::TEXTS);
+    window.press_find();
+    let rows = ["1 usage of user in 1 file", OTHER, "user;"];
+    window.until_rows(&rows);
+    assert_eq!(window.tabs(), ["Usages of user*"]);
+    gate.try_send(()).unwrap();
+    for _ in 0..30 {
+        settle(&mut window.rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    window.until_rows(&rows);
+}
+
+/// N32: an answer about a text that is not in front any more marks nothing.
+#[test]
+fn n32_a_late_answer_about_the_file_marks_nothing() {
+    use crate::editor::code_view::usages::kept;
+    let mut window = window();
+    window.finds(vec![place(USER, 2, 0, 4)]);
+    window.language.hold();
+    select(&mut window.rt, 5..5);
+    press_keys(&mut window.rt, "cmd-f7");
+    wait_until(&mut window.rt, "the question", |s| {
+        s.find_window.in_file.is_some()
+    });
+    type_text(&mut window.rt, "x");
+    window.language.release();
+    wait_until(&mut window.rt, "the answer", |s| {
+        s.find_window.in_file.is_none()
+    });
+    settle(&mut window.rt, 2);
+    assert!(kept(&window.rt.state.editor).is_empty());
+    let said = window.rt.state.editor.language.tools.note();
+    assert_eq!(said, None);
 }
 
 /// N32: Find Usages in File marks the usages in the text in front with the declaration until Escape, and says how many

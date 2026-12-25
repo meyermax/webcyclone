@@ -39,6 +39,7 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+mod autosave;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
@@ -61,6 +62,7 @@ pub mod text;
 pub mod typing;
 pub(crate) mod view;
 pub mod views;
+pub mod visits;
 pub(crate) mod words;
 
 // What the editors are put together from, and the parts that add to them (docs/decisions/0175).
@@ -150,6 +152,10 @@ pub struct Editor {
     pub tabs: Vec<Tab>,
     /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
     pub views: Vec<views::ViewTab>,
+    /// How many tabs of views the plugins asked for.
+    asked_for_views: u64,
+    /// Who waits for tabs that have just opened (U49).
+    visits: Vec<(visits::Visited, visits::Visit)>,
     /// The id of the tab in front: of a document or of a view.
     pub front: Option<u64>,
     /// What the parts of the editors keep for the window ([`parts`]).
@@ -291,6 +297,8 @@ enum News {
         question: u64,
         base: Option<Arc<webcyclone_core::line_changes::Base>>,
     },
+    /// What somebody waits for is open (U49).
+    Visited(visits::Visited, visits::Visit),
     /// The time of a pause in the typing passed.
     Paused { tab: u64, question: u64 },
     /// The groups of changed lines of a version of the text.
@@ -319,6 +327,7 @@ impl News {
             | Self::Directories { .. }
             | Self::Looked { .. }
             | Self::Types { .. }
+            | Self::Visited(..)
             | Self::MovedBack { .. } => None,
         }
     }
@@ -481,6 +490,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= language::tick(&mut s.editor, now);
     changed |= views::poll(s, now, tx);
+    visits::settle(&mut s.editor);
     changed |= parts::poll(s, now, tx);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
@@ -489,6 +499,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= was_shown || s.editor.language.is_shown();
     }
     changed |= changes::poll(&mut s.editor, vcs_news);
+    autosave::tick(&mut s.editor, now, tx);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     changed |= splits::view::tick(&mut s.editor, tx);
@@ -1016,6 +1027,10 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             refactor::server_types::heard(editor, question, &types);
             true
         }
+        News::Visited(visited, visit) => {
+            editor.visits.push((visited, visit));
+            false
+        }
         News::MovedBack { from, to } => {
             files::tabs::follow_the_move(editor, &from, &to);
             true
@@ -1085,8 +1100,10 @@ fn written_tab(
 /// What a tab learns of its file from a look at the disk.
 fn learn(tab: &mut Tab, now: Now) {
     match now {
-        Now::Same => {}
+        // The disk has again what the tab knew: there is nothing to choose any more.
+        Now::Same => tab.conflict = None,
         Now::SameBytes(stamp) => {
+            tab.conflict = None;
             if let OnDisk::File { hash, .. } = tab.on_disk {
                 tab.on_disk = OnDisk::File { stamp, hash };
             }
@@ -1307,10 +1324,15 @@ fn keep_changes(editor: &mut Editor, id: u64) {
                 stamp: read.stamp,
                 hash: read.hash,
             };
+            // Whether the text has to be saved is about what is on the disk now: it may be what the tab saved before.
+            tab.saved = Arc::from(read.file.text);
         }
         // The file cannot be read: the save writes the text over whatever it is.
         Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted { was: None },
         None => {}
+    }
+    if let Some((tab, link)) = editor.tab_and_link(id) {
+        tab.publish(&link.store);
     }
     editor.dirty = true;
 }
@@ -1342,9 +1364,9 @@ fn reload(editor: &mut Editor, id: u64) {
     tab.publish(&store);
 }
 
-/// Saves the documents with changes, if the person wants it: the window lost the focus (ED-5).
+/// Saves the documents with changes, if the person wants it: the window lost the focus, or the terminal got it (ED-5).
 pub fn save_all_by_itself(editor: &mut Editor) {
-    if autosaves(editor) {
+    if autosaves(editor) && autosave::on_switch(editor) {
         let ids: Vec<u64> = editor.tabs.iter().map(|tab| tab.id).collect();
         for id in ids {
             save(editor, id, None);
