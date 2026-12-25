@@ -44,6 +44,8 @@ use crate::{
     window::State,
 };
 
+mod panel;
+
 const PROVIDER: &str = "samplevcs.repository";
 const DIFF: &str = "samplevcs.show-diff";
 
@@ -988,7 +990,13 @@ fn rs2_ar4_git1_a_comparison_that_comes_late_goes_on_with_the_edits() {
     );
     let (question, version) = begun;
     rt.update(|s: &mut State, _| {
-        changes::compared(&mut s.editor, id, question, version, groups);
+        changes::compared(
+            &mut s.editor,
+            id,
+            question,
+            version,
+            (groups, Default::default()),
+        );
     });
     settle(&mut rt, 1);
     assert_eq!(shown(&rt), moved, "of the text of before");

@@ -120,7 +120,16 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
         "git.issue-links",
         "git.log-branch-click",
     ];
-    assert_eq!(settings(&rt).shown(), of_git);
+    let git = settings(&rt).shown();
+    assert_eq!(git[..of_git.len()], of_git);
+    // Who changed a line, the differences and the merges (G16, G48, G21) have their parts of the page.
+    for key in [
+        "editor.inline-blame",
+        "git.diff-ignore",
+        "git.merge-takes-changes",
+    ] {
+        assert!(git.iter().any(|it| it == key), "{key}: {git:?}");
+    }
     for (query, found) in [
         (
             "shell of a new tab",

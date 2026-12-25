@@ -247,15 +247,16 @@ fn git7_continue_and_abort_a_merge() {
         .unwrap();
     running.told();
     assert_eq!(
-        running.picks(None)[..3],
+        running.picks(None)[..4],
         [
+            "!Resolve the conflicts…",
             "!Continue: the conflicts are resolved",
             "!Abort and go back",
             "[Conflicts] a.txt",
         ]
     );
     assert_eq!(
-        running.list("git.branches", None)[2],
+        running.list("git.branches", None)[3],
         "[Conflicts] a.txt -> editor.open-file"
     );
     running.command(conflicts::CONTINUE, Vec::new()).unwrap();
@@ -286,7 +287,7 @@ fn git7_continue_and_abort_a_merge() {
         3
     );
     assert_eq!(running.branch_item().as_deref(), Some("main"));
-    assert!(!running.picks(None)[0].contains("Continue"));
+    assert!(!running.picks(None)[1].contains("Continue"));
 
     // Abort.
     fixture.git(&root, &["switch", "-q", "-c", "other", "HEAD~1"]);

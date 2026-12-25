@@ -128,7 +128,7 @@ pub fn resolve(before: &[(GroupKey, Resolved)], now: &[GroupKey]) -> Vec<Resolve
 /// The keys of the groups of a difference, in their order.
 pub fn group_keys(difference: &Difference) -> Vec<GroupKey> {
     let groups: Vec<(u64, Range<usize>)> = difference
-        .groups()
+        .exact()
         .iter()
         .map(|group| {
             let mut hasher = DefaultHasher::new();

@@ -13,13 +13,20 @@ use webcyclone_core::{
         Handlers, Host, Plugin, VERSION,
         commands::Argument,
         manifest::{Manifest, StringResource},
+        settings::Settings as _,
+        values::Value,
     },
 };
 use webcyclone_view_api::{CodeColors, Look, MenuLine, NativeView, Texts, ViewHost, not_open};
 
 use super::*;
-use crate::testing::{
-    TestProject, click, element, element_text, headless, open_file, press_keys, settle, wait_until,
+use crate::{
+    editor::code_view::margin,
+    menus::Line,
+    testing::{
+        TestProject, click, element, element_text, headless, open_file, press_keys, settle,
+        wait_until,
+    },
 };
 
 /// The view of the tests, and one whose factory panics.
@@ -60,7 +67,18 @@ impl NativeView for Sheet {
             .label(shown)
             .on_secondary_press_local_handler(PointerHandler::any(move |press, _: &mut Tx| {
                 let at = press.window();
-                menu.open_menu((at.x, at.y), vec![line.clone()]);
+                let numbers = |value: &str| MenuLine::Choice {
+                    setting: margin::LINE_NUMBERS.into(),
+                    value: Value::Text(value.into()),
+                    title: value.into(),
+                };
+                let guides = MenuLine::Switch {
+                    setting: margin::INDENT_GUIDES.into(),
+                    title: "Guides".into(),
+                };
+                let (relative, absolute) = (margin::RELATIVE, margin::ABSOLUTE);
+                let lines = vec![line.clone(), numbers(absolute), numbers(relative), guides];
+                menu.open_menu((at.x, at.y), lines);
             }));
         col()
             .key("sheet")
@@ -550,4 +568,47 @@ fn u28_a_view_in_the_editors_has_a_menu_and_the_input_method() {
         s.palettes.open.is_some()
     });
     assert!(rt.state.tool_windows.menu(&content).is_none());
+}
+
+/// G19: a view may give lines that change a setting: the value the setting has is marked, and choosing a line writes it
+/// for the person.
+#[test]
+fn g19_a_menu_of_a_view_changes_a_setting() {
+    let project = project();
+    let mut rt = window(&project);
+    show(&mut rt, "one", true);
+    let content = content_key(rt.state.editor.front_view().unwrap().id);
+    let open = |rt: &mut Runtime<State>| {
+        let (x, y) = rt.find("sheet-text").expect("the content");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 3);
+        let lines = rt.state.tool_windows.menu(&content).expect("the menu");
+        let marks = lines.into_iter().filter_map(|line| match line {
+            Line::Item(item) => item.is_checked,
+            _ => None,
+        });
+        marks.collect::<Vec<bool>>()
+    };
+    let setting = |s: &State, key: &str| {
+        let settings = &s.project.as_ref().unwrap().settings;
+        settings.get(key.into()).unwrap()
+    };
+    let relative = Value::Text(margin::RELATIVE.into());
+    assert_eq!(open(&mut rt), [true, false, true]);
+    let choice = tool_windows::menu_value_key(&content, margin::LINE_NUMBERS, &relative);
+    click(&mut rt, &choice);
+    wait_until(&mut rt, "the numbers", |s| {
+        setting(s, margin::LINE_NUMBERS) == relative
+    });
+    assert!(rt.state.tool_windows.menu(&content).is_none());
+    assert_eq!(open(&mut rt), [false, true, true]);
+    click(
+        &mut rt,
+        &tool_windows::menu_item_key(&content, margin::INDENT_GUIDES),
+    );
+    wait_until(&mut rt, "the guides", |s| {
+        setting(s, margin::INDENT_GUIDES) == Value::Boolean(false)
+    });
+    assert_eq!(open(&mut rt), [false, true, false]);
 }
