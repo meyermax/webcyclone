@@ -21,6 +21,7 @@ use crate::{
             settings::is_on,
             vision::{self, end_of_the_row},
         },
+        grey,
         view::{PAD_X, PAD_Y},
     },
     window::State,
@@ -54,7 +55,8 @@ pub(in crate::editor) fn view(
     style: TextStyle,
     left: f32,
 ) -> Option<El> {
-    let commit = commit(s, tab, rows)?;
+    // Grey text behind the caret has the place first.
+    let commit = commit(s, tab, rows).filter(|_| !grey::is_in(s, tab))?;
     let at = tab.caret_line;
     let end = end_of_the_row(tab, at);
     // The end of a line that begins a fold is in the fold.
@@ -62,9 +64,9 @@ pub(in crate::editor) fn view(
         return None;
     }
     let digit = rune::text::advance("0", style);
-    let (part, before) = tab.in_its_row(at, end);
+    let (part, from_left) = tab.in_its_row(at, end, style);
     let after = hints::after_the_end(tab, end, digit) + vision::after_the_end(tab, at, style);
-    let x = left + PAD_X + rune::text::advance(&before, style) + after + GAP * digit;
+    let x = left + PAD_X + from_left + after + GAP * digit;
     let y = PAD_Y + (rows.of(at) + part) as f32 * style.line_px();
     let (id, revision) = (tab.id, commit.revision.clone());
     let slanted = TextStyle {
