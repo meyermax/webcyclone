@@ -245,7 +245,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 fn file_name(words: &str) -> String {
     const LONGEST: usize = 60;
     let is_good = |sign: char| sign.is_alphanumeric() || matches!(sign, '.' | '_' | '-');
-    let parts = words.split(|sign| !is_good(sign));
+    let parts = words.split(|sign: char| !is_good(sign));
     let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
     let name: String = parts.join("-").chars().take(LONGEST).collect();
     let name = name.trim_matches(['.', '-']);
