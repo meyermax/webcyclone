@@ -8,7 +8,6 @@ use webcyclone_core::{
     api::{
         Host,
         processes::{ProcessCommand, ProcessOutput, Processes},
-        settings::Settings as _,
         values::Value,
     },
 };
