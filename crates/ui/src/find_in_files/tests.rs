@@ -21,6 +21,7 @@ use super::{
     CARD, FindInFiles, QUERY, REPLACE_ALL,
     replace::{self, DETAIL, QUESTION},
     row_key, view,
+    within::Context,
 };
 use crate::{
     editor::language::windows::FIND_WINDOW,
@@ -100,7 +101,7 @@ impl SearchHandler for Source {
 }
 
 struct Window {
-    _project: TestProject,
+    project: TestProject,
     rt: Runtime<State>,
     gate: async_channel::Sender<()>,
     log: Arc<Mutex<Vec<String>>>,
@@ -127,7 +128,7 @@ fn window() -> Window {
     let registered = services.registry.register(source, TrustLevel::BuiltIn);
     registered.unwrap();
     Window {
-        _project: project,
+        project,
         rt,
         gate,
         log,
@@ -207,6 +208,33 @@ fn n9_the_lines_come_in_parts_and_a_new_query_cancels_the_search() {
     settle(&mut window.rt, 1);
     assert!(window.dialog().live().shown().lines.is_empty());
     assert_eq!(window.says(), "");
+}
+
+/// N35: a file that cannot be read may have its lines in the comments or not: the answer says that it is not whole. A
+/// file that went away has no lines any more, and nothing is said.
+#[test]
+fn n35_a_file_that_cannot_be_read_is_told() {
+    for is_there in [true, false] {
+        let mut window = window();
+        let first = window.project.root().join("first.ts");
+        std::fs::remove_file(&first).unwrap();
+        if is_there {
+            std::fs::create_dir(&first).unwrap();
+        }
+        window
+            .rt
+            .update(|s, _| s.find_in_files.context = Context::InComments);
+        window.open();
+        window.paste("found");
+        window.gate.try_send(()).unwrap();
+        wait_until(&mut window.rt, "the end", |s| {
+            s.find_in_files.live().has_ended()
+        });
+        let shown = window.dialog().live().shown();
+        assert!(shown.lines.is_empty());
+        let code = shown.error.as_ref().map(|error| error.code.as_str());
+        assert_eq!(code, is_there.then_some("documents.not-text"));
+    }
 }
 
 /// N9: more lines above the chosen one do not take the choice from it.
