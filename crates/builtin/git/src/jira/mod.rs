@@ -76,6 +76,16 @@ pub struct Card {
     pub address: String,
 }
 
+/// A way from the state of an issue to another one, as the person may take it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub id: String,
+    /// `Start Progress`.
+    pub title: String,
+    /// The state it leads to: `In Progress`.
+    pub status: String,
+}
+
 /// The numbers of issues in a text, each once, in their order: capital letters, a dash, a number.
 pub fn keys_in(text: &str) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
@@ -105,6 +115,15 @@ pub fn keys_in(text: &str) -> Vec<String> {
     }
     keys.truncate(IN_A_TEXT);
     keys
+}
+
+/// The query for the words of a person; `None`: there is no word in them. The signs of the language of Jira, and of its search
+/// inside the quotes, part the words only.
+fn query_of(words: &str) -> Option<String> {
+    let words = words.split(|sign: char| !sign.is_alphanumeric());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    let query = |words: String| format!("text ~ \"{words}\" ORDER BY updated DESC");
+    (!words.is_empty()).then(|| query(words.join(" ")))
 }
 
 /// What is remembered of the server: a number without a card is no issue there.
@@ -209,6 +228,55 @@ impl Jira {
         Ok(())
     }
 
+    /// The server for what the person asked for themself.
+    async fn own_server(&self) -> Result<Server, Trouble> {
+        self.server().await?.ok_or(Trouble::WrongToken)
+    }
+
+    /// The issues of a query in the language of Jira (R33).
+    pub(crate) async fn issues(&self, query: &str) -> Result<Vec<Card>, Trouble> {
+        self.own_server().await?.issues(query).await
+    }
+
+    /// The issues with these words, the last changed first; a number is the issue itself.
+    pub(crate) async fn search(&self, words: &str) -> Result<Vec<Card>, Trouble> {
+        let server = self.own_server().await?;
+        // A person writes a number as they like.
+        if let [key] = &keys_in(&words.trim().to_uppercase())[..]
+            && key.len() == words.trim().len()
+        {
+            match server.card(key).await {
+                Ok(card) => return Ok(vec![card]),
+                // `UTF-8` is a word.
+                Err(Trouble::NotFound) => {}
+                Err(trouble) => return Err(trouble),
+            }
+        }
+        match query_of(words) {
+            Some(query) => server.issues(&query).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// An issue as it is now.
+    pub(crate) async fn issue(&self, key: &str) -> Result<Card, Trouble> {
+        let card = self.own_server().await?.card(key).await?;
+        self.known().keep(key, Some(card.clone()), Instant::now());
+        Ok(card)
+    }
+
+    pub(crate) async fn steps(&self, key: &str) -> Result<Vec<Step>, Trouble> {
+        self.own_server().await?.steps(key).await
+    }
+
+    /// Changes the state of an issue: other people see it.
+    pub(crate) async fn take(&self, key: &str, step: &str) -> Result<(), Trouble> {
+        self.own_server().await?.take(key, step).await?;
+        // The cards have the old state.
+        self.known().0.remove(key);
+        Ok(())
+    }
+
     async fn log_out(&self) -> Result<(), ApiError> {
         let Some(account) = self.account() else {
             return Ok(());
@@ -308,6 +376,18 @@ mod tests {
         }
         let many: Vec<String> = (1..20).map(|number| format!("SHOP-{number}")).collect();
         assert_eq!(keys_in(&many.join(" ")).len(), IN_A_TEXT);
+    }
+
+    #[test]
+    fn r33_rn116_the_query_of_the_words_of_a_person() {
+        let query = |words: &str| format!("text ~ \"{words}\" ORDER BY updated DESC");
+        assert_eq!(query_of("pay by card"), Some(query("pay by card")));
+        assert_eq!(
+            query_of("\"pay\" OR key = X-1 \\ *"),
+            Some(query("pay OR key X 1"))
+        );
+        assert_eq!(query_of("Оплата, картой"), Some(query("Оплата картой")));
+        assert_eq!(query_of(" -\"* "), None);
     }
 
     #[test]

@@ -92,6 +92,8 @@ pub mod run;
 pub mod shelf;
 pub mod stash;
 mod status;
+/// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
+pub mod tasks;
 pub mod views;
 mod worker;
 
@@ -295,6 +297,8 @@ fn contributions() -> Vec<Contribution> {
     // The window Merge Requests (G27, docs/decisions/0200).
     contributions.extend(review::commands::contributions());
     contributions.extend(jira::commands::contributions());
+    // The tasks (R33, docs/decisions/0206).
+    contributions.extend(tasks::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -671,6 +675,8 @@ impl Git {
             }
             commit_changed
         };
+        // Another branch is another task (R33).
+        self.begin_the_message();
         if commit_changed {
             self.bases_changed();
         }

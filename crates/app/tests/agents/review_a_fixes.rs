@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 22] = [
+const NOT_PROGRAMS: [(&str, &str); 25] = [
     (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
@@ -875,6 +875,15 @@ const NOT_PROGRAMS: [(&str, &str); 22] = [
     (
         "editor.test-directories",
         "the directories whose files are tests (U36)",
+    ),
+    ("git.task-branch", "the name of the branch of a task (R33)"),
+    (
+        "git.task-message",
+        "how the message of a commit of a task begins (R33)",
+    ),
+    (
+        "git.task-query",
+        "which issues of Jira are in the list of the tasks (R33)",
     ),
     (
         "lsp.import-not-from",

@@ -314,7 +314,7 @@ pub(super) async fn both<A, B>(
 }
 
 /// A part of an address: everything but the letters, the digits and `-._~` is written by its bytes, `/` too.
-pub(super) fn escaped(part: &str) -> String {
+pub(crate) fn escaped(part: &str) -> String {
     let mut escaped = String::with_capacity(part.len());
     for byte in part.bytes() {
         match byte {

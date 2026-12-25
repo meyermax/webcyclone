@@ -772,6 +772,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.jira_command(&command).await {
                         return done;
                     }
+                    // The tasks (R33, docs/decisions/0206).
+                    if let Some(done) = self.task_command(&command, &args).await {
+                        return done;
+                    }
                     if let Some(done) = self.review_command(&command, &args).await {
                         return done;
                     }
@@ -833,6 +837,9 @@ impl PickListHandler for Git {
                         return items;
                     }
                     if let Some(items) = self.review_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.task_items(&list, context.clone()).await {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {

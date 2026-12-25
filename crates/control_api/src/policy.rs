@@ -175,6 +175,9 @@ const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person s
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
 const OTHERS_SEE: &str = "changes a merge request on the server, where other people see it";
 const NEW_SET: &str = "git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value`";
+const CHANGES_AN_ISSUE: &str =
+    "may change the state of an issue on the server, where other people see it";
+const SET_A_TASK: &str = "git.task-set with `what`, which is from or step, and `value`";
 const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
@@ -978,6 +981,25 @@ pub const CLOSED: &[Closed] = &[
     // The issues of Jira (G55): who the person is there is theirs to say.
     asks("git.jira-log-in", TYPE, ASK),
     asks("git.jira-log-out", ACCOUNTS, ASK),
+    // The tasks (R33): the state of an issue is changed for everybody.
+    asks(
+        "git.open-task",
+        CHOOSE,
+        "git.task-prepare with `issue`, the number of the issue",
+    ),
+    asks("git.search-tasks", TYPE, ASK),
+    asks("git.search-tasks-by", CHOOSE, ASK),
+    asks("git.open-task-now", CHANGES_AN_ISSUE, ASK),
+    asks("git.task-choose-from", CHOOSE, SET_A_TASK),
+    asks("git.task-choose-step", CHOOSE, SET_A_TASK),
+    asks(
+        "git.switch-task",
+        CHOOSE,
+        "git.checkout with `branch`, the branch of the task",
+    ),
+    asks("git.change-task-state", CHOOSE, ASK),
+    asks("git.task-take-step", CHANGES_AN_ISSUE, ASK),
+    asks("git.browse-task", BROWSER, ASK),
     asks(
         "git.review-toggle-viewed",
         "says what the person has read",

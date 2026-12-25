@@ -28,6 +28,7 @@ pub mod push;
 pub mod review;
 mod rows;
 mod shared;
+pub mod task;
 #[cfg(test)]
 mod testing;
 mod window;
@@ -58,6 +59,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     add_review_with(views, crate::review::source(&git));
     add_new_review_with(views, crate::review::source(&git));
     jira::add_jira_with(views, crate::jira::source(&git));
+    task::add_task_with(views, crate::tasks::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

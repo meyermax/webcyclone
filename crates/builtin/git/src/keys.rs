@@ -14,7 +14,7 @@ use webcyclone_plugin_api::{
 use crate::{
     actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
     diff::commands as diff, log::commands as log, push::commands as push,
-    review::commands as review, stash,
+    review::commands as review, stash, tasks::commands as tasks,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -45,7 +45,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 58] = [
+pub const WRITES: [&str; 60] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -107,6 +107,9 @@ pub const WRITES: [&str; 58] = [
     review::SEND_DRAFTS,
     review::ATTACH_FILE,
     review::CREATE_NOW,
+    // A task gets a branch, and its issue another state (R33, docs/decisions/0206).
+    tasks::OPEN_NOW,
+    tasks::TAKE_STEP,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -166,7 +169,7 @@ const IN_THE_PUSH: &str = "view == git.push-window && !editor && !tool-window";
 const NOT_IN_THE_NAME: &str =
     "view == git.push-window && !git-push-naming && !editor && !tool-window";
 
-pub(crate) const KEYS: [Keys; 36] = [
+pub(crate) const KEYS: [Keys; 38] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -429,6 +432,21 @@ pub(crate) const KEYS: [Keys; 36] = [
         &["cmd-r"],
         &["ctrl-f5"],
         Some(ON_THE_PAGE_OF_A_REVIEW),
+    ),
+    // The tasks (R33, docs/decisions/0206): the keys of the reference, which the data does not have.
+    keys(
+        tasks::OPEN,
+        "tasks.goto.task",
+        &["alt-shift-n"],
+        &["alt-shift-n"],
+        None,
+    ),
+    keys(
+        tasks::SWITCH,
+        "tasks.switch",
+        &["alt-shift-t"],
+        &["alt-shift-t"],
+        None,
     ),
 ];
 

@@ -3,15 +3,17 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use webcyclone_plugin_api::{Host, processes::Processes};
 
-use super::{Account, Card, Progress};
+use super::{Account, Card, Progress, Step};
 use crate::review::{
     http::{self, Body, Method, Request, Response},
-    server::Trouble,
+    server::{Trouble, escaped},
 };
 
+/// So many issues are in a list.
+const LISTED: usize = 50;
 /// The fields of an issue that a card shows.
 const FIELDS: &str = "summary,status,issuetype,assignee";
 
@@ -44,13 +46,44 @@ impl Server {
         card(&self.address, &issue).ok_or(Trouble::Unreadable)
     }
 
+    /// The issues of a query. The servers of Atlassian have only the new address of the search, the ones of a company only
+    /// the old one.
+    pub(super) async fn issues(&self, query: &str) -> Result<Vec<Card>, Trouble> {
+        let asked = format!("jql={}&fields={FIELDS}&maxResults={LISTED}", escaped(query));
+        let found = match self.ask(&format!("search/jql?{asked}")).await {
+            Err(Trouble::NotFound) => self.ask(&format!("search?{asked}")).await?,
+            found => found?,
+        };
+        let found = found["issues"].as_array().ok_or(Trouble::Unreadable)?;
+        let cards = found.iter().filter_map(|issue| card(&self.address, issue));
+        Ok(cards.collect())
+    }
+
+    /// The steps that the person may take with an issue now.
+    pub(super) async fn steps(&self, key: &str) -> Result<Vec<Step>, Trouble> {
+        let found = self.ask(&format!("issue/{}/transitions", escaped(key)));
+        steps(&found.await?).ok_or(Trouble::Unreadable)
+    }
+
+    pub(super) async fn take(&self, key: &str, step: &str) -> Result<(), Trouble> {
+        let path = format!("issue/{}/transitions", escaped(key));
+        let body = json!({"transition": {"id": step}});
+        self.send(Method::Post, &path, Body::Json(body.to_string()))
+            .await
+            .map(|_| ())
+    }
+
     async fn ask(&self, path: &str) -> Result<Value, Trouble> {
+        self.send(Method::Get, path, Body::Nothing).await
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Body) -> Result<Value, Trouble> {
         let mut request = Request {
-            method: Method::Get,
+            method,
             address: format!("{}/rest/api/2/{path}", self.address),
             headers: vec![("Accept", "application/json".into())],
             user: None,
-            body: Body::Nothing,
+            body,
         };
         match self.login.is_empty() {
             true => {
@@ -67,11 +100,16 @@ fn answer(response: Response) -> Result<Value, Trouble> {
     let value = serde_json::from_slice::<Value>(&response.body);
     let words = || {
         let value = value.as_ref().ok()?;
-        let all = value["errorMessages"].as_array()?.iter();
+        let general = value["errorMessages"].as_array().into_iter().flatten();
+        // What is wrong with each field, such as one that a step needs.
+        let of_fields = value["errors"].as_object().into_iter().flatten();
+        let all = general.chain(of_fields.map(|(_, words)| words));
         let all: Vec<&str> = all.filter_map(Value::as_str).collect();
         Some(all.join("; "))
     };
     match response.status {
+        // It did what it was asked for and has nothing to say.
+        204 => Ok(Value::Null),
         200..=299 => value.map_err(|_| Trouble::Unreadable),
         // The page of a login: a token that is not taken is answered so by some servers.
         300..=399 => Err(Trouble::Unreadable),
@@ -103,6 +141,18 @@ fn card(address: &str, issue: &Value) -> Option<Card> {
         },
         assignee: text(&fields["assignee"]["displayName"]),
     })
+}
+
+fn steps(answer: &Value) -> Option<Vec<Step>> {
+    let steps = answer["transitions"].as_array()?.iter();
+    let steps = steps.filter_map(|step| {
+        Some(Step {
+            id: step["id"].as_str()?.to_owned(),
+            title: step["name"].as_str()?.to_owned(),
+            status: step["to"]["name"].as_str().unwrap_or_default().to_owned(),
+        })
+    });
+    Some(steps.collect())
 }
 
 #[cfg(test)]
@@ -152,6 +202,7 @@ mod tests {
             })
         };
         assert_eq!(of(200, "{}"), Ok(json!({})));
+        assert_eq!(of(204, ""), Ok(Value::Null));
         assert_eq!(of(200, "<html>"), Err(Trouble::Unreadable));
         assert_eq!(of(302, ""), Err(Trouble::Unreadable));
         assert_eq!(of(401, ""), Err(Trouble::WrongToken));
@@ -162,5 +213,33 @@ mod tests {
             words: "One; Two".into(),
         };
         assert_eq!(said, Err(refused));
+        let of_a_field = of(
+            400,
+            "{\"errorMessages\": [], \"errors\": {\"resolution\": \"Needed\"}}",
+        );
+        let refused = Trouble::Refused {
+            status: 400,
+            words: "Needed".into(),
+        };
+        assert_eq!(of_a_field, Err(refused));
+    }
+
+    #[test]
+    fn r33_rn116_the_steps_of_an_issue() {
+        let answer = json!({"transitions": [
+            {"id": "21", "name": "Start Progress", "to": {"name": "In Progress"}},
+            {"id": "31", "name": "Done"}, {"name": "without an id"},
+        ]});
+        let step = |id: &str, title: &str, status: &str| Step {
+            id: id.into(),
+            title: title.into(),
+            status: status.into(),
+        };
+        let expected = vec![
+            step("21", "Start Progress", "In Progress"),
+            step("31", "Done", ""),
+        ];
+        assert_eq!(steps(&answer), Some(expected));
+        assert_eq!(steps(&json!({"errorMessages": []})), None);
     }
 }
