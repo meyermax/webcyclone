@@ -8,6 +8,8 @@
 //! selected one (`menus.wit`). The contract has no submenus: the core knows the commands that go into one ([`THEMES`],
 //! U8, docs/decisions/0189). The menu is one of the window ([`crate::menus`]).
 
+use std::collections::BTreeMap;
+
 use rune::{Align, El, KeyContext, KeyEvent, Side, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
@@ -178,6 +180,25 @@ pub(crate) struct OpenMenu {
     menu: view::Open,
     /// What the commands of the menu see: the window and its selected element when the menu opened.
     context: ContextKeys,
+    /// The items about another element, by the names they have in the menu.
+    others: BTreeMap<String, Other>,
+}
+
+/// What an item of a view is about when it is not what the view has selected (`ViewMenuLine::ItemOf`, G8).
+struct Other {
+    command: String,
+    element: String,
+    context: String,
+}
+
+/// The name of such an item in the menu: a command may be there once for each element.
+fn name_of(command: &str, element: &str) -> String {
+    format!("{command} {element}")
+}
+
+/// The key of such an item.
+pub fn menu_item_of_key(window: &str, command: &str, element: &str) -> String {
+    menu_item_key(window, &name_of(command, element))
 }
 
 /// The right button on a row of a tree or a list, or on the empty place below the rows (`row` is `None`): the row is
@@ -263,6 +284,7 @@ pub(super) fn open_new(s: &mut State, tx: &mut Tx) {
         spot: Spot::Under(action_key(PROJECT, NEW_IN_PROJECT), Align::End),
         menu,
         context,
+        others: BTreeMap::new(),
     });
 }
 
@@ -287,6 +309,7 @@ pub(crate) fn open_list(
         spot: Spot::Under(row_key(window, element), Align::Start),
         menu,
         context,
+        others: BTreeMap::new(),
     });
 }
 
@@ -303,6 +326,7 @@ fn show(s: &mut State, window: &str, menu: &Menu, spot: Spot, tx: &mut Tx) {
         spot,
         menu,
         context,
+        others: BTreeMap::new(),
     });
 }
 
@@ -321,7 +345,8 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     let Some(project) = &s.project else {
         return;
     };
-    let lines = of_a_view(lines, &project.keymap.keymap());
+    let mut others = BTreeMap::new();
+    let lines = of_a_view(lines, &project.keymap.keymap(), &mut others);
     let Some(menu) = view::Open::new(lines, Place::default()) else {
         return;
     };
@@ -343,10 +368,15 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
         spot: Spot::At(at.0, at.1),
         menu,
         context,
+        others,
     });
 }
 
-fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
+fn of_a_view(
+    lines: Vec<ViewMenuLine>,
+    keymap: &Keymap,
+    others: &mut BTreeMap<String, Other>,
+) -> Vec<Line> {
     let lines = lines.into_iter().map(|line| match line {
         ViewMenuLine::Separator => Line::Separator,
         ViewMenuLine::Item {
@@ -358,10 +388,29 @@ fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
             is_available: available,
             ..Item::new(command, title)
         }),
+        ViewMenuLine::ItemOf {
+            command,
+            title,
+            available,
+            element,
+            context,
+        } => {
+            let name = name_of(&command, &element);
+            let other = Other {
+                command,
+                element,
+                context,
+            };
+            others.insert(name.clone(), other);
+            Line::Item(Item {
+                is_available: available,
+                ..Item::new(name, title)
+            })
+        }
         ViewMenuLine::Submenu { name, title, lines } => Line::Submenu {
             name,
             title,
-            lines: of_a_view(lines, keymap),
+            lines: of_a_view(lines, keymap, others),
         },
     });
     lines.collect()
@@ -492,7 +541,7 @@ fn pressed(s: &mut State, press: impl FnOnce(&mut State) -> bool) -> bool {
 /// An item was chosen: the menu closes and the command runs where the menu was opened, with the element it was opened
 /// for.
 fn choose(s: &mut State, command: &str, tx: &mut Tx) {
-    let Some(open) = s.tool_windows.menu.take() else {
+    let Some(mut open) = s.tool_windows.menu.take() else {
         return;
     };
     match open.is_in_the_editors {
@@ -502,7 +551,16 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
     if open_in::chosen(s, command) {
         return;
     }
+    let other = open.others.remove(command);
+    if let Some(other) = &other {
+        open.context.set_element(&other.element);
+        open.context.set_elements(Vec::new());
+        open.context.add(&other.context);
+    }
     if let Some(project) = &s.project {
+        let command = other
+            .as_ref()
+            .map_or(command, |other| other.command.as_str());
         project.runner.run(command, &open.context);
     }
 }
