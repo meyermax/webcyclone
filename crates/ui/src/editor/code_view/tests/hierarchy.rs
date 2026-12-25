@@ -231,6 +231,7 @@ fn n28_nv40_what_the_classes_do_with_a_method() {
     language.says(|answers| {
         let symbols = vec![
             symbol("Shop", SymbolKind::Class, 0),
+            symbol("close", SymbolKind::Method, 1),
             symbol("open", SymbolKind::Method, 1),
         ];
         answers.symbols.insert(FILE.into(), symbols);
