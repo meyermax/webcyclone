@@ -496,6 +496,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "ask the person to open the project with the newer WebCyclone",
     },
     OtherCode {
+        code: "git.no-conflict",
+        from: From::BuiltIn,
+        meaning: "git keeps no conflict of the file, so there is nothing to merge in the window of a merge",
+        fix: "look for marks of a conflict in the file itself",
+    },
+    OtherCode {
         code: "file-templates.unexpected-call",
         from: From::BuiltIn,
         meaning: "the templates of files were called for something they do not contribute",

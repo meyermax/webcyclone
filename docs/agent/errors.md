@@ -192,6 +192,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `git.binary`: the file is binary, so git has no lines of history for it. Fix: name a text file.
 - `git.blame-failed`: git could not give the history of the lines of the file. Fix: read the message of git; check the repository with git yourself.
 - `git.changed-meanwhile`: the file changed after the view of changes read it, so nothing was reverted. Fix: look at the file again and run the command again.
+- `git.no-conflict`: git keeps no conflict of the file, so there is nothing to merge in the window of a merge. Fix: look for marks of a conflict in the file itself.
 - `git.no-repository`: the project is not in a repository of git, or the repository is gone. Fix: run the command in a project with a repository of git.
 - `git.no-views`: this build of WebCyclone has no views of the built-in plugin git. Fix: report it: it is a mistake of WebCyclone.
 - `git.no-working-file`: Jump to Source of a difference found no file of the project in the working tree for its side. Fix: the file was deleted or is outside of the project: open the revision with git yourself.
