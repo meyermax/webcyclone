@@ -485,7 +485,7 @@ impl Git {
         if !self.repository_now().await {
             return Some(self.say("git.no-repository-branches"));
         }
-        if let Some(done) = self.compare_command(command, arguments).await {
+        if let Some(done) = self.versions_command(command, arguments).await {
             return Some(done);
         }
         // Before a name or an answer is asked: it would come to nothing.
@@ -781,7 +781,7 @@ impl Git {
                 })
             }
             Step::PushUpTo { branch, commit } => self.push_up_to(operation, branch, commit).await,
-            Step::RebaseOnto { commit } => self.rebase_onto(operation, commit).await,
+            Step::RebaseOnto { commit } => self.rebase_onto_commit(operation, commit).await,
             Step::Pick { pick, commits } => self.pick(operation, *pick, commits).await,
             Step::Reset { commit, way } => self.reset(operation, commit, *way).await,
             Step::Undo { commit } => self.undo(operation, commit).await,
@@ -842,7 +842,11 @@ impl Git {
         })
     }
 
-    async fn rebase_onto(&self, operation: &Operation, commit: &str) -> Result<Told, Failure> {
+    async fn rebase_onto_commit(
+        &self,
+        operation: &Operation,
+        commit: &str,
+    ) -> Result<Told, Failure> {
         let before = self.read_snapshot_now().await.map(|now| now.head);
         self.git(operation, &["rebase", commit]).await?;
         let after = self.read_snapshot_now().await.map(|now| now.head);

@@ -14,6 +14,7 @@ use rune::{El, Key, KeyEvent, PointerHandler, ScrollSpec, Tx, TxHandler, col, el
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
     texts::Message,
+    themes::ColorRole,
 };
 use webcyclone_view_api::{Glyph, Look, MenuLine};
 

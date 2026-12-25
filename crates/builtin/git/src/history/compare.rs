@@ -119,7 +119,7 @@ fn unreadable(message: String) -> ApiError {
 
 impl Git {
     /// Runs a comparison; `None` when the command is not one.
-    pub(super) async fn compare_command(
+    pub(super) async fn versions_command(
         &self,
         command: &str,
         arguments: &[Argument],
