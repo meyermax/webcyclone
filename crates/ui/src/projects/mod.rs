@@ -1478,7 +1478,7 @@ impl Program {
     }
 
     /// The person wants the project out of the list of the recent ones (U21).
-    pub(crate) fn forget(&self, root: &Path) {
+    pub(crate) fn forget_project(&self, root: &Path) {
         self.0.set.borrow_mut().recent.retain(|known| known != root);
         let root = root.to_owned();
         self.change_recent(move |file| file.remove(&root));

@@ -1,10 +1,10 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{cell::RefCell, path::Path, sync::Arc};
+use std::{cell::RefCell, path::Path};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
-use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
+use webcyclone_core::{ContextKeys, Registry, SettingsStore, api::commands::Argument};
 
 use super::{
     Looks, Mail, Outside, Program, WindowKind, logs, menu, plugin,

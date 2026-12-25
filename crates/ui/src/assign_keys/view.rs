@@ -6,7 +6,7 @@ use webcyclone_core::{
     Binding, Source,
     api::{commands::Command, themes::ColorRole},
 };
-use webcyclone_view_api::{Look, Says as _};
+use webcyclone_view_api::Look;
 
 use super::{
     ASSIGN_ID, CANCEL_ID, COMMAND_ID, FIELD_ID, Open, RESET_ID, SECOND_ID, TAKE_ID, TITLE_ID,

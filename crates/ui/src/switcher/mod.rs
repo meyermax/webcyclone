@@ -247,7 +247,7 @@ fn remove(s: &mut State, line: usize, tx: &mut Tx) {
         return;
     }
     if let Some(program) = &s.projects.program {
-        program.forget(&row.root);
+        program.forget_project(&row.root);
     }
     make(s, spot, tx.clock());
 }
