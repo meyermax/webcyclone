@@ -11,7 +11,7 @@ use super::{
     about::{Containing, Signature},
     commands::{BRANCH_CLICK_SETTING, CLICK_GOES},
     details,
-    file::OfAFile,
+    file::FileLog,
     history::{self, FileHistory},
     issues::{Issues, NOT_OPENED},
 };
@@ -156,7 +156,7 @@ impl LogSource for GitLog {
     }
 
     fn history_of(&self, asked: &AskedFile) -> Option<Arc<dyn LogSource>> {
-        Some(Arc::new(OfAFile::new(self.0.clone(), asked)))
+        Some(Arc::new(FileLog::new(self.0.clone(), asked)))
     }
 
     fn differences(&self) -> Option<Arc<dyn DiffSource>> {

@@ -86,12 +86,24 @@ pub(super) const NOTIFICATIONS: [(&str, &str, Severity); 2] = [
     ),
 ];
 
-/// Whether a line of `git status --porcelain -z` says that the working file has something of its own: it differs from the
-/// index, or git does not know it. A file that is gone has nothing to lose.
+/// Whether `git status --porcelain -z` of a file says that the working file has something of its own: it differs from the
+/// index, or git does not know it, also when the index has the file deleted and says so before. A file that is gone has
+/// nothing to lose.
 fn has_changes(status: &[u8]) -> bool {
-    status
-        .get(1)
-        .is_some_and(|change| !matches!(change, b' ' | b'D'))
+    let mut entries = status.split(|byte| *byte == 0);
+    while let Some(entry) = entries.next() {
+        let [index, file, b' ', ..] = entry else {
+            continue;
+        };
+        if !matches!(file, b' ' | b'D') {
+            return true;
+        }
+        // The name before a rename is a field of its own.
+        if matches!(index, b'R' | b'C') {
+            entries.next();
+        }
+    }
+    false
 }
 
 impl Git {
@@ -231,6 +243,9 @@ mod tests {
     #[test]
     fn g14_gt113_what_a_file_loses() {
         for (status, is_lost) in [
+            ("D  a.ts\0?? a.ts\0", true),
+            ("R  a.ts\0 M old.ts\0", false),
+            ("R  a.ts\0old.ts\0?? a.ts\0", true),
             ("", false),
             (" M a.ts\0", true),
             ("MM a.ts\0", true),

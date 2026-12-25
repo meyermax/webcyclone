@@ -79,7 +79,10 @@ fn g11_gt103_the_message_is_written_in_a_tab() {
     run(&mut window.rt, START);
     assert!(started(&window).is_empty());
     assert_eq!(front(&window), REWRITE_TAB);
+    window.click(PLAN_MESSAGE);
     window.type_text("Better");
+    window.settle();
+    assert_eq!(field(&window).as_deref(), Some("Better"));
     window.click(START);
     assert_eq!(window.host.take_ran(), [START]);
     run(&mut window.rt, START);

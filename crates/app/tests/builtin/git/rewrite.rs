@@ -136,7 +136,7 @@ fn g11_gt104_several_commits_become_one() {
         ["first", "second", "third", "fifth"]
     );
     let of_both = fixture.git(&root, &["show", "--format=%B", "--name-only", "HEAD~2"]);
-    assert_eq!(of_both, "second\n\nfourth\n\nb.txt\nd.txt");
+    assert_eq!(of_both, "second\n\nfourth\n\n\nb.txt\nd.txt");
     assert_eq!(id(&fixture, &root, "HEAD^{tree}"), tree);
     running.command(SQUASH, element(&fourth)).unwrap();
     let told = "git.squash-several: Select several commits to make one of them";

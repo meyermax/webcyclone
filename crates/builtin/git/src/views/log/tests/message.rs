@@ -212,6 +212,8 @@ fn g13_gt109_the_signature_of_the_commit() {
             signer: if known { signer.into() } else { String::new() },
         });
         window.click(&commit_key(at % 3));
+        // The color comes little by little.
+        a_while(&mut window.rt);
         let line = element(&window.rt, SIGNATURE);
         let expected = match known {
             true => format!("{words}: {signer}"),

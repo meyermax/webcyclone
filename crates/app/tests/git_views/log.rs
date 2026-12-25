@@ -108,12 +108,17 @@ pub fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
 
 /// The window Git by its command, as high as it gets, with the log and the branches read.
 pub fn started(project: &TestProject) -> Runtime<State> {
+    started_with(project, 6)
+}
+
+/// The same with so many commits.
+pub fn started_with(project: &TestProject, commits: usize) -> Runtime<State> {
     let mut rt = window(project);
     execute(&mut rt, TOGGLE, Vec::new());
     for _ in 0..12 {
         execute(&mut rt, "ui.stretch-tool-window", Vec::new());
     }
-    wait_for_commits(&mut rt, 6);
+    wait_for_commits(&mut rt, commits);
     wait_for(&mut rt, "the branches", |rt| has(rt, &branch_key(MAIN)));
     rt
 }
@@ -822,10 +827,9 @@ fn g44_go_to_a_branch_and_several_branches() {
     dialog(&mut rt, Kind::Prompt, "Go to Hash/Branch/Tag");
     type_text(&mut rt, "topic");
     press(&mut rt, Key::Enter, Mods::NONE);
-    let row = subjects(&rt).iter().position(|subject| subject == "first");
-    let first = commit_key(row.expect("the first commit"));
+    let first = git(project.root(), &["rev-parse", "topic"]);
     wait_for(&mut rt, "the commit of the branch", |rt| {
-        element(rt, &first).item_selected
+        selected(rt).as_deref() == Some(first.trim())
     });
     assert_eq!(subjects(&rt).len(), 6);
     assert_eq!(filter(&rt, CHOOSE_BRANCH), "Branch");

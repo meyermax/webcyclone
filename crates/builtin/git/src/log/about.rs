@@ -95,7 +95,7 @@ impl Git {
     async fn looked_up(&self, arguments: &[&str]) -> Option<Vec<u8>> {
         self.host.background.sleep(PAUSE_MILLISECONDS).await;
         let target = self.target()?;
-        let run = GitRun::new(Access::Read, arguments.iter().copied());
+        let run = GitRun::new(Access::Read, arguments.iter().copied()).silently();
         let limit = self.host.background.sleep(LIMIT_MILLISECONDS);
         let output = first(self.queue.run(&target, run), limit).await?;
         Some(output.ok()?.stdout)

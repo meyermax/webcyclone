@@ -27,7 +27,10 @@ use webcyclone_ui::{
 
 use crate::{
     kit::{answer, dialog, find_action, git, has, press, type_text, wait_for},
-    log::{TOPIC, branch, commit, repository, right_click, started, subjects, wait_for_commits},
+    log::{
+        TOPIC, branch, commit, repository, right_click, started, started_with, subjects,
+        wait_for_commits,
+    },
 };
 
 const TAG: &str = "refs/tags/v1.0";
@@ -364,7 +367,7 @@ fn g14_a_file_of_a_commit_in_the_window() {
 fn g15_the_history_of_a_file_in_the_window() {
     let project = repository();
     commit(&project, 6, &["src/login.ts"], "Again the login");
-    let mut rt = started(&project);
+    let mut rt = started_with(&project, 7);
     select(&mut rt, "Again the login");
     wait_for(&mut rt, "the files", |rt| has(rt, &file_key(2)));
     right_click(&mut rt, &file_key(2));
@@ -492,6 +495,12 @@ fn g11_gt103_the_message_of_an_earlier_commit_in_the_window() {
             && subjects(rt)
                 .iter()
                 .any(|it| it.ends_with("Three files") && it != "Three files")
+    });
+    // Said once it is over: a commit is in the log before the rebase has made the others.
+    let said = "The commits of main have the new message";
+    wait_for(&mut rt, "the end of the rebase", |rt| {
+        let mut texts = rt.elements().into_iter();
+        texts.any(|it| it.text.as_deref() == Some(said))
     });
     assert_ne!(id(&project, "main"), before);
     find_action(&mut rt, "Undo Last Rebase or Reset");

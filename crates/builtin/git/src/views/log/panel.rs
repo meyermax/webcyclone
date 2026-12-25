@@ -385,7 +385,8 @@ pub(super) fn menu_of_the_history(log: &Log) -> Vec<MenuLine> {
         available,
     };
     let of_the_file = |command, title| {
-        let can = file.is_some_and(|file| file::can_run(command, file));
+        // What the commit did to the file may not be read yet: the press that opened the menu has just selected it.
+        let can = file.is_none_or(|file| file::can_run(command, file));
         item(command, title, can)
     };
     let numbers = match several {
@@ -393,7 +394,7 @@ pub(super) fn menu_of_the_history(log: &Log) -> Vec<MenuLine> {
         false => "commands.log-copy-revision",
     };
     vec![
-        item(SHOW_DIFF, "log.menu.show-diff", file.is_some()),
+        item(SHOW_DIFF, "log.menu.show-diff", true),
         of_the_file(file::COMPARE_WITH_LOCAL, "log.menu.compare-with-local"),
         of_the_file(file::COMPARE_BEFORE, "log.menu.compare-before-with-local"),
         of_the_file(file::OPEN_REVISION, "log.menu.open-revision"),

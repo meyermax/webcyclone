@@ -95,14 +95,9 @@ fn g43_gt88_the_menu_of_a_file_at_a_commit() {
     assert!(menu(&mut window, 0).is_empty());
     assert!(!window.rt.active_key_context().has_tag(FILE_SELECTED));
 
-    focus(&mut window.rt, LIST);
     window.host.take_ran();
     window.click(CLOSE);
-    assert_eq!(
-        window.host.take_ran(),
-        [CLOSE],
-        "once its tab has the focus"
-    );
+    assert_eq!(window.host.take_ran(), [CLOSE]);
     run(&mut window.rt, CLOSE);
     window.settle();
     assert_eq!(window.rt.state.view.content_tabs().unwrap().tabs.len(), 2);

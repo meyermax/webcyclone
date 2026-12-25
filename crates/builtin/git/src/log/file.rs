@@ -19,14 +19,14 @@ use crate::{Git, branch_tree::HEAD, diff::DiffSource};
 /// What the window keeps of the tab is under names of its own.
 const KEPT: &str = "file-history.";
 
-pub(super) struct OfAFile {
+pub(super) struct FileLog {
     log: GitLog,
     state: Arc<LogState>,
     asked: AskedFile,
     history: Arc<FileHistory>,
 }
 
-impl OfAFile {
+impl FileLog {
     pub(super) fn new(git: Arc<Git>, asked: &AskedFile) -> Self {
         let filter = Filter {
             // The commits of the current branch: the reference shows them first too.
@@ -59,7 +59,7 @@ fn the_only(files: Vec<ChangedFile>, name: &str) -> Option<ChangedFile> {
     })
 }
 
-impl LogSource for OfAFile {
+impl LogSource for FileLog {
     fn read(&self, filter: &Filter) -> Reading {
         self.log.reading(filter, Some(self.history.clone()))
     }

@@ -934,6 +934,7 @@ fn ui26_paths_across_a_rename_and_the_list_of_paths() {
         items(&running, LOG_PATHS),
         [
             "All Folders and Files",
+            "Select…",
             "docs",
             "docs/deep",
             "docs/deep/b.txt",
@@ -953,15 +954,21 @@ fn ui26_me_is_the_one_name_of_the_configuration() {
     ids_of(&source, &Filter::default()).unwrap();
     assert_eq!(
         items(&running, LOG_AUTHORS),
-        ["All Authors", "!me (Tester)", "Tester", "Пётр Иванов"]
+        [
+            "All Authors",
+            "Select…",
+            "!me (Tester)",
+            "Tester",
+            "Пётр Иванов"
+        ]
     );
     running.git.log_state().set_author(Some("Tester".into()));
-    assert_eq!(items(&running, LOG_AUTHORS)[1], "!me (Tester) (shown)");
+    assert_eq!(items(&running, LOG_AUTHORS)[2], "!me (Tester) (shown)");
     fixture.git(&root, &["config", "--add", "user.name", "Other"]);
     fixture.git(&root, &["config", "--add", "user.name", "Third"]);
     assert_eq!(
         items(&running, LOG_AUTHORS),
-        ["All Authors", "Tester (shown)", "Пётр Иванов"]
+        ["All Authors", "Select…", "Tester (shown)", "Пётр Иванов"]
     );
 }
 

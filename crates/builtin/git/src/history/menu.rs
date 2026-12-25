@@ -491,7 +491,7 @@ mod tests {
         let shown = read(&lines);
         assert_eq!(shown[3], "checkout  ▸ checkout");
         assert_eq!(
-            shown[13..16],
+            of_the_labels(&lines),
             [
                 "branch main ▸ refs/heads/main",
                 "branch origin/main ▸ refs/remotes/origin/main",
@@ -515,6 +515,15 @@ mod tests {
         assert_eq!(of_the_tag[0], "new-from v1 main of refs/tags/v1");
     }
 
+    /// The submenus of the branches and the tags of the commit.
+    fn of_the_labels(lines: &[Line]) -> Vec<String> {
+        let kinds = ["branch ", "tag ", "branches ", "tags "];
+        let lines = read(lines).into_iter();
+        lines
+            .filter(|line| line.contains(" ▸ ") && kinds.iter().any(|kind| line.starts_with(kind)))
+            .collect()
+    }
+
     /// G8, GT-99: more than two branches and more than one tag are in a submenu; HEAD on a commit is no branch.
     #[test]
     fn g8_many_branches_and_tags_are_in_a_submenu() {
@@ -534,10 +543,9 @@ mod tests {
             };
             menu(&place)
         };
-        let marks = |lines: &[Line]| read(lines)[10..].to_vec();
         let few = read_with(&labels);
         assert_eq!(
-            marks(&few)[..3],
+            of_the_labels(&few),
             [
                 "branch a ▸ refs/heads/a",
                 "branch b ▸ refs/heads/b",
@@ -547,7 +555,10 @@ mod tests {
         labels.push(label(LabelKind::Remote, "origin/c"));
         labels.push(label(LabelKind::Tag, "v2"));
         let many = read_with(&labels);
-        assert_eq!(marks(&many)[..2], ["branches  ▸ branches", "tags  ▸ tags"]);
+        assert_eq!(
+            of_the_labels(&many),
+            ["branches  ▸ branches", "tags  ▸ tags"]
+        );
         assert_eq!(
             read(inside(&many, "branches")),
             [

@@ -618,7 +618,7 @@ impl Git {
     /// `user.name` of the configuration of git when it has one value: the author "me" of the filter User (UI-26).
     pub(crate) async fn me(&self) -> Option<String> {
         let target = self.target()?;
-        let run = GitRun::new(Access::Read, ["config", "--get-all", "user.name"]);
+        let run = GitRun::new(Access::Read, ["config", "--get-all", "user.name"]).silently();
         let output = self.queue().run(&target, run).await.ok()?;
         let text = String::from_utf8_lossy(&output.stdout);
         let mut names = text.lines().map(str::trim).filter(|name| !name.is_empty());

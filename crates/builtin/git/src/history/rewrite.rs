@@ -710,10 +710,15 @@ impl Git {
 
     /// The branch may go back, and the person is told what was done.
     async fn rewritten(&self, planned: &Rewrite) -> Told {
+        // Read now: what the plugin knew last may be of the middle of the rebase, when HEAD was on no branch.
         let now = self.read_snapshot_now().await.map(|now| now.head);
+        let branch = match &now {
+            Some(Head::Branch { name, .. }) => Some(name.clone()),
+            _ => None,
+        };
         if let Some(after) = now.as_ref().and_then(Head::commit) {
             *self.branching.rewritten() = Some(Rewritten {
-                branch: self.current_branch(),
+                branch: branch.clone(),
                 before: planned.head.clone(),
                 after: after.to_owned(),
                 way: Way::Keep,
@@ -727,7 +732,7 @@ impl Git {
             Kind::List => "git.rebased-interactively",
         };
         Told::new(id)
-            .with("current", self.branch_or_head())
+            .with("current", branch.as_deref().unwrap_or(HEAD))
             .with("count", dropped.count().to_string())
     }
 
