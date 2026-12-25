@@ -407,6 +407,9 @@ fn u29_the_key_of_the_list_is_the_program_s_too() {
 
     // After Enter nobody knows who reads until the next prompt.
     played().say(&format!("\r\n{}", prompt()));
+    wait(&mut rt, "another prompt", |rt| {
+        screen(rt).matches('$').count() == 2
+    });
     ask(&mut rt);
     press(&mut rt, "escape");
     press(&mut rt, "enter");
@@ -496,11 +499,11 @@ fn u29_ui150_ui151_the_script_of_zsh() {
     focus(&mut rt);
     enter(
         &mut rt,
-        "echo $FROM_ENV[$ZDOTDIR][$WEBCYCLONE_SHELL]",
-        "\n1[][]\n0>",
+        "echo \"$FROM_ENV <$ZDOTDIR> <$WEBCYCLONE_SHELL>\"",
+        "\n1 <> <>\n0>",
     );
     enter(&mut rt, "false", "\n1>");
-    assert_eq!(copied(&mut rt, COPY_OUTPUT), "1[][]");
+    assert_eq!(copied(&mut rt, COPY_OUTPUT), "1 <> <>");
     assert_eq!(copied(&mut rt, COPY_COMMAND), "false");
     assert_eq!(borders(&rt).len(), 2);
 
@@ -519,7 +522,7 @@ fn u29_ui150_ui151_the_script_of_zsh() {
     // The history of the shell.
     type_text(&mut rt, "ec");
     ask(&mut rt);
-    let of_the_history = "echo $FROM_ENV[$ZDOTDIR][$WEBCYCLONE_SHELL], history";
+    let of_the_history = "echo \"$FROM_ENV <$ZDOTDIR> <$WEBCYCLONE_SHELL>\", history";
     wait(&mut rt, "the command before", |rt| {
         let rows = list(rt).unwrap_or_default();
         rows.iter().any(|row| row.ends_with(of_the_history)) && rows[0].starts_with("*echo, ")

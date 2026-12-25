@@ -534,7 +534,9 @@ mod tests {
                 CURSOR_SHAPE,
                 SCROLLBACK,
                 MINIMUM_CONTRAST,
-                RESTORE
+                RESTORE,
+                SHELL_INTEGRATION,
+                COMPLETION,
             ]
         );
     }

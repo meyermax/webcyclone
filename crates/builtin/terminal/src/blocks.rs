@@ -412,7 +412,7 @@ impl Blocks {
         let line = rows.find(|line| number_in(&term.grid()[*line], FOLDED) == Some(number));
         if let (Some(line), Some(folded)) = (line, self.folded.remove(&number)) {
             let rows = wrapped(folded.rows, folded.columns, term.columns());
-            put_in(term, line, rows);
+            put_in(term, line, rows, self.scrollback);
             term.selection = None;
         }
     }
@@ -513,14 +513,22 @@ fn remove<T: EventListener>(term: &mut Term<T>, first: Line, count: usize, scrol
     term.scroll_display(Scroll::Delta(wanted - now));
 }
 
-/// Puts rows in the place of the row `line`; the older rows go up, and the newer ones stay with the cursor.
-fn put_in<T: EventListener>(term: &mut Term<T>, line: Line, rows: Vec<Row<Cell>>) {
+/// Puts rows in the place of the row `line`; the older rows go up, and the newer ones stay with the cursor. What has no
+/// room in the scrollback after that is the oldest.
+fn put_in<T: EventListener>(
+    term: &mut Term<T>,
+    line: Line,
+    rows: Vec<Row<Cell>>,
+    scrollback: usize,
+) {
     let count = rows.len().saturating_sub(1);
+    let history = term.history_size();
     let offset = term.grid().display_offset() as i32;
     let screen = term.screen_lines();
     let grid = term.grid_mut();
     // The room for them at the bottom, without the background of what the program writes now.
     let written = std::mem::take(&mut grid.cursor.template);
+    grid.update_history(history + count);
     let mut left = count;
     while left > 0 {
         let step = left.min(screen);
@@ -528,17 +536,14 @@ fn put_in<T: EventListener>(term: &mut Term<T>, line: Line, rows: Vec<Row<Cell>>
         left -= step;
     }
     grid.cursor.template = written;
-    let (top, bottom) = (grid.topmost_line(), grid.bottommost_line());
-    let first = line - count;
-    for line in lines(top.max(first + 1), bottom - count).rev() {
+    let (first, bottom) = (line - count, grid.bottommost_line());
+    for line in lines(first + 1, bottom - count).rev() {
         grid[line + count] = take(grid, line);
     }
     for (line, row) in lines(first, bottom).zip(rows) {
-        // The oldest rows may have no place in the scrollback any more.
-        if line >= top {
-            grid[line] = row;
-        }
+        grid[line] = row;
     }
+    grid.update_history(scrollback);
     let wanted = match line.0 + offset < 0 {
         true => offset,
         false => offset + count as i32,
