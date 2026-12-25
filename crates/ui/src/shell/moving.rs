@@ -36,6 +36,9 @@ const MOVES: [(&str, Slot); 6] = [
     ),
 ];
 
+/// Command that gives a tool window all the room, and takes it back (U3, UI-29).
+pub const MAXIMIZE: &str = "ui.maximize-tool-window";
+
 /// The commands, for the plugin `ui`.
 pub fn contributions() -> impl Iterator<Item = Contribution> {
     let titles = [
@@ -46,24 +49,36 @@ pub fn contributions() -> impl Iterator<Item = Contribution> {
         "commands.move_tool_window_right_top",
         "commands.move_tool_window_right_bottom",
     ];
-    MOVES.into_iter().zip(titles).map(|((id, _), title)| {
+    let command = |id: &str, title: &str, condition: Option<&str>| {
         Command {
             id: id.into(),
             title_key: title.into(),
-            condition: Some(key_contexts::TOOL_WINDOW.into()),
+            condition: condition.map(str::to_owned),
             parameters: Vec::new(),
         }
         .into()
-    })
+    };
+    let moves = MOVES.into_iter().zip(titles);
+    let moves =
+        moves.map(move |((id, _), title)| command(id, title, Some(key_contexts::TOOL_WINDOW)));
+    // Anywhere: without the focus in a tool window it is the one that had it last.
+    moves.chain([command(MAXIMIZE, "commands.maximize_tool_window", None)])
 }
 
 /// Whether the window does the command here.
 pub fn is_command(command: &str) -> bool {
-    MOVES.iter().any(|(id, _)| *id == command)
+    command == MAXIMIZE || MOVES.iter().any(|(id, _)| *id == command)
 }
 
 /// Runs a command of this module; `false`: it is not one of them.
 pub(super) fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
+    if command == MAXIMIZE {
+        let focus = s.shell.places.toggle_maximized();
+        s.shell.sync_shown();
+        super::move_focus(s, focus, tx);
+        tx.animated();
+        return true;
+    }
     let Some((_, slot)) = MOVES.iter().find(|(id, _)| *id == command) else {
         return false;
     };

@@ -9,7 +9,7 @@ use crate::{
     look, menus,
     shell::{
         Focus, frame,
-        moving::{GAP_KEY, PLACE_KEY},
+        moving::{GAP_KEY, MAXIMIZE, PLACE_KEY},
         places::Slot,
         stripes,
     },
@@ -135,7 +135,7 @@ fn u1_the_menu_of_the_title_moves_the_window() {
     assert_eq!(
         shown(&lines),
         "Move To(*Left Top, Left Bottom, Bottom Left, Bottom Right, Right Top, Right Bottom), \
-         Resize(Stretch Tool Window, Shrink Tool Window), |, Hide"
+         Resize(Stretch Tool Window, Shrink Tool Window, |, Maximize Tool Window), |, Hide"
     );
     click(&mut rt, &submenu_key("t.left", MOVE_TO));
     settle(&mut rt, 2);
@@ -284,4 +284,54 @@ fn u2_the_edge_of_a_side_hides_both_halves() {
     settle(&mut rt, 40);
     assert_eq!(rt.state.shell.shown, ["t.right"]);
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
+}
+
+/// U3, UI-29: the window with the focus fills the room between the stripes, wherever it stands; what is under it stays as wide
+/// as it was, and Escape brings the text back.
+#[test]
+fn u3_a_maximized_window_fills_the_room() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let editors = rect(&rt, frame::EDITORS_KEY);
+    let (left, right) = (rect(&rt, stripes::LEFT_KEY), rect(&rt, stripes::RIGHT_KEY));
+    for (window, dock) in [("t.left", Dock::Left), ("t.right", Dock::Right)] {
+        let before = rect(&rt, frame::place_key(dock));
+        click(&mut rt, &title_key(window));
+        settle(&mut rt, 2);
+        command(&mut rt, MAXIMIZE);
+        let card = rect(&rt, frame::place_key(dock));
+        assert!(
+            near(card[0], left[0] + left[2] + look::ISLAND_MARGIN),
+            "{card:?}"
+        );
+        assert!(
+            near(card[0] + card[2], right[0] - look::ISLAND_MARGIN),
+            "{card:?}"
+        );
+        assert!(near(card[3], before[3]), "{card:?}");
+        assert_eq!(rt.state.shell.shown, [window]);
+        assert_eq!(rect(&rt, frame::EDITORS_KEY), editors);
+        // The title is the one of the maximized window: a press there leaves it so.
+        click(&mut rt, &title_key(window));
+        settle(&mut rt, 2);
+        assert_eq!(rt.state.shell.places.maximized(), Some(window));
+        key(&mut rt, rune::Key::Escape);
+        settle(&mut rt, 40);
+        assert_eq!(rect(&rt, frame::place_key(dock)), before);
+        assert_eq!(rt.state.shell.shown, ["t.left", "t.right"]);
+    }
+    rt.update(|s, _| super::super::run_command(s, &plugin::toggle("t.bottom")));
+    wait_until(&mut rt, "the window at the bottom", |s| {
+        s.shell.places.has_focus("t.bottom")
+    });
+    settle(&mut rt, 40);
+    let side = rect(&rt, frame::place_key(Dock::Left));
+    let bottom = rect(&rt, frame::place_key(Dock::Bottom));
+    command(&mut rt, MAXIMIZE);
+    let card = rect(&rt, frame::place_key(Dock::Bottom));
+    assert!(near(card[0], side[0]) && near(card[1], side[1]), "{card:?}");
+    assert!(near(card[1] + card[3], bottom[1] + bottom[3]), "{card:?}");
+    command(&mut rt, MAXIMIZE);
+    assert_eq!(rect(&rt, frame::place_key(Dock::Bottom)), bottom);
+    assert!(rt.state.shell.places.has_focus("t.bottom"));
 }

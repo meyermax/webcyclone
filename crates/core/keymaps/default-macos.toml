@@ -1247,3 +1247,10 @@ keys = "ctrl-alt--"
 [[bindings]]
 command = "ui.zoom-reset"
 keys = "ctrl-alt-0"
+
+# --- The tool windows (docs/decisions/0188).
+
+# OpenIDEA, MaximizeToolWindow (see NOTICE).
+[[bindings]]
+command = "ui.maximize-tool-window"
+keys = "cmd-shift-'"

@@ -32,6 +32,7 @@ use crate::{
         view::{self, Names, Whose},
     },
     plugin::{HIDE_ACTIVE_TOOL_WINDOW, SHRINK_TOOL_WINDOW, STRETCH_TOOL_WINDOW},
+    shell::moving::MAXIMIZE,
     window::State,
 };
 
@@ -280,6 +281,8 @@ fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 4] {
     let places = places.map(|(command, title, is_there)| item(command, title, Some(is_there)));
     let stretch = t!("commands.stretch_tool_window").into_owned();
     let shrink = t!("commands.shrink_tool_window").into_owned();
+    let maximize = t!("commands.maximize_tool_window").into_owned();
+    let is_maximized = s.shell.places.maximized() == Some(window);
     [
         Line::Submenu {
             name: MOVE_TO.into(),
@@ -292,6 +295,8 @@ fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 4] {
             lines: vec![
                 item(STRETCH_TOOL_WINDOW, stretch, None),
                 item(SHRINK_TOOL_WINDOW, shrink, None),
+                Line::Separator,
+                item(MAXIMIZE, maximize, Some(is_maximized)),
             ],
         },
         Line::Separator,

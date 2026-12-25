@@ -192,6 +192,8 @@ pub struct Places {
     hidden_by_all: Vec<Slot>,
     /// Windows that went while they were shown, with the time they went: shown again when they come back soon.
     went_shown: Vec<(String, f64)>,
+    /// The tool window that has all the room, while it is shown (U3): not kept for the next run.
+    maximized: Option<String>,
     /// The tool window that had the focus last.
     last: Option<String>,
     /// Where the focus is.
@@ -210,6 +212,7 @@ impl Default for Places {
             left: Vec::new(),
             hidden_by_all: Vec::new(),
             went_shown: Vec::new(),
+            maximized: None,
             last: None,
             focus: Focus::Elsewhere,
         }
@@ -339,10 +342,38 @@ impl Places {
     /// The focus moved, as Rune says: into a tool window, the editors, or elsewhere. A tool window that gets it is the
     /// last one to have had it.
     pub fn focus_moved(&mut self, focus: Focus) {
-        if let Focus::ToolWindow(id) = &focus {
-            self.last = Some(id.clone());
+        match &focus {
+            Focus::ToolWindow(id) => self.last = Some(id.clone()),
+            // The person went to the text: it is seen again.
+            Focus::Editors => self.maximized = None,
+            Focus::Elsewhere => {}
         }
         self.focus = focus;
+    }
+
+    /// The tool window that has all the room: the other places and the editors are under it.
+    pub fn maximized(&self) -> Option<&str> {
+        self.maximized.as_deref().filter(|id| self.is_shown(id))
+    }
+
+    /// The tool windows a person sees now: the ones that are shown, or the one that has all the room.
+    pub fn seen(&self) -> Vec<String> {
+        match self.maximized() {
+            Some(id) => vec![id.to_owned()],
+            None => self.all_shown().map(str::to_owned).collect(),
+        }
+    }
+
+    /// Maximize Tool Window: the window with the focus, or the one that had it last, gets all the room, and the focus; once
+    /// more, everything is as it was. A window that is hidden stays so.
+    pub fn toggle_maximized(&mut self) -> Option<MoveFocus> {
+        if self.maximized().is_some() {
+            self.maximized = None;
+            return None;
+        }
+        let id = self.last.clone().filter(|id| self.is_shown(id))?;
+        self.maximized = Some(id.clone());
+        Some(MoveFocus::ToolWindow(id))
     }
 
     /// Makes the places agree with the tool windows of the registry, `windows` in its order, at the time `now` in
@@ -400,6 +431,9 @@ impl Places {
         for id in back {
             self.show(&id, false);
         }
+        if self.maximized().is_none() {
+            self.maximized = None;
+        }
         focus
     }
 
@@ -438,6 +472,7 @@ impl Places {
             return None;
         }
         let (was_shown, had_focus) = (self.is_shown(id), self.has_focus(id));
+        self.maximized = None;
         let mut ids: Vec<String> = self.windows(slot).iter().map(|it| it.id.clone()).collect();
         // The windows of plugins that are not there now keep their places in the order.
         let known = self.orders.iter().find(|(at, _)| *at == slot);
@@ -612,6 +647,7 @@ impl Places {
         place.open = true;
         // The person sees another one now.
         place.awaited = None;
+        self.maximized.take_if(|maximized| maximized != id);
         self.hidden_by_all.retain(|hidden| *hidden != slot);
         focus.then(|| {
             self.last = Some(id.to_owned());
@@ -637,6 +673,7 @@ impl Places {
         }
         let slot = self.slot_of(id)?;
         self.place_mut(slot).open = false;
+        self.maximized.take_if(|maximized| maximized == id);
         self.has_focus(id).then_some(MoveFocus::Editors)
     }
 
@@ -671,6 +708,7 @@ impl Places {
             return None;
         }
         let had_focus = matches!(self.focus, Focus::ToolWindow(_));
+        self.maximized = None;
         for slot in &open {
             self.place_mut(*slot).open = false;
         }
@@ -694,7 +732,7 @@ impl Places {
         let Some(dock) = self.window(id).map(|window| window.dock) else {
             return false;
         };
-        if !self.is_side_open(dock) {
+        if !self.is_side_open(dock) || self.maximized().is_some() {
             return false;
         }
         let now = self.size(dock);

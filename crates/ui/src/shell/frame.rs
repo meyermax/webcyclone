@@ -137,6 +137,7 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     let mut middle = row().key("islands-middle").grow(1.).min_h(0.);
     if places.is_side_open(Dock::Left) {
         middle = middle
+            .children(under_the_maximized(s, Dock::Left, room))
             .child(side(s, cx, Dock::Left, room))
             .child(edge(s, Dock::Left));
     }
@@ -149,6 +150,7 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
     if places.is_side_open(Dock::Right) {
         middle = middle
             .child(edge(s, Dock::Right))
+            .children(under_the_maximized(s, Dock::Right, room))
             .child(side(s, cx, Dock::Right, room));
     }
     let mut cards = col()
@@ -158,9 +160,13 @@ fn islands(s: &State, cx: &mut Cx<State>, room: Room, editors: El) -> El {
         .h_full()
         .padding(look::ISLAND_MARGIN)
         .child(middle);
-    if places.is_side_open(Dock::Bottom) {
+    // Under a window at the left or at the right that has all the room there is nothing: it would be longer than what it
+    // is in otherwise.
+    let maximized = places.maximized().and_then(|id| places.slot_of(id));
+    if places.is_side_open(Dock::Bottom) && maximized.is_none_or(|slot| slot.dock == Dock::Bottom) {
         cards = cards
             .child(edge(s, Dock::Bottom))
+            .children(under_the_maximized(s, Dock::Bottom, room))
             .child(side(s, cx, Dock::Bottom, room));
     }
     moving::over_the_room(s, room, cards)
@@ -177,9 +183,43 @@ fn extent(places: &places::Places, dock: Dock, room: Room) -> f32 {
     }
 }
 
-/// The cards of a side that is shown: the one of the half that is open, or both with the line between them (U2).
+/// The place of a side whose window has all the room (U3): it stays, so the text of the editors under the window does not
+/// move and is not wrapped anew.
+fn under_the_maximized(s: &State, dock: Dock, room: Room) -> Option<El> {
+    maximized_at(s, dock)?;
+    let size = s.shell.places.drawn_size(dock, room) - look::ISLAND_GAP;
+    let place = el().key(format!("{}-room", side_key(dock)));
+    Some(match dock {
+        Dock::Bottom => place.h(size).w_full(),
+        Dock::Left | Dock::Right => place.w(size).h_full(),
+    })
+}
+
+/// The tool window of a side that has all the room.
+fn maximized_at(s: &State, dock: Dock) -> Option<(Slot, &str)> {
+    let places = &s.shell.places;
+    let id = places.maximized()?;
+    let slot = places.slot_of(id).filter(|slot| slot.dock == dock)?;
+    Some((slot, id))
+}
+
+/// The cards of a side that is shown: the one of the half that is open, or both with the line between them (U2). A window
+/// that has all the room lies over the editors and the other sides, in the element it is in otherwise: its rows stay where
+/// they were.
 fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
     let places = &s.shell.places;
+    if let Some((slot, id)) = maximized_at(s, dock) {
+        let (cards, margin) = match dock {
+            Dock::Bottom => (row(), Some(look::ISLAND_MARGIN)),
+            Dock::Left | Dock::Right => (col(), Some(0.)),
+        };
+        return cards
+            .key(side_key(dock))
+            .pin(margin, margin, margin, margin)
+            .paint_order(2)
+            .transition(Transition::none())
+            .child(place(s, cx, slot, id).grow(1.));
+    }
     let size = places.drawn_size(dock, room) - look::ISLAND_GAP;
     let first = places.shown(Slot::first(dock));
     let second = places.shown(Slot::second(dock));
@@ -246,6 +286,7 @@ fn island(key: &str, fill: Color, focus: Focus, content: El) -> El {
             let places = &mut s.shell.places;
             if inside {
                 places.focus_moved(focus.clone());
+                s.shell.sync_shown();
             } else if *places.focus() == focus {
                 places.focus_moved(Focus::Elsewhere);
             }

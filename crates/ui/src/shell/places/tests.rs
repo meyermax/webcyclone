@@ -493,3 +493,45 @@ fn u1_the_window_that_was_in_front_is_awaited() {
     shown.sync(&registry(), 1.);
     assert_eq!(shown.shown(LEFT), Some("project"));
 }
+
+/// U3: the active window gets all the room and the focus; the command again, the text, another window and hiding give the
+/// room back. A hidden window is not maximized.
+#[test]
+fn u3_a_window_has_all_the_room_until_the_person_goes_elsewhere() {
+    let mut places = synced();
+    assert_eq!(places.toggle_maximized(), None, "no window had the focus");
+    places.focus_moved(Focus::ToolWindow("project".into()));
+    places.focus_moved(Focus::Editors);
+    let maximize = |places: &mut Places| {
+        let focus = places.toggle_maximized();
+        assert_eq!(focus, Some(MoveFocus::ToolWindow("project".into())));
+        assert_eq!(places.maximized(), Some("project"));
+        assert_eq!(places.seen(), ["project"]);
+        places.focus_moved(Focus::ToolWindow("project".into()));
+    };
+    maximize(&mut places);
+    assert!(!places.resize_focused(RESIZE_STEP, ROOM));
+    assert_eq!(places.toggle_maximized(), None);
+    assert_eq!(places.seen(), ["project", "notes"]);
+
+    maximize(&mut places);
+    places.focus_moved(Focus::Elsewhere);
+    assert!(places.maximized().is_some(), "a palette takes the focus");
+    places.focus_moved(Focus::Editors);
+    assert_eq!(places.maximized(), None);
+
+    maximize(&mut places);
+    places.show("project", false);
+    assert!(places.maximized().is_some());
+    places.show("terminal", false);
+    assert_eq!(places.maximized(), None);
+
+    maximize(&mut places);
+    places.hide("project");
+    places.show("project", false);
+    assert_eq!(places.maximized(), None, "it comes back as it was before");
+
+    places.hide("project");
+    assert_eq!(places.toggle_maximized(), None);
+    assert_eq!(places.maximized(), None);
+}

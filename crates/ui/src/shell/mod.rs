@@ -144,7 +144,7 @@ impl Shell {
 
     /// Keeps [`Shell::shown`] in step with the places.
     pub(crate) fn sync_shown(&mut self) {
-        self.shown = self.places.all_shown().map(str::to_owned).collect();
+        self.shown = self.places.seen();
     }
 }
 
@@ -288,6 +288,7 @@ pub fn move_focus(s: &mut State, moved: Option<MoveFocus>, tx: &mut Tx) {
 /// the central island without one.
 pub fn focus_editors(s: &mut State, tx: &mut Tx) {
     s.shell.places.focus_moved(Focus::Editors);
+    s.shell.sync_shown();
     if !crate::editor::take_focus(&mut s.editor) && !crate::editor::views::focus(s, tx) {
         tx.focus(frame::EDITORS_KEY, false);
     }
