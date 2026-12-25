@@ -1,11 +1,26 @@
 //! The tests of the project in the window (R13, R14, R23, R25, docs/decisions/0204), with a program that plays Jest: it says
 //! through the file of the reporter what a test gives it, and keeps the arguments it got.
 
-use std::{fs, os::unix::fs::PermissionsExt as _, path::Path};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt as _,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use rune::Runtime;
 use webcyclone_core::{
-    api::{commands::Argument, values::Value},
+    Registry, TrustLevel,
+    api::{
+        BoxFuture, Handlers, Host, Plugin, VERSION,
+        commands::Argument,
+        errors::ApiError,
+        manifest::{Manifest, StringResource},
+        processes::ProcessCommand,
+        terminal_handler::TerminalHandler,
+        terminals::TerminalProvider,
+        values::Value,
+    },
     test_runs::{Counts, State as Went},
 };
 
@@ -29,6 +44,11 @@ const TEXT: &str = "describe('Shop', () => {\n  it('adds', () => {});\n  it('fai
 
 /// Plays Jest: `events` with `ROOT` for the directory of the run, then the lines that it writes itself.
 fn jest(root: &Path, events: &[&str], rest: &str) {
+    plays(root, "jest", events, rest);
+}
+
+/// Plays a program of `node_modules/.bin`.
+fn plays(root: &Path, name: &str, events: &[&str], rest: &str) {
     let mut script = String::from(
         "#!/bin/sh\necho \"$@\" >> arguments.log\nsay() { printf '%s\\n' \"$1\" | sed \"s#ROOT#$PWD#g\" >> \"$WEBCYCLONE_TESTS\"; }\n",
     );
@@ -36,7 +56,7 @@ fn jest(root: &Path, events: &[&str], rest: &str) {
         script += &format!("say '{event}'\n");
     }
     script += rest;
-    let program = root.join("node_modules/.bin/jest");
+    let program = root.join("node_modules/.bin").join(name);
     fs::create_dir_all(program.parent().unwrap()).unwrap();
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
@@ -374,6 +394,175 @@ fn r25_rn82_the_lines_that_the_tests_ran() {
     crate::testing::type_text(&mut rt, "x");
     settle(&mut rt, 3);
     assert!(!says(&rt, 0));
+}
+
+/// RN-82: Mocha is measured by nyc, which gets the program of Mocha with its arguments; without it the person hears what is
+/// missing.
+#[test]
+fn r25_rn82_the_coverage_of_mocha() {
+    let project = TestProject::new()
+        .file(
+            "package.json",
+            r#"{ "devDependencies": { "mocha": "11" } }"#,
+        )
+        .file("shop.test.ts", TEXT);
+    plays(project.root(), "mocha", &EVENTS, "");
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::COVER_HERE);
+    settle(&mut rt, 30);
+    assert!(shown(&rt.state).is_none() && asked(&project).is_empty());
+
+    let report = r#"{"ROOT/shop.test.ts":{"statementMap":{"0":{"start":{"line":1}}},"s":{"0":2},"branchMap":{},"b":{}}}"#;
+    let rest = format!(
+        "for it in \"$@\"; do case \"$it\" in --report-dir=*) d=\"${{it#*=}}\"; mkdir -p \"$d\"; \
+         printf '%s' '{report}' | sed \"s#ROOT#$PWD#g\" > \"$d/coverage-final.json\";; esac; done\n"
+    );
+    plays(project.root(), "nyc", &EVENTS, &rest);
+    run(&mut rt, plugin::COVER_HERE);
+    let over = until_over(&mut rt, 0);
+    assert_eq!(over.coverage.unwrap().percent(), Some(100));
+    let all = asked(&project);
+    assert!(
+        all[0].starts_with("--reporter=json --report-dir="),
+        "{all:?}"
+    );
+    assert!(
+        all[0].contains("node_modules/.bin/mocha --reporter "),
+        "{all:?}"
+    );
+}
+
+/// A terminal of the tests: it runs a program as it is and says when it has ended.
+fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
+    const ID: &str = "played-terminal";
+
+    /// With the number of the process that runs.
+    struct Terminal(Host, Mutex<Option<u32>>);
+
+    impl TerminalHandler for Terminal {
+        fn run(
+            &self,
+            provider: String,
+            run: u32,
+            title: String,
+            command: ProcessCommand,
+        ) -> BoxFuture<'_, Result<(), ApiError>> {
+            let mut program = std::process::Command::new(&command.program);
+            program.args(&command.arguments).env("TITLE", title);
+            if let Some(directory) = &command.directory {
+                program.current_dir(directory);
+            }
+            for variable in &command.environment {
+                match &variable.value {
+                    Some(value) => program.env(&variable.name, value),
+                    None => program.env_remove(&variable.name),
+                };
+            }
+            let terminals = self.0.terminals.clone();
+            let mut started = program.spawn().expect("the program");
+            *self.1.lock().unwrap() = Some(started.id());
+            std::thread::spawn(move || {
+                let code = started.wait().ok().and_then(|status| status.code());
+                let _ = terminals.ended(provider, run, code);
+            });
+            Box::pin(async { Ok(()) })
+        }
+
+        fn stop(&self, _: String, _: u32) -> BoxFuture<'_, Result<(), ApiError>> {
+            Box::pin(async move {
+                let running = self.1.lock().unwrap();
+                let id = running.expect("a program").to_string();
+                let killed = std::process::Command::new("/bin/kill").arg(id).status();
+                assert!(killed.is_ok_and(|status| status.success()));
+                Ok(())
+            })
+        }
+    }
+
+    let create = || Plugin {
+        manifest: Manifest {
+            id: ID.into(),
+            name_key: "name".into(),
+            version: "0.1.0".into(),
+            api_version: VERSION.into(),
+            contributions: vec![
+                TerminalProvider {
+                    id: format!("{ID}.one"),
+                }
+                .into(),
+            ],
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: "name = \"Terminal\"".into(),
+            }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
+        },
+        handlers: Handlers {
+            terminal_handler: Some(Arc::new(Terminal(
+                registry.host_of(host, ID),
+                Mutex::default(),
+            ))),
+            ..Handlers::default()
+        },
+    };
+    let registered = registry.register_created(ID, create, TrustLevel::BuiltIn);
+    registered.err().into_iter().collect()
+}
+
+/// RN-74: a test under the debugger runs in the terminal, with the debugger in every Node.js that it starts, and the window
+/// has its results; Debug File of a text with tests debugs the test at the caret; the failed ones are debugged too, and
+/// Rerun Failed Tests of a debugged run stays one.
+#[test]
+fn r14_rn74_a_test_is_debugged() {
+    let project = project().with_plugins(with_a_terminal, |_, _| Default::default());
+    let rest = "echo \"$TITLE $NODE_OPTIONS\" >> options.log\nexit 1\n";
+    jest(project.root(), &EVENTS, rest);
+    let mut rt = window(&project, true);
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        let at = tab.snapshot.find("adds").unwrap();
+        tab.select(at, at);
+        editor::take_focus(&mut s.editor);
+        s.editor.touched();
+    });
+    settle(&mut rt, 2);
+    run(&mut rt, crate::editor::debugger::plugin::DEBUG_FILE);
+    let first = until_over(&mut rt, 0);
+    assert_eq!(first.title, "adds");
+    assert_eq!(first.results.counts(None).failed, 1);
+    let lines: Vec<&str> = first.output.lines.iter().map(|line| &**line).collect();
+    assert_eq!(
+        lines,
+        ["The tests run under the debugger: what they write is in the tab of the terminal"]
+    );
+    let options = || fs::read_to_string(project.root().join("options.log")).unwrap();
+    assert!(options().starts_with("adds "), "{}", options());
+    assert!(options().contains("connector.cjs"), "{}", options());
+    assert!(asked(&project)[0].contains("--runInBand --testTimeout="));
+
+    run(&mut rt, plugin::DEBUG_FAILED);
+    let failed = until_over(&mut rt, first.id);
+    let last = asked(&project).pop().unwrap();
+    assert!(
+        last.contains("--runInBand") && last.contains("^(Shop fails)$"),
+        "{last}"
+    );
+    run(&mut rt, plugin::RUN_FILE);
+    let usual = until_over(&mut rt, failed.id);
+    assert!(!asked(&project).pop().unwrap().contains("--runInBand"));
+
+    // Stop of the window ends a debugged program too.
+    jest(project.root(), &EVENTS[..2], "exec sleep 60\n");
+    run(&mut rt, crate::editor::debugger::plugin::DEBUG_FILE);
+    wait_until(&mut rt, "a test of the run", move |s| {
+        shown(s).is_some_and(|run| run.id > usual.id && run.results.counts(None).passed == 1)
+    });
+    run(&mut rt, plugin::STOP);
+    let stopped = until_over(&mut rt, usual.id);
+    assert!(stopped.is_stopped);
 }
 
 /// R13: a file and a directory of the window Project; the setting takes the arrows away.
