@@ -866,6 +866,11 @@ const NOT_PROGRAMS: [(&str, &str); 12] = [
     ),
     ("terminal.font-family", "the font of the terminal"),
     (
+        "terminal.start-directory",
+        "the directory a shell starts in (U30)",
+    ),
+    ("terminal.tab-name", "the name of a tab (U30)"),
+    (
         "todo.filters",
         "names with parts of the patterns they show (N40)",
     ),
@@ -914,6 +919,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             "lsp.typescript-server",
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
+            // The variables of the shell of a tab (U30, docs/decisions/0190).
+            "terminal.environment",
             "terminal.shell-arguments",
             "terminal.shell-path"
         ]

@@ -61,7 +61,7 @@ use crate::{
     CLEAR, CLOSE_TAB, COPY, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, NEW_TAB, NEXT_TAB,
     PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL, Shared, WINDOW,
     links::{self, Target},
-    session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
+    session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
     settings::Settings,
     shell,
 };
@@ -88,6 +88,11 @@ pub fn tab_key(id: usize) -> String {
 
 pub fn close_key(id: usize) -> String {
     format!("terminal-close-tab-{id}")
+}
+
+/// The key of the mark of a tab whose program rang the bell.
+pub fn bell_key(id: usize) -> String {
+    format!("terminal-bell-{id}")
 }
 
 /// The key of the underline of a link under the pointer, its `n`-th line.
@@ -161,6 +166,8 @@ struct Tab {
     /// The tab of a project that is not trusted, made when the window came back by itself at the start: its shell
     /// waits for a key or a click of the user (finding 14 of the review B).
     waiting: bool,
+    /// Its program rang the bell, and nobody has looked at the tab since.
+    rang: bool,
 }
 
 impl Tab {
@@ -627,10 +634,14 @@ impl Terminal {
     /// The name of the next shell: "Local", "Local (2)"…
     fn shell_name(&mut self) -> String {
         self.shells += 1;
+        let name = self.shared.settings().tab_name;
+        let name = name.unwrap_or_else(|| texts::text("tab.local"));
         match self.shells {
-            1 => texts::text("tab.local"),
+            1 => name,
             number => texts::message(
-                &Message::new("tab.local_numbered").with("number", number.to_string()),
+                &Message::new("tab.local_numbered")
+                    .with("name", name)
+                    .with("number", number.to_string()),
             ),
         }
     }
@@ -654,6 +665,7 @@ impl Terminal {
             pointed: None,
             target: None,
             waiting: true,
+            rang: false,
         });
         self.active = self.tabs.len() - 1;
         self.changed = true;
@@ -693,6 +705,7 @@ impl Terminal {
             pointed: None,
             target: None,
             waiting: false,
+            rang: false,
         });
         self.active = self.tabs.len() - 1;
         self.cursor_on = true;
@@ -715,6 +728,7 @@ impl Terminal {
         }
         let (width, height) = self.metrics.cell;
         session.set_cell(width as u16, height as u16);
+        session.change(Change::Behave(Behavior::from(&self.shared.settings())));
         let processes = self.host.processes.clone();
         let terminals = run.map(|run| (self.host.terminals.clone(), run));
         let (shared, model) = (session.shared().clone(), session.model.clone());
@@ -813,11 +827,13 @@ impl Terminal {
         let at = self.active as isize + by;
         self.active = at.rem_euclid(count as isize) as usize;
         self.tabs[self.active].fresh = true;
+        self.seen(self.active);
         self.cursor_on = true;
         self.changed = true;
     }
 
     fn select(&mut self, index: usize) {
+        self.seen(index);
         if index < self.tabs.len() && index != self.active {
             self.keep_tab();
             self.active = index;
@@ -930,8 +946,15 @@ impl Terminal {
                         tab.session.stop();
                     }
                 }
-                // The view reads the font again; the keys and the shell are read when they are needed.
-                Request::Settings => self.changed = true,
+                // The view reads the font and the contrast again, the models their scrollback and cursor; the rest is
+                // read when it is needed.
+                Request::Settings => {
+                    let behavior = Behavior::from(&self.shared.settings());
+                    for tab in &self.tabs {
+                        tab.session.behave(behavior);
+                    }
+                    self.changed = true;
+                }
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
                 Request::ShellIn(directory) => {
@@ -974,6 +997,10 @@ impl Terminal {
                 }
             }
         }
+        // The person sees what the bell was about.
+        if self.focused {
+            self.seen(self.active);
+        }
         self.follow_the_tab();
         if let Some(tab) = self.tabs.get_mut(self.active)
             && tab.fresh
@@ -994,10 +1021,19 @@ impl Terminal {
         std::mem::take(&mut self.changed)
     }
 
-    /// Whether programs may put a text on the clipboard of the user (OSC 52): off unless the setting says so (finding
-    /// 3 of the review B). Reading the clipboard is never allowed (`session::Listener`).
-    fn programs_write_the_clipboard(&self) -> bool {
-        self.shared.settings().programs_write_the_clipboard
+    /// The tab is looked at: its bell has done its work.
+    fn seen(&mut self, index: usize) {
+        if let Some(tab) = self.tabs.get_mut(index) {
+            self.changed |= std::mem::take(&mut tab.rang);
+        }
+    }
+
+    /// The shell of a tab ended by itself and the settings have its tab closed. The last tab hides the window as when a
+    /// person closes it, which only the window with the focus can do: another one keeps the tab.
+    fn close_the_ended(&mut self, index: usize) {
+        if self.tabs[index].run.is_none() && (self.tabs.len() > 1 || self.focused) {
+            self.close_tab(index);
+        }
     }
 
     /// The session of a tab has something: what the model told, a new screen.
@@ -1013,24 +1049,33 @@ impl Terminal {
             self.changed = true;
         }
         self.tabs[index].fresh = true;
+        let settings = self.shared.settings();
+        let mut closes = false;
         for told in told {
             match told {
                 Told::Title(title) => self.tabs[index].title = title,
                 Told::Clipboard(text) => {
-                    if self.programs_write_the_clipboard() {
+                    // Off unless the setting says so (finding 3 of the review B). Reading the clipboard is never
+                    // allowed (`session::Listener`).
+                    if settings.programs_write_the_clipboard {
                         self.write_clipboard(text);
                     }
                 }
                 Told::Copied(text) => self.write_clipboard(text),
+                Told::Bell => self.tabs[index].rang |= settings.bell,
                 Told::Failed(reason) => self.tabs[index].ended = Some(Ended::Failed(reason)),
                 Told::Broken(reason) => self.tabs[index].ended = Some(Ended::Broken(reason)),
                 Told::Ended(code) => {
                     let tab = &mut self.tabs[index];
                     if tab.ended.is_none() {
                         tab.ended = Some(Ended::Code(code));
+                        closes = settings.close_on_exit;
                     }
                 }
             }
+        }
+        if closes {
+            self.close_the_ended(index);
         }
     }
 
@@ -1206,7 +1251,8 @@ impl Terminal {
     /// The mode of the mouse of the program, unless Shift asks for the selection of the terminal.
     fn mouse_mode(&self, shift: bool) -> Option<TermMode> {
         let mode = self.active_tab()?.last.mode;
-        (mode.intersects(TermMode::MOUSE_MODE) && !shift).then_some(mode)
+        let is_asked = mode.intersects(TermMode::MOUSE_MODE) && !shift;
+        (is_asked && self.shared.settings().mouse_reporting).then_some(mode)
     }
 
     fn write_to_the_program(&self, bytes: Option<Vec<u8>>) {
@@ -1249,6 +1295,11 @@ impl Terminal {
                     }));
                     return;
                 }
+                if button == keys::MouseButton::Middle
+                    && self.shared.settings().paste_on_middle_click
+                {
+                    self.paste();
+                }
                 if !primary {
                     return;
                 }
@@ -1284,7 +1335,10 @@ impl Terminal {
                 if !primary {
                     return;
                 }
-                self.selecting = false;
+                let selected = std::mem::take(&mut self.selecting);
+                if selected && self.shared.settings().copy_on_selection {
+                    self.copy();
+                }
             }
         }
         self.changed = true;
@@ -1350,6 +1404,7 @@ impl Terminal {
         self.wheel -= lines;
         let lines = lines as i32;
         let (_, _, column, line) = self.cell_at(event.x, event.y);
+        let mouse = self.mouse_mode(event.mods.shift);
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return false;
         };
@@ -1357,7 +1412,7 @@ impl Terminal {
             return true;
         }
         let mode = tab.last.mode;
-        if mode.intersects(TermMode::MOUSE_MODE) && !event.mods.shift {
+        if let Some(mode) = mouse {
             let button = match lines > 0 {
                 true => keys::MouseButton::WheelUp,
                 false => keys::MouseButton::WheelDown,
@@ -1628,14 +1683,18 @@ impl Terminal {
 
     /// The element tree of the window: the tabs, the screen, the line under it.
     fn view(&mut self, look: &Look, query: &TextEdit, state: &Rc<RefCell<Terminal>>) -> El {
-        let palette = Palette::of(look);
+        let settings = self.shared.settings();
+        let palette = Palette {
+            contrast: settings.minimum_contrast,
+            ..Palette::of(look)
+        };
         if self.palette != Some(palette) {
             for tab in &self.tabs {
                 tab.session.set_palette(palette.table());
             }
             self.palette = Some(palette);
         }
-        let font = font_of(&self.shared.settings(), look);
+        let font = font_of(&settings, look);
         if font != self.font {
             self.metrics = Metrics::estimate(font.size);
             self.font = font;
@@ -1677,6 +1736,17 @@ impl Terminal {
         let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
             let is_active = index == self.active;
             let title = tab.title();
+            let label = match tab.rang {
+                true => texts::message(&Message::new("tab.rang").with("title", title.clone())),
+                false => title.clone(),
+            };
+            let bell = tab.rang.then(|| {
+                el().key(bell_key(tab.id))
+                    .size(6., 6.)
+                    .radius(3.)
+                    .fill(look.accent())
+                    .a11y_hidden()
+            });
             let close_state = state.clone();
             let close = el()
                 .key(close_key(tab.id))
@@ -1697,7 +1767,7 @@ impl Terminal {
             let mut tab_element = row()
                 .key(tab_key(tab.id))
                 .role("tab")
-                .label(title.clone())
+                .label(label)
                 .says_selected(is_active)
                 .h_full()
                 .pl(10.)
@@ -1707,6 +1777,7 @@ impl Terminal {
                 .on_press(TxHandler::any(move |_tx: &mut Tx| {
                     guarded(&select_state, (), |terminal| terminal.select(index));
                 }))
+                .children(bell)
                 .child(
                     text(title)
                         .font(style)

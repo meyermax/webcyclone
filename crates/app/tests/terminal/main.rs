@@ -5,6 +5,7 @@
 //! accessibility tree of Rune (the tabs, the lines of the screen, the line under it), the elements by their keys, the
 //! bytes the shell got.
 
+mod behavior;
 mod find;
 mod host;
 mod played;
@@ -616,7 +617,8 @@ fn run1_rs11_the_buttons_of_the_tabs_are_pressed() {
 #[test]
 fn run1_rs11_the_program_hears_the_middle_and_the_right_button() {
     use rune::PointerButton::{Middle, Secondary};
-    let project = project();
+    // The middle button would paste (U30).
+    let project = project().settings("[terminal]\npaste-on-middle-click = false\n");
     let mut rt = open(&project);
     let press_and_release = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
         rt.button_down(x, y, button);

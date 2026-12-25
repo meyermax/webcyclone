@@ -36,7 +36,7 @@ use alacritty_terminal::{
         color::Colors,
         viewport_to_point,
     },
-    vte::ansi::{self, CursorShape, Rgb, StdSyncHandler},
+    vte::ansi::{self, CursorShape, CursorStyle, Rgb, StdSyncHandler},
 };
 use webcyclone_plugin_api::{
     errors::ApiError,
@@ -49,10 +49,8 @@ use crate::{
     limits::{MARKS_LIMIT, OutputFilter},
     links::{self, Found, Target},
     search::{Count, Query, Search},
+    settings::Settings,
 };
-
-/// The lines a tab keeps above the screen: about 50 MiB for 200 columns (report of the probe, item 4).
-pub const SCROLLBACK: usize = 10_000;
 
 /// How often a stream wakes the view at most: about a frame of 120 Hz. The last part of a stream wakes it at
 /// once, when there is nothing more to read.
@@ -111,6 +109,8 @@ pub enum Told {
     Clipboard(String),
     /// The text of the selection that [`Change::Copy`] asked for.
     Copied(String),
+    /// The program rang the bell (BEL).
+    Bell,
     /// The program ended: its code, none when it was killed or could not start.
     Ended(Option<i32>),
     /// The program could not start: why.
@@ -151,6 +151,38 @@ pub enum Change {
     },
     /// Goes to the next match, or to the previous one.
     FindNext(bool),
+    /// What the settings say of the model (U30).
+    Behave(Behavior),
+}
+
+/// What the settings say of the model: the lines it keeps above the screen and the cursor of the programs that do not
+/// choose one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Behavior {
+    pub scrollback: usize,
+    pub cursor_shape: CursorShape,
+}
+
+impl From<&Settings> for Behavior {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            scrollback: settings.scrollback,
+            cursor_shape: settings.cursor_shape,
+        }
+    }
+}
+
+impl Behavior {
+    fn config(self) -> Config {
+        Config {
+            scrolling_history: self.scrollback,
+            default_cursor_style: CursorStyle {
+                shape: self.cursor_shape,
+                blinking: false,
+            },
+            ..Config::default()
+        }
+    }
 }
 
 /// A cell as the frame draws it.
@@ -320,6 +352,13 @@ impl EventListener for Listener {
             // The program does not read the clipboard of the user (OSC 52): a program of the project could take
             // what the user copied elsewhere.
             Event::ClipboardLoad(..) => {}
+            // The view hears of it with the part of the output it is in, and once of many.
+            Event::Bell => {
+                let mut told = lock(&shared.told);
+                if told.back() != Some(&Told::Bell) {
+                    told.push_back(Told::Bell);
+                }
+            }
             _ => {}
         }
     }
@@ -442,10 +481,7 @@ impl Session {
             search: Mutex::default(),
             looks_later: AtomicBool::new(false),
         });
-        let config = Config {
-            scrolling_history: SCROLLBACK,
-            ..Config::default()
-        };
+        let config = Behavior::from(&Settings::default()).config();
         let term = Term::new(config, &size, Listener(shared.clone()));
         Self {
             model: Arc::new(FairMutex::new(term)),
@@ -560,6 +596,12 @@ impl Session {
     /// Goes to the next match or to the previous one, off the main thread as [`Session::find`].
     pub fn find_next(&self, is_forward: bool) {
         lock(&self.shared.changes).push(Change::FindNext(is_forward));
+        self.shared.changed.notify();
+    }
+
+    /// The settings changed, off the main thread: a scrollback of fewer lines throws the oldest ones away.
+    pub fn behave(&self, behavior: Behavior) {
+        lock(&self.shared.changes).push(Change::Behave(behavior));
         self.shared.changed.notify();
     }
 
@@ -870,6 +912,10 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             if let Some(search) = lock(&shared.search).as_mut() {
                 search.step(term, is_forward);
             }
+        }
+        Change::Behave(behavior) => {
+            term.set_options(behavior.config());
+            look_again(shared);
         }
     }
     None

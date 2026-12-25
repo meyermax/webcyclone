@@ -3,9 +3,11 @@
 //! its search, as every setting of a plugin; a change works without a restart: the font in the next frame, the
 //! keys at the next key, the shell in the next tab.
 
+use alacritty_terminal::vte::ansi::CursorShape;
 use webcyclone_plugin_api::{
     manifest::Contribution,
-    settings::{Setting, Settings as SettingsService},
+    processes::EnvironmentVariable,
+    settings::{Setting, SettingChoice, Settings as SettingsService},
     values::{Value, ValueKind},
 };
 
@@ -25,11 +27,55 @@ pub const OPTION_AS_META: &str = "terminal.option-as-meta";
 /// copied (finding 3 of the review B, docs/decisions/0063). Reading the clipboard is never allowed.
 pub const PROGRAMS_WRITE_THE_CLIPBOARD: &str = "terminal.programs-write-the-clipboard";
 
+/// Where the shell of a new tab starts (U30, docs/decisions/0190): from the root of the project, `~` is the home of the
+/// user; empty: the root.
+pub const START_DIRECTORY: &str = "terminal.start-directory";
+/// `NAME=value` for the shell of a new tab; a name without `=` is taken from its environment.
+pub const ENVIRONMENT: &str = "terminal.environment";
+/// The name of a tab until its program gives one; empty: "Local".
+pub const TAB_NAME: &str = "terminal.tab-name";
+/// Whether a program that asks for the mouse gets it.
+pub const MOUSE_REPORTING: &str = "terminal.mouse-reporting";
+pub const COPY_ON_SELECTION: &str = "terminal.copy-on-selection";
+pub const PASTE_ON_MIDDLE_CLICK: &str = "terminal.paste-on-middle-click";
+/// Whether a tab whose program rang the bell is marked until it is looked at.
+pub const BELL: &str = "terminal.bell";
+/// Whether the tab of a shell that ended closes by itself.
+pub const CLOSE_ON_EXIT: &str = "terminal.close-on-exit";
+/// The cursor of the programs that do not choose one.
+pub const CURSOR_SHAPE: &str = "terminal.cursor-shape";
+/// How many lines a tab keeps above the screen.
+pub const SCROLLBACK: &str = "terminal.scrollback";
+/// The least contrast of the text with its background, as WCAG counts it; 1: the colors as they are.
+pub const MINIMUM_CONTRAST: &str = "terminal.minimum-contrast";
+
 /// The sizes of the font that are used; another one is the size of the editor.
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 6.0..=72.0;
 
+/// The lines above the screen when the setting says nothing of use: about 50 MiB for 200 columns (report of the probe,
+/// item 4).
+pub const SCROLLBACK_LINES: usize = 10_000;
+/// Ten times that memory at most.
+pub const SCROLLBACK_LIMITS: std::ops::RangeInclusive<i64> = 0..=100_000;
+
+/// The contrast of the text in WCAG 2 (AA).
+pub const READABLE: f32 = 4.5;
+/// Black on white has 21.
+pub const CONTRASTS: std::ops::RangeInclusive<f64> = 1.0..=21.0;
+
+/// The shapes of the cursor: the value and its shape, the default one first.
+const CURSOR_SHAPES: [(&str, CursorShape, &str); 3] = [
+    ("block", CursorShape::Block, "choices.cursor-block"),
+    (
+        "underline",
+        CursorShape::Underline,
+        "choices.cursor-underline",
+    ),
+    ("beam", CursorShape::Beam, "choices.cursor-beam"),
+];
+
 /// What the settings say now.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub shell_path: Option<String>,
     pub shell_arguments: Vec<String>,
@@ -38,6 +84,41 @@ pub struct Settings {
     /// What the setting says; on Linux and Windows Alt is Meta anyway ([`Settings::is_option_meta`]).
     pub option_as_meta: bool,
     pub programs_write_the_clipboard: bool,
+    pub start_directory: Option<String>,
+    pub environment: Vec<EnvironmentVariable>,
+    pub tab_name: Option<String>,
+    pub mouse_reporting: bool,
+    pub copy_on_selection: bool,
+    pub paste_on_middle_click: bool,
+    pub bell: bool,
+    pub close_on_exit: bool,
+    pub cursor_shape: CursorShape,
+    pub scrollback: usize,
+    pub minimum_contrast: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            shell_path: None,
+            shell_arguments: Vec::new(),
+            font_family: None,
+            font_size: None,
+            option_as_meta: false,
+            programs_write_the_clipboard: false,
+            start_directory: None,
+            environment: Vec::new(),
+            tab_name: None,
+            mouse_reporting: true,
+            copy_on_selection: false,
+            paste_on_middle_click: true,
+            bell: true,
+            close_on_exit: false,
+            cursor_shape: CursorShape::Block,
+            scrollback: SCROLLBACK_LINES,
+            minimum_contrast: READABLE,
+        }
+    }
 }
 
 impl Settings {
@@ -48,9 +129,27 @@ impl Settings {
             Some(Value::Text(text)) if !text.trim().is_empty() => Some(text.trim().to_owned()),
             _ => None,
         };
-        let shell_arguments = match get(SHELL_ARGUMENTS) {
-            Some(Value::Texts(arguments)) => arguments,
+        let texts = |key: &str| match get(key) {
+            Some(Value::Texts(texts)) => texts,
             _ => Vec::new(),
+        };
+        let default = Self::default();
+        let switch = |key: &str, default: bool| match get(key) {
+            Some(Value::Boolean(is_on)) => is_on,
+            _ => default,
+        };
+        let shape = text(CURSOR_SHAPE);
+        let shape = CURSOR_SHAPES
+            .iter()
+            .find(|(value, ..)| shape.as_deref() == Some(*value));
+        let scrollback = match get(SCROLLBACK) {
+            Some(Value::Integer(lines)) if SCROLLBACK_LIMITS.contains(&lines) => lines as usize,
+            _ => default.scrollback,
+        };
+        let minimum_contrast = match get(MINIMUM_CONTRAST) {
+            Some(Value::Number(least)) if CONTRASTS.contains(&least) => least as f32,
+            Some(Value::Integer(least)) if CONTRASTS.contains(&(least as f64)) => least as f32,
+            _ => default.minimum_contrast,
         };
         let font_size = match get(FONT_SIZE) {
             Some(Value::Number(size)) if FONT_SIZES.contains(&size) => Some(size as f32),
@@ -59,14 +158,25 @@ impl Settings {
         };
         Self {
             shell_path: text(SHELL_PATH),
-            shell_arguments,
+            shell_arguments: texts(SHELL_ARGUMENTS),
             font_family: text(FONT_FAMILY),
             font_size,
-            option_as_meta: matches!(get(OPTION_AS_META), Some(Value::Boolean(true))),
-            programs_write_the_clipboard: matches!(
-                get(PROGRAMS_WRITE_THE_CLIPBOARD),
-                Some(Value::Boolean(true))
-            ),
+            option_as_meta: switch(OPTION_AS_META, false),
+            programs_write_the_clipboard: switch(PROGRAMS_WRITE_THE_CLIPBOARD, false),
+            start_directory: text(START_DIRECTORY),
+            environment: texts(ENVIRONMENT)
+                .iter()
+                .filter_map(|line| variable(line))
+                .collect(),
+            tab_name: text(TAB_NAME),
+            mouse_reporting: switch(MOUSE_REPORTING, default.mouse_reporting),
+            copy_on_selection: switch(COPY_ON_SELECTION, default.copy_on_selection),
+            paste_on_middle_click: switch(PASTE_ON_MIDDLE_CLICK, default.paste_on_middle_click),
+            bell: switch(BELL, default.bell),
+            close_on_exit: switch(CLOSE_ON_EXIT, default.close_on_exit),
+            cursor_shape: shape.map_or(default.cursor_shape, |(_, shape, _)| *shape),
+            scrollback,
+            minimum_contrast,
         }
     }
 
@@ -86,12 +196,25 @@ impl Settings {
                 default,
                 description_key: description.into(),
                 choices: Vec::new(),
-                // The program of the shell of a new tab and its arguments: only a person names them
+                // The program of the shell of a new tab, its arguments and its environment: only a person names them
                 // (docs/decisions/0102).
-                program: key == SHELL_PATH || key == SHELL_ARGUMENTS,
+                program: [SHELL_PATH, SHELL_ARGUMENTS, ENVIRONMENT].contains(&key),
             }
             .into()
         };
+        let shapes = CURSOR_SHAPES.iter().map(|(value, _, title)| SettingChoice {
+            value: Value::Text((*value).into()),
+            title_key: (*title).into(),
+        });
+        let cursor = Setting {
+            key: CURSOR_SHAPE.into(),
+            kind: ValueKind::Text,
+            default: Value::Text(CURSOR_SHAPES[0].0.into()),
+            description_key: "settings.cursor-shape".into(),
+            choices: shapes.collect(),
+            program: false,
+        };
+        let default = Self::default();
         vec![
             setting(
                 SHELL_PATH,
@@ -129,8 +252,81 @@ impl Settings {
                 Value::Boolean(false),
                 "settings.programs-write-the-clipboard",
             ),
+            setting(
+                START_DIRECTORY,
+                ValueKind::Text,
+                Value::Text(String::new()),
+                "settings.start-directory",
+            ),
+            setting(
+                ENVIRONMENT,
+                ValueKind::Texts,
+                Value::Texts(Vec::new()),
+                "settings.environment",
+            ),
+            setting(
+                TAB_NAME,
+                ValueKind::Text,
+                Value::Text(String::new()),
+                "settings.tab-name",
+            ),
+            setting(
+                CLOSE_ON_EXIT,
+                ValueKind::Boolean,
+                Value::Boolean(default.close_on_exit),
+                "settings.close-on-exit",
+            ),
+            setting(
+                MOUSE_REPORTING,
+                ValueKind::Boolean,
+                Value::Boolean(default.mouse_reporting),
+                "settings.mouse-reporting",
+            ),
+            setting(
+                COPY_ON_SELECTION,
+                ValueKind::Boolean,
+                Value::Boolean(default.copy_on_selection),
+                "settings.copy-on-selection",
+            ),
+            setting(
+                PASTE_ON_MIDDLE_CLICK,
+                ValueKind::Boolean,
+                Value::Boolean(default.paste_on_middle_click),
+                "settings.paste-on-middle-click",
+            ),
+            setting(
+                BELL,
+                ValueKind::Boolean,
+                Value::Boolean(default.bell),
+                "settings.bell",
+            ),
+            cursor.into(),
+            setting(
+                SCROLLBACK,
+                ValueKind::Integer,
+                Value::Integer(SCROLLBACK_LINES as i64),
+                "settings.scrollback",
+            ),
+            setting(
+                MINIMUM_CONTRAST,
+                ValueKind::Number,
+                Value::Number(f64::from(READABLE)),
+                "settings.minimum-contrast",
+            ),
         ]
     }
+}
+
+/// A line of [`ENVIRONMENT`]: `NAME=value`, the value as it is; `NAME` alone takes the variable away.
+fn variable(line: &str) -> Option<EnvironmentVariable> {
+    let (name, value) = match line.split_once('=') {
+        Some((name, value)) => (name.trim(), Some(value.to_owned())),
+        None => (line.trim(), None),
+    };
+    (!name.is_empty()).then(|| EnvironmentVariable {
+        name: name.to_owned(),
+        value,
+    })
 }
 
 #[cfg(test)]
@@ -185,6 +381,7 @@ mod tests {
                 font_size: Some(11.5),
                 option_as_meta: true,
                 programs_write_the_clipboard: true,
+                ..Settings::default()
             }
         );
         assert!(read.is_option_meta());
@@ -218,8 +415,96 @@ mod tests {
                 FONT_FAMILY,
                 FONT_SIZE,
                 OPTION_AS_META,
-                PROGRAMS_WRITE_THE_CLIPBOARD
+                PROGRAMS_WRITE_THE_CLIPBOARD,
+                START_DIRECTORY,
+                ENVIRONMENT,
+                TAB_NAME,
+                CLOSE_ON_EXIT,
+                MOUSE_REPORTING,
+                COPY_ON_SELECTION,
+                PASTE_ON_MIDDLE_CLICK,
+                BELL,
+                CURSOR_SHAPE,
+                SCROLLBACK,
+                MINIMUM_CONTRAST
             ]
+        );
+    }
+
+    /// U30, UI-154, UI-155: what each of the settings says, and what is taken for a value that is of no use.
+    #[test]
+    fn u30_ui154_the_settings_of_the_behavior() {
+        let given = Given(BTreeMap::from([
+            (START_DIRECTORY, Value::Text(" ~/work ".into())),
+            (
+                ENVIRONMENT,
+                Value::Texts(vec![
+                    " EDITOR =vim -u NONE ".into(),
+                    "A=b=c".into(),
+                    "EMPTY=".into(),
+                    " GIT_DIR ".into(),
+                    "=nothing".into(),
+                    String::new(),
+                ]),
+            ),
+            (TAB_NAME, Value::Text("zsh".into())),
+            (CLOSE_ON_EXIT, Value::Boolean(true)),
+            (MOUSE_REPORTING, Value::Boolean(false)),
+            (COPY_ON_SELECTION, Value::Boolean(true)),
+            (PASTE_ON_MIDDLE_CLICK, Value::Boolean(false)),
+            (BELL, Value::Boolean(false)),
+            (CURSOR_SHAPE, Value::Text("beam".into())),
+            (SCROLLBACK, Value::Integer(0)),
+            (MINIMUM_CONTRAST, Value::Integer(7)),
+        ]));
+        assert_eq!(
+            Settings::read(&given),
+            Settings {
+                start_directory: Some("~/work".into()),
+                environment: vec![
+                    EnvironmentVariable::set("EDITOR", "vim -u NONE "),
+                    EnvironmentVariable::set("A", "b=c"),
+                    EnvironmentVariable::set("EMPTY", ""),
+                    EnvironmentVariable::remove("GIT_DIR"),
+                ],
+                tab_name: Some("zsh".into()),
+                mouse_reporting: false,
+                copy_on_selection: true,
+                paste_on_middle_click: false,
+                bell: false,
+                close_on_exit: true,
+                cursor_shape: CursorShape::Beam,
+                scrollback: 0,
+                minimum_contrast: 7.,
+                ..Settings::default()
+            }
+        );
+        for (lines, used) in [(100_000, 100_000), (100_001, 10_000), (-1, 10_000)] {
+            let given = Given(BTreeMap::from([(SCROLLBACK, Value::Integer(lines))]));
+            assert_eq!(Settings::read(&given).scrollback, used, "{lines}");
+        }
+        for (least, used) in [(1., 1.), (0.9, 4.5), (21., 21.), (21.5, 4.5)] {
+            let given = Given(BTreeMap::from([(MINIMUM_CONTRAST, Value::Number(least))]));
+            assert_eq!(Settings::read(&given).minimum_contrast, used, "{least}");
+        }
+        let given = Given(BTreeMap::from([(
+            CURSOR_SHAPE,
+            Value::Text("circle".into()),
+        )]));
+        assert_eq!(Settings::read(&given).cursor_shape, CursorShape::Block);
+    }
+
+    /// U30, AG-5: the environment of the shell is the person's to change, as its program and its arguments are.
+    #[test]
+    fn u30_ag5_the_environment_is_closed_to_agents() {
+        let settings = Settings::contributions();
+        let closed = settings.iter().filter_map(|it| match it {
+            Contribution::Setting(it) if it.program => Some(it.key.as_str()),
+            _ => None,
+        });
+        assert_eq!(
+            closed.collect::<Vec<_>>(),
+            [SHELL_PATH, SHELL_ARGUMENTS, ENVIRONMENT]
         );
     }
 }

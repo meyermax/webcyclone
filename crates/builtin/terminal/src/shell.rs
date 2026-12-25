@@ -35,14 +35,28 @@ pub fn program(settings: &Settings) -> String {
         .unwrap_or_else(|| SYSTEM_SHELL.to_owned())
 }
 
-/// What a new tab runs: the login shell in the root of the project with the arguments of the settings, in a
-/// pseudoterminal of `size`. A program that is not there is the error of the tab, as for any shell.
+/// What a new tab runs: the login shell with the arguments and the environment of the settings, in the directory they
+/// name or in the root of the project, in a pseudoterminal of `size`. A program or a directory that is not there is the
+/// error of the tab, as for any shell.
 pub fn command(settings: &Settings, size: TerminalSize) -> ProcessCommand {
     let program = program(settings);
+    let home = std::env::var("HOME").ok();
     ProcessCommand {
         argv0: Some(login_name(&program)),
         terminal: Some(size),
+        directory: (settings.start_directory.as_deref()).map(|it| from_home(it, home.as_deref())),
+        environment: settings.environment.clone(),
         ..ProcessCommand::new(program, settings.shell_arguments.clone())
+    }
+}
+
+/// `~` and `~/work` as a shell reads them.
+fn from_home(directory: &str, home: Option<&str>) -> String {
+    match (directory.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => {
+            format!("{home}{rest}")
+        }
+        _ => directory.to_owned(),
     }
 }
 
@@ -55,8 +69,8 @@ pub fn command(settings: &Settings, size: TerminalSize) -> ProcessCommand {
 ///
 /// The program and its arguments go to the shell as words of its command line, after the script (`"$@"`):
 /// the shell never reads them as code, so spaces, quotes, `$` and any letters need no escaping. A shell that is
-/// neither of the family of `sh` nor `fish` runs it with `/bin/sh`. The arguments of the settings are for the
-/// shell of a tab, not for this one.
+/// neither of the family of `sh` nor `fish` runs it with `/bin/sh`. The arguments, the directory and the environment of
+/// the settings are for the shell of a tab, not for this one.
 pub fn run_command(
     settings: &Settings,
     command: ProcessCommand,
@@ -157,6 +171,36 @@ mod tests {
         assert_eq!(run.program, "/opt/shells/bin/bash");
         assert_eq!(run.arguments[..2], ["-i", "-c"]);
         assert!(!run.arguments.iter().any(|word| word == "--noprofile"));
+    }
+
+    /// U30, UI-154: the directory and the variables of the settings are the ones of the shell of a tab only.
+    #[test]
+    fn u30_ui154_the_directory_and_the_environment_of_a_tab() {
+        let size = TerminalSize {
+            columns: 80,
+            rows: 24,
+        };
+        let settings = Settings {
+            start_directory: Some("packages/app".into()),
+            environment: vec![webcyclone_plugin_api::processes::EnvironmentVariable::set(
+                "A", "1",
+            )],
+            ..Settings::default()
+        };
+        let tab = command(&settings, size);
+        assert_eq!(tab.directory.as_deref(), Some("packages/app"));
+        assert_eq!(tab.environment, settings.environment);
+        let run = run_command(&settings, ProcessCommand::new("npm", ["test"]), size, "");
+        assert_eq!((run.directory, run.environment), (None, Vec::new()));
+        for (named, is) in [
+            ("~", "/home/me"),
+            ("~/work", "/home/me/work"),
+            ("~other/work", "~other/work"),
+            ("/tmp/~", "/tmp/~"),
+        ] {
+            assert_eq!(from_home(named, Some("/home/me")), is);
+        }
+        assert_eq!(from_home("~/work", None), "~/work");
     }
 
     /// AG-18: a run of another built-in plugin by the name of its program, such as `claude` of Agent, goes through the

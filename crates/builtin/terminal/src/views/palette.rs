@@ -4,6 +4,8 @@
 //! (OSC 4, 10, 11) first. The colors are kept in sRGB, as the program and the theme give them, and become Rune's colors
 //! when they are drawn.
 
+use std::sync::LazyLock;
+
 use alacritty_terminal::{
     term::{cell::Flags, color::Colors},
     vte::ansi::{Color, NamedColor, Rgb},
@@ -45,6 +47,8 @@ pub struct Palette {
     /// Over the background of a match of the search.
     pub found: rune::Color,
     pub ansi: [Rgb; 16],
+    /// The least contrast of the text with its background ([`readable`]); 1: the colors as they are.
+    pub contrast: f32,
 }
 
 impl Palette {
@@ -58,6 +62,7 @@ impl Palette {
             selection: look.color(ColorRole::TerminalSelection),
             found: look.color(ColorRole::Warning).alpha(FOUND_SHARE),
             ansi: ANSI.map(|role| srgb(look.color(role))),
+            contrast: 1.,
         }
     }
 
@@ -138,6 +143,62 @@ pub fn cube(index: u8) -> u32 {
             (gray << 16) | (gray << 8) | gray
         }
     }
+}
+
+/// The part of the light of a color in WCAG 2, 0 to 1.
+fn luminance(color: Rgb) -> f32 {
+    static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|value| {
+            let value = value as f32 / 255.;
+            match value <= 0.04045 {
+                true => value / 12.92,
+                false => ((value + 0.055) / 1.055).powf(2.4),
+            }
+        })
+    });
+    let linear = |value: u8| LINEAR[usize::from(value)];
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+/// How many times lighter `light` is than `dark`, as WCAG 2 counts the contrast; less than 1 when it is darker.
+fn ratio(light: f32, dark: f32) -> f32 {
+    (light + 0.05) / (dark + 0.05)
+}
+
+/// The color of a text on its background: as it is when the contrast is enough, else the nearest one on its way to white
+/// or to black that has it (U30, UI-155). It stays on its side of the background where that is enough.
+pub fn readable(ink: Rgb, paper: Rgb, least: f32) -> Rgb {
+    let (of_ink, of_paper) = (luminance(ink), luminance(paper));
+    if ratio(of_ink, of_paper).max(ratio(of_paper, of_ink)) >= least {
+        return ink;
+    }
+    let (white, black) = (ratio(1., of_paper), ratio(of_paper, 0.));
+    let goes_to_white = match of_ink >= of_paper {
+        true => white >= least || white >= black,
+        false => black < least && white > black,
+    };
+    let end = if goes_to_white { 255. } else { 0. };
+    let mixed = |share: f32| {
+        let mix = |value: u8| (f32::from(value) + (end - f32::from(value)) * share).round() as u8;
+        Rgb {
+            r: mix(ink.r),
+            g: mix(ink.g),
+            b: mix(ink.b),
+        }
+    };
+    let is_enough = |color: Rgb| match goes_to_white {
+        true => ratio(luminance(color), of_paper) >= least,
+        false => ratio(of_paper, luminance(color)) >= least,
+    };
+    let (mut less, mut enough) = (0., 1.);
+    for _ in 0..8 {
+        let middle = (less + enough) / 2.;
+        match is_enough(mixed(middle)) {
+            true => enough = middle,
+            false => less = middle,
+        }
+    }
+    mixed(enough)
 }
 
 /// `0xRRGGBB` as a color of the terminal.
@@ -286,6 +347,47 @@ mod tests {
             let dimmed = palette.resolve(red, Flags::DIM, &colors, true);
             assert_ne!(dimmed, palette.ansi[1], "dim is darker");
         }
+    }
+
+    /// U30, UI-155: a color with enough contrast stays; another one goes to white or to black just as far as it has to,
+    /// on its side of the background where that is enough.
+    #[test]
+    fn u30_ui155_a_text_can_be_read_on_its_background() {
+        let contrast = |ink: Rgb, paper: Rgb| {
+            let (ink, paper) = (luminance(ink), luminance(paper));
+            ratio(ink, paper).max(ratio(paper, ink))
+        };
+        let (white, black) = (hex(0xffffff), hex(0x000000));
+        assert_eq!(contrast(black, white).round(), 21.);
+        assert!((contrast(hex(0x767676), white) - 4.54).abs() < 0.01);
+        assert_eq!(readable(hex(0x767676), white, 4.5), hex(0x767676));
+        assert_eq!(readable(hex(0x777777), white, 4.5), hex(0x767676));
+        assert_eq!(readable(hex(0x777777), white, 1.), hex(0x777777));
+        for (ink, paper) in [
+            (0xffff00, 0xffffff),
+            (0x333333, 0x1e1e1e),
+            (0x1e1e1e, 0x1e1e1e),
+            (0x000080, 0x000000),
+            (0x101010, 0x202020),
+            (0xf0f0f0, 0xe0e0e0),
+            (0x808080, 0x7f7f7f),
+        ] {
+            let made = readable(hex(ink), hex(paper), 4.5);
+            let has = contrast(made, hex(paper));
+            assert!((4.5..5.).contains(&has), "{ink:06x} on {paper:06x}: {has}");
+        }
+        // Yellow on white stays yellow: darker, with no blue.
+        let yellow = readable(hex(0xffff00), white, 4.5);
+        assert!(yellow.r == yellow.g && yellow.b == 0, "{yellow:?}");
+        // Darker than its background, which is too dark for a black text: it goes to white.
+        let light = readable(hex(0x101010), hex(0x202020), 4.5);
+        assert!(light.r > 0x20, "{light:?}");
+        let dark = readable(hex(0xf0f0f0), hex(0xe0e0e0), 4.5);
+        assert!(dark.r < 0xe0, "{dark:?}");
+        // Nothing has more contrast than black or white.
+        assert_eq!(readable(hex(0x808080), hex(0x808080), 21.), black);
+        assert_eq!(readable(hex(0x808080), hex(0x404040), 21.), white);
+        assert_eq!(readable(hex(0x404040), hex(0x808080), 5.), black);
     }
 
     /// RU-7, UI-5 (docs/decisions/0139): the colors of a theme are the ones the theme lists for its terminal roles, in
