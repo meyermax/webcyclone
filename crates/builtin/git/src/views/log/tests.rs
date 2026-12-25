@@ -1158,6 +1158,37 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     assert_eq!(menu(&mut window, &branch_key("group:local")), []);
 }
 
+/// GT-72: the row of a remote has a menu, whose commands get the remote; the group Remote leads to all of them.
+#[test]
+fn g50_gt72_the_row_of_a_remote_has_a_menu() {
+    let mut window = open(&Fake::new());
+    let mut menu = |id: &str| -> (Vec<String>, Option<String>) {
+        right_click(&mut window.rt, &branch_key(id));
+        window.settle();
+        let lines = window.host.take_menu().into_iter();
+        let commands = lines.map(|(command, is_available)| {
+            assert!(is_available, "{command}");
+            command
+        });
+        (commands.collect(), window.element())
+    };
+    let (of_the_remote, element) = menu("remote:origin");
+    assert_eq!(
+        of_the_remote,
+        [
+            "git.remote-edit",
+            "git.remote-rename",
+            "git.remote-remove",
+            "git.remote-add",
+            "git.manage-remotes"
+        ]
+    );
+    assert_eq!(element.as_deref(), Some("remote:origin"));
+    let (of_the_group, element) = menu("group:remote");
+    assert_eq!(of_the_group, ["git.remote-add", "git.manage-remotes"]);
+    assert_eq!(element, None);
+}
+
 /// UI-26: a file the commit deleted is not in the working tree: its menu has Jump to Source off, and the command does
 /// nothing there; its difference opens.
 #[test]

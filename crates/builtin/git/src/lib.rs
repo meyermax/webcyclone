@@ -81,6 +81,8 @@ pub mod program;
 pub mod progress;
 /// What a push sends and where, before it is sent (G24, docs/decisions/0199).
 pub mod push;
+// The remotes, a new repository, the rest of a short history (G50, docs/decisions/0199).
+pub mod remotes;
 pub mod repair;
 pub mod report;
 pub mod repository;
@@ -284,6 +286,8 @@ fn contributions() -> Vec<Contribution> {
     // Force Push, and the ways out of a refused push (G25).
     contributions.extend(push::force::contributions());
     contributions.extend(push::rejected::contributions());
+    // The remotes, a new repository, the rest of a short history (G50).
+    contributions.extend(remotes::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -579,6 +583,7 @@ impl Git {
             .run(move |_| Self::has_commit_mark(&reading.repository.to_thread_local()))
             .await
             .unwrap_or(false);
+        let short = Some(opened.repository.clone()).filter(|_| trusted);
         {
             let mut state = self.state();
             state.repository = Some(opened);
@@ -587,6 +592,9 @@ impl Git {
         // Another repository, or the filters of another trust: every base may be another one.
         self.bases_changed();
         self.check_git().await;
+        if let Some(short) = short {
+            self.tell_of_a_short_history(&short);
+        }
         if marked && trusted {
             let _ = self.enqueue(operations::Operation::RepairIndex);
         }

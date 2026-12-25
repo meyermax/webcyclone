@@ -119,6 +119,8 @@ pub enum Operation {
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
     Conflict(crate::conflicts::Step),
+    /// The remotes, a new repository, the rest of a short history (G50, `crate::remotes`).
+    Remote(crate::remotes::Step),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -138,6 +140,7 @@ impl Operation {
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
                 | Self::UpdateBranch { .. }
+                | Self::Remote(crate::remotes::Step::Unshallow)
         )
     }
 
@@ -154,6 +157,7 @@ impl Operation {
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
                 | Self::Pull
+                | Self::Remote(crate::remotes::Step::Unshallow)
         )
     }
 
@@ -183,6 +187,7 @@ impl Operation {
             | Self::UpdateBranch { .. }
             | Self::Rename { .. }
             | Self::Commit(_)
+            | Self::Remote(_)
             | Self::RepairIndex => false,
         }
     }
@@ -211,6 +216,7 @@ impl Operation {
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
+            Self::Remote(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
@@ -218,7 +224,9 @@ impl Operation {
     /// The same with the progress of `git`: `Push: Writing objects 45%`.
     fn with_progress(&self, progress: &Progress) -> Option<Message> {
         let key = match self {
-            Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
+            Self::Fetch
+            | Self::UpdateBranch { .. }
+            | Self::Remote(crate::remotes::Step::Unshallow) => "progress.fetch-phase",
             Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
                 "progress.pull-phase"
             }
@@ -748,6 +756,7 @@ impl Git {
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
+            Operation::Remote(step) => self.remote_operate(operation, step).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
     }

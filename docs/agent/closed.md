@@ -223,6 +223,15 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
+| `git.manage-remotes` | opens a list where a person chooses | run `git remote -v` in the directory of the project |
+| `git.remote-actions` | opens a list where a person chooses | run `git remote -v` in the directory of the project |
+| `git.remote-add` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-add-name` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-add-address` | changes where the commits of the person go | ask the person to do it in WebCyclone |
+| `git.remote-edit` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-set-address` | changes where the commits of the person go | ask the person to do it in WebCyclone |
+| `git.remote-rename` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.remote-remove` | asks the person to confirm that a remote is removed | ask the person to do it in WebCyclone |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |

@@ -172,6 +172,8 @@ const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
 const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
+const REMOTE_ADDRESS: &str = "changes where the commits of the person go";
+const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the project";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
@@ -843,6 +845,20 @@ pub const CLOSED: &[Closed] = &[
     asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
     asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
     asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
+    // Where the commits of the person go is theirs to say (G50).
+    asks("git.manage-remotes", CHOOSE, LOOK_AT_THE_REMOTES),
+    asks("git.remote-actions", CHOOSE, LOOK_AT_THE_REMOTES),
+    asks("git.remote-add", TYPE, ASK),
+    asks("git.remote-add-name", TYPE, ASK),
+    asks("git.remote-add-address", REMOTE_ADDRESS, ASK),
+    asks("git.remote-edit", TYPE, ASK),
+    asks("git.remote-set-address", REMOTE_ADDRESS, ASK),
+    asks("git.remote-rename", TYPE, ASK),
+    asks(
+        "git.remote-remove",
+        "asks the person to confirm that a remote is removed",
+        ASK,
+    ),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(

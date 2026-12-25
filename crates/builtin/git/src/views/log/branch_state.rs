@@ -201,10 +201,20 @@ impl BranchState {
         self.tree.rows().get(self.selected_row()?)
     }
 
-    /// The full name of the selected branch or tag, or HEAD: what the commands of the tree get.
+    /// The full name of the selected branch or tag, or HEAD, or the row of a remote: what the commands of the tree get.
     pub(super) fn element(&self) -> Option<&str> {
         let row = self.row_of_selected()?;
-        row.is_ref().then_some(row.id.as_str())
+        let is_named = row.is_ref() || row.kind == RowKind::Remote;
+        is_named.then_some(row.id.as_str())
+    }
+
+    /// Whether the menu of the selected row is the one of a remote (`true`) or of the group Remote (G50, GT-72).
+    pub(super) fn remote_of_selected(&self) -> Option<bool> {
+        match self.row_of_selected()?.kind {
+            RowKind::Remote => Some(true),
+            RowKind::Group(Group::Remote) => Some(false),
+            _ => None,
+        }
     }
 
     /// Selects a row; the log shows the commits of a branch, of every branch for a node.

@@ -15,6 +15,7 @@ mod log;
 mod look_c;
 mod network;
 mod push;
+mod remotes;
 mod repository;
 mod review;
 mod review_c;

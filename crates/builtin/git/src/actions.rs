@@ -156,6 +156,15 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     command: crate::conflicts::ABORT.into(),
                 }]
             }
+            // G50: what makes the action possible.
+            "git.no-remote" => vec![NotificationAction {
+                title_key: "remotes.add".into(),
+                command: crate::remotes::ADD.into(),
+            }],
+            id if id.starts_with("git.no-repository-") => vec![NotificationAction {
+                title_key: "commands.create-repository".into(),
+                command: crate::remotes::CREATE_REPOSITORY.into(),
+            }],
             _ => Vec::new(),
         };
         contributions.push(
@@ -763,6 +772,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.push_command(&command, &args).await {
                         return done;
                     }
+                    // The remotes and a new repository (G50).
+                    if let Some(done) = self.remotes_command(&command, &args).await {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;
@@ -815,6 +828,9 @@ impl PickListHandler for Git {
                         return items;
                     }
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.remotes_items(&list, context.clone()).await {
                         return items;
                     }
                     if let Some(items) = self.push_items(&list).await {

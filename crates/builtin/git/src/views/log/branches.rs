@@ -422,14 +422,17 @@ fn branch(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look
         }))
 }
 
-/// The menu of the selected branch or tag, or of HEAD; a group and a folder have none.
+/// The menu of the selected branch or tag, of HEAD, of a remote or of the group Remote; another group and a folder have
+/// none.
 fn menu(log: &Log) -> Vec<MenuLine> {
     let given = log.given.borrow();
-    let Some((of, name, current)) = log.refs.borrow().menu_of_selected() else {
-        return Vec::new();
+    let refs = log.refs.borrow();
+    let lines = match (refs.menu_of_selected(), refs.remote_of_selected()) {
+        (Some((of, name, current)), _) => actions::menu(of, &name, &current),
+        (None, Some(is_a_remote)) => crate::remotes::menu(is_a_remote),
+        (None, None) => return Vec::new(),
     };
-    let lines = actions::menu(of, &name, &current).into_iter();
-    let lines = lines.map(|line| match line {
+    let lines = lines.into_iter().map(|line| match line {
         actions::Line::Separator => MenuLine::Separator,
         actions::Line::Item {
             command,
