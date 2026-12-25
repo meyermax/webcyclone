@@ -75,7 +75,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
         return Vec::new();
     }
     let text = &tab.edit.text;
-    let at = tab.edit.selection_range().1;
+    let at = tab.edit.focus;
     let Some(table) = tables::at(text, at) else {
         return Vec::new();
     };
