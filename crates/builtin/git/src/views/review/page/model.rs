@@ -183,6 +183,12 @@ impl Model {
         self.place.is_some() && self.project().is_none()
     }
 
+    /// Whether it is the person themself.
+    pub(super) fn is_me(&self, person: u64) -> bool {
+        let me = self.project().map(|project| project.account.person.id);
+        me == Some(person)
+    }
+
     pub(super) fn find_the_place(&mut self, source: &dyn ReviewSource) {
         self.placing = Some(source.place());
     }
