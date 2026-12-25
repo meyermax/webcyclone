@@ -816,7 +816,8 @@ fn u10_the_commands_take_all_the_selected_rows() {
     window.choose("src/a/deep.ts", "project-tree.copy-relative-path");
     let clipboard = window.clipboard.clone();
     wait_until(&mut window.rt, "the paths on the clipboard", |_| {
-        clipboard.text().as_deref() == Some("src/a/deep.ts\nsrc/a/util.ts")
+        let text = clipboard.text();
+        text.is_some_and(|text| text.as_str() == "src/a/deep.ts\nsrc/a/util.ts")
     });
 
     press_keys(&mut window.rt, "cmd-x");
