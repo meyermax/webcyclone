@@ -1832,7 +1832,7 @@ impl Terminal {
     fn tab_strip(&self, look: &Look, state: &Rc<RefCell<Terminal>>) -> El {
         let style = TextStyle::new(UI_TEXT_SIZE, 400.);
         let front = self.front();
-        let tabs = self.groups.iter().enumerate().filter_map(|(at, group)| {
+        let tabs = self.groups.iter().enumerate().map(|(at, group)| {
             let is_active = Some(at) == front;
             let (id, last, panes) = (group.id, group.last, group.place.panes());
             let of_the_tab = || self.tabs.iter().filter(|tab| panes.contains(&tab.id));
@@ -1906,7 +1906,7 @@ impl Terminal {
             if is_active {
                 tab_element = tab_element.fill(look.selected_row());
             }
-            Some(tab_element)
+            tab_element
         });
         let new_state = state.clone();
         let new_tab = el()

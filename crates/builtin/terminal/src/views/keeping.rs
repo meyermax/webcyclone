@@ -202,8 +202,8 @@ impl Terminal {
         let terminals: Vec<_> = terminals.collect();
         let is_kept = |id: &usize| terminals.iter().any(|terminal| terminal.id == *id);
         let tabs = self.groups.iter().filter_map(|group| {
-            let others = group.place.panes().into_iter().filter(|id| !is_kept(id));
-            let place = others.fold(Some(group.place.clone()), |place, id| place?.without(id))?;
+            let mut others = group.place.panes().into_iter().filter(|id| !is_kept(id));
+            let place = others.try_fold(group.place.clone(), |place, id| place.without(id))?;
             let panes = place.panes();
             Some(KeptTab {
                 id: group.id,
