@@ -80,6 +80,8 @@ pub struct Startup {
     pub open_file: OpenFile,
     /// How the system shows that long work ended. The tests show nothing.
     pub signal: Signal,
+    /// How a link that a plugin gives opens in the browser; `None`: with the program of the system. The tests open none.
+    pub system: Option<SystemService>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
     pub shared: Option<Shared>,
 }
@@ -170,6 +172,7 @@ impl Startup {
                 let _ = webcyclone_core::open_with_the_system(file, project);
             }),
             signal: signals::of_the_system(),
+            system: None,
             shared: None,
         }
     }
@@ -316,6 +319,7 @@ pub fn open(
         reveal,
         open_file,
         signal,
+        system,
         shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
@@ -449,7 +453,7 @@ pub fn open(
         documents: Arc::new(documents.clone()),
         processes: Arc::new(processes.clone()),
         downloads: Arc::new(downloads),
-        system: Arc::new(SystemService::new(project_paths.clone())),
+        system: Arc::new(system.unwrap_or_else(|| SystemService::new(project_paths.clone()))),
         native_views: view_tabs,
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,

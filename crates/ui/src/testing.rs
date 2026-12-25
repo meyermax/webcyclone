@@ -23,7 +23,7 @@ use std::{
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use tempfile::TempDir;
-use webcyclone_core::{Fetch, Keys, Paths, UserPath, testing::secrets_in_memory};
+use webcyclone_core::{Fetch, Keys, Paths, SystemService, UserPath, testing::secrets_in_memory};
 
 use crate::{
     menus::Line,
@@ -45,6 +45,7 @@ pub struct TestProject {
     revealed: Arc<Mutex<Vec<PathBuf>>>,
     /// What would open in the applications of the system.
     opened: Arc<Mutex<Vec<PathBuf>>>,
+    links: Arc<Mutex<Vec<String>>>,
 }
 
 impl Default for TestProject {
@@ -69,6 +70,7 @@ impl TestProject {
             register_plugins_with_views: |_, _| (Vec::new(), Vec::new()),
             revealed: Arc::default(),
             opened: Arc::default(),
+            links: Arc::default(),
         }
     }
 
@@ -82,6 +84,12 @@ impl TestProject {
     pub fn opened_outside(&self) -> Vec<PathBuf> {
         let opened = self.opened.lock();
         opened.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The links that the plugins opened in the browser so far; the tests open none.
+    pub fn links(&self) -> Vec<String> {
+        let links = self.links.lock();
+        links.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// With the plugins of a build: `webcyclone_app::register_builtin_plugins` in the tests of the application.
@@ -124,6 +132,7 @@ impl TestProject {
     /// pool of the process.
     pub fn startup(&self) -> Startup {
         let (revealed, opened) = (self.revealed.clone(), self.opened.clone());
+        let links = self.links.clone();
         let reveal = move |file: &Path| {
             let mut revealed = revealed.lock().unwrap_or_else(PoisonError::into_inner);
             revealed.push(file.to_owned());
@@ -145,6 +154,11 @@ impl TestProject {
                 opened.push(file.to_owned());
             }),
             signal: Arc::new(|_| {}),
+            system: Some(SystemService::with_opener(move |link| {
+                let mut links = links.lock().unwrap_or_else(PoisonError::into_inner);
+                links.push(link.to_owned());
+                Ok(())
+            })),
             shared: None,
         }
     }
@@ -567,6 +581,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         reveal: Some(Arc::new(|_: &Path| Ok(()))),
         open_file: Arc::new(|_, _| {}),
         signal: Arc::new(|_| {}),
+        system: Some(SystemService::with_opener(|_| Ok(()))),
         shared: None,
     }
 }
