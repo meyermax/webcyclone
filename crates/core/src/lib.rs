@@ -71,6 +71,7 @@ mod syntax;
 mod system;
 mod system_programs;
 mod terminals;
+pub mod test_runs;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod trust;

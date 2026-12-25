@@ -182,6 +182,9 @@ const CHANGES_AN_ISSUE: &str =
 const SET_A_TASK: &str = "git.task-set with `what`, which is from or step, and `value`";
 const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
+/// The commands of the plugin `tests`: an agent has the terminal, where it reads the output too.
+const RUNS_TESTS: &str = "runs the tests of the project in the window of the person";
+const RUN_THE_TESTS: &str = "run the tests yourself, with the framework that package.json names";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const BROWSER: &str = "opens a page in the browser of the person";
@@ -529,6 +532,19 @@ pub const CLOSED: &[Closed] = &[
     asks("git.open-issue-of-revision", BROWSER, GIVE_THE_ADDRESS),
     asks("git.open-revision-in-browser", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
+    // The tests of the project in the window of the person (docs/decisions/0204).
+    asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-row", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.cover-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.cover-row", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun-failed", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun-selected", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.update-snapshots", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.toggle-auto-test", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.stop", "stops the tests that the person runs", ASK),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),

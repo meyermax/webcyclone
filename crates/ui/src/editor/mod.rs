@@ -152,6 +152,10 @@ pub mod debugger;
 
 pub mod todo;
 
+// --- The plugin `tests`.
+
+pub mod test_runs;
+
 // --- The plugin `packages`.
 
 pub mod packages;

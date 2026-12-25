@@ -163,6 +163,18 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.open-issue-of-revision` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.open-revision-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
+| `tests.run-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.run-file` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.run-all` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.run-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.cover-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.cover-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.rerun` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.rerun-failed` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.rerun-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.update-snapshots` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.toggle-auto-test` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
+| `tests.stop` | stops the tests that the person runs | ask the person to do it in WebCyclone |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
