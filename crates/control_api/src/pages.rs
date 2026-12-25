@@ -121,6 +121,7 @@ fn area_title(area: &str) -> &'static str {
         "contract" => "The extension points (`contract.*`)",
         "contribution" => "Contributions of `plugin.toml`",
         "control" => "The control API itself",
+        "debugger" => "The debugger of Node.js",
         "decorations" => "Decorations",
         "diagnostics" => "Diagnostics",
         "dialogs" => "Dialogs and questions to the person",
