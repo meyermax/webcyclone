@@ -84,6 +84,7 @@
                               "states": [
                                 "unselected"
                               ],
+                              "description": "export class Circle implements Shape",
                               "key": "palette-row-0",
                               "name": "Circle",
                               "position": 1,
@@ -97,6 +98,7 @@
                               "states": [
                                 "selected"
                               ],
+                              "description": "area(): number",
                               "key": "palette-row-1",
                               "name": "area (): number",
                               "position": 2,
@@ -110,6 +112,7 @@
                               "states": [
                                 "unselected"
                               ],
+                              "description": "export class Square implements Shape",
                               "key": "palette-row-2",
                               "name": "Square",
                               "position": 3,
@@ -123,6 +126,7 @@
                               "states": [
                                 "unselected"
                               ],
+                              "description": "area(): number",
                               "key": "palette-row-3",
                               "name": "area (): number",
                               "position": 4,

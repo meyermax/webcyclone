@@ -16,6 +16,8 @@ use crate::{
     testing::{click, press_keys},
 };
 
+mod of_row;
+
 const TEXT: &str = "\n\nrun(name);\n";
 
 /// A file whose fortieth line declares the function `run` in five lines.
@@ -208,6 +210,7 @@ fn n4_the_popup_goes_when_the_place_is_another_one() {
         range: 2..5,
         name: "run".into(),
         places: open.places().to_vec(),
+        row: None,
         is_first: false,
         is_last: true,
     };

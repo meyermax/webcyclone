@@ -16,8 +16,8 @@ use crate::{
         code_view::menu::{item_key, opened},
         language::{
             hierarchy::{
-                BASE_ON_THIS, CALLS, EXPAND_ALL, REFRESH, SHOW_IN_EDITOR, TYPES, VIEW_OPTIONS,
-                WINDOW,
+                BASE_ON_THIS, CALLS, EXPAND_ALL, IMPORTS, REFRESH, SHOW_IN_EDITOR, TYPES,
+                VIEW_OPTIONS, WINDOW,
             },
             sample::{Answers, SampleLanguage},
         },
@@ -325,4 +325,46 @@ fn n28_nothing_at_the_caret() {
     wait_until(&mut rt, "another note", |s| {
         s.editor.language.tools.note() == Some(expected)
     });
+}
+
+/// N54, NV-191, RN-126: Import Hierarchy of the file in front, or of a row of the window Project: what it imports and,
+/// from the other side, who imports it. A file from elsewhere has none.
+#[test]
+fn n54_nv191_the_imports_of_a_file() {
+    const MAIN: &str = "\
+import { useState } from 'react';
+import { size } from './a';
+import type { Shop } from './a';
+import './none';
+";
+    let project = TestProject::new()
+        .file(FILE, "import { main } from './main';\n")
+        .file(OTHER, CALLER)
+        .file("src/main.ts", MAIN);
+    let mut rt = window(&project);
+    open(&mut rt, "src/main.ts");
+    ran(&mut rt, IMPORTS, Vec::new());
+    wait_for_rows(&mut rt, &["main.ts", "  react", "  a.ts", "  ./none"]);
+    assert_eq!(tabs(&rt), ["Imports of main.ts"]);
+    assert!(rt.state.shell.places.has_focus(WINDOW));
+    // The circle ends where it closes.
+    ran(&mut rt, EXPAND_ALL, Vec::new());
+    let rows = ["main.ts", "  react", "  a.ts", "    main.ts", "  ./none"];
+    wait_for_rows(&mut rt, &rows);
+
+    ran(&mut rt, IMPORTS, vec![Argument::new("element", FILE)]);
+    wait_for_rows(&mut rt, &["a.ts", "  main.ts"]);
+    choose(&mut rt, "Files That Import It");
+    wait_for_rows(&mut rt, &["a.ts", "  b.ts", "  main.ts"]);
+    assert_eq!(tabs(&rt), ["Importers of a.ts"]);
+    // Refresh reads the files again.
+    fs::write(project.root().join(OTHER), "function draw() {}\n").unwrap();
+    ran(&mut rt, REFRESH, Vec::new());
+    wait_for_rows(&mut rt, &["a.ts", "  main.ts"]);
+
+    let args = vec![Argument::new("element", "/etc/hosts")];
+    ran(&mut rt, IMPORTS, args);
+    let note = rt.state.editor.language.tools.note();
+    assert_eq!(note, Some("/etc/hosts is not in the project"));
+    assert_eq!(tabs(&rt), ["Importers of a.ts"]);
 }

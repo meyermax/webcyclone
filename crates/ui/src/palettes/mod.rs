@@ -313,6 +313,8 @@ pub struct Decor {
     pub is_on: Option<bool>,
     /// The code under the name of a place.
     pub code: Option<std::rc::Rc<locations::Piece>>,
+    /// The state, the lock and the declaration of a symbol (NV-86).
+    pub(crate) signs: Option<navigation::signs::Signs>,
 }
 
 /// What choosing a row does.
