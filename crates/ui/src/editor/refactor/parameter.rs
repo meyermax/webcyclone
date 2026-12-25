@@ -4,10 +4,13 @@
 use std::ops::Range;
 
 use super::{
-    code::{Code, DECLARED, Draft, Refused},
+    code::{Code, DECLARED, Draft, NAME, Refused},
     expressions::{put_the_name, text_at, without_parentheses},
 };
-use crate::editor::syntax::{Id, Kind, Role, names::Declares};
+use crate::editor::{
+    syntax::{Id, Kind, Role, names::Declares},
+    typing::jsdoc,
+};
 
 /// The function that gets the parameter: the first one around the value that is called by a name; without one the first
 /// one around.
@@ -18,17 +21,38 @@ pub fn function_of(code: &Code, value: Id) -> Option<Id> {
             .around(value)
             .filter(|id| syntax.kind(*id).is_a_function())
     };
-    let has_a_name = |function: &Id| match syntax.kind(*function) {
+    functions()
+        .find(|function| has_a_name(code, *function))
+        .or_else(|| functions().next())
+}
+
+/// Whether a function is called by a name.
+fn has_a_name(code: &Code, function: Id) -> bool {
+    let syntax = &code.syntax;
+    match syntax.kind(function) {
         Kind::Method => true,
-        Kind::Function if syntax.child(*function, Role::Name).is_some() => true,
-        _ => syntax.parent(*function).is_some_and(|around| {
+        Kind::Function if syntax.child(function, Role::Name).is_some() => true,
+        _ => syntax.parent(function).is_some_and(|around| {
             matches!(
                 syntax.kind(around),
                 Kind::Declarator | Kind::Field | Kind::Property
-            ) && syntax.role(*function) == Role::Value
+            ) && syntax.role(function) == Role::Value
         }),
-    };
-    functions().find(has_a_name).or_else(|| functions().next())
+    }
+}
+
+/// What [`introduced`] made, with the parameter in the documentation of the function; `None`: it has no name that a
+/// documentation is for.
+pub fn documented(code: &Code, value: Id, made: &Draft, language: &str) -> Option<Draft> {
+    let function = function_of(code, value).filter(|function| has_a_name(code, *function))?;
+    let parameters = code.syntax.child(function, Role::Parameters)?;
+    let at = code.syntax.range(parameters).start;
+    let edits = jsdoc::with_a_parameter(&code.text, at, language, &NAME.to_string())?;
+    let mut draft = made.clone();
+    for (range, text) in edits {
+        draft.put(range, text);
+    }
+    Some(draft)
 }
 
 /// The edits that make a parameter of `value` for all of `places`.
