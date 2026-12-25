@@ -767,6 +767,18 @@
                                               "role": "button"
                                             },
                                             {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "states": [
+                                                "unchecked"
+                                              ],
+                                              "key": "git.diff-by-lines",
+                                              "name": "Split Chunks into Smaller Parts",
+                                              "role": "button"
+                                            },
+                                            {
                                               "role": "label",
                                               "key": "diff-differences",
                                               "name": "1 difference, 1 included"
