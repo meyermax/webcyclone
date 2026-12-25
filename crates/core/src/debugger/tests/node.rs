@@ -274,7 +274,7 @@ console.log(JSON.stringify(look('x')));
     };
     assert_eq!(shown("first"), ("x".into(), String::new()));
     assert_eq!(shown("map"), ("Map(1)".into(), r#"{"a" => 1}"#.into()));
-    assert_eq!(shown("item").1, "{n: 3}");
+    assert_eq!(shown("item").1, "{#secret: 1, n: 3}");
     let of = |name: &str| {
         let found = variables.iter().find(|it| it.name == name);
         object_of(found.unwrap().value.as_ref().unwrap())
