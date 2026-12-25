@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 21] = [
+const NOT_PROGRAMS: [(&str, &str); 22] = [
     (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
@@ -905,6 +905,10 @@ const NOT_PROGRAMS: [(&str, &str); 21] = [
     (
         "ui.hidden-status-widgets",
         "the items that the status bar does not show (U57)",
+    ),
+    (
+        "ui.quiet-notifications",
+        "the kinds of notifications that have no card (U40)",
     ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
 ];

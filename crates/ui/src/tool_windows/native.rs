@@ -37,7 +37,7 @@ use crate::{
     editor::Editor,
     key_contexts,
     project::Project,
-    shell::{Focus, frame::place_key},
+    shell::{Focus, frame::slot_key},
     window::State,
 };
 
@@ -213,13 +213,13 @@ pub(super) fn focus_inside(s: &State, shown: &[String], tx: &mut Tx) {
     let Some(id) = shown.iter().find(|id| s.shell.places.has_focus(id)) else {
         return;
     };
-    let Some(place) = s.shell.places.window(id) else {
+    let Some(slot) = s.shell.places.slot_of(id) else {
         return;
     };
     let content = content_key(id);
     let outside = tx
         .focused()
-        .is_some_and(|key| key == content || key == place_key(place.dock));
+        .is_some_and(|key| key == content || key == slot_key(slot));
     // A menu of the window has its keys while it is open.
     if !outside || s.tool_windows.menu(id).is_some() {
         return;

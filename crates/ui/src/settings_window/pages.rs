@@ -171,7 +171,15 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "appearance",
         &[
-            ("", &["ui.theme", "ui.zoom", "ui.project-gradient"]),
+            (
+                "",
+                &[
+                    "ui.theme",
+                    "ui.zoom",
+                    "ui.compact-mode",
+                    "ui.project-gradient",
+                ],
+            ),
             (
                 "presentation",
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
@@ -184,6 +192,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "ui.navigation-bar",
                 ],
             ),
+            ("notifications", &["ui.quiet-notifications"]),
             // The trees of the tool windows, and the one of the project (U7).
             ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
             (
@@ -646,6 +655,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "agents" => t!("settings_groups.agents"),
         "status-bar" => t!("settings_groups.status_bar"),
         "presentation" => t!("settings_groups.presentation"),
+        "notifications" => t!("settings_groups.notifications"),
         "tree-views" => t!("settings_groups.tree_views"),
         "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),
@@ -679,7 +689,11 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 }
 
 /// The settings that count in the file of the person only: a file of a project says nothing about them.
-const ONLY_YOURS: &[&str] = &["app.reopen-projects", "app.control-api"];
+const ONLY_YOURS: &[&str] = &[
+    "app.reopen-projects",
+    "app.control-api",
+    "ui.quiet-notifications",
+];
 
 pub fn is_only_yours(key: &str) -> bool {
     ONLY_YOURS.contains(&key)

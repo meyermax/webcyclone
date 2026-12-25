@@ -1022,6 +1022,8 @@ fn ru6_ui19_more_tool_windows_lists_every_window_and_shows_the_chosen_one() {
             // The window of the plugin `todo` (N40).
             "TODO",
             "Test.bottom-toggle",
+            // The window of the plugin `ui` (U12).
+            "Notifications",
             "Test.right-toggle"
         ]
     );

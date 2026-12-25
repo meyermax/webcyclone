@@ -45,7 +45,7 @@
 ## Соседям
 
 - **Rune.** У `WindowHandle` есть `merge_all_windows()` и `toggle_tab_bar()`. Для Move Tab to New Window и Show All Tabs нужны `moveTabToNewWindow:` и `toggleTabOverview:` из AppKit. Поле с текстом не считает щелчки с Shift (`InputPress::clicks` всегда 1): окно считает их само (`palettes/keys.rs`, `Clicks`).
-- **E1** (`u-windows`): в меню View → Tool Windows нет окна Notifications, оно появится вместе с U12. Пункты окон берутся из реестра сами.
+- **E1** (`u-windows`): окно Notifications встало в меню View → Tool Windows само, пункты окон берутся из реестра. Раскладки окон (U26), Maximize (U3) и Compact Mode (U14) я добавил в меню Window и View при слиянии.
 - **E1** (`shell/status_bar.rs`, `shell/frame.rs`): в строке состояния слева стоит панель навигации, под верхней полосой она отнимает у карточек 28 точек (`navigation_bar::height`).
 - **E5** (`editor/code_view/breadcrumbs.rs`): добавлены `parts` — все именованные части файла по порядку — и открыт `go`.
 - **Станция `source`** (`editor/source/bulk.rs`): добавлена `files_of` — все файлы папки, кроме тех, что исключает git.

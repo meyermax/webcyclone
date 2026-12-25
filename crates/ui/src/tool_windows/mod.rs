@@ -46,7 +46,7 @@ pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
-pub use menu::{NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
+pub use menu::{MOVE_TO, NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
 pub(crate) use menu::{
     contributions as list_of_new, lines as lines_of_the_menu, on_key as key_of_the_menu, open_list,
     overlay as menus_of_a_view,
@@ -368,6 +368,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     };
     let shown = s.shell.shown.clone();
+    let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
@@ -442,7 +443,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     // The tables in sight ask for the pages around the rows in sight.
     for panel in tool_windows.panels.values_mut() {
-        changed |= table_view::follow_scroll(panel, &requester);
+        changed |= table_view::follow_scroll(panel, &requester, row_height);
     }
     // The commands the handlers of the plugins pass to their views, and what the views learnt on their threads.
     let places = &s.shell.places;
