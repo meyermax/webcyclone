@@ -19,7 +19,10 @@ use super::{
     Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, TextFilter,
     graph::Layout,
 };
-use crate::repository::{Read, ReadError};
+use crate::{
+    repository::{Read, ReadError},
+    signatures::is_signed,
+};
 
 /// The rows of the first part: what fills the window at once.
 pub const FIRST_PART: usize = 100;
@@ -170,7 +173,8 @@ pub fn read(
             }
             let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
             let subject = subject.to_str_lossy().into_owned().into_boxed_str();
-            if let Some(part) = reader.take(info.id, &parents, name, time, subject) {
+            let signed = is_signed(&decoded);
+            if let Some(part) = reader.take(info.id, &parents, name, time, subject, signed) {
                 feed.send(Fed::Part(part));
             }
         }
@@ -420,6 +424,7 @@ impl Reader {
         name: String,
         time: i64,
         subject: Box<str>,
+        signed: bool,
     ) -> Option<Part> {
         if !self.flat {
             let key = self.keys.remove(&id).unwrap_or_else(|| {
@@ -440,6 +445,7 @@ impl Reader {
             author,
             time,
             merge: parents.len() > 1,
+            signed,
         });
         if self.rows.len() < self.size {
             return None;
@@ -495,7 +501,7 @@ mod tests {
             let this = id(index as u32);
             let author = format!("author {}", index % 3);
             reader.saw(&author);
-            parts.extend(reader.take(this, &parents, author, index as i64, "s".into()));
+            parts.extend(reader.take(this, &parents, author, index as i64, "s".into(), false));
         }
         parts.extend(reader.rest());
         let sizes: Vec<usize> = parts.iter().map(|part| part.commits.len()).collect();
@@ -523,7 +529,7 @@ mod tests {
             reader.saw(author);
             if selection.takes(&this, author, *time, (*message).into()) {
                 let subject = message.lines().next().unwrap_or_default().into();
-                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject));
+                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject, false));
             }
         }
         parts.extend(reader.rest());

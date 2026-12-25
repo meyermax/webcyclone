@@ -79,6 +79,8 @@ push-rejected-rebase = "Rebase and Push the Rejected Commits"
 push-rejected-merge = "Merge and Push the Rejected Commits"
 push-rejected-force = "Force Push the Rejected Commits…"
 create-repository = "Create Git Repository"
+configure-gpg-key = "Configure GPG Key…"
+gpg-key-chosen = "Sign the Commits with a Key"
 unshallow = "Get the Whole History"
 manage-remotes = "Manage Remotes…"
 remote-add = "Add Remote…"
@@ -331,6 +333,7 @@ unshallow = "Downloading the whole history…"
 remote-add = "Adding the remote %{remote}…"
 remote-change = "Changing the remote %{remote}…"
 remote-remove = "Removing the remote %{remote}…"
+sign = "Changing how the commits are signed…"
 rename = "Renaming %{branch}…"
 
 # What came of an operation.
@@ -782,6 +785,26 @@ rename = "Rename…"
 delete = "Delete"
 
 # The tab Log of the window Git (GIT-6): the list of the commits, its bar and the panel of the selected commit.
+# What the signatures of the commits are worth, and the key that signs (G56, GT-174).
+[signatures]
+verified = "Verified"
+unverified = "Unverified"
+bad = "Bad"
+verified-by = "Verified: signed by %{signer}"
+unverified-by = "Unverified: signed by %{signer}. The key is not trusted, is out of date, or is not here"
+unverified-by-nobody = "Unverified: the signature cannot be checked here"
+bad-by = "Bad signature of %{signer}: the commit was changed after it was signed, or the key was revoked"
+title = "Sign Commits with GPG Key"
+filter = "Name, address or id of a key"
+none = "Do not sign"
+in-use = "In use"
+others = "Other"
+no-repository = "The commits of a project are signed in its Git repository, and this project has none"
+no-keys = "gpg has no secret key that can sign. Create one in a terminal with `gpg --full-generate-key`"
+no-program = "gpg is not found. Install it, or name it in the configuration of Git: git config --global gpg.program"
+signs = "Git signs the commits of this repository with the key %{key}"
+signs-not = "Git does not sign the commits of this repository"
+
 [log]
 no-repository = "The project is not in a Git repository"
 failed = "The log could not be read: %{reason}"

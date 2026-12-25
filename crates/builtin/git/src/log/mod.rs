@@ -37,6 +37,8 @@ use webcyclone_plugin_api::BoxFuture;
 pub use details::{ChangeKind, ChangedFile, Details};
 use graph::Graph;
 
+use crate::signatures::Signatures;
+
 /// The log as the plugin reads it, for the window and the tests.
 pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
     Arc::new(source::GitLog(git.clone()))
@@ -172,6 +174,8 @@ pub struct Commit {
     pub time: i64,
     /// It has more than one parent: the row writes it muted (UI-26).
     pub merge: bool,
+    /// It has a signature; what that is worth is asked of git (G56).
+    pub signed: bool,
 }
 
 /// What a reference is, for its label in the list.
@@ -280,6 +284,11 @@ pub trait LogSource: Send + Sync {
 
     /// The details of a commit.
     fn details(&self, commit: ObjectId) -> BoxFuture<'static, Result<Details, String>>;
+
+    /// What the signatures of these commits are worth, which takes a start of gpg for each (G56).
+    fn signatures(&self, _commits: Vec<ObjectId>) -> BoxFuture<'static, Signatures> {
+        Box::pin(async { Signatures::new() })
+    }
 
     /// What the commands of the plugin tell the view.
     fn state(&self) -> &Arc<LogState>;

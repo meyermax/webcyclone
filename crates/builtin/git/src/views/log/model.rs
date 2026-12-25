@@ -10,7 +10,12 @@
 //! - **Show Commit** (an annotation, a hash of a text) selects a commit once it is read; when the filter leaves it out,
 //!   the filters go.
 
-use std::{collections::HashSet, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    sync::Arc,
+};
 
 use webcyclone_plugin_api::BoxFuture;
 
@@ -19,9 +24,12 @@ use super::{
     COMMIT_ROW, FILE_ROW,
     tree::{TreeRow, tree_of, visible_rows},
 };
-use crate::log::{
-    ChangeKind, ChangedFile, Commit, Details, Fed, Filter, Label, LogSource, News, ObjectId, Part,
-    Reading, References, Zone, graph::Graph,
+use crate::{
+    log::{
+        ChangeKind, ChangedFile, Commit, Details, Fed, Filter, Label, LogSource, News, ObjectId,
+        Part, Reading, References, Zone, graph::Graph,
+    },
+    signatures::{AT_ONCE, Signature, Signatures},
 };
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
@@ -131,6 +139,16 @@ impl Shown {
     }
 }
 
+/// The signatures of the commits (G56).
+#[derive(Default)]
+struct Signed {
+    /// `None`: git says nothing of it.
+    known: HashMap<ObjectId, Option<Signature>>,
+    /// The commits that were drawn and are not known.
+    asked: RefCell<Vec<ObjectId>>,
+    checking: Option<(Vec<ObjectId>, BoxFuture<'static, Signatures>)>,
+}
+
 pub(super) struct Model {
     source: Arc<dyn LogSource>,
     alarm: Arc<Alarm>,
@@ -140,6 +158,7 @@ pub(super) struct Model {
     reading: Option<Reading>,
     looking: Option<BoxFuture<'static, Option<Arc<References>>>>,
     loading: Option<(ObjectId, BoxFuture<'static, Result<Details, String>>)>,
+    signatures: Signed,
     pub(super) zone: Option<Zone>,
     pub(super) selected: Option<usize>,
     /// The commit that was selected under another filter: selected again if the new list has it.
@@ -171,6 +190,7 @@ impl Model {
             reading: None,
             looking: None,
             loading: None,
+            signatures: Signed::default(),
             zone: None,
             selected: None,
             before: None,
@@ -249,7 +269,8 @@ impl Model {
         let read = self.look_at_the_reading();
         let refs = self.look_at_the_references();
         let details = self.look_at_the_details();
-        read || refs || details
+        let signatures = self.look_at_the_signatures();
+        read || refs || details || signatures
     }
 
     fn look_at_the_reading(&mut self) -> bool {
@@ -489,6 +510,53 @@ impl Model {
         // The details of the commit before are dropped with what waited for them.
         self.loading = Some((id, self.source.details(id)));
         self.alarm.ring();
+    }
+
+    /// What the signature of a commit is worth, once git said it. The commits that are drawn ask for it (G56).
+    pub(super) fn signature(&self, commit: &Commit) -> Option<&Signature> {
+        if !commit.signed {
+            return None;
+        }
+        if let Some(known) = self.signatures.known.get(&commit.id) {
+            return known.as_ref();
+        }
+        let mut asked = self.signatures.asked.borrow_mut();
+        if !asked.contains(&commit.id) {
+            asked.push(commit.id);
+            self.alarm.ring();
+        }
+        None
+    }
+
+    /// Asks for the signatures of the rows drawn last, some at a time. The ones that git says nothing of are not asked
+    /// for again.
+    fn look_at_the_signatures(&mut self) -> bool {
+        let mut changed = false;
+        if let Some((commits, checking)) = &mut self.signatures.checking {
+            let Some(mut found) = self.alarm.look(checking.as_mut()) else {
+                return false;
+            };
+            for commit in std::mem::take(commits) {
+                let signature = found.remove(&commit);
+                self.signatures.known.insert(commit, signature);
+            }
+            self.signatures.checking = None;
+            self.version += 1;
+            self.files_version += 1;
+            changed = true;
+        }
+        let asked = self.signatures.asked.get_mut();
+        asked.retain(|commit| !self.signatures.known.contains_key(commit));
+        if !asked.is_empty() {
+            // The rows drawn last are the ones in sight.
+            let first = asked.len().saturating_sub(AT_ONCE);
+            let commits = asked.split_off(first);
+            asked.clear();
+            let checking = self.source.signatures(commits.clone());
+            self.signatures.checking = Some((commits, checking));
+            self.alarm.ring();
+        }
+        changed
     }
 
     fn look_at_the_details(&mut self) -> bool {

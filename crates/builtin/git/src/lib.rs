@@ -91,6 +91,8 @@ pub mod repository;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
 pub mod shelf;
+// The signatures of the commits (G56, docs/decisions/0199).
+pub mod signatures;
 pub mod stash;
 mod status;
 pub mod views;
@@ -294,6 +296,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(push::rejected::contributions());
     // The remotes, a new repository, the rest of a short history (G50).
     contributions.extend(remotes::contributions());
+    contributions.extend(signatures::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions

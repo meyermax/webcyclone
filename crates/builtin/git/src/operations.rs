@@ -121,6 +121,8 @@ pub enum Operation {
     Conflict(crate::conflicts::Step),
     /// The remotes, a new repository, the rest of a short history (G50, `crate::remotes`).
     Remote(crate::remotes::Step),
+    /// The commits are signed with this key from now on, or are not signed (G56, `crate::signatures`).
+    Sign(Option<String>),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -188,6 +190,7 @@ impl Operation {
             | Self::Rename { .. }
             | Self::Commit(_)
             | Self::Remote(_)
+            | Self::Sign(_)
             | Self::RepairIndex => false,
         }
     }
@@ -217,6 +220,7 @@ impl Operation {
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
             Self::Remote(step) => step.message(),
+            Self::Sign(_) => Message::new("progress.sign"),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
@@ -757,6 +761,7 @@ impl Git {
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::Remote(step) => self.remote_operate(operation, step).await,
+            Operation::Sign(key) => self.sign_with(operation, key.as_deref()).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
     }

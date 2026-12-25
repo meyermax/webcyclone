@@ -30,6 +30,7 @@ use crate::{
         },
         graph::Layout,
     },
+    signatures::{Signature, Signatures, Standing},
     views::{
         GitWindow,
         testing::{
@@ -107,6 +108,9 @@ struct Fake {
     jumped: Mutex<Vec<String>>,
     kept: Mutex<HashMap<String, String>>,
     parents: Mutex<usize>,
+    signatures: Mutex<Signatures>,
+    /// The commits whose signatures were asked for, each time.
+    checked: Mutex<Vec<Vec<ObjectId>>>,
 }
 
 impl Fake {
@@ -122,6 +126,8 @@ impl Fake {
             jumped: Mutex::default(),
             kept: Mutex::default(),
             parents: Mutex::new(1),
+            signatures: Mutex::default(),
+            checked: Mutex::default(),
         })
     }
 
@@ -226,6 +232,12 @@ impl LogSource for Fake {
         })
     }
 
+    fn signatures(&self, commits: Vec<ObjectId>) -> BoxFuture<'static, Signatures> {
+        self.checked.lock().unwrap().push(commits);
+        let signatures = self.signatures.lock().unwrap().clone();
+        Box::pin(async move { signatures })
+    }
+
     fn state(&self) -> &Arc<LogState> {
         &self.state
     }
@@ -300,6 +312,7 @@ fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
             author: 0,
             time: 1_700_000_000 + i64::from(number),
             merge: false,
+            signed: false,
         });
         if commits.len() == size || number + 1 == to {
             let authors = match parts.is_empty() {
@@ -910,6 +923,56 @@ fn rs5_ui26_today_and_yesterday_are_words() {
 }
 
 /// A window of a width whose first commit has a long subject and long labels, after the row of the branches is hidden.
+/// G56, GT-174: a commit with a signature has the sign of what it is worth and the panel says whose it is; one without
+/// is not asked about, one that git says nothing of is asked about once.
+#[test]
+fn g56_gt174_a_commit_says_what_its_signature_is_worth() {
+    let source = Fake::new();
+    let signature = |standing, signer: &str| Signature {
+        standing,
+        signer: signer.into(),
+        key: "AAAA1111".into(),
+    };
+    *source.signatures.lock().unwrap() = HashMap::from([
+        (id(0), signature(Standing::Verified, "Ann")),
+        (id(1), signature(Standing::Unverified, "")),
+        (id(2), signature(Standing::Bad, "Ann")),
+    ]);
+    let mut window = open(&source);
+    source.start(refs(0));
+    let mut part = parts(0, 5, 5).remove(0);
+    for commit in &mut part.commits[..4] {
+        commit.signed = true;
+    }
+    source.give(Fed::Part(part));
+    source.done();
+    window.settle();
+    window.settle();
+    let sign = |window: &Opened, index: usize| {
+        let found = found(&window.rt, &signature_key(index))?;
+        Some((found.text?, found.label?))
+    };
+    let shown = |sign: &str, words: &str| Some((sign.to_owned(), words.to_owned()));
+    assert_eq!(sign(&window, 0), shown("✓", "Verified"));
+    assert_eq!(sign(&window, 1), shown("?", "Unverified"));
+    assert_eq!(sign(&window, 2), shown("✕", "Bad"));
+    assert_eq!(sign(&window, 3), None);
+    assert_eq!(sign(&window, 4), None);
+    let asked = source.checked.lock().unwrap().concat();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(!asked.contains(&id(4)));
+    let texts: Vec<String> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter_map(|it| it.text)
+        .collect();
+    assert!(
+        texts.contains(&"Verified: signed by Ann, AAAA1111".to_owned()),
+        "{texts:?}"
+    );
+}
+
 fn with_long_labels(width: f32) -> Opened {
     let source = Fake::new();
     source.remember(branch_state::HIDDEN_KEY, Some("true".into()));

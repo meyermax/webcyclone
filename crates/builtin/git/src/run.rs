@@ -236,26 +236,30 @@ impl Queue {
 
     /// `<program> --version`; `None` when it does not start or is not `git`.
     async fn version_of(&self, program: &str) -> Option<program::Version> {
-        let mut command = ProcessCommand::new(program, ["--version"]);
-        command.environment = environment(Access::Read, true, &[]);
+        let output = self.output_of(program, &["--version"]).await?;
+        program::Version::parse(&String::from_utf8_lossy(&output))
+    }
+
+    /// What a program that is not run in a repository writes, such as `gpg --list-secret-keys`; `None` when it does not
+    /// start or fails.
+    pub(crate) async fn output_of(&self, program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
+        let mut command = ProcessCommand::new(program, arguments.iter().copied());
+        let extra = lock(&self.environment).clone();
+        command.environment = environment(Access::Read, true, &extra);
         let number = self.processes.start(PROCESS.into(), command).await.ok()?;
         let mut guard = KillOnDrop::new(self.processes.clone(), number, self.dying.clone());
         let _ = self.processes.close_input(number);
         let mut stdout = Vec::new();
         loop {
             match self.processes.read(number).await.ok()? {
-                ProcessOutput::Standard(bytes) if stdout.len() < 4096 => stdout.extend(bytes),
+                ProcessOutput::Standard(bytes) if stdout.len() < SHORT => stdout.extend(bytes),
                 ProcessOutput::Standard(_) | ProcessOutput::Error(_) => {}
                 ProcessOutput::Exited(code) => {
                     guard.ended = true;
-                    if code != Some(0) {
-                        return None;
-                    }
-                    break;
+                    return (code == Some(0)).then_some(stdout);
                 }
             }
         }
-        program::Version::parse(&String::from_utf8_lossy(&stdout))
     }
 
     /// Runs `git` and waits for its end.
@@ -404,6 +408,9 @@ impl Queue {
         }
     }
 }
+
+/// The most that [`Queue::output_of`] keeps of what a program writes.
+const SHORT: usize = 1 << 20;
 
 /// Why the console says a run was ended by the plugin.
 const TOO_MUCH: &str = "it wrote more than the plugin reads, 256 MiB";

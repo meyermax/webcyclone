@@ -25,6 +25,7 @@ use super::{
 use crate::{
     hosting::{COPY_COMMIT, OPEN_COMMIT},
     log::{LabelKind, commands::COPY_REVISION},
+    signatures::{Signature, Standing},
 };
 
 /// The key of the list of the commits: it takes the focus of the window.
@@ -46,6 +47,10 @@ pub fn author_key(index: usize) -> String {
 }
 pub fn date_key(index: usize) -> String {
     format!("git-log-date-{index}")
+}
+
+pub fn signature_key(index: usize) -> String {
+    format!("git-log-signature-{index}")
 }
 
 const AUTHOR: f32 = 150.;
@@ -180,6 +185,22 @@ fn menu(log: &Log) -> Vec<MenuLine> {
 }
 
 impl Drawing {
+    /// What the signature of the commit is worth (G56): a sign with its color, the words over it.
+    fn mark(&self, index: usize, signature: &Signature) -> El {
+        let (sign, color) = match signature.standing {
+            Standing::Verified => ("✓", ColorRole::Success),
+            Standing::Unverified => ("?", ColorRole::Warning),
+            Standing::Bad => ("✕", ColorRole::Error),
+        };
+        text(sign)
+            .key(signature_key(index))
+            .font(TextStyle::new(LABEL_SIZE, 700.))
+            .color(self.look.color(color))
+            .shrink_by(0.)
+            .label(self.given.text(signature.standing.text()))
+            .help(self.given.message(&signature.message()))
+    }
+
     fn row(&self, index: usize) -> El {
         let model = self.log.model.borrow();
         let look = &self.look;
@@ -229,6 +250,9 @@ impl Drawing {
                 plates = plates.child(plate(label.name.clone(), label.kind, look));
             }
             first = first.child(plates);
+        }
+        if let Some(signature) = model.signature(commit) {
+            first = first.child(self.mark(index, signature));
         }
         let author_width = match self.is_narrow {
             true => AUTHOR_IN_NARROW,

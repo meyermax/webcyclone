@@ -776,6 +776,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.remotes_command(&command, &args).await {
                         return done;
                     }
+                    // The keys of the signatures (G56).
+                    if let Some(done) = self.signature_command(&command, &args).await {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;
@@ -831,6 +835,9 @@ impl PickListHandler for Git {
                         return items;
                     }
                     if let Some(items) = self.remotes_items(&list, context.clone()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.signature_items(&list).await {
                         return items;
                     }
                     if let Some(items) = self.push_items(&list).await {

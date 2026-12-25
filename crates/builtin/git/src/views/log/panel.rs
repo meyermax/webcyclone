@@ -289,7 +289,8 @@ fn menu(log: &Log) -> Vec<MenuLine> {
 /// The message of the commit and who made it, under its files.
 fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
     let details = &shown.details;
-    let zone = &log.model.borrow().zone;
+    let model = log.model.borrow();
+    let zone = &model.zone;
     let author = Message::new("log.author")
         .with("author", details.author.as_str())
         .with("email", details.email.as_str())
@@ -298,6 +299,11 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
     if let Some(committer) = &details.committer {
         let committer = Message::new("log.committer").with("committer", committer.as_str());
         lines.push(given.message(&committer));
+    }
+    let commit = model.selected.and_then(|row| model.rows.commits.get(row));
+    let commit = commit.filter(|commit| commit.id == details.id);
+    if let Some(signature) = commit.and_then(|commit| model.signature(commit)) {
+        lines.push(given.message(&signature.message()));
     }
     if details.parents.len() > 1 {
         let parents = details.parents.len().to_string();

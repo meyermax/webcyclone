@@ -9,7 +9,7 @@ use super::{
     ChangedFile, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading, References,
     details, history,
 };
-use crate::{Git, diff::DiffKey, worker};
+use crate::{Git, diff::DiffKey, signatures::Signatures, worker};
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
@@ -100,6 +100,11 @@ impl LogSource for GitLog {
                 Err(worker::Gone) => Err("reading the commit panicked".into()),
             }
         })
+    }
+
+    fn signatures(&self, commits: Vec<ObjectId>) -> BoxFuture<'static, Signatures> {
+        let git = self.0.clone();
+        Box::pin(async move { git.signatures(&commits).await })
     }
 
     fn state(&self) -> &Arc<LogState> {

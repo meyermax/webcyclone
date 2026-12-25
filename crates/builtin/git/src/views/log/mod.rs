@@ -47,7 +47,7 @@ mod tree;
 
 pub use bar::{REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};
-pub use list::{LIST, author_key, commit_key, date_key, labels_key, subject_key};
+pub use list::{LIST, author_key, commit_key, date_key, labels_key, signature_key, subject_key};
 pub use panel::{COPY_ID, FILES, PANEL, file_key, panel_button_key};
 
 use branch_state::BranchState;
