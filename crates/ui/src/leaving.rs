@@ -87,6 +87,7 @@ pub const END: Duration = Duration::from_secs(1);
 /// is written (PL-13). A write that waits for its next try is tried now (docs/decisions/0114).
 pub fn end(s: &mut State) {
     webcyclone_core::writes::finish();
+    crate::tool_windows::closes(&s.tool_windows);
     projects::end(s);
     // The program first: a recording of a plugin is written whole before its project closes.
     let program = s.program.clone().map(|program| program.quit());

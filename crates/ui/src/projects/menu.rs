@@ -119,6 +119,13 @@ pub fn items(of: Of, is_full_screen: bool, keymap: &Keymap) -> Vec<Item> {
             t!("menu.settings").into_owned(),
             of == Of::Project,
         ),
+        // Its answer is a card of the window of a project.
+        command(
+            Place::Application,
+            plugin::CREATE_LAUNCHER,
+            t!("menu.create_launcher").into_owned(),
+            of == Of::Project,
+        ),
         command(
             Place::File,
             plugin::OPEN,
@@ -204,7 +211,7 @@ mod tests {
             Act::FullScreen.id(),
             Act::MergeAll.id(),
         ];
-        let mut all = vec![crate::plugin::OPEN_SETTINGS];
+        let mut all = vec![crate::plugin::OPEN_SETTINGS, plugin::CREATE_LAUNCHER];
         all.extend(of_projects);
         all.insert(7, SHOW_HIDDEN_TABS);
         assert_eq!(enabled(Of::Project), all);

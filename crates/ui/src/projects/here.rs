@@ -7,19 +7,23 @@ use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
 
 use super::{
-    Looks, Mail, Program, WindowKind, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, menu, plugin,
     process::Process,
     session::{
         self, Tab,
         file::{ProjectState, TabPlace, TabPlaces},
     },
-    trust,
+    single, trust,
     waiting::{self, Waiting},
     welcome,
 };
 use crate::{
     bell::{Inbox, forward},
-    editor::{self, splits::layout::Kept},
+    editor::{
+        self,
+        splits::layout::Kept,
+        visits::{self, Visit},
+    },
     leaving::{self, After},
     messages::{Message, MessageKind},
     palettes::{self, Bindings},
@@ -55,10 +59,12 @@ pub struct Here {
     restoring: Option<Inbox<Restored>>,
     /// Tabs of the same project that waited in another window: they open once the ones of this one are open.
     more_tabs: Option<TabPlaces>,
+    /// The files from outside the windows that open once the tabs are there: the last one is in front (U20).
+    files: Vec<Outside>,
+    /// Who waits until the project closes (U49).
+    visits: Vec<Visit>,
     /// The tabs whose files could not be read again because their disk was away: kept for the next run.
     kept: Vec<TabPlace>,
-    /// The files that open once the project of the window is put together (`super::files`).
-    pub(super) files: Vec<String>,
     /// When the window looks how its project is, and when it looked last.
     pub(super) look_at: Option<f64>,
     looked: Option<f64>,
@@ -85,8 +91,9 @@ impl Default for Here {
             follow: None,
             restoring: None,
             more_tabs: None,
-            kept: Vec::new(),
             files: Vec::new(),
+            visits: Vec::new(),
+            kept: Vec::new(),
             look_at: None,
             looked: None,
             let_go: false,
@@ -331,9 +338,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
         read_mail(s, mail, &program, tx);
     }
-    if !s.projects.files.is_empty() {
-        files::open_waiting(s);
-    }
     let tabs = s.projects.restoring.as_ref().map(Inbox::drain);
     for tabs in tabs.into_iter().flatten() {
         s.projects.restoring = None;
@@ -345,6 +349,27 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         && let Some(more) = s.projects.more_tabs.take()
     {
         s.projects.restoring = Some(read_tabs(s, &project, more));
+    }
+    if s.projects.restoring.is_none()
+        && let Some(project) = &s.project
+    {
+        for outside in std::mem::take(&mut s.projects.files) {
+            if outside.against.is_none() {
+                single::stands_alone(&mut s.editor, project, &outside.path);
+            }
+            let against = outside.against.as_ref().map(|old| old.to_string_lossy());
+            let opened = visits::open(
+                &s.editor,
+                &project.runner,
+                &outside.path.to_string_lossy(),
+                outside.place,
+                against.as_deref(),
+                outside.visit,
+            );
+            if let Err(error) = opened {
+                project.messages.command_failed(error);
+            }
+        }
     }
     if s.project.is_none() {
         changed |= without_a_project(s, now, tx);
@@ -425,7 +450,8 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
             // After the ones of this project itself, which may still be on their way.
             s.projects.more_tabs = Some(tabs);
         }
-        Mail::File(name) => s.projects.files.push(name),
+        Mail::Open(outside) => s.projects.files.push(outside),
+        Mail::Visit(visit) => s.projects.visits.push(visit),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -708,7 +734,7 @@ pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut T
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
         plugin::QUIT => tx.request_quit(),
-        plugin::OPEN => files::ask(s.projects.program.clone(), tx),
+        plugin::OPEN => single::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::TRUST_PROJECT => trust::ask(s, tx),
@@ -771,6 +797,7 @@ pub fn before_closing(s: &State) {
 
 /// The window closed: its project ends, and the set keeps how it was left (REL-3).
 pub fn closed(s: &mut State) {
+    s.projects.visits.clear();
     if let Some(program) = s.projects.program.clone() {
         deposit(s, &program);
         program.closed(&s.projects.key);
@@ -779,6 +806,7 @@ pub fn closed(s: &mut State) {
     if !rune::quitting()
         && let Some(project) = s.project.take()
     {
+        crate::tool_windows::closes(&s.tool_windows);
         if s.projects.program.is_none()
             && let Some(behind) = &s.program
         {
@@ -827,6 +855,16 @@ pub(crate) fn quits_again(s: &mut State, tx: &mut Tx) {
 pub(crate) fn stays(s: &State) {
     if let Some(program) = &s.projects.program {
         program.stays();
+    }
+}
+
+/// Opens what a terminal gave the program of this window, with the places of the carets (U20); without any path the
+/// window nearest to the front comes to the front.
+pub fn open_from_outside(s: &State, all: Vec<Outside>) {
+    match &s.projects.program {
+        Some(program) if all.is_empty() => program.reopen(),
+        Some(program) => program.open_from_outside(all),
+        None => {}
     }
 }
 

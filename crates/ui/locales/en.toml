@@ -541,6 +541,7 @@ renamed_fix = "save what is not saved, close the project and open the directory 
 
 [menu]
 settings = "Settings…"
+create_launcher = "Create Command-Line Launcher"
 enter_full_screen = "Enter Full Screen"
 exit_full_screen = "Exit Full Screen"
 merge_all_windows = "Merge All Windows"

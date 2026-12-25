@@ -20,6 +20,8 @@ use regex::{Regex, RegexBuilder};
 pub const LIMIT: usize = 10_000;
 /// While the program writes on, its output is looked through again so often at most.
 pub const INTERVAL: Duration = Duration::from_millis(250);
+/// A look takes a fifth of the time of the task that parses at most.
+const SHARE: u32 = 4;
 /// The rows at the top of the screen that the bar of the search covers: a match under them is not in sight.
 const COVERED: i32 = 2;
 
@@ -112,6 +114,8 @@ pub struct Search {
     /// The output changed since it was looked through.
     is_stale: bool,
     looked: Option<Instant>,
+    /// How long the output waits after a look: a long one is looked through seldom, so that the program is not held up.
+    interval: Duration,
 }
 
 impl Search {
@@ -131,6 +135,7 @@ impl Search {
             current: None,
             is_stale: true,
             looked: None,
+            interval: INTERVAL,
         })
     }
 
@@ -141,8 +146,8 @@ impl Search {
 
     /// How long the output waits to be looked through again; `None`: it was already.
     pub fn is_due_in(&self) -> Option<Duration> {
-        let looked = self.looked.map_or(INTERVAL, |looked| looked.elapsed());
-        self.is_stale.then(|| INTERVAL.saturating_sub(looked))
+        let looked = self.looked.map_or(self.interval, |looked| looked.elapsed());
+        self.is_stale.then(|| self.interval.saturating_sub(looked))
     }
 
     pub fn count(&self) -> Count {
@@ -156,6 +161,7 @@ impl Search {
     /// Looks through the whole output, if it changed: from its end, where the newest matches are.
     pub fn look<T: EventListener>(&mut self, term: &Term<T>) {
         if self.is_stale {
+            let started = Instant::now();
             self.matches.clear();
             self.is_cut = false;
             let (top, mut last) = (top(term), bottom(term));
@@ -182,6 +188,7 @@ impl Search {
             self.matches.reverse();
             self.is_stale = false;
             self.looked = Some(Instant::now());
+            self.interval = INTERVAL.max(started.elapsed() * SHARE);
         }
         self.follow(term);
     }

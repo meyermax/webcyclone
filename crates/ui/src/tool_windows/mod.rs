@@ -43,8 +43,9 @@ pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
 pub use menu::{MenuLine, ShownItem, menu_item_key, menu_key, shown_keys};
-pub(crate) use native::ViewMaker;
+pub(crate) use menu::{on_key as key_of_the_menu, overlay as menu_of_a_view};
 pub use native::check as check_native_views;
+pub(crate) use native::{ViewMaker, closes};
 pub(crate) use panel::Native;
 pub use panel::{KEPT_NODES, TabsOfTree, reading};
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
@@ -452,11 +453,17 @@ pub fn hears_keys(s: &State, window: &str) -> bool {
     entry.is_some_and(|entry| !matches!(entry.value.content, ContentKind::Native(_)))
 }
 
-/// What the input method composed (`App::on_ime`): the native view of the tool window with the focus takes it, such as
-/// the terminal, which draws its own caret (`El::ime_cursor`, station R5). Returns whether a view took it.
+/// What the input method composed (`App::on_ime`): the native view with the focus takes it, such as the terminal, which
+/// draws its own caret (`El::ime_cursor`, station R5). Returns whether a view took it.
 pub fn ime(s: &mut State, ime: &rune::Ime, _tx: &mut Tx) -> bool {
-    let Focus::ToolWindow(id) = s.shell.places.focus() else {
-        return false;
+    let id = match s.shell.places.focus() {
+        Focus::ToolWindow(id) => id,
+        // The tab of a view in the editors (U28).
+        Focus::Editors => {
+            let front = s.editor.front_view().map(|tab| &tab.native);
+            return matches!(front, Some(Native::View(view)) if view.ime(ime));
+        }
+        Focus::Elsewhere => return false,
     };
     let Some(panel) = s.tool_windows.panels.get_mut(id) else {
         return false;

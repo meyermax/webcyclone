@@ -37,7 +37,8 @@ fn is_known(desk: &mut Desk, name: &str) -> bool {
 }
 
 fn path_of(directory: &Directory, file: &str) -> String {
-    let path = directory.root().join(file);
+    let path = directory.root().join(file).canonicalize();
+    let path = path.expect("the file is there");
     path.to_str().expect("the path is a text").to_owned()
 }
 

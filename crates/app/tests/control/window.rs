@@ -299,3 +299,91 @@ fn rs4_rel3_a_signal_ends_the_program_and_its_socket() {
     let (status, refused) = program.ctl("app.info", json!({}));
     assert_ne!(status, 0, "{refused}");
 }
+
+/// U20, UI-175: the command `webcyclone` of a terminal opens a file at its line in the program that runs, by a path from
+/// the directory of the terminal, and ends at once; what is not there is said and opens nothing.
+#[test]
+fn u20_ui175_the_command_of_a_terminal_opens_a_file_in_the_program_that_runs() {
+    let program = Program::start();
+    let home = program.dir.path();
+    let webcyclone = |args: &[&str]| {
+        let ran = Command::new(BINARY)
+            .arg(webcyclone_app::terminal_command::MARK)
+            .args(args)
+            .current_dir(home.join("project/src"))
+            .env("WEBCYCLONE_CONFIG_DIR", program.data())
+            .env("HOME", home)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the command runs");
+        let said = String::from_utf8(ran.stderr).expect("UTF-8");
+        (ran.status.code(), said)
+    };
+    assert_eq!(webcyclone(&["main.ts:1:8"]), (Some(0), String::new()));
+    let answer = program.until("documents.list", json!({}), |answer| {
+        answer["active"]["path"] == json!("src/main.ts")
+    });
+    let caret = json!({"line": 0, "character": 7});
+    assert_eq!(answer["active"]["caret"], caret, "{answer}");
+    // Again, at another place: the same document.
+    assert_eq!(webcyclone(&["--line", "1", "main.ts"]).0, Some(0));
+    let start = json!({"line": 0, "character": 0});
+    let answer = program.until("documents.list", json!({}), |answer| {
+        answer["active"]["caret"] == start
+    });
+    assert_eq!(answer["documents"].as_array().map(Vec::len), Some(1));
+
+    let (status, said) = webcyclone(&["other.ts:3"]);
+    assert_eq!(status, Some(2), "{said}");
+    assert!(
+        said.contains("there is no") && said.contains("other.ts:3"),
+        "{said}"
+    );
+    // `ctl` is a part of the command.
+    let (status, said) = webcyclone(&["ctl", "app.info"]);
+    assert_eq!((status, said), (Some(0), String::new()));
+}
+
+/// U49, UI-176: `webcyclone --wait`, the editor of git, goes on while the file is open and ends with the code 0 when its
+/// tab closes; what the program cannot open ends it with an error, so git takes nothing.
+#[test]
+fn u49_ui176_the_command_of_a_terminal_waits_until_the_tab_closes() {
+    let program = Program::start();
+    let home = program.dir.path();
+    let webcyclone = |args: &[&str]| {
+        Command::new(BINARY)
+            .arg(webcyclone_app::terminal_command::MARK)
+            .args(args)
+            .current_dir(home.join("project/src"))
+            .env("WEBCYCLONE_CONFIG_DIR", program.data())
+            .env("HOME", home)
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the command starts")
+    };
+    let mut waits = webcyclone(&["--wait", "main.ts"]);
+    let listed = |count: usize| {
+        program.until("documents.list", json!({}), |answer| {
+            answer["documents"]
+                .as_array()
+                .is_some_and(|all| all.len() == count)
+        })
+    };
+    listed(1);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(waits.try_wait().unwrap(), None, "the file is open");
+    let close = json!({"command": "editor.close-tab", "arguments": {"path": "src/main.ts"}});
+    let (status, said) = program.ctl("commands.execute", close);
+    assert_eq!(status, 0, "{said}");
+    listed(0);
+    let ended = waits.wait_with_output().unwrap();
+    assert_eq!(ended.status.code(), Some(0), "{ended:?}");
+
+    std::fs::write(home.join("project/src/data.bin"), [0, 159, 146, 150]).unwrap();
+    let failed = webcyclone(&["--wait", "data.bin"])
+        .wait_with_output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert!(!failed.stderr.is_empty());
+}

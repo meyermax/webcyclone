@@ -14,7 +14,7 @@ use rune::{
 };
 
 use super::{
-    Frame, NewWindow, Program, Setup, Start, WindowKind, Windows, fit, here,
+    Frame, NewWindow, Outside, Program, Setup, Start, WindowKind, Windows, fit, here,
     menu::{self, Act, Item, Of, Place, What},
     plugin,
     session::file::{Rect, WindowPlace},
@@ -222,7 +222,9 @@ struct Host {
 const LOOKS: std::time::Duration = std::time::Duration::from_millis(200);
 
 fn host(program: &Program) -> App<Host> {
-    let mut state = State::without_project(None);
+    // Its jobs open projects and files too, when no window is there (U20).
+    let here = here::Here::new(program.clone(), HOST, WindowKind::Welcome);
+    let mut state = State::without_project(Some(here));
     state.program = program.0.behind.clone();
     let state = Host {
         program: program.clone(),
@@ -253,7 +255,7 @@ fn host(program: &Program) -> App<Host> {
     let items = menu::items(Of::Nothing, false, &process.keymap.keymap());
     let run = |command: &'static str| {
         move |s: &mut Host, tx: &mut Tx| match command {
-            plugin::OPEN => super::files::ask(Some(s.program.clone()), tx),
+            plugin::OPEN => super::single::ask(Some(s.program.clone()), tx),
             plugin::OPEN_PROJECT => here::ask_for_directory(Some(s.program.clone()), tx),
             command => s.program.run_without_window(command),
         }
@@ -277,12 +279,11 @@ fn ends_without_windows(s: &mut Host, tx: &mut Tx) {
 #[cfg(target_os = "macos")]
 fn ends_without_windows(_s: &mut Host, _tx: &mut Tx) {}
 
-/// The system opens files with the program (`open -a WebCyclone <path>`, Open With of the Finder, a drop on its icon):
-/// each directory is a project (UI-8), and each file opens in the window it belongs to (U23).
+/// The system opens files with the program (`open -a WebCyclone <path>`, a drop on its icon): each directory is a
+/// project (UI-8), and a file opens in the one that has it (U20), else by itself (U23).
 pub(crate) fn open_all(program: &Program, paths: &[PathBuf]) {
-    for path in paths {
-        program.open_path(path.clone());
-    }
+    let paths = paths.iter().cloned();
+    program.open_from_outside(paths.map(Outside::single).collect());
 }
 
 /// Runs the program with its windows until it quits. `rune`: the arguments for the tools of Rune (`--scene`,

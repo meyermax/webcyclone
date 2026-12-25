@@ -1,176 +1,214 @@
-//! A file of the disk opens by itself (U23, docs/decisions/0193): File | Open…, "Open With" of the Finder, the command
-//! line. A file of an open project is one of its documents. Another one comes into the window in front, as a document
-//! that the plugins hear nothing of: nobody trusted its directory, and a language server would read the configuration that
-//! is there. Without a project there is a window for such files: its directory is an empty one of the program, never
-//! trusted, and nothing of it is kept for the next run.
+//! A path from outside the windows (U20, UI-175, docs/decisions/0190): the command of a terminal gives one, with the
+//! line, and so does the system (`open -a WebCyclone f.ts`, a drop on the icon in the Dock). A directory is a project
+//! (UI-8). A file opens in the open project it is in, the innermost one; one that is in none opens in the project in
+//! front; without a project its repository opens, or its directory, and else the file by itself ([`super::single`]).
 
 use std::path::{Component, Path, PathBuf};
 
-use rune::{FileDialogOptions, Tx};
-use webcyclone_core::Calls;
+use webcyclone_core::api::{errors::ApiError, text::Position};
 
-use super::{Directory, Mail, News, Program, Set, looked};
-use crate::{
-    editor::{self, plugin::OPEN_FILE},
-    window::State,
-};
+use super::directory::{self, Directory};
+use crate::editor::visits::Visit;
 
-/// The directory of the window of the files, among the data of the program.
-const DIRECTORY: &str = "single-files";
+/// The path of a file that is not there, as git gives it to the programs that compare.
+const NOTHING: &str = "/dev/null";
 
-/// A file that was looked at.
-pub(super) struct Found {
-    path: PathBuf,
-    real: PathBuf,
-    /// The directory of the window of the files, when no window was open that the file could come into.
-    of_files: Option<Directory>,
+/// Something to open that came from outside the windows.
+#[derive(Clone, Debug, Default)]
+pub struct Outside {
+    pub path: PathBuf,
+    /// Where the caret goes.
+    pub place: Option<Position>,
+    /// The old file of a comparison, whose new one is [`Self::path`] (U49).
+    pub against: Option<PathBuf>,
+    /// The directory the terminal is in: a file of no open project opens in the project that has this one.
+    pub near: Option<PathBuf>,
+    /// Who waits until the person is done with it (U49).
+    pub visit: Option<Visit>,
+    /// The person chose this file and not its project: without an open one it has a window of its own (U23, `single`).
+    pub is_single: bool,
 }
 
-impl Program {
-    /// The directory of the window of the files.
-    pub(super) fn directory_of_files(&self) -> PathBuf {
-        let paths = self.0.setup.paths.as_ref();
-        let data = paths.map(|paths| paths.data_dir().to_owned());
-        data.unwrap_or_else(std::env::temp_dir).join(DIRECTORY)
-    }
-
-    /// Opens what the person chose or the system sent: a directory as a project, a file in the window it belongs to.
-    pub fn open_path(&self, path: PathBuf) {
-        let roots = self.built_roots();
-        let of_files = self.directory_of_files();
-        let has_window = self.front().is_some();
-        self.find_out(move || {
-            if !std::fs::metadata(&path).is_ok_and(|found| found.is_file()) {
-                return looked(path, roots);
-            }
-            let of_files = (!has_window).then(|| {
-                // Without it the window says that its directory is not there.
-                let _ = std::fs::create_dir_all(&of_files);
-                Directory::of(&of_files)
-            });
-            let real = super::directory::real_path(&path);
-            // The documents have no `..` in their names (`ProjectPaths::name`).
-            let climbs = path.components().any(|part| part == Component::ParentDir);
-            let path = match climbs {
-                true => real.clone(),
-                false => std::path::absolute(&path).unwrap_or(path),
-            };
-            News::File(Found {
-                path,
-                real,
-                of_files,
-            })
-        });
-    }
-
-    /// A file that is there: its window comes to the front and opens it.
-    pub(super) fn open_file(&self, file: Found) {
-        let Found {
+impl Outside {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
             path,
-            real,
-            of_files,
-        } = file;
-        let known = {
-            let set = self.0.set.borrow();
-            if set.is_quitting {
-                return;
-            }
-            let inside = project_of(&set, &path, &real);
-            let front = || Some((set.front()?.key.clone(), path.to_string_lossy().into()));
-            inside.or_else(front)
-        };
-        if let Some((key, name)) = known {
-            self.go_to(&key);
-            self.post(&key, Mail::File(name));
-            return;
+            ..Self::default()
         }
-        let Some(directory) = of_files else {
-            // The window closed meanwhile: looked at again, with a directory for the files.
-            return self.open_path(path);
-        };
-        let Some(window) = self.add(self.directory_of_files(), directory, true) else {
-            return self.tell_untold();
-        };
-        let key = window.key.clone();
-        self.0.set.borrow_mut().front = Some(key.clone());
-        self.tell_behind();
-        self.0.windows.open(window);
-        self.close_welcome();
-        self.post(&key, Mail::File(path.to_string_lossy().into()));
-        self.0.rings.ring_all();
+    }
+
+    /// What the person chose in a dialog of the system or in the Finder.
+    pub(super) fn single(path: PathBuf) -> Self {
+        Self {
+            is_single: true,
+            ..Self::new(path)
+        }
+    }
+
+    /// The file that says which project it is about: of a comparison with nothing, the other one.
+    pub(super) fn looked_at(&self) -> &Path {
+        match &self.against {
+            Some(old) if self.is_nothing() => old,
+            _ => &self.path,
+        }
+    }
+
+    /// The new file of a comparison is not there.
+    pub(super) fn is_nothing(&self) -> bool {
+        self.path == Path::new(NOTHING)
+    }
+
+    /// It does not open: whoever waits hears why.
+    pub(super) fn failed(&self, error: &ApiError) {
+        if let Some(visit) = &self.visit {
+            visit.failed(error);
+        }
     }
 }
 
-/// The open project a file is in and its name there; the innermost one when one project is inside of another.
-fn project_of(set: &Set, path: &Path, real: &Path) -> Option<(String, String)> {
-    let projects = set.open.iter().filter(|open| !open.is_of_files);
-    let inside = projects.filter_map(|open| {
-        let real_root = &open.directory.real;
-        let ways = [(path, &open.root), (path, real_root), (real, real_root)];
-        let name = ways
-            .into_iter()
-            .find_map(|(file, root)| file.strip_prefix(root).ok())?;
-        let parts: Vec<_> = name.iter().map(|part| part.to_string_lossy()).collect();
-        Some((parts.len(), open.key.clone(), parts.join("/")))
-    });
-    let (_, key, name) = inside.min_by_key(|(depth, ..)| *depth)?;
-    Some((key, name))
+/// What a path is.
+#[derive(Debug)]
+pub(super) enum Found {
+    Directory(Directory),
+    File(File),
 }
 
-/// The command `app.open`: asks the system for a file or a directory. Only macOS has one dialog for both; elsewhere this
-/// one asks for a file, and Open Project… for a directory.
-pub(super) fn ask(program: Option<Program>, tx: &mut Tx) {
-    let Some(program) = program else {
-        return;
-    };
-    if program.begins_choosing() {
-        let options = FileDialogOptions::default().allow_directories(true);
-        tx.open_file_erased(options, move |_, result, _tx| program.chosen(result));
+#[derive(Debug)]
+pub(super) struct File {
+    /// As it was given: a project opened by a symbolic link has its files under that name.
+    given: PathBuf,
+    pub real: PathBuf,
+    /// The directory that opens as a project when none is open; `None`: only the home directory or the root of the
+    /// disk would do, and those are no projects.
+    pub project: Option<PathBuf>,
+}
+
+/// Looks at a path. Reads the disk: not for the main thread (AR-4).
+pub(super) fn look(path: &Path, home: Option<&Path>) -> Result<Found, ApiError> {
+    let not_opened = |error| directory::not_opened(path, Some(error));
+    if std::fs::metadata(path).map_err(not_opened)?.is_dir() {
+        return Ok(Found::Directory(Directory::of(path)));
     }
+    let real = path.canonicalize().map_err(not_opened)?;
+    let project = project_for(&real, home, |directory| directory.join(".git").exists());
+    Ok(Found::File(File {
+        given: path.to_owned(),
+        real,
+        project,
+    }))
 }
 
-/// The window of the files as it opens: no tool window has anything to show, and there is no directory to trust.
-pub(super) fn prepare(s: &mut State) {
-    let _ = s.shell.places.hide_all();
-    s.shell.sync_shown();
-    s.projects.trust.never_asks();
+/// The directory of a terminal, as a file in it: the project it is in is found as the one of a file.
+pub(super) fn near(directory: &Path, home: Option<&Path>) -> Option<File> {
+    let real = directory.canonicalize().ok()?.join("*");
+    let project = project_for(&real, home, |directory| directory.join(".git").exists());
+    Some(File {
+        given: directory.join("*"),
+        real,
+        project,
+    })
 }
 
-/// Opens the files that the program left the window, once its project is there.
-pub(super) fn open_waiting(s: &mut State) {
-    let Some(project) = s.project.clone() else {
-        return;
-    };
-    for name in std::mem::take(&mut s.projects.files) {
-        let Ok(name) = project.paths.name(&name) else {
-            continue; // a name of the system is absolute and one of the project was made here
-        };
-        if Path::new(&name).is_absolute() {
-            stands_alone(s, &project.calls, &name);
-        }
-        let (calls, messages) = (project.calls.clone(), project.messages.clone());
-        let configuration = project.configuration_read.clone();
-        project.runtime.spawn(Box::pin(async move {
-            // A plugin that hears of a document asks the settings what it may do (docs/decisions/0120).
-            let _ = configuration.recv().await;
-            let opened = match calls.run_command(OPEN_FILE, editor::history::arguments(&name, None))
-            {
-                Ok(call) => call.await,
-                Err(error) => Err(error),
+/// The directory to open for a file that no open project has: its repository, else the directory it is in.
+fn project_for(
+    file: &Path,
+    home: Option<&Path>,
+    is_repository: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let fits = |directory: &&Path| directory.parent().is_some() && Some(*directory) != home;
+    let mut above = file.ancestors().skip(1).filter(fits);
+    let repository = above.clone().find(|directory| is_repository(directory));
+    let own = above.next().filter(|own| Some(*own) == file.parent());
+    repository.or(own).map(Path::to_owned)
+}
+
+impl File {
+    /// Which of the open projects has the file, and its path there. `projects`: the directory of each as it was opened,
+    /// and where it really is.
+    pub(super) fn place_in<'a>(
+        &self,
+        projects: impl Iterator<Item = (&'a Path, &'a Path)>,
+    ) -> Option<(usize, PathBuf)> {
+        let climbs = |part| matches!(part, Component::ParentDir);
+        let given = Some(&self.given).filter(|given| !given.components().any(climbs));
+        let has = projects.enumerate().filter_map(|(at, (root, real))| {
+            let path = match given.filter(|given| given.starts_with(root)) {
+                Some(given) => given,
+                None => Some(&self.real).filter(|file| file.starts_with(real))?,
             };
-            if let Err(error) = opened {
-                messages.command_failed(error);
-            }
-        }));
+            Some((real.components().count(), (at, path.clone())))
+        });
+        has.max_by_key(|(depth, _)| *depth).map(|(_, found)| found)
     }
 }
 
-/// A file outside of the project of the window. One that is open already, such as a declaration in a library, stays the
-/// document the plugins know. The person asked for this file, so its first edit does not ask whether it is meant, as in
-/// WebStorm (E22).
-fn stands_alone(s: &mut State, calls: &Calls, name: &str) {
-    if s.editor.named(name).is_none() {
-        calls.keep_alone(name);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(given: &str, real: &str) -> File {
+        File {
+            given: given.into(),
+            real: real.into(),
+            project: None,
+        }
     }
-    editor::kinds::protection::is_meant(&mut s.editor, name);
+
+    /// U20: a file is of the innermost open project that has it, by the name it was given or by where it really is; the
+    /// path is the one the project knows it by.
+    #[test]
+    fn u20_ui175_a_file_is_of_the_innermost_project() {
+        let projects = [
+            ("/work/shop", "/work/shop"),
+            ("/link/api", "/work/shop/api"),
+            ("/work/other", "/work/other"),
+        ];
+        let place = |file: File| {
+            let projects = projects.iter();
+            let found = file.place_in(projects.map(|it| (Path::new(it.0), Path::new(it.1))));
+            found.map(|(at, path)| (at, path.display().to_string()))
+        };
+        let at = |at: usize, path: &str| Some((at, path.to_owned()));
+        let same = |path| place(file(path, path));
+        assert_eq!(same("/work/shop/a.ts"), at(0, "/work/shop/a.ts"));
+        assert_eq!(same("/work/shop/api/a.ts"), at(1, "/work/shop/api/a.ts"));
+        let by_link = file("/link/api/a.ts", "/work/shop/api/a.ts");
+        assert_eq!(place(by_link), at(1, "/link/api/a.ts"));
+        let up = file("/work/other/../shop/a.ts", "/work/shop/a.ts");
+        assert_eq!(place(up), at(0, "/work/shop/a.ts"), "not of `other`");
+        assert_eq!(same("/work/shopping/a.ts"), None);
+    }
+
+    /// U20: without a project the repository of the file opens, else its directory; never the home directory, nor the
+    /// whole disk.
+    #[test]
+    fn u20_a_file_without_a_project_opens_its_repository() {
+        let home = Path::new("/home/me");
+        let opens = |file: &str| {
+            let is_repository = |it: &Path| [home, Path::new("/home/me/shop")].contains(&it);
+            let project = project_for(Path::new(file), Some(home), is_repository);
+            project.map(|it| it.display().to_string())
+        };
+        let some = |path: &str| Some(path.to_owned());
+        assert_eq!(opens("/home/me/shop/src/a.ts"), some("/home/me/shop"));
+        assert_eq!(opens("/home/me/notes/old/a.md"), some("/home/me/notes/old"));
+        assert_eq!(opens("/home/me/.zshrc"), None);
+        assert_eq!(opens("/a.txt"), None);
+    }
+
+    /// U49: a comparison is about its new file, and about the old one when the new one is not there.
+    #[test]
+    fn u49_a_comparison_is_about_a_file_that_is_there() {
+        let compared = |new: &str, old: Option<&str>| {
+            let outside = Outside {
+                against: old.map(PathBuf::from),
+                ..Outside::new(new.into())
+            };
+            outside.looked_at().display().to_string()
+        };
+        assert_eq!(compared("/a", None), "/a");
+        assert_eq!(compared("/a", Some("/b")), "/a");
+        assert_eq!(compared("/dev/null", Some("/b")), "/b");
+        assert_eq!(compared("/a", Some("/dev/null")), "/a");
+    }
 }

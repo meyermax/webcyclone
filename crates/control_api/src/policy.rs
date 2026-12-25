@@ -171,6 +171,8 @@ const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
+const RUN_IT_YOURSELF: &str =
+    "run the program yourself, or ask the person for what needs a terminal";
 const MARKS: &str = "changes the bookmarks of the person";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -277,6 +279,11 @@ pub const CLOSED: &[Closed] = &[
         "app.download-rust-compiler",
         "asks the person to allow the download of the compiler of Rust, which only a person allows",
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
+    ),
+    person(
+        "app.create-launcher",
+        "puts the command `webcyclone` into a directory where the shell of the person looks for programs",
+        "ask the person to choose Create Command-Line Launcher in WebCyclone",
     ),
     person(
         "plugins.port",
@@ -422,6 +429,24 @@ pub const CLOSED: &[Closed] = &[
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-previous", TYPE, IN_THE_TERMINAL),
+    asks(
+        "terminal.rename-tab",
+        TYPE,
+        "terminal.rename-tab-to with `text`, the name",
+    ),
+    // A new tab with another shell or with `ssh` (U55): the list, the field for a server, and what they start.
+    asks("terminal.new-predefined-session", CHOOSE, RUN_IT_YOURSELF),
+    asks("terminal.start-ssh-session", TYPE, RUN_IT_YOURSELF),
+    person(
+        "terminal.new-shell-session",
+        "starts the program it is given in a tab of the terminal",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "terminal.new-ssh-session",
+        "connects to a server with the keys of the person",
+        RUN_IT_YOURSELF,
+    ),
     // A window for a person.
     asks(
         "ui.find-action",

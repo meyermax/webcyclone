@@ -31,6 +31,9 @@ pub const CLOSE_PROJECT: &str = "app.close-project";
 /// Commands that bring the next and the previous project to the front, round (UI-8).
 pub const NEXT_PROJECT: &str = "app.next-project";
 pub const PREVIOUS_PROJECT: &str = "app.previous-project";
+/// Command that puts the command `webcyclone` where a terminal finds it (U20): the program behind the windows has it, the
+/// menu of the system shows it.
+pub const CREATE_LAUNCHER: &str = "app.create-launcher";
 
 /// The setting that decides whether the start opens the projects of the last run (docs/decisions/0041): read from the
 /// settings of the person only.
