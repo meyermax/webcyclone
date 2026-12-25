@@ -19,7 +19,7 @@ use crate::{
     jobs::MainThread,
     messages::Messages,
     project::Project,
-    projects::clone::{Running, Say, Wanted},
+    projects::clone::{Running, Say, SayOwn, Wanted},
     settings_window::tested,
     window::State,
 };
@@ -52,6 +52,13 @@ pub trait Program: Any + Send + Sync {
     /// Clones a repository for the window Clone Repository (G50) aside; `None`: this build has no git.
     fn clone_repository(&self, wanted: Wanted, say: Say) -> Option<Running> {
         let _ = (wanted, say);
+        None
+    }
+
+    /// Asks the servers that the person logged in to for the repositories they have there (G50), aside; `None`: nobody is
+    /// asked.
+    fn own_repositories(&self, say: SayOwn) -> Option<Running> {
+        let _ = say;
         None
     }
 
