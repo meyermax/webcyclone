@@ -8,7 +8,7 @@ use webcyclone_core::{
     run_configurations::{Configuration, Kind, Step, kept::FOLDER},
 };
 
-use super::{launch::Phase, plugin, widget};
+use super::{launch::Phase, plugin, widget, window as configurations};
 use crate::{
     editor::{
         self,
@@ -17,7 +17,7 @@ use crate::{
     shell::title_menu,
     testing::{
         TestProject, click, element, headless, open_file, press_keys, settle, shown_in_menu,
-        wait_until,
+        type_text, wait_until,
     },
     window::{Done, State},
 };
@@ -297,10 +297,7 @@ fn r1_rn01_the_widget_of_the_title_bar() {
     let titles = |rt: &Runtime<State>| shown_in_menu(title_menu::lines(&rt.state).unwrap());
     click(&mut rt, widget::SELECTED);
     settle(&mut rt, 2);
-    assert_eq!(
-        titles(&rt),
-        ["Current File", "—", "one", "Services ▸ api"]
-    );
+    assert_eq!(titles(&rt), ["Current File", "—", "one", "Services ▸ api"]);
     click(&mut rt, &title_menu::item_key("runs-select:one"));
     settle(&mut rt, 2);
     assert_eq!(name(&rt), "one");
@@ -350,4 +347,81 @@ fn r1_rn01_the_widget_of_the_title_bar() {
     settle(&mut rt, 2);
     assert_eq!(is_temporary(&rt.state), None);
     assert_eq!(names(&rt.state), ["one", "api"]);
+}
+
+/// RN-09–RN-12: a run is made in the window: its kind, a script of the `package.json`, variables, a step before it; Cancel
+/// forgets what was typed, OK keeps it, and a name that two runs have is told.
+#[test]
+fn r3_rn09_the_window_of_the_runs() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    add(&mut rt, vec![command("one", "exit 0")]);
+    let types = |rt: &mut Runtime<State>, field: &str, words: &'static str| {
+        rt.click(&configurations::field_key(field));
+        settle(rt, 1);
+        type_text(rt, words);
+        settle(rt, 1);
+    };
+    run(&mut rt, plugin::EDIT, Vec::new());
+    assert!(rt.find(&configurations::row_key(0)).is_some());
+    click(&mut rt, &configurations::add_key("npm"));
+    settle(&mut rt, 2);
+    for name in ["build", "start:dev"] {
+        assert!(
+            rt.find(&configurations::script_key(name)).is_some(),
+            "{name}"
+        );
+    }
+    click(&mut rt, configurations::CANCEL);
+    settle(&mut rt, 2);
+    assert!(rt.find(configurations::CARD).is_none());
+    assert_eq!(names(&rt.state), ["one"]);
+
+    run(&mut rt, plugin::EDIT, Vec::new());
+    click(&mut rt, &configurations::add_key("npm"));
+    settle(&mut rt, 2);
+    click(&mut rt, &configurations::script_key("start:dev"));
+    settle(&mut rt, 2);
+    types(&mut rt, "environment", "PORT=3000");
+    types(&mut rt, "arguments", "--watch");
+    click(&mut rt, &configurations::other_key("one"));
+    settle(&mut rt, 2);
+    types(&mut rt, "name", "x");
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    assert!(rt.find(configurations::CARD).is_none());
+    let made = {
+        let runs = rt.state.project.as_ref().unwrap().runs.runs.lock();
+        runs.list.all[1].clone()
+    };
+    assert_eq!(made.name, "start:devx");
+    assert_eq!(made.environment, [("PORT".to_owned(), "3000".to_owned())]);
+    assert_eq!(made.before, [Step::Run("one".into())]);
+    let Kind::Npm {
+        script, arguments, ..
+    } = &made.kind
+    else {
+        panic!("{made:?}");
+    };
+    assert_eq!(
+        (script.as_str(), arguments.as_str()),
+        ("start:dev", "--watch")
+    );
+
+    run(&mut rt, plugin::EDIT, Vec::new());
+    click(&mut rt, &configurations::row_key(1));
+    settle(&mut rt, 2);
+    rt.click(&configurations::field_key("name"));
+    settle(&mut rt, 1);
+    rt.update(|s, _| {
+        let window = s.editor.parts.runs.window.as_mut().unwrap();
+        window.draft.all[1].name = "one".into();
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, configurations::OK);
+    settle(&mut rt, 2);
+    assert!(rt.find(configurations::WRONG).is_some());
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert_eq!(names(&rt.state), ["one", "start:devx"]);
 }

@@ -42,6 +42,8 @@ pub const START: &str = "runs.start";
 pub const RUN_HERE: &str = "runs.run-at-caret";
 pub const DEBUG_HERE: &str = "runs.debug-at-caret";
 
+/// Run/Debug Configurations (R3).
+pub const EDIT: &str = "runs.edit-configurations";
 /// The lists of the runs, to start one of them, and of what goes on, to end one of it (RN-03, RN-06).
 pub const CHOOSE_AND_RUN: &str = "runs.choose-and-run";
 pub const CHOOSE_AND_DEBUG: &str = "runs.choose-and-debug";
@@ -191,6 +193,11 @@ fn item(label: Label, detail: Option<String>, command: &str, arguments: Vec<Argu
 impl Handler {
     /// The runs to start: the selected one first, then the others in their order.
     fn runs(&self, how: &str) -> Vec<PickItem> {
+        let edit = Label::Message(Message::new("editor.runs.commands.edit"));
+        let edit = PickItem {
+            pinned: true,
+            ..item(edit, None, EDIT, Vec::new())
+        };
         let held = self.parts.runs.lock();
         let is_selected = |name: &str| held.list.selected.as_deref() == Some(name);
         let mut all: Vec<_> = held.list.all.iter().collect();
@@ -203,7 +210,7 @@ impl Handler {
             ];
             item(Label::Data(run.name.clone()), folder, START, arguments)
         });
-        runs.collect()
+        std::iter::once(edit).chain(runs).collect()
     }
 
     fn running(&self) -> Vec<PickItem> {
@@ -255,7 +262,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 9] = [
+const COMMANDS: [Described; 10] = [
     (
         RUN,
         "editor.runs.commands.run",
@@ -275,6 +282,7 @@ const COMMANDS: [Described; 9] = [
         ["cmd-f2", "ctrl-f2"],
     ),
     (START, "editor.runs.commands.start", None, ["", ""]),
+    (EDIT, "editor.runs.commands.edit", None, ["", ""]),
     (
         CHOOSE_AND_RUN,
         "editor.runs.commands.choose_and_run",

@@ -38,7 +38,6 @@ const CURRENT_FILE: &str = "runs-current-file";
 const SELECT: &str = "runs-select:";
 const FOLDER: &str = "runs-folder:";
 const COVER: &str = "runs-cover";
-const EDIT_IT: &str = "runs-edit-it";
 const SAVE: &str = "runs-save";
 const DELETE: &str = "runs-delete";
 const END: &str = "runs-end:";
@@ -250,6 +249,11 @@ fn of_the_runs(s: &State) -> Vec<Line> {
         lines.push(Line::Separator);
         lines.extend(temporary);
     }
+    lines.push(Line::Separator);
+    lines.push(Line::Item(Item::new(
+        plugin::EDIT,
+        t!("editor.runs.commands.edit"),
+    )));
     lines
 }
 
@@ -293,6 +297,7 @@ fn of_the_selected(s: &State) -> Vec<Line> {
     vec![
         item(COVER, t!("editor.runs.cover"), has_tests),
         Line::Separator,
+        item(plugin::EDIT, t!("editor.runs.commands.edit"), true),
         item(SAVE, t!("editor.runs.save"), is_temporary),
         item(DELETE, t!("editor.runs.delete"), selected.is_some()),
     ]

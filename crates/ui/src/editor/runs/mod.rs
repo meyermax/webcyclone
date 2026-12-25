@@ -6,6 +6,7 @@
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
 //! - [`launch`]: the one start of them all, and what goes on.
 //! - [`widget`]: the selected run in the title bar, with its buttons.
+//! - [`window`]: Run/Debug Configurations.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
@@ -14,6 +15,7 @@ pub mod kept;
 pub mod launch;
 pub mod plugin;
 pub mod widget;
+pub mod window;
 
 use std::sync::Arc;
 
@@ -58,6 +60,8 @@ pub struct InWindow {
     changes: Option<Inbox<Arc<ProjectChanges>>>,
     /// The version of the starts that the window shows.
     seen: u64,
+    /// Run/Debug Configurations, while it is open.
+    pub window: Option<Box<window::Window>>,
 }
 
 /// How far the window is with the runs of the last time.
@@ -215,6 +219,7 @@ pub fn run(
                 None => return Some(run_the_front(s, how, true)),
             }
         }
+        plugin::EDIT => window::open(s, None),
         plugin::RUN_HERE => return Some(run_the_front(s, How::Run, false)),
         plugin::DEBUG_HERE => return Some(run_the_front(s, How::Debug, false)),
         plugin::START => {

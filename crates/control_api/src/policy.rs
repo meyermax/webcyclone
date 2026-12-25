@@ -552,6 +552,11 @@ pub const CLOSED: &[Closed] = &[
     asks("runs.run-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.debug-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
     asks("runs.stop", "ends a program that the person runs", ASK),
+    asks(
+        "runs.edit-configurations",
+        TYPE,
+        "write a file into `.webcyclone/runs` of the project",
+    ),
     asks("runs.choose-and-run", CHOOSE, RUN_IT_YOURSELF),
     asks("runs.choose-and-debug", CHOOSE, RUN_IT_YOURSELF),
     asks("runs.show-running", CHOOSE, ASK),

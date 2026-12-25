@@ -2,7 +2,7 @@
 //! this part does them on the main thread.
 
 use super::Part;
-use crate::editor::runs;
+use crate::editor::runs::{self, window};
 
 /// What the part keeps for the window.
 pub use crate::editor::runs::InWindow;
@@ -12,5 +12,6 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/runs.en.toml"),
     run: runs::run,
     poll: runs::poll,
+    overlay: |s, _| window::view(s).into_iter().collect(),
     ..Part::NONE
 };
