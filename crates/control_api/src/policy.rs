@@ -620,6 +620,12 @@ pub const CLOSED: &[Closed] = &[
         "write a file `.http` in the project and open it with editor.open-file",
     ),
     clipboard("endpoints.copy-path"),
+    // Docker (R31, docs/decisions/0205).
+    person(
+        "docker.build-image",
+        "runs the instructions of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",

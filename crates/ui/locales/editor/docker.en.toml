@@ -1,0 +1,28 @@
+# The texts of the part `docker` of the editors, and of the plugin `docker` (docs/decisions/0175, 0205): only the table below and the ones in it.
+[editor.docker]
+title = "Docker"
+dockerfile = "Dockerfile"
+build = "Build Image"
+build_stage = "Build Stage %{name}"
+# The tab of the terminal.
+build_tab = "docker build"
+no_answer = "docker did not answer within %{count} s"
+failed = "docker failed and did not say why"
+
+[editor.docker.commands]
+build_image = "Build Docker Image"
+
+[editor.docker.settings]
+path = "The program docker: a path or a name. Empty: docker of the PATH."
+
+[editor.docker.wrong]
+unknown = "There is no instruction %{name}"
+before_from = "Only ARG may stand before the first FROM"
+empty = "%{name} says nothing"
+not_the_last = "Only the last %{name} of a stage counts"
+single_quotes = "The list needs double quotes: with single ones it is a line for the shell"
+same_name = "Another stage has the name %{name} already"
+no_such_stage = "There is no stage %{name} before this one"
+port = "%{name} is no port"
+relative_directory = "The directory depends on the one of the image: write a path from /"
+maintainer = "MAINTAINER is given up: write LABEL org.opencontainers.image.authors=…"

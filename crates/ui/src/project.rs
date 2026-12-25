@@ -501,6 +501,12 @@ pub fn open(
         &services,
     );
     problems.extend(registry.register(endpoints, TrustLevel::BuiltIn).err());
+    let docker = editor::docker::plugin::plugin(
+        registry.host_of(&host, editor::docker::plugin::PLUGIN),
+        calls.clone(),
+        &runtime,
+    );
+    problems.extend(registry.register(docker, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
         window,

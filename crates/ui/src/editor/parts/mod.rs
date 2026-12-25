@@ -11,6 +11,7 @@ pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
+pub mod docker;
 pub mod endpoints;
 pub mod find;
 pub mod http;
@@ -122,7 +123,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 17] = [
+pub const PARTS: [Part; 18] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -140,6 +141,7 @@ pub const PARTS: [Part; 17] = [
     todo::PART,
     http::PART,
     endpoints::PART,
+    docker::PART,
     autosave::PART,
 ];
 
@@ -173,6 +175,7 @@ pub struct OfTab {
     pub code_view: code_view::InTab,
     pub completion: completion::InTab,
     pub find: find::InTab,
+    pub docker: docker::InTab,
     pub http: http::InTab,
     pub kinds: kinds::InTab,
     pub menu: menu::InTab,

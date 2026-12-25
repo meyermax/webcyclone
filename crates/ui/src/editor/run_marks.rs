@@ -1,4 +1,5 @@
-//! The marks before the numbers of the lines that run something: a request of a file `.http` (R27). A part finds them when
+//! The marks before the numbers of the lines that run something: a request of a file `.http` (R27), the
+//! image of a Dockerfile (R31). A part finds them when
 //! it reads a new version of the text, with their lines, so a frame draws the ones in sight and counts nothing.
 
 use rune::{Cursor, El, Tx, el};
@@ -8,7 +9,7 @@ use webcyclone_view_api::Look;
 use super::{
     Tab,
     code_view::{marks::LANE, rows::Rows},
-    http,
+    docker, http,
     splits::view::enter_tab,
     view::PAD_Y,
     words,
@@ -23,6 +24,8 @@ const PICTURE: f32 = 12.;
 pub enum Press {
     /// Sends the request whose line starts at the byte.
     Send(usize),
+    /// Builds the image, or the stage, whose `FROM` starts at the byte.
+    Build(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,12 +50,12 @@ pub fn lines_of(text: &str, places: impl IntoIterator<Item = usize>) -> Vec<usiz
 
 /// The marks of a text as it is now; one that changed since they were found has none for a frame.
 fn of(tab: &Tab) -> &[Mark] {
-    http::run_marks(tab)
+    docker::run_marks(tab).unwrap_or_else(|| http::run_marks(tab))
 }
 
 /// Whether the text has a place for them.
 pub fn has_a_lane(tab: &Tab) -> bool {
-    http::file_of(tab).is_some()
+    http::file_of(tab).is_some() || docker::run_marks(tab).is_some()
 }
 
 pub fn view(
@@ -90,6 +93,7 @@ pub fn view(
                     enter_tab(&mut s.editor, id);
                     match press {
                         Press::Send(start) => http::client::send(s, Some(start)),
+                        Press::Build(start) => docker::build(s, start),
                     }
                 })
         })

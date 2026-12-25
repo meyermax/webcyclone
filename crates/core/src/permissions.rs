@@ -163,6 +163,8 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // A request goes to a server with what the person has in their files (R27, docs/decisions/0205).
     "editor.http-send",
     "editor.http-send-all",
+    // The instructions of a Dockerfile run on the computer (R31, docs/decisions/0205).
+    "docker.build-image",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
