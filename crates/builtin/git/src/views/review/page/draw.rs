@@ -20,7 +20,7 @@ use webcyclone_view_api::{
 use super::{
     super::{
         super::{
-            jira::words_of,
+            jira::card,
             log::write_date,
             parts::{BOX, Given, SMALL_TEXT, checkbox, flag, of_change, small},
             rows::{Arrow, List, Row},
@@ -271,32 +271,14 @@ fn what_it_is(core: &Rc<Core>, given: &Given, detail: &Detail, look: &Look) -> E
 
 /// The issues of Jira that it names (G55): what each is stands under the pointer, a press opens it in the browser.
 fn issues(core: &Rc<Core>, given: &Given, model: &Model, look: &Look) -> Option<El> {
-    let cards = model.cards.iter().map(|card| {
-        let (spoken, color) = words_of(card, given, look);
-        let words = format!("{} {}", card.key, card.title);
-        let (open, address) = (core.clone(), card.address.clone());
-        pressed(issue_key(&card.key), look)
-            .label(spoken.clone())
-            .help(spoken)
-            .min_w(0.)
-            .shrink()
-            .child(
-                small(words, look.accent())
-                    .truncate()
-                    .min_w(0.)
-                    .shrink()
-                    .a11y_hidden(),
-            )
-            .child(
-                plate(card.status.clone(), color)
-                    .shrink_by(0.)
-                    .a11y_hidden(),
-            )
-            .on_press(TxHandler::any(move |tx: &mut Tx| {
-                let state = open.source.state();
-                state.wants_the_page(Some(address.clone()));
-                open.run_command(OPEN_ISSUE, tx);
-            }))
+    let cards = model.cards.iter().map(|issue| {
+        let (open, address) = (core.clone(), issue.address.clone());
+        let press = TxHandler::any(move |tx: &mut Tx| {
+            let state = open.source.state();
+            state.wants_the_page(Some(address.clone()));
+            open.run_command(OPEN_ISSUE, tx);
+        });
+        card(issue, issue_key(&issue.key), given, look, press)
     });
     (!model.cards.is_empty()).then(|| line().children(cards))
 }

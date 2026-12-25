@@ -23,6 +23,7 @@ use crate::{
     branches::{Local, Remote},
     console::Console,
     history::{self, rewrite},
+    jira::Card,
     log::{
         ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
         Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
@@ -132,6 +133,8 @@ struct Fake {
     /// What is known of any commit; with a signature all of them are signed.
     containing: Mutex<Option<Containing>>,
     signature: Mutex<Option<Signature>>,
+    /// The issues of Jira that are known (G55): a message has the ones it names.
+    cards: Mutex<Vec<Card>>,
     /// What was asked: `containing 1`.
     looked_up: Mutex<Vec<String>>,
     /// The commands of files (G14): `git.log-file-get 1..2 src/a.ts`.
@@ -182,6 +185,7 @@ impl Fake {
             hashes: Mutex::default(),
             containing: Mutex::default(),
             signature: Mutex::default(),
+            cards: Mutex::default(),
             looked_up: Mutex::default(),
             ran_on_files: Mutex::default(),
             file: OnceLock::new(),
@@ -406,6 +410,12 @@ impl LogSource for Fake {
         self.looked_up.lock().unwrap().push(asked);
         let signature = self.signature.lock().unwrap().clone();
         Box::pin(async move { signature })
+    }
+
+    fn cards(&self, message: &str) -> BoxFuture<'static, Option<Vec<Card>>> {
+        let mut cards = self.cards.lock().unwrap().clone();
+        cards.retain(|card| message.contains(&card.key));
+        Box::pin(async move { Some(cards) })
     }
 
     fn state(&self) -> &Arc<LogState> {

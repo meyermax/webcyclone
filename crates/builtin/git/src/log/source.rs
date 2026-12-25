@@ -15,7 +15,9 @@ use super::{
     history::{self, FileHistory},
     issues::{Issues, NOT_OPENED},
 };
-use crate::{Git, diff::DiffSource, history::rewrite::Rewrite, operations::Told, worker};
+use crate::{
+    Git, diff::DiffSource, history::rewrite::Rewrite, jira::Card, operations::Told, worker,
+};
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
@@ -201,6 +203,11 @@ impl LogSource for GitLog {
     fn signature(&self, commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
         let git = self.0.clone();
         Box::pin(async move { git.signature(commit).await })
+    }
+
+    fn cards(&self, message: &str) -> BoxFuture<'static, Option<Vec<Card>>> {
+        let (git, message) = (self.0.clone(), message.to_owned());
+        Box::pin(async move { Some(git.jira().cards(&message).await) })
     }
 
     fn open_diff(&self, files: &[Combined], at: usize) {
