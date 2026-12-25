@@ -79,6 +79,14 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.build-image` | runs the instructions of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
+| `docker.compose-up` | runs the services of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
+| `docker.start` | starts a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.stop` | stops a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.restart` | starts a container again | run the program yourself, or ask the person for what needs a terminal |
+| `docker.open-terminal` | opens a terminal in a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.delete` | deletes from Docker | run the program yourself, or ask the person for what needs a terminal |
+| `docker.delete-now` | deletes from Docker | run the program yourself, or ask the person for what needs a terminal |
 | `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
@@ -107,6 +115,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `endpoints.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `docker.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -181,6 +191,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
+| `endpoints.filter` | opens a list where a person chooses | look for the routes with a search in the files |
+| `endpoints.new-request` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
+| `endpoints.open-request` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
+| `docker.show-log` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.inspect` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.open-in-browser` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
