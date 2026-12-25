@@ -3,6 +3,7 @@
 //! the path of a key, the schemas — is about the tree and does not know which of the two it is.
 
 pub mod json;
+pub mod schema;
 
 use std::ops::Range;
 
