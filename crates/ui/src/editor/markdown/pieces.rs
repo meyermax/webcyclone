@@ -5,6 +5,7 @@
 use rune_kit::markdown::{Block, Dialect, InputTransform, Rendered, parse_cached_with_transform};
 
 use super::html;
+use crate::seen::said;
 
 /// The blocks of a preview in the lines of its text.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -202,7 +203,7 @@ pub fn outline(text: &str) -> Vec<Heading> {
     let headings = named.filter_map(|(name, at)| match &blocks[at] {
         Block::Heading(level, inline) => Some(Heading {
             level: *level,
-            words: inline.text.to_string(),
+            words: said(&inline.text),
             name,
         }),
         _ => None,

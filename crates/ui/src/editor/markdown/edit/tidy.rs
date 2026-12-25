@@ -63,6 +63,10 @@ mod tests {
             "---\na:\n  1. x\n  3. y\n---\n<!-- TOC -->\n* [A](#a)\n<!-- TOC -->\n\n# A\n\n1. a\n2. b\n\n   ```\n   1. x\n   3. y\n   ```\n3. c\n\n| a    | b |\n|------|---|\n| long | c |\n\n```\n1. x\n3. y\n```\n"
         );
         assert_eq!(edits(&after, None), []);
+        // A code that begins on the line of an item.
+        let code = "1. ```\n   3. x\n   7. y\n   ```\n5. z\n";
+        let new = edited(code, &edits(code, None));
+        assert_eq!(new, "1. ```\n   3. x\n   7. y\n   ```\n2. z\n");
         // Of a selection, only the tables it touches.
         let table = text.find("|long").unwrap();
         let some = edited(text, &edits(text, Some(table..table + 1)));
