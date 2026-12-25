@@ -24,7 +24,7 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    debugger, guides, parts,
+    debugger, grey, guides, parts,
     splits::view::enter_tab,
     words,
 };
@@ -424,7 +424,8 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let editor = match wrapped {
         Some(width) => editor
             .wrap_anywhere(true)
-            .wrap_width(Some(width - 2. * PAD_X)),
+            .wrap_width(Some(width - 2. * PAD_X))
+            .wrap_to_indent(tab.parts.code_view.wraps.is_indented()),
         None => editor,
     };
     let editor = parts::field(s, tab, editor).build(&kit).cursor(pointer);
@@ -459,6 +460,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(hints::view(tab, rows, look, style, gutter_width, height))
                 .children(wraps::signs(tab, rows, look, style, gutter_width))
                 .children(vision::view(tab, rows, look, style, gutter_width, height))
+                .children(grey::view(s, tab, rows, style, gutter_width))
                 .children(blame::inline::view(s, tab, rows, look, style, gutter_width))
                 .children(sticky),
         );

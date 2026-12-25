@@ -116,10 +116,9 @@ impl Tab {
             .min(range.end.max(start));
         let rows = self.rows();
         let line = rows.shown(text::count_line_feeds(&content.as_bytes()[..start]));
-        let (part, before) = self.in_its_row(line, start);
-        let left = rune::text::advance(&before, style);
-        let right = match self.in_its_row(line, end) {
-            (of_the_end, before) if of_the_end == part => rune::text::advance(&before, style),
+        let (part, left) = self.in_its_row(line, start, style);
+        let right = match self.in_its_row(line, end, style) {
+            (of_the_end, right) if of_the_end == part => right,
             // It goes on in the next row: here is where it begins.
             _ => left + rune::text::advance("0", style),
         };
