@@ -587,7 +587,11 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
     right_click(&mut rt, &commit_key(row));
     assert_eq!(
         without_keys(&menu(&rt), &["Copy Revision Number"]),
-        ["Copy Revision Number"]
+        [
+            "Copy Revision Number",
+            "Copy Link to Commit",
+            "View Commit in Browser"
+        ]
     );
     click(&mut rt, &menu_item_key(WINDOW, COPY_REVISION));
     assert_eq!(wait_for_copy(&mut rt), id.trim());
