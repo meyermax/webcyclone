@@ -30,7 +30,7 @@ use crate::{
         commands::{
             ANNOTATE, COLLAPSE_UNCHANGED, EDIT, HAS_NEXT_FILE, HAS_PREVIOUS_FILE,
             IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE,
-            PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
+            PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ALL, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
         },
     },
     views::parts::{
@@ -242,6 +242,13 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     if let Some(files) = inner.files_text() {
         bar = bar
             .child(separator(look))
+            .child(action(
+                SHOW_ALL,
+                given.text("commands.diff-show-all-files"),
+                icon(ActionIcon::ExpandAll),
+                true,
+                None,
+            ))
             .child(action(
                 PREVIOUS_FILE,
                 given.text("commands.diff-previous-file"),

@@ -33,7 +33,7 @@ use crate::{
         commands::{
             ANNOTATE, ANNOTATE_PREVIOUS, COLLAPSE_UNCHANGED, DIFF, EDIT, IGNORE_DIFFERENCES,
             JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE,
-            REVERT_DIFFERENCE, SHOW_ANNOTATED, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
+            REVERT_DIFFERENCE, SHOW_ALL, SHOW_ANNOTATED, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
         },
         sides::name_of,
     },
@@ -984,6 +984,10 @@ impl NativeView for DiffView {
             ANNOTATE => core.toggle_authors(),
             ANNOTATE_PREVIOUS => core.annotate_before(),
             SHOW_ANNOTATED => core.show_the_annotated(),
+            SHOW_ALL => {
+                let key = core.inner.borrow().key.clone();
+                return core.source.open_all(&key);
+            }
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),

@@ -110,6 +110,15 @@ impl DiffSource for GitSource {
         Box::pin(async move { commands.execute(EDIT_BESIDE.into(), arguments) })
     }
 
+    fn open_all(&self, key: &DiffKey) -> Result<(), ApiError> {
+        let views = &self.0.host.native_views;
+        views.open(super::commands::ALL_DIFFS.into(), key.encode(), true)
+    }
+
+    fn open_one(&self, key: &DiffKey) -> Result<(), ApiError> {
+        self.0.open_diff(key, true)
+    }
+
     fn annotated(&self) -> bool {
         self.0.diffs_are_annotated()
     }

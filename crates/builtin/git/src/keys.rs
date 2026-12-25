@@ -95,7 +95,8 @@ const NOT_IN_AN_EDITOR: &str = "!editor";
 
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
-const IN_A_DIFFERENCE: &str = "view == git.diff && !editor && !tool-window";
+const IN_A_DIFFERENCE: &str =
+    "(view == git.diff || view == git.all-diffs) && !editor && !tool-window";
 /// A difference opened from a list, with a file before the one it shows, or after it (UI-28).
 const WITH_A_PREVIOUS_FILE: &str =
     "view == git.diff && git-diff-previous-file && !editor && !tool-window";

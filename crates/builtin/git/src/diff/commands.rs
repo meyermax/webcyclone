@@ -78,6 +78,12 @@ pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
 /// Edit of the bar (G18, docs/decisions/0198): the file in the editor with its old version beside it.
 pub const EDIT: &str = "git.diff-edit";
+/// All the files of a list in one tab (G49, GT-144): its `editor-view`, the command of a tab of one file that opens it, and
+/// the commands of its own.
+pub const ALL_DIFFS: &str = "git.all-diffs";
+pub const SHOW_ALL: &str = "git.diff-show-all-files";
+pub const SHOW_ONE: &str = "git.diff-show-one-file";
+pub const FOLD_FILES: &str = "git.diff-fold-files";
 /// Who last changed the lines of both sides (G47, GT-133), and what the menu of such a line does.
 pub const ANNOTATE: &str = "git.diff-annotate";
 pub const ANNOTATE_PREVIOUS: &str = "git.diff-annotate-previous";
@@ -97,9 +103,13 @@ const NO_REPOSITORY: &str = "git.no-repository-diff";
 
 /// The condition of the commands of a tab of a difference.
 const IN_A_DIFF: &str = "view == git.diff";
+/// There, or in the tab with all the files.
+const IN_DIFFS: &str = "view == git.diff || view == git.all-diffs";
+const IN_ALL: &str = "view == git.all-diffs";
 /// With a file before the one shown, or after it.
-const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
-const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
+const WITH_A_PREVIOUS_FILE: &str =
+    "view == git.all-diffs || view == git.diff && git-diff-previous-file";
+const WITH_A_NEXT_FILE: &str = "view == git.all-diffs || view == git.diff && git-diff-next-file";
 
 /// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
 const PATH: &str = "path";
@@ -120,6 +130,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     };
     vec![
         EditorView { id: DIFF.into() }.into(),
+        EditorView {
+            id: ALL_DIFFS.into(),
+        }
+        .into(),
+        command(SHOW_ALL, "commands.diff-show-all-files", Some(IN_A_DIFF)).into(),
+        command(SHOW_ONE, "commands.diff-show-one-file", Some(IN_ALL)).into(),
+        command(FOLD_FILES, "commands.diff-fold-files", Some(IN_ALL)).into(),
         Command {
             parameters: vec![
                 optional(PATH, ValueKind::Text),
@@ -169,30 +186,30 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             order: 0,
         }
         .into(),
-        command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_A_DIFF)).into(),
+        command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_DIFFS)).into(),
         command(
             PREVIOUS_DIFFERENCE,
             "commands.previous-difference",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         command(
             TOGGLE_DIFF_LAYOUT,
             "commands.toggle-diff-layout",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         command(
             REVERT_DIFFERENCE,
             "commands.revert-difference",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         // The bar of the tab (UI-28).
         command(
             JUMP_TO_SOURCE,
             "commands.diff-jump-to-source",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         command(
@@ -205,7 +222,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(
             COLLAPSE_UNCHANGED,
             "commands.diff-collapse-unchanged",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         command(EDIT, "commands.diff-edit", Some(IN_A_DIFF)).into(),
@@ -428,12 +445,11 @@ impl Git {
             // What a tab does, when another plugin runs it: the window of the tab does it.
             NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
             | JUMP_TO_SOURCE | EDIT | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED
-            | IGNORE_DIFFERENCES | SHOW_OPTIONS | ANNOTATE | ANNOTATE_PREVIOUS | SHOW_ANNOTATED => {
-                match &self.main_thread {
-                    Some(main_thread) => main_thread.run(command.to_owned(), args).await,
-                    None => Err(no_views(command)),
-                }
-            }
+            | IGNORE_DIFFERENCES | SHOW_OPTIONS | ANNOTATE | ANNOTATE_PREVIOUS | SHOW_ANNOTATED
+            | SHOW_ALL | SHOW_ONE | FOLD_FILES => match &self.main_thread {
+                Some(main_thread) => main_thread.run(command.to_owned(), args).await,
+                None => Err(no_views(command)),
+            },
             _ => return None,
         })
     }

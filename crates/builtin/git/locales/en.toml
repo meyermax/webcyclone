@@ -97,6 +97,9 @@ diff-next-file = "Compare Next File"
 diff-collapse-unchanged = "Collapse Unchanged Fragments"
 diff-edit = "Edit Beside the Old Version"
 diff-annotate = "Annotate Both Sides"
+diff-show-all-files = "Show All Files in One View"
+diff-show-one-file = "Show the File in a Tab of Its Own"
+diff-fold-files = "Fold or Unfold All Files"
 diff-annotate-previous = "Annotate Previous Revision"
 diff-show-commit = "Show the Commit of the Line"
 show-history-for-selection = "Show History for Selection"
@@ -846,6 +849,15 @@ stash = "Unstash"
 modified = "Modified"
 added = "Added"
 deleted = "Deleted"
+
+# All the files of a list in one tab (G49, docs/decisions/0198).
+[all-diffs]
+title = "All Changes"
+none = "There are no changed files."
+fold = "Fold Files"
+count = "%{files} files, %{differences} differences"
+more = "%{count} more files are not shown here"
+file = "%{path}: %{added} added, %{removed} removed"
 
 # The history of some lines (G47, docs/decisions/0198).
 [lines]

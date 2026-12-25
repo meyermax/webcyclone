@@ -35,7 +35,7 @@ mod window;
 pub use commit::{CommitWindow, add_commit_with};
 pub use conflicts::add_conflicts_with;
 pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
-pub use diff::{DiffView, add_diff_with};
+pub use diff::{DiffView, add_diff_with, all::add_all_with};
 pub use lines::add_lines_with;
 pub use log::{
     BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, PANEL, PANEL_EDGE,
@@ -50,6 +50,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     let console = git.queue().console().clone();
     add_window_with(views, crate::log::source(&git), console);
     add_diff_with(views, crate::diff::source(&git));
+    add_all_with(views, crate::diff::source(&git));
     add_conflicts_with(views, crate::merge::source(&git));
     add_merge_with(views, crate::merge::source(&git));
     add_lines_with(views, crate::lines_history::source(&git));

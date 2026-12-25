@@ -213,6 +213,15 @@ pub trait DiffSource: Send + Sync + 'static {
 
     fn set_annotated(&self, _annotated: bool) {}
 
+    /// Opens all the files of the list of `key` in one tab (G49), and one of them in a tab of its own.
+    fn open_all(&self, _key: &DiffKey) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    fn open_one(&self, _key: &DiffKey) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     /// Who last changed the lines of the old side and of the new one. A side that is no revision has none: the view takes
     /// the ones of the old side for the lines that did not change.
     fn annotations(
