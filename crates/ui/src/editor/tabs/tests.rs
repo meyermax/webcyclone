@@ -215,7 +215,7 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "—",
         "Reopen Closed Tab",
         "—",
-        "Reveal in Finder",
+        "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
     ];
     assert_eq!(menu_of(&mut rt, "src/a.ts"), of_the_first);
     assert_eq!(front(&rt), "c.ts");
@@ -359,7 +359,10 @@ fn e2_the_menu_shows_the_file_in_the_finder_while_it_is_there() {
         s.editor.named("b.ts").is_some_and(|tab| tab.is_deleted())
     });
     let menu = menu_of(&mut rt, "b.ts");
-    assert_eq!(menu.last().unwrap(), "Reveal in Finder (off)");
+    assert!(
+        menu.last().unwrap().contains("▸ Reveal in Finder (off),"),
+        "{menu:?}"
+    );
 }
 
 /// ED-02: Reopen Closed Tab opens the one that closed last.

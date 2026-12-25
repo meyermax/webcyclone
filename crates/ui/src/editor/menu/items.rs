@@ -24,7 +24,7 @@ use super::{
         splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
-    copy,
+    copy, open_in,
 };
 use crate::{
     menus::model::Theme,
@@ -40,7 +40,7 @@ const CLIPBOARD: i32 = 10;
 const PLACES: i32 = 20;
 /// Rename…, Refactor, Generate….
 const REFACTORING: i32 = 30;
-/// Open in Right Split.
+/// Open in Right Split, Open In.
 pub const OPENING: i32 = 60;
 
 /// The command, its group and its order there. The orders leave room for the items of the others.
@@ -61,7 +61,18 @@ const ITEMS: [(&str, i32, i32); 13] = [
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 4] = [
+pub static THEMES: [Theme; 5] = [
+    Theme {
+        name: "open-in",
+        commands: &[
+            open_in::FINDER,
+            open_in::ASSOCIATED,
+            open_in::BROWSER,
+            open_in::TERMINAL,
+            open_in::FILE_PATH,
+            open_in::HOSTING,
+        ],
+    },
     Theme {
         name: "copy-paste-special",
         commands: &[
@@ -119,6 +130,7 @@ pub fn title_of(theme: &Theme) -> String {
     let title = match theme.name {
         "copy-paste-special" => t!("editor.menu.themes.copy_paste_special"),
         "go-to" => t!("editor.menu.themes.go_to"),
+        "open-in" => return open_in::title(),
         "folding" => t!("editor.menu.themes.folding"),
         "refactor" => t!("editor.menu.themes.refactor"),
         name => name.into(),
@@ -139,5 +151,6 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
     let of_the_rows = of_the_rows.chain(options::contributions());
     let of_the_rows = of_the_rows.chain(crate::tool_windows::list_of_new());
     let commands = copy::contributions().into_iter().chain(of_the_rows);
+    let commands = commands.chain(open_in::contributions());
     commands.chain(items).collect()
 }

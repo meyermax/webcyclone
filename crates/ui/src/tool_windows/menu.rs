@@ -28,6 +28,7 @@ use super::{
     view::{action_key, content_key, options_key, row_key},
 };
 use crate::{
+    editor::menu::open_in,
     menus::{
         Item, Line, Place,
         model::{Added, Press, Theme, arranged},
@@ -96,7 +97,11 @@ static THEMES: [Theme; 6] = [
         name: "open-in",
         commands: &[
             "project-tree.reveal-in-finder",
+            open_in::ASSOCIATED,
+            open_in::BROWSER,
             "project-tree.open-in-terminal",
+            open_in::FILE_PATH,
+            open_in::HOSTING,
         ],
     },
     // Of the menu of the title (U7).
@@ -148,8 +153,8 @@ const WHOSE: Whose = Whose {
 enum Spot {
     /// Where the pointer was, in the points of the window.
     At(f32, f32),
-    /// Under a button of the title: its key.
-    Under(String),
+    /// Under an element of the window: its key, and which of its edges the menu keeps to.
+    Under(String, Align),
 }
 
 /// The menu while it is open.
@@ -203,7 +208,7 @@ pub(super) fn has_title_menu(s: &State, window: &str, context: &ContextKeys) -> 
 
 /// The button "⋮" of the title was pressed.
 pub(super) fn open_of_title(s: &mut State, window: &str, tx: &mut Tx) {
-    let button = Spot::Under(options_key(window));
+    let button = Spot::Under(options_key(window), Align::End);
     show(s, window, &of_title(window), button, tx);
 }
 
@@ -240,7 +245,30 @@ pub(super) fn open_new(s: &mut State, tx: &mut Tx) {
     let menu = view::Open::new(kinds.unwrap_or_default(), Place::line(0));
     s.tool_windows.menu = menu.map(|menu| OpenMenu {
         window: PROJECT.to_owned(),
-        spot: Spot::Under(action_key(PROJECT, NEW_IN_PROJECT)),
+        spot: Spot::Under(action_key(PROJECT, NEW_IN_PROJECT), Align::End),
+        menu,
+        context,
+    });
+}
+
+/// The list of a command of the core about a row of the window, under it, with a line chosen already (U35).
+pub(crate) fn open_list(
+    s: &mut State,
+    window: &str,
+    element: &str,
+    lines: Vec<Line>,
+    line: usize,
+    tx: &mut Tx,
+) {
+    if s.tool_windows.panel(window).is_none() {
+        return;
+    }
+    super::take_focus(s, window, tx);
+    let context = super::context_keys(s, window);
+    let menu = view::Open::new(lines, Place::line(line));
+    s.tool_windows.menu = menu.map(|menu| OpenMenu {
+        window: window.to_owned(),
+        spot: Spot::Under(row_key(window, element), Align::Start),
         menu,
         context,
     });
@@ -321,7 +349,10 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
     let keymap = project.keymap.keymap();
     let entries = catalog
         .menu(menu, context, &rust_i18n::locale())
-        .into_iter();
+        .into_iter()
+        .filter(|entry| {
+            open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
+        });
     let added = entries.map(|entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
         let mark = entry.setting.map(|setting| project.settings.get(setting));
@@ -396,7 +427,7 @@ pub(super) fn overlay(s: &State, window: &str) -> Vec<El> {
     view::overlay(&open.menu, &names, MENU_WIDTH, WHOSE, &s.look, |menu| {
         let menu = match &open.spot {
             Spot::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
-            Spot::Under(button) => menu.anchored(button.as_str(), Side::Bottom, Align::End, 4.),
+            Spot::Under(key, align) => menu.anchored(key.as_str(), Side::Bottom, *align, 4.),
         };
         // The keys of the window are the menu's; this is for the focus that went elsewhere.
         menu.on_escape(|s: &mut State, tx: &mut Tx| {
@@ -412,6 +443,9 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
         return;
     };
     tx.focus(content_key(&open.window), false);
+    if open_in::chosen(s, command) {
+        return;
+    }
     if let Some(project) = &s.project {
         project.runner.run(command, &open.context);
     }

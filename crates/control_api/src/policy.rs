@@ -610,6 +610,27 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("editor.find", TYPE, "read the file yourself"),
     asks("editor.replace", TYPE, "edit the file yourself"),
+    person(
+        "editor.open-in-finder",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-in-associated-application",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-in-browser",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-on-hosting",
+        "opens a page in the browser of the person",
+        ASK,
+    ),
+    asks("editor.open-file-path", CHOOSE, ASK),
     asks(
         "editor.new-in-project",
         CHOOSE,

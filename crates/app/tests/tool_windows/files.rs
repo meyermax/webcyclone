@@ -213,6 +213,16 @@ impl Window {
         tab.edit.text.clone()
     }
 
+    /// What the applications of the system were asked to open so far.
+    fn until_opened_outside(&mut self, expected: &[std::path::PathBuf]) {
+        let deadline = Instant::now() + WAIT;
+        while self.project.opened_outside() != expected {
+            let opened = self.project.opened_outside();
+            assert!(Instant::now() < deadline, "{opened:?}, not {expected:?}");
+            settle(&mut self.rt, 1);
+        }
+    }
+
     fn cards(&self) -> Vec<String> {
         let cards = self.rt.state.shell.cards.commands.iter();
         cards.map(|card| card.text.clone()).collect()
@@ -273,10 +283,9 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Open in Right Split",
         #[cfg(feature = "builtin-terminal")]
-        "Open In ▸ Reveal in Finder, Terminal",
-        // One item is no menu.
+        "Open In ▸ Reveal in Finder, Associated Application, Terminal, File Path…, GitHub or GitLab",
         #[cfg(not(feature = "builtin-terminal"))]
-        "Reveal in Finder",
+        "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
     ];
     let of_git = ["—", "Show Diff of Selected File"];
     let shown = window.menu_of("notes.txt");
@@ -787,6 +796,46 @@ fn rs13_ui23_the_paths_of_a_row() {
         let copied = clipboard.text();
         copied.is_some_and(|path| *path == *"src/a/deep.ts")
     });
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U35: a file opens in the application the system has for it, a page in the browser too; the keys show the directories
+/// above the row, and the one that is chosen opens in the file manager.
+#[test]
+fn u35_a_row_opens_outside() {
+    let mut window = window_of(support::project().file("page.html", "<p>\n"));
+    let root = window.project.root().to_owned();
+    let has_a_browser = |shown: Vec<String>| {
+        let line = shown.into_iter().find(|line| line.starts_with("Open In ▸"));
+        line.expect("Open In").contains("Browser")
+    };
+    assert!(has_a_browser(window.menu_of("page.html")));
+    assert!(!has_a_browser(window.menu_of("notes.txt")));
+    let of_a_directory = window.menu_of("lib").join("\n");
+    assert!(
+        of_a_directory.contains("Associated Application (off)"),
+        "{of_a_directory}"
+    );
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    window.choose("notes.txt", "editor.open-in-associated-application");
+    window.until_opened_outside(&[root.join("notes.txt")]);
+
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "alt-cmd-f12");
+    wait_until(&mut window.rt, "the directories", |s| {
+        s.tool_windows.menu(TREE).is_some()
+    });
+    settle(&mut window.rt, 2);
+    let lines = window.rt.state.tool_windows.menu(TREE).unwrap();
+    let shown = shown_in_menu(&lines);
+    assert_eq!(shown[..3], ["deep.ts", "a", "src"]);
+    assert_eq!(shown.last().map(String::as_str), Some("/"));
+    // From the nearest directory to the one above it.
+    press_keys(&mut window.rt, "down");
+    press_keys(&mut window.rt, "enter");
+    window.until_opened_outside(&[root.join("notes.txt"), root.join("src")]);
+    assert!(window.rt.state.tool_windows.menu(TREE).is_none());
     assert_eq!(window.cards(), [""; 0]);
 }
 

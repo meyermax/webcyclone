@@ -247,7 +247,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                     command: (*command).into(),
                     menu: Menu::ToolWindow(WINDOW.into()),
                     group,
-                    order: order as i32,
+                    // Between them are the ones of the core, such as Open in Browser.
+                    order: order as i32 * 10,
                 }
                 .into(),
             );

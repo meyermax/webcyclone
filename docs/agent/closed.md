@@ -72,6 +72,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
+| `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 
@@ -167,6 +171,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
+| `editor.open-file-path` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.new-in-project` | opens a list where a person chooses | editor.create-file with `path` makes a file, editor.create-directory a directory |
 | `project-tree.new` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
 | `project-tree.new-directory` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |

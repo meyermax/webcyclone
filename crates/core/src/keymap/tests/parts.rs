@@ -38,11 +38,20 @@ pub(super) const CLASHES: [Clashes; 12] = [
     RECENT_CLASHES,
 ];
 
-/// The trees and the lists of the tool windows (U6, U9, docs/decisions/0189).
+/// The trees and the lists of the tool windows (U6, U9, U35, docs/decisions/0189).
 const ROWS: Part = Part {
-    commands: &["editor.new-in-project", "editor.speed-search"],
-    macos: &["cmd-n editor.new-in-project", "cmd-f editor.speed-search"],
+    commands: &[
+        "editor.new-in-project",
+        "editor.open-file-path",
+        "editor.speed-search",
+    ],
+    macos: &[
+        "alt-cmd-f12 editor.open-file-path",
+        "cmd-n editor.new-in-project",
+        "cmd-f editor.speed-search",
+    ],
     windows_linux: &[
+        "ctrl-alt-f12 editor.open-file-path",
         "alt-insert editor.new-in-project",
         "ctrl-f editor.speed-search",
     ],

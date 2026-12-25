@@ -6,6 +6,7 @@
 pub mod copy;
 pub mod hosting;
 pub(in crate::editor) mod items;
+pub mod open_in;
 pub mod references;
 pub mod repository;
 pub mod view;

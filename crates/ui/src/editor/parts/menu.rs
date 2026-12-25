@@ -1,4 +1,4 @@
-//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177). What they are is in
+//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177), Open In (U35, 0189). What they are is in
 //! `crate::editor::menu`.
 
 use rune::{PointerPress, Tx};
@@ -23,7 +23,9 @@ pub(super) const PART: Part = Part {
     name: "menu",
     strings: include_str!("../../../locales/editor/menu.en.toml"),
     contributions: menu::items::contributions,
-    run: |s, command, _, tx| menu::copy::run(s, command, tx),
+    run: |s, command, args, tx| {
+        menu::copy::run(s, command, tx).or_else(|| menu::open_in::run(s, command, args, tx))
+    },
     key: menu::view::key,
     poll: menu::copy::poll,
     came_to_the_front: |editor, _| editor.parts.menu.open = None,
