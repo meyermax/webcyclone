@@ -2,7 +2,7 @@
 //! threads of the programs and the calls of the one that the person looks at. A press on a call brings its line in sight
 //! and its variables into the tree.
 
-use rune::{Cursor, El, TextStyle, Tx, TxHandler, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, TxHandler, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     api::{
@@ -174,7 +174,7 @@ fn calls(s: &State) -> El {
         .grow(1.)
         .min_h(0.)
         .py(2.)
-        .scroll();
+        .scroll(ScrollSpec::default());
     let Some(standing) = own.standing.as_ref().filter(|_| own.stands()) else {
         let words = match own.is_debugged {
             true => t!("editor.debugger.program_runs"),
