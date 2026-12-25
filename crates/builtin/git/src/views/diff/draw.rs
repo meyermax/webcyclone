@@ -187,12 +187,55 @@ fn on_key(core: &Rc<Core>, event: &KeyEvent) -> bool {
 }
 
 /// A button of the bar runs its command as the person does with its keys, in the tab.
-fn command(given: &Given, command: &'static str) -> TxHandler {
+fn command(given: &Given, root: &'static str, command: &'static str) -> TxHandler {
     let given = given.clone();
     TxHandler::any(move |tx: &mut Tx| {
-        tx.focus(ROOT, false);
+        tx.focus(root, false);
         given.run(command);
     })
+}
+
+/// A button of the bar of a tab, whose element with the focus is `root`; `on` says whether a switch is on.
+pub(super) fn action(
+    (given, look, root): (&Given, &Look, &'static str),
+    id: &'static str,
+    title: String,
+    picture: Picture,
+    enabled: bool,
+    on: Option<bool>,
+) -> El {
+    let tool = Tool {
+        key: id,
+        command: id,
+        title: &title,
+        picture,
+        enabled,
+        on,
+    };
+    tool.in_bar(given, look, command(given, root, id))
+}
+
+/// The two layouts: the one that is shown is only marked, the other one switches to itself.
+pub(super) fn layouts((given, look, root): (&Given, &Look, &'static str), split: bool) -> [El; 2] {
+    let layout = |key, title: &str, of_split: bool| {
+        let title = given.text(title);
+        let enabled = split != of_split;
+        let picture = layout_picture(of_split, button_color(look, enabled));
+        let tooltip = given.tooltip(&title, TOGGLE_DIFF_LAYOUT);
+        Button {
+            key,
+            title: &title,
+            tooltip,
+            picture,
+            enabled,
+            on: Some(!enabled),
+        }
+        .in_bar(WIDE_BUTTON, look, command(given, root, TOGGLE_DIFF_LAYOUT))
+    };
+    [
+        layout("diff-split", "diff.layout.split", true),
+        layout("diff-unified", "diff.layout.unified", false),
+    ]
 }
 
 /// The bar of the reference (UI-28): the previous and the next difference, Jump to Source, the previous and the next file
@@ -202,17 +245,8 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let given = &inner.given;
     let groups = inner.groups().len();
     let (previous_file, next_file) = (inner.neighbor(false), inner.neighbor(true));
-    let action = |command_id, title: String, picture, enabled, on| {
-        let tool = Tool {
-            key: command_id,
-            command: command_id,
-            title: &title,
-            picture,
-            enabled,
-            on,
-        };
-        tool.in_bar(given, look, command(given, command_id))
-    };
+    let place = (given, look, ROOT);
+    let action = |id, title, picture, enabled, on| action(place, id, title, picture, enabled, on);
     let icon = |icon: ActionIcon| Picture::Icon(Icon::Action(icon));
     let mut bar = row()
         .key("diff-toolbar")
@@ -302,7 +336,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             core,
             inner,
             look,
-            command(given, IGNORE_DIFFERENCES),
+            command(given, ROOT, IGNORE_DIFFERENCES),
         ));
     if inner.key.is_of_two() {
         bar = bar.child(action(
@@ -355,34 +389,12 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
                 .px(8.),
         );
     }
-    // The layout that is shown is only marked; the other one switches to itself.
-    let split = inner.split;
-    let layout = |key, title: String, of_split: bool| {
-        let enabled = split != of_split;
-        let picture = layout_picture(of_split, button_color(look, enabled));
-        let tooltip = given.tooltip(&title, TOGGLE_DIFF_LAYOUT);
-        let press = command(given, TOGGLE_DIFF_LAYOUT);
-        Button {
-            key,
-            title: &title,
-            tooltip,
-            picture,
-            enabled,
-            on: Some(!enabled),
-        }
-        .in_bar(WIDE_BUTTON, look, press)
-    };
-    bar.child(layout("diff-split", given.text("diff.layout.split"), true))
-        .child(layout(
-            "diff-unified",
-            given.text("diff.layout.unified"),
-            false,
-        ))
+    bar.children(layouts(place, inner.split))
         .child(lists::options_button(
             core,
             inner,
             look,
-            command(given, SHOW_OPTIONS),
+            command(given, ROOT, SHOW_OPTIONS),
         ))
 }
 

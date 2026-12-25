@@ -22,7 +22,11 @@ use rune::{
     el, row, text,
 };
 use webcyclone_plugin_api::{
-    commands::Argument, errors::ApiError, icons::Icon, texts::Message, themes::ColorRole,
+    commands::Argument,
+    errors::ApiError,
+    icons::{ActionIcon, Icon},
+    texts::Message,
+    themes::ColorRole,
 };
 use webcyclone_view_api::{
     CodeColors, Glyph, Look, NativeView, NativeViews, Texts, UI_TEXT_SIZE, ViewHost, not_open,
@@ -45,7 +49,7 @@ use crate::{
         first_of,
     },
     views::{
-        parts::{Given, SMALL_PICTURE, small},
+        parts::{Given, Picture, SMALL_PICTURE, small},
         shared::Shared,
     },
 };
@@ -58,7 +62,7 @@ pub const SAYS: &str = "git-all-diffs-says";
 const MOST: usize = 500;
 /// A file with more changed lines than this is folded until somebody opens it.
 const LARGE: usize = 1_500;
-const BAR: f32 = 32.;
+const BAR: f32 = 29.;
 /// How many rows are above a difference that Next Difference goes to.
 const ABOVE: usize = 2;
 const STEP_ACROSS: f32 = 40.;
@@ -774,32 +778,19 @@ fn bar(all: &All, inner: &Inner, look: &Look) -> El {
     let count = Message::new("all-diffs.count")
         .with("files", files.to_string())
         .with("differences", differences.to_string());
-    let button = |command: &'static str, title: &str, is_on: bool| {
-        let title = given.text(title);
-        let run = given.clone();
-        let press = TxHandler::any(move |tx: &mut Tx| {
-            tx.focus(ROOT, false);
-            run.run(command);
-        });
-        let button = webcyclone_view_api::controls::button(
-            command,
-            title.clone(),
-            webcyclone_view_api::controls::Face::Plain,
-            look,
-            press,
-        );
-        let button = webcyclone_view_api::controls::small(button)
-            .help(given.tooltip(&title, command))
-            .keyboard_focus_only()
-            .preserve_focus_on_press(true);
-        match is_on {
-            true => button.fill(look.button_on()),
-            false => button,
-        }
+    let place = (given, look, ROOT);
+    let button = |id, title: &str, picture, enabled, on| {
+        draw::action(place, id, given.text(title), picture, enabled, on)
     };
+    let icon = |icon: ActionIcon| Picture::Icon(Icon::Action(icon));
     let by_lines = all.is_of_a_commit().then(|| {
-        let is_on = all.source.by_lines();
-        button(BY_LINES, "commands.diff-by-lines", is_on)
+        button(
+            BY_LINES,
+            "commands.diff-by-lines",
+            icon(ActionIcon::ExpandAll),
+            differences > 0,
+            Some(all.source.by_lines()),
+        )
     });
     let more = (inner.more > 0).then(|| {
         let more = Message::new("all-diffs.more").with("count", inner.more.to_string());
@@ -812,7 +803,7 @@ fn bar(all: &All, inner: &Inner, look: &Look) -> El {
         .w_full()
         .h(BAR)
         .px(8.)
-        .gap(6.)
+        .gap(2.)
         .center_y()
         .clip_x()
         .fill(look.color(ColorRole::TabBarBackground))
@@ -820,16 +811,31 @@ fn bar(all: &All, inner: &Inner, look: &Look) -> El {
         .child(button(
             PREVIOUS_DIFFERENCE,
             "commands.previous-difference",
-            false,
+            icon(ActionIcon::Previous),
+            differences > 0,
+            None,
         ))
-        .child(button(NEXT_DIFFERENCE, "commands.next-difference", false))
-        .child(button(FOLD_FILES, "all-diffs.fold", false))
+        .child(button(
+            NEXT_DIFFERENCE,
+            "commands.next-difference",
+            icon(ActionIcon::Next),
+            differences > 0,
+            None,
+        ))
+        .child(button(
+            FOLD_FILES,
+            "all-diffs.fold",
+            Picture::Glyph(Glyph::Directories),
+            files > 0,
+            None,
+        ))
         .child(button(
             COLLAPSE_UNCHANGED,
             "commands.diff-collapse-unchanged",
-            inner.is_collapsed,
+            icon(ActionIcon::CollapseAll),
+            true,
+            Some(inner.is_collapsed),
         ))
-        .child(button(TOGGLE_DIFF_LAYOUT, "diff.layout.split", inner.split))
         .children(by_lines)
         .child(el().grow(1.))
         .children(more)
@@ -839,6 +845,7 @@ fn bar(all: &All, inner: &Inner, look: &Look) -> El {
                 .role("status")
                 .nowrap(),
         )
+        .children(draw::layouts(place, inner.split))
 }
 
 fn body(all: &Rc<All>, inner: &Inner, look: &Look) -> El {

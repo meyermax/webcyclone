@@ -113,7 +113,16 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     ];
     assert_eq!(settings(&rt).shown(), terminal);
     page(&mut rt, "Git");
-    assert_eq!(settings(&rt).shown(), ["git.path"]);
+    let git = settings(&rt).shown();
+    assert_eq!(git[0], "git.path");
+    // Who changed a line, the differences and the merges (G16, G48, G21) have their parts of the page.
+    for key in [
+        "editor.inline-blame",
+        "git.diff-ignore",
+        "git.merge-takes-changes",
+    ] {
+        assert!(git.iter().any(|it| it == key), "{key}: {git:?}");
+    }
     for (query, found) in [
         (
             "shell of a new tab",

@@ -171,15 +171,15 @@ pub(in crate::editor) fn around(s: &State, tab: &Tab, body: El) -> El {
             .h_full()
             .border_sides([0., 1., 0., 0.], s.look.border())
     });
-    row().w_full().grow(1.).min_h(0.).children(old).child(
-        col()
-            .key(format!("editor-side-{}", tab.id))
-            .grow(1.)
-            .flex_basis(0.)
-            .min_w(0.)
-            .h_full()
-            .child(body),
-    )
+    // With a key: the bars over the text come and go, and what has none is another element after them, which forgets where
+    // it was scrolled to.
+    row()
+        .key(format!("editor-sides-{}", tab.id))
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .children(old)
+        .child(body.flex_basis(0.).min_w(0.).h_full())
 }
 
 /// What a line of the old text has to do with a change.
