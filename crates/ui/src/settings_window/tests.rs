@@ -355,7 +355,8 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
             "ui.presentation-zoom",
             "ui.presentation-assistant",
             "ui.status-bar",
-            "ui.hidden-status-widgets"
+            "ui.hidden-status-widgets",
+            "ui.navigation-bar"
         ]
     );
     let theme = element(&window.rt, &setting_key("ui.theme"));

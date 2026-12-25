@@ -174,7 +174,14 @@ const PLACES: &[(&str, &[Group])] = &[
                 "presentation",
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
             ),
-            ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
+            (
+                "status-bar",
+                &[
+                    "ui.status-bar",
+                    "ui.hidden-status-widgets",
+                    "ui.navigation-bar",
+                ],
+            ),
         ],
     ),
     (

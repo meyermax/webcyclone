@@ -431,6 +431,7 @@ pub fn view(s: &State) -> El {
         .px(4.)
         .fill(look.color(ColorRole::StatusBarBackground))
         .center_y()
+        .children(crate::navigation_bar::view(s))
         .child(left_items)
         .child(el().grow(1.))
         .child(right_items)

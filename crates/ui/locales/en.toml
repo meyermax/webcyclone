@@ -29,6 +29,10 @@ presentation_mode = "Presentation Mode"
 presentation_assistant = "Presentation Assistant"
 status_bar_widgets = "Status Bar Widgets…"
 toggle_status_bar = "Show Status Bar"
+navigation_bar = "Jump to Navigation Bar"
+navigation_bar_in_status_bar = "Navigation Bar: In Status Bar"
+navigation_bar_on_top = "Navigation Bar: Top"
+hide_navigation_bar = "Navigation Bar: Don't Show"
 find_action = "Find Action"
 search_everywhere = "Search Everywhere"
 go_to_file = "Go to File"
@@ -110,6 +114,7 @@ previous_project = "Previous Project"
 theme = "The color theme; empty means the standard look"
 zoom = "The size of the whole window: its texts, icons and code"
 project_gradient = "Let the title bar take the color of the project at its left end"
+navigation_bar = "Where the way to the open file is: the project, its directories and the file"
 presentation_zoom = "The size of the whole window in Presentation Mode"
 presentation_assistant = "Show the name and the keys of every action you run at the bottom of the window, for the people who watch"
 zoom_70 = "70%"
@@ -363,6 +368,14 @@ text = "A program that protects this computer, or the system, did not answer in 
 # What a screen reader says of the button of the project in the title bar (UI-9).
 label = "Project %{name}: open projects and recent ones"
 
+# The way to the file in front (U38, docs/decisions/0191).
+[navigation_bar]
+label = "Navigation bar"
+in_status_bar = "In Status Bar"
+top = "Top"
+hidden = "Don't Show"
+nothing = "Nothing here"
+
 [title_menu]
 # What a screen reader says of the two menus of the title bar; the first one is the tooltip of the gear too.
 gear = "Settings and more"
@@ -585,6 +598,7 @@ find_usages = "Find Usages"
 carets = "Carets"
 tool_windows = "Tool Windows"
 appearance = "Appearance"
+navigation_bar = "Navigation Bar"
 active_editor = "Active Editor"
 status_bar = "Status Bar"
 presentation_assistant = "Presentation Assistant"

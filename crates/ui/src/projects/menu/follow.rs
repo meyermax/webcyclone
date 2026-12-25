@@ -15,7 +15,7 @@ use crate::{
         code_view::{breadcrumbs, hints, margin, settings, sticky, vision, whitespaces, wraps},
         tabs::preview,
     },
-    palettes,
+    navigation_bar, palettes,
     projects::{Program, WindowKind},
     shell::status_widgets,
     view_modes::{self, Mode, assistant},
@@ -115,6 +115,9 @@ fn marks(s: &State, now: [bool; 5]) -> HashMap<&'static str, bool> {
         marks.extend(
             choices.map(|(command, key, off)| (*command, settings::choice(of, key) != *off)),
         );
+        let place = settings::choice(of, navigation_bar::SETTING);
+        let places = navigation_bar::PLACES.iter();
+        marks.extend(places.map(|(command, of)| (*command, *of == place)));
     }
     marks
 }

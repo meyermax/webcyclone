@@ -1271,3 +1271,11 @@ keys = "button4"
 [[bindings]]
 command = "navigation.forward"
 keys = "button5"
+
+# --- The navigation bar (docs/decisions/0191): not in a field, where the keys move the caret.
+
+# OpenIDEA, ShowNavBar (see NOTICE).
+[[bindings]]
+command = "ui.navigation-bar"
+keys = "cmd-up"
+context = "!search-text && !find-in-file && !find-in-files && !code-preview && !terminal"

@@ -62,7 +62,10 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
         Some(project) => body(s, cx, project, editors),
         None => crate::projects::without_project(s).unwrap_or_else(|| el().grow(1.)),
     };
-    window.child(body).child(status_bar::view(s))
+    window
+        .children(crate::navigation_bar::on_top(s))
+        .child(body)
+        .child(status_bar::view(s))
 }
 
 /// The room of the places in a window of `size`: between the stripes, between the title bar and the status bar, less
@@ -84,8 +87,9 @@ fn body(s: &State, cx: &mut Cx<State>, project: &Project, editors: El) -> El {
     let has_stripes = !s.view_modes.is_quiet();
     let right_stripe = has_stripes && !places.windows(Dock::Right).is_empty();
     let size = cx.window_size();
-    // What the tabs of the system take of the window is not the room of the islands.
-    let size = (size.0, size.1 - s.projects.tab_bar().unwrap_or_default());
+    // What the tabs of the system and the navigation bar take of the window is not the room of the islands.
+    let above = s.projects.tab_bar().unwrap_or_default() + crate::navigation_bar::height(s);
+    let size = (size.0, size.1 - above);
     let room = room(size, right_stripe);
     s.shell.room.set(room);
     let height = stripes::column_height(size);

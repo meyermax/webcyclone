@@ -35,7 +35,7 @@ use crate::{
     jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     messages::Message,
-    navigation, palettes,
+    navigation, navigation_bar, palettes,
     program::Program,
     project::{Project, Requests, Startup},
     projects, schemes, settings_window, shell, switcher, terminal,
@@ -104,6 +104,8 @@ pub struct State {
     pub color_schemes: color_schemes::ColorSchemes,
     /// The window that gives a command its keys (U15).
     pub assign_keys: assign_keys::AssignKeys,
+    /// The way to the file in front (U38).
+    pub navigation_bar: navigation_bar::NavigationBar,
     /// The settings window (UI-6).
     pub settings_window: settings_window::SettingsWindow,
     /// Find in Files (N9), and what the tool window Find needs of the window (N6).
@@ -187,6 +189,7 @@ impl Default for State {
             view_modes: view_modes::ViewModes::default(),
             color_schemes: color_schemes::ColorSchemes::default(),
             assign_keys: assign_keys::AssignKeys::default(),
+            navigation_bar: navigation_bar::NavigationBar::default(),
             settings_window: settings_window::SettingsWindow::default(),
             find_in_files: find_in_files::FindInFiles::default(),
             beside: code_preview::beside::Beside::default(),
@@ -361,6 +364,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root.children(editor::language::view::overlay(s, cx))
         .children(editor::parts::overlay(s, cx))
         .children(find_in_files::overlay(s, cx))
+        .children(navigation_bar::overlay(s))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
         .children(settings_window::exchange::overlay(s))
@@ -414,6 +418,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= tool_windows::poll(s, now, tx);
     changed |= editor::poll(s, now, tx);
     changed |= navigation::poll(s);
+    changed |= navigation_bar::poll(s);
     changed |= find_in_files::poll(s, now, tx);
     changed |= find_window::poll(s, now, tx);
     changed |= leaving::poll(s, now, tx);
@@ -561,6 +566,10 @@ pub fn run_command(
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };
+    let args = match navigation_bar::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
     let args = match find_in_files::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
@@ -647,6 +656,7 @@ pub fn scenes() -> &'static [Scene] {
             projects::SCENES,
             settings_window::SCENES,
             assign_keys::SCENES,
+            navigation_bar::SCENES,
             schemes::SCENES,
         ]
         .concat();

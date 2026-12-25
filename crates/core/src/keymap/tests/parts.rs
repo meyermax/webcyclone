@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 15] = [
+pub(super) const PARTS: [Part; 16] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES, MOUSE,
+    SOURCE, RECENT, SCHEMES, MOUSE, WAY,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -54,6 +54,13 @@ const MOUSE: Part = Part {
         "button4 navigation.back",
         "button5 navigation.forward",
     ],
+};
+
+/// The navigation bar (U38, docs/decisions/0191).
+const WAY: Part = Part {
+    commands: &["ui.navigation-bar"],
+    macos: &["cmd-up ui.navigation-bar"],
+    windows_linux: &["alt-home ui.navigation-bar"],
 };
 
 /// The schemes and the zoom of the window (U43, docs/decisions/0192).

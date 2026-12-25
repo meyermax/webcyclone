@@ -177,6 +177,7 @@ const APPEARANCE: &[Entry] = &[
     Line,
     Named("ui.toggle-status-bar", || t!("menu.status_bar")),
     Do("ui.status-bar-widgets"),
+    Under(|| t!("menu.navigation_bar"), NAVIGATION_BAR),
     Named("ui.toggle-presentation-assistant", || {
         t!("menu.presentation_assistant")
     }),
@@ -184,6 +185,14 @@ const APPEARANCE: &[Entry] = &[
     Do("ui.zoom-in"),
     Do("ui.zoom-out"),
     Do("ui.zoom-reset"),
+];
+
+const NAVIGATION_BAR: &[Entry] = &[
+    Named("ui.navigation-bar-on-top", || t!("navigation_bar.top")),
+    Named("ui.navigation-bar-in-status-bar", || {
+        t!("navigation_bar.in_status_bar")
+    }),
+    Named("ui.hide-navigation-bar", || t!("navigation_bar.hidden")),
 ];
 
 const ACTIVE_EDITOR: &[Entry] = &[
@@ -211,6 +220,7 @@ const NAVIGATE: &[Entry] = &[
     Do("ui.go-to-text"),
     Do("editor.go-to-line"),
     Line,
+    Do("ui.navigation-bar"),
     Do("navigation.back"),
     Do("navigation.forward"),
     Do("navigation.last-edit-location"),
