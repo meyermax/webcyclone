@@ -48,7 +48,7 @@ fn g55_gt202_the_login_to_jira() {
     let view = Rc::new(JiraLogin::new(source.clone()));
     let (mut rt, _host) = stage_of(view, (500., 600.), false);
     settle(&mut rt, 3);
-    let mut write = |rt: &mut rune::Runtime<_>, text: &str| {
+    let write = |rt: &mut rune::Runtime<_>, text: &str| {
         for sign in text.chars() {
             press(rt, Key::Text(sign.to_string()));
         }
