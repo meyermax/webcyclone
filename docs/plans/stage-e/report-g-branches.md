@@ -9,9 +9,11 @@
 | G1 Окно Branches (GT-02, GT-03) | Сделано, влито `341e5632`: Recent, теги, Commit… и Checkout Tag or Revision… сверху, ветки одной папки рядом, клавиша ⌃⇧\` | Папку нельзя свернуть: раздел 5 |
 | G2 Smart Checkout (GT-09, GT-158) | Сделано, влито `495fda7e`: Smart Checkout, Force Checkout…, Smart Merge; Rebase и Update Project берут правки с собой | Checkout Revision в журнале и ветка merge request при отказе Smart Checkout не предлагают: это чужие операции |
 | G3 Удаление веток (GT-10, GT-11) | Сделано, влито `7ba3ec9d`: вопрос о неслитой, Restore, View Commits, удаление на сервере | — |
-| G32 Избранные, имя, опции, уборка | Часть 1, влита `7ba3ec9d`: Copy Name и ⌘C (GT-14), Tracked Branch… (GT-13), Rename с F2, ⇧F6 и Stop Tracking (GT-12). Часть 2: избранные (GT-04). Часть 3: Clean Up Branches… (GT-18), New Branch without Checkout… и исправление имени (GT-06) | Несколько веток сразу (GT-17), Show My Branches (GT-70); в New Branch нет подсказки приставки |
+| G32 Избранные, имя, опции, уборка | Влито `7ba3ec9d` и `14a88059`. Часть 1: Copy Name и ⌘C (GT-14), Tracked Branch… (GT-13), Rename с F2, ⇧F6 и Stop Tracking (GT-12). Часть 2: избранные (GT-04). Часть 3: Clean Up Branches… (GT-18), New Branch without Checkout… и исправление имени (GT-06) | Несколько веток сразу (GT-17), Show My Branches (GT-70); в New Branch нет подсказки приставки |
+| G33 Pull…, Merge…, Rebase… с опциями (GT-07, GT-08, GT-19, GT-160…GT-162) | Сделано: выбор ветки и способа, вопрос о разошедшихся ветках, Reset to the Tracked Branch… | Настройка Fetch tags (GT-163): после вливания веток E5. Нельзя выбрать два ключа сразу |
+| G34 Сравнение веток и файла (GT-15, GT-16, GT-124, GT-125) | Сделано: файл и папка против ветки, тега и прошлой правки, Get from Branch…, файлы двух веток | Коммиты двух веток двумя списками и Swap Branches |
 
-Остальные задачи порции впереди: G33, G22, G23, G34, G36, G46, G35, G26, а в конце — высоты строк в окнах git для Compact Mode (U14).
+Остальные задачи порции впереди: G22, G23, G36, G46, G35, G26, а в конце — высоты строк в окнах git для Compact Mode (U14).
 
 ## 2. Проверки
 
