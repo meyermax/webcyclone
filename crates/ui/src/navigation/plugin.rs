@@ -27,8 +27,8 @@ use super::{
     BACK, ELEMENT, FILE_STRUCTURE, FORWARD, IN_THE_WINDOW, LAST_EDIT_LOCATION, NEXT_EDIT_LOCATION,
     NEXT_METHOD, PREVIOUS_METHOD, SELECT_IN, STRUCTURE, STRUCTURE_BOOKMARK, STRUCTURE_EXPAND_ALL,
     STRUCTURE_FIND_USAGES, STRUCTURE_IMPLEMENTATIONS, STRUCTURE_JUMP, STRUCTURE_OPTIONS,
-    STRUCTURE_REFACTOR_THIS, STRUCTURE_RENAME, STRUCTURE_SAFE_DELETE, TOGGLE_STRUCTURE, element_of,
-    file_structure, is_window_command, options,
+    STRUCTURE_REFACTOR_THIS, STRUCTURE_RENAME, STRUCTURE_RUN, STRUCTURE_SAFE_DELETE,
+    TOGGLE_STRUCTURE, element_of, file_structure, is_window_command, options,
     structure::{Shown, lock, nodes, place_of},
 };
 use crate::{
@@ -54,6 +54,10 @@ const ROW_MENU: [(i32, &str, &str); 7] = [
     (30, STRUCTURE_SAFE_DELETE, "cmd-delete"),
     (40, STRUCTURE_BOOKMARK, "f3"),
 ];
+
+/// Its group in the menu. The keys of a run are the ones of the editor there: a tool window that is not a text has others
+/// on them.
+const RUN_GROUP: i32 = 35;
 
 /// What the plugin and the window of its project share: made with the plugin, taken by the window that opens the project
 /// ([`super::Navigation::of`]).
@@ -105,6 +109,8 @@ fn condition_of(command: &str) -> Option<String> {
         )),
         NEXT_METHOD | PREVIOUS_METHOD => Some(key_contexts::EDITOR.to_owned()),
         STRUCTURE_OPTIONS | STRUCTURE_EXPAND_ALL => Some(IN_STRUCTURE.to_owned()),
+        // Of a text without tests there is nothing to run.
+        STRUCTURE_RUN => Some(format!("{IN_STRUCTURE} && {}", key_contexts::TESTS)),
         id if is_of_a_row(id) => Some(IN_STRUCTURE.to_owned()),
         // The Switcher and a closed tab are for anywhere in the window: a tab can be closed from a tool window, and the
         // last one leaves none.
@@ -113,7 +119,7 @@ fn condition_of(command: &str) -> Option<String> {
 }
 
 fn is_of_a_row(command: &str) -> bool {
-    ROW_MENU.iter().any(|(_, id, _)| *id == command)
+    command == STRUCTURE_RUN || ROW_MENU.iter().any(|(_, id, _)| *id == command)
 }
 
 fn manifest() -> Manifest {
@@ -153,6 +159,12 @@ fn manifest() -> Manifest {
         };
         [item.into(), keys.into()]
     });
+    let run = MenuItem {
+        command: STRUCTURE_RUN.into(),
+        menu: Menu::ToolWindow(STRUCTURE.into()),
+        group: RUN_GROUP,
+        order: 0,
+    };
     let window = ToolWindow {
         id: STRUCTURE.into(),
         title_key: "tool_windows.structure".into(),
@@ -180,6 +192,7 @@ fn manifest() -> Manifest {
                 command(TOGGLE_STRUCTURE, "commands.toggle_structure"),
                 command(STRUCTURE_JUMP, "commands.structure_jump_to_source"),
                 window.into(),
+                run.into(),
             ])
             .chain(items)
             .chain(options::contributions())
