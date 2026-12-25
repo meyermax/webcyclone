@@ -129,7 +129,9 @@ pub fn frameworks_of(manifest: &Value, files: &[String]) -> Vec<Framework> {
 /// The framework whose functions a file asks for by name.
 pub fn named_in(text: &str) -> Option<Framework> {
     let is_named = |module: &&str| {
-        let mut quoted = ['"', '\''].iter().map(|quote| format!("{quote}{module}{quote}"));
+        let mut quoted = ['"', '\'']
+            .iter()
+            .map(|quote| format!("{quote}{module}{quote}"));
         quoted.any(|name| {
             let mut lines = text.lines();
             lines.any(|line| {
@@ -391,6 +393,8 @@ fn pattern(scope: &Scope) -> Option<String> {
             true => format!("^{} ", of_parts(names)),
             false => format!("^{}$", of_parts(names)),
         }),
+        // A file that is wanted whole has no name of a test.
+        Scope::Several(chosen) if chosen.iter().any(|one| one.names.is_empty()) => None,
         Scope::Several(chosen) if !chosen.is_empty() => {
             let mut names: Vec<String> = chosen
                 .iter()
@@ -481,7 +485,10 @@ mod tests {
             by("a.js", "const { test } = require(\"node:test\");"),
             Some(Framework::Node)
         );
-        assert_eq!(framework_of("a.test.ts", "", &[Framework::Playwright]), None);
+        assert_eq!(
+            framework_of("a.test.ts", "", &[Framework::Playwright]),
+            None
+        );
         for name in [
             "a.test.ts",
             "test/app.e2e-spec.ts",
@@ -490,7 +497,13 @@ mod tests {
         ] {
             assert!(is_named_as_tests(name), "{name}");
         }
-        for name in ["test.ts", "latest.ts", "a.test.txt", "contest/a.ts", "a.spec"] {
+        for name in [
+            "test.ts",
+            "latest.ts",
+            "a.test.txt",
+            "contest/a.ts",
+            "a.spec",
+        ] {
             assert!(!is_named_as_tests(name), "{name}");
         }
     }
@@ -567,6 +580,12 @@ mod tests {
         let jest = run(Framework::Jest, &failed);
         let expected = "--testNamePattern=^(B one|B two|one\\?)$ --runTestsByPath /p/a.ts /p/b.ts";
         assert!(jest.ends_with(expected), "{jest}");
+        let with_a_file = Scope::Several(vec![chosen("/p/b.ts", &["B"]), chosen("/p/a.ts", &[])]);
+        let jest = run(Framework::Jest, &with_a_file);
+        assert!(
+            jest.ends_with("Results --runTestsByPath /p/a.ts /p/b.ts"),
+            "{jest}"
+        );
         let playwright = run(Framework::Playwright, &failed);
         assert!(playwright.ends_with(" /p/b\\.ts:3 /p/a\\.ts:3 /p/b\\.ts:3"));
 

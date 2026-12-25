@@ -230,12 +230,7 @@ fn without(found: Vec<Found>, is_kept: &[bool]) -> Vec<Found> {
 
 /// What the word at `at` calls: a suite or a test, whether it is one of many (`each`), and the token of the bracket its
 /// arguments begin with.
-fn call(
-    text: &str,
-    tokens: &[Lexed],
-    at: usize,
-    mut kind: Kind,
-) -> Option<(Kind, bool, usize)> {
+fn call(text: &str, tokens: &[Lexed], at: usize, mut kind: Kind) -> Option<(Kind, bool, usize)> {
     let mut is_repeated = false;
     let mut next = at + 1;
     loop {
@@ -321,12 +316,7 @@ fn after_the_types(tokens: &[Lexed], at: usize) -> Option<usize> {
 }
 
 /// The name in the arguments of a call; `None`: they have none, as `test()` of something else.
-fn name_of(
-    text: &str,
-    tokens: &[Lexed],
-    arguments: usize,
-    is_repeated: bool,
-) -> Option<Vec<Part>> {
+fn name_of(text: &str, tokens: &[Lexed], arguments: usize, is_repeated: bool) -> Option<Vec<Part>> {
     let first = tokens.get(arguments + 1)?;
     let inside = |range: &Range<usize>| {
         let end = range.end.saturating_sub(1).max(range.start + 1);
@@ -481,7 +471,11 @@ struct Lines(Vec<usize>);
 impl Lines {
     fn new(text: &str) -> Self {
         let ends = text.bytes().enumerate().filter(|(_, byte)| *byte == b'\n');
-        Self(std::iter::once(0).chain(ends.map(|(at, _)| at + 1)).collect())
+        Self(
+            std::iter::once(0)
+                .chain(ends.map(|(at, _)| at + 1))
+                .collect(),
+        )
     }
 
     fn of(&self, at: usize) -> usize {
@@ -491,7 +485,9 @@ impl Lines {
     /// How far the first word of a line is from its start.
     fn indent(&self, text: &str, line: usize) -> usize {
         let bytes = text.as_bytes()[self.0[line]..].iter();
-        bytes.take_while(|byte| matches!(byte, b' ' | b'\t')).count()
+        bytes
+            .take_while(|byte| matches!(byte, b' ' | b'\t'))
+            .count()
     }
 
     fn count(&self) -> usize {
@@ -792,11 +788,7 @@ describe('open', () => {
 "#;
         assert_eq!(
             read(text),
-            [
-                "4-5 test first",
-                "6-8 suite open",
-                "7-8 test second < open"
-            ]
+            ["4-5 test first", "6-8 suite open", "7-8 test second < open"]
         );
         assert!(tests_of(&"it('a', b);".repeat(300_000)).is_empty());
         assert!(tests_of("it(").is_empty() && tests_of("describe.each(").is_empty());

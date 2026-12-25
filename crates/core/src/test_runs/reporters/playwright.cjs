@@ -12,8 +12,8 @@ const tell = (test, more) => {
 };
 
 module.exports = class {
-  onTestBegin(test) {
-    tell(test, { state: 'running' });
+  onTestBegin(test, result) {
+    tell(test, { state: 'running', again: result.retry > 0 });
   }
 
   onTestEnd(test, result) {
