@@ -189,6 +189,10 @@ impl CodeInsightHandler for Lsp {
         data: String,
     ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
         Box::pin(async move {
+            // A fix of ESLint is an edit and nothing more.
+            if self.is_eslint(&provider) {
+                return self.fix_of(&document, &data).map(Some);
+            }
             self.the_server(&provider)?;
             self.preview_of_action(document, data).await
         })

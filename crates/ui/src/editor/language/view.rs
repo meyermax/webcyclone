@@ -123,6 +123,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             true => list.test_id(PRIVATE),
             false => list,
         };
+        let list = crate::editor::problems::intentions::beside(s, list);
         popups.push(list.anchored_rect(caret, Side::Bottom, Align::Start, GAP));
     }
     let renaming = language.tools.renaming();

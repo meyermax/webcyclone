@@ -344,7 +344,7 @@ fn completion_kind(kind: u64) -> SymbolKind {
 }
 
 /// `MarkupContent`, `MarkedString` or a list of them, as Markdown.
-fn markdown(value: &Value) -> Option<String> {
+pub(crate) fn markdown(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Object(object) => {
@@ -543,6 +543,11 @@ impl LanguageHandler for Lsp {
         kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
+            if self.is_eslint(&provider) {
+                let is_wanted = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
+                let fixes = is_wanted.then(|| self.fixes_at(&document.path, range));
+                return Ok(fixes.unwrap_or_default());
+            }
             self.the_server(&provider)?;
             if !self.can("codeActionProvider") {
                 return Ok(Vec::new());
@@ -558,6 +563,9 @@ impl LanguageHandler for Lsp {
         data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
+            if self.is_eslint(&provider) {
+                return self.fix_of(&document, &data);
+            }
             self.the_server(&provider)?;
             self.resolve_action(document, data).await
         })
@@ -607,12 +615,18 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            // The document is on the screen.
+            self.look_at(&document.path);
             self.line_marks_of(document, lines).await
         })
     }
 }
 
 impl Lsp {
+    pub(crate) fn is_eslint(&self, provider: &str) -> bool {
+        provider == crate::eslint::PROVIDER && self.described().is_none()
+    }
+
     /// The provider of the server: the one of Prettier only formats.
     pub(crate) fn the_server(&self, provider: &str) -> Result<(), ApiError> {
         match provider == self.ids.provider {
