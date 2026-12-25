@@ -288,9 +288,12 @@ fn rs1_nav3_go_to_declaration_on_a_declaration_lists_its_usages_and_one_opens() 
     );
     press(&mut rt, Key::Escape);
 
+    // Show Usages has a list of its own (N5, `crate::show_usages`).
     press_keys(&mut rt, "alt-cmd-f7");
-    answered(&mut rt);
-    assert_eq!(pick(&rt), rows, "Show Usages is the same list");
+    wait_until(&mut rt, "Show Usages has the same usages", |s| {
+        let list = s.find_window.show_usages.as_ref();
+        list.is_some_and(|list| list.shown().count() == 2)
+    });
     press(&mut rt, Key::Escape);
 
     finds(

@@ -166,12 +166,9 @@ fn n4_nv21_the_places_open_in_the_editor_and_in_find() {
     settle(&mut rt, 2);
     assert!(popup(&rt).is_none());
     let link = rt.state.editor.link.as_ref().unwrap();
-    let found = link
-        .windows
-        .shared()
-        .unwrap()
-        .found()
-        .expect("the window Find");
+    let shared = link.windows.shared().unwrap();
+    let searches = shared.find.searches();
+    let found = searches.front().expect("the window Find").found();
     let places: Vec<&Location> = found.places.iter().map(|place| &place.location).collect();
     assert_eq!(places, [&declared(), &implemented()]);
 }
@@ -202,6 +199,16 @@ fn n4_the_popup_goes_when_the_place_is_another_one() {
     press_keys(&mut rt, "down");
     settle(&mut rt, 2);
     assert!(popup(&rt).is_none(), "a move of the caret");
+    put_caret(&mut rt, at);
+    opened(&mut rt, "alt-space");
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        tab.edit.set_caret(at + 1);
+        s.editor.touched();
+        crate::editor::follow_the_front(&mut s.editor);
+    });
+    settle(&mut rt, 2);
+    assert!(popup(&rt).is_none(), "a move that the editor followed");
     put_caret(&mut rt, at);
     opened(&mut rt, "alt-space");
     let open = popup(&rt).unwrap();
@@ -244,5 +251,34 @@ fn n4_nv22_the_declaration_of_the_type() {
     assert_eq!(
         language.asked(),
         [format!("locate {FILE} 2:1 TypeDefinition")]
+    );
+}
+
+/// N54, NV-04: Go to Related Symbol opens the only file with the same name; none is said.
+#[test]
+fn n54_nv04_the_related_files() {
+    let project = TestProject::new()
+        .file("src/cart.html", "<p></p>\n")
+        .file("src/cart.css", "p {}\n")
+        .file("src/other.ts", "\n")
+        .file("lib/one.css", "\n");
+    let (_project, mut rt, _language) = window_of(project, TEXT, Answers::default());
+    let go = |rt: &mut Runtime<State>| {
+        press_keys(rt, "ctrl-cmd-up");
+        answered(rt);
+    };
+    open_file(&mut rt, "src/cart.html");
+    go(&mut rt);
+    wait_until(&mut rt, "the styles are in front", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.name == "src/cart.css")
+    });
+    open_file(&mut rt, "src/other.ts");
+    go(&mut rt);
+    let note = rt.state.editor.language.tools.note().map(str::to_owned);
+    assert_eq!(
+        note.as_deref(),
+        Some("No file belongs together with other.ts")
     );
 }

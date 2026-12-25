@@ -5,10 +5,12 @@
 use std::fs;
 
 use super::{
+    bookmarks::{run, until_code},
     recent_places::{change, go_to},
     *,
 };
 use webcyclone_ui::{
+    code_preview::beside,
     editor::todo::plugin::WINDOW,
     shell::Focus,
     testing::{click, press_keys},
@@ -40,17 +42,8 @@ fn tree(s: &State) -> Vec<String> {
 }
 
 fn until_rows(rt: &mut Runtime<State>, expected: &[&str]) {
-    wait_until(rt, &format!("{expected:?}"), |s| tree(s) == *expected);
+    until_rows_are(rt, tree, expected);
     settle(rt, 2);
-}
-
-fn run(rt: &mut Runtime<State>, command: &str) {
-    let project = rt.state.project.as_ref().unwrap();
-    let runner = &project.runner;
-    runner
-        .execute_by_person(command.into(), Vec::new())
-        .unwrap();
-    settle(rt, 3);
 }
 
 /// The window with all the notes of the project.
@@ -149,10 +142,21 @@ fn n40_nv98_the_window_follows_the_files() {
     expected.push("TODO 1");
     until_rows(&mut rt, &expected);
     fs::remove_file(project.root().join("src/deep/two.ts")).unwrap();
-    until_rows(
-        &mut rt,
-        &["[id].ts", "TODO new", "src/one.ts", "TODO one", "TODO 1"],
-    );
+    let mut expected = vec!["[id].ts", "TODO new", "src/one.ts", "TODO one", "TODO 1"];
+    until_rows(&mut rt, &expected);
+    // A file and a directory that are new, beside ones of the same name that git ignores.
+    fs::write(project.root().join("build/three.ts"), "// TODO built\n").unwrap();
+    fs::write(project.root().join("src/three.ts"), "// TODO three\n").unwrap();
+    expected.extend(["src/three.ts", "TODO three"]);
+    until_rows(&mut rt, &expected);
+    fs::create_dir_all(project.root().join("src/new/deep")).unwrap();
+    fs::write(
+        project.root().join("src/new/deep/four.ts"),
+        "// TODO four\n",
+    )
+    .unwrap();
+    expected.splice(2..2, ["src/new/deep/four.ts", "TODO four"]);
+    until_rows(&mut rt, &expected);
 }
 
 /// NV-98: the tabs of the title: the file in front, even one that is ignored, and the files of a scope.
@@ -203,6 +207,17 @@ fn n40_nv99_the_filter_of_the_person() {
     run(&mut rt, "todo.filter");
     choose(&mut rt, "Show All");
     until_rows(&mut rt, &ALL);
+    let data = &rt.state.project.as_ref().unwrap().todo.host.storage;
+    let kept = data.get(store, "todo".into()).unwrap();
+    assert!(kept.is_some_and(|text| !text.contains("filter")));
+
+    // The patterns of the settings are heard of without an editor.
+    assert!(rt.state.editor.tabs.is_empty());
+    let settings = &rt.state.project.as_ref().unwrap().settings;
+    let own = webcyclone_core::api::values::Value::Texts(vec!["plain|built|\\bone".into()]);
+    let layer = webcyclone_core::SettingsLayer::User;
+    settings.set(layer, "todo.patterns", own).unwrap().detach();
+    until_rows(&mut rt, &["src/one.ts", "one"]);
 }
 
 /// NV-98: with Autoscroll to Source the editors show the note that is selected, and the focus stays in the tree. The files
@@ -225,4 +240,35 @@ fn n40_nv98_the_editors_show_the_selected_note() {
     wait_until(&mut rt, "the other note", |s| {
         super::place(s) == Some(("src/deep/two.ts".into(), 1))
     });
+}
+
+/// NV-98: the code of the selected note is beside the list, of a file its first one; the window has its own Autoscroll to
+/// Source. Next and Previous Occurrence go through the notes from the editor.
+#[test]
+fn n40_nv98_the_code_is_beside_the_notes() {
+    let project = project();
+    let mut rt = shown(&project);
+    select(&mut rt, "TODO one");
+    run(&mut rt, beside::SHOW);
+    until_code(&mut rt, WINDOW, "src/one.ts", 0);
+    select(&mut rt, "TODO three goes on");
+    until_code(&mut rt, WINDOW, "src/deep/two.ts", 1);
+    select(&mut rt, "src/deep/two.ts");
+    until_code(&mut rt, WINDOW, "src/deep/two.ts", 0);
+    assert!(rt.state.editor.tabs.is_empty(), "no tab was opened");
+    assert!(rt.find(&beside::button_key(WINDOW)).is_some());
+    assert!(rt.find(&beside::autoscroll_key(WINDOW)).is_none());
+
+    select(&mut rt, "FIXME two");
+    press_keys(&mut rt, "enter");
+    let until = |rt: &mut Runtime<State>, path: &str, line: usize| {
+        wait_until(rt, path, |s| super::place(s) == Some((path.into(), line)));
+    };
+    until(&mut rt, "src/deep/two.ts", 0);
+    press_keys(&mut rt, "alt-cmd-down");
+    until(&mut rt, "src/deep/two.ts", 1);
+    press_keys(&mut rt, "alt-cmd-down");
+    until(&mut rt, "src/one.ts", 0);
+    press_keys(&mut rt, "alt-cmd-up");
+    until(&mut rt, "src/deep/two.ts", 1);
 }

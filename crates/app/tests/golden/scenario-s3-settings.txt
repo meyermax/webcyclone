@@ -30,143 +30,116 @@
                   "actions": [
                     "focus"
                   ],
-                  "role": "tab-list",
+                  "role": "tree",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-up",
+                            "scroll-down",
+                            "set-scroll-offset"
+                          ],
+                          "states": [
+                            "clips"
+                          ],
+                          "children": [
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unselected"
+                              ],
+                              "children": [
+                                {
+                                  "actions": [
+                                    "click",
+                                    "scroll-into-view"
+                                  ],
+                                  "role": "image",
+                                  "key": "settings-chevron-appearance-behavior"
+                                }
+                              ],
+                              "key": "settings-page-appearance-behavior",
+                              "name": "Appearance & Behavior",
+                              "role": "tree-item"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "selected"
+                              ],
+                              "description": "Search Everywhere (1)",
+                              "key": "settings-page-search-everywhere",
+                              "name": "Search Everywhere",
+                              "role": "tree-item"
+                            }
+                          ],
+                          "key": "settings-tree",
+                          "role": "scroll-view"
+                        }
+                      ],
+                      "key": "settings-tree-scroll-area"
+                    }
+                  ],
+                  "key": "settings-pages",
+                  "name": "Settings"
+                },
+                {
+                  "role": "group",
                   "children": [
                     {
                       "actions": [
                         "click"
                       ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "Keymap (0)",
-                      "key": "settings-page-0",
-                      "name": "Keymap",
-                      "role": "tab"
+                      "role": "link",
+                      "key": "settings-link-path-appearance-behavior",
+                      "name": "Appearance & Behavior"
+                    },
+                    {
+                      "role": "heading",
+                      "key": "settings-page-title",
+                      "name": "Search Everywhere"
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "focus",
+                        "expand"
                       ],
+                      "value": "All projects",
+                      "hasPopup": "listbox",
+                      "key": "settings-scope-trigger",
+                      "name": "Change the settings of",
+                      "role": "combo-box",
                       "states": [
-                        "selected"
-                      ],
-                      "description": "Interface (1)",
-                      "key": "settings-page-1",
-                      "name": "Interface",
-                      "role": "tab"
+                        "collapsed"
+                      ]
                     },
                     {
-                      "actions": [
-                        "click"
-                      ],
                       "states": [
-                        "unselected"
+                        "disabled"
                       ],
-                      "description": "Editor (0)",
-                      "key": "settings-page-2",
-                      "name": "Editor",
-                      "role": "tab"
+                      "key": "settings-back",
+                      "name": "Back",
+                      "role": "button"
                     },
                     {
-                      "actions": [
-                        "click"
-                      ],
                       "states": [
-                        "unselected"
+                        "disabled"
                       ],
-                      "description": "Application (0)",
-                      "key": "settings-page-3",
-                      "name": "Application",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "TypeScript Language Server (0)",
-                      "key": "settings-page-4",
-                      "name": "TypeScript Language Server",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "Plugins (0)",
-                      "key": "settings-page-5",
-                      "name": "Plugins",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "Agent (0)",
-                      "key": "settings-page-6",
-                      "name": "Agent",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "Git (0)",
-                      "key": "settings-page-7",
-                      "name": "Git",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "Terminal (0)",
-                      "key": "settings-page-8",
-                      "name": "Terminal",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "Navigation (0)",
-                      "key": "settings-page-9",
-                      "name": "Navigation",
-                      "role": "tab"
-                    },
-                    {
-                      "actions": [
-                        "click"
-                      ],
-                      "states": [
-                        "unselected"
-                      ],
-                      "description": "TODO (0)",
-                      "key": "settings-page-10",
-                      "name": "TODO",
-                      "role": "tab"
+                      "key": "settings-forward",
+                      "name": "Forward",
+                      "role": "button"
                     }
                   ],
-                  "key": "settings-pages",
-                  "name": "Settings"
+                  "key": "settings-path"
                 },
                 {
                   "role": "group",
@@ -185,9 +158,153 @@
                           "actions": [
                             "scroll-into-view"
                           ],
-                          "role": "heading",
-                          "key": "settings-section-ui",
-                          "name": "Interface"
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "ui.recent-files-first"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "Default: true"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "checked"
+                              ],
+                              "key": "setting-field-ui.recent-files-first",
+                              "name": "Show the files you were in lately above the other files in Search Everywhere and Go to File, when they match what you type",
+                              "role": "switch"
+                            }
+                          ],
+                          "description": "Show the files you were in lately above the other files in Search Everywhere and Go to File, when they match what you type",
+                          "key": "setting-ui.recent-files-first",
+                          "name": "ui.recent-files-first"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "ui.text-in-search-everywhere"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "Default: true"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "checked"
+                              ],
+                              "key": "setting-field-ui.text-in-search-everywhere",
+                              "name": "Look for the text in the files too when Search Everywhere finds little else: its lines are at the end of the tab All",
+                              "role": "switch"
+                            }
+                          ],
+                          "description": "Look for the text in the files too when Search Everywhere finds little else: its lines are at the end of the tab All",
+                          "key": "setting-ui.text-in-search-everywhere",
+                          "name": "ui.text-in-search-everywhere"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "ui.git-in-search-everywhere"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "Default: true"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "checked"
+                              ],
+                              "key": "setting-field-ui.git-in-search-everywhere",
+                              "name": "Show the tab Git in Search Everywhere: branches, tags and commits by their messages and hashes",
+                              "role": "switch"
+                            }
+                          ],
+                          "description": "Show the tab Git in Search Everywhere: branches, tags and commits by their messages and hashes",
+                          "key": "setting-ui.git-in-search-everywhere",
+                          "name": "ui.git-in-search-everywhere"
+                        },
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "ui.search-everywhere-preview"
+                            },
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "label",
+                              "name": "Default: false"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "focus",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unchecked"
+                              ],
+                              "key": "setting-field-ui.search-everywhere-preview",
+                              "name": "Show the code of the highlighted file, symbol or line under the list of Search Everywhere",
+                              "role": "switch"
+                            }
+                          ],
+                          "description": "Show the code of the highlighted file, symbol or line under the list of Search Everywhere",
+                          "key": "setting-ui.search-everywhere-preview",
+                          "name": "ui.search-everywhere-preview"
                         },
                         {
                           "actions": [
@@ -251,11 +368,11 @@
                           "name": "ui.double-tap-interval"
                         }
                       ],
-                      "key": "settings-content-search",
+                      "key": "settings-content-search-everywhere",
                       "role": "scroll-view"
                     }
                   ],
-                  "key": "settings-content-search-scroll-area"
+                  "key": "settings-content-search-everywhere-scroll-area"
                 },
                 {
                   "actions": [

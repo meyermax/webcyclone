@@ -170,6 +170,21 @@ impl Files {
         }
     }
 
+    /// Whether the list has a directory, once it is known.
+    pub(crate) async fn has_directory(&self, path: &str) -> bool {
+        loop {
+            let (has, complete, generation) = {
+                let state = lock(&self.state);
+                let has = state.directories.contains_key(path);
+                (has, state.complete, self.signal.generation())
+            };
+            if has || complete {
+                return has;
+            }
+            self.changed(generation).await;
+        }
+    }
+
     /// Completes when something changed after the snapshot with this generation.
     pub(crate) async fn changed(&self, generation: u64) {
         self.signal.changed(generation).await;

@@ -12,7 +12,10 @@
 
 use std::collections::BTreeSet;
 
-use rune::{Align, Color, Cx, El, LoopSpec, Side, TextStyle, Transition, Tx, col, el, row, text};
+use rune::{
+    Align, Color, Cx, El, LoopSpec, PointerPress, Side, TextStyle, Transition, Tx, col, el, row,
+    text,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     CoreText, ShownOperation, ShownStatusItem, ShownText,
@@ -26,13 +29,18 @@ use webcyclone_core::{
 use webcyclone_view_api::PRIVATE;
 
 use crate::{
-    editor::kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+    editor::{
+        code_view::encoding,
+        kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+    },
     icons, look,
     plugin::SHOW_BACKGROUND_OPERATIONS,
     project::Project,
     theme::Look,
     window::State,
 };
+
+use super::status_widgets::{self, Hidden};
 
 /// What the document of the editor with the focus, or that had it last, says about itself. The editor (R3) sets
 /// [`StatusBar::document`]; without it the bar has no items of the editor.
@@ -274,7 +282,11 @@ impl Item {
         }
     }
 
-    fn view(self, look: &Look) -> El {
+    /// The item, or its empty place when the person does not want to see it.
+    fn view(self, hidden: &Hidden, look: &Look) -> El {
+        if hidden.has(&self.key) {
+            return status_widgets::place_of(self.key);
+        }
         let color = match self.level {
             StatusLevel::Normal | StatusLevel::Busy => look.muted(),
             StatusLevel::Warning => look.color(ColorRole::Warning),
@@ -330,6 +342,7 @@ impl Item {
 pub fn view(s: &State) -> El {
     let look = &s.look;
     let bar = &s.shell.status;
+    let hidden = Hidden::of(s);
     let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
     if let Some(document) = &bar.document {
         items.extend([
@@ -345,12 +358,16 @@ pub fn view(s: &State) -> El {
                 document.line_breaks.clone(),
                 t!("status_bar.line_breaks_tooltip").into_owned(),
             ),
-            Item::of_editor(
-                ENCODING_KEY,
-                ENCODING_ORDER,
-                document.encoding.clone(),
-                t!("status_bar.encoding_tooltip").into_owned(),
-            ),
+            Item {
+                command: Some(encoding::CHOOSE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    ENCODING_KEY,
+                    ENCODING_ORDER,
+                    document.encoding.clone(),
+                    t!("status_bar.encoding_tooltip").into_owned(),
+                )
+            },
             Item {
                 command: Some(CHOOSE_INDENTATION.to_owned()),
                 role: "button",
@@ -383,20 +400,32 @@ pub fn view(s: &State) -> El {
         .partition(|item| item.side == ItemSide::Left);
     let mut left_items = row().key("status-left").h_full().center_y();
     for item in left {
-        left_items = left_items.child(item.view(look));
+        left_items = left_items.child(item.view(&hidden, look));
     }
     let mut right_items = row().key("status-right").h_full().center_y();
     if let Some(indicator) = indicator(s) {
+        // The list of operations opens over its place.
+        let indicator = match hidden.is_bar {
+            true => status_widgets::place_of(INDICATOR_KEY.to_owned()),
+            false => indicator,
+        };
         right_items = right_items.child(indicator);
     }
     for item in right.into_iter().rev() {
-        right_items = right_items.child(item.view(look));
+        right_items = right_items.child(item.view(&hidden, look));
     }
+    let height = match hidden.is_bar {
+        true => 0.,
+        false => look::STATUS_BAR_HEIGHT,
+    };
     row()
-        .key("status-bar")
+        .key(status_widgets::BAR)
         .role("group")
         .label(t!("status_bar.title").into_owned())
-        .h(look::STATUS_BAR_HEIGHT)
+        .on_secondary_press(|s: &mut State, at: PointerPress, tx: &mut Tx| {
+            status_widgets::open(s, Some((at.x, at.y)), tx);
+        })
+        .h(height)
         .w_full()
         .preserve_focus_on_press(true)
         .px(4.)

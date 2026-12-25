@@ -10,9 +10,10 @@ use super::{definition, settings};
 use crate::{
     editor::{
         kinds::level::{self, Level},
-        language::documentation,
+        language::{documentation, hierarchy},
     },
     icons,
+    shell::frame::EDITORS_KEY,
     tool_windows::{content_key, shown_keys},
     window::State,
 };
@@ -40,6 +41,8 @@ pub enum Act {
     Definition(usize),
     /// What a button of Quick Documentation does.
     Documentation(documentation::Button),
+    /// What an item of the window Hierarchy does.
+    Hierarchy(hierarchy::Button),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,8 +137,19 @@ pub(crate) fn opened(s: &State) -> Option<&Menu> {
 
 /// Opens a menu that takes the keys itself, for a place outside of the text, such as a tool window; `window` gets the
 /// focus back.
-pub(crate) fn open_of_window(s: &mut State, window: &str, mut menu: Menu, tx: &mut Tx) {
-    menu.return_to = Some(content_key(window));
+pub(crate) fn open_of_window(s: &mut State, window: &str, menu: Menu, tx: &mut Tx) {
+    open_and_return(s, menu, content_key(window), tx);
+}
+
+/// Opens a menu that takes the keys itself, for a part of the frame of the window, such as the status bar; what has the
+/// focus gets it back.
+pub(crate) fn open_over_the_window(s: &mut State, menu: Menu, tx: &mut Tx) {
+    let before = tx.focused().unwrap_or(EDITORS_KEY).to_owned();
+    open_and_return(s, menu, before, tx);
+}
+
+fn open_and_return(s: &mut State, mut menu: Menu, before: String, tx: &mut Tx) {
+    menu.return_to = Some(before);
     s.editor.parts.code_view.menu = Some(menu);
     // The menu before may still fade out: this one takes its place, and what is not new does not ask for the focus.
     tx.focus(MENU, false);
@@ -168,6 +182,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
         Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
+        Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
         None => {}
     }
 }
@@ -257,13 +272,19 @@ fn item_row(s: &State, item: &Item, at: usize, is_highlighted: bool, look: &Look
         true => icons::glyph(Glyph::Check).element(look.dark, CHECK, Some(look.text())),
         false => el().size(CHECK, CHECK),
     };
-    let keys = match (&item.act, &s.project) {
-        (Act::Command(command), Some(project)) => {
-            let keymap = project.keymap.keymap();
-            keymap.shortcuts(command).first().map(shown_keys)
-        }
+    let command = match &item.act {
+        Act::Command(command) => Some(*command),
+        Act::Set(setting, _) => crate::find_window::shows::Switch::command_of(setting),
         _ => None,
     };
+    let keys = s
+        .project
+        .as_ref()
+        .zip(command)
+        .and_then(|(project, command)| {
+            let keymap = project.keymap.keymap();
+            keymap.shortcuts(command).first().map(shown_keys)
+        });
     let title = text(item.title.clone())
         .font(TextStyle::new(UI_TEXT_SIZE, 400.))
         .color(look.text());

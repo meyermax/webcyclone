@@ -88,6 +88,11 @@ impl<'a> Named<'a> {
     }
 }
 
+/// Whether a file is a test, by its name and its directory.
+pub(in crate::editor) fn is_test(path: &str) -> bool {
+    Named::of(path).is_some_and(|named| named.is_test())
+}
+
 /// The tests of a file, or the files of a test, among the files of the project: the ones whose directories are alike at the
 /// end and then at the beginning come first. Every directory has its own `index.ts`: one of another directory is not of it.
 fn of_the_project(of: &str, files: &[String]) -> Vec<String> {
@@ -154,6 +159,17 @@ pub(in crate::editor) struct Tests {
     files: Vec<String>,
     /// The test that a person may make.
     create: Option<String>,
+}
+
+impl Tests {
+    /// Files to choose from, none to make: of Go to Related Symbol (N54).
+    pub(in crate::editor) fn of(title: String, files: Vec<String>) -> Self {
+        Self {
+            title,
+            files,
+            create: None,
+        }
+    }
 }
 
 /// A row of the list.

@@ -11,6 +11,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use rust_i18n::t;
@@ -83,6 +84,8 @@ const IN_WINDOW: &str = "tool-window == todo.window";
 const LIMIT: u32 = 10_000;
 /// After so many files the window shows what was found until then.
 const AT_ONCE: usize = 100;
+/// So soon the search has heard of a file that is new.
+const SEARCH_HEARS: Duration = Duration::from_millis(300);
 
 /// The commands of the window, with the keys of their titles and their group in its menu.
 const OF_THE_WINDOW: [(&str, &str, i32); 5] = [
@@ -172,19 +175,15 @@ impl TabsOfTree for Parts {
     }
 }
 
-/// The files with lines that a pattern finds, in the project or in a directory of it, and whether there are more.
-async fn find(
-    parts: &Parts,
-    patterns: &Patterns,
-    directory: Option<String>,
-    files: Vec<String>,
-) -> (BTreeSet<String>, bool) {
+/// The files with lines that a pattern finds, of the project or of these masks, and whether there are more. The search
+/// knows which files are left out; it would look into a directory by its name even when git ignores it.
+async fn find(parts: &Parts, patterns: &Patterns, files: Vec<String>) -> (BTreeSet<String>, bool) {
     let mut paths = BTreeSet::new();
     let Some(query) = patterns.as_one() else {
         return (paths, false);
     };
     let options = SearchOptions {
-        directory,
+        directory: None,
         match_case: true,
         whole_word: false,
         regular_expression: true,
@@ -228,7 +227,7 @@ async fn look(parts: Parts) {
         let is_new = match wanted {
             None => return,
             Some(Wanted::All) => {
-                let (paths, is_cut) = find(&parts, &patterns, None, Vec::new()).await;
+                let (paths, is_cut) = find(&parts, &patterns, Vec::new()).await;
                 for (index, path) in paths.iter().enumerate() {
                     if read(&parts, &patterns, path).await.is_err() {
                         parts.lock().gone(path);
@@ -240,13 +239,7 @@ async fn look(parts: Parts) {
                 parts.lock().whole(&paths, is_cut);
                 true
             }
-            Some(Wanted::Files(paths)) => {
-                let mut is_new = false;
-                for path in paths {
-                    is_new |= look_at(&parts, &patterns, &path).await;
-                }
-                is_new
-            }
+            Some(Wanted::Files(paths)) => look_at(&parts, &patterns, &paths).await,
         };
         if is_new {
             parts.refresh();
@@ -254,45 +247,63 @@ async fn look(parts: Parts) {
     }
 }
 
-/// Looks at a file or a directory that changed. Whether the notes are other ones.
-async fn look_at(parts: &Parts, patterns: &Patterns, path: &str) -> bool {
-    if parts.lock().knows(path) {
-        let read = read(parts, patterns, path).await;
-        return read.unwrap_or_else(|_| parts.lock().gone(path));
-    }
+/// Looks at the files and the directories that changed. Whether the notes are other ones.
+async fn look_at(parts: &Parts, patterns: &Patterns, paths: &BTreeSet<String>) -> bool {
     let documents = &parts.host.documents;
-    let (directory, files) = match documents.read(path.to_owned()).await {
-        // A file that had no notes: most of them have none now either.
-        Ok(text) => {
-            let language = documents.language_of(path.to_owned());
-            if notes_of(&language, &text, patterns).is_empty() {
-                return false;
-            }
-            let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-            (directory.to_owned(), vec![as_a_mask(name)])
-        }
-        Err(_) => {
-            let there = parts.host.project.read_directory(path.to_owned()).await;
-            if there.is_err() {
-                return parts.lock().gone(path);
-            }
-            (path.to_owned(), Vec::new())
-        }
-    };
-    // The search knows which files are left out.
-    let (found, _) = find(parts, patterns, Some(directory), files).await;
     let mut is_new = false;
+    // What may have its first notes: one search tells which of them are not left out.
+    let mut first = Vec::new();
+    for path in paths {
+        if parts.lock().knows(path) {
+            let read = read(parts, patterns, path).await;
+            is_new |= read.unwrap_or_else(|_| parts.lock().gone(path));
+            continue;
+        }
+        match documents.read(path.clone()).await {
+            Ok(text) => {
+                // Most of the files that had no notes have none now either.
+                let language = documents.language_of(path.clone());
+                if !notes_of(&language, &text, patterns).is_empty() {
+                    first.push(path);
+                }
+            }
+            Err(_) => {
+                let there = parts.host.project.read_directory(path.clone()).await;
+                match there {
+                    Ok(_) => first.push(path),
+                    Err(_) => is_new |= parts.lock().gone(path),
+                }
+            }
+        }
+    }
+    if first.is_empty() {
+        return is_new;
+    }
+    let masks: Vec<String> = first.iter().map(|path| as_a_mask(path)).collect();
+    let (mut found, _) = find(parts, patterns, masks.clone()).await;
+    let is_found = |path: &str| {
+        let inside = format!("{path}/");
+        let mut found = found.iter();
+        found.any(|file| file == path || file.starts_with(&inside))
+    };
+    if !first.iter().all(|path| is_found(path)) {
+        // Left out, or so new that the search has not heard of it yet.
+        parts.runtime.timer(SEARCH_HEARS).await;
+        found = find(parts, patterns, masks).await.0;
+    }
     for path in found {
         is_new |= read(parts, patterns, &path).await.unwrap_or_default();
     }
     is_new
 }
 
-/// The mask that only this name fits.
-fn as_a_mask(name: &str) -> String {
-    let mut mask = String::with_capacity(name.len());
-    for (at, character) in name.char_indices() {
-        if "*?[]{}\\ ".contains(character) || (at == 0 && "!#".contains(character)) {
+/// The mask that only this file fits, or what is in this directory.
+fn as_a_mask(path: &str) -> String {
+    let mut mask = String::with_capacity(path.len() + 1);
+    // From the root of the project.
+    mask.push('/');
+    for character in path.chars() {
+        if "*?[]{}\\ ".contains(character) {
             mask.push('\\');
         }
         mask.push(character);
@@ -725,9 +736,9 @@ mod tests {
 
     /// N40: the mask of a name fits the name and nothing that looks like it: the pages of a site are `[id].tsx`.
     #[test]
-    fn n40_a_mask_is_the_name() {
-        assert_eq!(as_a_mask("a.ts"), "a.ts");
-        assert_eq!(as_a_mask("[id].tsx"), "\\[id\\].tsx");
-        assert_eq!(as_a_mask("!a*?.ts"), "\\!a\\*\\?.ts");
+    fn n40_a_mask_is_the_path() {
+        assert_eq!(as_a_mask("a.ts"), "/a.ts");
+        assert_eq!(as_a_mask("src/[id].tsx"), "/src/\\[id\\].tsx");
+        assert_eq!(as_a_mask("!a*? {b}\\.ts"), "/!a\\*\\?\\ \\{b\\}\\\\.ts");
     }
 }

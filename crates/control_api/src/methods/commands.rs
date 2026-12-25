@@ -128,7 +128,7 @@ methods! {
         limits: Limits { output: 4 * MIB, ..Limits::SMALL },
         example: Example {
             input: r#"{"plugin":"acme.hello"}"#,
-            output: r#"{"commands":[{"id":"acme.hello.say-hello","title":"Hello: Say Hello","plugin":"acme.hello","parameters":[],"available":true,"action":true,"keys":[{"keys":"ctrl-alt-h","layer":"plugin","plugin":"acme.hello"}]}]}"#,
+            output: r#"{"commands":[{"id":"acme.hello.say-hello","title":"Hello: Say Hello","plugin":"acme.hello","parameters":[],"available":true,"action":true,"keys":[{"keys":"ctrl-alt-g","layer":"plugin","plugin":"acme.hello"}]}]}"#,
         },
         errors: &[],
         since: "0.1.0",

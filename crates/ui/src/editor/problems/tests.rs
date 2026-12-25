@@ -24,6 +24,7 @@ use super::{
     tree::{self, ByFile},
 };
 use crate::{
+    code_preview::beside,
     editor::{
         bring_to_front,
         language::{
@@ -590,7 +591,7 @@ fn n14_the_bulb_beside_the_line_of_the_caret() {
     assert!(rt.find(BULB).is_none());
 }
 
-/// An action whose edits the provider only says.
+/// A quick fix.
 fn fix(title: &str, data: &str) -> CodeAction {
     CodeAction {
         title: title.into(),
@@ -598,6 +599,14 @@ fn fix(title: &str, data: &str) -> CodeAction {
         preferred: false,
         data: data.into(),
     }
+}
+
+/// The place the list of the actions is asked for.
+fn at_the_caret(rt: &Runtime<State>) -> String {
+    let tab = rt.state.editor.front().expect("the tab");
+    let (start, end) = tab.edit.range();
+    let position = |at| crate::editor::text::position(&tab.snapshot, at);
+    Range::new(position(start), position(end)).to_string()
 }
 
 /// `let` of a line becomes `const`.
@@ -616,10 +625,10 @@ fn n14_the_preview_of_the_chosen_action() {
     let edits = constant(&rt, 0);
     language.says(|answers| {
         answers.actions = vec![
-            fix("Make it a constant", "edits:constant"),
+            fix("Make it a constant", "constant"),
             fix("Run a command", "command"),
         ];
-        answers.edits_of = [("edits:constant".to_owned(), edits)].into();
+        answers.previews = [("constant".to_owned(), edits)].into();
     });
     list(&mut rt);
     let lines = |s: &State| {
@@ -676,15 +685,23 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     wrong_in_front(&mut rt, vec![such(0), other, such(2)]);
     let (first, last) = (constant(&rt, 0), constant(&rt, 2));
     language.says(|answers| {
-        answers.actions = vec![fix("Make it a constant", "edits:{range}")];
-        answers.edits_of = [
-            ("edits:0:0-0:1".to_owned(), first.clone()),
-            ("edits:2:0-2:1".to_owned(), last),
+        answers.actions = vec![fix("Make it a constant", "{range}")];
+    });
+    let all = "Fix All Such Problems in the File (2)";
+    // The provider does not say what the fix changes: it may do more than edit.
+    list(&mut rt);
+    assert!(!titles(&rt).contains(&all), "{:?}", titles(&rt));
+    press_keys(&mut rt, "escape");
+    let caret = at_the_caret(&rt);
+    language.says(|answers| {
+        answers.previews = [
+            (caret, first.clone()),
+            ("0:0-0:1".to_owned(), first.clone()),
+            ("2:0-2:1".to_owned(), last),
         ]
         .into();
     });
     list(&mut rt);
-    let all = "Fix All Such Problems in the File (2)";
     assert_eq!(titles(&rt)[..2], ["Make it a constant", all]);
     press_keys(&mut rt, "down enter");
     until_text(&mut rt, "const a\nlet b\nconst c\n");
@@ -696,10 +713,12 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     // The second fix is in the way of the first one.
     wrong_in_front(&mut rt, vec![such(0), such(2)]);
     let first = constant(&rt, 0);
+    let caret = at_the_caret(&rt);
     language.says(|answers| {
-        answers.edits_of = [
-            ("edits:0:0-0:1".to_owned(), first.clone()),
-            ("edits:2:0-2:1".to_owned(), {
+        answers.previews = [
+            (caret, first.clone()),
+            ("0:0-0:1".to_owned(), first.clone()),
+            ("2:0-2:1".to_owned(), {
                 let mut meets = first;
                 meets[0].edits[0].range.start.character = 1;
                 meets
@@ -880,6 +899,72 @@ fn n41_the_editor_goes_after_the_selected_problem() {
     let id = tab.id;
     let layout = rt.state.editor.parts.splits.layout();
     assert_eq!(layout.current().strip().preview(), Some(id));
+}
+
+/// The code beside the list is this line of `src/b.ts` with this part marked; `None`: there is none.
+fn shows_code(rt: &mut Runtime<State>, expected: Option<(usize, &str)>) {
+    let shown = |rt: &mut Runtime<State>| {
+        let code = rt.state.beside.preview(PROBLEMS_WINDOW).expect("the code");
+        let (path, line) = code.place()?;
+        assert_eq!(path, "src/b.ts");
+        Some((line, code.marked().concat()))
+    };
+    let expected = expected.map(|(line, marked)| (line, marked.to_owned()));
+    for _ in 0..400 {
+        if shown(rt) == expected {
+            break;
+        }
+        settle(rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(shown(rt), expected);
+    settle(rt, 1);
+}
+
+/// N7: the code of the selected row is beside the list, all that the problem covers is marked; the row of a file and the
+/// one of a severity show their first problem in the order of the window, the one with the numbers nothing.
+#[test]
+fn n7_the_code_of_a_problem_is_beside_the_list() {
+    let (_project, mut rt, _language) = three_files();
+    let long = Diagnostic {
+        range: Range::new(Position::new(1, 0), Position::new(1, 5)),
+        ..problem(1, Severity::Error, "of b")
+    };
+    let weak = problem(0, Severity::Warning, "weak of b");
+    publish(&rt, "src/b.ts", vec![long.clone(), weak.clone()]);
+    done(&mut rt, beside::SHOW);
+    assert!(rt.state.beside.is_on(PROBLEMS_WINDOW));
+    click(&mut rt, &problem_row("src/b.ts", long));
+    shows_code(&mut rt, Some((1, "let b")));
+    let file = row_key(PROBLEMS_WINDOW, "file:src/b.ts");
+    click(&mut rt, &file);
+    shows_code(&mut rt, Some((0, "l")));
+    set(&rt, ORDER, Value::Text("severity".into()));
+    shows_code(&mut rt, Some((1, "let b")));
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "summary"));
+    shows_code(&mut rt, None);
+
+    set(&rt, GROUPED, Value::Boolean(true));
+    has_rows(
+        &mut rt,
+        &[
+            "1 error, 1 warning",
+            "src/b.ts",
+            "  1 error",
+            "    of b",
+            "  1 warning",
+            "    weak of b",
+        ],
+    );
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "severity:1|src/b.ts"));
+    shows_code(&mut rt, Some((0, "l")));
+    // A severity that the options hide is not the first one of the file.
+    set(&rt, WARNINGS, Value::Boolean(false));
+    set(&rt, ORDER, Value::Text("place".into()));
+    has_rows(&mut rt, &["1 error", "src/b.ts", "  1 error", "    of b"]);
+    click(&mut rt, &file);
+    shows_code(&mut rt, Some((1, "let b")));
+    assert_eq!(rt.state.editor.tabs.len(), 2, "no tab was opened");
 }
 
 /// N44: the inspection of the uncommitted files shows the problems of these files only, and says when there are none.

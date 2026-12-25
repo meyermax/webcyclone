@@ -47,7 +47,7 @@ pub struct Answers {
     pub places: Vec<(Target, Vec<Location>)>,
     pub rename_check: Option<RenameCheck>,
     pub renamed: Vec<DocumentEdits>,
-    /// `{range}` in the `data` is the range they were asked for: `edits:0:4-0:4`.
+    /// `{range}` in the `data` is the range they were asked for: `fix 0:4-0:4`.
     pub actions: Vec<CodeAction>,
     pub action_edits: Vec<DocumentEdits>,
     /// The quick fixes of a place, by its range: `3:0-3:5`. With any of them the ones of other places are none.
@@ -75,7 +75,13 @@ pub struct Answers {
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
-const UNASKED: [&str; 4] = ["line-marks ", "highlights ", "stops of ", "hints "];
+const UNASKED: [&str; 5] = [
+    "line-marks ",
+    "highlights ",
+    "stops of ",
+    "hints ",
+    "preview of ",
+];
 
 /// The provider: the test or the scene keeps it, and changes what it says.
 #[derive(Default)]

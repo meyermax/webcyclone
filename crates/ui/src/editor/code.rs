@@ -13,9 +13,14 @@
 use std::ops::Range;
 
 use rune::{Color, El, Span, rich};
-use rune_kit::syntax::{Highlighter, Paint, Syntax, SyntaxSession, SyntaxTheme};
+use rune_kit::{
+    Kit,
+    syntax::{Highlighter, Paint, Syntax, SyntaxSession, SyntaxTheme},
+};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{CodeColors, CodeKinds, Look};
+
+use crate::color_schemes::{self, LANGUAGES};
 
 /// The lexer of Rune for a language of the contract (`documents.wit`); `None` for plain text and the languages of
 /// plugins, which Rune does not color.
@@ -37,8 +42,8 @@ pub fn lexer_of(language: &str) -> Option<&'static str> {
 
 /// A constant in capitals and a comment of documentation, which Rune has no kinds for: two kinds that only the lexer of
 /// patches gives, and no language of the contract is read by it.
-const CONSTANT: Syntax = Syntax::Inserted;
-const DOC_COMMENT: Syntax = Syntax::Deleted;
+pub const CONSTANT: Syntax = Syntax::Inserted;
+pub const DOC_COMMENT: Syntax = Syntax::Deleted;
 
 /// The words TypeScript and JavaScript color as keywords in `main`, whatever Rune takes them for.
 const LITERALS: [&str; 6] = ["true", "false", "null", "undefined", "this", "super"];
@@ -87,7 +92,7 @@ pub const LIGHT: [(Syntax, u32); 14] = [
 ];
 
 /// The kinds that have the color of the text in the scheme of the reference.
-const AS_TEXT: [Syntax; 6] = [
+pub const AS_TEXT: [Syntax; 6] = [
     Syntax::Type,
     Syntax::Punctuation,
     Syntax::Operator,
@@ -96,8 +101,23 @@ const AS_TEXT: [Syntax; 6] = [
     Syntax::Link,
 ];
 
-/// The colors of the code for the look of the window: [`DARK`] or [`LIGHT`].
-pub fn syntax_theme(look: &Look) -> SyntaxTheme {
+/// The colors of the code of a language of the contract for the look of the window: the ones of the theme with the ones of
+/// the color scheme of the person over them (U44, docs/decisions/0192). An empty language has the ones for every language.
+pub fn syntax_theme(look: &Look, language: &str) -> SyntaxTheme {
+    color_schemes::paint(look, language, theme_of(look))
+}
+
+/// The kit a field of code is built with: its text without a kind has the color of the scheme.
+pub fn kit(look: &Look, language: &str) -> Kit {
+    let mut kit = Kit::neutral(look.dark);
+    if let Some(color) = color_schemes::text_of(look, language) {
+        kit.c.text_base = color;
+    }
+    kit
+}
+
+/// The colors of the code that go with the theme: [`DARK`] or [`LIGHT`].
+fn theme_of(look: &Look) -> SyntaxTheme {
     let text = look.color(ColorRole::Foreground);
     let mut theme = SyntaxTheme::neutral(look.dark);
     for kind in AS_TEXT {
@@ -178,7 +198,8 @@ pub fn other_kinds(lexer: &str, code: &str) -> Vec<Word> {
     words.collect()
 }
 
-/// Every kind of token, in the order of the numbers of [`CodeColors`].
+/// Every kind of token, in the order of the numbers of [`CodeColors`]. The numbers go through them for each language that
+/// may have colors of its own ([`LANGUAGES`]), after the ones for the others: who draws the code knows only the number.
 const KINDS: [Syntax; 17] = [
     Syntax::Keyword,
     Syntax::String,
@@ -205,8 +226,11 @@ pub fn code_colors() -> CodeColors {
     CodeColors {
         kinds: kinds_of,
         palette: |look| {
-            let theme = syntax_theme(look);
-            KINDS.iter().map(|kind| theme.color(*kind)).collect()
+            let languages = LANGUAGES.iter().map(|(_, languages)| languages[0]);
+            let themes = std::iter::once("").chain(languages);
+            let themes = themes.map(|language| syntax_theme(look, language));
+            let colors = themes.flat_map(|theme| KINDS.map(|kind| theme.color(kind)));
+            colors.collect()
         },
     }
 }
@@ -219,6 +243,8 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
     };
     let mut session = SyntaxSession::new(Some(lexer), text);
     session.flush();
+    // The numbers of the language begin after the ones of the languages before it.
+    let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
     let mut kinds = Vec::new();
     let mut found = Vec::new();
     let mut in_doc = false;
@@ -237,33 +263,54 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
             let range = start + range.start..start + range.end;
             let kind = kind_of(lexer, *kind, &text[range.clone()], &mut in_doc);
             if let Some(number) = KINDS.iter().position(|known| *known == kind) {
-                kinds.push((range, number as u8));
+                kinds.push((range, (before + number) as u8));
             }
         }
     }
     kinds
 }
 
+/// The parts of a text that a search tells from the code (N35).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Comment,
+    String,
+}
+
+/// Which part a word of this kind of [`kinds_of`] is, in any language; `None`: of the code.
+pub fn part_of(kind: u8) -> Option<Part> {
+    match KINDS[usize::from(kind) % KINDS.len()] {
+        Syntax::Comment | DOC_COMMENT => Some(Part::Comment),
+        Syntax::String => Some(Part::String),
+        _ => None,
+    }
+}
+
 /// The words of a piece of code outside of a field in their colors, such as a line of what a search found.
 pub fn spans_of(language: &str, text: &str, look: &Look) -> Vec<Span> {
-    let theme = syntax_theme(look);
-    let kinds = kinds_of(language, text).into_iter();
-    let spans = kinds.map(|(at, kind)| {
-        let color = theme.color(KINDS[usize::from(kind)]);
-        Span::new(at.start, at.end).color(color)
-    });
-    spans.collect()
+    colored(&kinds_of(language, text), look)
 }
 
 /// A line of code outside of a field, with its words of the kinds [`kinds_of`] found.
 pub fn line(line: String, kinds: &CodeKinds, look: &Look) -> El {
-    let theme = syntax_theme(look);
-    let spans = kinds.iter().map(|(at, kind)| {
-        let color = theme.color(KINDS[usize::from(*kind)]);
+    let text = color_schemes::text_of(look, language_of(kinds));
+    rich(line, colored(kinds, look)).color(text.unwrap_or_else(|| look.text()))
+}
+
+/// The language the numbers were given for: one of its entry of [`LANGUAGES`].
+fn language_of(kinds: &CodeKinds) -> &'static str {
+    let number = kinds.first().map_or(0, |(_, number)| usize::from(*number));
+    let group = (number / KINDS.len()).checked_sub(1);
+    group.map_or("", |group| LANGUAGES[group].1[0])
+}
+
+fn colored(kinds: &CodeKinds, look: &Look) -> Vec<Span> {
+    let theme = syntax_theme(look, language_of(kinds));
+    let spans = kinds.iter().map(|(at, number)| {
+        let color = theme.color(KINDS[usize::from(*number) % KINDS.len()]);
         Span::new(at.start, at.end).color(color)
     });
-    let spans = spans.collect();
-    rich(line, spans).color(look.text())
+    spans.collect()
 }
 
 #[cfg(test)]
@@ -304,7 +351,7 @@ mod tests {
     #[test]
     fn ru5_ui12_the_dark_code_has_the_colors_of_the_list() {
         let dark = Look::standard(true);
-        let theme = syntax_theme(&dark);
+        let theme = syntax_theme(&dark, "typescript");
         for (kind, attribute, color) in DARK {
             assert_eq!(
                 theme.color(kind),
@@ -320,7 +367,7 @@ mod tests {
             );
         }
         let light = Look::standard(false);
-        let theme = syntax_theme(&light);
+        let theme = syntax_theme(&light, "typescript");
         for (kind, color) in LIGHT {
             assert_eq!(theme.color(kind), Color::srgb(color), "{kind:?}");
         }
@@ -376,7 +423,7 @@ mod tests {
             });
             assert_eq!(editor, expected.map(Paint::Kind), "the editor: {word:?}");
             let views = in_views.iter().find(|(range, _)| range.contains(&at));
-            let views = views.map(|(_, kind)| KINDS[*kind as usize]);
+            let views = views.map(|(_, kind)| KINDS[usize::from(*kind) % KINDS.len()]);
             assert_eq!(views, expected, "the views: {word:?}");
         }
     }
@@ -391,7 +438,7 @@ mod tests {
         let kinds = (colors.kinds)("typescript", &text);
         let of = |byte: usize| {
             let found = kinds.iter().find(|(range, _)| range.contains(&byte));
-            found.map(|(_, kind)| KINDS[*kind as usize])
+            found.map(|(_, kind)| KINDS[usize::from(*kind) % KINDS.len()])
         };
         assert_eq!(of(0), Some(Syntax::Keyword));
         assert_eq!(of(10), Some(Syntax::String));
@@ -405,7 +452,7 @@ mod tests {
         let look = Look::standard(true);
         assert_eq!(
             (colors.palette)(&look)[0],
-            syntax_theme(&look).color(Syntax::Keyword)
+            syntax_theme(&look, "typescript").color(Syntax::Keyword)
         );
     }
 }

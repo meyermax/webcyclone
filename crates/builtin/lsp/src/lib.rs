@@ -244,7 +244,7 @@ fn contributions() -> Vec<Contribution> {
         LanguageProvider {
             id: eslint::PROVIDER.into(),
             languages: languages(),
-            features: vec![Feature::CodeActions],
+            features: vec![Feature::CodeActions, Feature::CodeActionPreviews],
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
         }

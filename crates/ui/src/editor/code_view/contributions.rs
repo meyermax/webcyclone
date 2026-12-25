@@ -1,19 +1,23 @@
 //! What the part gives the program: its commands, its settings and its items of the menu of the editor (docs/decisions/0180).
 
-use webcyclone_core::api::{
-    commands::Command,
-    manifest::Contribution,
-    menus::{Menu, MenuItem},
-    settings::{Setting, SettingChoice},
-    values::{Value, ValueKind},
+use webcyclone_core::{
+    ELEMENT,
+    api::{
+        commands::{Command, Parameter},
+        manifest::Contribution,
+        menus::{Menu, MenuItem},
+        settings::{Setting, SettingChoice},
+        values::{Value, ValueKind},
+    },
 };
 
 use super::{
-    breadcrumbs, corner, definition, folding, folding::view as folds, lines, margin, marks, sticky,
-    usages, whitespaces, wraps, zoom,
+    breadcrumbs, corner, definition, encoding, folding, folding::view as folds, hints, lines,
+    margin, marks, sticky, usages, vision, whitespaces, wraps, zoom,
 };
 use crate::{
-    editor::language::{documentation, parameters},
+    color_schemes,
+    editor::language::{documentation, hierarchy, parameters, tools::related},
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
 };
@@ -21,16 +25,63 @@ use crate::{
 /// The commands that are not in a table of their module, and their titles.
 const COMMANDS: &[(&str, &str)] = &[
     (
+        vision::TOGGLE,
+        "editor.code_view.commands.toggle_code_vision",
+    ),
+    (
+        hints::TOGGLE,
+        "editor.code_view.commands.toggle_inlay_hints",
+    ),
+    (
+        hints::CONFIGURE,
+        "editor.code_view.commands.configure_inlay_hints",
+    ),
+    (
         documentation::window::TOGGLE,
         "editor.code_view.commands.documentation",
+    ),
+    (hierarchy::CALLS, "editor.code_view.commands.call_hierarchy"),
+    (hierarchy::TYPES, "editor.code_view.commands.type_hierarchy"),
+    (hierarchy::TOGGLE, "editor.code_view.hierarchy.title"),
+    (
+        hierarchy::VIEW_OPTIONS,
+        "editor.code_view.commands.hierarchy_view_options",
+    ),
+    (
+        hierarchy::EXPAND_ALL,
+        "editor.code_view.commands.hierarchy_expand_all",
+    ),
+    (
+        hierarchy::REFRESH,
+        "editor.code_view.commands.hierarchy_refresh",
+    ),
+    (
+        hierarchy::JUMP,
+        "editor.code_view.commands.hierarchy_jump_to_source",
+    ),
+    (
+        hierarchy::BASE_ON_THIS,
+        "editor.code_view.commands.hierarchy_base_on_this",
+    ),
+    (
+        hierarchy::SHOW_IN_EDITOR,
+        "editor.code_view.commands.hierarchy_show_in_editor",
     ),
     (
         definition::QUICK_DEFINITION,
         "editor.code_view.commands.quick_definition",
     ),
     (
+        definition::QUICK_DEFINITION_OF_FILE,
+        "editor.code_view.commands.quick_definition_of_file",
+    ),
+    (
         definition::QUICK_TYPE_DEFINITION,
         "editor.code_view.commands.quick_type_definition",
+    ),
+    (
+        related::GO_TO_RELATED,
+        "editor.code_view.commands.go_to_related",
     ),
     (
         marks::GO_TO_SUPER_METHOD,
@@ -152,6 +203,41 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.gutter_overrides",
     ),
     (
+        vision::VISION,
+        false,
+        "editor.code_view.settings.code_vision",
+    ),
+    (
+        vision::USAGES,
+        true,
+        "editor.code_view.settings.code_vision_usages",
+    ),
+    (
+        vision::IMPLEMENTATIONS,
+        true,
+        "editor.code_view.settings.code_vision_implementations",
+    ),
+    (
+        hierarchy::BY_NAME,
+        false,
+        "editor.code_view.settings.hierarchy_by_name",
+    ),
+    (
+        hierarchy::TO_SOURCE,
+        false,
+        "editor.code_view.settings.hierarchy_to_source",
+    ),
+    (
+        hints::PARAMETERS,
+        true,
+        "editor.code_view.settings.inlay_hints_parameters",
+    ),
+    (
+        hints::TYPES,
+        false,
+        "editor.code_view.settings.inlay_hints_types",
+    ),
+    (
         margin::INDENT_GUIDES,
         true,
         "editor.code_view.settings.indent_guides",
@@ -249,6 +335,17 @@ type Choice = (&'static str, &'static str);
 /// The settings with choices; the first one is what they are at first.
 const CHOICES: &[(&str, &str, &[Choice])] = &[
     (
+        hierarchy::SCOPE,
+        "editor.code_view.settings.hierarchy_scope",
+        &[
+            ("all", "editor.code_view.choices.hierarchy_all"),
+            ("project", "editor.code_view.choices.hierarchy_project"),
+            ("tests", "editor.code_view.choices.hierarchy_tests"),
+            ("file", "editor.code_view.choices.hierarchy_file"),
+            ("class", "editor.code_view.choices.hierarchy_class"),
+        ],
+    ),
+    (
         documentation::FONT_SIZE,
         "editor.code_view.settings.documentation_font_size",
         &[
@@ -256,6 +353,15 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
             (documentation::SMALL, "editor.code_view.choices.small"),
             (documentation::LARGE, "editor.code_view.choices.large"),
             (documentation::LARGEST, "editor.code_view.choices.largest"),
+        ],
+    ),
+    (
+        hints::HINTS,
+        "editor.code_view.settings.inlay_hints",
+        &[
+            (hints::ALWAYS, "editor.code_view.choices.hints_always"),
+            (hints::WHILE_HELD, "editor.code_view.choices.while_held"),
+            (hints::NEVER, "editor.code_view.choices.never"),
         ],
     ),
     (
@@ -332,6 +438,11 @@ const LISTS: &[(&str, &[&str], &str)] = &[
         "editor.code_view.settings.soft_wrap_files",
     ),
     (
+        hints::EXCEPT,
+        &[],
+        "editor.code_view.settings.inlay_hints_except",
+    ),
+    (
         sticky::EXCEPT,
         &[],
         "editor.code_view.settings.sticky_lines_except",
@@ -347,6 +458,12 @@ const LISTS: &[(&str, &[&str], &str)] = &[
         "editor.code_view.settings.visual_guides",
     ),
 ];
+
+/// The settings that are a text, empty at first.
+const TEXTS: &[(&str, &str)] = &[(
+    color_schemes::SETTING,
+    "editor.code_view.settings.color_scheme",
+)];
 
 /// The items of the menu of the editor: the command, the group and the place in it.
 const ITEMS: &[(&str, i32, i32)] = &[
@@ -366,13 +483,36 @@ pub fn contributions() -> Vec<Contribution> {
     let folding = folding::COMMANDS.iter().map(|(id, title, _)| (*id, *title));
     let commands = folding.chain(usages::COMMANDS);
     let commands = commands.chain(COMMANDS.iter().copied());
+    let commands = commands.chain(encoding::COMMANDS);
     let commands = commands.map(|(id, title)| {
         Command {
             id: id.into(),
             title_key: title.into(),
-            // A tool window opens from anywhere.
-            condition: (id != documentation::window::TOGGLE).then(|| EDITOR.to_owned()),
-            parameters: Vec::new(),
+            condition: match id {
+                // A tool window opens from anywhere.
+                documentation::window::TOGGLE | hierarchy::TOGGLE => None,
+                // The window runs it for a row of its own.
+                hierarchy::SHOW_IN_EDITOR => None,
+                id if hierarchy::IN_THE_WINDOW.contains(&id) => {
+                    Some(hierarchy::CONDITION.to_owned())
+                }
+                // The status bar runs it wherever the focus is.
+                encoding::CHOOSE => None,
+                definition::QUICK_DEFINITION_OF_FILE => Some(definition::ON_A_FILE.to_owned()),
+                _ => Some(EDITOR.to_owned()),
+            },
+            parameters: match id {
+                id if id == definition::QUICK_DEFINITION_OF_FILE
+                    || hierarchy::OF_A_ROW.contains(&id) =>
+                {
+                    vec![Parameter {
+                        name: ELEMENT.into(),
+                        kind: ValueKind::Text,
+                        required: false,
+                    }]
+                }
+                _ => Vec::new(),
+            },
         }
         .into()
     });
@@ -411,6 +551,9 @@ pub fn contributions() -> Vec<Contribution> {
         let default = default.iter().map(|item| (*item).to_owned());
         setting(key, Value::Texts(default.collect()), description, &[])
     });
+    let texts = TEXTS
+        .iter()
+        .map(|(key, description)| setting(key, Value::Text(String::new()), description, &[]));
     let items = ITEMS.iter().map(|(command, group, order)| {
         MenuItem {
             command: (*command).into(),
@@ -425,6 +568,7 @@ pub fn contributions() -> Vec<Contribution> {
         .chain(choices)
         .chain(numbers)
         .chain(lists)
+        .chain(texts)
         .chain(items)
         .collect()
 }

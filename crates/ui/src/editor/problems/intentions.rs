@@ -39,11 +39,6 @@ use crate::{
 /// Whether the list shows what its chosen row changes.
 pub const PREVIEW: &str = "editor.intention-preview";
 
-/// The `data` of an action begins with it when `resolve-code-action` only says its edits and does nothing: such an action
-/// can be asked for its edits without being chosen. The contract has no word for it yet (docs/decisions/0184), and lets a
-/// provider do all of an action when it is asked, so the others have no preview and are not made many at once.
-pub const ONLY_EDITS: &str = "edits:";
-
 /// The most problems that one row fixes.
 const MOST_AT_ONCE: usize = 200;
 /// The lines of a preview, and the ones around a change.
@@ -101,8 +96,19 @@ impl Entry {
     }
 }
 
-fn only_edits(action: &CodeAction) -> bool {
-    action.data.starts_with(ONLY_EDITS)
+fn is_fix(action: &Answer<CodeAction>) -> bool {
+    action.value.kind == CodeActionKind::QuickFix
+}
+
+/// What an action would change, without doing it. `None`: it does more than edit, or its provider does not say, so it has
+/// no preview and is not made many at once.
+async fn edits_before(
+    calls: &Calls,
+    record: &Record,
+    action: &Answer<CodeAction>,
+) -> Option<Vec<DocumentEdits>> {
+    let request = calls.preview_code_action(&action.provider, record, &action.value.data);
+    request.ok()?.await.ok()?
 }
 
 /// The rows of the list for a range of the document in front: the quick fixes, the one for all, the declarations that
@@ -112,23 +118,13 @@ pub(in crate::editor) fn entries(
     actions: Vec<Answer<CodeAction>>,
     created: Vec<Create>,
     ours: Vec<Row>,
+    all: Option<FixAll>,
     range: Range,
 ) -> Vec<Entry> {
     let Some(tab) = editor.front() else {
         return Vec::new();
     };
-    let found: Vec<&Diagnostic> = editor
-        .language
-        .problems
-        .found()
-        .iter()
-        .map(|(it, _)| it)
-        .collect();
-    let is_fix = |action: &Answer<CodeAction>| action.value.kind == CodeActionKind::QuickFix;
-    let all = actions
-        .iter()
-        .find(|action| is_fix(action) && only_edits(&action.value))
-        .and_then(|fix| fix_all(&found, fix, range));
+    let found = found(editor);
     let (fixes, others): (Vec<_>, Vec<_>) = actions.into_iter().partition(is_fix);
     let mut entries: Vec<Entry> = fixes.into_iter().map(Entry::Action).collect();
     entries.extend(all.map(Entry::FixAll));
@@ -142,13 +138,21 @@ pub(in crate::editor) fn entries(
     entries
 }
 
+/// The problems of the document in front.
+fn found(editor: &Editor) -> Vec<&Diagnostic> {
+    let found = editor.language.problems.found().iter();
+    found.map(|(it, _)| it).collect()
+}
+
 fn touches(problem: &Diagnostic, range: Range) -> bool {
     problem.range.start <= range.end && range.start <= problem.range.end
 }
 
 // One fix for all (NV-131).
 
-fn fix_all(found: &[&Diagnostic], fix: &Answer<CodeAction>, range: Range) -> Option<FixAll> {
+/// Where the problems of the document in front are that are the same as one of the range, if there are more of them.
+pub(in crate::editor) fn such_places(editor: &Editor, range: Range) -> Option<Vec<Range>> {
+    let found = found(editor);
     let here = found.iter().filter(|problem| touches(problem, range));
     let mut here = here.filter(|problem| problem.code.is_some() && problem.source.is_some());
     let such = |one: &Diagnostic| {
@@ -159,12 +163,26 @@ fn fix_all(found: &[&Diagnostic], fix: &Answer<CodeAction>, range: Range) -> Opt
             .take(MOST_AT_ONCE)
             .collect::<Vec<_>>()
     };
-    let places = here.find_map(|one| Some(such(one)).filter(|places| places.len() > 1))?;
-    Some(FixAll {
-        provider: fix.provider.clone(),
-        like: fix.value.title.clone(),
-        places,
-    })
+    here.find_map(|one| Some(such(one)).filter(|places| places.len() > 1))
+}
+
+/// The first of the fixes that only edits, for all the places.
+pub(in crate::editor) async fn fix_all(
+    calls: &Calls,
+    record: &Record,
+    actions: &[Answer<CodeAction>],
+    places: Vec<Range>,
+) -> Option<FixAll> {
+    for fix in actions.iter().filter(|action| is_fix(action)) {
+        if edits_before(calls, record, fix).await.is_some() {
+            return Some(FixAll {
+                provider: fix.provider.clone(),
+                like: fix.value.title.clone(),
+                places,
+            });
+        }
+    }
+    None
 }
 
 /// The title of a fix without the names in it: `Remove unused declaration for: 'x'` is the same fix for `'y'`.
@@ -201,18 +219,13 @@ pub async fn edits_of_all(
         let actions = request.await.unwrap_or_default();
         let is_such = |action: &Answer<CodeAction>| {
             action.provider == all.provider
-                && action.value.kind == CodeActionKind::QuickFix
-                && only_edits(&action.value)
+                && is_fix(action)
                 && without_names(&action.value.title) == like
         };
         let Some(action) = actions.into_iter().find(is_such) else {
             continue;
         };
-        let request = calls.resolve_code_action(&action.provider, record, &action.value.data);
-        let Ok(request) = request else {
-            continue;
-        };
-        if let Ok(more) = request.await
+        if let Some(more) = edits_before(calls, record, &action).await
             && joined(&mut edits, more)
         {
             fixed += 1;
@@ -403,13 +416,9 @@ pub fn follow(editor: &mut Editor, bell: &Bell) -> bool {
     }
     let asked = pick.entry(row).and_then(|(record, entry)| {
         Some(match entry {
-            Entry::Action(action) if only_edits(&action.value) => {
-                (record.clone(), Edits::Of(action.clone()))
-            }
+            Entry::Action(action) => (record.clone(), Edits::Of(action.clone())),
             Entry::Edits { edits, .. } => (record.clone(), Edits::Known(edits.clone())),
-            Entry::Action(_) | Entry::FixAll(_) | Entry::Create(_) | Entry::Refactoring(_) => {
-                return None;
-            }
+            Entry::FixAll(_) | Entry::Create(_) | Entry::Refactoring(_) => return None,
         })
     });
     let link = editor.link.as_ref();
@@ -439,12 +448,10 @@ enum Edits {
 async fn preview_of(calls: Calls, shared: Arc<Shared>, record: Record, edits: Edits) -> Vec<Line> {
     let edits = match edits {
         Edits::Known(edits) => edits,
-        Edits::Of(Answer { provider, value }) => {
-            match calls.resolve_code_action(&provider, &record, &value.data) {
-                Ok(request) => request.await.unwrap_or_default(),
-                Err(_) => return Vec::new(),
-            }
-        }
+        Edits::Of(action) => match edits_before(&calls, &record, &action).await {
+            Some(edits) => edits,
+            None => return Vec::new(),
+        },
     };
     let mut lines = Vec::new();
     // The file in front first.

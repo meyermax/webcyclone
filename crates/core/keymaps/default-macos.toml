@@ -612,6 +612,143 @@ command = "editor.find-in-selection"
 keys = "ctrl-alt-e"
 context = "find-in-file"
 
+# Replace in Files of the reference (docs/decisions/0182), and the buttons of its window.
+[[bindings]]
+command = "editor.replace-in-files"
+keys = "cmd-shift-r"
+
+[[bindings]]
+command = "editor.replace-match"
+keys = "alt-enter"
+context = "find-in-files && !editor"
+
+[[bindings]]
+command = "editor.replace-all"
+keys = "alt-shift-enter"
+context = "find-in-files && !editor"
+
+# The tool window Find (docs/decisions/0182): Rerun, and Close Active Tab of the reference.
+[[bindings]]
+command = "editor.find-rerun"
+keys = "cmd-r"
+context = "tool-window == editor.find-results && !editor"
+
+[[bindings]]
+command = "editor.find-close-tab"
+keys = "ctrl-shift-f4"
+context = "tool-window == editor.find-results && !editor"
+
+# Exclude, Include and Remove of the lists of the reference, Edit Source and Open in Right Split (N33): not while the
+# person types in the code beside the list.
+[[bindings]]
+command = "editor.find-exclude"
+keys = "backspace"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-exclude"
+keys = "delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-include"
+keys = "shift-backspace"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-include"
+keys = "shift-delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-remove"
+keys = "alt-backspace"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-remove"
+keys = "alt-delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-source"
+keys = "f4"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-source"
+keys = "cmd-down"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-at-right"
+keys = "shift-enter"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+# Group By and the filters of the lists of the reference (N32).
+[[bindings]]
+command = "editor.find-group-by-usage-type"
+keys = "ctrl-t"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-module"
+keys = "ctrl-m"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-directory"
+keys = "ctrl-p"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-directory-structure"
+keys = "ctrl-d"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-file-structure"
+keys = "ctrl-s"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-reads"
+keys = "ctrl-r"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-writes"
+keys = "ctrl-w"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-imports"
+keys = "ctrl-i"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+# OpenIDEA, FindUsagesInFile and ShowSettingsAndFindUsages (see NOTICE).
+[[bindings]]
+command = "editor.find-usages-in-file"
+keys = "cmd-f7"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-usages-settings"
+keys = "alt-cmd-shift-f7"
+context = "editor"
+
+# OpenIDEA, NextOccurence and PreviousOccurence (see NOTICE). On Windows and Linux the reference has Ctrl+Alt+Down and
+# Ctrl+Alt+Up for them, which are the ones of the highlighted usages here.
+[[bindings]]
+command = "editor.next-occurrence"
+keys = "alt-cmd-down"
+context = "main-window"
+
+[[bindings]]
+command = "editor.previous-occurrence"
+keys = "alt-cmd-up"
+context = "main-window"
+
 # --- The part `carets`.
 
 # Add Carets to Ends of Selected Lines (ED-62).
@@ -687,6 +824,36 @@ context = "editor"
 [[bindings]]
 command = "editor.quick-definition"
 keys = "cmd-y"
+context = "editor"
+
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "alt-space"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "cmd-y"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.call-hierarchy"
+keys = "ctrl-alt-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.type-hierarchy"
+keys = "ctrl-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.hierarchy-jump-to-source"
+keys = "f4"
+context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.go-to-related-symbol"
+keys = "ctrl-cmd-up"
 context = "editor"
 
 # The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
@@ -858,12 +1025,12 @@ context = "editor"
 [[bindings]]
 command = "editor.show-problem-fixes"
 keys = "alt-enter"
-context = "tool-window == editor.problems && !editor && !terminal && !view"
+context = "tool-window == editor.problems && !editor && !terminal && !view && !find-in-files"
 
 [[bindings]]
 command = "editor.copy-problems"
 keys = "cmd-c"
-context = "tool-window == editor.problems && !editor && !terminal && !view"
+context = "tool-window == editor.problems && !editor && !terminal && !view && !find-in-files"
 
 [[bindings]]
 command = "editor.apply-first-fix"
@@ -1058,3 +1225,25 @@ keys = "ctrl-shift-9"
 [[bindings]]
 command = "bookmarks.go-to-9"
 keys = "ctrl-9"
+
+# --- The schemes and the zoom of the window (docs/decisions/0192).
+
+# OpenIDEA, QuickChangeScheme (see NOTICE).
+[[bindings]]
+command = "ui.quick-switch-scheme"
+keys = "ctrl-`"
+
+# OpenIDEA, ZoomInIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-in"
+keys = "ctrl-alt-="
+
+# OpenIDEA, ZoomOutIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-out"
+keys = "ctrl-alt--"
+
+# OpenIDEA, ResetIdeScaleAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-reset"
+keys = "ctrl-alt-0"

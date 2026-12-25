@@ -413,8 +413,7 @@ fn rs5_ui26_the_filters_from_find_action_the_keys_and_the_buttons() {
     command_key(&mut rt, 'f', false, false);
     #[cfg(not(target_os = "macos"))]
     find_action(&mut rt, "Search Git Log by Text or Hash");
-    settle(&mut rt, 3);
-    assert!(is_focused(&rt, SEARCH));
+    wait_for(&mut rt, "the field", |rt| is_focused(rt, SEARCH));
     type_text(&mut rt, "login");
     let with_login = ["login", "Three files", "Fix the login"];
     wait_for(&mut rt, "the commits of the text", |rt| {

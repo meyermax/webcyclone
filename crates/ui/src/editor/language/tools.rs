@@ -25,21 +25,28 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::{
-    plugin::OPEN_FILE,
-    problems::intentions::{self, Entry, FixAll, Preview},
-    refactor::{
-        intentions::list::{self, Row},
-        rename,
+use crate::{
+    editor::{
+        plugin::OPEN_FILE,
+        problems::intentions::{self, Entry, FixAll, Preview},
+        refactor::{
+            intentions::list::{self, Row},
+            rename,
+        },
+        source::{
+            generate::{self, create::Create},
+            go_to_test,
+        },
     },
-    source::{
-        generate::{self, create::Create},
-        go_to_test,
-    },
+    find_window,
 };
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
+/// What the window Hierarchy starts with (N28).
+pub(in crate::editor) mod hierarchy;
+/// Go to Related Symbol (N54).
+pub(in crate::editor) mod related;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 
@@ -127,6 +134,8 @@ pub(in crate::editor) enum Found {
         rows: Vec<(String, Option<String>)>,
     },
     Usages(Usages),
+    /// What a tree of the window Hierarchy is about.
+    Hierarchy(super::hierarchy::Opened),
     /// Where a name is declared and what implements it, for Quick Definition.
     Definitions(definition::Definitions),
     Rename {
@@ -143,6 +152,7 @@ pub(in crate::editor) enum Found {
         created: Vec<Create>,
         /// What the editor changes itself (N45).
         ours: Vec<Row>,
+        all: Option<FixAll>,
     },
     /// What was made of an unknown name, for the text in front (N15).
     Written(generate::create::Written),
@@ -188,7 +198,7 @@ impl Tools {
 }
 
 /// What a tool says at the caret.
-pub(in crate::editor) fn say(editor: &mut Editor, text: String) {
+pub(crate) fn say(editor: &mut Editor, text: String) {
     editor.language.tools.note = Some(text);
 }
 
@@ -258,7 +268,7 @@ where
     editor.language.tools.asking = Some(question);
 }
 
-type Places = Request<Option<Answer<Vec<Location>>>>;
+pub(in crate::editor) type Places = Request<Option<Answer<Vec<Location>>>>;
 
 // The places of a name (NAV-3).
 
@@ -341,21 +351,31 @@ async fn answered(
     title: &str,
     say: &Say<Said>,
 ) -> Result<Vec<Location>, ApiError> {
+    let answer = waited(services, request, title, say).await?;
+    Ok(answer.map(|answer| answer.value).unwrap_or_default())
+}
+
+/// The same for any question of a person.
+async fn waited<T>(
+    services: &Services,
+    request: Request<T>,
+    title: &str,
+    say: &Say<Said>,
+) -> Result<T, ApiError> {
     let mut request = std::pin::pin!(request);
     let early = futures_lite::future::or(async { Some(request.as_mut().await) }, async {
         services.runtime.timer(WAITING_NOTE_AFTER).await;
         None
     })
     .await;
-    let answer = match early {
+    match early {
         Some(answer) => answer,
         None => {
             let note = t!("editor.tools.waiting", what = title).into_owned();
             say.say(Said::Tool(Found::Waiting(note)));
             request.await
         }
-    };
-    Ok(answer?.map(|answer| answer.value).unwrap_or_default())
+    }
 }
 
 /// For the usages, the question of the declarations of the name: they are not among its usages (docs/decisions/0037),
@@ -369,7 +389,7 @@ fn declarations(calls: &Calls, asked: &Asked, target: Target) -> Option<Places> 
 
 /// The usages without the places of the declarations of the name. The server would leave out with the declaration the
 /// lines of `import` too, so the places are left out here. Without an answer all stay.
-async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
+pub(crate) async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
     let Some(declared) = declared else {
         return;
     };
@@ -472,19 +492,21 @@ pub(in crate::editor) fn find_usages(editor: &mut Editor) {
             Ok(request) => answered(&services, request, &title, &say).await,
             Err(error) => Err(error),
         };
+        let at = find_window::caret(&asked.record.path, asked.position);
         let name = asked.name;
         match found {
             Ok(mut locations) => {
                 without_declarations(&mut locations, declared).await;
-                match locations.is_empty() {
+                match name.is_empty() && locations.is_empty() {
                     true => Found::Note {
                         version: None,
                         text: nothing_found(Target::Usages, &title, &name),
                     },
+                    // Without usages the name may still be in the texts (`crate::find_window::options`).
                     false => Found::Usages(Usages {
                         name,
+                        at: Some(at),
                         locations,
-                        outdated: false,
                     }),
                 }
             }
@@ -655,6 +677,9 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let ours = (wanted == Wanted::List && is_here)
         .then(|| list::asked_at(editor))
         .flatten();
+    let such = (wanted == Wanted::List)
+        .then(|| intentions::such_places(editor, range))
+        .flatten();
     ask(editor, move |_| async move {
         let version = asked.record.version;
         let created = match unknown {
@@ -676,13 +701,19 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`). The editor may have
             // more to offer than none.
             Ok(actions) if wanted == Wanted::List => {
+                let (calls, record) = (&services.calls, asked.record);
+                let all = match such {
+                    Some(places) => intentions::fix_all(calls, &record, &actions, places).await,
+                    None => None,
+                };
                 return Found::Actions {
                     version,
-                    record: asked.record,
+                    record,
                     range,
                     actions,
                     created,
                     ours,
+                    all,
                 };
             }
             Err(_) if !created.is_empty() || !ours.is_empty() => {
@@ -693,6 +724,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
                     actions: Vec::new(),
                     created,
                     ours,
+                    all: None,
                 };
             }
             Ok(mut actions) if !actions.is_empty() => {
@@ -1044,6 +1076,10 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 });
             }
         }
+        Found::Hierarchy(opened) => {
+            tools.note = None;
+            super::hierarchy::heard(&mut editor.parts.code_view.hierarchy, opened);
+        }
         Found::Written(written) => {
             tools.note = None;
             if is_current(written.version) {
@@ -1098,12 +1134,13 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             actions,
             created,
             ours,
+            all,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let entries = intentions::entries(editor, actions, created, ours, range);
+            let entries = intentions::entries(editor, actions, created, ours, all, range);
             if entries.is_empty() {
                 say(editor, t!("editor.tools.no_actions").into_owned());
                 return true;

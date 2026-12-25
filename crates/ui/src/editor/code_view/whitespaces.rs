@@ -143,7 +143,7 @@ fn in_a_row(
     in_the_row.collect()
 }
 
-/// The part of a row's line before a fold: what is behind it is not where its bytes say.
+/// The part of a row's line before a fold or an inlay hint: what is behind it is not where its bytes say.
 fn drawn_part(tab: &Tab, line: usize) -> Range<usize> {
     let content = &*tab.snapshot;
     let start = tab.start_of(line);
@@ -154,6 +154,11 @@ fn drawn_part(tab: &Tab, line: usize) -> Range<usize> {
     let at = folds.partition_point(|fold| fold.region.first < line);
     if let Some(fold) = folds.get(at).filter(|fold| fold.region.first == line) {
         end = end.min(fold.region.hidden.start);
+    }
+    let rooms = tab.parts.code_view.folding.rooms();
+    let at = rooms.partition_point(|(at, _)| *at < start);
+    if let Some((room, _)) = rooms.get(at) {
+        end = end.min(*room);
     }
     while !content.is_char_boundary(end) {
         end -= 1;

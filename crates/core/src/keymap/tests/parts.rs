@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 13] = [
+pub(super) const PARTS: [Part; 14] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT,
+    SOURCE, RECENT, SCHEMES,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -38,6 +38,28 @@ pub(super) const CLASHES: [Clashes; 13] = [
     SOURCE_CLASHES,
     RECENT_CLASHES,
 ];
+
+/// The schemes and the zoom of the window (U43, docs/decisions/0192).
+const SCHEMES: Part = Part {
+    commands: &[
+        "ui.quick-switch-scheme",
+        "ui.zoom-in",
+        "ui.zoom-out",
+        "ui.zoom-reset",
+    ],
+    macos: &[
+        "ctrl-` ui.quick-switch-scheme",
+        "ctrl-alt-= ui.zoom-in",
+        "ctrl-alt-- ui.zoom-out",
+        "ctrl-alt-0 ui.zoom-reset",
+    ],
+    windows_linux: &[
+        "ctrl-` ui.quick-switch-scheme",
+        "alt-shift-= ui.zoom-in",
+        "alt-shift-- ui.zoom-out",
+        "alt-shift-0 ui.zoom-reset",
+    ],
+};
 
 /// The part `completion`.
 const COMPLETION_CLASHES: Clashes = &[
@@ -146,18 +168,66 @@ const COMPLETION: Part = Part {
 /// The part `find`.
 const FIND: Part = Part {
     commands: &[
+        "editor.find-close-tab",
+        "editor.find-exclude",
+        "editor.find-group-by-directory",
+        "editor.find-group-by-directory-structure",
+        "editor.find-group-by-file-structure",
+        "editor.find-group-by-module",
+        "editor.find-group-by-usage-type",
         "editor.find-in-selection",
+        "editor.find-include",
         "editor.find-match-case",
         "editor.find-next-word-at-caret",
+        "editor.find-open-at-right",
+        "editor.find-open-source",
         "editor.find-previous-word-at-caret",
         "editor.find-regex",
+        "editor.find-remove",
+        "editor.find-rerun",
+        "editor.find-show-imports",
+        "editor.find-show-reads",
+        "editor.find-show-writes",
+        "editor.find-usages-in-file",
+        "editor.find-usages-settings",
         "editor.find-whole-words",
+        "editor.next-occurrence",
+        "editor.previous-occurrence",
+        "editor.replace-all",
+        "editor.replace-in-files",
+        "editor.replace-match",
     ],
     macos: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
         "alt-x editor.find-regex",
         "ctrl-alt-e editor.find-in-selection",
+        "cmd-shift-r editor.replace-in-files",
+        "alt-enter editor.replace-match",
+        "alt-shift-enter editor.replace-all",
+        "cmd-r editor.find-rerun",
+        "ctrl-shift-f4 editor.find-close-tab",
+        "backspace editor.find-exclude",
+        "delete editor.find-exclude",
+        "shift-backspace editor.find-include",
+        "shift-delete editor.find-include",
+        "alt-backspace editor.find-remove",
+        "alt-delete editor.find-remove",
+        "f4 editor.find-open-source",
+        "cmd-down editor.find-open-source",
+        "shift-enter editor.find-open-at-right",
+        "ctrl-t editor.find-group-by-usage-type",
+        "ctrl-m editor.find-group-by-module",
+        "ctrl-p editor.find-group-by-directory",
+        "ctrl-d editor.find-group-by-directory-structure",
+        "ctrl-s editor.find-group-by-file-structure",
+        "ctrl-r editor.find-show-reads",
+        "ctrl-w editor.find-show-writes",
+        "ctrl-i editor.find-show-imports",
+        "cmd-f7 editor.find-usages-in-file",
+        "alt-cmd-shift-f7 editor.find-usages-settings",
+        "alt-cmd-down editor.next-occurrence",
+        "alt-cmd-up editor.previous-occurrence",
     ],
     windows_linux: &[
         "alt-c editor.find-match-case",
@@ -166,6 +236,25 @@ const FIND: Part = Part {
         "ctrl-alt-e editor.find-in-selection",
         "ctrl-f3 editor.find-next-word-at-caret",
         "ctrl-shift-f3 editor.find-previous-word-at-caret",
+        "ctrl-shift-r editor.replace-in-files",
+        "alt-enter editor.replace-match",
+        "alt-shift-enter editor.replace-all",
+        "ctrl-f5 editor.find-rerun",
+        "ctrl-shift-f4 editor.find-close-tab",
+        "delete editor.find-exclude",
+        "shift-delete editor.find-include",
+        "alt-delete editor.find-remove",
+        "f4 editor.find-open-source",
+        "shift-enter editor.find-open-at-right",
+        "ctrl-t editor.find-group-by-usage-type",
+        "ctrl-m editor.find-group-by-module",
+        "ctrl-p editor.find-group-by-directory",
+        "ctrl-d editor.find-group-by-directory-structure",
+        "ctrl-r editor.find-show-reads",
+        "ctrl-w editor.find-show-writes",
+        "ctrl-i editor.find-show-imports",
+        "ctrl-f7 editor.find-usages-in-file",
+        "ctrl-alt-shift-f7 editor.find-usages-settings",
     ],
 };
 
@@ -228,16 +317,27 @@ const TYPING: Part = Part {
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
     commands: &[
+        "editor.call-hierarchy",
         "editor.decrease-font-size",
+        "editor.go-to-related-symbol",
+        "editor.hierarchy-jump-to-source",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
         "editor.quick-definition",
+        "editor.quick-definition-of-file",
+        "editor.type-hierarchy",
     ],
     macos: &[
         "alt-space editor.quick-definition",
         "cmd-y editor.quick-definition",
+        "alt-space editor.quick-definition-of-file",
+        "cmd-y editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
+        "ctrl-cmd-up editor.go-to-related-symbol",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
@@ -246,6 +346,11 @@ const CODE_VIEW: Part = Part {
     ],
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
+        "ctrl-shift-i editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
+        "ctrl-alt-home editor.go-to-related-symbol",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",

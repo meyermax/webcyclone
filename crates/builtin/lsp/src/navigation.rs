@@ -83,10 +83,6 @@ const KEYWORDS: [&str; 46] = [
     "await",
 ];
 
-/// The `data` of an action whose edits are known and that runs no command begins with it: the editor may ask for its
-/// edits only to show them (docs/decisions/0184).
-pub(crate) const ONLY_EDITS: &str = "edits:";
-
 /// Whether an action is its edits and nothing more.
 fn is_only_edits(action: &Value) -> bool {
     let has = |part: &str| action.get(part).is_some_and(|part| !part.is_null());
@@ -127,10 +123,7 @@ impl Actions {
                 title: action["title"].as_str()?.to_owned(),
                 kind,
                 preferred: action["isPreferred"].as_bool() == Some(true),
-                data: match is_only_edits(action) {
-                    true => format!("{ONLY_EDITS}{number}:{index}"),
-                    false => format!("{number}:{index}"),
-                },
+                data: format!("{number}:{index}"),
             })
         });
         let said = said.collect();
@@ -544,8 +537,6 @@ impl Lsp {
         data: &str,
     ) -> Result<(Value, BTreeMap<String, u32>), ApiError> {
         let data = data
-            .strip_prefix(ONLY_EDITS)
-            .unwrap_or(data)
             .split_once(':')
             .and_then(|(number, index)| {
                 Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))

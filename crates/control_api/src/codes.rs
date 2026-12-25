@@ -454,6 +454,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: "read the document with documents.text and correct what is left",
     },
     OtherCode {
+        code: "editor.nothing-to-undo",
+        from: From::BuiltIn,
+        meaning: "no Replace in Files of this window is left to take back",
+        fix: "replace something first; an edit of an agent goes back with edits of its own",
+    },
+    OtherCode {
+        code: "editor.preview-not-written",
+        from: From::BuiltIn,
+        meaning: "a file that a person edits beside a list was changed by something else meanwhile, so what was typed is not in it",
+        fix: "nothing to do for an agent: the person sees the file as it is now and types again",
+    },
+    OtherCode {
         code: "editor.no-window",
         from: From::BuiltIn,
         meaning: "the editor command needs a window of the project, and there is none",

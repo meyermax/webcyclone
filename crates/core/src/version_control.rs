@@ -88,8 +88,8 @@ impl Statuses {
         None
     }
 
-    /// The files and the directories that have a status of their own, in no order.
-    pub fn files(&self) -> impl Iterator<Item = (&str, FileState)> {
+    /// The files and the directories that have a status of their own, in no particular order.
+    pub fn own(&self) -> impl Iterator<Item = (&str, FileState)> {
         self.own.iter().map(|(path, state)| (path.as_str(), *state))
     }
 

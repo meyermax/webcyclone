@@ -164,8 +164,8 @@ pub(super) fn heard(editor: &mut Editor, used: Used) {
                 if let Some(shared) = shared {
                     shared.set_usages(Usages {
                         name: used.name,
+                        at: None,
                         locations: used.usages,
-                        outdated: false,
                     });
                 }
             } else {

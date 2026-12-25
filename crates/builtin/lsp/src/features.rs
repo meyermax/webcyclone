@@ -623,7 +623,7 @@ impl LanguageHandler for Lsp {
 }
 
 impl Lsp {
-    fn is_eslint(&self, provider: &str) -> bool {
+    pub(crate) fn is_eslint(&self, provider: &str) -> bool {
         provider == crate::eslint::PROVIDER && self.described().is_none()
     }
 

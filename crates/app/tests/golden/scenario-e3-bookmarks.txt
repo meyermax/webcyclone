@@ -231,6 +231,28 @@
                                       "actions": [
                                         "click"
                                       ],
+                                      "states": [
+                                        "unchecked"
+                                      ],
+                                      "key": "autoscroll-button-bookmarks.window",
+                                      "name": "Autoscroll to Source",
+                                      "role": "switch"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
+                                      "states": [
+                                        "unchecked"
+                                      ],
+                                      "key": "code-beside-button-bookmarks.window",
+                                      "name": "Show Code Preview",
+                                      "role": "switch"
+                                    },
+                                    {
+                                      "actions": [
+                                        "click"
+                                      ],
                                       "role": "button",
                                       "key": "tool-window-hide-bookmarks.window",
                                       "name": "Hide"
@@ -726,6 +748,9 @@
           "key": "body"
         },
         {
+          "actions": [
+            "context-menu"
+          ],
           "role": "group",
           "children": [
             {
@@ -748,8 +773,11 @@
                   "name": "LF"
                 },
                 {
-                  "role": "group",
-                  "description": "The encoding of the file",
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The encoding of the file: press to change it",
                   "key": "status-encoding",
                   "name": "UTF-8"
                 },

@@ -14,6 +14,21 @@ copy = "Copy from the Terminal"
 paste = "Paste into the Terminal"
 clear = "Clear the Terminal"
 new_tab_in_directory = "New Terminal Tab in Directory"
+find = "Find in the Terminal"
+find_next = "Find Next in the Terminal"
+find_previous = "Find Previous in the Terminal"
+find_match_case = "Find in the Terminal: Match Case"
+
+# The bar of the search in the output (docs/decisions/0190).
+[find]
+bar = "Find in the Terminal"
+query = "Search for"
+placeholder = "Search"
+close = "Close"
+no_matches = "0 results"
+matches_one = "1 result"
+matches_other = "%{count} results"
+match_of = "%{number}/%{count}"
 
 [window]
 tabs = "Terminal tabs"
@@ -42,7 +57,7 @@ running = "%{programs} running in a tab"
 # The settings (step 11 of stage 3, docs/decisions/0061).
 [settings]
 shell-path = "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)"
-shell-arguments = "Terminal: the arguments of the shell of a new tab, separated by commas. It starts as a login shell either way"
+shell-arguments = "Terminal: the arguments of the shell of a new tab, one on each line. It starts as a login shell either way"
 font-family = "Terminal: the font. Empty: the monospace font of the editor"
 font-size = "Terminal: the size of the font, from 6 to 72. 0: the size of the font of the editor"
 option-as-meta = "Terminal: Option is Meta on macOS: Option+B and Option+F move by words in the shell, and Option types no characters of the keyboard layout"

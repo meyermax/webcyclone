@@ -170,6 +170,7 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const MARKS: &str = "changes the bookmarks of the person";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -417,6 +418,10 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
+    asks("terminal.find", TYPE, IN_THE_TERMINAL),
+    asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
+    asks("terminal.find-previous", TYPE, IN_THE_TERMINAL),
     // A window for a person.
     asks(
         "ui.find-action",
@@ -554,9 +559,39 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "ui.status-bar-widgets",
+        CHOOSE,
+        "settings.set of `ui.hidden-status-widgets`",
+    ),
+    asks(
+        "ui.quick-switch-scheme",
+        CHOOSE,
+        "ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window",
+    ),
+    asks(
         "ui.open-settings",
         "opens the window Settings for a person",
         "settings.list and settings.set",
+    ),
+    asks(
+        "ui.export-settings",
+        "asks the person where the file with their settings goes",
+        "settings.list",
+    ),
+    asks(
+        "ui.import-settings",
+        "asks the person for a file with settings, which take the place of theirs",
+        "settings.set",
+    ),
+    asks(
+        "ui.import-vscode-settings",
+        "asks the person which settings of VS Code they want here",
+        "settings.set",
+    ),
+    asks(
+        "ui.restore-default-settings",
+        "asks the person before their settings go back to the standard",
+        "settings.reset",
     ),
     asks(
         "ui.open-settings-file",
@@ -790,6 +825,20 @@ pub const CLOSED: &[Closed] = &[
         "edit the file yourself",
     ),
     asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
+    asks("editor.replace-in-files", TYPE, "edit the files yourself"),
+    asks(
+        "editor.find-replace-all",
+        BY_THE_PANEL,
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.find-replace-selected",
+        BY_THE_PANEL,
+        "edit the files yourself",
+    ),
+    asks("editor.find-show-tabs", CHOOSE, "search yourself"),
+    asks("editor.recent-find-usages", CHOOSE, "search yourself"),
+    asks("editor.find-usages-settings", CHOOSE, "search yourself"),
     // --- The part `carets`.
     // --- The part `typing`.
     clipboard("editor.paste-from-history"),
@@ -823,6 +872,21 @@ pub const CLOSED: &[Closed] = &[
         "editor.configure-soft-wrap",
         "opens the window Settings for a person",
         "settings.list and settings.set",
+    ),
+    asks(
+        "editor.hierarchy-view-options",
+        CHOOSE,
+        "settings.set for the order and the scope of the window Hierarchy",
+    ),
+    asks(
+        "editor.configure-inlay-hints",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.choose-encoding",
+        CHOOSE,
+        "editor.add-byte-order-mark or editor.remove-byte-order-mark",
     ),
     // --- The part `kinds`.
     person(
