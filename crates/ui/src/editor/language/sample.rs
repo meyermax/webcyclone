@@ -13,8 +13,8 @@ use webcyclone_core::{
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         code_insight::{
-            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, TabStop,
-            TypeDirection,
+            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, Member,
+            TabStop, TypeDirection, TypeMethod,
         },
         code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
@@ -72,6 +72,13 @@ pub struct Answers {
     pub types: BTreeMap<(String, TypeDirection), Vec<HierarchyItem>>,
     /// What the actions would change, by their `data`.
     pub previews: BTreeMap<String, Vec<DocumentEdits>>,
+    /// What the types of a tree do with a method, by the `data` of the type and the name of the method.
+    pub methods: BTreeMap<(String, String), TypeMethod>,
+    /// Of every document, and of every type from above.
+    pub members: Vec<Member>,
+    pub inherited: Vec<Member>,
+    /// The code behind any name.
+    pub sources: Vec<Location>,
 }
 
 /// The questions that nobody asks by a word: the editor asks them while it shows a text.
@@ -127,6 +134,8 @@ impl SampleLanguage {
                 Feature::CallHierarchy,
                 Feature::TypeHierarchy,
                 Feature::CodeActionPreviews,
+                Feature::Members,
+                Feature::SourceDefinitions,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -515,6 +524,51 @@ impl CodeInsightHandler for SampleLanguage {
     ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
         self.answer(format!("preview of {data}"), |answers| {
             answers.previews.get(&data).cloned()
+        })
+    }
+
+    fn method(
+        &self,
+        _provider: String,
+        data: String,
+        name: String,
+    ) -> BoxFuture<'_, Result<TypeMethod, ApiError>> {
+        self.answer(format!("method {name} of {data}"), |answers| {
+            let method = answers.methods.get(&(data, name));
+            method.cloned().unwrap_or(TypeMethod {
+                location: None,
+                has_body: false,
+                is_concrete: false,
+            })
+        })
+    }
+
+    fn members(
+        &self,
+        _provider: String,
+        document: Document,
+    ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
+        let question = format!("members {}@{}", document.path, document.version);
+        self.answer(question, |answers| answers.members.clone())
+    }
+
+    fn inherited_members(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
+        self.answer(format!("inherited {}", at(&place)), |answers| {
+            answers.inherited.clone()
+        })
+    }
+
+    fn sources(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        self.answer(format!("sources {}", at(&place)), |answers| {
+            answers.sources.clone()
         })
     }
 }

@@ -154,7 +154,8 @@ pub mod clipboard {
 }
 
 /// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
-/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what.
+/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what, the
+/// members of a type, the code a package was built from.
 ///
 /// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
 /// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
@@ -190,10 +191,15 @@ pub mod code_insight {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum InlayHintKind {
-        /// The name of the parameter that an argument is for.
+        /// The name of the parameter that an argument is for, where the argument says nothing itself: a number, a string,
+        /// `true`, `null`.
         Parameter,
+        /// The same before any other argument: a name, a call, a function.
+        ParameterOfExpression,
         /// The type of a variable, a property, a parameter or of what a function returns.
         Type,
+        /// The value of a member of an enumeration that has none in the text.
+        EnumValue,
         /// The provider does not say.
         Other,
     }
@@ -254,10 +260,46 @@ pub mod code_insight {
         /// What extends and implements it.
         Subtypes,
     }
+
+    /// What a type of a tree does with a method. Whether it inherits a body the tree says: a type above it has one.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TypeMethod {
+        /// The name of the method where the type itself declares it; absent if it does not.
+        pub location: Option<super::languages::Location>,
+        /// The declaration there has a body, or a value.
+        pub has_body: bool,
+        /// The type is a class that is not abstract: it needs a body of the method, its own or one from above.
+        pub is_concrete: bool,
+    }
+
+    /// Who may use a member.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Visibility {
+        Public,
+        Protected,
+        Private,
+    }
+
+    /// A member of a class or an interface: what `languages.document-symbol` does not say of it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Member {
+        pub name: String,
+        pub kind: super::languages::SymbolKind,
+        /// Its name where it is declared; in the document of the question the same as `document-symbol.selection`.
+        pub location: super::languages::Location,
+        /// The name of the type that declares it.
+        pub of_type: String,
+        pub visibility: Visibility,
+        pub is_static: bool,
+        pub is_abstract: bool,
+        /// The declaration in one line, without its decorators, its body and its value.
+        pub signature: String,
+    }
 }
 
 /// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
-/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy` and `code-action-previews`. `provider` is the id of the contribution.
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members` and
+/// `source-definitions`. `provider` is the id of the contribution.
 ///
 /// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
 /// the rest.
@@ -323,6 +365,14 @@ pub mod code_insight_handler {
             '_,
             Result<Vec<super::code_insight::HierarchyItem>, super::errors::ApiError>,
         >;
+        /// What a type of a tree does with the method `name`, for a tree of the method; `data` is the one of an item that
+        /// `prepare-hierarchy` or `types` gave. Of the feature `type-hierarchy`.
+        fn method(
+            &self,
+            provider: String,
+            data: String,
+            name: String,
+        ) -> crate::BoxFuture<'_, Result<super::code_insight::TypeMethod, super::errors::ApiError>>;
         /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
         /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
         /// not known before the action is done.
@@ -335,6 +385,27 @@ pub mod code_insight_handler {
             '_,
             Result<Option<Vec<super::documents::DocumentEdits>>, super::errors::ApiError>,
         >;
+        /// The members of every class and interface of the document, in the order of the text. Of the feature `members`.
+        fn members(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::Member>, super::errors::ApiError>>;
+        /// The members that the type whose name is at the place has from the types above it: the nearest ones first, without the
+        /// ones it declares itself, the private ones and the constructors. Of the feature `members`.
+        fn inherited_members(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::Member>, super::errors::ApiError>>;
+        /// Where the code of the name at the place is: of a name from a package the JavaScript or the TypeScript it was built
+        /// from, where `languages.locate` leads to its `.d.ts`. Empty if the provider finds none. Of the feature
+        /// `source-definitions`.
+        fn sources(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::languages::Location>, super::errors::ApiError>>;
     }
 }
 
@@ -1269,6 +1340,10 @@ pub mod languages {
         /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
         /// `document-highlights`.
         CodeActionPreviews,
+        /// The members of the types of a document, also the inherited ones. Built-in plugins only, as `document-highlights`.
+        Members,
+        /// The code behind a name whose declaration has none. Built-in plugins only, as `document-highlights`.
+        SourceDefinitions,
     }
 
     /// What a plugin knows about the code in some languages; the core asks it with the functions of

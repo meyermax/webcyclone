@@ -329,11 +329,21 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
     );
     let right = rect(&rt, &stripes::button_key("t.right"));
     assert!(right[0] > window::SIZE.0 - look::STRIPE_WIDTH);
-    // Without a window at the right there is no right stripe.
+    // Without a window at the right there is no right stripe: the one of the core moves away (U1).
     let bare = TestProject::new().with_plugins(crate::testing::register_sample, |_, _| {
         (Vec::new(), Vec::new())
     });
-    let rt = opened(&bare);
+    let mut rt = opened(&bare);
+    assert_eq!(
+        stripes::order(&rt.state, Dock::Right),
+        [super::history::WINDOW]
+    );
+    assert!(rt.find(stripes::RIGHT_KEY).is_some());
+    rt.update(|s, _| {
+        let left = places::Slot::first(Dock::Left);
+        s.shell.places.move_to(super::history::WINDOW, left, None);
+    });
+    settle(&mut rt, 2);
     assert!(rt.find(stripes::RIGHT_KEY).is_none());
 }
 
@@ -1272,9 +1282,19 @@ fn ru3_ar1_the_places_follow_the_tool_windows_of_the_registry() {
         let _ = registry.unregister("bookmarks");
         let _ = registry.unregister("t");
     });
-    wait_until(&mut rt, "the places follow", |s| s.shell.shown.is_empty());
-    settle(&mut rt, 60);
+    // The next window of the place takes it: the one of the core (U12). Without it nothing is shown at the right.
+    wait_until(&mut rt, "the places follow", |s| {
+        s.shell.shown == [super::history::WINDOW]
+    });
     assert_eq!(*rt.state.shell.places.focus(), Focus::Editors);
+    rt.update(|s, _| {
+        let left = places::Slot::first(Dock::Left);
+        s.shell.places.move_to(super::history::WINDOW, left, None);
+        s.shell.places.hide(super::history::WINDOW);
+        s.shell.sync_shown();
+    });
+    settle(&mut rt, 60);
+    assert!(rt.state.shell.shown.is_empty());
     assert!(rt.find(place_key(Dock::Right)).is_none());
     assert!(rt.find(stripes::RIGHT_KEY).is_none());
     let editors = rect(&rt, EDITORS_KEY);
