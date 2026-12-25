@@ -64,7 +64,10 @@ fn end_of_string(text: &str, from: usize) -> usize {
 
 /// Calls `heard` for every string of the outer object and the objects in it: the list it is in, the key it is the value
 /// of, and itself.
-fn read(text: &str, mut heard: impl FnMut(Option<&Offsets<usize>>, Option<&Offsets<usize>>, Offsets<usize>)) {
+fn read(
+    text: &str,
+    mut heard: impl FnMut(Option<&Offsets<usize>>, Option<&Offsets<usize>>, Offsets<usize>),
+) {
     // The keys that the open brackets are the values of.
     let mut open: Vec<Option<Offsets<usize>>> = Vec::new();
     let mut key: Option<Offsets<usize>> = None;
@@ -151,7 +154,8 @@ pub fn at(text: &str, caret: usize) -> Option<At> {
 /// Whether it is the name of a package, and so a folder of `node_modules` and nothing above it.
 pub fn is_a_name(name: &str) -> bool {
     let is_part = |part: &str| {
-        let is_good = |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_' | '.' | '~');
+        let is_good =
+            |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_' | '.' | '~');
         !part.is_empty() && !part.starts_with('.') && part.chars().all(is_good)
     };
     match name.strip_prefix('@') {
@@ -208,12 +212,26 @@ mod tests {
     /// What a person has typed so far is read to its end, whatever is not closed.
     #[test]
     fn r26_a_file_that_is_being_typed() {
-        for text in ["", "{", "{\"dependencies\": {\"a\": \"", "{\"dependencies\": {\"a\\", "]}\"", "{\"a\": \"\\"] {
+        for text in [
+            "",
+            "{",
+            "{\"dependencies\": {\"a\": \"",
+            "{\"dependencies\": {\"a\\",
+            "]}\"",
+            "{\"a\": \"\\",
+        ] {
             fields(text);
-            assert_eq!(dependencies(text).len(), usize::from(text.ends_with(": {\"a\": \"")), "{text}");
+            assert_eq!(
+                dependencies(text).len(),
+                usize::from(text.ends_with(": {\"a\": \"")),
+                "{text}"
+            );
         }
         let text = "{\"dependencies\": {\n  \"re\n  \"vite\": \"5\"\n}}";
-        assert_eq!(at(text, text.find("re").unwrap() + 2), Some(At::Name(22..24)));
+        assert_eq!(
+            at(text, text.find("re").unwrap() + 2),
+            Some(At::Name(22..24))
+        );
     }
 
     #[test]
@@ -229,10 +247,18 @@ mod tests {
 
     #[test]
     fn r26_the_names_of_packages() {
-        for name in ["react", "@types/node", "lodash.merge", "JSONStream", "a_b-c"] {
+        for name in [
+            "react",
+            "@types/node",
+            "lodash.merge",
+            "JSONStream",
+            "a_b-c",
+        ] {
             assert!(is_a_name(name), "{name}");
         }
-        for name in ["", "..", "../a", "a/b", "@a", "@a/", "@/b", "@a/../b", ".bin", "a b", "/etc"] {
+        for name in [
+            "", "..", "../a", "a/b", "@a", "@a/", "@/b", "@a/../b", ".bin", "a b", "/etc",
+        ] {
             assert!(!is_a_name(name), "{name}");
         }
     }

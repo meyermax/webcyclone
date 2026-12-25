@@ -1,5 +1,5 @@
-//! External Tools (R32, RN-113, UI-185, docs/decisions/0202): a program of the person in a tab of the terminal, in the whole
-//! window of the program.
+//! External Tools (R32, RN-113, UI-185, docs/decisions/0202) and Install Packages (R26): a program of the person in a tab of
+//! the terminal, in the whole window of the program.
 
 use webcyclone_core::api::values::Value as Argued;
 use webcyclone_ui::{
@@ -111,6 +111,24 @@ fn r32_ui185_a_tool_without_a_file() {
         played().running().len() == before + 1
     });
     assert_eq!(last_run(1).0, ["make"]);
+}
+
+/// RN-86 (R26): Install Packages runs the package manager whose lock file the project has, beside the file.
+#[test]
+fn r26_rn86_the_packages_are_installed_in_a_tab() {
+    let project = project()
+        .file("package.json", "{\"dependencies\": {\"vite\": \"^5.0.0\"}}")
+        .file("yarn.lock", "");
+    let mut rt = window(&project);
+    execute(&rt, "packages.install", Vec::new());
+    until(&mut rt, "the tab of the install", |rt| {
+        tabs(rt).last().is_some_and(|tab| tab == "yarn install*")
+    });
+    let (words, directory) = last_run(2);
+    assert_eq!(words, ["yarn", "install"]);
+    let root = project.root().canonicalize().unwrap();
+    let directory = std::path::PathBuf::from(directory.expect("a directory"));
+    assert_eq!(directory.canonicalize().unwrap(), root);
 }
 
 /// SEC-2: in a project that is not trusted no tool starts.

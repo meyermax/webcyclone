@@ -212,16 +212,26 @@ mod tests {
         ]);
         let wrong_in = |directory: &str| {
             let wrong = wrong(FILE, &project.path().join(directory)).into_iter();
-            wrong.map(|(it, wrong)| (it.name, wrong)).collect::<Vec<_>>()
+            wrong
+                .map(|(it, wrong)| (it.name, wrong))
+                .collect::<Vec<_>>()
         };
         let other = |name: &str, version: &str| (name.to_owned(), Wrong::Other(version.to_owned()));
         let missing = ("none".to_owned(), Wrong::Missing);
         assert_eq!(
             wrong_in(""),
-            [other("old", "1.4.0"), missing.clone(), other("alias", "4.0.0"), other("bad", "1.4.0")]
+            [
+                other("old", "1.4.0"),
+                missing.clone(),
+                other("alias", "4.0.0"),
+                other("bad", "1.4.0")
+            ]
         );
         // The nearest one is the one that Node takes; the rest is found above.
-        assert_eq!(wrong_in("web"), [missing, other("alias", "4.0.0"), other("bad", "1.4.0")]);
+        assert_eq!(
+            wrong_in("web"),
+            [missing, other("alias", "4.0.0"), other("bad", "1.4.0")]
+        );
         fs::write(project.path().join(".pnp.cjs"), "").unwrap();
         assert_eq!(wrong_in("web"), []);
     }
@@ -233,13 +243,24 @@ mod tests {
             (vec![("web/package.json", "{}")], Manager::Npm, "web"),
             (vec![("package-lock.json", "")], Manager::Npm, ""),
             (vec![("pnpm-lock.yaml", "")], Manager::Pnpm, ""),
-            (vec![("yarn.lock", ""), ("web/bun.lock", "")], Manager::Bun, "web"),
             (
-                vec![("package.json", "{\"packageManager\": \"yarn@4.1.0\"}"), ("package-lock.json", "")],
+                vec![("yarn.lock", ""), ("web/bun.lock", "")],
+                Manager::Bun,
+                "web",
+            ),
+            (
+                vec![
+                    ("package.json", "{\"packageManager\": \"yarn@4.1.0\"}"),
+                    ("package-lock.json", ""),
+                ],
                 Manager::Yarn,
                 "",
             ),
-            (vec![("package.json", "{\"packageManager\": \"rm@1\"}")], Manager::Npm, "web"),
+            (
+                vec![("package.json", "{\"packageManager\": \"rm@1\"}")],
+                Manager::Npm,
+                "web",
+            ),
         ] {
             let project = project(&files);
             let root = project.path();
@@ -249,7 +270,10 @@ mod tests {
                 directory: root.join(directory),
             };
             assert_eq!(install.manager, expected.manager, "{files:?}");
-            assert!(install.directory == expected.directory, "{files:?}: {install:?}");
+            assert!(
+                install.directory == expected.directory,
+                "{files:?}: {install:?}"
+            );
         }
     }
 
@@ -271,7 +295,13 @@ mod tests {
 
     #[test]
     fn r26_the_files_that_are_about_packages() {
-        for path in ["package.json", "web/package.json", "yarn.lock", "node_modules", "web/node_modules/a/b.js"] {
+        for path in [
+            "package.json",
+            "web/package.json",
+            "yarn.lock",
+            "node_modules",
+            "web/node_modules/a/b.js",
+        ] {
             assert!(is_about_packages(path), "{path}");
         }
         for path in ["src/a.ts", "package.json5", "my_node_modules/a.js"] {

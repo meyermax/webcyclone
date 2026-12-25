@@ -681,6 +681,11 @@ pub const CLOSED: &[Closed] = &[
         "opens a page in the browser of the person",
         ASK,
     ),
+    person(
+        "packages.install",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
+    ),
     asks("editor.open-file-path", CHOOSE, ASK),
     asks(
         "editor.new-in-project",
