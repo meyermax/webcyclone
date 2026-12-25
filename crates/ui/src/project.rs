@@ -527,6 +527,12 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let styles = editor::styles::plugin::plugin(
+        registry.host_of(&host, editor::styles::plugin::PLUGIN),
+        runtime.clone(),
+        &services,
+    );
+    problems.extend(registry.register(styles, TrustLevel::BuiltIn).err());
     let endpoints = editor::endpoints::plugin::plugin(
         registry.host_of(&host, editor::endpoints::plugin::PLUGIN),
         registry.clone(),
