@@ -13,6 +13,7 @@ use webcyclone_builtin_git::{
         TOGGLE_VIEWED,
     },
     review::current::ITEM as OF_THE_BRANCH,
+    views::diff::talk::{COMMENT as AT_A_LINE, SAY as SAY_AT_A_LINE, number_key, talk_key},
     views::review::{
         new::{CREATE_BUTTON, DESCRIPTION, TITLE},
         page::{FILES, MERGE_NOW, MESSAGE, SQUASH, button_key, file_key, viewed_key},
@@ -213,6 +214,55 @@ fn g28_gt183_from_the_list_to_a_difference() {
         &["cat-file", "--batch-all-objects", "--batch-check"],
     );
     assert!(!known.contains(&told.remote.head()), "nothing was fetched");
+}
+
+/// GT-185: what the person says at a line of the difference goes to the server with the place of the line, and the
+/// conversation that the server has then stands under it and on the page.
+#[test]
+fn g29_gt185_a_comment_at_a_line_of_the_difference() {
+    let told = told();
+    let (server, head) = (&told.server, told.remote.head());
+    let raw = format!(
+        "GET /api/v4/projects/shop%2Fsite/repository/files/{}/raw?ref={head}",
+        FILE.replace('/', "%2F"),
+    );
+    server.answer_text(&raw, 200, "", theirs());
+    let mut rt = page(&told);
+    let file = (0..4).find(|row| words(&rt, &file_key(*row)).is_some_and(|row| !row.contains("1")));
+    click(&mut rt, &file_key(file.expect("the row of the file")));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for_differences(&mut rt, 1);
+    // `let card;` in the place of `let b;`: the numbers begin a comment once the page has the conversations.
+    let number = number_key(false, 1);
+    wait_for(&mut rt, "the numbers", |rt| has(rt, &number));
+    click(&mut rt, &number);
+    wait_for(&mut rt, "the field", |rt| {
+        has(rt, AT_A_LINE) && element(rt, AT_A_LINE).focused
+    });
+    type_text(&mut rt, "Why");
+    server.asked();
+    let place = json!({
+        "position_type": "text", "base_sha": told.base, "start_sha": told.base, "head_sha": head,
+        "old_path": FILE, "new_path": FILE, "new_line": 2,
+    });
+    let note = json!({
+        "id": 7, "body": "Why", "author": person(1, "ivanova", "Anna"), "system": false,
+        "created_at": "2026-12-20T10:00:00Z", "updated_at": "2026-12-20T10:00:00Z",
+        "resolvable": true, "resolved": false, "position": place,
+    });
+    let now = json!([{"id": "d9", "individual_note": false, "notes": [note]}]);
+    server.answer(&format!("GET {REVIEW}/discussions?"), 200, &now);
+    server.answer(&format!("POST {REVIEW}/discussions"), 201, &json!({}));
+    click(&mut rt, SAY_AT_A_LINE);
+    wait_for(&mut rt, "the conversation under the line", |rt| {
+        has(rt, &talk_key("d9")) && !has(rt, AT_A_LINE)
+    });
+    let asked = server.asked();
+    let sent = asked
+        .iter()
+        .find(|asked| asked.what.starts_with("POST ") && asked.what.contains("/discussions"));
+    let expected = json!({"body": "Why", "position": place});
+    assert_eq!(sent.expect("the comment").body, expected);
 }
 
 /// The commit is gone from the server and is not in the repository: the tab says why there is nothing to compare.

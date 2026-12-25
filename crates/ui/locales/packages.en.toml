@@ -7,6 +7,7 @@ changed = "The installed packages are not the ones of package.json"
 install = "Install"
 run_install = "Run %{manager} install"
 take = "Change to %{range}"
+update = "Update to the latest version, %{range}"
 
 [editor.packages.commands]
 install = "Install Packages"

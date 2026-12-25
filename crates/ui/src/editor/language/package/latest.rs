@@ -113,9 +113,12 @@ pub fn poll(s: &mut State) {
     let own = &mut s.editor.parts.packages;
     let heard = own.questions.as_ref().map(Questions::drain);
     if let Some((_, checked)) = heard.and_then(|mut heard| heard.pop()) {
+        // For the fixes of `package.json` (R26).
+        project.packages.learn_the_latest(checked.latest.clone());
         own.checked = Some(checked);
     }
     if own.checked.is_some() && !is_on(&project.settings, SETTING) {
+        project.packages.learn_the_latest(BTreeMap::new());
         own.checked = None;
     }
     let (Some(pace), None) = (own.pace, &own.watching) else {

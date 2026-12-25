@@ -14,8 +14,9 @@ use super::{
     accounts::{self, Account},
     commands::NEW,
     create::{Beginning, Creation, NewReview},
-    detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
+    detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions, Say},
     either,
+    lines::Talk,
     model::{Filter, Page, Person, Time},
     seen::Seen,
     server::{Server, Token, Trouble},
@@ -139,6 +140,26 @@ fn place_of(remote: &str, account: impl Fn(&Hosting) -> Option<(Account, String)
             kind: hosting.kind,
             address: accounts::server_of(&hosting.page),
         },
+    }
+}
+
+impl Git {
+    /// Says something at a line of a review from the tab of a difference (G29). The page of the review may be closed, so what
+    /// the server has now is read here.
+    pub(crate) async fn say_at_a_line(
+        self: Arc<Self>,
+        talk: Talk,
+        say: Say,
+    ) -> Result<(), Trouble> {
+        let (path, number) = (&talk.project.path, talk.number);
+        let server = self.server_of(&talk.project.account).await?;
+        either::act(&server, path, number, &Act::Say(say)).await?;
+        if let Ok(timeline) = either::timeline(&server, path, number).await {
+            let now = Talk::of(&talk.project, number, &talk.revisions, &timeline);
+            self.reviews.keep_talk(now);
+        }
+        self.reviews.changed(number);
+        Ok(())
     }
 }
 

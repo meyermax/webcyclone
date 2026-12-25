@@ -6,8 +6,8 @@
 use std::{borrow::Cow, collections::BTreeSet, ops::Range, rc::Rc, sync::Arc};
 
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextStyle, Tx, TxHandler, col, el, row,
-    text,
+    Color, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Span, TextEdit, TextStyle, Tx, TxHandler,
+    col, el, row, text,
 };
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
@@ -22,6 +22,7 @@ use super::{
     cells, line_of, lists, pictures,
     read::{Compared, Dress, LONGEST_DRAWN, Text},
     rows::{PART, Row, Rows, Shows},
+    talk,
 };
 use crate::{
     commit::{Check, Resolved},
@@ -121,7 +122,7 @@ const OVER_THE_CODE: i16 = 1;
 /// How far an arrow key moves the code to a side.
 const STEP_ACROSS: f32 = 40.;
 
-pub(super) fn view(core: &Rc<Core>, look: &Look) -> El {
+pub(super) fn view(core: &Rc<Core>, comment: &TextEdit, look: &Look) -> El {
     core.line.set(look.code_line);
     let inner = core.inner.borrow();
     let keys_core = core.clone();
@@ -157,7 +158,7 @@ pub(super) fn view(core: &Rc<Core>, look: &Look) -> El {
     if let Some(headers) = headers(core, &inner, look) {
         root = root.child(headers);
     }
-    root.child(body(core, &inner, look).grow(1.).min_h(0.))
+    root.child(body(core, &inner, comment, look).grow(1.).min_h(0.))
 }
 
 /// Space chooses the current group; the arrows and the keys of the pages scroll. Where the lines have flags, the arrows go
@@ -576,7 +577,7 @@ fn message(inner: &Inner, message: Message, look: &Look) -> El {
     )
 }
 
-fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
+fn body(core: &Rc<Core>, inner: &Inner, comment: &TextEdit, look: &Look) -> El {
     let compared = match &inner.shown {
         Shown::Loading => return message(inner, Message::new("diff.loading"), look),
         Shown::Problem(problem) => {
@@ -638,7 +639,13 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             offset.viewport.set(at.viewport[1]);
         })
         .on_wheel_any(across::wheel(core))
-        .child(row().w_full().items_start().children(columns));
+        .child(
+            // The conversations are over the columns, at the rows that have room for them.
+            col()
+                .w_full()
+                .child(row().w_full().items_start().children(columns))
+                .children(talk::blocks(core, inner, comment, look)),
+        );
     let widths = match inner.is_split() {
         true => [EDGE + SIGN, drawing.numbers_width(), drawing.wider()],
         false => [drawing.numbers_width(), 0., 0.],
@@ -707,6 +714,7 @@ pub(super) fn drawing_of(
         has_blanks: inner.options.whitespace,
         version: inner.version,
         authors: inner.authors.clone(),
+        has_talk: core.talks.are_there(),
     })
 }
 
@@ -757,6 +765,8 @@ pub(super) struct Drawing {
     version: u64,
     /// Who last changed the lines.
     authors: Rc<Authors>,
+    /// The person may say something at a line.
+    has_talk: bool,
 }
 
 /// The rows of a column, the ones in sight only. They are built again when something of the tab changed, or how it looks.
@@ -785,6 +795,7 @@ fn rows_of(
                 // A band and a line are not the same element.
                 let kind = match keys.get(index) {
                     Some(Row::Fold { .. }) => "band",
+                    Some(Row::Talk { .. }) => "talk",
                     _ => "line",
                 };
                 Cow::Owned(format!("{kind}-{index}"))
@@ -976,7 +987,7 @@ impl Drawing {
             // A line that only the other side has.
             Row::Quiet { old: line, .. } if old => line.is_none().then(|| self.nothing()),
             Row::Quiet { new: line, .. } => line.is_none().then(|| self.nothing()),
-            Row::Same { .. } | Row::Fold { .. } => None,
+            Row::Same { .. } | Row::Fold { .. } | Row::Talk { .. } => None,
         }
     }
 
@@ -986,7 +997,7 @@ impl Drawing {
         let is_changed = match row {
             Row::Changed { old: line, .. } if old => line.is_some(),
             Row::Changed { new: line, .. } => line.is_some(),
-            Row::Same { .. } | Row::Quiet { .. } | Row::Fold { .. } => false,
+            Row::Same { .. } | Row::Quiet { .. } | Row::Fold { .. } | Row::Talk { .. } => false,
         };
         if !is_changed || self.goes_on(index) {
             return place;
@@ -1036,6 +1047,9 @@ fn authors_cell(drawing: &Rc<Drawing>, index: usize, row_: Row, old: bool) -> El
     if matches!(row_, Row::Fold { .. }) {
         return fold(drawing, index, None);
     }
+    if matches!(row_, Row::Talk { .. }) {
+        return row();
+    }
     let side = |row: Row| match row {
         Row::Changed { old: Some(_), .. } if !drawing.split => true,
         _ => old,
@@ -1064,6 +1078,9 @@ fn authors_cell(drawing: &Rc<Drawing>, index: usize, row_: Row, old: bool) -> El
 fn code_row(drawing: &Rc<Drawing>, index: usize, row_: Row, side: Column) -> El {
     if matches!(row_, Row::Fold { .. }) {
         return fold(drawing, index, None);
+    }
+    if matches!(row_, Row::Talk { .. }) {
+        return row();
     }
     let Some((old, line)) = drawing.line(row_, side) else {
         return el().fill(drawing.nothing());
@@ -1256,6 +1273,9 @@ fn numbers_cell(drawing: &Rc<Drawing>, index: usize, row_: Row) -> El {
     if let Row::Fold { count, .. } = row_ {
         return fold(drawing, index, (!drawing.split).then_some(count));
     }
+    if matches!(row_, Row::Talk { .. }) {
+        return row();
+    }
     let number = |old: bool| {
         // In one column a changed line has the number of its side only.
         let mut place = row()
@@ -1264,13 +1284,29 @@ fn numbers_cell(drawing: &Rc<Drawing>, index: usize, row_: Row) -> El {
             .pr(AFTER_NUMBER)
             .justify_end();
         let is_numbered = drawing.has_numbers && !drawing.goes_on(index);
-        if let Some((line, _)) = line_of(row_, old, drawing.groups()).filter(|_| is_numbered) {
-            let words = text((line + 1).to_string())
-                .font(drawing.style)
-                .color(drawing.look.muted());
-            place = place.child(words);
+        let Some((line, _)) = line_of(row_, old, drawing.groups()).filter(|_| is_numbered) else {
+            return place.a11y_hidden();
+        };
+        let words = text((line + 1).to_string())
+            .font(drawing.style)
+            .color(drawing.look.muted());
+        place = place.child(words.a11y_hidden());
+        if !drawing.has_talk {
+            return place.a11y_hidden();
         }
-        place.a11y_hidden()
+        // An unchanged line is one line, whichever of its numbers is pressed.
+        let at = match row_ {
+            Row::Same { new, .. } => (false, new),
+            _ => (old, line),
+        };
+        let key = (old, line);
+        talk::on_a_number(
+            &drawing.core,
+            place,
+            (key, at),
+            &drawing.given,
+            &drawing.look,
+        )
     };
     let group = match row_ {
         Row::Changed { group, .. } if drawing.rows.of_group(group) == Some(index) => Some(group),
