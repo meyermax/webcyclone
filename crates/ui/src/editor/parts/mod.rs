@@ -17,6 +17,7 @@ pub mod debugger;
 pub mod find;
 pub mod grey;
 pub mod kinds;
+pub mod markdown;
 pub mod menu;
 pub mod packages;
 pub mod problems;
@@ -152,6 +153,7 @@ pub const PARTS: &[Part] = &[
     autosave::PART,
     blame::PART,
     beside::PART,
+    markdown::PART,
     scopes::PART,
 ];
 
@@ -169,6 +171,7 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
+    pub markdown: markdown::InWindow,
     pub menu: menu::InWindow,
     pub packages: packages::InWindow,
     pub problems: problems::InWindow,
@@ -196,6 +199,7 @@ pub struct OfTab {
     pub debugger: debugger::InTab,
     pub find: find::InTab,
     pub kinds: kinds::InTab,
+    pub markdown: markdown::InTab,
     pub menu: menu::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,

@@ -145,6 +145,10 @@ pub mod todo;
 
 pub mod packages;
 
+// --- The part `markdown`.
+
+pub mod markdown;
+
 #[cfg(test)]
 mod tests;
 
@@ -534,6 +538,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= changes::poll(&mut s.editor, vcs_news);
     autosave::tick(&mut s.editor, now, tx);
     changed |= flash::tick(&mut s.editor, now, tx);
+    changed |= markdown::tick(s, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     changed |= splits::view::tick(&mut s.editor, tx);
     changed |= s.editor.height.take_moved();
@@ -1189,6 +1194,7 @@ fn look_at_the_disk(editor: &mut Editor, changes: &ProjectChanges) {
         }
     }
     kinds::viewer::look_again(editor, is_touched);
+    markdown::look_again(editor, is_touched);
 }
 
 /// A tab looks at its file, on a thread of the core ([`News::Disk`]).

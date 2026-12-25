@@ -187,6 +187,12 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.documentation-font-size" => t!("settings_names.editor_documentation_font_size"),
         "editor.next-problem" => t!("settings_names.editor_next_problem"),
         "editor.compact-problems-widget" => t!("settings_names.editor_compact_problems_widget"),
+        "editor.markdown-layout" => t!("settings_names.editor_markdown_layout"),
+        "editor.markdown-below" => t!("settings_names.editor_markdown_below"),
+        "editor.markdown-scroll-together" => {
+            t!("settings_names.editor_markdown_scroll_together")
+        }
+        "editor.markdown-size" => t!("settings_names.editor_markdown_size"),
         "editor.indent-size" => t!("settings_names.editor_indent_size"),
         "editor.generate-override-keyword" => {
             t!("settings_names.editor_generate_override_keyword")
