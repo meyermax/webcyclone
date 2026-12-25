@@ -183,6 +183,7 @@ const RUN_IT_YOURSELF: &str =
 const BROWSER: &str = "opens a page in the browser of the person";
 const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
+const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
@@ -1163,6 +1164,22 @@ pub const CLOSED: &[Closed] = &[
         "opens a window where a person chooses what is formatted",
         "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
     ),
+    // --- The tool windows and the notifications (docs/decisions/0188).
+    asks(
+        "ui.close-first-notification",
+        "closes a card a person may not have read",
+        ASK,
+    ),
+    asks(
+        "ui.close-all-notifications",
+        "closes the cards a person may not have read",
+        ASK,
+    ),
+    asks("ui.layouts", CHOOSE, ASK),
+    asks("ui.save-layout", LAYOUTS, ASK),
+    asks("ui.save-layout-as", LAYOUTS, ASK),
+    asks("ui.rename-layout", LAYOUTS, ASK),
+    asks("ui.delete-layout", LAYOUTS, ASK),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
@@ -1237,7 +1254,7 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 2] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 3] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
@@ -1245,6 +1262,10 @@ pub const CLOSED_SETTINGS: [ClosedSetting; 2] = [
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",
         why: "lets the programs in the terminal write the clipboard of the system",
+    },
+    ClosedSetting {
+        key: "ui.quiet-notifications",
+        why: "says which notifications are not shown: an agent must not silence what a person is told",
     },
 ];
 
