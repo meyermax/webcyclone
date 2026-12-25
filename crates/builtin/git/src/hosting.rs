@@ -328,9 +328,8 @@ fn remote_of(repository: &gix::Repository) -> Option<(String, String)> {
         let name = repository.branch_remote_name(head.shorten(), Direction::Fetch)?;
         Some(name.as_bstr().to_string())
     });
-    let names = repository.remote_names();
-    let mut names = names.into_iter().filter_map(|name| name.to_str().ok());
-    let first = names.next().map(str::to_owned);
+    let mut names = repository.remote_names().into_iter();
+    let first = names.find_map(|name| Some(name.to_str().ok()?.to_owned()));
     [own, Some("origin".to_owned()), first]
         .into_iter()
         .flatten()
