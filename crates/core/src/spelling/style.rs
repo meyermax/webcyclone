@@ -36,6 +36,8 @@ const DOUBLES: [&str; 8] = ["had", "that", "ha", "bye", "да", "нет", "чу�
 const AS_A_CONSONANT: [&str; 9] = [
     "uni", "use", "usa", "usu", "util", "eu", "one", "once", "ubi",
 ];
+/// They begin as `unique` does, and sound as `under`.
+const AS_A_VOWEL: [&str; 3] = ["unin", "unim", "unident"];
 const NOT_HEARD: [&str; 5] = ["hour", "honest", "honor", "honour", "heir"];
 /// Between a comma and «который»: «файл, в котором».
 const PREPOSITIONS: [&str; 24] = [
@@ -190,7 +192,10 @@ fn article(article: &str, word: &str) -> Option<&'static str> {
     }
     let is_vowel = small.starts_with(['a', 'e', 'i', 'o', 'u']);
     let sounds_as_one = match is_vowel {
-        true => !AS_A_CONSONANT.iter().any(|begin| small.starts_with(begin)),
+        true => {
+            let begins = |begin: &&str| small.starts_with(*begin);
+            AS_A_VOWEL.iter().any(begins) || !AS_A_CONSONANT.iter().any(begins)
+        }
         false => NOT_HEARD.iter().any(|begin| small.starts_with(begin)),
     };
     match (article, sounds_as_one) {
@@ -304,7 +309,9 @@ mod tests {
             "It is an apple and a file."
         );
         assert_eq!(right("A error, An box").0, "An error, A box");
-        is_fine("a user, an hour, a European, an SQL query, a URL, an MR, a one, a x");
+        is_fine(
+            "a user, a unique, an uninstalled, an hour, a European, an SQL query, a URL, an MR, a one, a x",
+        );
     }
 
     /// L47, LG-108: the comma before «который» and «чтобы», also before a preposition.

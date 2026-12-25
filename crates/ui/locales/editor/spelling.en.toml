@@ -5,12 +5,21 @@ change_to = "Typo: Change to %{word}"
 save = "Save %{word} to Dictionary"
 save_to_project = "Save %{word} to Dictionary of the Project"
 
+[editor.spelling.flaws]
+twice = "Style: Write %{word} once"
+space_before = "Style: Remove the space before the sign"
+no_space_after = "Style: Put a space after the comma"
+article = "Grammar: Change to %{word}"
+spaces = "Style: Leave one space"
+comma = "Grammar: Put a comma: %{word}"
+
 [editor.spelling.commands]
 save = "Save Word to Dictionary"
 save_to_project = "Save Word to Dictionary of the Project"
 
 [editor.spelling.settings]
 spelling = "Typos in names, comments, strings and texts have a wave"
+grammar = "Comments and texts are looked through for grammar and style: words that stand twice, spaces around signs, English articles, Russian commas"
 words = "Your dictionary: words that are no typos"
 project_words = "The dictionary of the project: words that are no typos in it"
 dictionaries = "Files with more words, one in a line, such as words.dic"

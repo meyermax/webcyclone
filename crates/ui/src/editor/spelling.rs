@@ -28,7 +28,11 @@ use webcyclone_core::{
         text::{Range as Places, TextEdit},
         values::{Value, ValueKind},
     },
-    spelling::{in_the_case_of, is_known, read_dictionary, words},
+    spelling::{
+        in_the_case_of, is_known, read_dictionary,
+        style::{Flaw, Wrong, flaws},
+        words,
+    },
 };
 
 use super::{
@@ -44,6 +48,8 @@ use crate::{projects, window::State};
 
 /// The settings: whether the words are looked at, the saved ones, the files with more.
 pub const SPELLING: &str = "editor.spelling";
+/// Whether the rules of grammar and style are looked at too (L47, LG-108).
+pub const GRAMMAR: &str = "editor.grammar";
 pub const WORDS: &str = "editor.spelling-words";
 pub const PROJECT_WORDS: &str = "editor.spelling-project-words";
 pub const DICTIONARIES: &str = "editor.spelling-dictionaries";
@@ -120,6 +126,7 @@ pub struct InWindow {
     reading: Option<Receiver<HashSet<String>>>,
     /// Grows when a dictionary is another one.
     version: u32,
+    has_grammar: bool,
 }
 
 impl Default for InWindow {
@@ -133,6 +140,7 @@ impl Default for InWindow {
             of_the_files: HashSet::new(),
             reading: None,
             version: 0,
+            has_grammar: true,
         }
     }
 }
@@ -151,6 +159,18 @@ pub struct InTab {
     /// The version of the text and of the dictionaries, and the rows, that were looked at.
     of: Option<(u32, u32, Vec<Range<usize>>)>,
     pub typos: Vec<Typo>,
+    /// What is wrong in the sentences.
+    pub flaws: Vec<Flaw>,
+}
+
+/// What of a text is looked at.
+struct Candidates {
+    /// The words, with whether they are names.
+    words: Vec<(Range<usize>, bool)>,
+    /// The parts for people: comments, or all of a text.
+    prose: Vec<Range<usize>>,
+    /// The text is no code: nothing is drawn with spaces in it.
+    is_free: bool,
 }
 
 pub fn contributions() -> Vec<Contribution> {
@@ -180,6 +200,7 @@ pub fn contributions() -> Vec<Contribution> {
     let none = || Value::Texts(Vec::new());
     vec![
         setting(SPELLING, true.into(), "editor.spelling.settings.spelling"),
+        setting(GRAMMAR, true.into(), "editor.spelling.settings.grammar"),
         setting(WORDS, none(), "editor.spelling.settings.words"),
         setting(
             PROJECT_WORDS,
@@ -280,11 +301,16 @@ pub fn poll(s: &mut State) -> bool {
         return false;
     };
     let is_wanted = is_on(&project.settings, SPELLING);
+    let has_grammar = is_on(&project.settings, GRAMMAR);
     let line = s.code_font.style().line_px();
     let editor = &mut s.editor;
     if is_wanted {
         let own = &mut editor.parts.spelling;
         own.follow(&project.settings, &project.root, &s.bell);
+        // Another choice is another look at the same words.
+        if std::mem::replace(&mut own.has_grammar, has_grammar) != has_grammar {
+            own.version += 1;
+        }
     }
     let mut changed = false;
     let mut left = AT_ONCE;
@@ -294,7 +320,8 @@ pub fn poll(s: &mut State) -> bool {
             continue;
         };
         if !is_wanted {
-            changed |= !std::mem::take(&mut tab.parts.spelling).typos.is_empty();
+            let before = std::mem::take(&mut tab.parts.spelling);
+            changed |= !before.typos.is_empty() || !before.flaws.is_empty();
             continue;
         }
         changed |= look(tab, &mut editor.parts.spelling, line, height, &mut left);
@@ -315,7 +342,15 @@ fn look(tab: &mut Tab, own: &mut InWindow, line: f32, height: f32, left: &mut us
     };
     let mut typos = Vec::new();
     let mut is_whole = true;
-    for (range, is_a_name) in candidates {
+    let found = match own.has_grammar {
+        true => {
+            let prose = candidates.prose.into_iter();
+            let found = prose.flat_map(|part| flaws(&tab.snapshot, part, candidates.is_free));
+            found.collect()
+        }
+        false => Vec::new(),
+    };
+    for (range, is_a_name) in candidates.words {
         match own.knows(&tab.snapshot[range.clone()], left) {
             Some(true) => {}
             Some(false) => typos.push(Typo { range, is_a_name }),
@@ -324,14 +359,15 @@ fn look(tab: &mut Tab, own: &mut InWindow, line: f32, height: f32, left: &mut us
     }
     let kept = &mut tab.parts.spelling;
     kept.of = is_whole.then_some(now);
-    let differs = kept.typos != typos;
+    let differs = kept.typos != typos || kept.flaws != found;
+    kept.flaws = found;
     // What is known already is seen while the rest is asked about.
     kept.typos = typos;
     differs || !is_whole
 }
 
-/// The words of these places of a text with whether they are names. `None`: its structure is not known yet.
-fn candidates(tab: &Tab, places: &[Range<usize>]) -> Option<Vec<(Range<usize>, bool)>> {
+/// What is looked at in these places of a text. `None`: its structure is not known yet.
+fn candidates(tab: &Tab, places: &[Range<usize>]) -> Option<Candidates> {
     let text: &str = &tab.snapshot;
     let language = tab.language.as_str();
     let within = |range: &Range<usize>| {
@@ -359,7 +395,22 @@ fn candidates(tab: &Tab, places: &[Range<usize>]) -> Option<Vec<(Range<usize>, b
                 .iter()
                 .any(|code| code.start <= word.start && word.end <= code.end)
         });
-        return Some(words.collect());
+        // The sentences between the pieces of code.
+        let mut prose = Vec::new();
+        let mut start = 0;
+        for code in &code {
+            prose.extend(within(&(start..code.start)));
+            start = code.end;
+        }
+        prose.extend(within(&(start..text.len())));
+        return Some(Candidates {
+            words: words.collect(),
+            prose: prose
+                .into_iter()
+                .map(|part| on_boundaries(text, part))
+                .collect(),
+            is_free: true,
+        });
     }
     let has_names = matches!(
         language,
@@ -367,13 +418,22 @@ fn candidates(tab: &Tab, places: &[Range<usize>]) -> Option<Vec<(Range<usize>, b
     );
     // The strings of data and of styles are names of somebody else.
     if !has_names && !matches!(language, "css" | "scss" | "jsonc" | "html") {
-        return Some(Vec::new());
+        return Some(Candidates {
+            words: Vec::new(),
+            prose: Vec::new(),
+            is_free: false,
+        });
     }
     let structure = tab.structure()?;
     let mut found = Vec::new();
+    let mut prose = Vec::new();
     for (index, node) in structure.nodes().iter().enumerate() {
         match node.kind {
-            kind if kind.is_comment() => found.extend(of(&node.range())),
+            kind if kind.is_comment() => {
+                found.extend(of(&node.range()));
+                let parts = within(&node.range()).into_iter();
+                prose.extend(parts.map(|part| on_boundaries(text, part)));
+            }
             Kind::String if has_names && !is_a_module(text, node.range().start) => {
                 found.extend(of(&node.inside()));
             }
@@ -399,7 +459,11 @@ fn candidates(tab: &Tab, places: &[Range<usize>]) -> Option<Vec<(Range<usize>, b
     }
     found.sort_by_key(|(range, _)| range.start);
     found.dedup();
-    Some(found)
+    Some(Candidates {
+        words: found,
+        prose,
+        is_free: false,
+    })
 }
 
 /// The words of the names that are declared in a place.
@@ -474,20 +538,67 @@ pub fn edited(tab: &mut Tab, change: &Change) {
         }
         typo.range.end <= replaced.start
     });
+    tab.parts.spelling.flaws.retain_mut(|flaw| {
+        if flaw.range.start >= replaced.end {
+            let moved = |at: usize| at + change.inserted - replaced.len();
+            flaw.range = moved(flaw.range.start)..moved(flaw.range.end);
+            return true;
+        }
+        flaw.range.end <= replaced.start
+    });
 }
 
 pub fn decorations(_: &State, tab: &Tab) -> Vec<TextDecoration> {
     let caret = tab.edit.focus;
-    let typos = tab.parts.spelling.typos.iter();
-    // The word that is being typed is not wrong yet.
-    let typos =
-        typos.filter(|typo| typo.range.end != caret && typo.range.end <= tab.snapshot.len());
-    typos
-        .map(|typo| {
-            TextDecoration::underline(typo.range.clone())
+    let own = &tab.parts.spelling;
+    let typos = own.typos.iter().map(|typo| &typo.range);
+    let flaws = own.flaws.iter().map(|flaw| &flaw.range);
+    // What is being typed is not wrong yet.
+    let ranges = typos
+        .chain(flaws)
+        .filter(|range| range.end != caret && range.end <= tab.snapshot.len());
+    ranges
+        .map(|range| {
+            TextDecoration::underline(range.clone())
                 .style(DecorationStyle::Wavy)
                 .color(Color::srgb(WAVE))
         })
+        .collect()
+}
+
+/// What is done about a flaw, for the list.
+fn words_of(flaw: &Flaw) -> String {
+    match flaw.wrong {
+        Wrong::Twice => t!("editor.spelling.flaws.twice", word = flaw.better),
+        Wrong::SpaceBefore => t!("editor.spelling.flaws.space_before"),
+        Wrong::NoSpaceAfter => t!("editor.spelling.flaws.no_space_after"),
+        Wrong::Article => t!("editor.spelling.flaws.article", word = flaw.better),
+        Wrong::Spaces => t!("editor.spelling.flaws.spaces"),
+        Wrong::Comma => t!("editor.spelling.flaws.comma", word = flaw.better),
+    }
+    .into_owned()
+}
+
+/// A row that writes something else in a place of the text in front.
+fn writes(tab: &Tab, range: &Range<usize>, new_text: String, title: String) -> Row {
+    let place = |at: usize| positions::position(&tab.snapshot, at);
+    let record = tab.record();
+    let range = Places::new(place(range.start), place(range.end));
+    Row::Edits {
+        title,
+        edits: vec![DocumentEdits {
+            path: record.path,
+            version: Some(record.version),
+            edits: vec![TextEdit { range, new_text }],
+        }],
+    }
+}
+
+/// What the list of ⌥⏎ has about the flaw of a sentence at the caret.
+fn of_a_flaw(tab: &Tab, caret: usize) -> Vec<Row> {
+    let flaws = tab.parts.spelling.flaws.iter();
+    let here = flaws.filter(|flaw| flaw.range.start <= caret && caret <= flaw.range.end);
+    here.map(|flaw| writes(tab, &flaw.range, flaw.better.clone(), words_of(flaw)))
         .collect()
 }
 
@@ -496,32 +607,26 @@ pub(super) fn rows(editor: &Editor) -> Vec<Row> {
     let Some(tab) = editor.front() else {
         return Vec::new();
     };
+    if *tab.edit.text != *tab.snapshot {
+        return Vec::new();
+    }
     let caret = tab.edit.focus;
+    let mut rows = of_a_flaw(tab, caret);
     let mut typos = tab.parts.spelling.typos.iter();
     let typo = typos.find(|typo| typo.range.start <= caret && caret <= typo.range.end);
-    let Some(typo) = typo.filter(|_| *tab.edit.text == *tab.snapshot) else {
-        return Vec::new();
+    let Some(typo) = typo else {
+        return rows;
     };
     let word = &tab.snapshot[typo.range.clone()];
-    let mut rows = Vec::new();
     if typo.is_a_name {
         let title = t!("editor.spelling.rename").into_owned();
         rows.push(Row::Command(Refactoring::new(title, RENAME, Vec::new())));
     } else {
-        let place = |at: usize| positions::position(&tab.snapshot, at);
-        let range = Places::new(place(typo.range.start), place(typo.range.end));
         let suggested = editor.parts.spelling.speller.suggests(word).into_iter();
-        let record = tab.record();
         rows.extend(suggested.take(SUGGESTED).map(|suggested| {
-            let new_text = in_the_case_of(&suggested, word);
-            Row::Edits {
-                title: t!("editor.spelling.change_to", word = new_text).into_owned(),
-                edits: vec![DocumentEdits {
-                    path: record.path.clone(),
-                    version: Some(record.version),
-                    edits: vec![TextEdit { range, new_text }],
-                }],
-            }
+            let better = in_the_case_of(&suggested, word);
+            let title = t!("editor.spelling.change_to", word = better).into_owned();
+            writes(tab, &typo.range, better, title)
         }));
     }
     let saved = [
@@ -697,5 +802,41 @@ function read(wrodd: Middleware) { return userNmae.strnage + `text ${wrodd} endd
         let off = settings.set(SettingsLayer::User, SPELLING, false).unwrap();
         off.detach();
         wait_until(&mut rt, "nothing is looked at", |s| typos(s).is_empty());
+    }
+
+    /// L47, LG-108: what is wrong in a sentence has a wave and a row that puts it right; a code has none, and the switch
+    /// takes only these ones away.
+    #[test]
+    fn l47_lg108_the_sentences_of_a_text() {
+        let text = "// Opens the the file\nconst a = 'user user';\n";
+        let (_project, mut rt) = started("a.ts", text, "");
+        let flaws = |s: &State| -> Vec<Range<usize>> {
+            let tab = s.editor.front().unwrap();
+            tab.parts
+                .spelling
+                .flaws
+                .iter()
+                .map(|flaw| flaw.range.clone())
+                .collect()
+        };
+        wait_until(&mut rt, "the flaw", |s| flaws(s) == [9..16]);
+        rt.update(|s, _| {
+            let id = s.editor.front.unwrap();
+            s.editor.tab_mut(id).unwrap().edit.set_caret(11);
+            s.editor.touched();
+        });
+        settle(&mut rt, 2);
+        let rows = rows(&rt.state.editor);
+        let Some(Row::Edits { title, edits }) = rows.first() else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(title, "Style: Write the once");
+        assert_eq!(edits[0].edits[0].new_text, "the");
+        let settings = &rt.state.project.as_ref().unwrap().settings;
+        settings
+            .set(SettingsLayer::User, GRAMMAR, false)
+            .unwrap()
+            .detach();
+        wait_until(&mut rt, "it is switched off", |s| flaws(s).is_empty());
     }
 }
