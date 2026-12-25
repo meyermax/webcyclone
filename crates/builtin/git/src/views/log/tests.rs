@@ -21,6 +21,7 @@ use crate::{
     branch_tree::{Current, HEAD, Listing},
     branches::{Local, Remote},
     console::Console,
+    history,
     log::{
         ChangeKind, ChangedFile, Commit, Date, DateFilter, Details, Fed, Feed, Filter, Label,
         LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
@@ -1145,7 +1146,15 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     assert!(is_selected(&window.rt, &file_key(4)));
     assert_eq!(window.focused().as_deref(), Some(FILES));
     assert_eq!(menu(&mut window, &file_key(1)), []);
-    assert_eq!(menu(&mut window, &commit_key(2)), on(&[COPY_REVISION]));
+    let of_a_commit = [
+        COPY_REVISION,
+        history::CHECKOUT,
+        history::REBASE_ONTO,
+        history::PUSH_UP_TO,
+        history::NEW_BRANCH,
+        history::NEW_TAG,
+    ];
+    assert_eq!(menu(&mut window, &commit_key(2)), on(&of_a_commit));
     assert_eq!(window.selected(), Some(2));
     assert_eq!(window.focused().as_deref(), Some(LIST));
     let of_main: Vec<String> = menu(&mut window, &branch_key(MAIN))

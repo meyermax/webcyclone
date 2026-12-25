@@ -13,6 +13,8 @@ trust = "Trust Project"
 # The log, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
 stashes = "Stashes…"
 abort = "Abort"
+# A branch that was rebased from the log (G8).
+history-undo = "Undo"
 
 # Why git did not do what it was asked (`failure::Reason`). The words of git are shown below the text.
 [failures]
@@ -146,6 +148,16 @@ branches-collapse-all = "Collapse All Branches"
 branches-toggle = "Show or Hide Branches"
 rename-branch = "Rename Branch"
 branch-file-diff = "Show Diff of File with Branch"
+# A commit of the log (G8, docs/decisions/0197).
+log-checkout-revision = "Checkout Selected Revision"
+log-new-branch = "New Branch from Selected Commit…"
+log-new-tag = "New Tag on Selected Commit…"
+log-push-up-to-here = "Push All up to Selected Commit…"
+log-rebase-onto = "Rebase Current Branch onto Selected Commit…"
+create-tag = "Create Tag"
+push-up-to-confirmed = "Push up to Commit"
+rebase-onto-confirmed = "Rebase onto Commit"
+history-undo = "Undo Rebase of Git Log"
 # The bar of the filters of the log and the panel of its commit (UI-26, step 6b, docs/decisions/0151).
 log-focus-search = "Search Git Log by Text or Hash"
 log-toggle-regex = "Regex in Git Log Search"
@@ -248,6 +260,9 @@ checkout-update = "Checking out and updating %{branch}…"
 update-branch = "Updating %{branch}…"
 push-branch = "Pushing %{branch}…"
 rename = "Renaming %{branch}…"
+# A commit of the log (G8).
+tag = "Making the tag %{tag}…"
+go-back = "Taking %{branch} back…"
 
 # What came of an operation.
 [outcomes]
@@ -305,6 +320,21 @@ renamed = "Renamed the branch %{branch} to %{name}"
 branch-updated = "Updated %{branch} from %{upstream}. Commits: %{count}"
 branch-up-to-date = "%{branch} is up to date with %{upstream}"
 no-differences = "The branch and the working tree have no differences"
+# A commit of the log (G8, docs/decisions/0197).
+no-commit-selected = "Select a commit in the log of the window Git first"
+checked-out-revision = "HEAD is on the commit %{commit} and on no branch. New Branch… keeps what you commit from here"
+tagged = "Made the tag %{tag} at the commit %{commit}"
+pushed-up-to = "Pushed %{branch} up to %{commit} to %{upstream}. Commits pushed: %{count}"
+pushed-up-to-new = "Pushed %{branch} up to %{commit} to the new branch %{upstream}"
+pushed-up-to-already = "Nothing to push: %{upstream} has %{commit} already"
+push-up-to-configured = "Your configuration of Git says where a push to %{remote} goes, so a part of the branch is not pushed from here. Push it in a terminal: git push %{remote} %{commit}:refs/heads/<branch>"
+not-on-the-branch = "%{commit} is not a commit of the current branch %{branch}, so nothing up to it can be pushed"
+no-branch-to-push = "HEAD is not on a branch, so there is nothing to push. Create a branch first"
+rebased-onto-commit = "Rebased %{current} onto %{commit}"
+rebase-onto-nothing = "%{current} has the commit %{commit} already: there is nothing to rebase"
+branch-moved = "%{branch} has changed since, so nothing is done"
+went-back = "%{branch} is on %{commit} again, as before the rebase"
+nothing-to-go-back = "There is nothing to undo: no branch was rebased from the log since the project was opened"
 
 # Why an operation did not work: the words of git are below the text.
 [failed]
@@ -593,7 +623,7 @@ drop-button = "Drop"
 stop-title = "Stop the Git operation?"
 stop = "The files it changed so far stay as they are, half-changed."
 stop-button = "Stop"
-abort-title = "Abort the %{operation}?"
+abort-title = "Abort the operation that waits?"
 abort = "The resolved conflicts and the changes since the %{operation} stopped are lost."
 abort-button = "Abort"
 
@@ -702,6 +732,41 @@ collapse-all = "Collapse All"
 show-diff = "Show Diff"
 jump-to-source = "Jump to Source"
 copy-path = "Copy Path"
+
+# The menu of a commit of the log (G8, docs/decisions/0197), and what is asked before its actions.
+[history.menu]
+checkout = "Checkout"
+checkout-branch = "%{branch}"
+checkout-revision = "Checkout Revision '%{commit}'"
+revision = "Revision '%{commit}'"
+rebase-onto = "Rebase '%{current}' onto Selected Commit…"
+push-up-to = "Push All up to Here…"
+new-branch = "New Branch…"
+new-tag = "New Tag…"
+branch = "Branch '%{branch}'"
+tag = "Tag '%{branch}'"
+branches = "Branches"
+tags = "Tags"
+name = "%{branch}"
+
+[history.tag]
+title = "New Tag"
+placeholder = "The name of the new tag"
+empty = "Type a name for the tag"
+invalid = "Git does not take %{name} as the name of a tag: no spaces, no ~ ^ : ? * [ \\, no .. and no / at the ends"
+taken = "There is a tag %{name} already"
+
+[history.push-up-to]
+title = "Push All up to Here"
+question = "%{branch} goes to %{upstream} up to the commit %{commit}. Commits to push: %{count}. Commits after it, which stay here: %{later}."
+question-new = "%{branch} goes to the new branch %{upstream} up to the commit %{commit}. Commits after it, which stay here: %{later}."
+button = "Push"
+
+[history.rebase-onto]
+title = "Rebase onto Selected Commit"
+question = "Commits of %{current} that are made anew on top of %{commit}, with other hashes: %{count}. None of them is on the server."
+question-pushed = "Commits of %{current} that are made anew on top of %{commit}, with other hashes: %{count}. On the server already: %{pushed}. The branch goes there after that only with a forced push, which rewrites it for everybody."
+button = "Rebase"
 
 # What a reader of the screen hears of a changed file.
 [log.change]

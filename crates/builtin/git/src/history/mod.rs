@@ -1,0 +1,731 @@
+//! What is done with a commit of the log, and what changes the history from it (G8, docs/decisions/0197), without the
+//! screen: Checkout Revision, New Branch and New Tag at a commit, Push All up to Here, Rebase onto Selected Commit.
+//!
+//! Every action is a command of the registry with the parameter `element`, the id of the selected commit, which the core
+//! gives it from the log — from its menu, from Find Action —, as it gives a branch of the tree of the branches. An agent
+//! gives the commit itself, by any name git knows. What changes the repository goes through the queue of the operations
+//! ([`crate::operations`]) as one more of them ([`Step`]).
+//!
+//! What makes commits anew asks first, and says how many, and which of them are on the server. Once it is done the
+//! branch may go back to where it was, while nothing else moved it: `git reset --keep`, which leaves the changes of the
+//! files in peace or refuses.
+
+pub mod menu;
+
+use webcyclone_plugin_api::{
+    commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
+    dialogs::{Confirmation, TextPrompt},
+    errors::ApiError,
+    manifest::Contribution,
+    notifications::{Notification, NotificationAction},
+    texts::{Message, MessageArgument},
+    values::{Value, ValueKind},
+};
+
+use crate::{
+    Git,
+    branch_tree::TAG,
+    branches::{self, Branches, LOCAL, NameProblem, PushTarget, REMOTE},
+    failure::{Failure, Reason},
+    operations::{Operation, Told},
+    report::{self, Pushed},
+    repository::Head,
+    run::{Access, GitRun},
+};
+
+/// The actions of a commit: commands with the parameter `element`.
+pub const CHECKOUT: &str = "git.log-checkout-revision";
+pub const NEW_BRANCH: &str = "git.log-new-branch";
+pub const NEW_TAG: &str = "git.log-new-tag";
+pub const PUSH_UP_TO: &str = "git.log-push-up-to-here";
+pub const REBASE_ONTO: &str = "git.log-rebase-onto";
+
+/// Every action of a commit.
+pub const COMMIT_ACTIONS: [&str; 5] = [CHECKOUT, NEW_BRANCH, NEW_TAG, PUSH_UP_TO, REBASE_ONTO];
+
+/// The field of the name of a tag and its command.
+pub const NEW_TAG_NAME: &str = "git.new-tag-name";
+pub const CREATE_TAG: &str = "git.create-tag";
+/// The questions and their commands.
+pub const CONFIRM_PUSH_UP_TO: &str = "git.confirm-push-up-to";
+pub const CONFIRM_PUSH_UP_TO_NEW: &str = "git.confirm-push-up-to-new";
+pub const PUSH_UP_TO_CONFIRMED: &str = "git.push-up-to-confirmed";
+pub const CONFIRM_REBASE_ONTO: &str = "git.confirm-rebase-onto";
+pub const CONFIRM_REBASE_ONTO_PUSHED: &str = "git.confirm-rebase-onto-pushed";
+pub const REBASE_ONTO_CONFIRMED: &str = "git.rebase-onto-confirmed";
+/// The branch goes back to where it was before its commits were made anew.
+pub const GO_BACK: &str = "git.history-undo";
+
+/// Where the actions of a commit work: in the log, but not in the tree of the branches, whose element is a branch.
+pub const ON_A_COMMIT: &str = "tool-window == git.log && tool-window-tab == log && !git-branches";
+
+const ELEMENT: &str = "element";
+const COMMIT: &str = "commit";
+const BRANCH: &str = "branch";
+
+/// What a person asked for. Commits by their full ids, branches by their short names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// HEAD on the commit and on no branch.
+    Checkout {
+        commit: String,
+    },
+    /// A tag without a message.
+    Tag {
+        name: String,
+        commit: String,
+    },
+    /// The branch goes to where Push would push it, up to the commit.
+    PushUpTo {
+        branch: String,
+        commit: String,
+    },
+    /// The current branch onto the commit.
+    RebaseOnto {
+        commit: String,
+    },
+    GoBack(Rewritten),
+}
+
+/// A branch whose commits were made anew: it may go back while it is where that left it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rewritten {
+    /// Short.
+    pub branch: String,
+    pub before: String,
+    pub after: String,
+}
+
+impl Step {
+    pub(crate) fn is_of_the_network(&self) -> bool {
+        matches!(self, Self::PushUpTo { .. })
+    }
+
+    pub(crate) fn changes_the_work_tree(&self) -> bool {
+        match self {
+            Self::Checkout { .. } | Self::RebaseOnto { .. } | Self::GoBack(_) => true,
+            Self::Tag { .. } | Self::PushUpTo { .. } => false,
+        }
+    }
+
+    /// What the status item says while it runs.
+    pub(crate) fn message(&self) -> Message {
+        match self {
+            Self::Checkout { commit } => {
+                Message::new("progress.checkout").with(BRANCH, shown(commit))
+            }
+            Self::Tag { name, .. } => Message::new("progress.tag").with("tag", name.as_str()),
+            Self::PushUpTo { .. } => Message::new("progress.push"),
+            Self::RebaseOnto { commit } => {
+                Message::new("progress.rebase").with(BRANCH, shown(commit))
+            }
+            Self::GoBack(rewritten) => {
+                Message::new("progress.go-back").with(BRANCH, rewritten.branch.as_str())
+            }
+        }
+    }
+}
+
+/// The id of a commit as a person reads it.
+pub(crate) fn shown(commit: &str) -> &str {
+    commit.get(..8).unwrap_or(commit)
+}
+
+pub(crate) fn contributions() -> Vec<Contribution> {
+    let command = |id: &str, title: &str, condition: Option<&str>, parameters: &[(&str, bool)]| {
+        let parameters = parameters.iter();
+        Contribution::from(Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: condition.map(str::to_owned),
+            parameters: parameters
+                .map(|(name, required)| Parameter {
+                    name: (*name).into(),
+                    kind: ValueKind::Text,
+                    required: *required,
+                })
+                .collect(),
+        })
+    };
+    let confirmation = |id: &str, title: &str, text: &str, button: &str, command: &str| {
+        Contribution::from(Confirmation {
+            id: id.into(),
+            title_key: title.into(),
+            text_key: text.into(),
+            confirm_key: button.into(),
+            command: command.into(),
+        })
+    };
+    let on_a_commit =
+        |id: &str, title: &str| command(id, title, Some(ON_A_COMMIT), &[(ELEMENT, false)]);
+    let mut contributions = vec![
+        on_a_commit(CHECKOUT, "commands.log-checkout-revision"),
+        on_a_commit(NEW_BRANCH, "commands.log-new-branch"),
+        on_a_commit(NEW_TAG, "commands.log-new-tag"),
+        on_a_commit(PUSH_UP_TO, "commands.log-push-up-to-here"),
+        on_a_commit(REBASE_ONTO, "commands.log-rebase-onto"),
+        command(
+            CREATE_TAG,
+            "commands.create-tag",
+            None,
+            &[("text", true), (COMMIT, false)],
+        ),
+        command(
+            PUSH_UP_TO_CONFIRMED,
+            "commands.push-up-to-confirmed",
+            None,
+            &[(BRANCH, true), (COMMIT, true)],
+        ),
+        command(
+            REBASE_ONTO_CONFIRMED,
+            "commands.rebase-onto-confirmed",
+            None,
+            &[(BRANCH, true), (COMMIT, true)],
+        ),
+        command(GO_BACK, "commands.history-undo", None, &[]),
+        TextPrompt {
+            id: NEW_TAG_NAME.into(),
+            title_key: "history.tag.title".into(),
+            placeholder_key: Some("history.tag.placeholder".into()),
+            command: CREATE_TAG.into(),
+        }
+        .into(),
+        confirmation(
+            CONFIRM_PUSH_UP_TO,
+            "history.push-up-to.title",
+            "history.push-up-to.question",
+            "history.push-up-to.button",
+            PUSH_UP_TO_CONFIRMED,
+        ),
+        confirmation(
+            CONFIRM_PUSH_UP_TO_NEW,
+            "history.push-up-to.title",
+            "history.push-up-to.question-new",
+            "history.push-up-to.button",
+            PUSH_UP_TO_CONFIRMED,
+        ),
+        confirmation(
+            CONFIRM_REBASE_ONTO,
+            "history.rebase-onto.title",
+            "history.rebase-onto.question",
+            "history.rebase-onto.button",
+            REBASE_ONTO_CONFIRMED,
+        ),
+        confirmation(
+            CONFIRM_REBASE_ONTO_PUSHED,
+            "history.rebase-onto.title",
+            "history.rebase-onto.question-pushed",
+            "history.rebase-onto.button",
+            REBASE_ONTO_CONFIRMED,
+        ),
+    ];
+    for (id, text_key, severity) in NOTIFICATIONS {
+        let actions = match id {
+            "git.rebased-onto-commit" => vec![NotificationAction {
+                title_key: "notifications.history-undo".into(),
+                command: GO_BACK.into(),
+            }],
+            _ => Vec::new(),
+        };
+        contributions.push(
+            Notification {
+                id: id.into(),
+                severity,
+                text_key: text_key.into(),
+                actions,
+            }
+            .into(),
+        );
+    }
+    contributions
+}
+
+/// What came of the actions, and what they need.
+pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
+    (
+        "git.no-commit-selected",
+        "outcomes.no-commit-selected",
+        Severity::Warning,
+    ),
+    (
+        "git.checked-out-revision",
+        "outcomes.checked-out-revision",
+        Severity::Information,
+    ),
+    ("git.tagged", "outcomes.tagged", Severity::Information),
+    (
+        "git.pushed-up-to",
+        "outcomes.pushed-up-to",
+        Severity::Information,
+    ),
+    (
+        "git.pushed-up-to-new",
+        "outcomes.pushed-up-to-new",
+        Severity::Information,
+    ),
+    (
+        "git.pushed-up-to-already",
+        "outcomes.pushed-up-to-already",
+        Severity::Information,
+    ),
+    (
+        "git.push-up-to-configured",
+        "outcomes.push-up-to-configured",
+        Severity::Warning,
+    ),
+    (
+        "git.not-on-the-branch",
+        "outcomes.not-on-the-branch",
+        Severity::Warning,
+    ),
+    (
+        "git.rebased-onto-commit",
+        "outcomes.rebased-onto-commit",
+        Severity::Information,
+    ),
+    (
+        "git.rebase-onto-nothing",
+        "outcomes.rebase-onto-nothing",
+        Severity::Information,
+    ),
+    (
+        "git.branch-moved",
+        "outcomes.branch-moved",
+        Severity::Warning,
+    ),
+    ("git.went-back", "outcomes.went-back", Severity::Information),
+    (
+        "git.nothing-to-go-back",
+        "outcomes.nothing-to-go-back",
+        Severity::Warning,
+    ),
+    (
+        "git.no-branch-to-push",
+        "outcomes.no-branch-to-push",
+        Severity::Warning,
+    ),
+];
+
+fn text(arguments: &[Argument], name: &str) -> Option<String> {
+    let argument = arguments.iter().find(|argument| argument.name == name)?;
+    match &argument.value {
+        Value::Text(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn words(pairs: &[(&str, &str)]) -> Vec<MessageArgument> {
+    let pairs = pairs.iter();
+    pairs
+        .map(|(name, value)| MessageArgument {
+            name: (*name).into(),
+            value: (*value).into(),
+        })
+        .collect()
+}
+
+impl Git {
+    /// Runs a command about a commit; `None` when it is not one.
+    pub(crate) async fn history_command(
+        &self,
+        command: &str,
+        arguments: &[Argument],
+    ) -> Option<Result<(), ApiError>> {
+        let of = match command {
+            CREATE_TAG | PUSH_UP_TO_CONFIRMED | REBASE_ONTO_CONFIRMED => COMMIT,
+            GO_BACK => {
+                let rewritten = self.branching.rewritten().clone();
+                return Some(match rewritten {
+                    Some(rewritten) => self.step(Step::GoBack(rewritten)),
+                    None => self.say("git.nothing-to-go-back"),
+                });
+            }
+            command if COMMIT_ACTIONS.contains(&command) => ELEMENT,
+            _ => return None,
+        };
+        if !self.repository_now().await {
+            return Some(self.say("git.no-repository-branches"));
+        }
+        let named = match text(arguments, of) {
+            // A tag at the last commit.
+            None if command == CREATE_TAG => Some("HEAD".to_owned()),
+            named => named,
+        };
+        let commit = match named {
+            Some(named) => self.commit_named(named).await,
+            None => None,
+        };
+        let Some(commit) = commit else {
+            return Some(self.say("git.no-commit-selected"));
+        };
+        let branch = text(arguments, BRANCH).unwrap_or_default();
+        Some(match command {
+            CHECKOUT => self.step(Step::Checkout { commit }),
+            NEW_BRANCH => self.ask_new_branch_name(Some(commit), String::new()),
+            NEW_TAG => self.ask_tag(commit, String::new(), None),
+            CREATE_TAG => {
+                let typed = text(arguments, "text").unwrap_or_default();
+                self.create_tag(typed, commit).await
+            }
+            PUSH_UP_TO => self.ask_to_push_up_to(commit).await,
+            PUSH_UP_TO_CONFIRMED => self.step(Step::PushUpTo { branch, commit }),
+            REBASE_ONTO => self.ask_to_rebase_onto(commit).await,
+            _ => match self.current_branch() {
+                Some(current) if current == branch => self.step(Step::RebaseOnto { commit }),
+                _ => self.moved(&branch),
+            },
+        })
+    }
+
+    fn step(&self, step: Step) -> Result<(), ApiError> {
+        self.enqueue(Operation::History(step))
+    }
+
+    /// The branch is not where the question found it.
+    fn moved(&self, branch: &str) -> Result<(), ApiError> {
+        self.tell(Told::new("git.branch-moved").with(BRANCH, branch));
+        Ok(())
+    }
+
+    /// The full id of the commit that a name of git names.
+    async fn commit_named(&self, name: String) -> Option<String> {
+        let opened = self.state().repository.clone()?;
+        let read = self.read.run(move |_| {
+            let repository = opened.repository.to_thread_local();
+            let id = repository.rev_parse_single(name.as_str()).ok()?;
+            let commit = id.object().ok()?.peel_to_commit().ok()?;
+            Some(commit.id.to_string())
+        });
+        read.await.ok().flatten()
+    }
+
+    /// How many commits git lists for the revisions: `["main", "^origin/main"]`.
+    async fn count(&self, revisions: &[&str]) -> Result<usize, Failure> {
+        let Some(target) = self.target() else {
+            let text = "the project is not in a repository any more";
+            return Err(Failure::new(Reason::Other, text));
+        };
+        let arguments = ["rev-list", "--count"].iter().chain(revisions);
+        let run = GitRun::new(Access::Read, arguments.copied().chain(["--"]));
+        let output = self.queue.run(&target, run).await?;
+        let count = String::from_utf8_lossy(&output.stdout).trim().parse();
+        count.map_err(|_| Failure::new(Reason::Other, "git rev-list gave no number"))
+    }
+
+    /// The field of the name of a tag at the commit.
+    fn ask_tag(
+        &self,
+        commit: String,
+        typed: String,
+        error: Option<Message>,
+    ) -> Result<(), ApiError> {
+        let arguments = vec![Argument::new(COMMIT, commit)];
+        self.host
+            .dialogs
+            .ask_text(NEW_TAG_NAME.into(), typed, error, arguments)
+    }
+
+    /// The answer of the field: asked again with the reason when git would not take the name.
+    async fn create_tag(&self, typed: String, commit: String) -> Result<(), ApiError> {
+        let name = typed.trim().to_owned();
+        let is_taken = {
+            let full = format!("{TAG}{name}");
+            let opened = self.state().repository.clone();
+            let read = self.read.run(move |_| {
+                let repository = opened?.repository.to_thread_local();
+                repository.try_find_reference(full.as_str()).ok()?.map(drop)
+            });
+            read.await.ok().flatten().is_some()
+        };
+        let problem = match branches::check_name(&name, &Branches::default()) {
+            Err(NameProblem::Empty) => Some("history.tag.empty"),
+            Err(_) => Some("history.tag.invalid"),
+            Ok(()) if is_taken => Some("history.tag.taken"),
+            Ok(()) => None,
+        };
+        match problem {
+            Some(problem) => {
+                let error = Message::new(problem).with("name", name);
+                self.ask_tag(commit, typed, Some(error))
+            }
+            None => self.step(Step::Tag { name, commit }),
+        }
+    }
+
+    /// Where Push would push the branch; `None` without a remote.
+    async fn target_of(&self, branch: &str) -> Result<Option<PushTarget>, Failure> {
+        let unreadable = |text: String| Failure::new(Reason::Other, text);
+        let Some(opened) = self.state().repository.clone() else {
+            return Err(unreadable("the project is not in a repository".into()));
+        };
+        let branch = branch.to_owned();
+        let read = self
+            .read
+            .run(move |_| branches::push_target(&opened.repository.to_thread_local(), &branch))
+            .await;
+        match read {
+            Ok(Ok(target)) => Ok(target),
+            Ok(Err(error)) => Err(unreadable(error.0)),
+            Err(_) => Err(unreadable("reading panicked".into())),
+        }
+    }
+
+    /// Push All up to Here: what goes where, asked before it goes.
+    async fn ask_to_push_up_to(&self, commit: String) -> Result<(), ApiError> {
+        let Some(branch) = self.current_branch() else {
+            return self.say("git.no-branch-to-push");
+        };
+        let step = Step::PushUpTo {
+            branch: branch.clone(),
+            commit: commit.clone(),
+        };
+        match self.about_push_up_to(&branch, &commit).await {
+            Ok(Err(told)) => self.tell(told),
+            Err(failure) => self.tell(self.failed(&failure, &Operation::History(step))),
+            Ok(Ok((question, texts))) => {
+                let arguments = vec![Argument::new(BRANCH, branch), Argument::new(COMMIT, commit)];
+                return self.host.dialogs.confirm(question.into(), texts, arguments);
+            }
+        }
+        Ok(())
+    }
+
+    /// The question of the push, or why there is nothing to push.
+    async fn about_push_up_to(
+        &self,
+        branch: &str,
+        commit: &str,
+    ) -> Result<Result<(&'static str, Vec<MessageArgument>), Told>, Failure> {
+        let tip = format!("{LOCAL}{branch}");
+        if self.count(&[commit, &format!("^{tip}")]).await? > 0 {
+            return Ok(Err(Told::new("git.not-on-the-branch")
+                .with(BRANCH, branch)
+                .with(COMMIT, shown(commit))));
+        }
+        let Some(target) = self.target_of(branch).await? else {
+            return Ok(Err(Told::new("git.no-remote")));
+        };
+        if target.as_configured {
+            return Ok(Err(Told::new("git.push-up-to-configured")
+                .with("remote", target.remote)
+                .with(COMMIT, shown(commit))));
+        }
+        let later = self
+            .count(&[&tip, &format!("^{commit}")])
+            .await?
+            .to_string();
+        let there = format!("{REMOTE}{}", target.shown);
+        let known = self.commit_named(there.clone()).await;
+        let mut texts = vec![
+            (BRANCH, branch.to_owned()),
+            (COMMIT, shown(commit).to_owned()),
+            ("upstream", target.shown.clone()),
+            ("later", later),
+        ];
+        let question = match known {
+            None => CONFIRM_PUSH_UP_TO_NEW,
+            Some(_) => {
+                let count = self.count(&[commit, &format!("^{there}")]).await?;
+                if count == 0 {
+                    return Ok(Err(Told::new("git.pushed-up-to-already")
+                        .with(COMMIT, shown(commit))
+                        .with("upstream", target.shown)));
+                }
+                texts.push(("count", count.to_string()));
+                CONFIRM_PUSH_UP_TO
+            }
+        };
+        let texts: Vec<(&str, &str)> = texts.iter().map(|(name, it)| (*name, &**it)).collect();
+        Ok(Ok((question, words(&texts))))
+    }
+
+    /// Rebase onto Selected Commit: what is made anew, asked before it is.
+    async fn ask_to_rebase_onto(&self, commit: String) -> Result<(), ApiError> {
+        let Some(branch) = self.current_branch() else {
+            return self.say("git.no-current-branch");
+        };
+        let step = Step::RebaseOnto {
+            commit: commit.clone(),
+        };
+        let counted = async {
+            let behind = self.count(&[&commit, "^HEAD"]).await?;
+            let own = self.count(&["HEAD", &format!("^{commit}")]).await?;
+            let pushed = match self.target_of(&branch).await? {
+                Some(target) if !target.as_configured => {
+                    let there = format!("{REMOTE}{}", target.shown);
+                    match self.commit_named(there).await {
+                        Some(there) => {
+                            let (commit, there) = (format!("^{commit}"), format!("^{there}"));
+                            own - self.count(&["HEAD", &commit, &there]).await?
+                        }
+                        None => 0,
+                    }
+                }
+                _ => 0,
+            };
+            Ok::<_, Failure>((behind, own, pushed))
+        };
+        let (behind, own, pushed) = match counted.await {
+            Ok(counted) => counted,
+            Err(failure) => {
+                self.tell(self.failed(&failure, &Operation::History(step)));
+                return Ok(());
+            }
+        };
+        if behind == 0 {
+            self.tell(
+                Told::new("git.rebase-onto-nothing")
+                    .with("current", branch)
+                    .with(COMMIT, shown(&commit)),
+            );
+            return Ok(());
+        }
+        // The branch only moves forward: nothing is made anew.
+        if own == 0 {
+            return self.step(step);
+        }
+        let question = match pushed {
+            0 => CONFIRM_REBASE_ONTO,
+            _ => CONFIRM_REBASE_ONTO_PUSHED,
+        };
+        let texts = words(&[
+            ("current", &branch),
+            (COMMIT, shown(&commit)),
+            ("count", &own.to_string()),
+            ("pushed", &pushed.to_string()),
+        ]);
+        let arguments = vec![Argument::new(BRANCH, branch), Argument::new(COMMIT, commit)];
+        self.host.dialogs.confirm(question.into(), texts, arguments)
+    }
+
+    /// Runs a step in the queue of the operations.
+    pub(crate) async fn history_operate(&self, operation: &Operation, step: &Step) -> Option<Told> {
+        let done = match step {
+            Step::Checkout { commit } => {
+                let ran = self.git(operation, &["switch", "--detach", commit]).await;
+                ran.map(|_| Told::new("git.checked-out-revision").with(COMMIT, shown(commit)))
+            }
+            Step::Tag { name, commit } => {
+                // With `tag.gpgSign` git would ask for a message, which this tag has not.
+                let ran = self
+                    .git(operation, &["tag", "--no-sign", name, commit])
+                    .await;
+                ran.map(|_| {
+                    Told::new("git.tagged")
+                        .with("tag", name.as_str())
+                        .with(COMMIT, shown(commit))
+                })
+            }
+            Step::PushUpTo { branch, commit } => self.push_up_to(operation, branch, commit).await,
+            Step::RebaseOnto { commit } => self.rebase_onto(operation, commit).await,
+            Step::GoBack(rewritten) => self.go_back(operation, rewritten).await,
+        };
+        Some(done.unwrap_or_else(|failure| self.failed(&failure, operation)))
+    }
+
+    async fn git(
+        &self,
+        operation: &Operation,
+        arguments: &[&str],
+    ) -> Result<crate::run::Output, Failure> {
+        let arguments = arguments.iter().map(|it| (*it).to_owned()).collect();
+        self.run_git(operation, Access::Write, arguments).await
+    }
+
+    async fn push_up_to(
+        &self,
+        operation: &Operation,
+        branch: &str,
+        commit: &str,
+    ) -> Result<Told, Failure> {
+        let Some(target) = self.target_of(branch).await? else {
+            return Ok(Told::new("git.no-remote"));
+        };
+        let what = format!("{commit}:{}", target.branch);
+        let remote = target.remote.as_str();
+        let arguments = ["push", "--porcelain", "--progress", remote, what.as_str()];
+        let arguments = arguments.map(str::to_owned).to_vec();
+        let output = self.run_git(operation, Access::Network, arguments).await?;
+        if target.set_upstream {
+            // `git push -u` takes only a branch. The push is done: without the upstream it stays so.
+            let upstream = format!("--set-upstream-to={}", target.shown);
+            let _ = self.git(operation, &["branch", &upstream, branch]).await;
+        }
+        let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
+        let mut pushed = pushed.into_iter();
+        let pushed = pushed.find(|(reference, _)| *reference == target.branch);
+        let told = |id: &'static str| {
+            Told::new(id)
+                .with(BRANCH, branch)
+                .with(COMMIT, shown(commit))
+                .with("upstream", target.shown.as_str())
+        };
+        Ok(match pushed.map(|(_, pushed)| pushed) {
+            Some(Pushed::Created) => told("git.pushed-up-to-new"),
+            Some(Pushed::UpToDate) => told("git.pushed-up-to-already"),
+            Some(Pushed::FastForward { old, new }) => {
+                let count = self.count_commits(old, new).await;
+                let count = count.map_or_else(|| "?".into(), |count| count.to_string());
+                told("git.pushed-up-to").with("count", count)
+            }
+            _ => told("git.pushed-up-to").with("count", "?"),
+        })
+    }
+
+    async fn rebase_onto(&self, operation: &Operation, commit: &str) -> Result<Told, Failure> {
+        let before = self.read_snapshot_now().await.map(|now| now.head);
+        self.git(operation, &["rebase", commit]).await?;
+        let after = self.read_snapshot_now().await.map(|now| now.head);
+        let Some(Head::Branch { name, commit: tip }) = before else {
+            return Ok(Told::new("git.rebased")
+                .with(BRANCH, shown(commit))
+                .with("current", "HEAD"));
+        };
+        if let Some(after) = after.as_ref().and_then(Head::commit) {
+            *self.branching.rewritten() = Some(Rewritten {
+                branch: name.clone(),
+                before: tip,
+                after: after.to_owned(),
+            });
+        }
+        Ok(Told::new("git.rebased-onto-commit")
+            .with("current", name)
+            .with(COMMIT, shown(commit)))
+    }
+
+    async fn go_back(&self, operation: &Operation, was: &Rewritten) -> Result<Told, Failure> {
+        let head = self.read_snapshot_now().await.map(|now| now.head);
+        let is_there = matches!(
+            &head,
+            Some(Head::Branch { name, commit }) if *name == was.branch && *commit == was.after
+        );
+        if !is_there {
+            return Ok(Told::new("git.branch-moved").with(BRANCH, was.branch.as_str()));
+        }
+        self.git(operation, &["reset", "--keep", &was.before])
+            .await?;
+        *self.branching.rewritten() = None;
+        Ok(Told::new("git.went-back")
+            .with(BRANCH, was.branch.as_str())
+            .with(COMMIT, shown(&was.before)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// G8, QA-4: every notification has its text.
+    #[test]
+    fn g8_qa4_the_texts_of_the_actions_of_a_commit_are_in_the_resources() {
+        let resources = include_str!("../../locales/en.toml");
+        for (_, key, _) in NOTIFICATIONS {
+            let (table, name) = key.split_once('.').unwrap();
+            let table = resources.split(&format!("\n[{table}]\n")).nth(1);
+            let table = table.unwrap_or_default().split("\n[").next();
+            let line = format!("\n{name} = ");
+            assert!(table.unwrap_or_default().contains(&line), "{key}");
+        }
+    }
+}

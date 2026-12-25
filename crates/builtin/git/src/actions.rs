@@ -12,7 +12,7 @@
 //!   read with `gix` on a thread of the plugin when the list is shown.
 //! - Every write goes through [`crate::operations`]; an action without a repository says so.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use webcyclone_plugin_api::{
     BoxFuture,
@@ -70,6 +70,15 @@ pub const REBASE: &str = "git.rebase";
 pub(crate) struct Branching {
     shown: Mutex<Option<Status>>,
     pub(crate) operations: operations::Operations,
+    rewritten: Mutex<Option<Rewritten>>,
+}
+
+impl Branching {
+    /// The branch that may go back to where it was before its commits were made anew (G8).
+    pub(crate) fn rewritten(&self) -> MutexGuard<'_, Option<Rewritten>> {
+        let rewritten = self.rewritten.lock();
+        rewritten.unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// The contributions of the branches and of the network: a block of their own beside the ones of step 3.
@@ -727,6 +736,10 @@ impl CommandHandler for Git {
                 _ => {
                     // The tree of the branches (UI-24, step 6b, docs/decisions/0149).
                     if let Some(done) = self.branch_tree_command(&command, &args).await {
+                        return done;
+                    }
+                    // What is done with a commit of the log (G8, docs/decisions/0197).
+                    if let Some(done) = self.history_command(&command, &args).await {
                         return done;
                     }
                     // The log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).

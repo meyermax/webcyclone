@@ -386,7 +386,7 @@ impl Chosen {
 
 impl Git {
     /// The current branch, short; `None` when HEAD is on a commit or there is no repository.
-    fn current_branch(&self) -> Option<String> {
+    pub(crate) fn current_branch(&self) -> Option<String> {
         use crate::repository::Head;
         match self.snapshot().map(|snapshot| snapshot.head) {
             Some(Head::Branch { name, .. } | Head::Unborn { name }) => Some(name),
@@ -550,7 +550,11 @@ impl Git {
     }
 
     /// The field of the name of a new branch from `from` (or from HEAD), as New Branch… asks it.
-    fn ask_new_branch_name(&self, from: Option<String>, initial: String) -> Result<(), ApiError> {
+    pub(crate) fn ask_new_branch_name(
+        &self,
+        from: Option<String>,
+        initial: String,
+    ) -> Result<(), ApiError> {
         let arguments = from
             .into_iter()
             .map(|from| Argument::new("from", from))

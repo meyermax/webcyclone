@@ -45,6 +45,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+    pub(super) fn is_head(&self, id: &ObjectId) -> bool {
+        self.refs.head.as_ref() == Some(id)
+    }
+
     fn new(filter: Filter) -> Self {
         Self {
             filter,

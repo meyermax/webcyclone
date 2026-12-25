@@ -323,6 +323,11 @@ impl BranchState {
 
     /// What the menu of the selected row is of, with the name of its branch and of the current one; none for a group
     /// and a folder.
+    /// The current branch, short; `None` with HEAD on a commit.
+    pub(super) fn current(&self) -> Option<&str> {
+        self.tree.refs().current.branch()
+    }
+
     pub(super) fn menu_of_selected(&self) -> Option<(MenuOf, String, String)> {
         let row = self.row_of_selected()?;
         let current = self.tree.refs().current.branch();

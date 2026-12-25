@@ -1,0 +1,181 @@
+//! The menu of a commit of the log (G8, docs/decisions/0197) in the window, on a real repository: what it has, the menus
+//! of the branches and the tags of the commit in it, and the actions from the menu and from Find Action with what they
+//! ask.
+
+use rune::{Key, Mods, Runtime};
+use webcyclone_builtin_git::{
+    branch_actions as actions, history,
+    log::commands::WINDOW,
+    views::{branch_key, commit_key},
+};
+use webcyclone_ui::{
+    State,
+    menus::Line,
+    palettes::{self, Kind},
+    testing::{TestProject, click, open_the_submenu_of, settle, shown_in_menu},
+    tool_windows::{menu_item_key, menu_item_of_key, submenu_key},
+};
+
+use crate::{
+    kit::{answer, dialog, find_action, git, press, type_text, wait_for},
+    log::{TOPIC, branch, repository, right_click, started, subjects, wait_for_commits},
+};
+
+const TAG: &str = "refs/tags/v1.0";
+
+fn row_of(rt: &Runtime<State>, subject: &str) -> usize {
+    let mut subjects = subjects(rt).into_iter();
+    let found = subjects.position(|found| found == subject);
+    found.unwrap_or_else(|| panic!("no commit {subject}"))
+}
+
+/// The lines of the menu of the commit.
+fn menu_of(rt: &mut Runtime<State>, subject: &str) -> Vec<Line> {
+    let row = row_of(rt, subject);
+    right_click(rt, &commit_key(row));
+    let menu = rt.state.tool_windows.menu(WINDOW);
+    menu.expect("the menu is open")
+}
+
+/// Selects the commit.
+fn select(rt: &mut Runtime<State>, subject: &str) {
+    let row = row_of(rt, subject);
+    click(rt, &commit_key(row));
+    settle(rt, 2);
+}
+
+fn id(project: &TestProject, name: &str) -> String {
+    let id = git(project.root(), &["rev-parse", name]);
+    id.trim().to_owned()
+}
+
+fn head(project: &TestProject) -> String {
+    let name = git(project.root(), &["rev-parse", "--abbrev-ref", "HEAD"]);
+    name.trim().to_owned()
+}
+
+/// G8, GT-89, 90, 91, 96, 98, 99: the menu of the commit of the current branch and of one with a branch and a tag, which
+/// have there the menus they have in the tree of the branches.
+#[test]
+fn g8_the_menu_of_a_commit_in_the_window() {
+    let project = repository();
+    let mut rt = started(&project);
+    let third = id(&project, "main");
+    let lines = menu_of(&mut rt, "third");
+    let shown = shown_in_menu(&lines);
+    let of_main = "Branch 'main' ▸ New Branch from 'main'…, —, Show Diff with Working Tree, —, Update, Push, —, \
+                   Rename…, Delete (off)";
+    let expected = [
+        "Copy Revision Number".to_owned(),
+        "—".into(),
+        format!("Checkout Revision '{}'", &third[..8]),
+        "—".into(),
+        "Rebase 'main' onto Selected Commit… (off)".into(),
+        "Push All up to Here…".into(),
+        "—".into(),
+        of_main.into(),
+        "New Branch…".into(),
+        "New Tag…".into(),
+    ];
+    assert_eq!(shown, expected);
+    press(&mut rt, Key::Escape, Mods::NONE);
+
+    let first = id(&project, "topic");
+    let shown = shown_in_menu(&menu_of(&mut rt, "first"));
+    assert_eq!(
+        shown[2],
+        format!("Checkout ▸ topic, Revision '{}'", &first[..8])
+    );
+    assert_eq!(shown[4], "Rebase 'main' onto Selected Commit…");
+    let of_topic =
+        "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
+    assert!(shown[7].starts_with(of_topic), "{shown:?}");
+    assert!(shown[8].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+}
+
+/// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of
+/// a tag.
+#[test]
+fn g8_gt99_the_menu_of_a_branch_of_the_commit_acts_on_the_branch() {
+    let project = repository();
+    let mut rt = started(&project);
+    let choose = |rt: &mut Runtime<State>, command: &str, element: &str| {
+        let lines = menu_of(rt, "first");
+        let item = format!("{command} {element}");
+        open_the_submenu_of(rt, &lines, &item, |name| submenu_key(WINDOW, name));
+        click(rt, &menu_item_of_key(WINDOW, command, element));
+        settle(rt, 2);
+    };
+    choose(&mut rt, actions::NEW, TAG);
+    dialog(&mut rt, Kind::Prompt, "New Branch");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 3);
+    choose(&mut rt, actions::COMPARE, TOPIC);
+    wait_for(&mut rt, "the comparison", |rt| {
+        branch(rt) == "Branch: topic ⇄ main"
+    });
+    assert!(rt.state.tool_windows.menu(WINDOW).is_none(), "it closes");
+}
+
+/// G8, GT-89: Checkout of the commit has its branches and the revision.
+#[test]
+fn g8_gt89_checkout_of_a_branch_and_of_the_revision_from_the_menu() {
+    let project = repository();
+    let mut rt = started(&project);
+    let lines = menu_of(&mut rt, "first");
+    open_the_submenu_of(&mut rt, &lines, history::CHECKOUT, |name| {
+        submenu_key(WINDOW, name)
+    });
+    click(&mut rt, &menu_item_of_key(WINDOW, actions::CHECKOUT, TOPIC));
+    wait_for(&mut rt, "the branch", |_| head(&project) == "topic");
+
+    let second = id(&project, "main~2");
+    menu_of(&mut rt, "Fix the login");
+    click(&mut rt, &menu_item_key(WINDOW, history::CHECKOUT));
+    wait_for(&mut rt, "the revision", |_| id(&project, "HEAD") == second);
+    assert_eq!(head(&project), "HEAD");
+}
+
+/// G8, GT-91, GT-98: the actions of the selected commit from Find Action: the name of a tag is asked in a field, the
+/// rebase in a question where Enter does nothing, and Undo takes the branch back. In the tree of the branches they are
+/// not offered: what is selected there is a branch.
+#[test]
+fn g8_the_actions_of_the_selected_commit_from_find_action() {
+    let project = repository();
+    let mut rt = started(&project);
+    let shared = id(&project, "main~1");
+    select(&mut rt, "Three files");
+    find_action(&mut rt, "New Tag on Selected Commit…");
+    dialog(&mut rt, Kind::Prompt, "New Tag");
+    type_text(&mut rt, "v2");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the tag", |_| {
+        git(project.root(), &["tag", "--list"]) == "v1.0\nv2\n"
+    });
+    assert_eq!(id(&project, "v2"), shared);
+
+    let before = id(&project, "main");
+    let theirs = id(&project, "origin/main");
+    wait_for_commits(&mut rt, 6);
+    select(&mut rt, "on the remote");
+    find_action(&mut rt, "Rebase Current Branch onto Selected Commit…");
+    let choices = dialog(&mut rt, Kind::Confirm, "Rebase onto Selected Commit");
+    assert_eq!(choices, ["Cancel", "Rebase"]);
+    answer(&mut rt, "Rebase");
+    wait_for(&mut rt, "the rebase", |_| id(&project, "main~1") == theirs);
+    wait_for(&mut rt, "the end of the operation", |rt| {
+        subjects(rt).first().is_some_and(|first| first == "third")
+    });
+    find_action(&mut rt, "Undo Rebase of Git Log");
+    wait_for(&mut rt, "the way back", |_| id(&project, "main") == before);
+
+    click(&mut rt, &branch_key(TOPIC));
+    settle(&mut rt, 3);
+    rt.update(|s, tx| palettes::open_palette(s, Kind::FindAction, tx));
+    settle(&mut rt, 2);
+    type_text(&mut rt, "New Tag on Selected Commit…");
+    settle(&mut rt, 2);
+    let labels = palettes::labels(&rt.state);
+    let offered = labels.iter().any(|label| label.starts_with("New Tag on"));
+    assert!(!offered, "{labels:?}");
+}

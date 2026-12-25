@@ -20,9 +20,9 @@ use super::{
         parts::Given,
         rows::{List, PADDING},
     },
-    COMMIT_ROW, LIST_MIN, Log, Spot, graph, write_date,
+    COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, write_date,
 };
-use crate::log::{LabelKind, commands::COPY_REVISION};
+use crate::{history::menu, log::LabelKind};
 
 /// The key of the list of the commits: it takes the focus of the window.
 pub const LIST: &str = "git-log-list";
@@ -161,13 +161,57 @@ fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// The menu of a commit: what the registry has for it (the rest is a question to the owner, docs/decisions/0167).
+/// The menu of the selected commit (G8, docs/decisions/0197).
 fn menu(log: &Log) -> Vec<MenuLine> {
-    vec![MenuLine::Item {
-        command: COPY_REVISION.to_owned(),
-        title: log.given.borrow().text("commands.log-copy-revision"),
-        available: true,
-    }]
+    let model = log.model.borrow();
+    let Some(id) = model.selected_commit() else {
+        return Vec::new();
+    };
+    let refs = log.refs.borrow();
+    let lines = menu::menu(&menu::Place {
+        commit: &id.to_string(),
+        labels: model.rows.labels(&id),
+        current: refs.current(),
+        is_head: model.rows.is_head(&id),
+    });
+    in_words(lines, &log.given.borrow())
+}
+
+fn in_words(lines: Vec<menu::Line>, given: &Given) -> Vec<MenuLine> {
+    let lines = lines.into_iter().map(|line| match line {
+        menu::Line::Separator => MenuLine::Separator,
+        menu::Line::Item {
+            command,
+            message,
+            available,
+        } => MenuLine::Item {
+            command: command.to_owned(),
+            title: given.message(&message),
+            available,
+        },
+        menu::Line::ItemOf {
+            command,
+            message,
+            available,
+            element,
+        } => MenuLine::ItemOf {
+            command: command.to_owned(),
+            title: given.message(&message),
+            available,
+            element,
+            context: branches::CONTEXT.to_owned(),
+        },
+        menu::Line::Submenu {
+            name,
+            message,
+            lines,
+        } => MenuLine::Submenu {
+            name,
+            title: given.message(&message),
+            lines: in_words(lines, given),
+        },
+    });
+    lines.collect()
 }
 
 impl Drawing {

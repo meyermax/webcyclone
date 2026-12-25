@@ -39,12 +39,12 @@ use crate::{
 /// The command that makes a branch from its arguments (`crates/builtin/git/src/actions.rs`).
 const CREATE_BRANCH: &str = "git.create-branch";
 
-const MAIN: &str = "refs/heads/main";
-const TOPIC: &str = "refs/heads/topic";
-const LOGIN: &str = "refs/heads/feature/login";
-const REMOTE_MAIN: &str = "refs/remotes/origin/main";
+pub const MAIN: &str = "refs/heads/main";
+pub const TOPIC: &str = "refs/heads/topic";
+pub const LOGIN: &str = "refs/heads/feature/login";
+pub const REMOTE_MAIN: &str = "refs/remotes/origin/main";
 
-fn commit(project: &TestProject, minute: i64, files: &[&str], message: &str) {
+pub fn commit(project: &TestProject, minute: i64, files: &[&str], message: &str) {
     for file in files {
         let path = project.root().join(file);
         std::fs::create_dir_all(path.parent().expect("a directory")).expect("made");
@@ -57,7 +57,7 @@ fn commit(project: &TestProject, minute: i64, files: &[&str], message: &str) {
 /// A trusted project in a repository: `main` (current) one commit ahead of `origin/main` and one behind it; `topic` at the
 /// first commit; `feature/login`; the tag `v1.0`. Six commits, the newest first: "third", "on the remote", "login",
 /// "Three files", "Fix the login", "first".
-fn repository() -> TestProject {
+pub fn repository() -> TestProject {
     let project = support::project().file("src/one.ts", "let one;\n");
     let root = project.root();
     git(root, &["init", "-q"]);
@@ -101,13 +101,13 @@ fn status(rt: &Runtime<State>) -> String {
     words(rt, STATUS).unwrap_or_default()
 }
 
-fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
+pub fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
     let words = format!("{count} commits");
     wait_for(rt, &words, |rt| status(rt) == words);
 }
 
 /// The window Git by its command, as high as it gets, with the log and the branches read.
-fn started(project: &TestProject) -> Runtime<State> {
+pub fn started(project: &TestProject) -> Runtime<State> {
     let mut rt = window(project);
     execute(&mut rt, TOGGLE, Vec::new());
     for _ in 0..12 {
@@ -118,7 +118,7 @@ fn started(project: &TestProject) -> Runtime<State> {
     rt
 }
 
-fn subjects(rt: &Runtime<State>) -> Vec<String> {
+pub fn subjects(rt: &Runtime<State>) -> Vec<String> {
     let rows = 0..;
     rows.map_while(|row| words(rt, &subject_key(row))).collect()
 }
@@ -127,7 +127,7 @@ fn filter(rt: &Runtime<State>, choose: &str) -> String {
     words(rt, &filter_key(choose)).unwrap_or_default()
 }
 
-fn branch(rt: &Runtime<State>) -> String {
+pub fn branch(rt: &Runtime<State>) -> String {
     filter(rt, CHOOSE_BRANCH)
 }
 
@@ -141,7 +141,7 @@ fn files(rt: &Runtime<State>) -> Vec<String> {
     rows.map_while(|row| words(rt, &file_key(row))).collect()
 }
 
-fn right_click(rt: &mut Runtime<State>, key: &str) {
+pub fn right_click(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -149,7 +149,7 @@ fn right_click(rt: &mut Runtime<State>, key: &str) {
 }
 
 /// The open menu of the window: the titles, the keys at their right, and whether an item cannot be chosen.
-fn menu(rt: &Runtime<State>) -> Vec<String> {
+pub fn menu(rt: &Runtime<State>) -> Vec<String> {
     let lines = rt.state.tool_windows.menu(WINDOW).unwrap_or_default();
     let lines = lines.iter().map(|line| match line {
         Line::Separator => "—".to_owned(),
@@ -163,7 +163,7 @@ fn menu(rt: &Runtime<State>) -> Vec<String> {
     lines.collect()
 }
 
-fn escape(rt: &mut Runtime<State>) {
+pub fn escape(rt: &mut Runtime<State>) {
     press(rt, Key::Escape, Mods::NONE);
     settle(rt, 3);
 }
@@ -263,7 +263,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
 }
 
 /// The items as they are expected: the keys only where the expected ones have them.
-fn without_keys(menu: &[String], expected: &[&str]) -> Vec<String> {
+pub fn without_keys(menu: &[String], expected: &[&str]) -> Vec<String> {
     let mut expected = expected.iter();
     let lines = menu.iter().map(|line| match expected.next() {
         Some(wanted)
@@ -585,10 +585,8 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
     click(&mut rt, COPY_ID);
     assert_eq!(wait_for_copy(&mut rt), id.trim());
     right_click(&mut rt, &commit_key(row));
-    assert_eq!(
-        without_keys(&menu(&rt), &["Copy Revision Number"]),
-        ["Copy Revision Number"]
-    );
+    let shown = without_keys(&menu(&rt), &["Copy Revision Number"]);
+    assert_eq!(shown[0], "Copy Revision Number");
     click(&mut rt, &menu_item_key(WINDOW, COPY_REVISION));
     assert_eq!(wait_for_copy(&mut rt), id.trim());
     find_action(&mut rt, "Copy Revision Number");

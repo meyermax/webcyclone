@@ -842,6 +842,27 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
     ),
+    // A commit of the log (G8, docs/decisions/0197): the actions that ask a person.
+    asks(
+        "git.log-new-branch",
+        TYPE,
+        "git.create-branch with `text`, the name, and `from`, the commit",
+    ),
+    asks(
+        "git.log-new-tag",
+        TYPE,
+        "git.create-tag with `text`, the name, and `commit`",
+    ),
+    asks(
+        "git.log-push-up-to-here",
+        "asks the person to confirm that a part of the branch is pushed",
+        ASK,
+    ),
+    asks(
+        "git.log-rebase-onto",
+        "asks the person to confirm that the commits of the branch are made anew",
+        ASK,
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",
