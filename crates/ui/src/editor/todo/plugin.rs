@@ -68,6 +68,8 @@ pub const REFRESH: &str = "todo.refresh";
 /// What the lists run.
 const SET_FILTER: &str = "todo.set-filter";
 const SET_SCOPE: &str = "todo.set-scope";
+/// Before the name of a scope of the person or of the project (U50), in what [`SET_SCOPE`] is told.
+const NAMED: &str = "named:";
 /// The window does it on its main thread: the note of a row in the editors, the focus stays in the tree.
 pub const SHOW_IN_EDITOR: &str = "todo.show-in-editor";
 /// The lists.
@@ -529,10 +531,18 @@ impl Handler {
     }
 
     fn scopes(&self) -> Vec<PickItem> {
-        let chosen = self.parts.lock().shown.scope;
+        let notes = self.parts.lock();
+        let chosen = notes.shown.scope;
         let scopes = Scope::ALL.into_iter();
         let scopes = scopes.map(|it| item(it.name(), it == chosen, SET_SCOPE, it.id()));
-        scopes.collect()
+        // The ones of the person and of the project (U50).
+        let named = notes.scopes.iter().map(|scope| {
+            let is_chosen =
+                chosen == Scope::Named && notes.shown.named.as_ref() == Some(&scope.name);
+            let id = format!("{NAMED}{}", scope.name);
+            item(scope.name.clone(), is_chosen, SET_SCOPE, &id)
+        });
+        scopes.chain(named).collect()
     }
 }
 
@@ -576,8 +586,11 @@ impl CommandHandler for Handler {
                 AUTOSCROLL => shown.scrolls = !shown.scrolls,
                 SET_FILTER => shown.filter = (!text.is_empty()).then(|| text.to_owned()),
                 SET_SCOPE => {
-                    if let Some(scope) = Scope::of(text) {
+                    let named = text.strip_prefix(NAMED);
+                    let scope = named.map(|_| Scope::Named).or_else(|| Scope::of(text));
+                    if let Some(scope) = scope {
                         shown.scope = scope;
+                        shown.named = named.map(str::to_owned);
                         shown.tab = Tab::Scope;
                     }
                 }

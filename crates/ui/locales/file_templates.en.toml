@@ -1,0 +1,21 @@
+# The texts of the templates of files and of the plugin `file-templates` (U32, docs/decisions/0193): only the tables
+# below.
+[file_templates]
+title = "File Templates"
+which = "New File from Template"
+name = "New File from Template"
+name_placeholder = "A name without an extension, or a/b/name"
+value = "Variable of the Template"
+value_of = "Type a value for ${%{variable}}"
+template_name = "New Template"
+template_name_placeholder = "React Component.tsx, or Nest Module/${NAME}.module.ts for one of several files"
+no_name = "Type a name: names joined with /, without . and .."
+no_path = "The template makes a file with no proper name: %{path}"
+is_taken = "There is a file with this name"
+
+[file_templates.commands]
+new_file = "New File from Template…"
+show = "File Templates…"
+save_file = "Save File as Template…"
+new_template = "New Template…"
+delete = "Delete File Template…"

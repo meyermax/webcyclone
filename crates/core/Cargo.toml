@@ -19,6 +19,8 @@ async-channel.workspace = true
 flate2.workspace = true
 futures-lite.workspace = true
 gix-imara-diff.workspace = true
+# The local history leaves out what git ignores (docs/decisions/0193).
+ignore.workspace = true
 # The secrets of the plugins (docs/decisions/0073): the API and, in the tests, its store in memory.
 keyring-core.workspace = true
 notify.workspace = true

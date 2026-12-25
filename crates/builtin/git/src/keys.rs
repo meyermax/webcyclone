@@ -12,8 +12,14 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
-    diff::commands as diff, files, log::commands as log, stash,
+    actions, branch_actions as tree,
+    commit::commands as commit,
+    confirm, conflicts,
+    diff::{commands as diff, compare},
+    files,
+    log::commands as log,
+    push::commands as push,
+    stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -46,10 +52,12 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 42] = [
+pub const WRITES: &[&str] = &[
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
+    push::PUSH_NOW,
+    push::PUSH_COMMITS,
     actions::PULL,
     actions::FETCH,
     actions::NEW_BRANCH,
@@ -101,10 +109,19 @@ const NOT_IN_AN_EDITOR: &str = "!editor";
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
 const IN_A_DIFFERENCE: &str = "view == git.diff && !editor && !tool-window";
+/// Of two sides or of three (U19).
+const IN_ANY_DIFFERENCE: &str =
+    "(view == git.diff || view == git.three-sides) && !editor && !tool-window";
 /// A difference opened from a list, with a file before the one it shows, or after it (UI-28).
 const WITH_A_PREVIOUS_FILE: &str =
     "view == git.diff && git-diff-previous-file && !editor && !tool-window";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !editor && !tool-window";
+
+const IN_A_BLANK_DIFFERENCE: &str =
+    "(view == git.diff || view == git.three-sides) && git-diff-blank && !editor && !tool-window";
+/// A row of the window Project that is a file, not while its name is typed.
+const ON_A_FILE_OF_THE_PROJECT: &str =
+    "tool-window == project-tree.project && project-element == file && !editor && !view";
 
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
@@ -139,7 +156,13 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 29] = [
+/// The window Push Commits (G24), and the same without the field of the name of the target, whose Escape and Enter are its
+/// own.
+const IN_THE_PUSH: &str = "view == git.push-window && !editor && !tool-window";
+const NOT_IN_THE_NAME: &str =
+    "view == git.push-window && !git-push-naming && !editor && !tool-window";
+
+pub(crate) const KEYS: &[Keys] = &[
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -181,6 +204,36 @@ pub(crate) const KEYS: [Keys; 29] = [
         &["ctrl-d"],
         Some(tree::KEYS_IN_THE_TREE),
     ),
+    // The window Push Commits (G24, docs/decisions/0199): the default button of a dialog of the reference, its Edit Target
+    // and Show Diff, and Escape.
+    keys(
+        push::PUSH_COMMITS,
+        "dialog.default",
+        &["cmd-enter"],
+        &["ctrl-enter"],
+        Some(IN_THE_PUSH),
+    ),
+    keys(
+        push::EDIT_TARGET,
+        "tree.edit",
+        &["f2"],
+        &["f2"],
+        Some(NOT_IN_THE_NAME),
+    ),
+    keys(
+        push::SHOW_DIFF,
+        "vcs.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(NOT_IN_THE_NAME),
+    ),
+    keys(
+        push::CANCEL,
+        "dialog.cancel",
+        &["escape"],
+        &["escape"],
+        Some(NOT_IN_THE_NAME),
+    ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
     // The data has none on macOS.
@@ -205,6 +258,23 @@ pub(crate) const KEYS: [Keys; 29] = [
         &["cmd-d"],
         &["ctrl-d"],
         Some(SHOW_DIFF_WHERE),
+    ),
+    // Compare Two Files of the reference has the keys of Show Diff (`use-shortcut-of="Diff.ShowDiff"`), on the files of the
+    // window Project (U19, docs/decisions/0193).
+    keys(
+        compare::COMPARE_SELECTED,
+        "vcs.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(ON_A_FILE_OF_THE_PROJECT),
+    ),
+    // The text of the clipboard goes into a tab of pasted texts.
+    keys(
+        compare::PASTE,
+        "edit.paste",
+        &["cmd-v"],
+        &["ctrl-v"],
+        Some(IN_A_BLANK_DIFFERENCE),
     ),
     keys(
         commit::SHOW_COMMIT_DIFF,
@@ -276,14 +346,14 @@ pub(crate) const KEYS: [Keys; 29] = [
         "diff.nextDifference, vcs.nextChange",
         &["f7", "ctrl-alt-shift-down"],
         &["f7", "ctrl-alt-shift-down"],
-        Some(IN_A_DIFFERENCE),
+        Some(IN_ANY_DIFFERENCE),
     ),
     keys(
         diff::PREVIOUS_DIFFERENCE,
         "diff.prevDifference, vcs.prevChange",
         &["shift-f7", "ctrl-alt-shift-up"],
         &["shift-f7", "ctrl-alt-shift-up"],
-        Some(IN_A_DIFFERENCE),
+        Some(IN_ANY_DIFFERENCE),
     ),
     // The bar of a difference (UI-28, docs/decisions/0154). The data has no keys for Collapse Unchanged Fragments and
     // for the layout.

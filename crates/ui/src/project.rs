@@ -30,6 +30,7 @@ use webcyclone_core::{
     },
     current_platform,
     documents::{DocumentService, DocumentStore},
+    local_history::LocalHistory,
 };
 use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
@@ -77,6 +78,8 @@ pub struct Startup {
     /// How a file opens in the application the system has for it: the files of the person, Open in External Editor. The
     /// tests start none.
     pub open_file: OpenFile,
+    /// How a link that a plugin gives opens in the browser; `None`: with the program of the system. The tests open none.
+    pub system: Option<SystemService>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
     pub shared: Option<Shared>,
 }
@@ -166,6 +169,7 @@ impl Startup {
                 // What the system says goes nowhere: the person sees that nothing opened.
                 let _ = webcyclone_core::open_with_the_system(file, project);
             }),
+            system: None,
             shared: None,
         }
     }
@@ -203,6 +207,8 @@ pub struct Project {
     pub bookmarks: editor::bookmarks::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// What the files were before every change (U18).
+    pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -309,6 +315,7 @@ pub fn open(
         runtime,
         reveal,
         open_file,
+        system,
         shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
@@ -442,7 +449,7 @@ pub fn open(
         documents: Arc::new(documents.clone()),
         processes: Arc::new(processes.clone()),
         downloads: Arc::new(downloads),
-        system: Arc::new(SystemService::new(project_paths.clone())),
+        system: Arc::new(system.unwrap_or_else(|| SystemService::new(project_paths.clone()))),
         native_views: view_tabs,
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,
@@ -495,9 +502,36 @@ pub fn open(
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
-        window,
+        window.clone(),
         &name.to_string_lossy(),
     );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::scratches::plugin(crate::scratches::Parts {
+        host: registry.host_of(&host, crate::scratches::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+        window,
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
+        host: registry.host_of(&host, crate::file_templates::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, local_history) = crate::local_history::plugin(crate::local_history::Parts {
+        host: registry.host_of(&host, crate::local_history::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        user: paths.clone(),
+    });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
@@ -536,6 +570,17 @@ pub fn open(
     );
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
+    // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
+    let of_the_program = paths.as_ref().map(Paths::data_dir);
+    if !of_the_program.is_some_and(|directory| root.starts_with(directory)) {
+        crate::local_history::start(
+            &local_history,
+            &watcher,
+            &settings,
+            &configuration_read,
+            &runtime,
+        );
+    }
     let mut project = Project {
         root,
         registry,
@@ -557,6 +602,7 @@ pub fn open(
         navigation,
         bookmarks,
         todo,
+        local_history,
         watcher,
         paths: project_paths,
         messages,
