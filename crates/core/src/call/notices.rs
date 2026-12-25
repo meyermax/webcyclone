@@ -350,6 +350,19 @@ fn bound_edits(edits: &mut Option<Vec<TextEdit>>) {
     }
 }
 
+/// The document an event is about; `None`: about all of them.
+pub(super) fn path_of(event: &DocumentEvent) -> Option<&str> {
+    match event {
+        DocumentEvent::Opened(document)
+        | DocumentEvent::Saved(document)
+        | DocumentEvent::IndentationChanged(document) => Some(&document.path),
+        DocumentEvent::Changed(change) => Some(&change.path),
+        DocumentEvent::Closed(path) => Some(path),
+        DocumentEvent::SelectionChanged(editor) => Some(&editor.path),
+        DocumentEvent::Lost => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

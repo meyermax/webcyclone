@@ -45,6 +45,7 @@ use crate::{
 #[cfg(any(test, feature = "testing"))]
 pub mod desk;
 pub mod directory;
+mod files;
 mod here;
 pub mod menu;
 pub mod native;
@@ -263,6 +264,8 @@ enum News {
         path: PathBuf,
         found: Result<(Directory, Vec<PathBuf>), ApiError>,
     },
+    /// A file to open.
+    File(files::Found),
     /// The directory of a project that waits and is in front now.
     Reached {
         key: String,
@@ -296,6 +299,8 @@ pub(crate) enum Mail {
     NotUsed(Vec<ApiError>),
     /// Tabs of the same project that waited in another window under another name.
     Tabs(file::TabPlaces),
+    /// A file to open, by its name in the project or by its absolute path ([`files`]).
+    File(String),
     /// The person chose this in the menu while no window was in front.
     Run(String),
     /// The program does not quit after all: somebody answered Cancel.
@@ -315,6 +320,8 @@ struct Open {
     title: String,
     /// The project is put together in its window; else it waits for the person to look at it.
     is_built: bool,
+    /// The window of the files that are opened without a project ([`files`]).
+    is_of_files: bool,
     /// How it is, for the next run: as it was left until its window says more.
     state: ProjectState,
     /// Where the window is.
@@ -385,7 +392,10 @@ impl Set {
     fn retitle(&mut self) {
         let roots: Vec<PathBuf> = self.open.iter().map(|open| open.root.clone()).collect();
         for (open, title) in self.open.iter_mut().zip(titles::titles(&roots)) {
-            open.title = title;
+            open.title = match open.is_of_files {
+                true => t!("open.files_title").into_owned(),
+                false => title,
+            };
         }
     }
 
@@ -398,13 +408,15 @@ impl Set {
     /// What is open now and how, and how the closed projects were left.
     fn saved(&self) -> Saved {
         let mut open: Vec<&ProjectState> = Vec::new();
-        for state in self.open.iter().map(|open| &open.state) {
+        let kept = self.open.iter().filter(|open| !open.is_of_files);
+        for state in kept.map(|open| &open.state) {
             if !open.iter().any(|known| known.root == state.root) {
                 open.push(state);
             }
         }
         let roots: Vec<PathBuf> = open.iter().map(|state| state.root.clone()).collect();
         let front = self.front.as_deref().and_then(|front| self.get(front));
+        let front = front.filter(|open| !open.is_of_files);
         let front = front.map(|open| open.state.root.clone());
         let closed = self
             .closed
@@ -629,7 +641,9 @@ impl Program {
             there,
             gone,
             mut untold,
+            opens,
         } = found;
+
         let mut saved = Saved::default();
         let mut keeps_file = set_late;
         let shown = file.as_deref().unwrap_or(Path::new(file::FILE));
@@ -694,6 +708,9 @@ impl Program {
             windows.push(self.new_welcome());
         }
         self.tell_untold();
+        if let Some(file) = opens {
+            self.open_path(file);
+        }
         windows
     }
 
@@ -729,6 +746,7 @@ impl Program {
             (format!("project-{}", set.opened), set.left(&directory.real))
         };
         let mut state = self.state(&key, WindowKind::Project);
+        let is_of_files = root == self.directory_of_files();
         if builds {
             state.open(self.startup(root.clone()));
             if let Some(error) = state.open_error.take() {
@@ -737,6 +755,9 @@ impl Program {
                 return None;
             }
             here::put_back(&mut state, left.clone());
+            if is_of_files {
+                files::prepare(&mut state);
+            }
         } else {
             state.projects.wait(&root);
             // Until the system says so: behind other programs, and as a tab behind another one, it never does, and nobody
@@ -754,6 +775,7 @@ impl Program {
             directory,
             title: String::new(),
             is_built: builds,
+            is_of_files,
             state: left,
             bounds: None,
         });
@@ -785,18 +807,15 @@ impl Program {
     /// Opens a directory as a project, in a window of its own; the window of the project comes to the front when the
     /// directory is open already (UI-8). The directory is looked at aside (AR-4).
     pub fn open_directory(&self, path: PathBuf) {
-        let roots: Vec<PathBuf> = {
-            let set = self.0.set.borrow();
-            let built = set.open.iter().filter(|open| open.is_built);
-            built.map(|open| open.root.clone()).collect()
-        };
-        self.find_out(move || {
-            let found = directory::look(&path).map(|found| {
-                let gone = roots.into_iter().filter(|root| !root.exists());
-                (found, gone.collect())
-            });
-            News::Looked { path, found }
-        });
+        let roots = self.built_roots();
+        self.find_out(move || looked(path, roots));
+    }
+
+    /// The directories of the projects that are put together, as they were opened.
+    fn built_roots(&self) -> Vec<PathBuf> {
+        let set = self.0.set.borrow();
+        let built = set.open.iter().filter(|open| open.is_built);
+        built.map(|open| open.root.clone()).collect()
     }
 
     fn open_looked(&self, path: PathBuf, directory: Directory, gone: &[PathBuf]) {
@@ -893,10 +912,10 @@ impl Program {
     }
 
     /// What the person chose in it: nothing when they closed it; why, when it could not be shown.
-    fn chosen(&self, directory: rune::FileDialogResult) {
+    fn chosen(&self, chosen: rune::FileDialogResult) {
         self.0.set.borrow_mut().is_choosing = false;
-        match directory {
-            Ok(Some(directory)) => self.open_directory(directory),
+        match chosen {
+            Ok(Some(chosen)) => self.open_path(chosen),
             Ok(None) => {}
             Err(error) => self.tell(Mail::Failed(directory::no_dialog(&error.to_string()))),
         }
@@ -1081,8 +1100,10 @@ impl Program {
             return;
         };
         let open = set.open.remove(at);
-        set.closed.retain(|known| known.root != open.state.root);
-        set.closed.insert(0, open.state);
+        if !open.is_of_files {
+            set.closed.retain(|known| known.root != open.state.root);
+            set.closed.insert(0, open.state);
+        }
         set.retitle();
         if set.front.as_deref() == Some(key) {
             set.front = None;
@@ -1314,6 +1335,7 @@ impl Program {
                     Ok((directory, gone)) => self.open_looked(path, directory, &gone),
                     Err(error) => self.tell(Mail::Refused(error)),
                 },
+                News::File(file) => self.open_file(file),
                 News::Reached { key, found } => self.reached(key, found),
                 News::Written { number, failed } => self.wrote(number, failed),
                 News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
@@ -1402,6 +1424,15 @@ impl Program {
             self.tell(Mail::NotUsed(untold));
         }
     }
+}
+
+/// Looks at a directory to open; reads the disk.
+fn looked(path: PathBuf, roots: Vec<PathBuf>) -> News {
+    let found = directory::look(&path).map(|found| {
+        let gone = roots.into_iter().filter(|root| !root.exists());
+        (found, gone.collect())
+    });
+    News::Looked { path, found }
 }
 
 /// Writes the set; why it was not written.

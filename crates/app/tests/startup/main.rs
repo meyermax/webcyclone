@@ -152,7 +152,7 @@ fn ru2_a_project_that_cannot_be_read_is_said_in_the_window() {
     };
     wait_until(&mut rt, "the message about the project", not_found);
     settle(&mut rt, 1);
-    assert!(webcyclone_ui::testing::tree_text(&rt).contains("there is no such directory"));
+    assert!(webcyclone_ui::testing::tree_text(&rt).contains("there is no such file or directory"));
 }
 
 /// The program plays `events` over a copy of the sample until its script ends or it quits; the copy.

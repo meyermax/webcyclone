@@ -18,6 +18,8 @@ use webcyclone_view_api::{MainThreadCommands, MainThreadRequests, main_thread_co
 
 /// Command that ends the application.
 pub const QUIT: &str = "app.quit";
+/// Command that asks the system for a file or a directory and opens it (U23).
+pub const OPEN: &str = "app.open";
 /// Command that asks the system for a directory and opens it as a project (UI-8).
 pub const OPEN_PROJECT: &str = "app.open-project";
 /// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
@@ -47,6 +49,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
     let (main_thread, requests) = main_thread_commands();
     let commands = [
         (QUIT, "commands.quit"),
+        (OPEN, "commands.open"),
         (OPEN_PROJECT, "commands.open_project"),
         (RECENT_PROJECTS, "commands.recent_projects"),
         (TRUST_PROJECT, "commands.trust_project"),

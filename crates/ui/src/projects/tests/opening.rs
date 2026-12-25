@@ -103,13 +103,14 @@ fn rs3_ui8_the_same_directory_brings_its_project_to_the_front_by_every_way() {
     assert_eq!(desk.windows.len(), 2);
 }
 
-/// UI-8: a file is no project, nor is a directory that is not there: the window in front says so and what to do.
+/// UI-8: what is not there opens nothing, nor does what is neither a file nor a directory: the window in front says so
+/// and what to do.
 #[test]
 fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
     let person = Person::new();
     let a = Directory::new("a").file("f.ts", "let a;\n");
     let mut desk = Desk::start(&person, Some(a.root()));
-    let sent = [a.root().join("f.ts"), a.root().join("nothing")];
+    let sent = [PathBuf::from("/dev/null"), a.root().join("nothing")];
     desk.front()
         .rt
         .update(move |s, _| opened_by_the_system(s, &sent));
@@ -118,9 +119,9 @@ fn rs3_ui8_what_is_no_directory_is_told_and_opens_nothing() {
     });
     let said = messages(&desk.front().rt).join("\n");
     for text in [
-        "it is a file",
-        "there is no such directory",
-        "open the directory of the project",
+        "it is not a directory",
+        "there is no such file or directory",
+        "a project opens by its directory",
     ] {
         assert!(said.contains(text), "{text}: {said}");
     }

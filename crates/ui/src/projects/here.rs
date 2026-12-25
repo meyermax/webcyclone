@@ -57,6 +57,8 @@ pub struct Here {
     more_tabs: Option<TabPlaces>,
     /// The tabs whose files could not be read again because their disk was away: kept for the next run.
     kept: Vec<TabPlace>,
+    /// The files that open once the project of the window is put together (`super::files`).
+    pub(super) files: Vec<String>,
     /// When the window looks how its project is, and when it looked last.
     pub(super) look_at: Option<f64>,
     looked: Option<f64>,
@@ -84,6 +86,7 @@ impl Default for Here {
             restoring: None,
             more_tabs: None,
             kept: Vec::new(),
+            files: Vec::new(),
             look_at: None,
             looked: None,
             let_go: false,
@@ -328,6 +331,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
         read_mail(s, mail, &program, tx);
     }
+    if !s.projects.files.is_empty() {
+        files::open_waiting(s);
+    }
     let tabs = s.projects.restoring.as_ref().map(Inbox::drain);
     for tabs in tabs.into_iter().flatten() {
         s.projects.restoring = None;
@@ -419,6 +425,7 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
             // After the ones of this project itself, which may still be on their way.
             s.projects.more_tabs = Some(tabs);
         }
+        Mail::File(name) => s.projects.files.push(name),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -701,6 +708,7 @@ pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut T
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
         plugin::QUIT => tx.request_quit(),
+        plugin::OPEN => files::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::TRUST_PROJECT => trust::ask(s, tx),

@@ -392,7 +392,7 @@ pub fn go_in_front(editor: &mut Editor, position: Position) {
 }
 
 /// The arguments of `editor.open-file` for a closed document, with the place of its caret if it is known.
-fn arguments(path: &str, caret: Option<Position>) -> Vec<Argument> {
+pub(crate) fn arguments(path: &str, caret: Option<Position>) -> Vec<Argument> {
     match caret {
         Some(caret) => open_arguments(&Location {
             path: path.to_owned(),

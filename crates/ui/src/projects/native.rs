@@ -253,6 +253,7 @@ fn host(program: &Program) -> App<Host> {
     let items = menu::items(Of::Nothing, false, &process.keymap.keymap());
     let run = |command: &'static str| {
         move |s: &mut Host, tx: &mut Tx| match command {
+            plugin::OPEN => super::files::ask(Some(s.program.clone()), tx),
             plugin::OPEN_PROJECT => here::ask_for_directory(Some(s.program.clone()), tx),
             command => s.program.run_without_window(command),
         }
@@ -276,11 +277,11 @@ fn ends_without_windows(s: &mut Host, tx: &mut Tx) {
 #[cfg(target_os = "macos")]
 fn ends_without_windows(_s: &mut Host, _tx: &mut Tx) {}
 
-/// The system opens files with the program (`open -a WebCyclone <directory>`, a drop on its icon): each directory is a
-/// project (UI-8).
+/// The system opens files with the program (`open -a WebCyclone <path>`, Open With of the Finder, a drop on its icon):
+/// each directory is a project (UI-8), and each file opens in the window it belongs to (U23).
 pub(crate) fn open_all(program: &Program, paths: &[PathBuf]) {
     for path in paths {
-        program.open_directory(path.clone());
+        program.open_path(path.clone());
     }
 }
 

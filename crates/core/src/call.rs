@@ -19,7 +19,7 @@
 use std::{
     collections::BTreeSet,
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, Mutex},
     task::{Context, Poll},
     thread,
     time::Duration,
@@ -50,7 +50,7 @@ use crate::{
     error::ErrorCode,
     guard::guarded,
     id::{ContributionId, PluginId},
-    labels,
+    labels, lock,
     operations::{CallOperation, CoreText, OperationText, call::Stopping},
     registry::{Found, PluginRecord, Registry},
     runtime::Runtime,
@@ -196,6 +196,7 @@ pub struct Calls {
     registry: Registry,
     runtime: Arc<dyn Runtime>,
     limits: Limits,
+    alone: Arc<Mutex<BTreeSet<String>>>,
 }
 
 impl Calls {
@@ -209,7 +210,20 @@ impl Calls {
             registry,
             runtime,
             limits,
+            alone: Arc::default(),
         }
+    }
+
+    /// The document with this name is opened on its own (U23, docs/decisions/0193): the person asked for the file, not
+    /// for the project it is in, and nobody trusted its directory. The plugins hear nothing of it and are not asked
+    /// about it, for as long as this lives: the file may be closed and opened again.
+    pub fn keep_alone(&self, path: &str) {
+        lock(&self.alone).insert(path.to_owned());
+    }
+
+    /// Whether the plugins do not know of the document: [`Calls::keep_alone`].
+    pub fn is_alone(&self, path: &str) -> bool {
+        lock(&self.alone).contains(path)
     }
 
     pub fn registry(&self) -> &Registry {
@@ -634,6 +648,9 @@ impl Calls {
     /// The documents must be what the event says already: a plugin may ask for the text before it hears
     /// of it (`documents.text`).
     pub fn document_event(&self, language: &str, event: DocumentEvent) {
+        if notices::path_of(&event).is_some_and(|path| self.is_alone(path)) {
+            return;
+        }
         let mut told = BTreeSet::new();
         // Only a listener that asked is told where the user is (PL-6).
         let is_selection = matches!(event, DocumentEvent::SelectionChanged(_));
