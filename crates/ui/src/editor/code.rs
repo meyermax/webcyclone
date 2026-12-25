@@ -347,17 +347,12 @@ pub fn code_colors() -> CodeColors {
     }
 }
 
-/// The kinds of the tokens of a whole text. A session of Rune reads it, not the highlighter of the editor, which colors
-/// the first 128 KiB of a text only.
-pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
-    let Some(lexer) = lexer_of(language) else {
-        return Vec::new();
-    };
+/// The kinds of the tokens of a whole text, by a lexer of Rune, in their order. A session of Rune reads it, not the
+/// highlighter of the editor, which colors the first 128 KiB of a text only.
+pub fn tokens(lexer: &str, text: &str) -> Vec<(Range<usize>, Syntax)> {
     let mut session = SyntaxSession::new(Some(lexer), text);
     session.flush();
-    // The numbers of the language begin after the ones of the languages before it.
-    let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
-    let mut kinds = Vec::new();
+    let mut tokens = Vec::new();
     let mut found = Vec::new();
     let mut own = Kinds::new(lexer, text);
     for line in 0..session.line_count() {
@@ -373,14 +368,24 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
                 continue;
             };
             let range = start + range.start..start + range.end;
-            own.of(*kind, &range, |range, kind| {
-                if let Some(number) = KINDS.iter().position(|known| *known == kind) {
-                    kinds.push((range, (before + number) as u8));
-                }
-            });
+            own.of(*kind, &range, |range, kind| tokens.push((range, kind)));
         }
     }
-    kinds
+    tokens
+}
+
+/// The kinds of the tokens of a whole text in a language of the contract, by their numbers.
+pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
+    let Some(lexer) = lexer_of(language) else {
+        return Vec::new();
+    };
+    // The numbers of the language begin after the ones of the languages before it.
+    let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
+    let kinds = tokens(lexer, text).into_iter().filter_map(|(range, kind)| {
+        let number = KINDS.iter().position(|known| *known == kind)?;
+        Some((range, (before + number) as u8))
+    });
+    kinds.collect()
 }
 
 /// The parts of a text that a search tells from the code (N35).

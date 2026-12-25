@@ -67,6 +67,16 @@ pub fn contributions() -> Vec<Contribution> {
     ]
 }
 
+/// The kind of a part, whose color it has.
+pub fn kind_of(part: Part) -> Syntax {
+    match part {
+        Part::Group => Syntax::Punctuation,
+        Part::Name => Syntax::Property,
+        Part::Set => Syntax::Keyword,
+        Part::Sign => Syntax::Function,
+    }
+}
+
 /// A literal in a text, with the kinds of its parts.
 pub struct Colored {
     pub range: Range<usize>,
@@ -81,15 +91,10 @@ impl Colored {
         let flags = Flags::read(&text[literal.flags.clone()]).unwrap_or_default();
         let reading = read::read(&text[literal.pattern.clone()], flags);
         let from = literal.pattern.start;
-        let parts = reading.parts.into_iter().map(|(range, part)| {
-            let kind = match part {
-                Part::Group => Syntax::Punctuation,
-                Part::Name => Syntax::Property,
-                Part::Set => Syntax::Keyword,
-                Part::Sign => Syntax::Function,
-            };
-            (from + range.start..from + range.end, kind)
-        });
+        let parts = reading
+            .parts
+            .into_iter()
+            .map(|(range, part)| (from + range.start..from + range.end, kind_of(part)));
         Some(Self {
             range: literal.range(),
             parts: parts.collect(),
@@ -272,7 +277,7 @@ fn flags_after(text: &str) -> &str {
 }
 
 /// What a string of the code says.
-fn unescaped(written: &str) -> String {
+pub fn unescaped(written: &str) -> String {
     let mut text = String::with_capacity(written.len());
     let mut letters = written.chars();
     while let Some(letter) = letters.next() {

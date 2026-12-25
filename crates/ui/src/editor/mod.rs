@@ -138,6 +138,10 @@ pub mod spelling;
 
 pub mod regexp;
 
+// --- The part `injected`.
+
+pub mod injected;
+
 // --- The part `tabs`.
 
 // --- The part `source`.
