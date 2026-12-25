@@ -845,6 +845,10 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
 const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
+        "runs.before-commit",
+        "the name of a run that the person or the project has (G40)",
+    ),
+    (
         "git.task-pattern",
         "the pattern of the number of a task in a branch (G39)",
     ),
@@ -909,6 +913,19 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
         "git.task-query",
         "which issues of Jira are in the list of the tasks (R33)",
+    ),
+    ("lsp.eslint-files", "the masks of the files of ESLint (L6)"),
+    (
+        "lsp.eslint-severity",
+        "how the problems of ESLint are marked (L6)",
+    ),
+    (
+        "lsp.prettier-files",
+        "the masks of the files of Prettier (L8)",
+    ),
+    (
+        "lsp.stylelint-files",
+        "the masks of the files of Stylelint (L46)",
     ),
     (
         "lsp.import-not-from",
@@ -1008,9 +1025,18 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             "git.path",
             // What runs in a new working tree (G26, docs/decisions/0195).
             "git.worktree-setup",
+            "lsp.eslint",
+            "lsp.eslint-config",
+            "lsp.eslint-package",
             "lsp.node",
+            "lsp.old-linters",
+            "lsp.prettier",
+            "lsp.prettier-package",
             // Whether that program checks the whole project (docs/decisions/0184).
             "lsp.project-errors",
+            "lsp.stylelint",
+            "lsp.stylelint-config",
+            "lsp.stylelint-package",
             // Which TypeScript answers (L2, docs/decisions/0210).
             "lsp.typescript-package",
             // Whether the program of the server runs at all (docs/decisions/0120).

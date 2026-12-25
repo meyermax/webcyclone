@@ -419,7 +419,12 @@ impl Git {
     }
 
     /// The two texts; `None`: one of them is not there.
-    async fn against_the_file(&self, commit: &str, name: &str, path: &str) -> Option<Sides> {
+    pub(crate) async fn against_the_file(
+        &self,
+        commit: &str,
+        name: &str,
+        path: &str,
+    ) -> Option<Sides> {
         let key = self.against(commit, name, path)?;
         let sides = self.sides(&key).await.ok()?;
         (!sides.new.is_absent() && !sides.old.is_absent()).then_some(sides)
@@ -492,7 +497,7 @@ fn path_of(one: &Conversation) -> Option<&str> {
     one.spot.as_ref().map(|spot| spot.path.as_str())
 }
 
-fn lines_of(sides: &Sides) -> Vec<String> {
+pub(crate) fn lines_of(sides: &Sides) -> Vec<String> {
     match &sides.new.content {
         Content::Bytes(bytes) => {
             let text = String::from_utf8_lossy(bytes);

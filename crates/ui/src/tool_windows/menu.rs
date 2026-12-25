@@ -33,7 +33,7 @@ use super::{
 use crate::{
     editor::{
         code_view::settings,
-        menu::{git, marks, open_in},
+        menu::{git, marks, open_in, run},
         views,
     },
     file_templates,
@@ -73,7 +73,7 @@ const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 9] = [
+static THEMES: [Theme; 10] = [
     Theme {
         name: git::NAME,
         commands: &git::COMMANDS,
@@ -158,6 +158,10 @@ static THEMES: [Theme; 9] = [
         name: "local-history",
         commands: &[crate::local_history::SHOW, crate::local_history::PUT_LABEL],
     },
+    Theme {
+        name: run::NAME,
+        commands: &run::COMMANDS,
+    },
 ];
 
 /// The submenu Move To of the title.
@@ -175,6 +179,7 @@ fn title_of(theme: &Theme) -> String {
         "appearance" => t!("menus.themes.appearance"),
         "behavior" => t!("menus.themes.behavior"),
         git::NAME => t!("menus.themes.git"),
+        run::NAME => t!("editor.runs.menu.more"),
         name => name.into(),
     };
     title.into_owned()
@@ -493,14 +498,6 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
     };
     let catalog = project.runner.catalog();
     let keymap = project.keymap.keymap();
-    let entries = catalog
-        .menu(menu, context, &rust_i18n::locale())
-        .into_iter()
-        .filter(|entry| {
-            open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
-                && marks::is_shown(&entry.command, entry.is_available)
-                && git::is_shown(s, &entry.command, context.element().unwrap_or_default())
-        });
     let element = context.element().map(|element| vec![element.to_owned()]);
     let selected = match context.elements() {
         [] => element.unwrap_or_default(),
@@ -511,6 +508,16 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
         Menu::Editor | Menu::ToolWindowTitle(_) => None,
     };
     let files = files.unwrap_or_default();
+    let row = run::of_a_row(&files, context.element());
+    let entries = catalog
+        .menu(menu, context, &rust_i18n::locale())
+        .into_iter()
+        .filter(|entry| {
+            open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
+                && marks::is_shown(&entry.command, entry.is_available)
+                && git::is_shown(s, &entry.command, context.element().unwrap_or_default())
+                && run::is_shown(&entry.command, row.as_ref())
+        });
     let added = entries.map(|mut entry| {
         let lacks_element = entry.takes_element && context.element().is_none();
         if let Some((title, does)) = marks::item(&s.tool_windows.marks, &entry.command, &selected) {
@@ -520,6 +527,9 @@ pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> 
         if let Some((title, does)) = git::item(s, &entry.command, &files, context.element()) {
             entry.title = title;
             entry.is_available &= does;
+        }
+        if let Some(title) = run::title(&entry.command, row.as_ref()) {
+            entry.title = title;
         }
         Added {
             group: entry.group,

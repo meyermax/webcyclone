@@ -11,7 +11,7 @@ use crate::test_runs::words;
 pub struct Around<'a> {
     /// The root of the project.
     pub root: &'a Path,
-    /// Node.js that the person chose; empty: the first one in their `PATH`.
+    /// Node.js, Bun or Deno that the person chose; empty: the first Node.js in their `PATH`.
     pub node: &'a str,
     /// The package manager of a directory: `npm`, `pnpm`, `yarn` or `bun`.
     pub manager: &'a dyn Fn(&Path) -> String,
@@ -93,14 +93,26 @@ pub fn program_of(
                 return Err(Wrong::Missing(file));
             }
             let directory = chosen.unwrap_or_else(|| package_above(&file, root));
-            let mut all = words(options);
-            all.extend(loader(&file, &directory, &all).map(str::to_owned));
-            all.push(file.to_string_lossy().into_owned());
-            all.extend(words(arguments));
             let node = match around.node.trim() {
                 "" => "node",
                 node => node,
             };
+            let name = Path::new(node).file_stem().and_then(|name| name.to_str());
+            // Bun and Deno run TypeScript themselves; Deno asks before it reads a file when nothing is allowed.
+            let mut all: Vec<String> = match name {
+                Some("bun") => vec!["run".into()],
+                Some("deno") => vec!["run".into(), "--allow-all".into()],
+                _ => Vec::new(),
+            };
+            let is_node = all.is_empty();
+            let options = words(options);
+            let loader = is_node
+                .then(|| loader(&file, &directory, &options))
+                .flatten();
+            all.extend(options);
+            all.extend(loader.map(str::to_owned));
+            all.push(file.to_string_lossy().into_owned());
+            all.extend(words(arguments));
             (node.to_owned(), all, directory)
         }
         Kind::Npm {
@@ -163,11 +175,11 @@ mod tests {
 
     use super::*;
 
-    struct Project(tempfile::TempDir);
+    struct Project(tempfile::TempDir, &'static str);
 
     impl Project {
         fn new(files: &[&str]) -> Self {
-            let project = Self(tempfile::tempdir().unwrap());
+            let project = Self(tempfile::tempdir().unwrap(), "");
             for file in files {
                 let file = project.0.path().join(file);
                 fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -179,7 +191,7 @@ mod tests {
         fn command(&self, configuration: &Configuration) -> Result<ProcessCommand, Wrong> {
             let around = Around {
                 root: self.0.path(),
-                node: "",
+                node: self.1,
                 manager: &|directory| match directory.ends_with("web") {
                     true => "pnpm".into(),
                     false => "npm".into(),
@@ -234,6 +246,25 @@ mod tests {
         let missing = project.0.path().join("c.js");
         assert_eq!(wrong(node("c.js", "")), Wrong::Missing(missing));
         assert_eq!(wrong(Kind::Compound { runs: Vec::new() }), Wrong::NoProgram);
+    }
+
+    /// RN-90: Bun and Deno run a file with their own command, and need no program for TypeScript.
+    #[test]
+    fn r18_rn90_the_other_runtimes() {
+        let mut project = Project::new(&["package.json", "a.ts", "node_modules/tsx/package.json"]);
+        let said = |project: &Project| project.said(node("a.ts", "--watch"));
+        project.1 = "/opt/node";
+        assert!(said(&project).starts_with("ROOT /opt/node --watch --import=tsx ROOT/a.ts"));
+        project.1 = "/opt/bun";
+        assert_eq!(
+            said(&project),
+            "ROOT /opt/bun run --watch ROOT/a.ts --port 1 a b"
+        );
+        project.1 = "/opt/deno";
+        assert_eq!(
+            said(&project),
+            "ROOT /opt/deno run --allow-all --watch ROOT/a.ts --port 1 a b"
+        );
     }
 
     /// RN-11, RN-12: a script runs where its `package.json` is, with the manager of that directory; the variables and the

@@ -48,7 +48,7 @@ fn width(palette: &Palette) -> f32 {
     match palette.kind {
         Kind::Everywhere(_) | Kind::RecentLocations => 720.,
         Kind::RecentFiles => 560. + side::WIDTH,
-        Kind::FindAction => 640.,
+        Kind::FindAction | Kind::RunAnything => 640.,
         Kind::PickList if palette.above.is_some() => 440.,
         Kind::Switcher | Kind::FileStructure | Kind::PickList => 560.,
         Kind::Prompt => 480.,
@@ -167,8 +167,12 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                     palette.live.is_some() && sources.any(|it| private(it.plugin.as_str()));
                 card = card.child(rows(s, palette, &title, most, is_private, look));
             }
-            let hint = (palette.kind == Kind::FindAction && !palette.rows.is_empty())
-                .then(|| keys_hint(look));
+            let hint = match palette.kind {
+                _ if palette.rows.is_empty() => None,
+                Kind::FindAction => Some(keys_hint(look)),
+                Kind::RunAnything => Some(debug_hint(look)),
+                _ => None,
+            };
             card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
                 .children(code)
                 .children(hint)
@@ -188,6 +192,18 @@ fn keys_hint(look: &Look) -> El {
     let says = rust_i18n::t!("find_action.assign_keys", keys = keys.unwrap_or_default());
     text(says.into_owned())
         .key("find-action-keys-hint")
+        .font(SMALL)
+        .color(look.muted())
+        .px(16.)
+        .py(8.)
+}
+
+/// The line under the list of Run Anything: what debugs the highlighted row (RN-27).
+fn debug_hint(look: &Look) -> El {
+    let keys = webcyclone_core::Keys::parse("shift-enter").map(|keys| super::keys::label(&keys));
+    let says = rust_i18n::t!("editor.runs.anything.hint", keys = keys.unwrap_or_default());
+    text(says.into_owned())
+        .key("run-anything-hint")
         .font(SMALL)
         .color(look.muted())
         .px(16.)
