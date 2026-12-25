@@ -218,7 +218,12 @@ fn u5_ui146_tabs_become_parts_and_parts_tabs() {
 fn u5_ui146_the_divider_is_dragged() {
     let project = project();
     let mut rt = open(&project);
+    let whole = columns_and_rows()[0].0;
     split(&mut rt, SPLIT_RIGHT);
+    // The new program starts with the size of the whole tab and hears of its half then.
+    wait(&mut rt, "the halves", |_| {
+        columns_and_rows().iter().all(|size| size.0 < whole * 2 / 3)
+    });
     let before = columns_and_rows();
     let [x, y, width, height] = rect(&rt, &divider_key(0));
     let (x, y) = (x + width / 2., y + height / 2.);
@@ -320,6 +325,8 @@ fn u5_ui146_the_menus() {
         "(terminal.split-and-move-right)",
         "(terminal.split-and-move-down)",
         "(terminal.unsplit)",
+        "-",
+        "terminal.open-as-editor-tab",
     ];
     let of_the_screen = [
         "terminal.copy",

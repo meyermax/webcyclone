@@ -388,8 +388,7 @@ fn u28_ui148_a_run_is_stopped_in_the_editors() {
     let run = SEEN.lock().unwrap()[0].clone();
     let run = run.strip_prefix("run ").unwrap().parse().unwrap();
     let project = rt.state.project.as_ref().unwrap();
-    let runner = project.registry.host_of(&project.host, "runner");
-    runner.terminals.stop(run).unwrap();
+    project.host.terminals.stop(run).unwrap();
     until(&mut rt, "the end of the run", |_| {
         SEEN.lock().unwrap().len() == 2
     });

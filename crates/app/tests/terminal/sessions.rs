@@ -204,6 +204,10 @@ fn u55_ui147_what_runs_comes_back() {
     execute(&rt, "terminal.new-ssh-session", server);
     started(&mut rt, 3);
     assert_eq!(tabs(&rt), ["Local", "another", "build*"]);
+    played().say("welcome\r\n");
+    until(&mut rt, "what the server says", |rt| {
+        screen_of(rt, SCREEN).contains("welcome")
+    });
     quit(&mut rt.state);
     drop(rt);
     let deadline = Instant::now() + Duration::from_secs(20);

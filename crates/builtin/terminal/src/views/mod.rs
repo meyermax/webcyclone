@@ -1344,7 +1344,9 @@ impl Terminal {
     /// Enter closes and any other key keeps the tab; a waiting tab starts on any key. The keys of the IDE — with Cmd,
     /// and the ones it keeps over the terminal — go on to the keymap of the window.
     fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.is_kept(event) || matches!(event.key, Key::Modifier { .. }) {
+        // Such a key is no answer to the question of a close: Cmd+W once more would ask again.
+        if self.is_kept(event) || keys::has_cmd(event) || matches!(event.key, Key::Modifier { .. })
+        {
             return false;
         }
         let plain = event.mods == Mods::NONE;

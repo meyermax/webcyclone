@@ -322,8 +322,10 @@ mod tests {
         let server = |name: &str| Some(Runs::Server(name.into()));
         assert_eq!(Runs::server(" me@build\n"), server("me@build"));
         assert_eq!(Runs::server("ssh me@build"), server("me@build"));
-        assert_eq!(Runs::server("sshd"), server("sshd"));
-        for nothing in ["", "  ", "\t", "ssh "] {
+        for name in ["sshd", "ssh"] {
+            assert_eq!(Runs::server(name), server(name));
+        }
+        for nothing in ["", "  ", "\t"] {
             assert_eq!(Runs::server(nothing), None, "{nothing:?}");
         }
     }

@@ -1084,6 +1084,9 @@ fn run1_ru7_a_tab_with_a_running_program_asks_before_it_closes() {
     assert_eq!(played().typed(), "", "the answer is not typed");
     rt.state.execute(CLOSE_TAB, Vec::new());
     wait(&mut rt, "the question again", |rt| status(rt).is_some());
+    // The key of the command that asks for the same again goes to the window, and the question stays for it.
+    press(&mut rt, if MACOS { "cmd-w" } else { "ctrl-f4" });
+    assert!(status(&rt).is_some(), "the question stays");
     press(&mut rt, "enter");
     wait(&mut rt, "the tab is closed", |rt| tabs(rt).is_empty());
     played().set_foreground(None);
