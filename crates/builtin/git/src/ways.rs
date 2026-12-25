@@ -119,7 +119,7 @@ impl Way {
         Self::Autosquash,
     ];
 
-    /// The word of the arguments and the end of the key of its title.
+    /// The word of the arguments.
     fn id(self) -> &'static str {
         match self {
             Self::Merge => "merge",
@@ -136,6 +136,21 @@ impl Way {
 
     fn of(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|way| way.id() == id)
+    }
+
+    /// The key of its words.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Merge => "ways.merge",
+            Self::NoFastForward => "ways.no-ff",
+            Self::FastForwardOnly => "ways.ff-only",
+            Self::Squash => "ways.squash",
+            Self::NoCommit => "ways.no-commit",
+            Self::Rebase => "ways.rebase",
+            Self::RebaseMerges => "ways.rebase-merges",
+            Self::UpdateRefs => "ways.update-refs",
+            Self::Autosquash => "ways.autosquash",
+        }
     }
 
     fn is_a_rebase(self) -> bool {
@@ -291,7 +306,7 @@ fn row(label: Label, command: &str, arguments: Vec<Argument>) -> PickItem {
 /// The ways for a branch, with the option of git beside the words.
 fn ways(kind: Kind, branch: &str) -> Vec<PickItem> {
     let rows = kind.ways().iter().map(|way| {
-        let title = Message::new(format!("ways.{}", way.id()));
+        let title = Message::new(way.title());
         let arguments = vec![
             Argument::new(BRANCH, branch),
             Argument::new(KIND, kind.id()),
@@ -596,20 +611,20 @@ impl Git {
         };
         let words = begins.iter().chain(way.options()).copied();
         let run = GitRun::new(Access::Write, words.chain([name.as_str()]));
-        let told = |id: &'static str| {
+        let outcome = |id: &'static str| {
             Told::new(id)
                 .with(BRANCH, short(branch))
                 .with("current", current.as_str())
         };
         Some(match self.run_with_changes(operation, run).await {
-            Ok(_) if way.is_a_rebase() => told("git.rebased"),
-            Ok(output) if is_up_to_date(&output) => told("git.merge-up-to-date"),
-            Ok(_) => told(match way {
+            Ok(_) if way.is_a_rebase() => outcome("git.rebased"),
+            Ok(output) if is_up_to_date(&output) => outcome("git.merge-up-to-date"),
+            Ok(_) => outcome(match way {
                 Way::Squash => "git.squashed",
                 Way::NoCommit => "git.merged-not-committed",
                 _ => "git.merged",
             }),
-            Err(failure) if failure.reason == Reason::Diverged => told("git.not-fast-forward"),
+            Err(failure) if failure.reason == Reason::Diverged => outcome("git.not-fast-forward"),
             Err(failure) => {
                 let branch = branch.clone();
                 let as_what = match way.is_a_rebase() {
