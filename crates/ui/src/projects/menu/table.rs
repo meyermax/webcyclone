@@ -304,6 +304,7 @@ const CODE: &[Entry] = &[
     Line,
     Do("editor.reformat"),
     Do("editor.reformat-file"),
+    Do("editor.reformat-with-prettier"),
     Do("editor.auto-indent-lines"),
     Do("editor.optimize-imports"),
     Do("editor.convert-indents-to-spaces"),

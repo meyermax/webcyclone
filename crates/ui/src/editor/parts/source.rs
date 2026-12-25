@@ -22,7 +22,7 @@ use crate::{
         source::{
             self, Background, aligning, bulk,
             generate::{self, parents::Which},
-            go_to_test, imports, prepared, reformat_file, saving, tidy,
+            go_to_test, imports, prepared, prettier, reformat_file, saving, tidy,
         },
     },
     key_contexts,
@@ -77,7 +77,7 @@ pub(super) const PART: Part = Part {
 };
 
 /// The commands with the keys of their titles.
-const COMMANDS: [(&str, &str); 8] = [
+const COMMANDS: [(&str, &str); 9] = [
     (generate::GENERATE, "editor.source.commands.generate"),
     (
         generate::IMPLEMENT,
@@ -91,6 +91,10 @@ const COMMANDS: [(&str, &str); 8] = [
     (
         reformat_file::REFORMAT_FILE,
         "editor.source.commands.reformat_file",
+    ),
+    (
+        prettier::REFORMAT,
+        "editor.source.commands.reformat_with_prettier",
     ),
     (
         imports::TOGGLE_HINTS,
@@ -216,8 +220,8 @@ fn contributions() -> Vec<Contribution> {
     let of_files = [
         (bulk::REFORMAT, "editor.source.commands.reformat_files"),
         (
-            prettier::REFORMAT,
-            "editor.source.commands.reformat_with_prettier",
+            prettier::REFORMAT_FILES,
+            "editor.source.commands.reformat_files_with_prettier",
         ),
         (
             bulk::OPTIMIZE,
@@ -287,8 +291,8 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
-        prettier::REFORMAT if args.is_empty() => prettier::reformat(&mut s.editor),
-        bulk::REFORMAT | bulk::OPTIMIZE | prettier::REFORMAT => {
+        prettier::REFORMAT => prettier::reformat(&mut s.editor),
+        bulk::REFORMAT | bulk::OPTIMIZE | prettier::REFORMAT_FILES => {
             let text = |name: &str| {
                 let argument = args.iter().find(|argument| argument.name == name)?;
                 match &argument.value {

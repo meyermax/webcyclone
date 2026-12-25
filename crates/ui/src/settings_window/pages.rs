@@ -107,6 +107,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("markdown", Some("languages")),
     ("typescript", Some("languages")),
     ("eslint", Some("languages")),
+    ("prettier", Some("languages")),
     ("tools", None),
     ("actions-on-save", Some("tools")),
     ("claude-code", Some("tools")),
@@ -160,6 +161,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "directories" => t!("settings_pages.directories"),
         "languages" => t!("settings_pages.languages"),
         "eslint" => t!("settings_pages.eslint"),
+        "prettier" => t!("settings_pages.prettier"),
         "markdown" => t!("settings_pages.markdown"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
@@ -697,6 +699,13 @@ const PLACES: &[(&str, &[Group])] = &[
                 "lsp.eslint-files",
                 "lsp.eslint-severity",
             ],
+        )],
+    ),
+    (
+        "prettier",
+        &[(
+            "",
+            &["lsp.prettier", "lsp.prettier-package", "lsp.prettier-files"],
         )],
     ),
     (

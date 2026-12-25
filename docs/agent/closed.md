@@ -520,6 +520,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.hierarchy-view-options` | opens a list where a person chooses | settings.set for the order and the scope of the window Hierarchy |
 | `editor.configure-inlay-hints` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
+| `editor.check-regexp` | opens a field where a person types | try the regular expression yourself |
+| `editor.explain-regexp` | opens a field where a person types | try the regular expression yourself |
+| `editor.inject-language` | opens a list where a person chooses | write the comment `/* language=SQL */` before the string yourself |
+| `editor.edit-fragment` | opens a field where a person types | edit the file yourself |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -536,6 +540,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
+| `project-tree.reformat-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
+| `editor.reformat-files-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |

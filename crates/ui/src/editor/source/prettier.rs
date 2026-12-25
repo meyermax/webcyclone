@@ -11,13 +11,27 @@ use super::{
 use crate::editor::Editor;
 
 pub const REFORMAT: &str = "editor.reformat-with-prettier";
+/// The same of a file or of a directory, by the menu of the tree; the arguments are the ones of [`super::bulk`].
+pub const REFORMAT_FILES: &str = "editor.reformat-files-with-prettier";
 
 /// The provider that is Prettier, asked by its name (crates/builtin/lsp).
 pub const PROVIDER: &str = "lsp.prettier-asked";
 
 /// What Prettier reads, with the plugins people have for it, of the files that the editor has no language for.
 const EXTENSIONS: [&str; 13] = [
-    "yaml", "yml", "less", "vue", "svelte", "astro", "graphql", "gql", "hbs", "handlebars", "json5", "mdx", "webmanifest",
+    "yaml",
+    "yml",
+    "less",
+    "vue",
+    "svelte",
+    "astro",
+    "graphql",
+    "gql",
+    "hbs",
+    "handlebars",
+    "json5",
+    "mdx",
+    "webmanifest",
 ];
 
 /// Whether many files at once are asked about this one. Every file without a language is `plaintext`, also a picture.

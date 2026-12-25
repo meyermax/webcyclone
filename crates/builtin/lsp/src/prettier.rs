@@ -128,7 +128,9 @@ enum NotFor {
 impl NotFor {
     fn words(self) -> &'static str {
         match self {
-            Self::Untrusted => "the project is not trusted, and Prettier is a program of the project",
+            Self::Untrusted => {
+                "the project is not trusted, and Prettier is a program of the project"
+            }
             Self::Unwanted => "it is turned off in the settings",
             Self::NoPackage => {
                 "there is no package prettier in node_modules of the project: npm install --save-dev prettier"

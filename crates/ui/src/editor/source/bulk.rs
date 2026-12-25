@@ -23,7 +23,7 @@ use webcyclone_core::{
         },
         languages::Feature,
         project::{EntryKind, Project as _},
-        text::{Position, Range as Place, TextEdit as Edit},
+        text::{Range as Place, TextEdit as Edit},
         themes::ColorRole,
         vcs::FileState,
     },
@@ -95,7 +95,7 @@ impl What {
     pub(in crate::editor) fn of(command: &str) -> Self {
         match command {
             OPTIMIZE => Self::Imports,
-            prettier::REFORMAT => Self::Prettier,
+            prettier::REFORMAT_FILES => Self::Prettier,
             _ => Self::Reformat,
         }
     }

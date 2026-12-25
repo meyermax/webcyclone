@@ -28,6 +28,7 @@ use crate::{
             CARD, DIRECTORY, IMPORTS, LEAVE, MASK, ONLY_CHANGED, OPTIMIZE, PATH, REFORMAT, RUN,
             SUBDIRECTORIES,
         },
+        source::prettier,
         tests::run,
     },
     testing::{TestProject, click, element, open_file, press_keys, settle, type_text, wait_until},
@@ -352,6 +353,41 @@ fn n52_the_files_that_stay_are_named() {
     let path = vec![Argument::new(PATH, "src/notes.txt")];
     run(&desk.rt, REFORMAT, path);
     desk.until("There are no files to change here");
+    assert!(desk.is_open());
+}
+
+/// L8, LG-097: Reformat with Prettier of a directory asks Prettier only, also about the files that the editor has no
+/// language for, and not about the ones nobody formats; of one file it says why it stays as it is.
+#[test]
+fn l8_prettier_formats_the_files_of_a_directory() {
+    let mut desk = Desk::new();
+    let registry = desk.rt.state.project.as_ref().unwrap().registry.clone();
+    desk.language.register_prettier(&registry).unwrap();
+    let yaml = desk.project.root().join("src/deep/ci.yml");
+    std::fs::write(&yaml, BEFORE).unwrap();
+    desk.open(prettier::REFORMAT_FILES, DIRECTORY, "src/deep");
+    let label = element(&desk.rt, CARD).label.expect("a title");
+    assert_eq!(label.to_string(), "Reformat with Prettier: src/deep");
+    assert!(desk.rt.find(IMPORTS).is_none());
+    click(&mut desk.rt, RUN);
+    desk.until("Files changed: 2 of 2");
+    assert_eq!(std::fs::read_to_string(&yaml).unwrap(), FORMATTED);
+    assert_eq!(desk.with(FORMATTED), ["src/deep/c.ts"]);
+    let mut asked = desk.language.asked();
+    asked.sort();
+    assert_eq!(
+        asked,
+        ["prettier src/deep/c.ts", "prettier src/deep/ci.yml"]
+    );
+    press(&mut desk.rt, Key::Enter);
+    settle(&mut desk.rt, 30);
+
+    let why = "it does not know files of this kind";
+    desk.language
+        .says(|answers| answers.format_fails = Some(why.into()));
+    let path = vec![Argument::new(PATH, "src/notes.txt")];
+    run(&desk.rt, prettier::REFORMAT_FILES, path);
+    desk.until("Files changed: 0 of 1");
     assert!(desk.is_open());
 }
 

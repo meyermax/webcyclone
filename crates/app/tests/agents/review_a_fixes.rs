@@ -863,6 +863,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "editor.spelling-dictionaries",
         "files with words, which are only read (L31)",
     ),
+    (
+        "editor.language-injections",
+        "the rules that say the languages of strings (L45)",
+    ),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
         "editor.breadcrumbs-except",
@@ -910,6 +914,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
         "lsp.eslint-severity",
         "how the problems of ESLint are marked (L6)",
+    ),
+    (
+        "lsp.prettier-files",
+        "the masks of the files of Prettier (L8)",
     ),
     (
         "lsp.import-not-from",

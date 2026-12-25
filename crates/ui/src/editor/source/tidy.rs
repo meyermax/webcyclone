@@ -249,10 +249,7 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
                 }
                 match is_done || !is_asked_for {
                     true => Ok(edits),
-                    false => Err(tools::failed(
-                        &what,
-                        &t!("editor.source.tidy.no_formatter"),
-                    )),
+                    false => Err(tools::failed(&what, &t!("editor.source.tidy.no_formatter"))),
                 }
             };
             let task = futures_lite::future::or(formatted, limit);

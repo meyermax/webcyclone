@@ -18,7 +18,7 @@ use webcyclone_core::{
     api::{
         diagnostics::Severity,
         documents::Document,
-        languages::{CodeAction, CodeActionKind},
+        languages::{CodeAction, CodeActionKind, Feature},
         project::{ChangeKind, FileChange, ProjectEvent},
         text::{Position, Range},
         values::Value as SettingValue,
@@ -46,6 +46,10 @@ impl Played {
     fn new(script: Script) -> Self {
         let host = host();
         host.documents.add_file(A, TEXT);
+        for package in ["node_modules/eslint", "node_modules/prettier"] {
+            host.documents
+                .add_file(&format!("{package}/package.json"), "{}");
+        }
         host.processes.add_program("node");
         let plugin = lsp::plugin(host.host());
         host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
@@ -188,7 +192,7 @@ fn l6_lg090_the_open_files_have_the_problems_of_eslint() {
         (&asked["root"], &asked["tool"]),
         (&json!("/project"), &json!("eslint"))
     );
-    assert_eq!(asked["package"], Value::Null, "the nearest one");
+    assert_eq!(asked["package"], "/project/node_modules/eslint");
     played.host.documents.type_after(A, "var a = 1;\n", "\n");
     let after = [
         "1:no-var Unexpected var.",
@@ -216,14 +220,14 @@ fn l6_lg091_the_problems_are_corrected() {
     };
     let about = "ESLint: Show the description of 'no-var'";
     let of_the_file = "ESLint: Fix current file";
-    assert_eq!(titles(0), ["ESLint: fix 'no-var'", of_the_file, about]);
+    assert_eq!(titles(0), ["ESLint: fix 'no-var'", about, of_the_file]);
     assert_eq!(
         titles(1),
         [
             "ESLint: fix 'no-var'",
             "ESLint: Use '==='",
-            of_the_file,
-            about
+            about,
+            of_the_file
         ]
     );
 
@@ -252,8 +256,9 @@ fn l6_lg091_the_problems_are_corrected() {
     assert_eq!(text, "var a = 1;\nvar b = a === 1;\n");
     eventually(|| played.problems(A).len() == 2);
     let document = played.document();
-    let of_the_file = played.actions(&document, 0).remove(1).1;
-    let text = played.choose(&document, &of_the_file);
+    let actions = played.actions(&document, 0).into_iter();
+    let action = actions.filter(|(title, _)| title == of_the_file).last();
+    let text = played.choose(&document, &action.unwrap().1);
     assert_eq!(text, "let a = 1;\nlet b = a === 1;\n");
     eventually(|| played.problems(A).is_empty());
 }
@@ -338,4 +343,171 @@ fn l7_lg092_the_fixes_of_a_save() {
     let without = Played::new(|_| json!({"error": "no package", "code": "no-package"}));
     without.host.trust.set(true);
     assert_eq!(asked_by_a_save(&without).as_deref(), Some(TEXT));
+}
+
+const PACKAGE_OF_THE_API: &str = "packages/api/node_modules/prettier";
+
+/// Prettier that puts blanks around `=`, for all it knows; it formats a part of CSS as a whole.
+fn formats(question: &Value) -> Value {
+    let file = question["file"].as_str().unwrap();
+    let text = question["text"].as_str().unwrap();
+    let formatted = text.replace('=', " = ").replace(':', ": ");
+    match file.rsplit_once('.').unwrap().1 {
+        "ts" | "yml" => json!({"output": formatted, "version": "3.4.0", "whole": false}),
+        "css" => {
+            json!({"output": formatted, "version": "3.4.0", "whole": question["range"].is_array()})
+        }
+        "json" => json!({"ignored": true, "version": "3.4.0"}),
+        "html" => {
+            json!({"error": "SyntaxError: Unexpected closing tag (1:2)\n> 1 | </p>", "code": "failed"})
+        }
+        _ => json!({"unknown": true, "version": "3.4.0"}),
+    }
+}
+
+/// What a formatting makes of a file, by whoever formats it or by Prettier that is asked by its name.
+fn formatted(
+    played: &Played,
+    path: &str,
+    part: Option<Range>,
+    by_name: bool,
+) -> Result<Option<String>, String> {
+    let document = played.host.documents.open(path);
+    let calls = &played.host.calls;
+    let edits = match by_name {
+        true => wait(
+            calls
+                .format_by(lsp::PRETTIER_ASKED, &document, part)
+                .unwrap(),
+        ),
+        false => {
+            let answer = wait(calls.format(&document, part).unwrap());
+            answer.map(|answer| answer.map(|answer| answer.value))
+        }
+    };
+    let edits = edits.map_err(|error| error.message)?;
+    Ok(edits.map(|edits| {
+        played.host.documents.edit(path, &edits);
+        let text = played.host.host().documents.text(path.to_owned());
+        text.unwrap().text.to_string()
+    }))
+}
+
+fn with_files(played: &Played) {
+    for (path, text) in [
+        ("packages/api/src/b.ts", "a=1\nb=2\n"),
+        ("ci/.gitlab-ci.yml", "stage:test\n"),
+        ("web/a.css", "a{b:c}\nd{e:f}\ng{h:i}\n"),
+        ("web/a.json", "{}\n"),
+        ("web/a.html", "</p>\n"),
+        ("web/notes.txt", "a=1\n"),
+    ] {
+        played.host.documents.add_file(path, text);
+    }
+}
+
+/// L8, LG-095, LG-096: Prettier formats the languages it knows, also one the editor has no name for, by the package that is
+/// the nearest to the file; what the project leaves out stays as it is, and what Prettier does not know is for the others.
+#[test]
+fn l8_lg095_prettier_formats_every_language_of_its_own() {
+    let played = Played::new(formats);
+    played.host.settings.set("lsp.eslint", "off");
+    played.host.trust.set(true);
+    with_files(&played);
+    let of_the_api = format!("{PACKAGE_OF_THE_API}/package.json");
+    played.host.documents.add_file(&of_the_api, "{}");
+    let by_itself = |path: &str| formatted(&played, path, None, false);
+    let text = |text: &str| Ok(Some(text.to_owned()));
+    assert_eq!(by_itself("packages/api/src/b.ts"), text("a = 1\nb = 2\n"));
+    assert_eq!(by_itself("ci/.gitlab-ci.yml"), text("stage: test\n"));
+    assert_eq!(by_itself("web/a.json"), text("{}\n"));
+    assert_eq!(by_itself("web/notes.txt"), Ok(None));
+    let why =
+        "Prettier did not format the file: SyntaxError: Unexpected closing tag (1:2)\n> 1 | </p>";
+    assert_eq!(by_itself("web/a.html"), Err(why.to_owned()));
+    let packages: Vec<Value> = played
+        .asked()
+        .iter()
+        .map(|it| it["package"].clone())
+        .collect();
+    assert_eq!(packages[0], format!("/project/{PACKAGE_OF_THE_API}"));
+    assert_eq!(packages[1], "/project/node_modules/prettier");
+
+    // A part: Prettier takes it in the units of JavaScript, or only the edits of its lines are made.
+    let line = Range::new(Position::new(1, 0), Position::new(1, 6));
+    let part = formatted(&played, "web/a.css", Some(line), false);
+    assert_eq!(part, text("a{b:c}\nd{e: f}\ng{h:i}\n"));
+    assert_eq!(played.asked().last().unwrap()["range"], json!([7, 13]));
+}
+
+/// L8, LG-097, NV-168: Prettier that is asked for by its name says why it does not format; the settings say whether it
+/// formats by itself, which files, and which package it is.
+#[test]
+fn l8_lg097_when_prettier_formats() {
+    let played = Played::new(formats);
+    played.host.settings.set("lsp.eslint", "off");
+    with_files(&played);
+    let of = "Prettier did not format the file:";
+    let by_name = |path: &str| formatted(&played, path, None, true);
+    let refused = |why: &str| Err(format!("{of} {why}"));
+    let untrusted = "the project is not trusted, and Prettier is a program of the project";
+    assert_eq!(by_name("ci/.gitlab-ci.yml"), refused(untrusted));
+    assert!(played.host.processes.started().is_empty());
+    played.host.trust.set(true);
+    let ignored = ".prettierignore or .gitignore leaves the file out";
+    assert_eq!(by_name("web/a.json"), refused(ignored));
+    let unknown = "it does not know files of this kind";
+    assert_eq!(by_name("web/notes.txt"), refused(unknown));
+
+    let settings = &played.host.settings;
+    let css = Ok(Some("a{b: c}\nd{e: f}\ng{h: i}\n".to_owned()));
+    settings.set(
+        "lsp.prettier-files",
+        SettingValue::Texts(vec!["**/*.{ts,yml}".into()]),
+    );
+    assert_eq!(formatted(&played, "web/a.css", None, false), Ok(None));
+    settings.set("lsp.prettier-files", SettingValue::Texts(Vec::new()));
+    settings.set("lsp.prettier", "on-request");
+    assert_eq!(formatted(&played, "web/a.css", None, false), Ok(None));
+    settings.set("lsp.prettier-package", "tools/prettier");
+    assert_eq!(by_name("web/a.css"), css);
+    let package = &played.asked().last().unwrap()["package"];
+    assert_eq!(package, "/project/tools/prettier");
+    settings.set("lsp.prettier", "off");
+    assert_eq!(
+        by_name("web/a.css"),
+        refused("it is turned off in the settings")
+    );
+}
+
+/// L6, L8: a project without the packages starts no process, however many files are opened and formatted.
+#[test]
+fn l8_a_project_without_the_packages_runs_nothing() {
+    let host = host();
+    host.processes.add_program("node");
+    host.documents.add_file(A, TEXT);
+    host.registry
+        .register(lsp::plugin(host.host()), TrustLevel::BuiltIn)
+        .unwrap();
+    host.trust.set(true);
+    let document = host.documents.open(A);
+    let asked = host.calls.format_by(lsp::PRETTIER_ASKED, &document, None);
+    let error = wait(asked.unwrap()).unwrap_err();
+    assert!(
+        error.message.contains("npm install --save-dev prettier"),
+        "{error:?}"
+    );
+    thread::sleep(Duration::from_millis(600));
+    assert!(host.processes.started().is_empty());
+}
+
+/// L8: every language that the editor knows by itself is one that Prettier is asked about: a new one goes into the list of
+/// the plugin (`FORMATTED` in crates/builtin/lsp/src/lib.rs).
+#[test]
+fn l8_prettier_is_asked_about_every_language() {
+    let played = Played::new(formats);
+    for language in webcyclone_core::LANGUAGES {
+        let can = played.host.calls.has_feature(language, Feature::Formatting);
+        assert!(can, "{language}");
+    }
 }

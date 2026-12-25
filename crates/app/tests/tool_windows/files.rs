@@ -356,6 +356,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Reformat Code",
         "Optimize Imports",
+        "Reformat with Prettier",
         "—",
         "Delete…",
         "—",
@@ -447,6 +448,9 @@ fn n52_the_menu_formats_the_files_of_a_directory() {
     window.select("src/a");
     press_keys(&mut window.rt, "alt-cmd-l");
     shown(&mut window, "Reformat Code: src/a");
+    window.select("src/a");
+    press_keys(&mut window.rt, "alt-shift-cmd-p");
+    shown(&mut window, "Reformat with Prettier: src/a");
 }
 
 /// N50: the keys of Find Usages, Copy File To… and Safe Delete are about the selected row; the search of the build finds

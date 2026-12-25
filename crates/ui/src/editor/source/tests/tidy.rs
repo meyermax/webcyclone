@@ -299,6 +299,43 @@ fn l7_save_runs_the_fixes_of_eslint() {
     assert_eq!(desk.note(), None);
 }
 
+/// L8, LG-097, NV-168: Reformat with Prettier asks nobody else, about the selection or the whole document, and says why the
+/// file stays as it is.
+#[test]
+fn l8_reformat_with_prettier_asks_nobody_else() {
+    let mut desk = Desk::new("", TEXT);
+    let registry = desk.rt.state.project.as_ref().unwrap().registry.clone();
+    desk.language.register_prettier(&registry).unwrap();
+    desk.says(&[spaces(4)], &[]);
+    press_keys(&mut desk.rt, "alt-shift-cmd-p");
+    answered(&mut desk.rt);
+    let formatted = TEXT.replace("y=2", "y = 2");
+    assert_eq!(text(&desk.rt), formatted);
+    desk.undo();
+    let y = TEXT.find("let y").unwrap();
+    select(&mut desk.rt, y..y + 7);
+    press_keys(&mut desk.rt, "alt-shift-cmd-p");
+    answered(&mut desk.rt);
+    assert_eq!(text(&desk.rt), formatted);
+    let asked = desk.language.asked().into_iter();
+    let asked: Vec<_> = asked
+        .filter(|question| question.starts_with("prettier ") || question.starts_with("format "))
+        .collect();
+    let expected = [
+        format!("prettier {FILE}"),
+        format!("prettier {FILE} 4:0-4:7"),
+    ];
+    assert_eq!(asked, expected);
+
+    let why = "there is no package prettier";
+    desk.language
+        .says(|answers| answers.format_fails = Some(why.into()));
+    press_keys(&mut desk.rt, "alt-shift-cmd-p");
+    answered(&mut desk.rt);
+    let said = format!("Reformat with Prettier: {why}");
+    assert_eq!(desk.note(), Some(said));
+}
+
 /// N22: only the changed lines are formatted when the setting says so, all of them without version control; and only the
 /// files of the masks.
 #[test]

@@ -25,6 +25,7 @@ use webcyclone_core::{
 
 use super::{
     Said, ask, bulk,
+    prettier::may_format,
     tidy::{Parts, Step},
 };
 use crate::{
