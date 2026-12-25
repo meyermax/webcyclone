@@ -78,6 +78,9 @@ pub const DELAY: &str = "tests.auto-test-delay";
 pub const MARKS: &str = "tests.marks";
 
 const IN_WINDOW: &str = "tool-window == tests.window";
+/// Where the keys of the window work: the negations say to the check of the keymap that the focus is in one place
+/// (docs/decisions/0140).
+const KEYS: &str = "tool-window == tests.window && !editor && !terminal && !view";
 const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory || project-element == root)";
 
 /// The setting with the options of a framework.
@@ -237,13 +240,14 @@ const COMMANDS: [Described; 26] = [
         NEXT_FAILED,
         "editor.tests.commands.next_failed",
         Some(IN_WINDOW),
-        ["alt-cmd-down", "ctrl-alt-down"],
+        // The keys of Next Occurrence, which goes through every list, go through the failed tests here.
+        ["", ""],
     ),
     (
         PREVIOUS_FAILED,
         "editor.tests.commands.previous_failed",
         Some(IN_WINDOW),
-        ["alt-cmd-up", "ctrl-alt-up"],
+        ["", ""],
     ),
     (
         SHOW_PASSED,
@@ -338,13 +342,17 @@ fn contributions() -> Vec<Contribution> {
             (macos, vec![Platform::Macos]),
             (others, vec![Platform::Windows, Platform::Linux]),
         ] {
+            let context = match condition {
+                Some(IN_WINDOW) => Some(KEYS),
+                other => other,
+            };
             if !keys.is_empty() {
                 all.push(
                     KeyBinding {
                         command: id.into(),
                         keys: keys.into(),
                         platforms,
-                        context: condition.map(str::to_owned),
+                        context: context.map(str::to_owned),
                     }
                     .into(),
                 );

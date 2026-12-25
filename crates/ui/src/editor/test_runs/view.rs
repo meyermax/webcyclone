@@ -7,8 +7,8 @@ use std::{
 };
 
 use rune::{
-    Cursor, El, GrowthSpec, Key, KeyEvent, PointerPress, ScrollPos, ScrollSpec, TextStyle, Tx,
-    TxHandler, col, el, row, text,
+    Color, Cursor, El, GrowthSpec, Key, KeyEvent, PointerPress, ScrollPos, ScrollSpec, TextStyle,
+    Tx, TxHandler, col, el, row, text,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -690,7 +690,7 @@ fn output(shown: &Shown, look: &Look) -> El {
 }
 
 fn output_line(at: usize, line: &Line, style: TextStyle, look: &Look) -> El {
-    let words = |words: &str, color| {
+    let words = |words: &str, color: Color| {
         let words = match words.char_indices().nth(LONGEST) {
             Some((end, _)) => &words[..end],
             None => words,

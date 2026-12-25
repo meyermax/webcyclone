@@ -18,10 +18,7 @@ use super::{
 };
 use crate::{
     editor::{self, code_view::menu},
-    testing::{
-        TestProject, click, element, element_text, headless, open_file, press_keys, settle,
-        wait_until,
-    },
+    testing::{TestProject, click, element, headless, open_file, press_keys, settle, wait_until},
     window::{Done, State},
 };
 
@@ -257,7 +254,7 @@ fn r14_rn73_the_window_of_a_run() {
     rt.update(|s, _| s.editor.parts.test_runs.shown.borrow_mut().select(None));
     settle(&mut rt, 3);
     assert_eq!(lines(&rt), [Line::Plain("written".into())]);
-    assert!(element_text(&rt, TREE).is_some());
+    assert!(rt.find(TREE).is_some());
 }
 
 /// RN-74: only the failed tests run again, in the tab of the whole run, which Rerun runs whole again; a run is stopped, and

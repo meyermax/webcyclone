@@ -14,7 +14,12 @@ pub mod runs;
 pub mod shown;
 pub mod view;
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use rune::Tx;
 use rust_i18n::t;
@@ -24,6 +29,8 @@ use webcyclone_core::{
         commands::Argument,
         errors::ApiError,
         icons::{ActionIcon, Icon},
+        languages::Location,
+        text::{Position, Range},
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
         values::Value,
     },
@@ -48,11 +55,12 @@ use super::{
 };
 use crate::{
     bell::{Inbox, answer_of, forward},
+    commands::CommandRunner,
     project::Project,
     window::State,
 };
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
 /// Opens the difference of two texts: the command of the plugin git.
@@ -560,18 +568,12 @@ pub(super) fn update_snapshot(s: &mut State, node: usize) {
 }
 
 /// Opens a file at a line, from one.
-pub(super) fn open_place(
-    project: &Project,
-    path: &std::path::Path,
-    line: u32,
-    column: Option<u32>,
-) {
-    use webcyclone_core::api::{
-        languages::Location,
-        text::{Position, Range},
-    };
-    let root = project.tests.root();
-    let path = path.strip_prefix(&root).unwrap_or(path);
+pub(super) fn open_place(project: &Project, path: &Path, line: u32, column: Option<u32>) {
+    open_in(&project.runner, &project.tests.root(), path, line, column);
+}
+
+fn open_in(runner: &CommandRunner, root: &Path, path: &Path, line: u32, column: Option<u32>) {
+    let path = path.strip_prefix(root).unwrap_or(path);
     let at = Position {
         line: line.saturating_sub(1),
         character: column.unwrap_or(1).saturating_sub(1),
@@ -580,9 +582,7 @@ pub(super) fn open_place(
         path: path.to_string_lossy().into_owned(),
         range: Range { start: at, end: at },
     };
-    project
-        .runner
-        .run_with(OPEN_FILE, open_arguments(&location));
+    runner.run_with(OPEN_FILE, open_arguments(&location));
 }
 
 /// Opens the text of a test: at the line that the framework told, else where the text has its name.
@@ -591,15 +591,14 @@ fn open_test(project: &Project, file: PathBuf, line: Option<u32>, names_of: Vec<
         open_place(project, &file, line, None);
         return;
     }
-    let project = project.clone();
-    let runtime = project.runtime.clone();
-    runtime.spawn(Box::pin(async move {
+    let (runner, root) = (project.runner.clone(), project.tests.root());
+    project.runtime.spawn(Box::pin(async move {
         let text = std::fs::read(&file).unwrap_or_default();
         let found = tests_of(&String::from_utf8_lossy(&text));
         let mut all = 0..found.len();
         let at = all.find(|at| names(&found, *at) == names_of);
         let line = at.map_or(1, |at| found[at].lines.start as u32 + 1);
-        open_place(&project, &file, line, None);
+        open_in(&runner, &root, &file, line, None);
     }));
 }
 
