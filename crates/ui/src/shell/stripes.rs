@@ -555,10 +555,7 @@ fn button_view(s: &State, button: Button) -> El {
     let (background, foreground) = look.colors(&s.look);
     let tooltip = tooltip_text(&button.title, button.shortcut.as_ref());
     let is_history = button.id == history::WINDOW;
-    let picture = match is_history {
-        true => Some(icons::bell()),
-        false => button.icon.as_ref().map(icons::picture),
-    };
+    let picture = icons::of_window(&button.id, button.icon.as_ref());
     let unread = is_history
         .then(|| s.shell.history.borrow().unread())
         .flatten();
