@@ -24,11 +24,11 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    debugger, grey, guides, parts,
+    grey, guides, parts,
     splits::view::enter_tab,
     words,
 };
-use crate::{color_schemes, scroll_bars, window::State};
+use crate::{color_schemes, editor::debugger, scroll_bars, window::State};
 
 /// The text of a tab, the marks at its right edge and the corner with what is wrong in it.
 pub fn view(s: &State, tab: &Tab) -> El {
