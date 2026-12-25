@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use webcyclone_builtin_git::{actions, branch_actions, tags};
+use webcyclone_builtin_git::{branch_actions, tags};
 use webcyclone_core::api::commands::Argument;
 
 use super::{
@@ -172,7 +172,7 @@ fn g46_gt117_gt118_a_tag_of_the_server() {
     run(&running, tags::RESTORE, &[]);
     running.told();
     assert_eq!(reference(&fixture, &work, v1), was);
-    run(&running, actions::DELETE_BRANCH, &[("branch", v1)]);
+    run(&running, "git.delete-branch", &[("branch", v1)]);
     running.told();
     assert!(asked(&running).is_empty());
 
