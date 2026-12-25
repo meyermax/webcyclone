@@ -132,7 +132,7 @@ fn contributions() -> Vec<Contribution> {
     let command = |id: &str, title_key: &str, parameters: Vec<Parameter>| {
         Contribution::from(Command {
             id: id.into(),
-            title_key: format!("file_templates.commands.{title_key}"),
+            title_key: title_key.into(),
             condition: None,
             parameters,
         })
@@ -144,11 +144,11 @@ fn contributions() -> Vec<Contribution> {
             placeholder_key: Some(title_key.into()),
         })
     };
-    let prompt = |id: &str, name: &str, placeholder: Option<&str>, runs: &str| {
+    let prompt = |id: &str, title_key: &str, placeholder: Option<&str>, runs: &str| {
         Contribution::from(TextPrompt {
             id: id.into(),
-            title_key: format!("file_templates.{name}"),
-            placeholder_key: placeholder.map(|key| format!("file_templates.{key}")),
+            title_key: title_key.into(),
+            placeholder_key: placeholder.map(str::to_owned),
             command: runs.into(),
         })
     };
@@ -162,27 +162,48 @@ fn contributions() -> Vec<Contribution> {
         required: false,
     });
     vec![
-        command(NEW, "new_file", vec![text(ELEMENT, false)]),
-        command(SHOW, "show", Vec::new()),
-        command(SAVE_FILE, "save_file", Vec::new()),
-        command(NEW_TEMPLATE, "new_template", Vec::new()),
-        command(DELETE, "delete", vec![text(PATH, false)]),
+        command(
+            NEW,
+            "file_templates.commands.new_file",
+            vec![text(ELEMENT, false)],
+        ),
+        command(SHOW, "file_templates.commands.show", Vec::new()),
+        command(SAVE_FILE, "file_templates.commands.save_file", Vec::new()),
+        command(
+            NEW_TEMPLATE,
+            "file_templates.commands.new_template",
+            Vec::new(),
+        ),
+        command(
+            DELETE,
+            "file_templates.commands.delete",
+            vec![text(PATH, false)],
+        ),
         // Required parameters keep them out of Find Action.
-        command(ASK_NAME, "new_file", of_a_template()),
-        command(MAKE, "new_file", to_make),
+        command(
+            ASK_NAME,
+            "file_templates.commands.new_file",
+            of_a_template(),
+        ),
+        command(MAKE, "file_templates.commands.new_file", to_make),
         command(
             SAVE_AS,
-            "save_file",
+            "file_templates.commands.save_file",
             vec![text(TEXT, true), text(PATH, false)],
         ),
         list(WHICH, "file_templates.which"),
         list(WHICH_FILE, "file_templates.title"),
-        prompt(NAME, "name", Some("name_placeholder"), MAKE),
-        prompt(VALUE, "value", None, MAKE),
+        prompt(
+            NAME,
+            "file_templates.name",
+            Some("file_templates.name_placeholder"),
+            MAKE,
+        ),
+        prompt(VALUE, "file_templates.value", None, MAKE),
         prompt(
             TEMPLATE_NAME,
-            "template_name",
-            Some("template_name_placeholder"),
+            "file_templates.template_name",
+            Some("file_templates.template_name_placeholder"),
             SAVE_AS,
         ),
         MenuItem {
@@ -205,7 +226,7 @@ pub(crate) fn are_own(editor: &mut Editor, user: Option<&Paths>) {
 }
 
 fn message(key: &str) -> Message {
-    Message::new(format!("file_templates.{key}"))
+    Message::new(key)
 }
 
 fn texts_of<'a>(args: &'a [Argument], name: &str) -> &'a [String] {
@@ -343,7 +364,7 @@ impl Handler {
         }
         let name_again = |says| self.ask(NAME, chosen.typed, Some(says), &chosen, None);
         if !is_a_path(chosen.typed) {
-            return name_again(message("no_name"));
+            return name_again(message("file_templates.no_name"));
         }
         let Some(template) = self.templates.find(chosen.template) else {
             return Err(no_template(MAKE, chosen.template));
@@ -375,14 +396,14 @@ impl Handler {
             .flat_map(|(makes, text)| [makes.as_str(), text.as_str()])
             .flat_map(variables);
         if let Some(variable) = all.find(|variable| !values.has(variable)) {
-            let says = message("value_of").with("variable", variable);
+            let says = message("file_templates.value_of").with("variable", variable);
             return self.ask(VALUE, "", Some(says), &chosen, Some(variable));
         }
         let mut made = Vec::new();
         for (makes, text) in &files {
             let path = values.fill(makes);
             if !is_a_path(&path) {
-                let says = message("no_path").with("path", path);
+                let says = message("file_templates.no_path").with("path", path);
                 return name_again(says);
             }
             made.push((joined(&directory, &path), values.fill(text)));
@@ -394,7 +415,7 @@ impl Handler {
                 None => Ok(()),
             },
             Err(error) if error.code == ErrorCode::EditorExists.as_str() => {
-                name_again(message("is_taken"))
+                name_again(message("file_templates.is_taken"))
             }
             Err(error) => Err(error),
         }
@@ -445,7 +466,7 @@ impl Handler {
     async fn save(&self, name: &str, of: Option<&str>) -> Result<(), ApiError> {
         let again = |wrong| self.ask_for_a_template(name, Some(wrong), of);
         if !is_a_path(name) || name.starts_with('.') {
-            return again("no_name");
+            return again("file_templates.no_name");
         }
         let text = match of {
             // As the person sees it, saved or not.
@@ -457,7 +478,7 @@ impl Handler {
         };
         match self.templates.make(SAVE_AS, name, text).await? {
             Made::File(file) => self.open(&file.to_string_lossy()),
-            Made::IsTaken => again("is_taken"),
+            Made::IsTaken => again("file_templates.is_taken"),
         }
     }
 
@@ -533,7 +554,7 @@ impl Handler {
 /// The item New Template…
 fn new_template() -> PickItem {
     PickItem {
-        label: Label::Message(message("commands.new_template")),
+        label: Label::Message(message("file_templates.commands.new_template")),
         detail: None,
         icon: Some(Icon::Action(ActionIcon::Add)),
         group_key: None,
