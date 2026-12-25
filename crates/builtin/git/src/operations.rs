@@ -112,6 +112,10 @@ pub enum Operation {
     /// The commits of the server come into the current branch after a refused push, and the push again (G25,
     /// `crate::push::rejected`).
     UpdateAndPush(Box<crate::push::rejected::Update>),
+    /// The branch of a merge request is fetched, then checked out or shown in the log (G28, `crate::review::branch`).
+    Review(Box<crate::review::branch::ReviewBranch>),
+    /// A new merge request: the branch is pushed, then the server is asked to create it (G30, `crate::review::create`).
+    CreateReview(Box<crate::review::create::Creation>),
     /// The changes of these files of the project go back to HEAD (Rollback of the window Commit, UI-27,
     /// `crate::commit::rollback`).
     Rollback {
@@ -149,7 +153,9 @@ impl Operation {
             | Self::UpdateBranch { .. }
             | Self::PushTo(_)
             | Self::ForcePush(_)
-            | Self::UpdateAndPush(_) => true,
+            | Self::UpdateAndPush(_)
+            | Self::Review(_)
+            | Self::CreateReview(_) => true,
             Self::History(step) => step.is_of_the_network(),
             _ => false,
         }
@@ -166,6 +172,8 @@ impl Operation {
             | Self::PushTo(_)
             | Self::ForcePush(_)
             | Self::UpdateAndPush(_)
+            | Self::Review(_)
+            | Self::CreateReview(_)
             | Self::Pull => false,
             Self::History(step) => !step.is_of_the_network(),
             _ => true,
@@ -193,6 +201,7 @@ impl Operation {
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
             Self::Shelf(what) => what.changes_the_work_tree(),
+            Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
             | Self::Fetch
@@ -200,6 +209,7 @@ impl Operation {
             | Self::PushAmended
             | Self::PushTo(_)
             | Self::ForcePush(_)
+            | Self::CreateReview(_)
             | Self::UpdateBranch { .. }
             | Self::Rename { .. }
             | Self::Commit(_)
@@ -225,6 +235,10 @@ impl Operation {
             Self::CheckoutAndUpdate { branch } => with_branch("progress.checkout-update", branch),
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
+            Self::Review(branch) => with_branch("progress.review-branch", &branch.local()),
+            Self::CreateReview(creation) => {
+                with_branch("progress.create-review", &creation.new.source)
+            }
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull | Self::UpdateAndPush(_) => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
@@ -245,13 +259,15 @@ impl Operation {
     /// The same with the progress of `git`: `Push: Writing objects 45%`.
     fn with_progress(&self, progress: &Progress) -> Option<Message> {
         let key = match self {
-            Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
+            Self::Fetch | Self::UpdateBranch { .. } | Self::Review(_) => "progress.fetch-phase",
             Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
                 "progress.pull-phase"
             }
-            Self::Push | Self::PushAmended | Self::PushTo(_) | Self::ForcePush(_) => {
-                "progress.push-phase"
-            }
+            Self::Push
+            | Self::PushAmended
+            | Self::PushTo(_)
+            | Self::ForcePush(_)
+            | Self::CreateReview(_) => "progress.push-phase",
             Self::History(step) if step.is_of_the_network() => "progress.push-phase",
             _ => return None,
         };
@@ -450,6 +466,12 @@ pub(crate) struct Told {
 }
 
 impl Told {
+    /// The commits are on the server now, or were there.
+    pub(crate) fn is_a_push(&self) -> bool {
+        let id = self.notification;
+        id.starts_with("git.pushed") || id == "git.push-up-to-date"
+    }
+
     pub(crate) fn new(notification: &'static str) -> Self {
         Self {
             notification,
@@ -529,8 +551,14 @@ impl Git {
         self.finishing(None);
         self.queue.set_doing(None);
         self.hide_progress();
-        if let Operation::Commit(_) = operation {
-            self.commit.set_busy(false);
+        match operation {
+            Operation::Commit(_) => self.commit.set_busy(false),
+            // Without an answer it was stopped.
+            Operation::CreateReview(creation) => {
+                let stopped = Err(crate::review::server::Trouble::Stopped);
+                self.reviews.was_created(creation.id, stopped);
+            }
+            _ => {}
         }
     }
 
@@ -778,6 +806,8 @@ impl Git {
                 self.update_and_push(operation, update, before.as_ref())
                     .await
             }
+            Operation::Review(branch) => self.take_the_branch(operation, branch).await,
+            Operation::CreateReview(new) => self.create_the_review(operation, new).await,
             Operation::Rollback {
                 paths,
                 deletes_added,

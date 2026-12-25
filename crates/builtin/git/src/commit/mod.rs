@@ -279,6 +279,8 @@ pub struct State {
     /// while the message is still what it put, Amend gives the one before back.
     pub before_amend: Option<String>,
     pub put_by_amend: Option<String>,
+    /// The words of the task of the current branch, which the message begins with (R33).
+    put_by_task: Option<String>,
     /// The last commit of the branch; `None` before the first one.
     pub last_commit: Option<LastCommit>,
     /// The tab of the shelf shows the entries that were dropped lately too (G41).
@@ -762,7 +764,7 @@ impl Commit {
         let mut state = self.lock();
         let typed = state.message.clone();
         let message = state.message_to_commit();
-        if state.is_blank() {
+        if state.has_no_message() {
             return Err(Failure::new(Reason::EmptyMessage, ""));
         }
         let tree = state.tree.clone().unwrap_or_default();
@@ -1079,6 +1081,80 @@ mod tests {
         );
         commit.set_last_commit(None);
         assert!(!commit.lock().amend, "no commit: Amend goes off");
+    }
+
+    /// GT-203 (R33): the words of the task of the branch are in the field when the person typed nothing, after a commit
+    /// too, and go away with the task; Amend takes their place and gives them back.
+    #[test]
+    fn r33_gt203_the_message_begins_with_the_task() {
+        let task = |words: &str| Some(words.to_owned());
+        let commit = Commit::new();
+        commit.begin_with(None);
+        assert_eq!(commit.lock().message_version, 0, "nothing to say");
+        commit.begin_with(task("SHOP-1 Pay"));
+        assert_eq!(commit.lock().message, "SHOP-1 Pay");
+        let version = commit.lock().message_version;
+        assert_eq!(version, 1);
+        commit.begin_with(task("SHOP-1 Pay"));
+        assert_eq!(commit.lock().message_version, version, "the same task");
+        // Emptied by the person, it is not filled again until another task comes.
+        commit.set_message(String::new());
+        commit.begin_with(task("SHOP-1 Pay"));
+        assert_eq!(commit.lock().message, "");
+        commit.begin_with(task("SHOP-2 Sum"));
+        assert_eq!(commit.lock().message, "SHOP-2 Sum");
+        // What the person typed stays with another task and without one.
+        commit.set_message("SHOP-2 Sum of all".into());
+        commit.begin_with(task("SHOP-1 Pay"));
+        commit.begin_with(None);
+        assert_eq!(commit.lock().message, "SHOP-2 Sum of all");
+        commit.set_message(String::new());
+        commit.begin_with(task("SHOP-1 Pay"));
+        commit.begin_with(None);
+        assert_eq!(commit.lock().message, "", "the task is over");
+
+        // A commit is followed by another one of the same task.
+        commit.begin_with(task("SHOP-1 Pay"));
+        commit.set_changes(vec![change("a.txt", Kind::Modified)]);
+        commit.set_message("SHOP-1 Pay by card".into());
+        let plan = commit.plan(false).unwrap();
+        commit.committed(&plan, "abc".into(), "SHOP-1".into(), &BTreeMap::new());
+        assert_eq!(commit.lock().message, "SHOP-1 Pay");
+
+        commit.set_last_commit(Some(LastCommit {
+            id: "abc".into(),
+            message: "The last one".into(),
+            has_parent: true,
+        }));
+        commit.set_amend(true);
+        assert_eq!(commit.lock().message, "The last one");
+        // Another task meanwhile: its words are there when Amend goes off.
+        commit.begin_with(task("SHOP-2 Sum"));
+        assert_eq!(commit.lock().message, "The last one");
+        commit.set_amend(false);
+        assert_eq!(commit.lock().message, "SHOP-2 Sum");
+    }
+
+    /// GT-203 with GT-42, GT-44 (R33, G39): the words of the task stand in the place of the number of the branch, above the
+    /// template; they are a message, the number alone is not.
+    #[test]
+    fn r33_g39_the_task_and_the_template() {
+        let commit = Commit::new();
+        commit.set_changes(vec![change("a.txt", Kind::Modified)]);
+        let start = |text: &str, caret| start::Start {
+            text: text.into(),
+            caret,
+        };
+        commit.set_start(start("SHOP-1: \n# Why", 8));
+        assert!(commit.plan(false).is_err(), "nothing is said yet");
+        commit.begin_with(Some("SHOP-1 Pay".into()));
+        assert_eq!(commit.lock().message, "SHOP-1 Pay\n# Why");
+        assert!(commit.lock().is_blank(), "the person typed nothing");
+        assert!(commit.plan(false).is_ok());
+        commit.set_start(start("# How", 0));
+        assert_eq!(commit.lock().message, "SHOP-1 Pay\n# How");
+        commit.begin_with(None);
+        assert_eq!(commit.lock().message, "# How");
     }
 
     /// UI-27: Select Opened File puts the cursor on the file and expands what it is under; Collapse All collapses every

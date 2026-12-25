@@ -1,0 +1,479 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "actions": [
+            "context-menu"
+          ],
+          "role": "group",
+          "children": [
+            {
+              "actions": [
+                "click",
+                "expand"
+              ],
+              "states": [
+                "collapsed"
+              ],
+              "description": "<sample>",
+              "key": "project-button",
+              "name": "Project sample: open projects and recent ones",
+              "role": "button"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-search",
+              "name": "Search Everywhere"
+            },
+            {
+              "actions": [
+                "click"
+              ],
+              "role": "button",
+              "key": "title-bar-settings",
+              "name": "Settings and more"
+            }
+          ],
+          "key": "title-bar"
+        },
+        {
+          "role": "group",
+          "children": [
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-project-tree.project",
+                      "name": "Project",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.details",
+                      "name": "Plugin",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.commit-window",
+                      "name": "Commit",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "checked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-navigation.structure",
+                      "name": "Structure",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-bookmarks.window",
+                      "name": "Bookmarks",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "role": "button",
+                      "key": "more-tool-windows",
+                      "name": "More Tool Windows"
+                    }
+                  ],
+                  "key": "stripe-top"
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.find-results",
+                      "name": "Find",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-editor.problems",
+                      "name": "Problems",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-plugins.list",
+                      "name": "Plugins",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.log",
+                      "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-terminal.window",
+                      "name": "Terminal",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-todo.window",
+                      "name": "TODO",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-local-history.window",
+                      "name": "Local History",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-bottom"
+                }
+              ],
+              "key": "stripe-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "focus"
+                              ],
+                              "role": "group",
+                              "children": [
+                                {
+                                  "actions": [
+                                    "focus"
+                                  ],
+                                  "role": "region",
+                                  "children": [
+                                    {
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "heading",
+                                          "key": "tool-window-name-git.merge-requests",
+                                          "name": "Merge Requests"
+                                        },
+                                        {
+                                          "role": "toolbar",
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "tool-window-action-git.merge-requests-git.review-create",
+                                              "name": "Create Merge Request…"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "tool-window-action-git.merge-requests-git.reviews-refresh",
+                                              "name": "Refresh the Merge Requests"
+                                            }
+                                          ],
+                                          "key": "tool-window-actions-git.merge-requests",
+                                          "name": "Merge Requests"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-git.merge-requests",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-git.merge-requests",
+                                          "name": "Hide"
+                                        }
+                                      ],
+                                      "key": "tool-window-title-git.merge-requests"
+                                    },
+                                    {
+                                      "role": "region",
+                                      "children": [
+                                        {
+                                          "actions": [
+                                            "focus",
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
+                                          ],
+                                          "states": [
+                                            "focused",
+                                            "clips"
+                                          ],
+                                          "children": [
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "states": [
+                                                "live-polite"
+                                              ],
+                                              "key": "git-reviews-status",
+                                              "name": "The repository has no remote on a server with merge requests",
+                                              "role": "status"
+                                            }
+                                          ],
+                                          "key": "git-reviews-list",
+                                          "name": "Merge Requests",
+                                          "role": "list"
+                                        }
+                                      ],
+                                      "key": "git-reviews",
+                                      "name": "Merge Requests"
+                                    }
+                                  ],
+                                  "key": "tool-window-git.merge-requests",
+                                  "name": "Merge Requests"
+                                }
+                              ],
+                              "key": "place-left"
+                            }
+                          ],
+                          "key": "place-left-island"
+                        }
+                      ],
+                      "key": "side-left"
+                    },
+                    {
+                      "role": "splitter",
+                      "key": "edge-left",
+                      "name": "The edge of the place: drag it to change its size"
+                    },
+                    {
+                      "role": "group",
+                      "children": [
+                        {
+                          "actions": [
+                            "focus"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "role": "group",
+                              "key": "editors",
+                              "name": "No file is open"
+                            }
+                          ],
+                          "key": "island-editors"
+                        }
+                      ],
+                      "key": "island-editors-island"
+                    }
+                  ],
+                  "key": "islands-middle"
+                }
+              ],
+              "key": "islands"
+            },
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-right-top"
+                }
+              ],
+              "key": "stripe-right"
+            }
+          ],
+          "key": "body"
+        },
+        {
+          "actions": [
+            "context-menu"
+          ],
+          "role": "group",
+          "children": [
+            {
+              "role": "navigation",
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "context-menu"
+                  ],
+                  "states": [
+                    "unselected"
+                  ],
+                  "key": "navigation-bar-0",
+                  "name": "sample",
+                  "role": "button"
+                }
+              ],
+              "key": "navigation-bar",
+              "name": "Navigation bar"
+            },
+            {
+              "role": "group",
+              "key": "status-left"
+            },
+            {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Git branch main, without an upstream. Click to see the branches",
+                  "key": "status-item-git.branch",
+                  "name": "main"
+                }
+              ],
+              "key": "status-right"
+            }
+          ],
+          "key": "status-bar",
+          "name": "Status bar"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "role": "tooltip",
+      "name": "Merge Requests"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}

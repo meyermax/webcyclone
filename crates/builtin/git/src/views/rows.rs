@@ -136,6 +136,11 @@ impl Place {
         self.focused.get()
     }
 
+    /// Where the list is scrolled to and the height of what is in sight.
+    pub(super) fn sight(&self) -> (f32, f32) {
+        (self.offset.get(), self.viewport.get())
+    }
+
     /// How many rows Page Up and Page Down go: the ones in sight but one.
     pub(super) fn page(&self) -> isize {
         let in_sight = match self.viewport.get() {

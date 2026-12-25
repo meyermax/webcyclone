@@ -98,16 +98,59 @@ fn bare(text: &str) -> String {
 }
 
 impl State {
+    /// What the field begins with: the words of the task of the branch (R33, docs/decisions/0206) in the place of its number,
+    /// then the template.
+    fn beginning(&self) -> Start {
+        let Some(words) = &self.put_by_task else {
+            return self.start.clone();
+        };
+        let template = self.start.text.get(self.start.caret..);
+        let template = template.unwrap_or_default();
+        let between = match template.starts_with('#') {
+            true => "\n",
+            false => "",
+        };
+        Start {
+            caret: words.len(),
+            text: format!("{words}{between}{template}"),
+        }
+    }
+
+    fn is_untouched(&self, message: &str) -> bool {
+        self.start.is_all_of(message) || self.beginning().is_all_of(message)
+    }
+
     /// The field has nothing of the person.
     pub fn is_blank(&self) -> bool {
+        self.is_untouched(&self.message)
+    }
+
+    /// There is nothing to commit with. The words of a task are a message, its number alone is not.
+    pub fn has_no_message(&self) -> bool {
         self.start.is_all_of(&self.message)
     }
 
     /// The field as it is before the person types.
     pub(super) fn begin(&mut self) {
-        self.message = self.start.text.clone();
-        self.message_caret = Some(self.start.caret);
+        let Start { text, caret } = self.beginning();
+        self.message = text;
+        self.message_caret = Some(caret);
         self.message_version += 1;
+    }
+
+    /// Changes what the field begins with: a field where the person wrote nothing gets it, and so does the message that Amend
+    /// gives back. The message of the last commit stays while it stands there.
+    fn begin_otherwise(&mut self, change: impl FnOnce(&mut Self)) {
+        let is_free = self.is_blank() && self.put_by_amend.is_none();
+        let before = self.before_amend.as_deref();
+        let is_before_free = before.is_some_and(|before| self.is_untouched(before));
+        change(self);
+        if is_before_free {
+            self.before_amend = Some(self.beginning().text);
+        }
+        if is_free {
+            self.begin();
+        }
     }
 }
 
@@ -119,12 +162,18 @@ impl Commit {
         if state.start == start {
             return;
         }
-        let is_blank = state.is_blank();
-        state.start = start;
-        if is_blank {
-            state.begin();
-        }
+        state.begin_otherwise(|state| state.start = start);
         self.changed(state);
+    }
+
+    /// The words of the task of the current branch stand at the beginning, and go with the task (R33); what the person typed
+    /// stays.
+    pub fn begin_with(&self, words: Option<String>) {
+        let mut state = self.lock();
+        if state.put_by_task != words {
+            state.begin_otherwise(|state| state.put_by_task = words);
+            self.changed(state);
+        }
     }
 }
 
