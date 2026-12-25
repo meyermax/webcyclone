@@ -55,6 +55,8 @@ pub struct Whose {
     pub choose: fn(&mut State, &str, &mut Tx),
     /// Nothing was chosen.
     pub close: fn(&mut State, &mut Tx),
+    /// The element of the menu is a modal one with the submenus inside it: it closes by itself on a press elsewhere.
+    pub is_modal: bool,
 }
 
 /// The keys of the elements of a menu.
@@ -126,9 +128,11 @@ pub fn overlay(
             look,
         )
     };
-    let menu = placed(level(0, names.menu.clone()))
+    let menu = placed(level(0, names.menu.clone()));
+    let menu = match whose.is_modal {
+        true => menu,
         // The submenus stand after the menu, so they hear of a press before it.
-        .on_any_press(
+        false => menu.on_any_press(
             move |s: &mut State, _: PointerButton, at: PointerEvent, tx: &mut Tx| {
                 let was_in_a_submenu =
                     (whose.open)(s).is_some_and(|open| std::mem::take(&mut open.is_in_a_submenu));
@@ -136,7 +140,8 @@ pub fn overlay(
                     (whose.close)(s, tx);
                 }
             },
-        );
+        ),
+    };
     let mut menus = vec![menu];
     for (at, line) in open.place.open.iter().enumerate() {
         let lines = within(&open.lines, &open.place.open[..at]);
