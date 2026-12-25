@@ -467,9 +467,13 @@ fn g45_the_view_options_in_the_window() {
     let choose = |rt: &mut Runtime<State>, name: &str| {
         click(rt, OPTIONS_BUTTON);
         dialog(rt, Kind::PickList, "View Options");
-        let open = rt.state.palettes.open.as_ref().unwrap();
-        let row = open.rows.iter().position(|row| row.label == name);
-        let row = row.unwrap_or_else(|| panic!("no {name}"));
+        // The plugin gives the rows a little after the list is open.
+        let row_of = |rt: &Runtime<State>| {
+            let open = rt.state.palettes.open.as_ref()?;
+            open.rows.iter().position(|row| row.label == name)
+        };
+        wait_for(rt, name, |rt| row_of(rt).is_some());
+        let row = row_of(rt).unwrap();
         rt.update(|s, tx| palettes::choose(s, row, tx));
         settle(rt, 3);
     };
