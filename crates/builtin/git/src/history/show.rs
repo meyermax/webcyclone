@@ -152,7 +152,7 @@ impl Git {
 
 fn place_in_head(repository: &gix::Repository, path: &str) -> Place {
     let entry = || {
-        let tree = repository.head_tree().ok()?;
+        let tree = repository.head_commit().ok()?.tree().ok()?;
         let entry = tree.lookup_entry_by_path(path).ok()??;
         Some(entry.object().ok()?.kind)
     };
