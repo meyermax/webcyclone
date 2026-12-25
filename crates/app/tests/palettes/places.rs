@@ -104,6 +104,47 @@ fn ru7_ui1_the_same_keys_belong_to_the_terminal_or_the_editor_by_the_focus() {
     assert_eq!(tabs(&rt), 1, "the terminal stays");
 }
 
+/// U4, UI-144: Cmd+F and Cmd+G are of the terminal where the focus is in it, also in the field of its search, and of the
+/// editor elsewhere.
+#[cfg(all(target_os = "macos", feature = "builtin-terminal"))]
+#[test]
+fn u4_ui144_find_belongs_to_the_terminal_or_the_editor_by_the_focus() {
+    use webcyclone_builtin_terminal::views::{FIND_BAR, FIND_COUNT, FIND_FIELD, SCREEN};
+
+    let project = project()
+        .file("one.txt", "one\n")
+        .settings("[terminal]\nshell-path = \"/bin/sh\"\n");
+    let mut rt = window(&project);
+    open_file(&mut rt, "one.txt");
+    click(&mut rt, "stripe-button-terminal.window");
+    let until = |rt: &mut Runtime<State>, what: &str, is_so: &dyn Fn(&Runtime<State>) -> bool| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !is_so(rt) {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            rt.frame(1. / 60.);
+        }
+    };
+    until(&mut rt, "the screen", &|rt| rt.find(SCREEN).is_some());
+    settle(&mut rt, 30);
+    command(&mut rt, 'f');
+    until(&mut rt, "the bar", &|rt| rt.find(FIND_FIELD).is_some());
+    assert!(rt.find("find-panel").is_none(), "not the one of the editor");
+    settle(&mut rt, 3);
+    type_at_once(&mut rt, "no such text");
+    until(&mut rt, "the count", &|rt| rt.find(FIND_COUNT).is_some());
+    command(&mut rt, 'g');
+    assert!(rt.find("find-panel").is_none(), "nor for the next match");
+    super::press(&mut rt, Key::Escape);
+    until(&mut rt, "no bar", &|rt| rt.find(FIND_BAR).is_none());
+
+    rt.update(webcyclone_ui::shell::focus_editors);
+    settle(&mut rt, 3);
+    command(&mut rt, 'f');
+    assert!(rt.find("find-panel").is_some());
+    assert!(rt.find(FIND_BAR).is_none());
+}
+
 /// RU-6, NAV-7: Recent Files lists the documents of the editor but the current one, the one before it first, and Enter
 /// goes back to it.
 #[test]

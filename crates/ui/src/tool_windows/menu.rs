@@ -95,6 +95,7 @@ const WHOSE: Whose = Whose {
     },
     choose,
     close: |s, _| s.tool_windows.menu = None,
+    is_modal: false,
 };
 
 /// Where a menu hangs.

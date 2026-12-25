@@ -16,7 +16,7 @@ use webcyclone_core::{
     fuzzy_score,
 };
 
-use super::{Decor, Row, Target, close, find_actions, matched, refresh};
+use super::{Decor, Row, Target, find_actions, matched, refresh};
 use crate::{project::Project, settings_window, window::State};
 
 /// The group of the settings, before the ones of the plugins.
@@ -171,7 +171,7 @@ pub(super) fn choose_setting(s: &mut State, key: &str, tx: &mut Tx) {
         turn(project, key);
         return;
     }
-    close(s, tx);
+    // It closes the palette.
     settings_window::open_with(s, key, tx);
 }
 

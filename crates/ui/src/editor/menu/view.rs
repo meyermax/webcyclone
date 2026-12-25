@@ -51,6 +51,7 @@ const WHOSE: Whose = Whose {
     },
     choose,
     close: |s, _| s.editor.parts.menu.open = None,
+    is_modal: false,
 };
 
 /// The menu while it is open.
