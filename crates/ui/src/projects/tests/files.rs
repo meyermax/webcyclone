@@ -5,7 +5,7 @@ use rune::FileDialogKind;
 use super::*;
 use crate::{
     editor::kinds::protection::is_protected,
-    testing::{focused, type_text},
+    testing::{focused, register_sample, type_text},
 };
 
 /// The system sends the files, as Open With of the Finder does.
@@ -165,7 +165,12 @@ fn u23_without_a_project_there_is_a_window_for_the_files() {
     let logs = Directory::new("logs")
         .file("a.log", "one\n")
         .file("b.log", "two\n");
-    let mut desk = Desk::start(&person, None);
+    // Its tool window is open in a project from the start.
+    let making = desk::Making {
+        plugins: register_sample,
+        ..desk::Making::default()
+    };
+    let mut desk = Desk::start_as(&person, None, making);
     desk.run(OPEN);
     let (kind, options) = desk.front().rt.file_dialog().expect("the dialog");
     assert_eq!(kind, FileDialogKind::Open);
@@ -192,6 +197,7 @@ fn u23_without_a_project_there_is_a_window_for_the_files() {
     desk.choose(Some(a.root()));
     desk.wait("the project beside it", |desk| desk.front_title() == "a");
     assert_eq!(desk.titles(), ["Files", "a"]);
+    desk.wait("its tool window", |desk| shown(desk));
     desk.wait("the recent ones", |_| person.recent() == [a.root()]);
     desk.quit();
     let desk = Desk::start(&person, None);
