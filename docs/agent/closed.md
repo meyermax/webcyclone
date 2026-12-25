@@ -220,7 +220,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
 | `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file |
-| `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
+| `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity and editor.problems-order |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |

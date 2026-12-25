@@ -16,7 +16,8 @@ use super::{Mine, Preview, follow, poll as poll_the_text, view};
 use crate::{
     editor::{
         find::view::{keys_of, picture_button},
-        language::windows::FIND_WINDOW,
+        language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+        problems,
     },
     find_window, icons,
     tool_windows::content_key,
@@ -47,12 +48,20 @@ pub struct List {
 }
 
 /// The lists that have the code beside them. Another one is a line here, and its window in the condition of [`SHOW`].
-pub static LISTS: [List; 1] = [List {
-    window: FIND_WINDOW,
-    key: "find-window-preview",
-    mine: |s| s.beside.preview(FIND_WINDOW),
-    place: find_window::selected_place,
-}];
+pub static LISTS: [List; 2] = [
+    List {
+        window: FIND_WINDOW,
+        key: "find-window-preview",
+        mine: |s| s.beside.preview(FIND_WINDOW),
+        place: find_window::selected_place,
+    },
+    List {
+        window: PROBLEMS_WINDOW,
+        key: "problems-preview",
+        mine: |s| s.beside.preview(PROBLEMS_WINDOW),
+        place: problems::selected_place,
+    },
+];
 
 /// The least the code and the list have, across the line between them.
 const LEAST: f32 = 120.;

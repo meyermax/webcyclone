@@ -214,12 +214,12 @@ pub fn asked_for(editor: &mut Editor, id: u64) {
 
 /// The start of a frame. Whether the window has to be built again.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let moved = options::follow(&mut s.editor);
+    options::follow(&s.editor);
     ask_for_the_window(&mut s.editor, now);
     let bell = s.bell.clone();
     let hint = follow_the_hint(&mut s.editor, &bell);
     let preview = intentions::follow(&mut s.editor, &bell);
-    moved | hint | preview | bulb::poll(&mut s.editor, now, &bell, tx)
+    hint | preview | bulb::poll(&mut s.editor, now, &bell, tx)
 }
 
 fn ask_for_the_window(editor: &mut Editor, now: f64) {

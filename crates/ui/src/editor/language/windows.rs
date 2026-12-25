@@ -280,12 +280,6 @@ impl ToolWindowHandler for LanguageWindows {
 
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            if let (ToolWindowEvent::Selected(node), Some(shared)) = (&event, self.shared.get())
-                && window == PROBLEMS_WINDOW
-            {
-                self.problems.selected(node, shared);
-                return Ok(());
-            }
             if let (ToolWindowEvent::Checked(change), Some(shared)) = (&event, self.shared.get()) {
                 shared.check_preview(change);
             }

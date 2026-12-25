@@ -20,10 +20,11 @@ use super::{
     bulb::{self, BULB, Can},
     fixes::{HINT_FIX, HINT_MORE},
     intentions::{Line, PREVIEW_CARD},
-    options::{FOLLOWED, GROUPED, NOTES, ORDER, VIEW_OPTIONS, WARNINGS},
+    options::{GROUPED, NOTES, ORDER, VIEW_OPTIONS, WARNINGS},
     tree::{self, ByFile},
 };
 use crate::{
+    code_preview::beside,
     editor::{
         bring_to_front,
         language::{
@@ -32,8 +33,10 @@ use crate::{
         },
         tests::{done, id_of, open, until_text, window},
     },
-    testing::{TestProject, click, element_text, press_keys, rect, select, settle, wait_until},
-    tool_windows::{action_key, content_tab_key, menu_item_key, row_key, sample},
+    testing::{
+        TestProject, click, element_text, focused, press_keys, rect, select, settle, wait_until,
+    },
+    tool_windows::{action_key, content_key, content_tab_key, menu_item_key, row_key, sample},
     window::State,
 };
 
@@ -879,25 +882,85 @@ fn n41_the_editor_goes_after_the_selected_problem() {
     let before = front(&rt.state);
     let of_b = problem_row("src/b.ts", problem(1, Severity::Error, "of b"));
     click(&mut rt, &of_b);
-    settle(&mut rt, 10);
+    settle(&mut rt, 20);
     assert_eq!(front(&rt.state), before);
 
-    set(&rt, FOLLOWED, Value::Boolean(true));
-    wait_until(&mut rt, "the setting", |s| {
-        let link = s.editor.link.as_ref().expect("the project");
-        crate::editor::code_view::settings::is_on(&link.settings, FOLLOWED)
-    });
-    settle(&mut rt, 2);
+    click(&mut rt, &beside::autoscroll_key(PROBLEMS_WINDOW));
+    assert!(rt.state.beside.follows(PROBLEMS_WINDOW));
     press_keys(&mut rt, "end");
     wait_until(&mut rt, "the place", |s| {
         let tab = s.editor.front();
         tab.is_some_and(|tab| tab.name == "src/c.ts" && tab.caret_line == 2)
     });
-    let tab = rt.state.editor.front().expect("the tab");
-    assert!(!tab.edit.focused, "the keys are in the window");
-    let id = tab.id;
-    let layout = rt.state.editor.parts.splits.layout();
-    assert_eq!(layout.current().strip().preview(), Some(id));
+    settle(&mut rt, 5);
+    let list = content_key(PROBLEMS_WINDOW);
+    assert_eq!(focused(&mut rt).as_deref(), Some(&*list));
+}
+
+/// The code beside the list is this line of `src/b.ts` with this part marked; `None`: there is none.
+fn shows_code(rt: &mut Runtime<State>, expected: Option<(usize, &str)>) {
+    let shown = |rt: &mut Runtime<State>| {
+        let code = rt.state.beside.preview(PROBLEMS_WINDOW).expect("the code");
+        let (path, line) = code.place()?;
+        assert_eq!(path, "src/b.ts");
+        Some((line, code.marked().concat()))
+    };
+    let expected = expected.map(|(line, marked)| (line, marked.to_owned()));
+    for _ in 0..400 {
+        if shown(rt) == expected {
+            break;
+        }
+        settle(rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(shown(rt), expected);
+    settle(rt, 1);
+}
+
+/// N7: the code of the selected row is beside the list, all that the problem covers is marked; the row of a file and the
+/// one of a severity show their first problem in the order of the window, the one with the numbers nothing.
+#[test]
+fn n7_the_code_of_a_problem_is_beside_the_list() {
+    let (_project, mut rt, _language) = three_files();
+    let long = Diagnostic {
+        range: Range::new(Position::new(1, 0), Position::new(1, 5)),
+        ..problem(1, Severity::Error, "of b")
+    };
+    let weak = problem(0, Severity::Warning, "weak of b");
+    publish(&rt, "src/b.ts", vec![long.clone(), weak.clone()]);
+    done(&mut rt, beside::SHOW);
+    assert!(rt.state.beside.is_on(PROBLEMS_WINDOW));
+    click(&mut rt, &problem_row("src/b.ts", long));
+    shows_code(&mut rt, Some((1, "let b")));
+    let file = row_key(PROBLEMS_WINDOW, "file:src/b.ts");
+    click(&mut rt, &file);
+    shows_code(&mut rt, Some((0, "l")));
+    set(&rt, ORDER, Value::Text("severity".into()));
+    shows_code(&mut rt, Some((1, "let b")));
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "summary"));
+    shows_code(&mut rt, None);
+
+    set(&rt, GROUPED, Value::Boolean(true));
+    has_rows(
+        &mut rt,
+        &[
+            "1 error, 1 warning",
+            "src/b.ts",
+            "  1 error",
+            "    of b",
+            "  1 warning",
+            "    weak of b",
+        ],
+    );
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "severity:1|src/b.ts"));
+    shows_code(&mut rt, Some((0, "l")));
+    // A severity that the options hide is not the first one of the file.
+    set(&rt, WARNINGS, Value::Boolean(false));
+    set(&rt, ORDER, Value::Text("place".into()));
+    has_rows(&mut rt, &["1 error", "src/b.ts", "  1 error", "    of b"]);
+    click(&mut rt, &file);
+    shows_code(&mut rt, Some((1, "let b")));
+    assert_eq!(rt.state.editor.tabs.len(), 2, "no tab was opened");
 }
 
 /// N44: the inspection of the uncommitted files shows the problems of these files only, and says when there are none.

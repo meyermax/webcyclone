@@ -4,14 +4,18 @@
 use std::collections::BTreeMap;
 
 use rust_i18n::t;
-use webcyclone_core::api::{
-    diagnostics::{Diagnostic, Severity},
-    icons::Icon,
-    languages::{LanguageProvider, Location},
-    text::{Position, Range},
-    tool_windows::TreeNode,
+use webcyclone_core::{
+    DiagnosticsStore,
+    api::{
+        diagnostics::{Diagnostic, Severity},
+        icons::Icon,
+        languages::{LanguageProvider, Location},
+        text::{Position, Range},
+        tool_windows::TreeNode,
+    },
 };
 
+use super::options::Options;
 use crate::editor::language::windows::{Counted, FILE, SUMMARY, Shared, counted};
 
 /// The id of the node of a problem begins with it.
@@ -49,12 +53,15 @@ pub fn problems(shared: &Shared) -> ByFile {
         if found.is_empty() {
             continue;
         }
-        found.sort_by_key(|diagnostic| {
-            (diagnostic.range.start, severity_order(diagnostic.severity))
-        });
+        in_order(&mut found);
         problems.insert(path, found);
     }
     problems
+}
+
+/// By their places, at one place the worst one first.
+fn in_order(found: &mut [Diagnostic]) {
+    found.sort_by_key(|problem| (problem.range.start, severity_order(problem.severity)));
 }
 
 pub fn severity_order(severity: Severity) -> u8 {
@@ -256,6 +263,39 @@ pub fn text_of(problems: &ByFile, id: &str) -> String {
         text
     });
     texts.collect()
+}
+
+/// The place a row is about, for the code beside the list (N7): all that a problem covers, and of a file or of a
+/// severity in it the first problem that is shown.
+pub fn place_of(store: &DiagnosticsStore, options: &Options, id: &str) -> Option<Location> {
+    let shown = |path: &str| {
+        let published = store.of(path).into_iter();
+        let found = published.flat_map(|published| published.diagnostics.to_vec());
+        let mut found: Vec<Diagnostic> = found
+            .filter(|problem| options.shows(problem.severity))
+            .collect();
+        in_order(&mut found);
+        options.sort(&mut found);
+        ByFile::from([(path.to_owned(), found)])
+    };
+    if let Some(rest) = id.strip_prefix(PROBLEM) {
+        let place = place(rest)?;
+        let all = shown(&place.path);
+        // A line under a problem names a place of its own.
+        let range = problem_of(&all, id).map_or(place.range, |(_, problem)| problem.range);
+        return Some(Location { range, ..place });
+    }
+    let of_a_severity = || Some(id.strip_prefix(OF_SEVERITY)?.split_once('|')?.1);
+    let path = id.strip_prefix(FILE).or_else(of_a_severity)?;
+    let all = shown(path);
+    let first = match of_severity(&all, id) {
+        Some((_, found)) => found.first().copied(),
+        None => all.get(path)?.first(),
+    };
+    Some(Location {
+        path: path.to_owned(),
+        range: first?.range,
+    })
 }
 
 /// The place of a problem from the id of its node.

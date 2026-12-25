@@ -21,21 +21,18 @@ use webcyclone_core::api::{
     diagnostics::Severity,
     errors::ApiError,
     icons::Icon,
+    languages::Location,
     tool_windows::TreeNode,
     values::Value,
 };
 use webcyclone_view_api::{ContentTab, ContentTabs};
 
-use self::{
-    inspection::Inspection,
-    options::{Options, ToShow},
-    tree::ByFile,
-};
+use self::{inspection::Inspection, options::Options, tree::ByFile};
 use super::{
     Editor,
     language::windows::{LanguageWindows, PROBLEMS_WINDOW, Shared},
 };
-use crate::tool_windows::TabsOfTree;
+use crate::{tool_windows::TabsOfTree, window::State};
 
 /// A tab of the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,8 +86,6 @@ struct Shown {
     counts: [usize; 3],
     inspection: Inspection,
     options: Options,
-    /// The selected problem, on its way to the editor.
-    to_show: Option<ToShow>,
 }
 
 impl Shown {
@@ -268,6 +263,14 @@ impl TabsOfTree for Tabs {
 /// The tabs of the window, for the tool windows of the project.
 pub fn tabs(windows: &LanguageWindows) -> Arc<dyn TabsOfTree> {
     Arc::new(Tabs(windows.clone()))
+}
+
+/// The place of the selected row of the window, for the code beside it (N7).
+pub fn selected_place(s: &State) -> Option<Location> {
+    let row = s.tool_windows.selected_node(PROBLEMS_WINDOW)?;
+    let windows = &s.project.as_ref()?.language;
+    let options = windows.problems.state().options;
+    tree::place_of(&windows.shared()?.diagnostics, &options, &row)
 }
 
 /// The window asks for its rows again, if it is shown.

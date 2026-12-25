@@ -30,7 +30,6 @@ sort = "Sort By"
 by_place = "Position"
 by_severity = "Severity"
 by_name = "Name"
-autoscroll = "Autoscroll to Source"
 
 # The menu of Inspect Code…
 [editor.problems.inspect]
@@ -61,4 +60,3 @@ warnings = "Whether the window Problems shows the warnings"
 notes = "Whether the window Problems shows the weak warnings"
 by_severity = "Whether the window Problems groups the problems of a file by their severity"
 order = "The order of the problems of a file in the window Problems"
-autoscroll = "Whether the editor shows the place of a problem as soon as it is selected in the window Problems"

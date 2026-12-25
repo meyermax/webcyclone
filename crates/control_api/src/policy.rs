@@ -882,7 +882,7 @@ pub const CLOSED: &[Closed] = &[
         "editor.problems-view-options",
         "opens a menu where a person chooses what the window Problems shows",
         "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \
-         editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
+         editor.problems-by-severity and editor.problems-order",
     ),
     // --- The part `source`.
     asks("editor.generate", CHOOSE, "edit the file yourself"),

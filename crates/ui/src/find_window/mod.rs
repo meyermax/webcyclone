@@ -99,6 +99,10 @@ pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 /// The commands of the tabs work in the window.
 const IN_WINDOW: &str = "tool-window == editor.find-results && !refactoring-preview";
 
+/// The ones of the code beside a list work in every window of `code_preview::beside::LISTS`.
+const IN_A_LIST: &str =
+    "tool-window == editor.find-results && !refactoring-preview || tool-window == editor.problems";
+
 /// The commands with the keys of their titles, and where they work.
 const COMMANDS: [(&str, &str, &str); 22] = [
     (RERUN, "editor.find.window_rerun", IN_WINDOW),
@@ -120,9 +124,8 @@ const COMMANDS: [(&str, &str, &str); 22] = [
         "editor.find.window_replace_selected",
         IN_WINDOW,
     ),
-    // A list that gets the code beside it (`code_preview::beside::LISTS`) has its window here too.
-    (beside::SHOW, "editor.find.preview_beside_list", IN_WINDOW),
-    (beside::AUTOSCROLL, "editor.find.autoscroll", IN_WINDOW),
+    (beside::SHOW, "editor.find.preview_beside_list", IN_A_LIST),
+    (beside::AUTOSCROLL, "editor.find.autoscroll", IN_A_LIST),
     (
         USAGES_SETTINGS,
         "editor.find.usages_settings",
