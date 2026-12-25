@@ -128,6 +128,21 @@ pub fn shift(groups: &mut Vec<Group>, edit: LineEdit) {
     }
 }
 
+/// The same, and an edit that touches no group is a new one: the lines of the base are known before the next comparison.
+pub fn shift_with_new(groups: &mut Vec<Group>, edit: LineEdit) {
+    let old = base_line(groups, edit.start);
+    shift(groups, edit);
+    let is_known = groups.iter().any(|group| group.new.contains(&edit.start));
+    if let Some(old) = old.filter(|_| !is_known) {
+        let new = Group {
+            old: old..old + edit.old_end - edit.start + 1,
+            new: edit.start..edit.new_end + 1,
+        };
+        let place = groups.partition_point(|group| group.new.start < edit.start);
+        groups.insert(place, new);
+    }
+}
+
 fn join_overlapping(groups: &mut Vec<Group>) {
     let mut joined: Vec<Group> = Vec::with_capacity(groups.len());
     for group in groups.drain(..) {

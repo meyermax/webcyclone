@@ -40,6 +40,7 @@ use crate::{
 };
 
 mod autosave;
+pub mod blame;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;

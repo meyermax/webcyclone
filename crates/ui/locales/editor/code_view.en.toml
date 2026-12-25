@@ -127,6 +127,7 @@ color_scheme = "The colors of the code: a color scheme of your own, or the color
 code_vision = "Code vision: how often a function or a class is used, after the end of its line. The language server is asked for each one in sight"
 code_vision_usages = "Code vision counts the usages"
 code_vision_implementations = "Code vision counts the implementations"
+code_vision_author = "Code vision says who wrote most of the declaration"
 inlay_hints = "Inlay hints: what the language server knows about the code, in grey between its words"
 hierarchy_scope = "The window Hierarchy has the functions and the types of these files"
 hierarchy_by_name = "The window Hierarchy has the names of a level in the order of the alphabet"

@@ -45,8 +45,13 @@ pub struct Changes {
     /// The question of the base on its way; dropping it cancels it.
     asking: Option<Sender<()>>,
     base: Option<Arc<Base>>,
+    /// The text was compared with this base.
+    is_compared: bool,
     /// In the order of the lines.
     groups: Vec<Group>,
+    /// The same with the edits since the last comparison that touch no group: which lines are of the base. The strip does
+    /// not show them before the comparison says that they changed something.
+    exact: Vec<Group>,
     /// Bumped by every edit; a comparison is for the version it started with.
     version: u64,
     /// The edits since the text of the comparison that runs, by lines, with their versions.
@@ -61,6 +66,24 @@ pub struct Changes {
     last_edit: Option<Instant>,
     /// The group whose panel is open, and where its bar was in the window when the person pressed it.
     panel: Option<(usize, [f32; 4])>,
+}
+
+/// Which lines of a document are lines of its base ([`Changes::base_lines`]).
+#[derive(Clone, PartialEq)]
+pub struct BaseLines(Option<Arc<[Group]>>);
+
+impl BaseLines {
+    /// The line of the base that a line of the document is.
+    pub fn at(&self, line: usize) -> Option<usize> {
+        line_changes::base_line(self.0.as_ref()?, line)
+    }
+
+    /// Another one when the lines are others.
+    pub fn version(&self) -> Vec<(usize, usize, usize, usize)> {
+        let groups = self.0.iter().flat_map(|groups| groups.iter());
+        let groups = groups.map(|Group { old, new }| (old.start, old.end, new.start, new.end));
+        groups.collect()
+    }
 }
 
 /// What goes on with the comparison of the text.
@@ -80,7 +103,9 @@ impl Default for Changes {
             question: 0,
             asking: None,
             base: None,
+            is_compared: false,
             groups: Vec::new(),
+            exact: Vec::new(),
             version: 0,
             log: Vec::new(),
             comparing: Comparing::No,
@@ -107,6 +132,41 @@ impl Changes {
     /// The text of the base.
     pub fn base_text(&self) -> Option<&str> {
         self.base.as_deref().map(Base::text)
+    }
+
+    /// The base itself: another one has other lines and another history.
+    pub fn base(&self) -> Option<&Arc<Base>> {
+        self.base.as_ref()
+    }
+
+    /// The line of the base that a line of the document is, unless it was changed, also by an edit that was not compared
+    /// yet. `None` until the first comparison.
+    pub fn base_line(&self, line: usize) -> Option<usize> {
+        self.is_compared
+            .then(|| line_changes::base_line(&self.exact, line))?
+    }
+
+    /// The same for all lines, for a view that is built later.
+    pub fn base_lines(&self) -> BaseLines {
+        BaseLines(self.is_compared.then(|| self.exact.clone().into()))
+    }
+
+    /// The lines of the base that some lines of the document came from.
+    pub fn base_range(&self, lines: Range<usize>) -> Range<usize> {
+        let of = |line| line_changes::base_line(&self.exact, line);
+        let group = |line| {
+            let mut groups = self.exact.iter();
+            groups.find(|group| group.new.contains(&line))
+        };
+        let last = lines.end.saturating_sub(1).max(lines.start);
+        let start = of(lines.start).or_else(|| Some(group(lines.start)?.old.start));
+        let end = of(last)
+            .map(|line| line + 1)
+            .or_else(|| Some(group(last)?.old.end));
+        match (start, end) {
+            (Some(start), Some(end)) if self.is_compared => start..end.max(start),
+            _ => 0..0,
+        }
     }
 
     /// A base without a provider, for the tests of the others.
@@ -177,6 +237,7 @@ impl Changes {
                 new_end: start + text::count_line_feeds(edit.new_text.as_bytes()),
             };
             line_changes::shift(&mut self.groups, edit);
+            line_changes::shift_with_new(&mut self.exact, edit);
             self.log.push((self.version, edit));
         }
         // Its group may be another one now.
@@ -278,11 +339,13 @@ pub(super) fn based(editor: &mut Editor, id: u64, question: u64, base: Option<Ar
     }
     changes.asking = None;
     changes.base = base;
+    changes.is_compared = false;
     // The comparison of another base is of no use.
     changes.comparing = Comparing::No;
     changes.log.clear();
     if changes.base.is_none() {
         changes.groups.clear();
+        changes.exact.clear();
         changes.panel = None;
         return true;
     }
@@ -389,18 +452,22 @@ pub(super) fn compared(
     changes.comparing = Comparing::No;
     // The edits made while it was compared move its groups as they moved the shown ones.
     changes.log.retain(|(logged, _)| *logged > version);
+    let mut exact = groups.clone();
     for (_, edit) in &changes.log {
         line_changes::shift(&mut groups, *edit);
+        line_changes::shift_with_new(&mut exact, *edit);
     }
-    let differs = changes.groups != groups;
-    if differs {
+    let differs = !changes.is_compared || changes.exact != exact;
+    (changes.is_compared, changes.exact) = (true, exact);
+    let has_other_marks = changes.groups != groups;
+    if has_other_marks {
         changes.groups = groups;
         changes.panel = None;
     }
     if changes.again || version != changes.version {
         want_comparison(tab, link);
     }
-    differs
+    differs || has_other_marks
 }
 
 /// The bytes of the lines of a group in the text; an empty group is the start of its line.

@@ -530,8 +530,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.code-vision",
                     "editor.code-vision-usages",
                     "editor.code-vision-implementations",
+                    "editor.code-vision-author",
                 ],
             ),
+            ("inline-blame", &["editor.inline-blame"]),
         ],
     ),
     (
@@ -668,6 +670,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "imports" => t!("settings_groups.imports"),
         "generation" => t!("settings_groups.generation"),
         "code-vision" => t!("settings_groups.code_vision"),
+        "inline-blame" => t!("settings_groups.inline_blame"),
         "reformat" => t!("settings_groups.reformat"),
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),

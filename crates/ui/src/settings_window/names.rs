@@ -172,6 +172,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.code-vision-implementations" => {
             t!("settings_names.editor_code_vision_implementations")
         }
+        "editor.code-vision-author" => t!("settings_names.editor_code_vision_author"),
+        "editor.inline-blame" => t!("settings_names.editor_inline_blame"),
         "editor.format-on-save" => t!("settings_names.editor_format_on_save"),
         "editor.format-on-save-scope" => t!("settings_names.editor_format_on_save_scope"),
         "editor.format-on-save-files" => t!("settings_names.editor_format_on_save_files"),
@@ -257,6 +259,7 @@ const CLEAR: &[&str] = &[
     "editor.documentation-font-size",
     "editor.code-vision-usages",
     "editor.code-vision-implementations",
+    "editor.code-vision-author",
     "editor.optimize-imports-on-save",
     "editor.remove-trailing-blank-lines",
     "editor.final-newline",

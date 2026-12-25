@@ -218,6 +218,11 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.code_vision_implementations",
     ),
     (
+        vision::AUTHOR,
+        true,
+        "editor.code_view.settings.code_vision_author",
+    ),
+    (
         hierarchy::BY_NAME,
         false,
         "editor.code_view.settings.hierarchy_by_name",

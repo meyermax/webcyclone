@@ -13,7 +13,7 @@ use webcyclone_core::{SettingsStore, api::themes::ColorRole};
 use webcyclone_view_api::Look;
 
 use super::{
-    Tab, bookmarks, changes_view, code,
+    Tab, blame, bookmarks, changes_view, code,
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
@@ -116,6 +116,8 @@ fn escape(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 pub(super) struct Gutter {
     /// Before all of it, when the text stands in the middle of its place (U58).
     lead: f32,
+    /// Who last changed the lines (G16).
+    blame: f32,
     /// The marks of inheritance have their place before all of it.
     marks: f32,
     /// The marks of the changes.
@@ -136,6 +138,7 @@ impl Gutter {
         let centered = tab.parts.code_view.centered;
         Self {
             lead: centered.map_or(0., |centered| centered.lead),
+            blame: blame::column::width(&tab.parts.blame, style),
             marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
             strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
             numbers: digits + GUTTER_RIGHT,
@@ -143,7 +146,11 @@ impl Gutter {
     }
 
     pub(super) fn width(&self) -> f32 {
-        self.lead + GUTTER_LEFT + self.marks + self.strip + self.numbers
+        self.before_the_marks() + self.marks + self.strip + self.numbers
+    }
+
+    fn before_the_marks(&self) -> f32 {
+        self.lead + self.blame + GUTTER_LEFT
     }
 
     /// The numbers the lines have; a text in the middle of its place has none.
@@ -236,7 +243,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .key(format!("editor-margin-{id}"))
         .items_start()
         .w(gutter_width)
-        .pl(gutter.lead + GUTTER_LEFT + gutter.marks)
+        .pl(gutter.before_the_marks() + gutter.marks)
         .gap(STRIP_GAP)
         .sticky_left(0.)
         // The arrows that fold are seen while the pointer is here.
@@ -245,6 +252,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .child(band(format!("editor-caret-number-{id}")))
         .children(strip)
         .child(numbers)
+        .children(blame::column::view(tab, rows, look, style, gutter.lead))
         .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
             enter_tab(&mut s.editor, id);
             margin::open_menu(s, at);
@@ -255,7 +263,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 tab,
                 rows,
                 look,
-                gutter.lead + GUTTER_LEFT,
+                gutter.before_the_marks(),
                 line,
                 s.editor.height.points_of(id),
             )
@@ -424,6 +432,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(hints::view(tab, rows, look, style, gutter_width, height))
                 .children(wraps::signs(tab, rows, look, style, gutter_width))
                 .children(vision::view(tab, rows, look, style, gutter_width, height))
+                .children(blame::inline::view(s, tab, rows, look, style, gutter_width))
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);

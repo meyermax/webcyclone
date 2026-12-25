@@ -394,6 +394,7 @@ const GIT: &[Entry] = &[
     Under(|| t!("menu.uncommitted_changes"), UNCOMMITTED),
     Do("git.show-diff"),
     Do("git.show-file-diff"),
+    Do("editor.annotate"),
     Line,
     Do("editor.copy-hosting-link"),
     Do("git.show-console"),
