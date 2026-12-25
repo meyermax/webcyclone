@@ -88,6 +88,14 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.build-image` | runs the instructions of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
+| `docker.compose-up` | runs the services of a file on this computer | run the program yourself, or ask the person for what needs a terminal |
+| `docker.start` | starts a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.stop` | stops a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.restart` | starts a container again | run the program yourself, or ask the person for what needs a terminal |
+| `docker.open-terminal` | opens a terminal in a container | run the program yourself, or ask the person for what needs a terminal |
+| `docker.delete` | deletes from Docker | run the program yourself, or ask the person for what needs a terminal |
+| `docker.delete-now` | deletes from Docker | run the program yourself, or ask the person for what needs a terminal |
 | `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
@@ -96,6 +104,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `packages.install-types` | runs the package manager of the project in a terminal of the person, and with it the scripts of the packages | run the package manager yourself |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
+| `editor.http-send` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
+| `editor.http-send-all` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
 
 And every command `external-tools.run-…`: it starts a program that the person wrote into the file of their external tools. Run the program yourself.
 
@@ -117,13 +127,22 @@ And every command `external-tools.run-…`: it starts a program that the person 
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-selected-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-selected-relative-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-as-patch` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-patch-of-file` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-patch-of-commit` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.apply-patch-from-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.compare-with-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `endpoints.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `docker.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.branch-copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.review-copy-url` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.http-copy-as-curl` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -197,6 +216,24 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `debugger.toggle-breakpoint` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.toggle-temporary-breakpoint` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.toggle-breakpoint-enabled` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.add-conditional-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.add-logging-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.mute-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-all-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-breakpoints-in-file` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.set-condition` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.set-expression` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
+| `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.pause` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.step-over` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.step-out` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.run-to-cursor` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
 | `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
 | `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
@@ -212,6 +249,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `local-history.put-label` | opens a field where a person types | local-history.put-label-as takes the name of the moment |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
+| `endpoints.filter` | opens a list where a person chooses | look for the routes with a search in the files |
+| `endpoints.new-request` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
+| `endpoints.open-request` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
+| `docker.show-log` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.inspect` | opens a tab of the terminal for the person | run the program yourself, or ask the person for what needs a terminal |
+| `docker.open-in-browser` | opens the browser of the person | ask the person to do it in WebCyclone |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -267,6 +310,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
 | `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
+| `git.new-branch-only` | opens a field where a person types | git.create-branch with `text`, the name, and `stay`, any text |
+| `git.clean-up-branches` | opens a list where a person chooses | git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones |
+| `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | git.delete-branch with `branch`, one after another |
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
@@ -302,11 +348,41 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.stash` | opens a field where a person types | git.stash-create with `text`, the message |
 | `git.unstash` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
 | `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
-| `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
+| `git.stash-drop` | asks the person to confirm that a stash is dropped | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
-| `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
+| `git.rollback-chosen` | rolls back the files a person checked in the window Commit | ask the person to do it in WebCyclone |
+| `git.delete-selected` | asks the person to confirm that files go to the Trash | ask the person to do it in WebCyclone |
+| `git.add-file` | adds new files to git, and asks the person about the ones the repository ignores | run git add in a terminal |
+| `git.add-selected` | adds the files a person selected in the window Commit, and asks about the ones the repository ignores | run git add in a terminal |
+| `git.message-history` | opens a list where a person chooses | git.use-message with `text`, the message |
+| `git.amend-earlier` | opens a list where a person chooses | git.amend-this with `commit`, its id |
+| `git.toggle-hooks` | turns off the hooks that check the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-imports` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-format` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-errors` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-notes` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, then git.commit |
+| `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | git.commit |
+| `git.drop-shelved` | asks the person to confirm that shelved changes are dropped | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
+| `git.save-to-shelf` | copies the files a person checked in the window Commit, or opens a field where a person types the name | git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line |
+| `git.rename-shelved` | opens a field where a person types | git.rename-shelved-to with `text`, the name, and `stash`, its id |
+| `git.branch-from-shelved` | opens a field where a person types | git.branch-from-stash with `text`, the name of the branch, and `stash`, its id |
+| `git.drop-unshelved` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
+| `git.clear-stashes` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
+| `git.stash-with-untracked` | opens a field where a person types | git.stash-create with `text`, the message, and `untracked`, true |
+| `git.stash-keep-index` | opens a field where a person types | git.stash-create with `text`, the message, and `keep-index`, true |
+| `git.new-changelist` | opens a field where a person types | git.create-changelist with `text`, the name, and `paths`, one a line |
+| `git.edit-changelist` | opens a field where a person types | git.rename-changelist with `text`, the name, and `list`, its number |
+| `git.move-to-changelist` | opens a list where a person chooses | git.move-files-to-changelist with `list`, its number, and `paths`, one a line |
+| `git.create-patch` | opens a field where a person types | run git diff in a terminal |
+| `git.create-patch-of-file` | opens a field where a person types | run git diff in a terminal |
+| `git.create-patch-of-commit` | opens a field where a person types | run git format-patch in a terminal |
+| `git.create-patch-as` | writes a file where a person said | run git diff in a terminal |
+| `git.apply-patch` | opens a field where a person types | run git apply in a terminal |
+| `git.apply-patch-from` | opens a list where a person chooses | run git apply in a terminal |
+| `git.apply-chosen-patch` | applies the files of a patch that a person checked | run git apply in a terminal |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
 | `git.skip-commit` | asks the person to confirm that a commit is left out of a rebase | ask the person to do it in WebCyclone |
@@ -406,6 +482,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
+| `editor.http-cancel` | ends the requests of the person | ask the person to do it in WebCyclone |
+| `editor.http-environment` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.http-open-body` | opens what a server answered the person | ask the person to do it in WebCyclone |
+| `editor.http-import-postman` | makes files for the person out of the ones of Postman | ask the person to do it in WebCyclone |
+| `editor.http-new-file` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
 | `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
@@ -414,6 +495,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
+| `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |

@@ -61,6 +61,15 @@ pub enum Operation {
         name: String,
         from: Option<String>,
     },
+    /// The same without going there (G32, GT-06).
+    CreateOnly {
+        name: String,
+        from: Option<String>,
+    },
+    /// The merged branches that Clean Up Branches… takes, by their full names (G32, `crate::clean_up`).
+    CleanUp {
+        branches: Vec<String>,
+    },
     /// A local branch, or a branch of a remote: then the local branch of its name, which is made from it
     /// with it as the upstream when there is none. A tag by its full name and a commit by its full id are checked out
     /// without a branch (G1).
@@ -128,6 +137,8 @@ pub enum Operation {
     /// `crate::commit::rollback`).
     Rollback {
         paths: Vec<String>,
+        /// The files that git leaves on the disk go to the Trash (G38).
+        deletes_added: bool,
     },
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
@@ -135,6 +146,10 @@ pub enum Operation {
     Files(crate::files::Step),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
+    /// A patch is made or applied (G42).
+    Patch(crate::patch::PatchOperation),
+    /// The entries of the stash as the tab Shelf has them (G41, docs/decisions/0196).
+    Shelf(crate::shelf::commands::ShelfOperation),
     Conflict(crate::conflicts::Step),
     /// The changes that kept git from an operation go away for it (G2, docs/decisions/0195).
     Changes(Box<crate::smart::Step>),
@@ -208,18 +223,22 @@ impl Operation {
             | Self::Rollback { .. }
             // Git takes what the disk has.
             | Self::Files(_)
+            | Self::Patch(_)
             | Self::Conflict(_)
             | Self::Accept { .. }
             | Self::ApplyMerge { .. } => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Shelf(what) => what.changes_the_work_tree(),
             Self::Changes(step) => step.changes_the_work_tree(),
             Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
             | Self::Deleting(_)
             | Self::Track { .. }
+            | Self::CreateOnly { .. }
+            | Self::CleanUp { .. }
             | Self::Fetch
             | Self::Push
             | Self::PushAmended
@@ -237,7 +256,10 @@ impl Operation {
     pub(crate) fn message(&self) -> Message {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
         match self {
-            Self::Create { name, .. } => with_branch("progress.create", name),
+            Self::Create { name, .. } | Self::CreateOnly { name, .. } => {
+                with_branch("progress.create", name)
+            }
+            Self::CleanUp { .. } => Message::new("progress.clean-up"),
             Self::Checkout { branch } if is_commit(branch) => {
                 with_branch("progress.checkout", &branch[..8])
             }
@@ -266,6 +288,8 @@ impl Operation {
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Files(step) => step.message(),
             Self::Stash(stash) => stash.message(),
+            Self::Shelf(what) => what.message(),
+            Self::Patch(what) => what.message(),
             Self::Conflict(step) => step.message(),
             Self::Changes(step) => match step.operation() {
                 Some(operation) => operation.message(),
@@ -755,6 +779,21 @@ impl Git {
                 self.pull(operation, now.as_ref()).await
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
+            Operation::CreateOnly { name, from } => {
+                let mut arguments = strings(&["branch"]);
+                let there = self.start_of(name, from.as_deref()).await;
+                // The option comes before the name, the commit after it.
+                let (option, commit): (Vec<_>, Vec<_>) =
+                    there.into_iter().partition(|word| word.starts_with("--"));
+                arguments.extend(option.into_iter().chain([name.clone()]).chain(commit));
+                Some(
+                    match self.run_git(operation, Access::Write, arguments).await {
+                        Ok(_) => Told::new("git.created-branch").with("branch", name.as_str()),
+                        Err(failure) => self.failed(&failure, operation),
+                    },
+                )
+            }
+            Operation::CleanUp { branches } => Some(self.clean_up(operation, branches).await),
             Operation::Rename { branch, name } => {
                 Some(self.rename_branch(operation, branch, name).await)
             }
@@ -788,10 +827,15 @@ impl Git {
             }
             Operation::Review(branch) => self.take_the_branch(operation, branch).await,
             Operation::CreateReview(new) => self.create_the_review(operation, new).await,
-            Operation::Rollback { paths } => self.roll_back(operation, paths).await,
+            Operation::Rollback {
+                paths,
+                deletes_added,
+            } => self.roll_back(operation, paths, *deletes_added).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Files(step) => self.files_operate(operation, step).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
+            Operation::Shelf(what) => self.shelf_operate(operation, what).await,
+            Operation::Patch(what) => self.patch_operate(operation, what).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::Changes(step) => self.smart_operate(operation, step).await,
             Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
@@ -858,6 +902,13 @@ impl Git {
 
     async fn create_arguments(&self, name: &str, from: Option<&str>) -> Vec<String> {
         let mut arguments = ["switch", "-c", name].map(str::to_owned).to_vec();
+        arguments.extend(self.start_of(name, from).await);
+        arguments
+    }
+
+    /// Where a new branch starts, as an argument of git after its name, and whether it follows that branch.
+    async fn start_of(&self, name: &str, from: Option<&str>) -> Vec<String> {
+        let mut arguments = Vec::new();
         if let Some(from) = from {
             // A branch of a remote with another name is not the upstream of the new one: its push
             // would go there (review A, finding 1). With the same name it is, as a checkout makes it.
@@ -1445,7 +1496,8 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::NotSaved
         | Reason::HeadMoved
         | Reason::GroupsChanged { .. }
-        | Reason::NothingToAmend => "git.failed.other",
+        | Reason::NothingToAmend
+        | Reason::Checks { .. } => "git.failed.other",
     }
 }
 
@@ -1474,9 +1526,11 @@ mod tests {
                 message: String::new(),
                 paths: Vec::new(),
                 untracked: false,
+                keep_index: false,
             }),
             Operation::Rollback {
                 paths: vec!["a".into()],
+                deletes_added: false,
             },
             Operation::Stash(StashOperation::Apply { id: "0".into() }),
             Operation::Stash(StashOperation::Pop { id: "0".into() }),

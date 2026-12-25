@@ -94,6 +94,13 @@ pub mod templates;
 // --- The part `code_view`.
 
 pub mod code_view;
+/// Dockerfiles and the containers (R31, R30).
+pub mod docker;
+/// The routes of the servers of the project (R29).
+pub mod endpoints;
+/// The files of requests to servers (R27).
+pub mod http;
+pub mod run_marks;
 pub mod structure;
 
 // --- The part `kinds`.
@@ -136,6 +143,10 @@ pub mod source;
 // --- The part `bookmarks`.
 
 pub mod bookmarks;
+
+// --- The part `debugger`.
+
+pub mod debugger;
 
 // --- The part `todo`.
 
@@ -367,7 +378,9 @@ impl Editor {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
         let bookmarks = project.bookmarks.bookmarks.clone();
-        let history = Rc::new(RefCell::new(history::History::with(bookmarks)));
+        let breakpoints = project.debugger.breakpoints.clone();
+        let history = history::History::with(bookmarks, breakpoints);
+        let history = Rc::new(RefCell::new(history));
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),
@@ -664,6 +677,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Refactor { asked, answer } => {
             refactor::asked::open(editor, asked);
             let _ = answer.try_send(Ok(()));
+        }
+        Request::Moving { answer } => {
+            let _ = answer.try_send(Ok(editor.groups.moving()));
         }
         Request::Refactored {
             change,

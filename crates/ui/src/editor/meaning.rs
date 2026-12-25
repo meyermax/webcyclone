@@ -21,7 +21,7 @@ use super::{
     Tab, code,
     code_view::settings::is_on,
     syntax::{
-        Kind, Role, Syntax,
+        Role, Syntax,
         names::{Declares, Names, is_written},
     },
     text::Change,

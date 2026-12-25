@@ -162,8 +162,10 @@ fn e40_ed113_the_command_and_the_menu_wrap_the_text() {
     assert!(is_wrapped(&rt));
     assert_as_drawn(&rt, "after the command");
     assert!(is_checked(&mut rt));
-    // The item is the command: the text stops.
-    click(&mut rt, &item_key(1));
+    // The item is the command: the text stops. The items of the breakpoint of the line come before it (R8).
+    let menu = rt.state.editor.parts.code_view.menu.as_ref().unwrap();
+    let at = menu.items().position(|item| item.title == "Soft-Wrap");
+    click(&mut rt, &item_key(at.unwrap()));
     crate::testing::wait_until(&mut rt, "the lines do not wrap", |s| {
         !s.editor.front().unwrap().parts.code_view.wraps.is_on()
     });

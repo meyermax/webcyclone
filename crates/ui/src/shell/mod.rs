@@ -502,6 +502,19 @@ fn run_of_the_bar(s: &State, command: &str) {
 /// The context keys of the place with the focus: the main window, and the tool window with what is selected in it, or the
 /// editor with the language of its document. The editors without a document are no editor tab (`keymap.wit`).
 pub fn context_keys(s: &State) -> ContextKeys {
+    let mut keys = keys_of_the_focus(s);
+    let debugger = &s.editor.parts.debugger;
+    if debugger.is_debugged {
+        let how = match debugger.stands() {
+            true => key_contexts::STANDS,
+            false => key_contexts::RUNS,
+        };
+        keys.set(key_contexts::DEBUGGER, how);
+    }
+    keys
+}
+
+fn keys_of_the_focus(s: &State) -> ContextKeys {
     if let Some(keys) = tool_windows::focused_context_keys(s) {
         return keys;
     }

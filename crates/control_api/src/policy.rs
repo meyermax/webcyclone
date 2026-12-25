@@ -170,6 +170,8 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
+const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
@@ -185,9 +187,14 @@ const RUN_IT_YOURSELF: &str =
 const BROWSER: &str = "opens a page in the browser of the person";
 const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
+const CHECKS: &str = "changes what is looked at before the commits of a person";
 const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
+
+/// What the commands of the debugger do.
+const BREAKPOINTS: &str = "changes the breakpoints of the person";
+const DEBUGS: &str = "works with the program that the person debugs";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -506,6 +513,12 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    clipboard("git.copy-selected-path"),
+    clipboard("git.copy-selected-relative-path"),
+    clipboard("git.copy-as-patch"),
+    clipboard("git.copy-patch-of-file"),
+    clipboard("git.copy-patch-of-commit"),
+    clipboard("git.apply-patch-from-clipboard"),
     // What is compared with the clipboard (U19, docs/decisions/0193).
     clipboard("git.compare-with-clipboard"),
     clipboard("git.diff-paste"),
@@ -658,6 +671,25 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The breakpoints of the person and the program that they debug (docs/decisions/0203).
+    asks("debugger.toggle-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-temporary-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
+    asks("debugger.add-conditional-breakpoint", TYPE, ASK),
+    asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),
+    asks("debugger.set-condition", BREAKPOINTS, ASK),
+    asks("debugger.set-expression", BREAKPOINTS, ASK),
+    asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),
+    asks("debugger.stop", DEBUGS, ASK),
+    asks("debugger.resume", DEBUGS, ASK),
+    asks("debugger.pause", DEBUGS, ASK),
+    asks("debugger.step-over", DEBUGS, ASK),
+    asks("debugger.step-into", DEBUGS, ASK),
+    asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(
@@ -705,6 +737,64 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "look for the notes with a search in the files",
     ),
+    // The routes of the servers (R29, docs/decisions/0205).
+    asks(
+        "endpoints.filter",
+        CHOOSE,
+        "look for the routes with a search in the files",
+    ),
+    asks(
+        "endpoints.new-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    asks(
+        "endpoints.open-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    clipboard("endpoints.copy-path"),
+    // Docker (R31, docs/decisions/0205).
+    person(
+        "docker.build-image",
+        "runs the instructions of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.compose-up",
+        "runs the services of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.start", "starts a container", RUN_IT_YOURSELF),
+    person("docker.stop", "stops a container", RUN_IT_YOURSELF),
+    person(
+        "docker.restart",
+        "starts a container again",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.open-terminal",
+        "opens a terminal in a container",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.delete", "deletes from Docker", RUN_IT_YOURSELF),
+    person("docker.delete-now", "deletes from Docker", RUN_IT_YOURSELF),
+    asks(
+        "docker.show-log",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.inspect",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.open-in-browser",
+        "opens the browser of the person",
+        ASK,
+    ),
+    clipboard("docker.copy-name"),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",
@@ -992,6 +1082,21 @@ pub const CLOSED: &[Closed] = &[
     ),
     clipboard("git.branch-copy-name"),
     asks(
+        "git.new-branch-only",
+        TYPE,
+        "git.create-branch with `text`, the name, and `stay`, any text",
+    ),
+    asks(
+        "git.clean-up-branches",
+        CHOOSE,
+        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
+    ),
+    asks(
+        "git.delete-merged-branches",
+        "asks the person to confirm that the merged branches are deleted",
+        "git.delete-branch with `branch`, one after another",
+    ),
+    asks(
         "git.branch-tracked",
         CHOOSE,
         "git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none",
@@ -1173,7 +1278,7 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks(
         "git.stash-drop",
-        "asks the person to confirm that a stash is dropped for good",
+        "asks the person to confirm that a stash is dropped",
         ASK,
     ),
     // The window Commit and its shelf (UI-27, docs/decisions/0153): what rewrites the files or drops an entry is asked;
@@ -1190,14 +1295,146 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "git.rollback-chosen",
+        "rolls back the files a person checked in the window Commit",
+        ASK,
+    ),
+    asks(
+        "git.delete-selected",
+        "asks the person to confirm that files go to the Trash",
+        ASK,
+    ),
+    // Add of what the repository ignores is a question (G6).
+    asks(
+        "git.add-file",
+        "adds new files to git, and asks the person about the ones the repository ignores",
+        "run git add in a terminal",
+    ),
+    asks(
+        "git.add-selected",
+        "adds the files a person selected in the window Commit, and asks about the ones the repository ignores",
+        "run git add in a terminal",
+    ),
+    // The message of a commit and its hooks (G7).
+    asks(
+        "git.message-history",
+        CHOOSE,
+        "git.use-message with `text`, the message",
+    ),
+    asks(
+        "git.amend-earlier",
+        CHOOSE,
+        "git.amend-this with `commit`, its id",
+    ),
+    asks(
+        "git.toggle-hooks",
+        "turns off the hooks that check the commits of a person",
+        ASK,
+    ),
+    // The checks before a commit (G40).
+    asks("git.check-imports", CHECKS, ASK),
+    asks("git.check-format", CHECKS, ASK),
+    asks("git.check-errors", CHECKS, ASK),
+    asks("git.check-notes", CHECKS, ASK),
+    asks(
+        "git.commit-anyway",
+        "commits what the checks of a person held back",
+        "put right what the window Commit says, then git.commit",
+    ),
+    asks(
+        "git.commit-prepared",
+        "is the answer of WebCyclone to its own question about the files of a commit",
+        "git.commit",
+    ),
+    asks(
         "git.drop-shelved",
-        "asks the person to confirm that shelved changes are dropped for good",
+        "asks the person to confirm that shelved changes are dropped",
         ASK,
     ),
     asks(
         "git.shelve",
         "shelves the files a person checked in the window Commit, or opens a field where a person types the message",
         "git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line",
+    ),
+    // The shelf and the options of the stash (G41).
+    asks(
+        "git.save-to-shelf",
+        "copies the files a person checked in the window Commit, or opens a field where a person types the name",
+        "git.save-to-shelf-as with `text`, the name, and `tracked` and `untracked`, the paths of the repository one a line",
+    ),
+    asks(
+        "git.rename-shelved",
+        TYPE,
+        "git.rename-shelved-to with `text`, the name, and `stash`, its id",
+    ),
+    asks(
+        "git.branch-from-shelved",
+        TYPE,
+        "git.branch-from-stash with `text`, the name of the branch, and `stash`, its id",
+    ),
+    asks(
+        "git.drop-unshelved",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.clear-stashes",
+        "asks the person to confirm that stashes are dropped",
+        ASK,
+    ),
+    asks(
+        "git.stash-with-untracked",
+        TYPE,
+        "git.stash-create with `text`, the message, and `untracked`, true",
+    ),
+    asks(
+        "git.stash-keep-index",
+        TYPE,
+        "git.stash-create with `text`, the message, and `keep-index`, true",
+    ),
+    // The changelists (G37).
+    asks(
+        "git.new-changelist",
+        TYPE,
+        "git.create-changelist with `text`, the name, and `paths`, one a line",
+    ),
+    asks(
+        "git.edit-changelist",
+        TYPE,
+        "git.rename-changelist with `text`, the name, and `list`, its number",
+    ),
+    asks(
+        "git.move-to-changelist",
+        CHOOSE,
+        "git.move-files-to-changelist with `list`, its number, and `paths`, one a line",
+    ),
+    // The patches (G42).
+    asks("git.create-patch", TYPE, "run git diff in a terminal"),
+    asks(
+        "git.create-patch-of-file",
+        TYPE,
+        "run git diff in a terminal",
+    ),
+    asks(
+        "git.create-patch-of-commit",
+        TYPE,
+        "run git format-patch in a terminal",
+    ),
+    asks(
+        "git.create-patch-as",
+        "writes a file where a person said",
+        "run git diff in a terminal",
+    ),
+    asks("git.apply-patch", TYPE, "run git apply in a terminal"),
+    asks(
+        "git.apply-patch-from",
+        CHOOSE,
+        "run git apply in a terminal",
+    ),
+    asks(
+        "git.apply-chosen-patch",
+        "applies the files of a patch that a person checked",
+        "run git apply in a terminal",
     ),
     asks(
         "git.cancel",
@@ -1471,6 +1708,27 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "settings.set with `editor.file-types`",
     ),
+    // --- The part `http` (R27).
+    person("editor.http-send", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    person("editor.http-send-all", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    asks("editor.http-cancel", "ends the requests of the person", ASK),
+    asks("editor.http-environment", CHOOSE, ASK),
+    asks(
+        "editor.http-open-body",
+        "opens what a server answered the person",
+        ASK,
+    ),
+    clipboard("editor.http-copy-as-curl"),
+    asks(
+        "editor.http-import-postman",
+        "makes files for the person out of the ones of Postman",
+        ASK,
+    ),
+    asks(
+        "editor.http-new-file",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
     // --- The part `menu`.
     clipboard("editor.copy-files"),
     clipboard("editor.copy-path"),
@@ -1521,6 +1779,11 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.reformat-files",
         CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.prepare-files",
+        "puts the files of a commit in order when the window Commit asks for it",
         "editor.open-file with the `path` of a file, then editor.reformat",
     ),
     asks(
