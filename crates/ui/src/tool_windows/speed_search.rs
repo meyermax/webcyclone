@@ -362,11 +362,12 @@ mod tests {
     #[test]
     fn u6_a_long_name_is_looked_at_up_to_a_limit() {
         let name = format!("{}яb", "я".repeat(NAME_LIMIT - 1));
-        assert_eq!(found("я", &name), Some(vec![0..2]));
+        let one = |range: Range<usize>| Some(Vec::from([range]));
+        assert_eq!(found("я", &name), one(0..2));
         assert_eq!(found("b", &name), None);
         let whole = "я".repeat(TYPED_LIMIT);
-        assert_eq!(found(&whole, &name), Some(vec![0..2 * TYPED_LIMIT]));
+        assert_eq!(found(&whole, &name), one(0..2 * TYPED_LIMIT));
         let last = format!("{}b{}", "-".repeat(NAME_LIMIT - 1), "я");
-        assert_eq!(found("b", &last), Some(vec![NAME_LIMIT - 1..NAME_LIMIT]));
+        assert_eq!(found("b", &last), one(NAME_LIMIT - 1..NAME_LIMIT));
     }
 }

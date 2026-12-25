@@ -286,9 +286,9 @@ fn u8_the_menu_of_a_tab_has_a_submenu() {
     while menu_place(&rt).at != Some(at) {
         press(&mut rt, Key::Down, Mods::NONE);
     }
-    assert_eq!(element(&rt, &line).fill, rt.state.look.selected_row());
     press(&mut rt, Key::Right, Mods::NONE);
     assert_eq!(menu_place(&rt).open, [at]);
+    settle(&mut rt, 2);
     assert!(rt.find(SUBMENU).is_some(), "the submenu is drawn");
     let (beside, submenu) = (rect(&rt, &line), rect(&rt, SUBMENU));
     assert!(

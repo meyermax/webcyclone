@@ -138,6 +138,7 @@ pub(super) const WHOSE: Whose = Whose {
         }
     },
     close,
+    is_modal: true,
 };
 
 /// What the open list is about.

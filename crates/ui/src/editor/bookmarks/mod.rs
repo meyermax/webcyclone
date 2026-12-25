@@ -16,6 +16,7 @@ use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Argument,
     errors::ApiError,
+    languages::Location,
     pick_lists::PickAnchor,
     storage::Store,
     text::Position,
@@ -412,6 +413,21 @@ pub(super) fn tooltip_of(bookmark: &model::Bookmark) -> String {
         true => name,
         false => format!("{name}: {}", bookmark.description),
     }
+}
+
+/// The place of the selected bookmark, of a file its first one in the list: its code is shown beside the list.
+pub fn selected_place(s: &State) -> Option<Location> {
+    let node = Node::of(&s.tool_windows.selected_node(plugin::WINDOW)?)?;
+    let bookmarks = s.project.as_ref()?.bookmarks.bookmarks.lock();
+    let bookmark = match node {
+        Node::Bookmark(id) => bookmarks.get(id),
+        Node::File(list, path) => {
+            let mut all = bookmarks.list(list)?.bookmarks.iter();
+            all.find(|bookmark| bookmark.path == path)
+        }
+        Node::List(_) => None,
+    };
+    bookmark.map(plugin::place_of)
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ use rune::Tx;
 use webcyclone_core::api::{
     documents::{DocumentEdits, Documents as _},
     errors::ApiError,
+    languages::Location,
     positions::Lines,
     text::TextEdit as Edit,
 };
@@ -52,7 +53,7 @@ pub struct Shift {
 
 impl Shift {
     /// Moves a place of the file.
-    pub fn moves(&self, place: &mut webcyclone_core::api::languages::Location) {
+    pub fn moves(&self, place: &mut Location) {
         if place.path != self.path || place.range.start.line <= self.line {
             return;
         }
@@ -116,6 +117,15 @@ impl Preview {
         }
     }
 
+    /// The place of the row that is selected moved with what the person types here: it is the same place, and the caret
+    /// stays where they type.
+    pub(super) fn follow_the_row(&mut self, place: &Location) {
+        let is_there = matches!(&self.shown, Shown::File(file) if file.path == place.path);
+        if is_there && self.is_focused() {
+            self.wanted = Some(place.clone());
+        }
+    }
+
     /// The end of the last write, for who reads the files.
     pub fn written(&self) -> Option<Receiver<()>> {
         self.editing.as_ref()?.written.clone()
@@ -141,15 +151,18 @@ impl Preview {
         let (ends, written) = async_channel::bounded::<()>(1);
         editing.written = Some(written);
         let messages = project.messages.clone();
+        let (bookmarks, text) = (project.bookmarks.bookmarks.clone(), file.text.clone());
         editing.writing = Some(answer_of(project, bell, async move {
             if let Some(last) = last {
                 // It is never sent to: this is the end of the write before.
                 let _ = last.recv().await;
             }
-            let written = write(&files, path, &before, edit).await;
-            // The list may be gone: the person hears of it anyway.
-            if let Err(error) = &written {
-                messages.command_failed(error.clone());
+            let written = write(&files, path.clone(), &before, edit.clone()).await;
+            match &written {
+                // No document tells the bookmarks of it.
+                Ok(()) => bookmarks.lock().written(&path, &edit, &text),
+                // The list may be gone: the person hears of it anyway.
+                Err(error) => messages.command_failed(error.clone()),
             }
             drop(ends);
             written
