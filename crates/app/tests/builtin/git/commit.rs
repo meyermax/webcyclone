@@ -82,13 +82,13 @@ fn leave_out(running: &Running, path: &str, groups: &[usize]) {
 }
 
 /// Types the message and runs the command; what the window says then.
-fn commit(running: &Running, message: &str, command: &str) -> Option<Said> {
+pub(super) fn commit(running: &Running, message: &str, command: &str) -> Option<Said> {
     running.git.commit().set_message(message.into());
     running.command(command, Vec::new()).unwrap();
     running.git.commit().lock().said.clone()
 }
 
-fn refused(said: Option<Said>) -> webcyclone_builtin_git::failure::Failure {
+pub(super) fn refused(said: Option<Said>) -> webcyclone_builtin_git::failure::Failure {
     match said {
         Some(Said::Refused(failure)) => failure,
         other => panic!("refused, not {other:?}"),

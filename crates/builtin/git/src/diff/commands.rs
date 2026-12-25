@@ -12,7 +12,8 @@
 //!   where the focus is in a tab of a difference (`view == git.diff`);
 //! - `git.diff-jump-to-source`, `git.diff-collapse-unchanged` there too, `git.diff-previous-file` and
 //!   `git.diff-next-file` in a tab opened from a list that has a file before or after the shown one (UI-28,
-//!   docs/decisions/0154).
+//!   docs/decisions/0154);
+//! - `git.diff-by-lines` in a tab of a commit: a flag for each line of the groups (G5, docs/decisions/0196).
 
 use std::sync::atomic::Ordering;
 
@@ -42,6 +43,10 @@ const UNIFIED: &str = "unified";
 pub const DIFF_UNCHANGED: &str = "diff.unchanged";
 const COLLAPSED: &str = "collapsed";
 const EXPANDED: &str = "expanded";
+/// The key of the flags of the lines in the same store, and its values (G5).
+pub const DIFF_INCLUDES: &str = "diff.includes";
+const LINES: &str = "lines";
+const CHUNKS: &str = "chunks";
 
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
@@ -75,6 +80,10 @@ pub const JUMP_TO_SOURCE: &str = "git.diff-jump-to-source";
 pub const PREVIOUS_FILE: &str = "git.diff-previous-file";
 pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
+/// Split Chunks into Smaller Parts (G5).
+pub const BY_LINES: &str = "git.diff-by-lines";
+/// The key a tab of a commit puts into its key context.
+pub const OF_A_COMMIT: &str = "git-diff-of-commit";
 /// The keys a tab of a difference opened from a list puts into its key context while there is a file before, or
 /// after, the one it shows.
 pub const HAS_PREVIOUS_FILE: &str = "git-diff-previous-file";
@@ -90,6 +99,7 @@ const IN_A_DIFF: &str = "view == git.diff";
 /// With a file before the one shown, or after it.
 const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
+const IN_A_TAB_OF_A_COMMIT: &str = "view == git.diff && git-diff-of-commit";
 
 /// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
 const PATH: &str = "path";
@@ -190,6 +200,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Some(IN_A_DIFF),
         )
         .into(),
+        command(
+            BY_LINES,
+            "commands.diff-by-lines",
+            Some(IN_A_TAB_OF_A_COMMIT),
+        )
+        .into(),
         // An open difference reads its document again when it changes: every language.
         DocumentListener {
             languages: Vec::new(),
@@ -264,6 +280,26 @@ impl Git {
             .host
             .storage
             .set(Store::Global, DIFF_UNCHANGED.into(), Some(unchanged.into()));
+    }
+
+    /// Whether the lines of a tab of a commit have a flag each, as the layout is kept (G5): not when nothing was chosen.
+    pub fn diffs_are_by_lines(&self) -> bool {
+        match self.host.storage.get(Store::Global, DIFF_INCLUDES.into()) {
+            Ok(Some(includes)) => includes == LINES,
+            Ok(None) => false,
+            Err(_) => self.by_lines.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Split Chunks into Smaller Parts was turned on or off: for this run and the next ones.
+    pub fn set_diffs_by_lines(&self, by_lines: bool) {
+        self.by_lines.store(by_lines, Ordering::SeqCst);
+        let includes = match by_lines {
+            true => LINES,
+            false => CHUNKS,
+        };
+        let storage = &self.host.storage;
+        let _ = storage.set(Store::Global, DIFF_INCLUDES.into(), Some(includes.into()));
     }
 
     /// The switch chose: for this run and the next ones.
@@ -384,7 +420,7 @@ impl Git {
             }
             // What a tab does, when another plugin runs it: the window of the tab does it.
             NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
-            | JUMP_TO_SOURCE | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED => {
+            | JUMP_TO_SOURCE | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED | BY_LINES => {
                 match &self.main_thread {
                     Some(main_thread) => main_thread.run(command.to_owned(), args).await,
                     None => Err(no_views(command)),

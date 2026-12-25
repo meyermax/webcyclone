@@ -169,6 +169,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
+        by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
         main_thread,
@@ -302,6 +303,8 @@ pub struct Git {
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
     collapsed: AtomicBool,
+    /// The lines of a tab of a commit have a flag each: what the last switch chose (G5).
+    by_lines: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
