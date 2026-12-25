@@ -35,24 +35,24 @@ use crate::{
 };
 
 const VCS: &str = "samplevcs.repository";
-const BEFORE: &str = "import b\nimport a\nlet x=1\n";
-const FORMATTED: &str = "import b\nimport a\nlet x = 1\n";
+pub(super) const BEFORE: &str = "import b\nimport a\nlet x=1\n";
+pub(super) const FORMATTED: &str = "import b\nimport a\nlet x = 1\n";
 const ORGANIZED: &str = "import a\nimport b\nlet x=1\n";
-const BOTH: &str = "import a\nimport b\nlet x = 1\n";
+pub(super) const BOTH: &str = "import a\nimport b\nlet x = 1\n";
 
 /// The files with the text, and others that nobody formats.
 const FILES: [&str; 4] = ["src/a.ts", "src/b.ts", "src/deep/c.ts", "lib/d.ts"];
 const OTHERS: [&str; 2] = ["src/node_modules/e.ts", "src/notes.txt"];
 
-struct Desk {
-    project: TestProject,
-    rt: Runtime<State>,
-    language: Arc<SampleLanguage>,
+pub(super) struct Desk {
+    pub(super) project: TestProject,
+    pub(super) rt: Runtime<State>,
+    pub(super) language: Arc<SampleLanguage>,
 }
 
 impl Desk {
     /// The files of the project; `src/a.ts` has a tab. The provider formats every text the same way.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let project = TestProject::new();
         let files = FILES.iter().skip(1).chain(&OTHERS);
         let project = files.fold(project, |project, path| project.file(path, BEFORE));
@@ -108,7 +108,7 @@ impl Desk {
         element(&self.rt, key).test_id.as_deref() == Some(CHECKED)
     }
 
-    fn on_disk(&self, path: &str) -> String {
+    pub(super) fn on_disk(&self, path: &str) -> String {
         std::fs::read_to_string(self.project.root().join(path)).unwrap()
     }
 
@@ -119,14 +119,14 @@ impl Desk {
     }
 
     /// The documents that the providers take for open ones.
-    fn known(&self) -> Vec<String> {
+    pub(super) fn known(&self) -> Vec<String> {
         let link = self.rt.state.editor.link.as_ref().expect("a project");
         let documents = link.store.documents().into_iter();
         documents.map(|document| document.path).collect()
     }
 
     /// The questions about the format and the imports, without their order: several files are asked about at once.
-    fn asked(&self) -> Vec<String> {
+    pub(super) fn asked(&self) -> Vec<String> {
         let asked = self.language.asked().into_iter();
         let mut asked: Vec<String> = asked
             .filter(|question| {

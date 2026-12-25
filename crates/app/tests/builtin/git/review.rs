@@ -650,7 +650,11 @@ fn git2_a_commit_during_a_bisect_commits_what_is_chosen() {
     let running = start_on(&fixture, &root);
     changes_become(&running, &["a.txt Modified", "fix.txt Added"]);
     running.git.commit().toggle("file:a.txt");
+    // A bisect is on no branch: the person is told once that the commit would be easy to lose (G40, GT-54).
     let said = commit(&running, "fix");
+    assert!(matches!(said, Some(Said::Refused(_))), "{said:?}");
+    running.command("git.commit-anyway", Vec::new()).unwrap();
+    let said = running.git.commit().lock().said.clone();
     assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
     assert_eq!(
         fixture.git(&root, &["show", "--name-only", "--format=", "HEAD"]),
