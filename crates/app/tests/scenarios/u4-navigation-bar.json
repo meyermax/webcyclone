@@ -1,0 +1,5 @@
+[
+  {"t": 0.60, "type": "key", "name": "Up", "cmd": true},
+  {"t": 1.20, "type": "key", "name": "Down"},
+  {"t": 2.00, "type": "mark", "name": "the files of the directory"}
+]

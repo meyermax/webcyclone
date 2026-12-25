@@ -389,7 +389,7 @@ fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
 
 /// The items of the menu for the selected element: the ones of the catalog, a line between two groups, and the submenus. A
 /// command that takes the element is inactive without one, as a button of the title is.
-fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
+pub(crate) fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
