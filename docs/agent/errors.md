@@ -4,7 +4,7 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 350 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 351 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
 Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `debugger`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `packages`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
@@ -199,6 +199,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `git.binary`: the file is binary, so git has no lines of history for it. Fix: name a text file.
 - `git.blame-failed`: git could not give the history of the lines of the file. Fix: read the message of git; check the repository with git yourself.
 - `git.changed-meanwhile`: the file changed after the view of changes read it, so nothing was reverted. Fix: look at the file again and run the command again.
+- `git.no-conflict`: git keeps no conflict of the file, so there is nothing to merge in the window of a merge. Fix: look for marks of a conflict in the file itself.
 - `git.no-repository`: the project is not in a repository of git, or the repository is gone. Fix: run the command in a project with a repository of git.
 - `git.no-views`: this build of WebCyclone has no views of the built-in plugin git. Fix: report it: it is a mistake of WebCyclone.
 - `git.no-working-file`: Jump to Source of a difference found no file of the project in the working tree for its side. Fix: the file was deleted or is outside of the project: open the revision with git yourself.

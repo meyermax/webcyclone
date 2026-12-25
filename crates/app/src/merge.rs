@@ -54,6 +54,21 @@ impl Merge {
         written.map_err(|error| failed(error.to_string()))
     }
 
+    /// Whether git itself keeps a conflict of the result, as it does while `git mergetool` runs the command: then the
+    /// window of a merge has both sides and their base out of the index.
+    pub fn is_in_conflict(&self) -> bool {
+        let result = Path::new(&self.result);
+        let (Some(folder), Some(name)) = (result.parent(), result.file_name()) else {
+            return false;
+        };
+        let mut git = Command::new("git");
+        git.current_dir(folder)
+            .args(["ls-files", "--unmerged", "-z", "--"])
+            .arg(name);
+        git.output()
+            .is_ok_and(|listed| listed.status.success() && !listed.stdout.is_empty())
+    }
+
     /// The line of the first mark of a conflict in the result, from one.
     pub fn first_conflict(&self) -> Option<u32> {
         let result = std::fs::read(&self.result).ok()?;
@@ -111,6 +126,35 @@ mod tests {
         let ours = "ONE\ntwo\nthree\nfour\nFIVE\n";
         assert_eq!(std::fs::read_to_string(&merge.result).unwrap(), ours);
         assert_eq!(merge.first_conflict(), None);
+    }
+
+    /// U49, G21: git keeps a conflict of the result only in its own repository, for the file that it could not merge.
+    #[test]
+    fn u49_g21_whether_git_keeps_the_conflict() {
+        let dir = written(&[("out.ts", "one\n"), ("same.ts", "one\n")]);
+        let git = |args: &[&str]| {
+            let mut git = Command::new("git");
+            git.current_dir(dir.path()).env("HOME", dir.path());
+            git.env("GIT_CONFIG_NOSYSTEM", "1");
+            let identity = ["-c", "user.name=Anna", "-c", "user.email=anna@example.org"];
+            git.args(identity).args(args).output().unwrap()
+        };
+        let mut merge = merge(dir.path(), false);
+        assert!(!merge.is_in_conflict(), "no repository");
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "first"]);
+        git(&["switch", "-q", "-c", "topic"]);
+        for (branch, text) in [("topic", "two\n"), ("main", "three\n")] {
+            git(&["switch", "-q", branch]);
+            std::fs::write(dir.path().join("out.ts"), text).unwrap();
+            git(&["commit", "-q", "-am", branch]);
+        }
+        assert!(!merge.is_in_conflict());
+        assert!(!git(&["merge", "-q", "topic"]).status.success());
+        assert!(merge.is_in_conflict());
+        merge.result = dir.path().join("same.ts").to_str().unwrap().into();
+        assert!(!merge.is_in_conflict());
     }
 
     /// U49: the sides of a file that both of them added have no base.
