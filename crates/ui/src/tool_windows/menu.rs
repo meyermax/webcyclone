@@ -16,8 +16,6 @@ use webcyclone_core::{
         commands::Command,
         manifest::Contribution,
         menus::{Menu, TitleItem},
-        settings::Settings as _,
-        values::Value,
     },
 };
 use webcyclone_view_api::MenuLine as ViewMenuLine;
