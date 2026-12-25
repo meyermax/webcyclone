@@ -258,6 +258,12 @@ pub fn root(id: &str, value: &Value) -> TreeNode {
     }
 }
 
+/// Whether an expression only names a value: `order.items`. Another one may change something.
+pub fn is_a_way(expression: &str) -> bool {
+    let mut signs = expression.chars();
+    signs.all(|sign| sign.is_alphanumeric() || matches!(sign, '_' | '$' | '.'))
+}
+
 /// Works an expression out in the call that the person looks at: the value, or why there is none, has the node from then
 /// on. `None`: nothing stands.
 pub async fn evaluate(
@@ -272,9 +278,7 @@ pub async fn evaluate(
         .session
         .evaluate(&at.thread, frame, expression, manner)
         .await;
-    let is_a_way = expression
-        .chars()
-        .all(|sign| sign.is_alphanumeric() || matches!(sign, '_' | '$' | '.'));
+    let is_a_way = is_a_way(expression);
     let value = |value: Remote| Value {
         name: expression.split_whitespace().collect::<Vec<_>>().join(" "),
         value,

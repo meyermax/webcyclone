@@ -187,6 +187,11 @@ pub(super) fn ask_for(
             within: (!is_asked).then_some(BY_ITSELF),
         };
         let value = variables::evaluate(&parts.looking, QUICK, &code, manner).await;
+        if is_asked && !variables::is_a_way(&code) {
+            parts.looking.forget();
+            // A window that was never shown has nothing to read again.
+            let _ = parts.host.tool_windows.refresh(plugin::WINDOW.into(), None);
+        }
         if let Some(value) = value {
             let what = What::Value(value);
             let _ = sender.try_send(Said { number, what });
