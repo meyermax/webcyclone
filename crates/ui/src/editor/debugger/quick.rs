@@ -286,7 +286,7 @@ fn toggle(s: &mut State, node: &str) {
 }
 
 /// The arrows go through the popup that the person asked for, as through a tree.
-pub(super) fn key(s: &mut State, event: &KeyEvent) -> bool {
+pub(in crate::editor) fn key(s: &mut State, event: &KeyEvent) -> bool {
     let is_asked = s
         .editor
         .language
