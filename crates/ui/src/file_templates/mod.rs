@@ -6,6 +6,7 @@
 //! files are there, every one or none, and the first of them opens.
 
 mod fill;
+mod nest;
 pub mod store;
 
 use std::{path::Path, sync::Arc};
@@ -17,13 +18,16 @@ use webcyclone_core::{
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
         dialogs::TextPrompt,
+        documents::DocumentEdits,
         errors::ApiError,
         icons::{ActionIcon, Icon},
         manifest::{Contribution, Manifest, StringResource},
         menus::{Menu, MenuItem},
         pick_list_handler::PickListHandler,
         pick_lists::{PickAnchor, PickItem, PickList},
+        positions,
         search::CommandTarget,
+        text::{Range, TextEdit},
         texts::{Label, Message},
         values::{Value, ValueKind},
     },
@@ -366,7 +370,7 @@ impl Handler {
         if !is_a_path(chosen.typed) {
             return name_again(message("file_templates.no_name"));
         }
-        let Some(template) = self.templates.find(chosen.template) else {
+        let Some(template) = self.template(chosen.template, chosen.directory) else {
             return Err(no_template(MAKE, chosen.template));
         };
         let files = self.texts(&template)?;
@@ -400,7 +404,12 @@ impl Handler {
             return self.ask(VALUE, "", Some(says), &chosen, Some(variable));
         }
         let mut made = Vec::new();
+        let is_own = template.files.iter().all(|file| file.text.is_some());
+        let of_its_name = directory.rsplit('/').next() == Some(&*values.fill("${NAME_KEBAB}"));
         for (makes, text) in &files {
+            // In the directory of its name a part of NestJS needs no other one.
+            let flat = makes.strip_prefix("${NAME_KEBAB}/");
+            let makes = flat.filter(|_| is_own && of_its_name).unwrap_or(makes);
             let path = values.fill(makes);
             if !is_a_path(&path) {
                 let says = message("file_templates.no_path").with("path", path);
@@ -410,15 +419,67 @@ impl Handler {
         }
         let (paths, calls) = (&self.parts.paths, &self.parts.calls);
         match make_files(paths, calls, MAKE, made).await {
-            Ok(names) => match names.into_iter().next() {
-                Some(first) => self.open(&first),
-                None => Ok(()),
-            },
+            Ok(names) => {
+                if is_own {
+                    self.wire(&template.name, &values, &names).await;
+                }
+                match names.first() {
+                    Some(first) => self.open(first),
+                    None => Ok(()),
+                }
+            }
             Err(error) if error.code == ErrorCode::EditorExists.as_str() => {
                 name_again(message("file_templates.is_taken"))
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// A template of the person, of the project, or of WebCyclone for the directory.
+    fn template(&self, name: &str, directory: &str) -> Option<Template> {
+        self.templates.find(name).or_else(|| {
+            let mut own = self.own(directory).into_iter();
+            own.find(|template| template.name == name)
+        })
+    }
+
+    /// The templates of WebCyclone for a directory (L19).
+    fn own(&self, directory: &str) -> Vec<Template> {
+        let root = self.parts.paths.root();
+        nest::templates(&root.join(directory), root)
+    }
+
+    /// A new class of NestJS becomes a part of the nearest module. What does not fit is left to the person: the files are
+    /// there.
+    async fn wire(&self, template: &str, values: &Values, made: &[String]) {
+        let (pascal, kebab) = (values.fill("${NAME_PASCAL}"), values.fill("${NAME_KEBAB}"));
+        let Some(part) = nest::part_of(template, &pascal, &kebab, made) else {
+            return;
+        };
+        let Some(module) = nest::module_above(&part, made, self.parts.paths.root()) else {
+            return;
+        };
+        let documents = &self.parts.host.documents;
+        let Ok(text) = documents.read(module.clone()).await else {
+            return;
+        };
+        let Some(edits) = nest::with_a_part(&text, &module, &part) else {
+            return;
+        };
+        let place = |at: usize| positions::position(&text, at);
+        let edits = edits.into_iter().map(|(range, new_text)| TextEdit {
+            range: Range {
+                start: place(range.start),
+                end: place(range.end),
+            },
+            new_text,
+        });
+        let edits = DocumentEdits {
+            path: module,
+            version: None,
+            edits: edits.collect(),
+        };
+        let _ = documents.apply(vec![edits]).await;
     }
 
     /// What the files of a template make: their paths and texts, with the includes and before the variables.
@@ -432,6 +493,9 @@ impl Handler {
                     "change the file with File Templates…",
                 )
             };
+            if let Some(text) = file.text {
+                return Ok((file.makes.clone(), text.to_owned()));
+            }
             let text = store::read(&file.file)
                 .map_err(|error| unreadable(format!("the template cannot be read: {error}")))?;
             let text = with_includes(&text, &|name| self.templates.include(name))
@@ -503,7 +567,14 @@ impl Handler {
     }
 
     fn templates(&self, directory: &str) -> Vec<PickItem> {
-        let all = self.templates.all().into_iter().map(|template| {
+        let mut all = self.templates.all();
+        // The ones of the person and of the project come first, also under the same name.
+        let own = self.own(directory).into_iter();
+        let own: Vec<Template> = own
+            .filter(|own| all.iter().all(|template| template.name != own.name))
+            .collect();
+        all.extend(own);
+        let all = all.into_iter().map(|template| {
             let makes: Vec<&str> = template.files.iter().map(|file| &*file.makes).collect();
             PickItem {
                 detail: Some(makes.join(", ")),
