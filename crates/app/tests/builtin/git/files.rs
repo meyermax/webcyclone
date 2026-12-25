@@ -35,7 +35,8 @@ fn started(fixture: &Fixture, root: &std::path::Path) -> Running {
         &running,
         &[
             "a.txt Modified",
-            "new/ Untracked",
+            "new/deep/x.txt Untracked",
+            "new/y.txt Untracked",
             "src/b.txt Modified",
             "src/n.txt Untracked",
         ],
@@ -104,7 +105,7 @@ fn g4_gt32_commit_file_chooses_only_the_changes_of_these_files() {
     running.command(COMMIT, vec![of_a_tab]).unwrap();
     assert_eq!(chosen(&running), ["src/b.txt"]);
     running.command(COMMIT, row("")).unwrap();
-    assert_eq!(chosen(&running).len(), 4);
+    assert_eq!(chosen(&running).len(), 5);
 }
 
 /// GT-32: during a merge git commits every tracked change: the window opens, and only a file that is not in git is chosen
@@ -137,7 +138,8 @@ fn g4_ui71_add_takes_the_new_files_only() {
         &running,
         &[
             "a.txt Modified",
-            "new/ Untracked",
+            "new/deep/x.txt Untracked",
+            "new/y.txt Untracked",
             "src/[bn].txt Untracked",
             "src/b.txt Modified",
             "src/n.txt Untracked",

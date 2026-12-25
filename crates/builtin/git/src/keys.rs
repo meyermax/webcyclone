@@ -13,14 +13,16 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree, branch_list, branch_options,
-    commit::commands as commit,
+    commit::{checks, choosing, commands as commit, form, lists, message, selected},
     confirm, conflicts, delete,
     diff::{commands as diff, compare},
     files, history,
     log::commands as log,
     merge::commands as merge,
+    patch,
     push::commands as push,
     review::commands as review,
+    shelf::commands as shelf,
     smart, stash,
     tasks::commands as tasks,
 };
@@ -39,9 +41,14 @@ const IN_THE_COMMIT_WINDOW: &str =
 const IN_THE_CHANGES: &str = "tool-window == git.commit-window && tool-window-tab == commit && git-changes && !editor && !view";
 /// The rows of the window Project.
 const IN_THE_PROJECT: &str = "tool-window == project-tree.project && !editor && !view";
+/// The text of an editor and the rows of the window Project.
+const ON_FILES: &str = "!view && (editor || tool-window == project-tree.project)";
 /// The tab Commit, the field of the message too.
 const IN_THE_COMMIT_TAB: &str =
     "tool-window == git.commit-window && tool-window-tab == commit && !editor && !view";
+/// Everywhere else.
+const NOT_IN_THE_COMMIT_TAB: &str =
+    "tool-window != git.commit-window || tool-window-tab != commit || editor || view";
 /// The list of the tab Shelf.
 const IN_THE_SHELF: &str =
     "tool-window == git.commit-window && tool-window-tab == shelf && git-shelf && !editor && !view";
@@ -65,6 +72,7 @@ pub const WRITES: &[&str] = &[
     actions::FETCH,
     actions::NEW_BRANCH,
     actions::CREATE_BRANCH,
+    actions::NEW_BRANCH_ONLY,
     actions::CHECKOUT,
     actions::DELETE_BRANCH,
     actions::MERGE,
@@ -142,6 +150,33 @@ pub const WRITES: &[&str] = &[
     // Git ▸ of a file (G4, docs/decisions/0196).
     files::ADD,
     files::ROLLBACK,
+    // The new files (G6).
+    files::ADD_SELECTED,
+    files::ADD_IGNORED,
+    files::IGNORE,
+    files::IGNORE_SELECTED,
+    files::EXCLUDE,
+    files::EXCLUDE_SELECTED,
+    // The files of the window Commit (G38).
+    choosing::ROLL_BACK_CHOSEN,
+    selected::DELETE,
+    // What the checks before a commit refused (G40).
+    checks::ANYWAY,
+    // The shelf and the options of Stash Changes… (G41).
+    shelf::RESTORE,
+    shelf::WITH_INDEX,
+    shelf::BRANCH,
+    shelf::SAVE,
+    shelf::STASH_UNTRACKED,
+    shelf::STASH_KEEP_INDEX,
+    shelf::STASH_SILENTLY,
+    shelf::RENAME_TO,
+    shelf::BRANCH_TO,
+    shelf::SAVE_AS,
+    shelf::DROP_ALL,
+    // The patches (G42).
+    patch::CREATE_AS,
+    patch::APPLY_CHOSEN,
     // The page of a merge request (G28, docs/decisions/0200).
     review::CHECKOUT,
     review::SHOW_IN_LOG,
@@ -269,9 +304,45 @@ pub(crate) const KEYS: &[Keys] = &[
         None,
     ),
     keys(log::TOGGLE, "toolwindow.git", &["cmd-9"], &["alt-9"], None),
-    // The reference opens the window Commit with the focus in the message; the action of the plugin commits
-    // what is chosen, and with an empty message shows the window and says why (docs/decisions/0061).
-    keys(commit::COMMIT, "vcs.commit", &["cmd-k"], &["ctrl-k"], None),
+    // Commit… brings the person into the message, and the same keys commit from there (G7, docs/decisions/0196), as the
+    // keys of a dialog that say it is ready.
+    keys(
+        message::SHOW,
+        "vcs.commit",
+        &["cmd-k"],
+        &["ctrl-k"],
+        Some(NOT_IN_THE_COMMIT_TAB),
+    ),
+    keys(
+        commit::COMMIT,
+        "vcs.commit",
+        &["cmd-k", "cmd-enter"],
+        &["ctrl-k", "ctrl-enter"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    keys(
+        message::HISTORY,
+        "vcs.showMessageHistory",
+        &["ctrl-m"],
+        &["ctrl-m"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    // The reference has it at the wheel beside the message (G40); the data has no action for it.
+    keys(
+        checks::SHOW,
+        "Show Commit Options",
+        &["ctrl-o"],
+        &["alt-o"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    // The reference offers it among its quick fixes, with their keys (G39).
+    keys(
+        form::REFORMAT,
+        "editor.showIntentionActions",
+        &["alt-enter"],
+        &["alt-enter"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
     keys(
         commit::COMMIT_AND_PUSH,
         "vcs.commitAndPush",
@@ -415,6 +486,28 @@ pub(crate) const KEYS: &[Keys] = &[
         &["ctrl-alt-z"],
         Some(IN_THE_PROJECT),
     ),
+    // Add to VCS (G6, GT-29): the text, the rows of the window Project and the ones of the changes.
+    keys(
+        files::ADD,
+        "vcs.add",
+        &["alt-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(ON_FILES),
+    ),
+    keys(
+        files::ADD_SELECTED,
+        "vcs.add",
+        &["alt-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(IN_THE_CHANGES),
+    ),
+    keys(
+        commit::REFRESH,
+        "vcs.refreshStatuses",
+        &["cmd-r"],
+        &["ctrl-r"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
     // `vcs.shelveSilently`: in the window Commit, not in its shelf.
     keys(
         commit::SHELVE,
@@ -443,6 +536,36 @@ pub(crate) const KEYS: &[Keys] = &[
         "vcs.showDiff",
         &["cmd-d"],
         &["ctrl-d"],
+        Some(IN_THE_SHELF),
+    ),
+    // The changelists (G37, GT-27) have the keys of the reference; the data has no actions for them.
+    keys(
+        lists::SET_ACTIVE,
+        "Set Active Changelist",
+        &["ctrl-space"],
+        &["ctrl-space"],
+        Some(IN_THE_CHANGES),
+    ),
+    keys(
+        lists::EDIT,
+        "Edit Changelist…",
+        &["f2"],
+        &["f2"],
+        Some(IN_THE_CHANGES),
+    ),
+    keys(
+        lists::MOVE,
+        "Move to Another Changelist…",
+        &["cmd-shift-m"],
+        &["alt-shift-m"],
+        Some(IN_THE_CHANGES),
+    ),
+    // The reference has F2 on an entry of its shelf (G41, GT-62); in the data it is the next problem of an editor.
+    keys(
+        shelf::RENAME,
+        "Rename… of the shelf",
+        &["f2"],
+        &["f2"],
         Some(IN_THE_SHELF),
     ),
     // The tree of the data takes F4 and Cmd+Down itself for Jump to Source (`src/ui/Tree.tsx`, the handler of the

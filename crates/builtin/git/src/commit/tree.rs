@@ -9,28 +9,38 @@
 
 use std::{collections::BTreeSet, ops::Range};
 
-use super::{Change, Kind, choice::Check, choice::Choice};
+use super::{Change, Kind, choice::Check, choice::Choice, lists::Lists};
 
-/// A section of the tree.
+/// A section of the tree. The changes have one for each changelist (G37): the ids of their rows tell them apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Section {
+    /// The files with conflicts, over everything else: nothing is committed before they are resolved (GT-154).
+    Conflicts,
     /// The changes of the files of the repository.
     Changes,
     /// The files git does not track: not chosen until the user chooses them.
     Untracked,
+    /// The files of the last commit, while it is amended (G38).
+    Amended,
+    /// What the repository ignores, when the person wants to see it: nothing to choose (G6).
+    Ignored,
 }
 
 impl Section {
     pub fn id(self) -> &'static str {
         match self {
+            Self::Conflicts => "section:conflicts",
             Self::Changes => "section:changes",
             Self::Untracked => "section:untracked",
+            Self::Amended => "section:amended",
+            Self::Ignored => "section:ignored",
         }
     }
 
     fn of(kind: &Kind) -> Self {
         match kind {
             Kind::Untracked => Self::Untracked,
+            Kind::Conflicted => Self::Conflicts,
             _ => Self::Changes,
         }
     }
@@ -45,6 +55,8 @@ pub struct Tree {
 
 #[derive(Debug)]
 struct SectionNode {
+    /// Of its row.
+    id: String,
     section: Section,
     /// The indexes of its changes in [`Tree::changes`], by path: the files of a directory are a range of it.
     files: Vec<usize>,
@@ -89,6 +101,21 @@ pub enum RowKind {
     File {
         change: usize,
     },
+    /// A file of the last commit; its paths are the ones of the repository.
+    Amended {
+        change: Change,
+    },
+    /// A path of the project that the repository ignores; a directory ends with `/`.
+    Ignored {
+        path: String,
+    },
+}
+
+impl RowKind {
+    /// Nothing is under the row.
+    pub fn is_leaf(&self) -> bool {
+        !matches!(self, Self::Section(_) | Self::Directory { .. })
+    }
 }
 
 /// The rows to show and what is chosen in all.
@@ -111,20 +138,34 @@ pub fn file_id(in_project: &str) -> String {
     format!("file:{in_project}")
 }
 
-fn directory_id(section: Section, path: &str) -> String {
-    format!("directory:{}:{path}", section.id())
+fn directory_id(section: &str, path: &str) -> String {
+    format!("directory:{section}:{path}")
 }
 
 impl Tree {
     /// The tree of the changes; their order does not matter.
-    pub fn new(mut changes: Vec<Change>) -> Self {
+    pub fn new(changes: Vec<Change>) -> Self {
+        Self::with_lists(changes, &Lists::default())
+    }
+
+    /// The same with the changes in their lists. One of several lists is there without a file too: files go into it.
+    pub fn with_lists(mut changes: Vec<Change>, lists: &Lists) -> Self {
         changes.sort_by(|a, b| a.in_project.cmp(&b.in_project));
         let mut sections = Vec::new();
-        for section in [Section::Changes, Section::Untracked] {
+        let of_the_lists = lists.all().iter();
+        let of_the_lists = of_the_lists.map(|list| (Section::Changes, list.row(), Some(list.id)));
+        let of_none = |section: Section| (section, section.id().to_owned(), None);
+        let all = [of_none(Section::Conflicts)].into_iter();
+        let all = all.chain(of_the_lists).chain([of_none(Section::Untracked)]);
+        for (section, id, list) in all {
+            let is_in = |change: &Change| {
+                let is_of_the_list = list.is_none_or(|id| lists.list_of(&change.in_project) == id);
+                Section::of(&change.kind) == section && is_of_the_list
+            };
             let files: Vec<usize> = (0..changes.len())
-                .filter(|&index| Section::of(&changes[index].kind) == section)
+                .filter(|&index| is_in(&changes[index]))
                 .collect();
-            if files.is_empty() {
+            if files.is_empty() && !(list.is_some() && lists.are_several()) {
                 continue;
             }
             let mut root = Directory::default();
@@ -134,6 +175,7 @@ impl Tree {
             }
             root.finish(&files, &changes);
             sections.push(SectionNode {
+                id,
                 section,
                 files,
                 root,
@@ -177,7 +219,7 @@ impl Tree {
                 .map(|&index| choice.check(&self.changes[index], locked))
                 .collect();
             let (check, chosen) = summed(&checks, 0..checks.len());
-            let id = section.section.id().to_owned();
+            let id = section.id.clone();
             let expanded = !collapsed.contains(&id);
             rows.rows.push(Row {
                 id,
@@ -233,22 +275,21 @@ impl Tree {
     pub fn collapsible(&self) -> Vec<String> {
         let mut ids = Vec::new();
         for section in &self.sections {
-            ids.push(section.section.id().to_owned());
-            section.root.collect_ids(section.section, &mut ids);
+            ids.push(section.id.clone());
+            section.root.collect_ids(&section.id, &mut ids);
         }
         ids
     }
 
     /// The ids of the section and the directories a file is under: Select Opened File expands them.
     pub fn parents_of(&self, in_project: &str) -> Vec<String> {
-        let Some(change) = self.change(in_project) else {
+        let is_it = |index: &usize| self.changes[*index].in_project == in_project;
+        let mut sections = self.sections.iter();
+        let Some(node) = sections.find(|node| node.files.iter().any(is_it)) else {
             return Vec::new();
         };
-        let section = Section::of(&change.kind);
-        let mut ids = vec![section.id().to_owned()];
-        if let Some(node) = self.sections.iter().find(|node| node.section == section) {
-            node.root.ids_on_the_way(section, in_project, &mut ids);
-        }
+        let mut ids = vec![node.id.clone()];
+        node.root.ids_on_the_way(&node.id, in_project, &mut ids);
         ids
     }
 
@@ -262,7 +303,7 @@ impl Tree {
         rows: &mut Vec<Row>,
     ) {
         for child in &directory.directories {
-            let id = directory_id(section.section, &child.path);
+            let id = directory_id(&section.id, &child.path);
             let (check, chosen) = summed(checks, child.under.clone());
             let expanded = !collapsed.contains(&id);
             rows.push(Row {
@@ -294,6 +335,14 @@ impl Tree {
         }
     }
 
+    /// The path of the project of the row of a directory.
+    pub fn directory_of<'a>(&self, id: &'a str) -> Option<&'a str> {
+        let row = id.strip_prefix("directory:")?;
+        self.sections
+            .iter()
+            .find_map(|section| row.strip_prefix(section.id.as_str())?.strip_prefix(':'))
+    }
+
     /// The changes under a row: a file, every file of a directory or of a section.
     pub fn changes_under(&self, id: &str) -> Vec<&Change> {
         for section in &self.sections {
@@ -301,10 +350,10 @@ impl Tree {
                 let files = section.files[positions].iter();
                 files.map(|&index| &self.changes[index]).collect()
             };
-            if section.section.id() == id {
+            if section.id == id {
                 return of(0..section.files.len());
             }
-            if let Some(directory) = section.root.find(section.section, id) {
+            if let Some(directory) = section.root.find(&section.id, id) {
                 return of(directory.under.clone());
             }
         }
@@ -400,7 +449,7 @@ impl Directory {
         self.under.clone()
     }
 
-    fn collect_ids(&self, section: Section, ids: &mut Vec<String>) {
+    fn collect_ids(&self, section: &str, ids: &mut Vec<String>) {
         for child in &self.directories {
             ids.push(directory_id(section, &child.path));
             child.collect_ids(section, ids);
@@ -408,7 +457,7 @@ impl Directory {
     }
 
     /// The ids of the directories under this one that `path` is in.
-    fn ids_on_the_way(&self, section: Section, path: &str, ids: &mut Vec<String>) {
+    fn ids_on_the_way(&self, section: &str, path: &str, ids: &mut Vec<String>) {
         for child in &self.directories {
             if path.starts_with(&format!("{}/", child.path)) {
                 ids.push(directory_id(section, &child.path));
@@ -417,7 +466,7 @@ impl Directory {
         }
     }
 
-    fn find(&self, section: Section, id: &str) -> Option<&Directory> {
+    fn find(&self, section: &str, id: &str) -> Option<&Directory> {
         for child in &self.directories {
             if directory_id(section, &child.path) == id {
                 return Some(child);
@@ -452,6 +501,8 @@ mod tests {
                     Check::Partial => "[-]",
                 };
                 let what = match &row.what {
+                    RowKind::Ignored { path } => path.clone(),
+                    RowKind::Amended { change } => change.path.clone(),
                     RowKind::Section(section) => {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }
@@ -522,6 +573,35 @@ mod tests {
     }
 
     /// GIT-2: a directory is checked, unchecked or partly by its files.
+    /// GT-154: the files with conflicts are in a section of their own over the lists, whichever list they are of; it goes
+    /// with the last of them.
+    #[test]
+    fn g20_gt154_the_conflicts_have_a_section() {
+        let tree = Tree::new(vec![
+            change("b.ts", Kind::Modified),
+            change("a.ts", Kind::Conflicted),
+            change("c.ts", Kind::Untracked),
+        ]);
+        let ids = |tree: &Tree| {
+            let rows = tree.rows(&Choice::default(), true, &BTreeSet::new(), false);
+            rows.rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(&tree),
+            [
+                "section:conflicts",
+                "file:a.ts",
+                "section:changes",
+                "file:b.ts",
+                "section:untracked",
+                "file:c.ts"
+            ]
+        );
+        assert_eq!(tree.parents_of("a.ts"), ["section:conflicts"]);
+        let resolved = Tree::new(vec![change("a.ts", Kind::Modified)]);
+        assert_eq!(ids(&resolved), ["section:changes", "file:a.ts"]);
+    }
+
     #[test]
     fn git2_a_directory_has_three_states() {
         let tree = Tree::new(vec![
@@ -560,6 +640,8 @@ mod tests {
             .map(|row| {
                 let what = match &row.what {
                     RowKind::File { change } => tree.changes()[*change].in_project.clone(),
+                    RowKind::Ignored { path } => path.clone(),
+                    RowKind::Amended { change } => change.path.clone(),
                     RowKind::Section(section) => {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }

@@ -31,18 +31,25 @@ use super::{
     shared::Shared,
 };
 use crate::{
-    commit::{Commit, WINDOW, WindowTab},
+    commit::{Commit, State, WINDOW, WindowTab},
     shelf::ShelfSource,
 };
 
 mod changes;
+mod patch;
+mod rollback;
 mod shelf;
 #[cfg(test)]
 mod tests;
 
 pub use changes::{
-    AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, WRITE, change_key, check_key,
+    AMEND, AND_PUSH, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, HOOKS, JOINS, MESSAGE, REMARKS,
+    RESOLVE_KEY, SAID, WRITE, change_key, check_key,
 };
+pub use patch::{
+    PATCH_ALL, PATCH_LIST, REVERSED, STRIP, STRIP_LESS, STRIP_MORE, patch_check_key, patch_key,
+};
+pub use rollback::{ALL, DELETES, ROLLBACK_LIST, rollback_check_key, rollback_key};
 pub use shelf::{SHELF, shelf_key};
 
 /// The factory of the window with the tabs Commit and Shelf (UI-27): for the plugin and for the tests, which give a shelf
@@ -72,6 +79,11 @@ struct Core {
     message_focused: Cell<bool>,
     /// Where the focus was in the tab Commit last, in the message and not in the list: it comes back there.
     in_the_message: Cell<bool>,
+    /// What takes the focus in the next frame: the message a command asked for (G7), or the list that comes in the place
+    /// of the one that had it.
+    wants_focus: Cell<Option<&'static str>>,
+    /// The list of the files that are chosen for something else, as the window drew it last (G38, G42).
+    chooses: Cell<Option<&'static str>>,
     /// Grows with what the person does to the rows of the shelf: they are built again.
     version: Cell<u64>,
 }
@@ -85,12 +97,22 @@ pub struct CommitWindow {
     message_version: Cell<u64>,
 }
 
+/// The text with the caret at a place of it, else at its end.
+fn field_of(text: String, caret: Option<usize>) -> TextEdit {
+    let mut field = TextEdit::new(text);
+    if let Some(caret) = caret.filter(|caret| field.text.is_char_boundary(*caret)) {
+        (field.anchor, field.focus) = (caret, caret);
+    }
+    field
+}
+
 impl CommitWindow {
     pub fn new(commit: Arc<Commit>, source: Arc<dyn ShelfSource>) -> Self {
-        let (text, version, revealed, news) = {
+        let (message, version, revealed, news) = {
             let state = commit.lock();
-            let text = state.message.clone();
-            (text, state.message_version, state.reveal, state.shelf_news)
+            let message = field_of(state.message.clone(), state.message_caret);
+            let news = state.shelf_news;
+            (message, state.message_version, state.reveal, news)
         };
         // A request made before the window had its view is taken first.
         let shown = commit.take_tab_request().unwrap_or_default();
@@ -106,15 +128,26 @@ impl CommitWindow {
             revealed: Cell::new(revealed),
             message_focused: Cell::default(),
             in_the_message: Cell::default(),
+            wants_focus: Cell::default(),
+            chooses: Cell::default(),
             version: Cell::new(0),
             commit,
             source,
         };
         Self {
             core: Rc::new(core),
-            message: RefCell::new(TextEdit::new(text)),
+            message: RefCell::new(message),
             message_version: Cell::new(version),
         }
+    }
+}
+
+/// The list in the place of the changes while the person chooses files for something else.
+fn choosing_list(state: &State) -> Option<&'static str> {
+    match (&state.rollback, &state.patch) {
+        (Some(_), _) => Some(ROLLBACK_LIST),
+        (None, Some(_)) => Some(PATCH_LIST),
+        (None, None) => None,
     }
 }
 
@@ -137,8 +170,11 @@ impl Core {
     /// The key of the element of the tab in front that has its focus.
     fn focus_key(&self) -> &'static str {
         match self.shown.get() {
-            WindowTab::Commit if self.in_the_message.get() => MESSAGE,
-            WindowTab::Commit => CHANGES,
+            WindowTab::Commit => match choosing_list(&self.commit.lock()) {
+                Some(list) => list,
+                None if self.in_the_message.get() => MESSAGE,
+                None => CHANGES,
+            },
             WindowTab::Shelf => SHELF,
         }
     }
@@ -224,7 +260,17 @@ impl NativeView for CommitWindow {
             .font(TextStyle::new(UI_TEXT_SIZE, 400.))
             .color(look.panel_text());
         match self.core.shown.get() {
-            WindowTab::Commit => changes::view(&self.core, &self.message.borrow(), whole, look),
+            WindowTab::Commit => {
+                let (choosing, applying) = {
+                    let state = self.core.commit.lock();
+                    (state.rollback.clone(), state.patch.clone())
+                };
+                match (choosing, applying) {
+                    (Some(choosing), _) => rollback::view(&self.core, choosing, whole, look),
+                    (None, Some(applying)) => patch::view(&self.core, applying, whole, look),
+                    (None, None) => changes::view(&self.core, &self.message.borrow(), whole, look),
+                }
+            }
             WindowTab::Shelf => shelf::view(&self.core, whole, look),
         }
     }
@@ -241,23 +287,45 @@ impl NativeView for CommitWindow {
         if let Some(tab) = core.commit.take_tab_request() {
             core.select_tab(tab);
         }
+        if core.commit.take_message_request() {
+            core.in_the_message.set(true);
+            core.wants_focus.set(Some(MESSAGE));
+        }
+        let chooses = choosing_list(&core.commit.lock());
+        if core.chooses.replace(chooses) != chooses {
+            if core.changes.is_focused() || core.message_focused.get() {
+                core.wants_focus.set(Some(chooses.unwrap_or(CHANGES)));
+            }
+            core.in_the_message.set(false);
+        }
         core.follow_the_changes();
         core.follow_the_shelf();
         // The message the plugin set goes into the field.
-        let (version, text) = {
+        let (version, text, caret) = {
             let state = core.commit.lock();
-            (state.message_version, state.message.clone())
+            let caret = state.message_caret;
+            (state.message_version, state.message.clone(), caret)
         };
         if self.message_version.replace(version) != version {
-            *self.message.borrow_mut() = TextEdit::new(text);
+            let mut message = self.message.borrow_mut();
+            // The text of a field knows whether the field has the focus: another text has to know it too.
+            let is_focused = message.focused;
+            *message = field_of(text, caret);
+            message.focused = is_focused;
         }
         true
     }
 
     fn settle(&self, tx: &mut Tx) {
         let core = &self.core;
+        if let Some(key) = core.wants_focus.take() {
+            tx.focus(key, false);
+        }
         match core.shown.get() {
-            WindowTab::Commit => core.changes.settle(CHANGES, tx),
+            WindowTab::Commit => {
+                let list = choosing_list(&core.commit.lock());
+                core.changes.settle(list.unwrap_or(CHANGES), tx);
+            }
             WindowTab::Shelf => core.entries.settle(SHELF, tx),
         }
     }

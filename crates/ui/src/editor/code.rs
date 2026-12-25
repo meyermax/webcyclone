@@ -36,6 +36,7 @@ pub fn lexer_of(language: &str) -> Option<&'static str> {
         "scss" => "scss",
         "html" => "html",
         "markdown" => "markdown",
+        "dockerfile" => "dockerfile",
         _ => return None,
     })
 }
@@ -44,6 +45,17 @@ pub fn lexer_of(language: &str) -> Option<&'static str> {
 /// patches gives, and no language of the contract is read by it.
 pub const CONSTANT: Syntax = Syntax::Inserted;
 pub const DOC_COMMENT: Syntax = Syntax::Deleted;
+
+/// The name of a tag of HTML and of a component of JSX (L16, docs/decisions/0210): Rune takes it for a keyword or a type. It
+/// has the kind of the text of a link, which only Markdown has, and the languages with tags have a color of their own
+/// for it ([`has_tags`]).
+pub const TAG: Syntax = Syntax::Link;
+/// `HTML_TAG_NAME` of the scheme of the reference (`0139`).
+const DARK_TAG: u32 = 0xd5b778;
+/// The keywords of TypeScript that stand where a tag would: `Partial<typeof a>`.
+const IN_TYPES: [&str; 9] = [
+    "typeof", "keyof", "const", "readonly", "unique", "infer", "in", "out", "new",
+];
 
 /// The words TypeScript and JavaScript color as keywords in `main`, whatever Rune takes them for.
 const LITERALS: [&str; 6] = ["true", "false", "null", "undefined", "this", "super"];
@@ -104,7 +116,23 @@ pub const AS_TEXT: [Syntax; 6] = [
 /// The colors of the code of a language of the contract for the look of the window: the ones of the theme with the ones of
 /// the color scheme of the person over them (U44, docs/decisions/0192). An empty language has the ones for every language.
 pub fn syntax_theme(look: &Look, language: &str) -> SyntaxTheme {
-    color_schemes::paint(look, language, theme_of(look))
+    let mut theme = theme_of(look);
+    if has_tags(language) {
+        let color = match look.dark {
+            true => Color::srgb(DARK_TAG),
+            // Of `main` in the light appearance.
+            false => theme.color(Syntax::Keyword),
+        };
+        theme = theme.with(TAG, color);
+    }
+    color_schemes::paint(look, language, theme)
+}
+
+/// Whether the texts of a language of the contract may have tags: the ones of an entry of [`LANGUAGES`] have the same
+/// colors.
+pub fn has_tags(language: &str) -> bool {
+    let group = color_schemes::group_of(language).map(|group| LANGUAGES[group].0);
+    matches!(group, Some("typescript" | "html"))
 }
 
 /// The kit a field of code is built with: its text without a kind has the color of the scheme.
@@ -143,7 +171,8 @@ fn is_script(lexer: &str) -> bool {
 /// The kind `main` had for a piece of code that Rune takes for `kind`; the blanks after a word are in its piece. `in_doc`
 /// says whether the piece before it is the
 /// beginning of a comment of documentation that has not ended: Rune gives a long comment by its lines.
-fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
+fn kind_of(lexer: &str, kind: Syntax, code: &str, at: &Range<usize>, in_doc: &mut bool) -> Syntax {
+    let word = &code[at.clone()];
     if kind == Syntax::Comment {
         let begins = word.starts_with("/**") && !word.starts_with("/**/");
         let is_doc = *in_doc || begins && is_script(lexer);
@@ -152,6 +181,10 @@ fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
     }
     *in_doc = false;
     let word = word.trim_end();
+    let (before, after) = (&code[..at.start], &code[at.start + word.len()..]);
+    if is_a_tag(lexer, kind, word, (before, after)) {
+        return TAG;
+    }
     match kind {
         // The colon before a type.
         Syntax::Keyword if !word.contains(char::is_alphanumeric) => Syntax::Punctuation,
@@ -167,6 +200,33 @@ fn kind_of(lexer: &str, kind: Syntax, word: &str, in_doc: &mut bool) -> Syntax {
         Syntax::Number if word.starts_with(char::is_alphabetic) => Syntax::Type,
         _ => kind,
     }
+}
+
+/// Whether a word that Rune takes for a keyword or a type is the name of a tag: `<div`, `</Card`, `<Card.Title`.
+fn is_a_tag(lexer: &str, kind: Syntax, word: &str, (before, after): (&str, &str)) -> bool {
+    if !matches!(lexer, "html" | "jsx" | "tsx") || !matches!(kind, Syntax::Keyword | Syntax::Type) {
+        return false;
+    }
+    // The parts of the name before this one.
+    let is_of_a_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '$' | '.');
+    let start = match before.ends_with('.') {
+        true => before.trim_end_matches(is_of_a_name),
+        false => before,
+    };
+    if start.ends_with("</") {
+        return true;
+    }
+    let Some(outside) = start.strip_suffix('<') else {
+        return false;
+    };
+    if kind == Syntax::Keyword {
+        // `<!DOCTYPE` is no tag.
+        return !word.starts_with('!') && !IN_TYPES.contains(&word) && !TYPES.contains(&word);
+    }
+    // `List<Item>` has a name before the bracket, `<T,>(a: T)` and `<T extends A>` have parameters in them.
+    let has_a_name = outside.ends_with(|letter: char| is_of_a_name(letter) || letter == ')');
+    let after = after.trim_start();
+    !has_a_name && !after.starts_with(',') && !after.starts_with("extends ")
 }
 
 /// Whether a name is written as a constant: capitals, digits and `_`, two characters at least (`MAX_ITEMS`, not `Max`).
@@ -191,7 +251,7 @@ pub fn other_kinds(lexer: &str, code: &str) -> Vec<Word> {
         let Paint::Kind(of_rune) = *paint else {
             return None;
         };
-        let kind = kind_of(lexer, of_rune, &code[at.clone()], &mut in_doc);
+        let kind = kind_of(lexer, of_rune, code, at, &mut in_doc);
         let at = at.clone();
         (kind != of_rune).then_some(Word { at, of_rune, kind })
     });
@@ -261,7 +321,7 @@ pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
                 continue;
             };
             let range = start + range.start..start + range.end;
-            let kind = kind_of(lexer, *kind, &text[range.clone()], &mut in_doc);
+            let kind = kind_of(lexer, *kind, text, &range, &mut in_doc);
             if let Some(number) = KINDS.iter().position(|known| *known == kind) {
                 kinds.push((range, (before + number) as u8));
             }
@@ -359,7 +419,7 @@ mod tests {
                 "{kind:?} ({attribute})"
             );
         }
-        for kind in AS_TEXT {
+        for kind in AS_TEXT.into_iter().filter(|kind| *kind != TAG) {
             assert_eq!(
                 theme.color(kind),
                 dark.color(ColorRole::Foreground),
@@ -371,7 +431,7 @@ mod tests {
         for (kind, color) in LIGHT {
             assert_eq!(theme.color(kind), Color::srgb(color), "{kind:?}");
         }
-        for kind in [Syntax::Punctuation, Syntax::Operator, Syntax::Link] {
+        for kind in [Syntax::Punctuation, Syntax::Operator] {
             assert_eq!(
                 theme.color(kind),
                 light.color(ColorRole::Foreground),
@@ -426,6 +486,53 @@ mod tests {
             let views = views.map(|(_, kind)| KINDS[usize::from(*kind) % KINDS.len()]);
             assert_eq!(views, expected, "the views: {word:?}");
         }
+    }
+
+    /// LG-005, UI-12: the names of the tags and of the components have the color of the scheme of the reference, in the
+    /// editor and in the views of plugins; the types between the same brackets do not, and a link of Markdown stays as
+    /// the text.
+    #[test]
+    fn l16_lg005_the_names_of_the_tags() {
+        let is_a_tag = |language: &str, code: &str, word: &str| {
+            let at = code.find(word).unwrap();
+            let lexer = lexer_of(language).unwrap();
+            let editor = other_kinds(lexer, code).into_iter();
+            let editor = editor
+                .filter(|word| word.at.contains(&at))
+                .any(|word| word.kind == TAG);
+            let group = color_schemes::group_of(language).unwrap() + 1;
+            let views = kinds_of(language, code).into_iter();
+            let views = views
+                .filter(|(range, _)| range.contains(&at))
+                .any(|(_, kind)| {
+                    usize::from(kind) / KINDS.len() == group
+                        && KINDS[usize::from(kind) % KINDS.len()] == TAG
+                });
+            assert_eq!(editor, views, "{word} of {code}");
+            editor
+        };
+        let html = "<!DOCTYPE html>\n<section class=\"a\">text<b>x</b></section>\n";
+        for word in ["section class", "b>x", "section>\n"] {
+            assert!(is_a_tag("html", html, word), "{word}");
+        }
+        assert!(!is_a_tag("html", html, "class"));
+        let code = "const a = <T,>(b: List<Item>) => <div id=\"c\"><Card.Title /><Menu>x</Menu></div>;\n\
+                    type K = Partial<typeof a>;\nconst n = b < Limit;\n";
+        for word in ["div id", "Card", "Menu>x", "Menu></", "div>;"] {
+            assert!(is_a_tag("typescriptreact", code, word), "{word}");
+        }
+        for word in ["T,>", "Item", "typeof", "Limit", "Partial"] {
+            assert!(!is_a_tag("typescriptreact", code, word), "{word}");
+        }
+        let dark = Look::standard(true);
+        for language in ["typescriptreact", "javascriptreact", "html"] {
+            assert_eq!(
+                syntax_theme(&dark, language).color(TAG),
+                Color::srgb(0xd5b778)
+            );
+        }
+        let of_markdown = syntax_theme(&dark, "markdown").color(Syntax::Link);
+        assert_eq!(of_markdown, dark.color(ColorRole::Foreground));
     }
 
     /// GIT-3, UI-12: the views of plugins color the code with the lexers and the colors of the editor, in a text of any

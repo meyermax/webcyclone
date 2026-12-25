@@ -7,7 +7,7 @@ use webcyclone_plugin_api::{
     texts::{Message, MessageArgument},
 };
 
-use crate::{Lsp, PINNED};
+use crate::{Lsp, NO_PACKAGE, PINNED};
 
 /// What the item shows now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -199,6 +199,12 @@ impl Lsp {
                     .show(ids.missing.clone(), vec![version])
             }
         }
+    }
+
+    /// The folder that the person named has no TypeScript that can answer.
+    pub(crate) fn tell_no_package(&self, folder: &str) -> Result<(), ApiError> {
+        let arguments = vec![argument("folder", folder), argument("version", PINNED)];
+        self.host.notifications.show(NO_PACKAGE.into(), arguments)
     }
 
     /// A server runs: what asked for one is not needed any more.

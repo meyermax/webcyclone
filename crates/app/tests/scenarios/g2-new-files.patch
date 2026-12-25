@@ -1,0 +1,16 @@
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1 @@
++*.log
+--- /dev/null
++++ b/debug.log
+@@ -0,0 +1 @@
++Nothing to see here.
+--- /dev/null
++++ b/drafts/one.md
+@@ -0,0 +1 @@
++The first draft.
+--- /dev/null
++++ b/drafts/two.md
+@@ -0,0 +1 @@
++The second draft.

@@ -209,8 +209,12 @@ pub struct Project {
     pub navigation: navigation::plugin::Parts,
     /// The bookmarks: the plugin of the same name and the window share them (N39).
     pub bookmarks: editor::bookmarks::plugin::Parts,
+    /// The breakpoints and the debugged runs: the plugin `debugger` and the window share them (R7).
+    pub debugger: crate::editor::debugger::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// What Docker has: the plugin `docker` and the window share it (R30).
+    pub docker: editor::docker::follow::Parts,
     /// The packages of `package.json` (R26): the window tells them the latest versions.
     pub packages: editor::packages::plugin::Packages,
     /// What the files were before every change (U18).
@@ -517,10 +521,31 @@ pub fn open(
         &name.to_string_lossy(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let endpoints = editor::endpoints::plugin::plugin(
+        registry.host_of(&host, editor::endpoints::plugin::PLUGIN),
+        registry.clone(),
+        window.clone(),
+        &runtime,
+        &services,
+    );
+    problems.extend(registry.register(endpoints, TrustLevel::BuiltIn).err());
+    let (plugin, docker) = editor::docker::plugin::plugin(
+        registry.host_of(&host, editor::docker::plugin::PLUGIN),
+        registry.clone(),
+        calls.clone(),
+        &runtime,
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
         window.clone(),
         &name.to_string_lossy(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, debugger) = crate::editor::debugger::plugin::plugin(
+        registry.host_of(&host, crate::editor::debugger::plugin::PLUGIN),
+        window.clone(),
+        project_paths.clone(),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let plugin = crate::scratches::plugin(crate::scratches::Parts {
@@ -634,7 +659,9 @@ pub fn open(
         language: editor.language,
         navigation,
         bookmarks,
+        debugger,
         todo,
+        docker,
         packages,
         local_history,
         watcher,

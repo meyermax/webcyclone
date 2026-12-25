@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     documents::{DocumentEdits, Indentation},
     errors::ApiError,
-    processes::ProcessOutput,
+    processes::{EnvironmentVariable, ProcessOutput},
     status_bar::ProgressReport,
     text::{Position, Range, TextEdit},
     texts::{Label, Message},
@@ -111,6 +111,11 @@ impl Lsp {
                 fraction: None,
                 stoppable: false,
             }));
+            let (wanted, memory) = (self.wanted_version(), self.wanted_memory());
+            {
+                let mut state = self.state();
+                (state.wanted, state.memory) = (wanted, memory);
+            }
             let Some(program) = self.program().await? else {
                 return Ok(());
             };
@@ -155,6 +160,11 @@ impl Lsp {
         let mut command = self.under_python(&program.path, program.arguments.clone());
         if let Some(server) = self.described() {
             command.environment = server.environment.clone();
+        }
+        // TypeScript 7 is a program of Go, whose runtime reads the limit itself.
+        if let Some(megabytes) = self.state().memory {
+            let limit = EnvironmentVariable::set("GOMEMLIMIT", format!("{megabytes}MiB"));
+            command.environment.push(limit);
         }
         let began = Instant::now();
         self.state().timing = Timing {
@@ -645,6 +655,17 @@ impl Lsp {
 
     fn tick(&self, process: u32, ticks: &mut Ticks) {
         ticks.since_start += 1;
+        // The person chose another TypeScript, or gave it more memory.
+        let now = (self.wanted_version(), self.wanted_memory());
+        let is_another = {
+            let state = self.state();
+            now != (state.wanted.clone(), state.memory)
+        };
+        if is_another {
+            let _ = self.restart();
+            return;
+        }
+        self.follow_suggestions();
         let (starting, waits) = {
             let state = self.state();
             (state.hello.is_some(), !state.waiting.is_empty())

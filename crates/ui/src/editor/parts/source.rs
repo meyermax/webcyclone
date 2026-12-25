@@ -22,7 +22,7 @@ use crate::{
         source::{
             self, Background, aligning, bulk,
             generate::{self, parents::Which},
-            go_to_test, imports, reformat_file, saving, tidy,
+            go_to_test, imports, prepared, reformat_file, saving, tidy,
         },
     },
     key_contexts,
@@ -43,6 +43,8 @@ pub struct InWindow {
     pub choosing: Option<generate::choose::Choosing>,
     /// Reformat Code and Optimize Imports of many files (N52).
     pub bulk: bulk::Window,
+    /// The files of a commit on their way (G40).
+    pub prepared: prepared::InWindow,
     /// The last copy, for the imports a paste of it needs (N24).
     pub copied: Option<imports::carried::Copied>,
 }
@@ -269,6 +271,7 @@ fn contributions() -> Vec<Contribution> {
     );
     let settings = switches.into_iter().chain(choices).chain([files]);
     let commands = commands.into_iter().chain(of_files);
+    let commands = commands.chain([prepared::contribution()]);
     commands.chain(settings).collect()
 }
 
@@ -297,6 +300,7 @@ fn run(
                 path,
             );
         }
+        prepared::PREPARE => prepared::start(&mut s.editor, args),
         generate::GENERATE => generate::menu(&mut s.editor),
         generate::IMPLEMENT => generate::members(&mut s.editor, Which::ToImplement),
         generate::OVERRIDE => generate::members(&mut s.editor, Which::ToOverride),

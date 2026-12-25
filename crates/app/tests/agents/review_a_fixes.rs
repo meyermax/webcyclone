@@ -864,6 +864,14 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "what a person asks an agent about the code (L35)",
     ),
     (
+        "git.task-pattern",
+        "the pattern of the number of a task in a branch (G39)",
+    ),
+    (
+        "git.task-prefix",
+        "how the number of a task stands in a message (G39)",
+    ),
+    (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
     ),
@@ -961,6 +969,14 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
     (
+        "debugger.stop-on-errors-named",
+        "names of the errors that stop a program under the debugger (R8)",
+    ),
+    (
+        "debugger.skipped-files",
+        "masks of the files that a step does not go into (R7)",
+    ),
+    (
         "git.protected-branches",
         "patterns of the names of branches (G25)",
     ),
@@ -998,14 +1014,19 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
         [
             "agent.claude-arguments",
             "agent.claude-path",
+            // The program docker (R31, docs/decisions/0205).
+            "docker.path",
             "git.path",
             "lsp.node",
             // Whether that program checks the whole project (docs/decisions/0184).
             "lsp.project-errors",
+            // Which TypeScript answers (L2, docs/decisions/0210).
+            "lsp.typescript-package",
             // Whether the program of the server runs at all (docs/decisions/0120).
             "lsp.typescript-server",
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
+            "lsp.typescript-version",
             // The variables of the shell of a tab (U30, docs/decisions/0190).
             "terminal.environment",
             "terminal.shell-arguments",

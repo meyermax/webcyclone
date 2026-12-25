@@ -67,6 +67,8 @@ pub mod branch_list;
 pub mod branch_options;
 pub mod branch_tree;
 pub mod branches;
+// The branches that nobody needs any more (G32, docs/decisions/0195).
+pub mod clean_up;
 pub mod commit;
 pub mod confirm;
 pub mod conflicts;
@@ -100,6 +102,7 @@ pub mod repository;
 pub mod review;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
+pub mod patch;
 pub mod shelf;
 // Smart Checkout: the changes go along (G2, docs/decisions/0195).
 pub mod smart;
@@ -107,6 +110,7 @@ pub mod stash;
 mod status;
 /// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
 pub mod tasks;
+mod untracked;
 pub mod views;
 mod worker;
 
@@ -291,6 +295,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(smart::contributions());
     contributions.extend(delete::contributions());
     contributions.extend(branch_options::contributions());
+    contributions.extend(clean_up::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -318,6 +323,8 @@ fn contributions() -> Vec<Contribution> {
     // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
+    contributions.extend(shelf::commands::contributions());
+    contributions.extend(patch::contributions());
     contributions.extend(conflicts::contributions());
     // The window with the files in conflict and the merge of a file (G20, G21, docs/decisions/0198).
     contributions.extend(merge::commands::contributions());
@@ -608,6 +615,11 @@ impl Git {
             if wanted.discover {
                 // The grouping of the window Commit kept from the last run (UI-27).
                 self.read_grouping();
+                self.read_show_ignored();
+                self.read_without_hooks();
+                self.read_steps();
+                self.read_lists();
+                self.read_previews();
                 self.discover().await;
                 self.state().discovered = true;
                 // The differences read their sides again: another repository, or the first one.
@@ -715,6 +727,8 @@ impl Git {
                 .operation
                 .filter(|operation| commits_all(*operation)),
         );
+        self.read_start(&snapshot).await;
+        self.read_message_of_git().await;
         // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
         // commit is the one Amend replaces (UI-27).
         self.log.repository_changed();
@@ -750,10 +764,17 @@ impl Git {
         };
         let read = self
             .read
-            .run(move |_| commit::last_commit(&opened.repository.to_thread_local(), &commit))
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let last = commit::last_commit(&repository, &commit)?;
+                // A commit whose files cannot be read is amended whole.
+                let files = commit::amended::files_of(&repository, &commit).unwrap_or_default();
+                Ok::<_, repository::ReadError>((last, files))
+            })
             .await;
-        if let Ok(Ok(last)) = read {
+        if let Ok(Ok((last, files))) = read {
             self.commit.set_last_commit(Some(last));
+            self.commit.set_last_files(files);
         }
     }
 
@@ -803,7 +824,10 @@ impl Git {
         let statuses = self.names_of_the_disk(statuses).await;
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
-        self.commit.set_changes(statuses.changes);
+        self.commit.set_outside(statuses.outside);
+        if self.commit.set_changes(statuses.changes) {
+            self.keep_lists();
+        }
         if let Some(paths) = self.commit.wish_come_true() {
             self.nothing_to_commit(&paths);
         }
@@ -818,6 +842,14 @@ impl Git {
         }
         for change in &mut statuses.changes {
             change.in_project = disk.name(&change.in_project).await;
+        }
+        let outside = &mut statuses.outside;
+        for path in outside
+            .ignored
+            .iter_mut()
+            .chain(&mut outside.new_directories)
+        {
+            *path = disk.name(path).await;
         }
         statuses
             .files
@@ -1172,17 +1204,19 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
-        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24). Of the log
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
+        // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
+        // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40);
+        // Rename of the shelf (G41); Set Active, Edit and Move of the changelists (G37); Push, the
+        // name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24);
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19). Of the log
         // on two kinds of systems too: the field of the filters (G44), Compare Versions (G10), Edit Commit Message with two
-        // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15).
-        // The search, Refresh and the mark of a viewed file of the merge requests on two kinds of systems (G27, G28).
-        // Open Task and Switch Task (R33).
-        // Compare Files and the paste into a blank difference on two kinds of systems (U19). The list of the branches on
-        // macOS too (G1).
-        // The list of a difference (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of
-        // systems (G21).
-        assert_eq!(bound, 127);
+        // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15). The
+        // list of the branches on macOS too (G1). The search, Refresh and the mark of a viewed file of the merge requests
+        // on two kinds of systems (G27, G28). Open Task and Switch Task (R33). The list of a difference
+        // (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21). Rename
+        // with two keys and Copy Name of a branch on two kinds of systems (G32).
+        assert_eq!(bound, 151);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

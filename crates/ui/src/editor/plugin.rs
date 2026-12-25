@@ -28,8 +28,9 @@ use webcyclone_core::{
 
 use super::{
     files::{self, Files},
+    http::language::HttpLanguage,
     kinds::{indents, picture, viewer},
-    language::{self, windows::LanguageWindows},
+    language::{self, simple::Simple, windows::LanguageWindows},
     parts,
     requests::{self, Asker, Opened, Request, Requests, Where, WindowEditors},
 };
@@ -150,6 +151,7 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
         search,
     } = parts;
     let windows = LanguageWindows::default();
+    let file_names = paths.clone();
     let handler = EditorCommands {
         files: Files {
             paths: paths.clone(),
@@ -167,9 +169,14 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
         editorconfigs: Arc::new(EditorConfigs::new()),
         asker: asker.clone(),
     };
+    let requests_of_files = HttpLanguage {
+        windows: windows.clone(),
+        paths: file_names,
+    };
     let plugin = Plugin {
         manifest: manifest(),
         handlers: Handlers {
+            language_handler: Some(Arc::new(Simple(requests_of_files))),
             command_handler: Some(Arc::new(handler)),
             tool_window_handler: Some(Arc::new(windows.clone())),
             document_handler: Some(Arc::new(windows.clone())),
