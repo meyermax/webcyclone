@@ -17,7 +17,10 @@ use super::{
 };
 use crate::{
     color_schemes,
-    editor::language::{documentation, hierarchy, parameters, tools::related},
+    editor::language::{
+        documentation, hierarchy, parameters,
+        tools::{related, source},
+    },
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
 };
@@ -42,6 +45,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (hierarchy::CALLS, "editor.code_view.commands.call_hierarchy"),
     (hierarchy::TYPES, "editor.code_view.commands.type_hierarchy"),
+    (
+        hierarchy::METHOD,
+        "editor.code_view.commands.method_hierarchy",
+    ),
     (
         hierarchy::IMPORTS,
         "editor.code_view.commands.import_hierarchy",
@@ -86,6 +93,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         related::GO_TO_RELATED,
         "editor.code_view.commands.go_to_related",
+    ),
+    (
+        source::GO_TO_SOURCE,
+        "editor.code_view.commands.go_to_source",
     ),
     (
         marks::GO_TO_SUPER_METHOD,
@@ -235,6 +246,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         hints::PARAMETERS,
         true,
         "editor.code_view.settings.inlay_hints_parameters",
+    ),
+    (
+        hints::EVERY_PARAMETER,
+        false,
+        "editor.code_view.settings.inlay_hints_every_parameter",
+    ),
+    (
+        hints::VALUES,
+        false,
+        "editor.code_view.settings.inlay_hints_values",
     ),
     (
         hints::TYPES,

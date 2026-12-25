@@ -384,9 +384,11 @@ impl Terminal {
         let of_them = self.tabs.iter().filter(|tab| ids.contains(&tab.id));
         let running = of_them.filter_map(|tab| Some((tab.id, self.running_program(tab)?)));
         let (busy, programs): (Vec<usize>, Vec<String>) = running.unzip();
-        // The one that has the keys keeps them.
+        // The one that has the keys keeps them; in a tab that is not in front it is the one that had them last.
         let front = self.active_tab().map(|tab| tab.id);
+        let had_them = |busy: &&usize| self.groups.iter().any(|group| group.last == **busy);
         let of_the_question = busy.iter().find(|busy| Some(**busy) == front);
+        let of_the_question = of_the_question.or_else(|| busy.iter().find(had_them));
         let of_the_question = of_the_question.or(busy.first()).copied();
         if let Some(busy) = of_the_question.filter(|_| !asked) {
             self.bring(busy);

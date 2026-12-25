@@ -1,4 +1,4 @@
-//! The tool window Hierarchy (N28, NV-38, NV-39, NV-41, docs/decisions/0186): who calls a function and whom it calls, what
+//! The tool window Hierarchy (N28, NV-38, NV-39, NV-40, NV-41, docs/decisions/0186): who calls a function and whom it calls, what
 //! is above a type and below it. The provider of the language is asked for one level at a time, when it is unfolded
 //! ([`tree`]). The window does not wait for it: a level that takes long has a row that says so until it comes. The trees
 //! of a file (N54, NV-191) — what it imports, who imports it — are read in the texts of the project ([`files`]).
@@ -19,7 +19,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Calls, ELEMENT, SettingsStore,
     api::{
-        code_insight::{Hierarchy, HierarchyItem, TypeDirection},
+        code_insight::{Hierarchy, HierarchyItem, TypeDirection, TypeMethod},
         commands::Argument,
         documents::Documents as _,
         errors::ApiError,
@@ -37,7 +37,10 @@ use webcyclone_view_api::ContentTabs;
 
 use self::tree::{Ask, Found, Options, Scope, Trees, View, What};
 use super::{
-    tools::{self, hierarchy::ask_tree},
+    tools::{
+        self,
+        hierarchy::{ask_method, ask_tree},
+    },
     windows::Shared,
 };
 use crate::{
@@ -61,6 +64,8 @@ pub const TOGGLE: &str = "editor.toggle-hierarchy";
 /// The trees of the name at the caret.
 pub const CALLS: &str = "editor.call-hierarchy";
 pub const TYPES: &str = "editor.type-hierarchy";
+/// The types around the one whose method the caret is in, with what each does with the method.
+pub const METHOD: &str = "editor.method-hierarchy";
 /// The trees of a file: of the row of the window Project, or of the one in front.
 pub const IMPORTS: &str = "editor.import-hierarchy";
 /// What the window does.
@@ -104,6 +109,8 @@ pub(in crate::editor) struct Opened {
     pub provider: String,
     pub base: HierarchyItem,
     pub hierarchy: Hierarchy,
+    /// The tree is of this method of the type.
+    pub method: Option<String>,
     /// The tree that is shown is asked for again.
     pub again: bool,
 }
@@ -159,6 +166,10 @@ pub(super) async fn children(shared: &Arc<Shared>, row: Option<&str>) -> Vec<Tre
                 lock(&asking).is_in_a_class(&ask, class);
             }
             let answer = answered(&asking, &ask).await;
+            if let (Some(method), Ok(found)) = (&ask.method, &answer) {
+                let methods = methods_of(&asking, &ask.provider, method, found).await;
+                lock(&asking).does(&ask, methods);
+            }
             let answer = answer.map_err(|error| error.message);
             let again = lock(&asking).came(&ask, answer);
             for row in again {
@@ -173,6 +184,25 @@ pub(super) async fn children(shared: &Arc<Shared>, row: Option<&str>) -> Vec<Tre
         futures_lite::future::or(come, shared.runtime.timer(PATIENCE)).await;
     }
     lock(shared).level(row)
+}
+
+/// What the types of a level do with a method. One that the provider does not know has no word about it.
+async fn methods_of(
+    shared: &Shared,
+    provider: &str,
+    method: &str,
+    found: &[Found],
+) -> Vec<(String, TypeMethod)> {
+    let mut methods = Vec::new();
+    for (item, _) in found {
+        let Ok(request) = shared.calls.hierarchy_method(provider, &item.data, method) else {
+            continue;
+        };
+        if let Ok(does) = request.await {
+            methods.push((item.data.clone(), does));
+        }
+    }
+    methods
 }
 
 /// The class around a place, for the scope This Class. The file is open, or it is read.
@@ -272,18 +302,18 @@ pub(in crate::editor) fn run(
         _ => None,
     });
     match command {
-        CALLS | TYPES => {
+        CALLS | TYPES | METHOD => {
             if s.editor.front().is_none() {
                 return Some(Err(no_editor(command)));
             }
             if s.editor.dirty {
                 follow_the_front(&mut s.editor);
             }
-            let hierarchy = match command {
-                CALLS => Hierarchy::Calls,
-                _ => Hierarchy::Types,
-            };
-            ask_tree(&mut s.editor, hierarchy, None);
+            match command {
+                CALLS => ask_tree(&mut s.editor, Hierarchy::Calls, None),
+                TYPES => ask_tree(&mut s.editor, Hierarchy::Types, None),
+                _ => ask_method(&mut s.editor),
+            }
         }
         IMPORTS => {
             let front = || s.editor.front().map(|tab| tab.name.clone());
@@ -475,6 +505,8 @@ fn follow(s: &mut State) -> bool {
     let is_again = opened.again && trees.shown().is_some();
     if let Some(tree) = trees.shown_mut().filter(|_| is_again) {
         tree.renew(Some((opened.provider, opened.base)));
+    } else if let Some(method) = opened.method {
+        trees.open_method(opened.provider, opened.base, method);
     } else {
         let view = View::of(Some(opened.hierarchy), &opened.base)[0];
         trees.open(opened.provider, view, opened.base);

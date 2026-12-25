@@ -172,6 +172,11 @@ mod tests {
         let same = |path| place(file(path, path));
         assert_eq!(same("/work/shop/a.ts"), at(0, "/work/shop/a.ts"));
         assert_eq!(same("/work/shop/api/a.ts"), at(1, "/work/shop/api/a.ts"));
+        // Whatever the order in which they were opened.
+        let inner = file("/work/shop/api/a.ts", "/work/shop/api/a.ts");
+        let reversed = projects.iter().rev();
+        let found = inner.place_in(reversed.map(|it| (Path::new(it.0), Path::new(it.1))));
+        assert_eq!(found.map(|(at, _)| at), Some(1));
         let by_link = file("/link/api/a.ts", "/work/shop/api/a.ts");
         assert_eq!(place(by_link), at(1, "/link/api/a.ts"));
         let up = file("/work/other/../shop/a.ts", "/work/shop/a.ts");
