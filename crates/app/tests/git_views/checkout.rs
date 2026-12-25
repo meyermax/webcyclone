@@ -4,6 +4,7 @@
 //! without edits shows the text of the new branch (`crates/app/tests/application/branches.rs` of `main`).
 
 use rune::Runtime;
+use webcyclone_builtin_git::smart::{CHECKOUT_REFUSED, SMART};
 use webcyclone_core::{api::commands::Argument, writes};
 use webcyclone_ui::{
     State,
@@ -27,13 +28,18 @@ const NOTES: &str = "notes.md";
 /// A trusted project whose branch `other` has other texts of [`FILE`] and [`OTHER_FILE`] than `main`, which is checked
 /// out; [`NOTES`] is the same in both. Nothing is saved by itself.
 fn two_branches() -> (TestProject, Runtime<State>) {
+    two_branches_with("let other;\n")
+}
+
+/// The same with this text of [`FILE`] in `other`.
+fn two_branches_with(text: &str) -> (TestProject, Runtime<State>) {
     let project = repository().settings("[editor]\nautosave = false\n");
     let root = project.root();
     write(&project, NOTES, "notes\n");
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "notes"]);
     git(root, &["switch", "-q", "-c", "other"]);
-    write(&project, FILE, "let other;\n");
+    write(&project, FILE, text);
     write(&project, OTHER_FILE, "let changed;\n");
     git(root, &["commit", "-q", "-a", "-m", "other"]);
     git(root, &["switch", "-q", "main"]);
@@ -79,7 +85,7 @@ fn rs5_git4_a_checkout_saves_the_open_documents_and_git_keeps_what_it_would_over
     type_text(&mut rt, "// mine\n");
     assert_eq!(state(&rt, FILE), (true, false), "an edit that is not saved");
     check_out_other(&mut rt);
-    let refused = "git.failed.local-changes";
+    let refused = CHECKOUT_REFUSED;
     wait_for(&mut rt, "git refuses", |rt| told(rt, refused).is_some());
     let words = told(&rt, refused).unwrap_or_default();
     assert!(words.contains(FILE), "{words}");
@@ -97,6 +103,28 @@ fn rs5_git4_a_checkout_saves_the_open_documents_and_git_keeps_what_it_would_over
     assert_eq!(on_the_disk(&project, FILE), mine);
     assert_eq!(branch(&rt), "main");
     assert_eq!(told(&rt, "git.failed.not-saved"), None);
+}
+
+/// G2: Smart Checkout of the notification takes the edit to the other branch, and the open document shows both.
+#[test]
+fn g2_the_document_shows_the_edit_on_the_other_branch() {
+    let other = HEAD.replace("let g;", "let other;");
+    let (project, mut rt) = two_branches_with(&other);
+    open_file(&mut rt, FILE);
+    type_text(&mut rt, "// mine\n");
+    check_out_other(&mut rt);
+    wait_for(&mut rt, "git refuses", |rt| {
+        told(rt, CHECKOUT_REFUSED).is_some()
+    });
+    execute(&mut rt, SMART, Vec::new());
+    let both = format!("// mine\n{other}");
+    wait_for(&mut rt, "the document has both", |rt| {
+        branch(rt) == "other" && document(rt, FILE).as_ref() == Some(&both)
+    });
+    wait_for(&mut rt, "nothing is left to save", |rt| {
+        state(rt, FILE) == (false, false)
+    });
+    assert_eq!(on_the_disk(&project, FILE), both);
 }
 
 /// The edit of a file that both branches have alike is saved first and goes to the other branch with the working tree;

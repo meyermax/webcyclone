@@ -267,7 +267,7 @@ fn subcommand(arguments: &[String]) -> &str {
     ""
 }
 
-/// What the user reads: the conflicts of the standard output and the error output without its progress;
+/// What the user reads: the conflicts of the standard output, its line about an autostash and the error output without its progress;
 /// the standard output when there is no error output, as for `nothing to commit`.
 fn text(stdout: &str, stderr: &str) -> String {
     let errors: Vec<&str> = stderr
@@ -275,7 +275,10 @@ fn text(stdout: &str, stderr: &str) -> String {
         .map(str::trim_end)
         .filter(|line| !line.is_empty() && progress::Progress::parse(line).is_none())
         .collect();
-    let conflicts = stdout.lines().filter(|line| line.starts_with("CONFLICT"));
+    // That git put the changes away says that they come back (`crate::smart`).
+    let conflicts = stdout
+        .lines()
+        .filter(|line| line.starts_with("CONFLICT") || line.starts_with(crate::smart::AUTOSTASHED));
     let lines: Vec<&str> = conflicts.chain(errors.iter().copied()).collect();
     match lines.is_empty() {
         true => stdout.trim().to_owned(),

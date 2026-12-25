@@ -19,7 +19,7 @@ use crate::{
     files,
     log::commands as log,
     push::commands as push,
-    stash,
+    smart, stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -103,6 +103,10 @@ pub const WRITES: &[&str] = &[
     // The list Branches (G1, docs/decisions/0195).
     branch_list::CHECKOUT_REVISION,
     branch_list::CHECKOUT_REVISION_NAMED,
+    // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
+    smart::SMART,
+    smart::FORCE,
+    smart::KEEP,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
