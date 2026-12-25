@@ -318,7 +318,7 @@ fn r1_rn01_the_widget_of_the_title_bar() {
         let parts = &s.project.as_ref().unwrap().runs;
         parts
             .runs
-            .change(|list| list.of_the_code(command("temporary", "exec sleep 60")));
+            .change(|list| list.of_the_code(command("temporary", "exec sleep 61")));
     });
     settle(&mut rt, 2);
     click(&mut rt, widget::RUN);
