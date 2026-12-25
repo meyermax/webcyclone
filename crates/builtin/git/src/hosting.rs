@@ -192,7 +192,8 @@ impl Git {
         commit: Option<String>,
         is_copied: bool,
     ) -> Result<(), ApiError> {
-        let known = match commit.is_some() {
+        // A commit of the log is of the repository the window works with, the one of an annotation of the one of the file.
+        let known = match commit.is_some() && path.is_empty() {
             true => self.known_repository().await,
             false => self.known_repository_of(&path).await,
         };
