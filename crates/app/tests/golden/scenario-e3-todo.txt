@@ -33,6 +33,46 @@
               "name": "main"
             },
             {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "Current File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
               "actions": [
                 "click"
               ],

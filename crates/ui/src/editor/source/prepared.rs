@@ -1,6 +1,6 @@
 //! What a commit asks of the files it takes (G40, GT-52, GT-53, docs/decisions/0196): their imports and their format are put
 //! in order, as [`bulk`](super::bulk) does it, then the errors that are known of them and the notes in their comments are
-//! told. The plugin `git` asks with [`PREPARE`] and waits for its own command [`ANSWER`]: a command returns at once, and a
+//! told, and the tests are run (RN-81, docs/decisions/0201). The plugin `git` asks with [`PREPARE`] and waits for its own command [`ANSWER`]: a command returns at once, and a
 //! server of a language may take its time. The answer goes to that command and to no other: with a name in the arguments
 //! anybody could have the core run a command that is closed to them.
 
@@ -36,6 +36,8 @@ use crate::{
             ask::Question,
             tools::{self, Services},
         },
+        plugin::SAVE_ALL,
+        runs, test_runs,
         todo::{notes::notes_of, patterns::Patterns},
     },
     window::State,
@@ -53,6 +55,8 @@ pub const IMPORTS: &str = "imports";
 pub const FORMAT: &str = "format";
 pub const ERRORS: &str = "errors";
 pub const NOTES: &str = "notes";
+/// The tests (RN-81), once the files are as they will be.
+pub const TESTS: &str = "tests";
 
 /// The command of the plugin `git` that hears the answer: [`REQUEST`] as it was, and [`FOUND`].
 const ANSWER: &str = "git.commit-prepared";
@@ -61,12 +65,15 @@ const ANSWER: &str = "git.commit-prepared";
 const FOUND: &str = "found";
 const ERROR: &str = "error";
 const NOTE: &str = "note";
+/// A test that failed, or what was to run and did not end well.
+const TEST: &str = "test";
 /// A step that a file did not take.
 const FAILED: &str = "failed";
 
 /// How many files are asked about at once.
 const AT_ONCE: usize = 4;
-/// So long all of it takes at most: the person waits for the commit.
+/// So long all of it takes at most, without the tests: the person waits for the commit. The tests take their time in the
+/// window Tests, where they are stopped too.
 const LONGEST: Duration = Duration::from_secs(60);
 /// So long what the providers say of the text before the last change is not taken for the truth.
 const SETTLES: Duration = Duration::from_secs(3);
@@ -80,6 +87,8 @@ pub struct InWindow {
     running: Option<Running>,
     /// The answers that are not given yet.
     answers: Vec<Vec<Argument>>,
+    /// The files whose tests are to be run: the window has what that needs.
+    to_test: Option<Vec<String>>,
 }
 
 struct Running {
@@ -87,6 +96,7 @@ struct Running {
     paths: Vec<String>,
     errors: bool,
     notes: bool,
+    tests: bool,
     stage: Stage,
     /// The files that wait for their steps.
     left: VecDeque<(String, Vec<Step>)>,
@@ -104,6 +114,7 @@ enum Stage {
     Writing,
     /// The errors and the notes are read.
     Reading,
+    Testing,
 }
 
 /// What the tasks say.
@@ -167,6 +178,7 @@ pub(in crate::editor) fn start(editor: &mut Editor, args: &[Argument]) {
         request: texts(REQUEST).pop().unwrap_or_default(),
         errors: wants(ERRORS),
         notes: wants(NOTES),
+        tests: wants(TESTS),
         paths,
         stage: Stage::Changing,
         left,
@@ -234,7 +246,14 @@ fn go_on(editor: &mut Editor) {
             running.stage = Stage::Reading;
             read(editor, services)
         }
-        Stage::Changing | Stage::Writing | Stage::Reading => None,
+        Stage::Changing | Stage::Writing | Stage::Reading if running.tests => {
+            running.stage = Stage::Testing;
+            running.limit = None;
+            let paths = running.paths.clone();
+            editor.parts.source.prepared.to_test = Some(paths);
+            return;
+        }
+        Stage::Changing | Stage::Writing | Stage::Reading | Stage::Testing => None,
     };
     match question {
         Some(_) => keep(editor, question),
@@ -373,8 +392,37 @@ fn end(editor: &mut Editor, why: Option<String>) {
     ]);
 }
 
-/// Gives the answers that are ready.
+/// Runs the tests of the commit that waits for them.
+fn test(s: &mut State) {
+    let Some(paths) = s.editor.parts.source.prepared.to_test.take() else {
+        return;
+    };
+    let desk = runs::desk(s).filter(|_| test_runs::add_window(s));
+    // They read the disk.
+    let saving = s.project.as_ref().map(|project| {
+        let calls = &project.calls;
+        calls.run_command_by_person(SAVE_ALL, Vec::new())
+    });
+    let question = desk.and_then(|desk| {
+        ask(&mut s.editor, async move {
+            if let Some(Ok(saving)) = saving {
+                // The window has told of a text that could not be written.
+                let _ = saving.await;
+            }
+            let failed = desk.check(&paths).await.into_iter();
+            let lines = failed.map(|it| line_of(TEST, &it.path, it.line, &it.says));
+            Said::Prepared(Found::Read(lines.collect()))
+        })
+    });
+    match question {
+        Some(_) => keep(&mut s.editor, question),
+        None => end(&mut s.editor, None),
+    }
+}
+
+/// Starts the tests that are wanted and gives the answers that are ready.
 pub(super) fn answer(s: &mut State) {
+    test(s);
     let answers = std::mem::take(&mut s.editor.parts.source.prepared.answers);
     let Some(project) = &s.project else {
         return;

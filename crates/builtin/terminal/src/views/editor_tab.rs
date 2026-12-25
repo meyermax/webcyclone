@@ -16,7 +16,7 @@ use std::{
 use webcyclone_plugin_api::errors::ApiError;
 
 use super::{Background, Event, Tab, Terminal, in_slot, panes::Group, texts};
-use crate::{EDITOR_TAB, WINDOW, session::Behavior};
+use crate::{EDITOR_TAB, RUN_WINDOW, WINDOW, session::Behavior};
 
 /// How many frames a tab waits for the window to hide: the terminals in it are in no view meanwhile.
 const FRAMES_TO_HIDE: u32 = 60;
@@ -26,7 +26,21 @@ pub fn in_editor_tab(key: &str, tab: &str) -> String {
     format!("{key}@{tab}")
 }
 
-/// What the views of the terminal have together: the window and the tabs of the editors.
+/// Which view of the terminal it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Home {
+    /// The window Terminal.
+    Window,
+    /// The window Run (R5).
+    Runs,
+    /// A tab of the editors, by what it was opened with.
+    Editor(String),
+}
+
+/// The end of the keys of the elements of the window Run: the window Terminal may be beside it.
+pub const OF_THE_RUNS: &str = "run";
+
+/// What the views of the terminal have together: the windows and the tabs of the editors.
 #[derive(Default)]
 pub(super) struct Common {
     next_id: Cell<usize>,
@@ -36,13 +50,14 @@ pub(super) struct Common {
     moving: RefCell<Vec<Moving>>,
     /// What the window Terminal and its threads share, once it is made.
     window: RefCell<Option<Arc<Background>>>,
+    /// The same of the window Run.
+    runs: RefCell<Option<Arc<Background>>>,
     editors: RefCell<Vec<Weak<RefCell<Terminal>>>>,
 }
 
 /// A tab on its way to another view.
 struct Moving {
-    /// The tab of the editors; `None`: the window.
-    to: Option<String>,
+    to: Home,
     group: Group,
     tabs: Vec<Tab>,
 }
@@ -68,6 +83,10 @@ impl Common {
 
     pub(super) fn has_window(&self, background: &Arc<Background>) {
         *self.window.borrow_mut() = Some(background.clone());
+    }
+
+    pub(super) fn has_runs(&self, background: &Arc<Background>) {
+        *self.runs.borrow_mut() = Some(background.clone());
     }
 
     pub(super) fn has_editor_tab(&self, view: &Rc<RefCell<Terminal>>) {
@@ -118,14 +137,32 @@ impl Hearer {
 impl Terminal {
     /// Whether the view is a tab of the editors and not the window.
     pub(super) fn is_in_the_editors(&self) -> bool {
-        self.editor_tab.is_some()
+        matches!(self.home, Home::Editor(_))
+    }
+
+    /// The tool window of the view; of a tab of the editors the one it goes back to.
+    pub(super) fn window_id(&self) -> &'static str {
+        match self.home_of_the_tabs() {
+            Home::Runs => RUN_WINDOW,
+            _ => WINDOW,
+        }
+    }
+
+    /// The window that the tabs of the view belong to.
+    fn home_of_the_tabs(&self) -> Home {
+        let is_a_run = self.tabs.iter().any(|tab| tab.is_of_the_runs);
+        match (&self.home, is_a_run) {
+            (Home::Runs, _) | (Home::Editor(_), true) => Home::Runs,
+            _ => Home::Window,
+        }
     }
 
     /// The key of an element of this view.
     pub(super) fn key_of(&self, element: &str) -> String {
-        match &self.editor_tab {
-            Some(tab) => in_editor_tab(element, tab),
-            None => element.to_owned(),
+        match &self.home {
+            Home::Editor(tab) => in_editor_tab(element, tab),
+            Home::Runs => in_editor_tab(element, OF_THE_RUNS),
+            Home::Window => element.to_owned(),
         }
     }
 
@@ -148,10 +185,10 @@ impl Terminal {
             return Ok(());
         };
         let key = self.groups[at].id.to_string();
-        self.send(at, Some(key.clone()));
+        self.send(at, Home::Editor(key.clone()));
         if self.tabs.is_empty() {
             self.opens = Some((key, 0));
-            return self.host.tool_windows.toggle(WINDOW.into());
+            return self.host.tool_windows.toggle(self.window_id().into());
         }
         self.open_the_editor_tab(key)
     }
@@ -161,8 +198,9 @@ impl Terminal {
         if opened.is_err() {
             // Nobody will take it: it stays here.
             let mut moving = self.common.moving.borrow_mut();
-            for moving in moving.iter_mut().filter(|it| it.to.as_ref() == Some(&key)) {
-                moving.to = None;
+            let there = Home::Editor(key);
+            for moving in moving.iter_mut().filter(|it| it.to == there) {
+                moving.to = self.home.clone();
             }
             drop(moving);
             self.take_in();
@@ -176,15 +214,20 @@ impl Terminal {
         if self.groups.is_empty() {
             return;
         }
-        self.send(0, None);
-        self.returns = true;
-        if let Some(window) = &*self.common.window.borrow() {
+        let home = self.home_of_the_tabs();
+        self.returns = Some(self.window_id());
+        self.send(0, home.clone());
+        let window = match home {
+            Home::Runs => &self.common.runs,
+            _ => &self.common.window,
+        };
+        if let Some(window) = &*window.borrow() {
             window.inbox.ring();
         }
     }
 
     /// Takes a tab out of the view, on its way to another one.
-    fn send(&mut self, at: usize, to: Option<String>) {
+    fn send(&mut self, at: usize, to: Home) {
         self.keep_tab();
         self.find.is_open = false;
         self.follow_the_tab();
@@ -219,7 +262,7 @@ impl Terminal {
             return;
         }
         let mut moving = std::mem::take(&mut *self.common.moving.borrow_mut());
-        let come = moving.extract_if(.., |moving| moving.to == self.editor_tab);
+        let come = moving.extract_if(.., |moving| moving.to == self.home);
         let come: Vec<Moving> = come.collect();
         *self.common.moving.borrow_mut() = moving;
         for moving in come {
@@ -270,7 +313,7 @@ impl Terminal {
         // The command is over: with an error the tab is in the window again, and that is all there is to say.
         let _ = self.open_the_editor_tab(key);
         // It is shown still, as when it was hidden and an agent asked: a window without tabs has a shell.
-        if is_shown && self.tabs.is_empty() {
+        if is_shown && self.tabs.is_empty() && self.home == Home::Window {
             self.new_tab();
         }
     }
@@ -279,7 +322,7 @@ impl Terminal {
     pub(super) fn close_the_empty_tab(&mut self) {
         if self.tabs.is_empty()
             && !self.failed
-            && let Some(tab) = &self.editor_tab
+            && let Home::Editor(tab) = &self.home
             && !std::mem::replace(&mut self.closes, true)
         {
             let _ = (self.host.native_views).close(EDITOR_TAB.into(), tab.clone());

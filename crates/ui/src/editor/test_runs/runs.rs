@@ -106,7 +106,7 @@ impl What {
                 });
                 Some(parts.collect())
             }
-            Scope::Several(_) => None,
+            Scope::Several(_) | Scope::About(_) => None,
         }
     }
 }
@@ -497,6 +497,7 @@ fn command(
         Scope::File(file) | Scope::Named { file, .. } => Some(file.as_path()),
         Scope::Directory(directory) => Some(directory.as_path()),
         Scope::Several(chosen) => chosen.first().map(|one| one.file.as_path()),
+        Scope::About(files) => files.first().map(PathBuf::as_path),
         Scope::All => None,
     };
     let near =

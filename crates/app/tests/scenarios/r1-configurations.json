@@ -1,0 +1,10 @@
+[
+  {"t": 1.0, "type": "double-click", "key": "tool-window-row-project-tree.project-package.json", "wait_s": 5},
+  {"t": 2.0, "type": "tap", "key": "runs-selected", "wait_s": 5},
+  {"t": 2.5, "type": "mark", "name": "the runs"},
+  {"t": 2.6, "type": "key", "name": "Escape"},
+  {"t": 3.0, "type": "tap", "key": "runs-more", "wait_s": 5},
+  {"t": 3.5, "type": "tap", "key": "title-menu-item-runs.edit-configurations", "wait_s": 5},
+  {"t": 4.0, "type": "tap", "key": "run-configurations-row-1", "wait_s": 5},
+  {"t": 4.5, "type": "mark", "name": "the configurations"}
+]

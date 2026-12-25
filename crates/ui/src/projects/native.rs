@@ -207,6 +207,7 @@ pub(super) fn id_of(place: Place) -> &'static str {
         Place::Navigate => "Navigate",
         Place::Code => "Code",
         Place::Refactor => "Refactor",
+        Place::Run => "Run",
         Place::Tools => "Tools",
         Place::Git => "Git",
         Place::Window => "Window",
