@@ -24,6 +24,7 @@ mod documents;
 mod inside;
 mod keymap;
 mod notifications;
+mod person;
 pub(crate) mod plugins;
 mod project;
 mod recording;
@@ -34,7 +35,7 @@ mod status_bar;
 mod tool_windows;
 mod window;
 
-pub(crate) use channel::{Control, listen, projects_changed, start_for};
+pub(crate) use channel::{Control, listen, projects_changed, start_for, switched_on};
 pub use channel::{ControlStartup, SETTING, raise_descriptor_limit, socket_path, start};
 /// How long `diagnostics.list` waits for the language servers of its project to start (docs/decisions/0119).
 pub use diagnostics::SERVERS_WAIT as DIAGNOSTICS_WAIT;
@@ -59,6 +60,8 @@ pub fn handlers() -> Handlers<State> {
     keymap::register(&mut handlers);
     changes::register(&mut handlers);
     recording::register(&mut handlers);
+    // Not of the table: the command of a terminal (U20).
+    person::register(&mut handlers);
     handlers
 }
 

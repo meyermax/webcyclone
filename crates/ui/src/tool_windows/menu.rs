@@ -26,6 +26,7 @@ use super::{
     view::{content_key, options_key, row_key},
 };
 use crate::{
+    editor::views,
     menus::{
         Item, Line, Place,
         model::{Added, Press, Theme, arranged},
@@ -113,7 +114,9 @@ enum Spot {
 
 /// The menu while it is open.
 pub(crate) struct OpenMenu {
+    /// The tool window; for the tab of a view in the editors the key of its content.
     window: String,
+    is_in_the_editors: bool,
     spot: Spot,
     menu: view::Open,
     /// What the commands of the menu see: the window and its selected element when the menu opened.
@@ -169,6 +172,7 @@ fn show(s: &mut State, window: &str, menu: &Menu, spot: Spot, tx: &mut Tx) {
     };
     s.tool_windows.menu = Some(OpenMenu {
         window: window.to_owned(),
+        is_in_the_editors: false,
         spot,
         menu,
         context,
@@ -181,7 +185,11 @@ fn show(s: &mut State, window: &str, menu: &Menu, spot: Spot, tx: &mut Tx) {
 /// (docs/decisions/0167).
 pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext, tx: &mut Tx) {
     let WantedMenu {
-        window, at, lines, ..
+        window,
+        key,
+        at,
+        lines,
+        ..
     } = wanted;
     let Some(project) = &s.project else {
         return;
@@ -190,14 +198,21 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     let Some(menu) = view::Open::new(lines, Place::default()) else {
         return;
     };
-    if s.tool_windows.panel(&window).is_none() {
-        return;
-    }
-    let mut context = super::context_keys(s, &window);
+    // A tab of a view in the editors has the menu as a tool window has it (U28, docs/decisions/0190).
+    let tab = views::find(&s.editor, &window, &key).map(views::content_key);
+    let mut context = match &tab {
+        Some(_) => crate::shell::context_keys(s),
+        None if s.tool_windows.panel(&window).is_some() => super::context_keys(s, &window),
+        None => return,
+    };
     crate::palettes::keys::add_context(&mut context, place);
-    super::take_focus(s, &window, tx);
+    match &tab {
+        Some(tab) => tx.focus(tab.clone(), false),
+        None => super::take_focus(s, &window, tx),
+    }
     s.tool_windows.menu = Some(OpenMenu {
-        window,
+        is_in_the_editors: tab.is_some(),
+        window: tab.unwrap_or(window),
         spot: Spot::At(at.0, at.1),
         menu,
         context,
@@ -344,7 +359,7 @@ pub fn shown_keys(keys: &Keys) -> String {
 }
 
 /// The open menu of the window `window` and its submenus, drawn over everything at the place of the pointer.
-pub(super) fn overlay(s: &State, window: &str) -> Vec<El> {
+pub(crate) fn overlay(s: &State, window: &str) -> Vec<El> {
     let open = s.tool_windows.menu.as_ref();
     let Some(open) = open.filter(|open| open.window == window) else {
         return Vec::new();
@@ -364,9 +379,24 @@ pub(super) fn overlay(s: &State, window: &str) -> Vec<El> {
         };
         // The keys of the window are the menu's; this is for the focus that went elsewhere.
         menu.on_escape(|s: &mut State, tx: &mut Tx| {
-            view::press(s, Press::Escape, WHOSE, tx);
+            pressed(s, |s| view::press(s, Press::Escape, WHOSE, tx));
         })
     })
+}
+
+/// A key of the menu. When it closes the menu, what the menu was opened in has the keys again: a view in the editors gets
+/// them here, the one of a tool window from its window (`native::focus_inside`).
+fn pressed(s: &mut State, press: impl FnOnce(&mut State) -> bool) -> bool {
+    let is_in_the_editors = |s: &State| {
+        let open = s.tool_windows.menu.as_ref();
+        open.is_some_and(|open| open.is_in_the_editors)
+    };
+    let was_there = is_in_the_editors(s);
+    let is_done = press(s);
+    if was_there && !is_in_the_editors(s) {
+        s.editor.give_the_view_the_focus();
+    }
+    is_done
 }
 
 /// An item was chosen: the menu closes and the command runs where the menu was opened, with the element it was opened
@@ -375,7 +405,10 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
     let Some(open) = s.tool_windows.menu.take() else {
         return;
     };
-    tx.focus(content_key(&open.window), false);
+    match open.is_in_the_editors {
+        true => s.editor.give_the_view_the_focus(),
+        false => tx.focus(content_key(&open.window), false),
+    }
     if let Some(project) = &s.project {
         project.runner.run(command, &open.context);
     }
@@ -383,9 +416,12 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
 
 /// The keys of the menu itself while it is open in the window: Escape closes it or its submenu, the arrows move over its
 /// items and into a submenu, Enter chooses one.
-pub(super) fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub(crate) fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let open = s.tool_windows.menu.as_ref();
-    open.is_some_and(|open| open.window == window) && view::key(s, event, WHOSE, tx)
+    if open.is_none_or(|open| open.window != window) {
+        return false;
+    }
+    pressed(s, |s| view::key(s, event, WHOSE, tx))
 }
 
 impl super::ToolWindows {

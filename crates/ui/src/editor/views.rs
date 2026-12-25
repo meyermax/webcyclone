@@ -13,7 +13,7 @@ use std::{
 };
 
 use async_channel::{Receiver, Sender};
-use rune::{El, TextStyle, Tx, col, text};
+use rune::{El, KeyEvent, TextStyle, Tx, col, text};
 use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, Registry,
@@ -28,7 +28,7 @@ use webcyclone_core::{
 use super::Editor;
 use crate::{
     shell::Focus,
-    tool_windows::{Native, ViewMaker},
+    tool_windows::{self, MENUS, Native, ViewMaker},
     window::State,
 };
 
@@ -124,6 +124,11 @@ impl Editor {
         let id = self.front?;
         self.views.iter().find(|tab| tab.id == id)
     }
+
+    /// The view in front gets the focus in the next frame, such as after its menu.
+    pub(crate) fn give_the_view_the_focus(&mut self) {
+        self.focus_the_view = self.front_view().is_some();
+    }
 }
 
 /// Does what the plugins asked for since the last frame, asks the views whether they changed and lets the one in front
@@ -212,7 +217,7 @@ fn open(s: &mut State, view: &str, key: &str, focus: bool) {
 }
 
 /// The tab of a view that was opened with `key`.
-pub(super) fn find(editor: &Editor, view: &str, key: &str) -> Option<u64> {
+pub(crate) fn find(editor: &Editor, view: &str, key: &str) -> Option<u64> {
     let mut tabs = editor.views.iter();
     let found = tabs.find(|tab| tab.view == view && tab.key == key);
     found.map(|tab| tab.id)
@@ -229,6 +234,17 @@ pub(super) fn add(editor: &mut Editor, view: &str, key: &str, native: Native) ->
         native,
     });
     id
+}
+
+/// Whether the view lets the person close its tab; one that panics does.
+pub(super) fn may_close(editor: &Editor, id: u64) -> bool {
+    let tab = editor.views.iter().find(|tab| tab.id == id);
+    match tab.map(|tab| &tab.native) {
+        Some(Native::View(view)) => {
+            catch_unwind(AssertUnwindSafe(|| view.may_close())).unwrap_or(true)
+        }
+        _ => true,
+    }
 }
 
 /// The tab of a view goes, and its view with it.
@@ -303,12 +319,20 @@ pub(super) fn content(s: &State, tab: &ViewTab) -> El {
             "status",
         ),
     };
-    col()
-        .key(content_key(tab.id))
+    let key = content_key(tab.id);
+    let mut content = col();
+    for menu in tool_windows::menus_of_a_view(s, &key) {
+        content = content.portal(MENUS, menu);
+    }
+    content
+        .key(key.clone())
         .role("region")
         .label(tab.title())
         .focusable(true)
         .no_focus_ring()
+        .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            tool_windows::key_of_the_menu(s, &key, event, tx)
+        })
         .w_full()
         .h_full()
         .min_h(0.)

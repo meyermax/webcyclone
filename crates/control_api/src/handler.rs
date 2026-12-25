@@ -412,7 +412,9 @@ impl<Cx: 'static> Handlers<Cx> {
             "the handler of {name} runs as {runs:?}, the table says {:?}",
             method.runs
         );
-        let found = crate::table::find(name).expect("a method of the table");
+        let found = crate::table::find(name)
+            .or_else(|| crate::person::find(name))
+            .expect("a method of the table, or one of the person");
         let handler = Handler {
             method: found,
             read: read::<M>,

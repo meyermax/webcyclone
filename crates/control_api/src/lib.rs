@@ -28,6 +28,7 @@ pub mod mcp;
 pub mod methods;
 mod not_yet;
 pub mod pages;
+pub mod person;
 pub mod points;
 pub mod policy;
 pub mod port_task;

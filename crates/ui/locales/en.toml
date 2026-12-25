@@ -557,6 +557,7 @@ renamed_fix = "save what is not saved, close the project and open the directory 
 
 [menu]
 settings = "Settings…"
+create_launcher = "Create Command-Line Launcher"
 enter_full_screen = "Enter Full Screen"
 exit_full_screen = "Exit Full Screen"
 merge_all_windows = "Merge All Windows"
@@ -566,6 +567,10 @@ title = "No project is open"
 
 [open]
 project = "project %{path}"
+file = "file %{path}"
+no_project_for_the_file = "no project is open, and the directory of the file is too large to be one"
+a_project = "an open project"
+a_project_first = "open a project first, then the file"
 expected = "a directory"
 fix = "open the directory of the project, not a file in it"
 not_a_directory = "it is a file: WebCyclone opens a directory as a project"
