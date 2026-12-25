@@ -3,18 +3,19 @@
 
 use std::rc::Rc;
 
-use rune::{Cursor, El, FontWeight, GrowthSpec, PointerPress, TextStyle, Tx, el, row, text};
+use rune::{Cursor, El, GrowthSpec, PointerPress, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
 use webcyclone_view_api::Look;
 
 use super::{ANNOTATE, Blame, show_the_commit};
 use crate::editor::{
-    PAD_Y, Tab,
+    Tab,
     code_view::{
         menu::{Act, Item, Line, Menu, Place},
         rows::Rows,
     },
     splits::view::enter_tab,
+    view::PAD_Y,
 };
 use crate::window::State;
 
@@ -69,9 +70,13 @@ pub(in crate::editor) fn view(
         };
         let revision = commit.revision.clone();
         let of_the_menu = revision.clone();
-        let style = match commit.newness >= 1. {
-            true => style.weight(FontWeight::BOLD),
-            false => style,
+        let style = TextStyle {
+            weight: if commit.newness >= 1. {
+                700.
+            } else {
+                style.weight
+            },
+            ..style
         };
         row()
             .key(line_key(at))

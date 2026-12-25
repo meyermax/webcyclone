@@ -499,6 +499,7 @@ if (a) { function h() {} }
         let of = |offset, line| Counted {
             offset,
             line,
+            lines: 1,
             usages: Some(1),
             implementations: None,
         };

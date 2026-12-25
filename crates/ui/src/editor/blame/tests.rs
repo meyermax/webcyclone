@@ -282,11 +282,19 @@ fn g16_a_failure_is_said_to_who_asked() {
         !log.lock().unwrap().is_empty()
     });
     settle(&mut rt, 20);
-    let messages = |rt: &Runtime<State>| rt.state.project.as_ref().unwrap().messages.count();
+    let messages = |rt: &Runtime<State>| {
+        rt.state
+            .project
+            .as_ref()
+            .unwrap()
+            .messages
+            .on_screen()
+            .len()
+    };
     assert_eq!((sample.asked(), messages(&rt)), (1, 0));
     run(&mut rt, ANNOTATE);
     wait_until(&mut rt, "the message", |s| {
-        s.project.as_ref().unwrap().messages.count() == 1
+        s.project.as_ref().unwrap().messages.on_screen().len() == 1
     });
     assert!(!rt.state.editor.front().unwrap().parts.blame.is_open);
     assert_eq!(sample.asked(), 2);

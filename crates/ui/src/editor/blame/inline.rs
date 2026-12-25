@@ -5,7 +5,8 @@
 //! changes loses them with the first letter ([`crate::editor::changes`]). What else stands after the end of a line — the
 //! types and the counts of Code Vision — stands before them.
 
-use rune::{Color, Cursor, El, Syntax, TextStyle, Tx, row, text};
+use rune::{Color, Cursor, El, TextStyle, Tx, row, text};
+use rune_kit::syntax::Syntax;
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::Look;
