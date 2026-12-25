@@ -42,6 +42,9 @@ pub const ADD: &str = "git.add-file";
 pub const ROLLBACK: &str = "git.rollback-file";
 pub const IGNORE: &str = "git.ignore-file";
 pub const EXCLUDE: &str = "git.exclude-file";
+/// The changes of the files as a patch (G42).
+pub const CREATE_PATCH: &str = "git.create-patch-of-file";
+pub const COPY_PATCH: &str = "git.copy-patch-of-file";
 /// The same for the selected row of the window Commit.
 pub const ADD_SELECTED: &str = "git.add-selected";
 pub const IGNORE_SELECTED: &str = "git.ignore-selected";
@@ -66,12 +69,14 @@ const HISTORY: i32 = 71;
 const REMOTE: i32 = 72;
 
 /// The items with their groups and orders. The neighbours have room between them: Annotate, Compare with…, Show History.
-const ITEMS: [(&str, i32, i32); 8] = [
+const ITEMS: [(&str, i32, i32); 10] = [
     (COMMIT, CHANGES, 10),
     (ADD, CHANGES, 20),
     (IGNORE, CHANGES, 30),
     (EXCLUDE, CHANGES, 40),
     (ROLLBACK, HISTORY, 80),
+    (CREATE_PATCH, HISTORY, 90),
+    (COPY_PATCH, HISTORY, 95),
     (actions::PUSH, REMOTE, 10),
     (actions::PULL, REMOTE, 20),
     (actions::FETCH, REMOTE, 30),
@@ -94,6 +99,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (ROLLBACK, "commands.rollback-file"),
         (IGNORE, "commands.ignore-file"),
         (EXCLUDE, "commands.exclude-file"),
+        (CREATE_PATCH, "commands.create-patch-of-file"),
+        (COPY_PATCH, "commands.copy-patch-of-file"),
     ];
     let commands = commands.map(|(id, title_key)| {
         Contribution::from(Command {
@@ -243,7 +250,16 @@ impl Git {
         args: &[Argument],
     ) -> Option<Result<(), ApiError>> {
         let of_the_window = [ADD_SELECTED, IGNORE_SELECTED, EXCLUDE_SELECTED];
-        let of_a_file = [COMMIT, ADD, ROLLBACK, IGNORE, EXCLUDE, ADD_IGNORED];
+        let of_a_file = [
+            COMMIT,
+            ADD,
+            ROLLBACK,
+            IGNORE,
+            EXCLUDE,
+            ADD_IGNORED,
+            CREATE_PATCH,
+            COPY_PATCH,
+        ];
         if !of_the_window.contains(&command) && !of_a_file.contains(&command) {
             return None;
         }
@@ -264,6 +280,10 @@ impl Git {
             }
             IGNORE | IGNORE_SELECTED => ignore(paths, Place::Gitignore),
             EXCLUDE | EXCLUDE_SELECTED => ignore(paths, Place::Exclude),
+            CREATE_PATCH | COPY_PATCH => {
+                let changes = self.commit.changes_of(&paths);
+                self.patch_of_changes(changes, command == COPY_PATCH).await
+            }
             _ => {
                 let changes = self.commit.changes_of(&paths);
                 self.ask_to_roll_back(changes)

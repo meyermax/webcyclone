@@ -12,11 +12,14 @@ use crate::{
     Git,
     failure::{Failure, Reason},
     operations::Operation,
+    patch::{applying::Applying, parse::PatchedFile},
     run::{Access, GitRun},
 };
 
 /// In the directory of git, beside its index.
 const INDEX: &str = "webcyclone-shelf.index";
+/// The one of a preview, which may be made while an operation has the other.
+const PREVIEW_INDEX: &str = "webcyclone-preview.index";
 /// Who makes the commits of an entry where nobody says who they are: what `git stash` writes then.
 const NOBODY: [(&str, &str); 4] = [
     ("GIT_AUTHOR_NAME", "git stash"),
@@ -195,6 +198,58 @@ impl Git {
             entries.push(0);
         }
         Ok(entries)
+    }
+
+    /// The tree of HEAD with these files as the working tree has them, by their paths in the repository.
+    pub(crate) async fn tree_of_files(
+        &self,
+        operation: &Operation,
+        paths: &[String],
+    ) -> Result<String, Failure> {
+        let files = Filling::Files(nul_separated(paths));
+        self.tree_with(operation, Some("HEAD"), files).await
+    }
+
+    /// The text of a file once git put a patch of it over `old`, in an index of our own. `Err`: its words.
+    pub(crate) async fn patched(
+        &self,
+        applying: &Applying,
+        file: &PatchedFile,
+        old: Option<&str>,
+    ) -> Result<String, String> {
+        let target = self.target().ok_or("the project is not in a repository")?;
+        let location = self
+            .location()
+            .ok_or("the project is not in a repository")?;
+        let index = location.git_dir.join(PREVIEW_INDEX);
+        let own = |run: GitRun| GitRun {
+            environment: vec![variable("GIT_INDEX_FILE", &index.to_string_lossy())],
+            ..run
+        };
+        let run = async |run: GitRun| {
+            let ran = self.queue.run(&target, own(run)).await;
+            ran.map_err(|failure| failure.text)
+        };
+        let (before, after) = file.paths(applying.strip(), applying.is_reversed());
+        run(GitRun::new(Access::Write, ["read-tree", "--empty"])).await?;
+        if let (Some(before), Some(old)) = (before, old) {
+            let hash = ["hash-object", "-w", "--no-filters", "--stdin"];
+            let hashed = run(GitRun::new(Access::Write, hash).with_input(old)).await?;
+            let entry = format!("100644 {}\t{before}\0", id_of(&hashed.stdout));
+            let update = ["update-index", "-z", "--index-info"];
+            run(GitRun::new(Access::Write, update).with_input(entry)).await?;
+        }
+        let mut arguments = vec!["apply".to_owned(), "--cached".into()];
+        arguments.push(format!("-p{}", applying.strip()));
+        arguments.push("--whitespace=nowarn".into());
+        arguments.extend(applying.is_reversed().then(|| "--reverse".to_owned()));
+        arguments.push("-".into());
+        run(GitRun::new(Access::Write, arguments).with_input(file.text.as_str())).await?;
+        let Some(after) = after else {
+            return Ok(String::new());
+        };
+        let shown = run(GitRun::new(Access::Read, ["show", &format!(":0:{after}")])).await?;
+        Ok(String::from_utf8_lossy(&shown.stdout).into_owned())
     }
 
     /// An entry with a copy of these files of the working tree, by their paths in the repository.

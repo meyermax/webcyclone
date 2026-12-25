@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::commit::{
+    Said,
     amended::{CHOOSE, Earlier},
     choosing::{CANCEL_ROLLBACK, Choosing, ROLL_BACK_CHOSEN},
     message::EDIT_LAST,

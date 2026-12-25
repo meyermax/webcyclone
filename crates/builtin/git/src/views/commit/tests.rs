@@ -5,6 +5,7 @@
 mod checks;
 mod message;
 mod new_files;
+mod patch;
 mod rollback;
 mod shelf;
 
@@ -566,6 +567,8 @@ fn rs2_ui27_the_menu_of_a_row() {
             "git.exclude-selected",
             "git.delete-selected",
             "git.save-to-shelf",
+            "git.create-patch",
+            "git.copy-as-patch",
         ];
         menu.retain(|(command, _)| !own.contains(&command.as_str()));
         menu
@@ -954,7 +957,9 @@ fn rs2_git2_ui2_the_keys_the_flags_and_the_buttons_of_the_window() {
     }
     // Tab goes from the list to what is under it, not through the flags of every row.
     window.press(Key::Tab);
-    assert!(element(&window.rt, AMEND).focused || element(&window.rt, MESSAGE).focused);
+    // Amend is gray before the first commit: the flag of the hooks is the next one.
+    let under = [AMEND, HOOKS, MESSAGE].map(|key| element(&window.rt, key).focused);
+    assert_eq!(under, [false, true, false]);
     click(&mut window.rt, COMMIT_BUTTON);
     click(&mut window.rt, AND_PUSH);
     assert_eq!(window.host.take_ran(), [COMMIT, COMMIT_AND_PUSH]);

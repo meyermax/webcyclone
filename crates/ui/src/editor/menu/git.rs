@@ -26,6 +26,9 @@ pub const ROLLBACK: &str = "git.rollback-file";
 /// Lines for new files in `.gitignore` and in `.git/info/exclude` (G6, GT-31).
 pub const IGNORE: &str = "git.ignore-file";
 pub const EXCLUDE: &str = "git.exclude-file";
+/// The changes of the files as a patch (G42, GT-66).
+pub const CREATE_PATCH: &str = "git.create-patch-of-file";
+pub const COPY_PATCH: &str = "git.copy-patch-of-file";
 pub const DIFF: &str = "git.show-diff";
 /// Of the selected row of the window Project.
 pub const FILE_DIFF: &str = "git.show-file-diff";
@@ -34,7 +37,7 @@ const SELECTION_HISTORY: &str = "git.show-history-for-selection";
 
 /// The commands of the submenu. One that nobody has yet, or whose item nobody adds, is not shown: Annotate, Compare with…
 /// and Show History come with the parts of the plugin that make them, under these ids.
-pub const COMMANDS: [&str; 17] = [
+pub const COMMANDS: [&str; 19] = [
     COMMIT,
     ADD,
     IGNORE,
@@ -48,6 +51,8 @@ pub const COMMANDS: [&str; 17] = [
     SELECTION_HISTORY,
     "git.show-current-revision",
     ROLLBACK,
+    CREATE_PATCH,
+    COPY_PATCH,
     "git.push",
     "git.pull",
     "git.fetch",
@@ -94,6 +99,8 @@ pub fn item(
         (IGNORE, _) => t!("editor.menu.git.ignore"),
         (EXCLUDE, _) => t!("editor.menu.git.exclude"),
         (ROLLBACK, _) => t!("editor.menu.git.rollback"),
+        (CREATE_PATCH, _) => t!("editor.menu.git.create_patch"),
+        (COPY_PATCH, _) => t!("editor.menu.git.copy_patch"),
         (DIFF | FILE_DIFF, _) => t!("editor.menu.git.show_diff"),
         _ => return None,
     };
@@ -106,7 +113,7 @@ pub fn item(
 
 fn does(s: &State, id: &str, path: &str) -> bool {
     // What is typed is written before a commit, and a difference has the text of the editor.
-    let is_typed = matches!(id, COMMIT | DIFF | FILE_DIFF)
+    let is_typed = matches!(id, COMMIT | CREATE_PATCH | COPY_PATCH | DIFF | FILE_DIFF)
         && s.editor.named(path).is_some_and(Tab::is_modified);
     let Some(project) = &s.project else {
         return false;
@@ -117,7 +124,7 @@ fn does(s: &State, id: &str, path: &str) -> bool {
         .filter(|(own, _)| is_in(own, path) || is_in(path, own));
     is_typed
         || states.any(|(own, state)| match id {
-            COMMIT => state != FileState::Ignored,
+            COMMIT | CREATE_PATCH | COPY_PATCH => state != FileState::Ignored,
             // An ignored file is added after a question; what is ignored in a directory is not.
             ADD => state == FileState::Untracked || state == FileState::Ignored && is_in(path, own),
             IGNORE | EXCLUDE => state == FileState::Untracked && is_in(path, own),

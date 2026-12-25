@@ -676,8 +676,8 @@ impl Git {
     pub(super) fn ask_to_commit(&self, push: bool, anyway: bool) -> Result<(), ApiError> {
         {
             let state = self.commit.lock();
-            // The one that runs says how it went; the person who chooses what to roll back does not mean a commit.
-            if state.busy || state.rollback.is_some() {
+            // The one that runs says how it went; the person who chooses files for something else does not mean a commit.
+            if state.busy || state.is_choosing() {
                 return Ok(());
             }
         }

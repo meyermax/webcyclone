@@ -292,6 +292,8 @@ pub struct State {
     pub amend_of: Option<amended::Earlier>,
     /// The files of a rollback, while the person chooses them (G38).
     pub rollback: Option<choosing::Choosing>,
+    /// The files of a patch, while the person chooses them (G42).
+    pub patch: Option<crate::patch::applying::Applying>,
     /// The difference of the selected file is shown as the person goes through them (GT-36).
     pub previews: bool,
     /// The amend is about the message alone, whatever is chosen (GT-57).
@@ -312,6 +314,11 @@ pub struct State {
 }
 
 impl State {
+    /// The person chooses files for something else: nobody means a commit then.
+    pub fn is_choosing(&self) -> bool {
+        self.rollback.is_some() || self.patch.is_some()
+    }
+
     /// An operation waits: git commits every change of the repository, the flags of its changes are locked.
     pub fn is_locked(&self) -> bool {
         self.operation.is_some()

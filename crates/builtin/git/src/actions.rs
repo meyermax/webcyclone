@@ -754,6 +754,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.commit_command(&command, args.clone()).await {
                         return done;
                     }
+                    // The patches (G42, docs/decisions/0196).
+                    if let Some(done) = self.patch_command(&command, &args).await {
+                        return done;
+                    }
                     // Git ▸ of a file (G4, docs/decisions/0196).
                     if let Some(done) = self.files_command(&command, &args).await {
                         return done;

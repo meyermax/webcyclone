@@ -112,6 +112,8 @@ impl Commit {
     pub fn choose_for_rollback(&self, choosing: Option<Choosing>) {
         let mut state = self.lock();
         if state.rollback != choosing {
+            // One choice at a time.
+            state.patch = None;
             state.rollback = choosing;
             self.changed(state);
         }

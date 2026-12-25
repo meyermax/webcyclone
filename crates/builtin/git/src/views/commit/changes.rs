@@ -47,6 +47,7 @@ use crate::{
     diff::DiffKey,
     failure::Reason,
     files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
+    patch::{COPY, CREATE},
     repository::Operation,
     shelf::commands::SAVE,
     views::parts::{BOX, Given, SMALL_TEXT, Tool, checkbox, flag, small},
@@ -108,6 +109,8 @@ struct Can {
     /// The difference follows the selection, and the row is about files (G38).
     previews: bool,
     has_paths: bool,
+    /// The row is about changes, and not about what git leaves out (G42).
+    has_changes: bool,
     can_delete: bool,
     /// The row has files to add to git, and ones to ignore.
     add: bool,
@@ -158,6 +161,7 @@ impl Can {
             ignored: state.show_ignored,
             previews: state.previews,
             has_paths: !state.paths_at_cursor().is_empty(),
+            has_changes: !at_cursor.is_empty(),
             can_delete: state.cursor.as_deref().is_some_and(is_ignored)
                 || is_a_row_of_files && at_cursor.iter().any(|it| it.kind != Kind::Deleted),
             add: has_new || state.cursor.as_deref().is_some_and(is_ignored),
@@ -441,6 +445,10 @@ impl Core {
             item(ROLLBACK, "commit.buttons.rollback", can.roll_back),
             item(SHELVE, "commit.buttons.shelve", can.shelve),
             item(SAVE, "commit.buttons.save", can.has_chosen),
+            MenuLine::Separator,
+            item(CREATE, "commit.buttons.create-patch", can.has_changes),
+            item(COPY, "commit.buttons.copy-patch", can.has_changes),
+            MenuLine::Separator,
             item(DELETE, "commit.buttons.delete", can.can_delete),
             MenuLine::Separator,
             MenuLine::Submenu {

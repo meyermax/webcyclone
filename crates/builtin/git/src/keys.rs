@@ -18,6 +18,7 @@ use crate::{
     diff::commands as diff,
     files,
     log::commands as log,
+    patch,
     shelf::commands as shelf,
     stash,
 };
@@ -57,7 +58,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 62] = [
+pub const WRITES: [&str; 64] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -127,6 +128,9 @@ pub const WRITES: [&str; 62] = [
     shelf::BRANCH_TO,
     shelf::SAVE_AS,
     shelf::DROP_ALL,
+    // The patches (G42).
+    patch::CREATE_AS,
+    patch::APPLY_CHOSEN,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).

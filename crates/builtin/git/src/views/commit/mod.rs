@@ -31,11 +31,12 @@ use super::{
     shared::Shared,
 };
 use crate::{
-    commit::{Commit, WINDOW, WindowTab},
+    commit::{Commit, State, WINDOW, WindowTab},
     shelf::ShelfSource,
 };
 
 mod changes;
+mod patch;
 mod rollback;
 mod shelf;
 #[cfg(test)]
@@ -44,6 +45,9 @@ mod tests;
 pub use changes::{
     AMEND, AND_PUSH, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, HOOKS, JOINS, MESSAGE, REMARKS, SAID,
     change_key, check_key,
+};
+pub use patch::{
+    PATCH_ALL, PATCH_LIST, REVERSED, STRIP, STRIP_LESS, STRIP_MORE, patch_check_key, patch_key,
 };
 pub use rollback::{ALL, DELETES, ROLLBACK_LIST, rollback_check_key, rollback_key};
 pub use shelf::{SHELF, shelf_key};
@@ -78,8 +82,8 @@ struct Core {
     /// What takes the focus in the next frame: the message a command asked for (G7), or the list that comes in the place
     /// of the one that had it.
     wants_focus: Cell<Option<&'static str>>,
-    /// The files of a rollback are chosen, as the window drew it last (G38).
-    chooses: Cell<bool>,
+    /// The list of the files that are chosen for something else, as the window drew it last (G38, G42).
+    chooses: Cell<Option<&'static str>>,
     /// Grows with what the person does to the rows of the shelf: they are built again.
     version: Cell<u64>,
 }
@@ -138,6 +142,15 @@ impl CommitWindow {
     }
 }
 
+/// The list in the place of the changes while the person chooses files for something else.
+fn choosing_list(state: &State) -> Option<&'static str> {
+    match (&state.rollback, &state.patch) {
+        (Some(_), _) => Some(ROLLBACK_LIST),
+        (None, Some(_)) => Some(PATCH_LIST),
+        (None, None) => None,
+    }
+}
+
 impl Core {
     fn text(&self, key: &str) -> String {
         self.given.borrow().text(key)
@@ -157,9 +170,11 @@ impl Core {
     /// The key of the element of the tab in front that has its focus.
     fn focus_key(&self) -> &'static str {
         match self.shown.get() {
-            WindowTab::Commit if self.commit.lock().rollback.is_some() => ROLLBACK_LIST,
-            WindowTab::Commit if self.in_the_message.get() => MESSAGE,
-            WindowTab::Commit => CHANGES,
+            WindowTab::Commit => match choosing_list(&self.commit.lock()) {
+                Some(list) => list,
+                None if self.in_the_message.get() => MESSAGE,
+                None => CHANGES,
+            },
             WindowTab::Shelf => SHELF,
         }
     }
@@ -246,10 +261,14 @@ impl NativeView for CommitWindow {
             .color(look.panel_text());
         match self.core.shown.get() {
             WindowTab::Commit => {
-                let choosing = self.core.commit.lock().rollback.clone();
-                match choosing {
-                    Some(choosing) => rollback::view(&self.core, choosing, whole, look),
-                    None => changes::view(&self.core, &self.message.borrow(), whole, look),
+                let (choosing, applying) = {
+                    let state = self.core.commit.lock();
+                    (state.rollback.clone(), state.patch.clone())
+                };
+                match (choosing, applying) {
+                    (Some(choosing), _) => rollback::view(&self.core, choosing, whole, look),
+                    (None, Some(applying)) => patch::view(&self.core, applying, whole, look),
+                    (None, None) => changes::view(&self.core, &self.message.borrow(), whole, look),
                 }
             }
             WindowTab::Shelf => shelf::view(&self.core, whole, look),
@@ -272,11 +291,10 @@ impl NativeView for CommitWindow {
             core.in_the_message.set(true);
             core.wants_focus.set(Some(MESSAGE));
         }
-        let chooses = core.commit.lock().rollback.is_some();
+        let chooses = choosing_list(&core.commit.lock());
         if core.chooses.replace(chooses) != chooses {
-            let list = if chooses { ROLLBACK_LIST } else { CHANGES };
             if core.changes.is_focused() || core.message_focused.get() {
-                core.wants_focus.set(Some(list));
+                core.wants_focus.set(Some(chooses.unwrap_or(CHANGES)));
             }
             core.in_the_message.set(false);
         }
@@ -300,10 +318,10 @@ impl NativeView for CommitWindow {
             tx.focus(key, false);
         }
         match core.shown.get() {
-            WindowTab::Commit if core.commit.lock().rollback.is_some() => {
-                core.changes.settle(ROLLBACK_LIST, tx);
+            WindowTab::Commit => {
+                let list = choosing_list(&core.commit.lock());
+                core.changes.settle(list.unwrap_or(CHANGES), tx);
             }
-            WindowTab::Commit => core.changes.settle(CHANGES, tx),
             WindowTab::Shelf => core.entries.settle(SHELF, tx),
         }
     }

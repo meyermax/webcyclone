@@ -84,6 +84,7 @@ pub mod report;
 pub mod repository;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
+pub mod patch;
 pub mod shelf;
 pub mod stash;
 mod status;
@@ -274,6 +275,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
     contributions.extend(shelf::commands::contributions());
+    contributions.extend(patch::contributions());
     contributions.extend(conflicts::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());

@@ -61,7 +61,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         parameters: Vec::new(),
     };
     vec![
-        command(SHOW, "commands.show-commit", None).into(),
+        command(SHOW, "commands.show-commit-window", None).into(),
         command(EDIT_LAST, "commands.edit-last-message", None).into(),
         command(HISTORY, "commands.message-history", Some(IN_THE_COMMIT_TAB)).into(),
         command(
