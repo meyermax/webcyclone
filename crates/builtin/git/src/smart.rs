@@ -460,7 +460,7 @@ impl Git {
             Step::AskToForce {
                 operation: again,
                 refusal,
-            } => self.ask_to_force(operation, again, *refusal).await,
+            } => self.ask_to_force_checkout(operation, again, *refusal).await,
             Step::Keep { id, message } => {
                 let store = words(&["stash", "store", "-m", message, id]);
                 match self.run_git(operation, Access::Write, store).await {
@@ -472,7 +472,7 @@ impl Git {
     }
 
     /// The question of Force Checkout: it names the files of every change that goes, not only the ones in the way.
-    async fn ask_to_force(
+    async fn ask_to_force_checkout(
         &self,
         operation: &Operation,
         again: &Operation,
