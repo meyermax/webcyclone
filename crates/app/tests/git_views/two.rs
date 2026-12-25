@@ -187,7 +187,7 @@ fn u49_ui176_two_files_of_a_terminal_are_compared() {
     desk.settle(30);
     assert!(watch.lasts());
     let rt = &desk.front().rt;
-    let header = |key: &str| element(rt, key).name;
+    let header = |key: &str| element(rt, key).accessible_name;
     let old_header = header("diff-header-old").unwrap_or_default();
     assert!(
         old_header.starts_with("left old.ts, read-only, ") && old_header.ends_with("/left old.ts"),
