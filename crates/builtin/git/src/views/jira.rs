@@ -20,7 +20,11 @@ use webcyclone_view_api::{
     not_open,
 };
 
-use super::{alarm::Alarm, parts::Given};
+use super::{
+    alarm::Alarm,
+    parts::{Given, small},
+    review::{plate, pressed},
+};
 use crate::{
     jira::{Card, JiraSource, Progress, commands::LOGIN},
     review::{said, server::Trouble},
@@ -48,7 +52,7 @@ pub fn add_jira_with(views: &mut NativeViews, source: Arc<dyn JiraSource>) {
 }
 
 /// The words of a card for the pointer and for a reader of the screen, and the color of its status.
-pub(super) fn words_of(card: &Card, given: &Given, look: &Look) -> (String, Color) {
+fn words_of(card: &Card, given: &Given, look: &Look) -> (String, Color) {
     let assignee = match card.assignee.is_empty() {
         true => given.text("jira.nobody"),
         false => card.assignee.clone(),
@@ -65,6 +69,30 @@ pub(super) fn words_of(card: &Card, given: &Given, look: &Look) -> (String, Colo
         Progress::Done => look.color(ColorRole::Success),
     };
     (given.message(&words), color)
+}
+
+/// An issue in a line (G55): its number, its title and its status; the rest stands under the pointer. A press opens it.
+pub(super) fn card(card: &Card, key: String, given: &Given, look: &Look, press: TxHandler) -> El {
+    let (spoken, color) = words_of(card, given, look);
+    let words = format!("{} {}", card.key, card.title);
+    pressed(key, look)
+        .label(spoken.clone())
+        .help(spoken)
+        .min_w(0.)
+        .shrink()
+        .child(
+            small(words, look.accent())
+                .truncate()
+                .min_w(0.)
+                .shrink()
+                .a11y_hidden(),
+        )
+        .child(
+            plate(card.status.clone(), color)
+                .shrink_by(0.)
+                .a11y_hidden(),
+        )
+        .on_press(press)
 }
 
 /// What the handlers of the tab hold.
