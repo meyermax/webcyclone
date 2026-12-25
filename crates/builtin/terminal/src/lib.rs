@@ -278,7 +278,8 @@ impl CommandHandler for Handler {
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
-                | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE => {
+                | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE | SPLIT_RIGHT | SPLIT_DOWN
+                | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE => {
                     self.main_thread.run(command, args).await
                 }
                 _ => Err(unexpected(&command)),

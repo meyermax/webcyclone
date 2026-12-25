@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use rune::{Cursor, Drag, El, KeyEvent, Phase, Tx, col, el, row};
 use webcyclone_plugin_api::texts::Message;
-use webcyclone_view_api::{Look, MenuLine, Says as _};
+use webcyclone_view_api::{Look, MenuLine};
 
 use super::{
     Rows, Terminal, guarded,
