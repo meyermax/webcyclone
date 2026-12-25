@@ -184,6 +184,19 @@ fn run_here(s: &mut State, here: &Here) {
     begin(s, wanted);
 }
 
+/// Runs the test at a line of an open file, or the tests of the suite there (N37).
+pub(crate) fn run_at(s: &mut State, path: &str, line: usize) {
+    let tab = s.editor.front().filter(|tab| tab.name == path);
+    let here = tab.map(|tab| Here {
+        tab: tab.id,
+        line: Some(line),
+        how: How::Run,
+    });
+    if let Some(here) = here {
+        run_here(s, &here);
+    }
+}
+
 /// Debugs the test at the caret of the text in front, or all of its tests when the caret is at none of them. `false`: the
 /// text has no tests.
 pub(super) fn debug_at_the_caret(s: &mut State) -> bool {
