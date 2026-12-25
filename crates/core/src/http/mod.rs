@@ -7,7 +7,9 @@ mod curl_words;
 mod parse;
 mod postman;
 mod pretty;
+mod script;
 mod send;
+mod sign_in;
 mod variables;
 
 pub use complete::offers;
@@ -15,5 +17,7 @@ pub use curl_words::{from_curl, is_curl, to_curl};
 pub use parse::{Body, Field, HttpFile, Piece, Request, Tags, parse};
 pub use postman::{Imported, from_postman};
 pub use pretty::pretty_json;
-pub use send::{Answer, LONGEST_ANSWER, Outgoing, Refusal, curl, outgoing, send};
+pub use script::{Left, Source, Test, Told, left, module, reason, scripts};
+pub use send::{Answer, LONGEST_ANSWER, Outgoing, Refusal, Way, curl, outgoing, send};
+pub use sign_in::{Secure, SignInRefused, sign_ins, token_name, token_of};
 pub use variables::{Chance, Environments, FILES, Fill, Filled, places};

@@ -104,9 +104,10 @@ const MADE_UP: [&str; 10] = [
 ];
 
 /// The comments that change how a request is sent, with what stands after them.
-const TAGS: [&str; 5] = [
+const TAGS: [&str; 6] = [
     "connection-timeout ",
     "name ",
+    "no-cookie-jar",
     "no-log",
     "no-redirect",
     "timeout ",
@@ -358,7 +359,10 @@ mod tests {
     /// R27, RN-96: what a comment says about its request; any other comment is a text.
     #[test]
     fn r27_rn96_the_comments_of_a_request() {
-        assert_eq!(starting("# @no-|\nGET a", ""), ["log", "redirect"]);
+        assert_eq!(
+            starting("# @no-|\nGET a", ""),
+            ["cookie-jar", "log", "redirect"]
+        );
         assert_eq!(starting("// @t|", "t"), ["timeout "]);
         assert_eq!(at("# Acc|", &[]), None);
     }

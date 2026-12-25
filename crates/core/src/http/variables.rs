@@ -6,12 +6,16 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     hash::{BuildHasher as _, Hasher as _, RandomState},
     ops::Range,
+    path::Path,
     time::{Duration, SystemTime},
 };
 
 use serde_json::Value;
 
-use super::Field;
+use super::{
+    Field,
+    sign_in::{Secure, sign_in_of, token_name},
+};
 
 /// The files with the environments, the one whose values count first at the end.
 pub const FILES: [&str; 2] = ["http-client.env.json", "http-client.private.env.json"];
@@ -28,11 +32,14 @@ const LONGEST: u64 = 1_000;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environments {
     values: BTreeMap<String, BTreeMap<String, String>>,
+    /// How the connection is made and who signs in, by the environment (R28).
+    secure: BTreeMap<String, Secure>,
 }
 
 impl Environments {
-    /// Puts the environments of a file over the ones that are there. An error is for the person: what is wrong and where.
-    pub fn read(&mut self, text: &str) -> Result<(), String> {
+    /// Puts the environments of a file over the ones that are there; the paths in it are from its `directory`. An error is
+    /// for the person: what is wrong and where.
+    pub fn read(&mut self, text: &str, directory: &Path) -> Result<(), String> {
         let read: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
         let Value::Object(environments) = read else {
             return Err("an object with an object for each environment is expected".to_owned());
@@ -41,10 +48,12 @@ impl Environments {
             let Value::Object(values) = values else {
                 return Err(format!("the environment {name} is no object"));
             };
+            let secure = self.secure.entry(name.clone()).or_default();
             let known = self.values.entry(name).or_default();
             for (key, value) in values {
-                if !NO_VALUES.contains(&key.as_str()) {
-                    put(known, key, value);
+                match NO_VALUES.contains(&key.as_str()) {
+                    true => secure.read(&key, &value, directory),
+                    false => put(known, key, value),
                 }
             }
         }
@@ -55,6 +64,13 @@ impl Environments {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         let names = self.values.keys().map(String::as_str);
         names.filter(|name| *name != SHARED)
+    }
+
+    /// The certificates and the sign-ins of an environment with the ones of all.
+    pub fn secure(&self, name: Option<&str>) -> Secure {
+        let shared = self.secure.get(SHARED).cloned().unwrap_or_default();
+        let own = name.and_then(|name| self.secure.get(name));
+        own.map_or_else(|| shared.clone(), |own| own.over(&shared))
     }
 
     /// The names of the values of every environment.
@@ -146,6 +162,10 @@ impl Fill<'_> {
     }
 
     fn value(&mut self, name: &str, inside: &BTreeSet<String>) -> Option<String> {
+        // The token of a sign-in was asked for before the request is filled.
+        if let Some(id) = sign_in_of(name) {
+            return self.environment.get(&token_name(id)).cloned();
+        }
         if let Some(name) = name.strip_prefix('$') {
             return self.made_up(name);
         }
@@ -300,9 +320,12 @@ mod tests {
         let open = r#"{"$shared": {"port": 80, "host": "all"},
             "dev": {"host": "localhost", "port": 3000, "user": {"name": "anna", "admin": true}},
             "prod": {"host": "example.com", "SSLConfiguration": {"verify": false}}}"#;
-        environments.read(open).unwrap();
+        environments.read(open, Path::new("")).unwrap();
         environments
-            .read(r#"{"dev": {"token": "secret", "port": 3001}}"#)
+            .read(
+                r#"{"dev": {"token": "secret", "port": 3001}}"#,
+                Path::new(""),
+            )
             .unwrap();
         assert_eq!(environments.names().collect::<Vec<_>>(), ["dev", "prod"]);
         let values = |name| {
@@ -323,7 +346,7 @@ mod tests {
         assert_eq!(values(None), ["host=all", "port=80"]);
         assert_eq!(values(Some("gone")), ["host=all", "port=80"]);
         for wrong in ["", "[]", r#"{"dev": 3}"#] {
-            assert!(environments.read(wrong).is_err(), "{wrong}");
+            assert!(environments.read(wrong, Path::new("")).is_err(), "{wrong}");
         }
     }
 

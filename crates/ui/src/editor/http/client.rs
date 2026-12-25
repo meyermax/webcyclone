@@ -277,7 +277,7 @@ pub(super) fn environments(root: &Path, directory: &Path) -> Result<Environments
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
             };
-            environments.read(&text).map_err(|reason| {
+            environments.read(&text, directory).map_err(|reason| {
                 let path = path.display();
                 t!(
                     "editor.http.wrong_environments",

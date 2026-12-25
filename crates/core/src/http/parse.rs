@@ -32,6 +32,8 @@ pub struct Tags {
     pub no_redirect: bool,
     /// The answer is not kept in the history.
     pub no_log: bool,
+    /// The cookies of the answers before are not sent, and the ones of this answer are not kept.
+    pub no_cookie_jar: bool,
     /// Seconds.
     pub timeout: Option<u32>,
     pub connection_timeout: Option<u32>,
@@ -237,6 +239,7 @@ fn tag(line: &Line<'_>, comment: &str, request: &mut Request) {
         "name" if !value.trim().is_empty() => request.name = Some(line.piece(value)),
         "no-redirect" => request.tags.no_redirect = true,
         "no-log" => request.tags.no_log = true,
+        "no-cookie-jar" => request.tags.no_cookie_jar = true,
         "timeout" => request.tags.timeout = seconds(),
         "connection-timeout" => request.tags.connection_timeout = seconds(),
         _ => {}

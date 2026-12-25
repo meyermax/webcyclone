@@ -1,7 +1,7 @@
 //! A command of `curl` as a request of a file, and a request as a command (R28, RN-100): what people copy out of the tools
 //! of a browser and send each other.
 
-use super::Outgoing;
+use super::{Outgoing, send::form};
 use crate::downloads::to_base64;
 
 /// The words of a line for a shell: with quotes, `$'…'`, and lines that go on after `\` or, in Windows, `^`.
@@ -168,22 +168,14 @@ impl Asked {
     }
 }
 
-/// `name=a b` is `name=a%20b`.
+/// `name=a b` is `name=a%20b`; without a name only the value is written so.
 fn encoded(value: &str) -> String {
-    let (name, value) = match value.split_once('=') {
-        Some((name, value)) => (format!("{name}="), value),
-        None => (String::new(), value),
-    };
-    let mut text = name.trim_start_matches('=').to_owned();
-    for byte in value.bytes() {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                text.push(char::from(byte));
-            }
-            _ => text.push_str(&format!("%{byte:02X}")),
-        }
+    let (name, value) = value.split_once('=').unwrap_or(("", value));
+    let pair = form(&[(name, value.to_owned())]);
+    match name {
+        "" => pair.trim_start_matches('=').to_owned(),
+        _ => pair,
     }
-    text
 }
 
 /// Whether a text is a command of `curl`.

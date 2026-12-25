@@ -41,6 +41,21 @@ pub struct Outgoing {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub tags: Tags,
+    pub way: Way,
+}
+
+/// How the connection is made: what the headers do not say.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Way {
+    /// `Authorization: Digest name password`: the program answers what the server asks with.
+    pub digest: Option<(String, String)>,
+    /// The certificate of the client and its key, for a server that wants to know who comes.
+    pub certificate: Option<PathBuf>,
+    pub key: Option<PathBuf>,
+    /// The certificate of the server is not looked at: `verifyHostCertificate` is off in the environment.
+    pub is_unchecked: bool,
+    /// The file with the cookies of the client.
+    pub cookies: Option<PathBuf>,
 }
 
 /// Why a request is not sent.
@@ -114,7 +129,7 @@ pub fn outgoing(
     let address = put(&request.address.text);
     let headers = request.headers.iter();
     let headers = headers.filter(|header| !header.name.text.is_empty());
-    let headers: Vec<(String, String)> = headers
+    let mut headers: Vec<(String, String)> = headers
         .map(|header| (put(&header.name.text), put(&header.value.text)))
         .collect();
     let is_in_parts = value_of(&headers, "content-type")
@@ -161,6 +176,12 @@ pub fn outgoing(
     {
         return Err(Refusal::Header(name.clone()));
     }
+    let mut way = Way::default();
+    let digest = headers.iter().find_map(digest_of);
+    if digest.is_some() {
+        way.digest = digest;
+        headers.retain(|(name, _)| !name.eq_ignore_ascii_case("authorization"));
+    }
     let headers: Vec<_> = headers.into_iter().map(signed_in).collect();
     let address = whole_address(&address, value_of(&headers, "host"));
     Ok(Outgoing {
@@ -169,7 +190,20 @@ pub fn outgoing(
         headers,
         body,
         tags: request.tags.clone(),
+        way,
     })
+}
+
+/// `Authorization: Digest name password`.
+fn digest_of((name, value): &(String, String)) -> Option<(String, String)> {
+    if !name.eq_ignore_ascii_case("authorization") {
+        return None;
+    }
+    let (way, given) = value.trim().split_once([' ', '\t'])?;
+    let (user, password) = given.trim().split_once([' ', '\t'])?;
+    // A line that a program made already: `Digest username="anna", realm=…`.
+    let is_plain = way.eq_ignore_ascii_case("digest") && !given.contains("=\"");
+    is_plain.then(|| (user.to_owned(), password.trim().to_owned()))
 }
 
 /// `Authorization: Basic name password` as the server wants it.
@@ -188,6 +222,26 @@ fn signed_in((name, value): (String, String)) -> (String, String) {
         Some(pair) => (name, format!("Basic {}", to_base64(pair.as_bytes()))),
         None => (name, value),
     }
+}
+
+/// The header of a sign-in with a name and a password.
+pub(super) fn basic(user: &str, password: &str) -> (String, String) {
+    let pair = to_base64(format!("{user}:{password}").as_bytes());
+    ("Authorization".to_owned(), format!("Basic {pair}"))
+}
+
+/// The pairs of a form: `a=1&b=x%20y`.
+pub(super) fn form(pairs: &[(&str, String)]) -> String {
+    let pairs = pairs.iter().map(|(name, value)| {
+        let bytes = value.bytes().map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        });
+        format!("{name}={}", bytes.collect::<String>())
+    });
+    pairs.collect::<Vec<_>>().join("&")
 }
 
 /// The address with its protocol, its host and without letters that no address has. `None`: it says no host.
@@ -269,6 +323,8 @@ fn redirected(mut request: Outgoing, status: u16, address: String) -> Outgoing {
             ["authorization", "cookie", "host", "proxy-authorization"].contains(&name.as_str())
         };
         request.headers.retain(|(name, _)| !is_a_secret(name));
+        // Nor does it learn who the person is another way.
+        (request.way.digest, request.way.certificate, request.way.key) = (None, None, None);
     }
     request.address = address;
     request
@@ -378,6 +434,28 @@ fn config(request: &Outgoing, body: &Sent<'_>) -> Result<String, String> {
     match request.method.as_str() {
         "HEAD" => lines.push("head".into()),
         method => lines.push(format!("request = {}", quoted(method))),
+    }
+    let way = &request.way;
+    if let Some((user, password)) = &way.digest {
+        lines.push("digest".into());
+        lines.push(format!("user = {}", quoted(&format!("{user}:{password}"))));
+    }
+    let files = [("cert", &way.certificate), ("key", &way.key)];
+    for (option, path) in files {
+        if let Some(path) = path {
+            let path = path
+                .to_str()
+                .ok_or("the path of the certificate is no text")?;
+            lines.push(format!("{option} = {}", quoted(path)));
+        }
+    }
+    if way.is_unchecked {
+        lines.push("insecure".into());
+    }
+    if let Some(path) = way.cookies.as_ref().filter(|_| !request.tags.no_cookie_jar) {
+        let path = path.to_str().ok_or("the path of the cookies is no text")?;
+        lines.push(format!("cookie = {}", quoted(path)));
+        lines.push(format!("cookie-jar = {}", quoted(path)));
     }
     if !has("accept-encoding") {
         lines.push("compressed".into());
