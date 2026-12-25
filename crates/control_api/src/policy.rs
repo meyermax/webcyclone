@@ -174,6 +174,7 @@ const IN_THE_TERMINAL: &str = "run the program yourself and look through what it
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const MARKS: &str = "changes the bookmarks of the person";
+const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
@@ -1009,6 +1010,11 @@ pub const CLOSED: &[Closed] = &[
         "closes the cards a person may not have read",
         ASK,
     ),
+    asks("ui.layouts", CHOOSE, ASK),
+    asks("ui.save-layout", LAYOUTS, ASK),
+    asks("ui.save-layout-as", LAYOUTS, ASK),
+    asks("ui.rename-layout", LAYOUTS, ASK),
+    asks("ui.delete-layout", LAYOUTS, ASK),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run

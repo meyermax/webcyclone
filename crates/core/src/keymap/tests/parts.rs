@@ -76,9 +76,15 @@ const SCHEMES: Part = Part {
 
 /// The tool windows (U3, docs/decisions/0188).
 const TOOL_WINDOWS: Part = Part {
-    commands: &["ui.maximize-tool-window"],
-    macos: &["cmd-shift-' ui.maximize-tool-window"],
-    windows_linux: &["ctrl-shift-' ui.maximize-tool-window"],
+    commands: &["ui.maximize-tool-window", "ui.restore-layout"],
+    macos: &[
+        "cmd-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
+    windows_linux: &[
+        "ctrl-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
 };
 
 /// The part `completion`.

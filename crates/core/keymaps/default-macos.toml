@@ -1254,3 +1254,8 @@ keys = "ctrl-alt-0"
 [[bindings]]
 command = "ui.maximize-tool-window"
 keys = "cmd-shift-'"
+
+# OpenIDEA, RestoreDefaultLayout (see NOTICE).
+[[bindings]]
+command = "ui.restore-layout"
+keys = "shift-f12"

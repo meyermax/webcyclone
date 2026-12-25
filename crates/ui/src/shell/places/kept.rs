@@ -12,7 +12,7 @@
 use toml::{Table, Value};
 use webcyclone_core::api::tool_windows::Dock;
 
-use super::{Arrangement, Half, HalfState, SIDES, Slot};
+use super::{Arrangement, Half, HalfState, PlaceState, SIDES, Slot};
 
 /// The version this build writes and reads.
 const VERSION: i64 = 1;
@@ -36,6 +36,41 @@ pub(crate) fn dock(location: &str) -> Option<Dock> {
 
 fn dock_of(table: &Table) -> Option<Dock> {
     dock(table.get("location")?.as_str()?)
+}
+
+/// A finite number, written as an integer or not; not beyond what a window could measure.
+fn number(value: &Value) -> Option<f32> {
+    let number = match value {
+        Value::Float(number) => *number,
+        Value::Integer(number) => *number as f64,
+        _ => return None,
+    };
+    (number.is_finite() && number.abs() <= 1e6).then_some(number as f32)
+}
+
+/// The first half of a side: what the versions before the halves wrote too.
+pub(crate) fn place(table: &Table) -> Option<PlaceState> {
+    Some(PlaceState {
+        location: dock_of(table)?,
+        is_open: table.get("open")?.as_bool()?,
+        size: table.get("size").and_then(number).unwrap_or(0.),
+        front: table
+            .get("front")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+pub(crate) fn place_table(place: &PlaceState) -> Table {
+    let mut table = Table::new();
+    let location = location(place.location);
+    table.insert("location".into(), Value::String(location.into()));
+    table.insert("open".into(), Value::Boolean(place.is_open));
+    table.insert("size".into(), Value::Float(place.size.into()));
+    if let Some(front) = &place.front {
+        table.insert("front".into(), Value::String(front.clone()));
+    }
+    table
 }
 
 /// The arrangement a value of the file says; the one of the plugins when it says none.

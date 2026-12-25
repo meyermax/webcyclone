@@ -19,6 +19,7 @@
 //! - [`status_widgets`]: which of them the person sees (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
 //! - [`compact`]: Compact Mode (U14);
+//! - [`layouts`]: the layouts of the tool windows (U26);
 //! - [`history`]: the tool window Notifications, where a missed card is found (U12).
 //!
 //! The functions of this file are the seams the root window (`crate::window`) calls.
@@ -27,6 +28,7 @@ pub mod cards;
 pub mod compact;
 pub mod frame;
 pub mod history;
+pub mod layouts;
 pub mod moving;
 pub mod places;
 pub mod recent;
@@ -87,6 +89,8 @@ pub struct Shell {
     pub cards: cards::Cards,
     /// What the window Notifications shows; its view has the same.
     pub history: Rc<RefCell<history::History>>,
+    /// What the commands of the layouts wait for.
+    layouts: layouts::Waiting,
     inboxes: Option<Inboxes>,
 }
 
@@ -391,6 +395,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.animated();
     }
     changed |= history::poll(s, notifications, tx);
+    changed |= layouts::poll(s, tx);
     changed || moved
 }
 
@@ -440,6 +445,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             cards::close(s, command == cards::CLOSE_ALL);
             None
         }
+        _ if layouts::is_command(command) => return Done::Did(layouts::run(s, command, &args)),
         _ if status_widgets::run(s, command, tx) => None,
         _ if moving::run(s, command, tx) => return Done::Did(Ok(())),
         _ => return Done::NotMine(args),

@@ -43,8 +43,6 @@ use crate::{
     window::State,
 };
 
-/// The height of the title of a tool window (UI-11, docs/decisions/0138).
-
 /// How much faster than the tabs the name of a window gives up its width in a narrow place (UI-25): the name is cut
 /// first, the tabs after it, the buttons never.
 const NAME_SHRINKS_FIRST: f32 = 1000.;

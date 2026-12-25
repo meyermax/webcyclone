@@ -120,6 +120,8 @@ pub(crate) fn places_of(s: &State, window: &str) -> [(&'static str, String, bool
 pub enum Press {
     Move(String, Slot),
     Hide(String),
+    /// An item of the menu of the layouts (U26).
+    Layout(super::layouts::Press),
 }
 
 /// The right button on the button of a tool window.
@@ -150,6 +152,7 @@ pub(super) fn open_menu(s: &mut State, window: &str, at: PointerPress, tx: &mut 
 pub(crate) fn press(s: &mut State, press: Press, tx: &mut Tx) {
     match press {
         Press::Move(window, slot) => move_window(s, &window, slot, None, tx),
+        Press::Layout(press) => super::layouts::press(s, press),
         Press::Hide(window) => {
             let focus = s.shell.places.hide(&window);
             s.shell.sync_shown();

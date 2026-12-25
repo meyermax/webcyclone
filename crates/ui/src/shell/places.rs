@@ -125,6 +125,13 @@ pub struct Arrangement {
     pub shares: Vec<(Dock, f32)>,
 }
 
+/// Where the windows stand, how big the places are and what is shown in them, for a layout with a name (U26).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layout {
+    pub arrangement: Arrangement,
+    pub places: Vec<PlaceState>,
+}
+
 /// One place: a half of a side.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Place {
@@ -531,6 +538,25 @@ impl Places {
             orders: self.orders.clone(),
             seconds: seconds.filter_map(|slot| self.half_state(slot)).collect(),
             shares: shares.filter(|(_, share)| *share != HALF).collect(),
+        }
+    }
+
+    /// The places where nobody changed anything: every window where its plugin wants it, the ones that are open at the start
+    /// are shown, and the sizes are the usual ones.
+    pub fn stock(&self) -> Layout {
+        let places = SIDES.map(|dock| {
+            let mut windows = self.registry.iter().filter(|window| window.dock == dock);
+            let front = windows.find(|window| window.open_at_start);
+            PlaceState {
+                location: dock,
+                is_open: front.is_some(),
+                size: default_size(dock),
+                front: front.map(|window| window.id.clone()),
+            }
+        });
+        Layout {
+            arrangement: Arrangement::default(),
+            places: places.into(),
         }
     }
 

@@ -4,6 +4,7 @@
 
 mod compact;
 mod history;
+mod layouts;
 mod moving;
 mod plugin;
 mod widgets;

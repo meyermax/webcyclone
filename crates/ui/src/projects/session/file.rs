@@ -442,7 +442,7 @@ fn project(table: &Table) -> Option<ProjectState> {
     };
     let tabs = list("tab").filter_map(tab).take(TABS).collect();
     let active = table.get("active-tab").and_then(Value::as_str);
-    let places = list("place").filter_map(place).collect();
+    let places = list("place").filter_map(kept::place).collect();
     let windows = table.get("tool-windows").and_then(Value::as_array);
     let windows = windows.map(Vec::as_slice).unwrap_or_default().iter();
     let windows: Vec<String> = windows
@@ -805,30 +805,6 @@ fn splits_table(splits: &Kept<TabPlace>, depth: usize) -> Option<Table> {
 fn scroll(value: Option<&Value>) -> f32 {
     let number = value.and_then(number).unwrap_or(0.);
     if number <= 0. { 0. - number } else { 0. }
-}
-
-fn place(table: &Table) -> Option<PlaceState> {
-    Some(PlaceState {
-        location: kept::dock(table.get("location")?.as_str()?)?,
-        is_open: table.get("open")?.as_bool()?,
-        size: table.get("size").and_then(number).unwrap_or(0.),
-        front: table
-            .get("front")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-    })
-}
-
-fn place_table(place: &PlaceState) -> Table {
-    let location = kept::location(place.location);
-    let mut table = Table::new();
-    table.insert("location".into(), Value::String(location.into()));
-    table.insert("open".into(), Value::Boolean(place.is_open));
-    table.insert("size".into(), Value::Float(place.size.into()));
-    if let Some(front) = &place.front {
-        table.insert("front".into(), Value::String(front.clone()));
-    }
-    table
 }
 
 fn window(table: &Table) -> Option<WindowPlace> {
