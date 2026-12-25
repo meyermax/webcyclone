@@ -5,10 +5,12 @@
 //! - [`isolate`]: a thread of the program as a machine without a connection: breakpoints, steps, stops.
 //! - [`process`]: a process with its threads.
 //! - [`session`]: the run: finds the processes, connects, and is what the window holds.
+//! - [`inspect`]: what the person looks at while it stands: values, expressions.
 //! - [`breakpoints`], [`values`], [`source_map`], [`places`]: what they speak about.
 //! - [`socket`]: the connection.
 
 pub mod breakpoints;
+pub mod inspect;
 pub mod isolate;
 pub mod places;
 pub mod process;
@@ -26,4 +28,4 @@ pub use breakpoints::{Breakpoint, Log};
 pub use isolate::{Answer, Errors, Frame, Go, Place, Scope, Set, Stop, Wanted, Why};
 pub use session::{Said, SaidWhat, Session, ThreadKey, ThreadShown};
 pub use source_map::Spot;
-pub use values::Remote;
+pub use values::{Property, Remote};

@@ -234,3 +234,99 @@ fn r12_real_the_processes_and_the_workers() {
     run.session.go(&child.key, Go::Resume);
     assert_eq!(run.ends(), "1\n1\nend\n");
 }
+
+/// R9, R10: the variables of a stopped program, what is in them, expressions, and another value for a variable and for a
+/// part of an object.
+#[test]
+#[ignore = "needs Node.js"]
+fn r9_r10_real_the_values_of_a_program() {
+    use super::super::inspect::{Manner, Place as At};
+
+    let main = "'use strict';
+class Item { #secret = 1; constructor(n) { this.n = n; } get twice() { return this.n * 2; } }
+function look(first) {
+  const map = new Map([['a', 1]]);
+  const item = new Item(3);
+  const o = { 'a b': 1, get bad() { throw new Error('no'); } };
+  let changed = 1;
+  return [o['a b'], changed];
+}
+console.log(JSON.stringify(look('x')));
+";
+    let mut run = Run::new(&[("main.js", main)], &[("main.js", 7)]);
+    run.starts("main.js");
+    let (thread, _) = run.stands(1);
+    let session = run.session.clone();
+    let stop = session.threads().remove(0).stop.unwrap();
+    let frame = &stop.frames[0];
+    let parts = |object: &str| block_on(session.parts(&thread, object)).unwrap();
+    let object_of = |remote: &Remote| remote.object.clone().unwrap();
+    let scope = &frame.scopes[0];
+    assert_eq!(scope.kind, "local");
+    let variables = parts(&object_of(&scope.object));
+    let shown = |name: &str| {
+        let found = variables.iter().find(|it| it.name == name);
+        let value = found.unwrap().value.clone().unwrap();
+        (
+            value.text.clone(),
+            value.preview.clone().unwrap_or_default(),
+        )
+    };
+    assert_eq!(shown("first"), ("x".into(), String::new()));
+    assert_eq!(shown("map"), ("Map(1)".into(), r#"{"a" => 1}"#.into()));
+    assert_eq!(shown("item").1, "{n: 3}");
+    let of = |name: &str| {
+        let found = variables.iter().find(|it| it.name == name);
+        object_of(found.unwrap().value.as_ref().unwrap())
+    };
+    let names: Vec<String> = parts(&of("item")).into_iter().map(|it| it.name).collect();
+    assert_eq!(names, ["n", "#secret", "[[Prototype]]"]);
+    let bad = parts(&of("o"))
+        .into_iter()
+        .find(|it| it.name == "bad")
+        .unwrap();
+    assert!(bad.value.is_none() && bad.getter.is_some());
+    assert_eq!(
+        block_on(session.part(&thread, &of("o"), "bad")),
+        Err("Error: no".into())
+    );
+    assert_eq!(
+        block_on(session.part(&thread, &of("item"), "twice"))
+            .unwrap()
+            .text,
+        "6"
+    );
+
+    let evaluate = |expression: &str, manner: Manner| {
+        let value = block_on(session.evaluate(&thread, Some(frame), expression, manner));
+        value.map(|value| value.text)
+    };
+    let still = Manner {
+        changes_nothing: true,
+    };
+    assert_eq!(evaluate("item.twice + changed", still), Ok("7".into()));
+    assert_eq!(evaluate("{a: 1}", still), Ok("Object".into()));
+    assert_eq!(
+        evaluate("nope", still),
+        Err("ReferenceError: nope is not defined".into())
+    );
+    let error = evaluate("changed = 2", still).unwrap_err();
+    assert!(error.starts_with("EvalError"), "{error}");
+    assert_eq!(evaluate("changed", still), Ok("1".into()));
+
+    let set = |place: At, expression: &str| {
+        block_on(session.set(&thread, frame, &place, expression)).map(|value| value.text)
+    };
+    let variable = At::Variable {
+        scope: 0,
+        name: "changed".into(),
+    };
+    assert_eq!(set(variable, "first + 'y'"), Ok("xy".into()));
+    let part = At::Part {
+        object: of("o"),
+        name: "a b".into(),
+    };
+    assert_eq!(set(part, "[1, 2]"), Ok("Array(2)".into()));
+    session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "[[1,2],\"xy\"]\n");
+}
