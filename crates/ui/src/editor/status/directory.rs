@@ -30,7 +30,7 @@ pub const QUESTION: &str = "line-breaks-question";
 pub const DETAIL: &str = "line-breaks-detail";
 /// Its buttons.
 pub const CHANGE: &str = "line-breaks-change";
-pub const CLOSE: &str = "line-breaks-close";
+pub const CLOSE: &str = "line-breaks-leave";
 /// How many files that could not be changed are named.
 const NAMED: usize = 6;
 

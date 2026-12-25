@@ -3,7 +3,7 @@
 use rune::{Align, El, PointerPress, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::api::icons::Icon;
-use webcyclone_view_api::{Look, UI_TEXT_SIZE};
+use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     BAR, LIST, List, MENU, NavigationBar, Row, STATUS_BAR, SUBMENU, Step, TOP, TYPED, WHOSE, Walk,

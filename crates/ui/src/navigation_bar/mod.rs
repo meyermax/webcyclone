@@ -21,7 +21,7 @@ use webcyclone_core::{
         commands::{Argument, Command},
         manifest::Contribution,
         menus::Menu,
-        project::{DirectoryEntry, EntryKind, Project as _},
+        project::{DirectoryEntry, EntryKind},
         settings::{Setting, SettingChoice},
         values::{Value, ValueKind},
     },

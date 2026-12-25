@@ -3,7 +3,7 @@
 use std::fs;
 
 use rune::Runtime;
-use webcyclone_core::api::commands::Argument;
+use webcyclone_core::api::{commands::Argument, documents::Documents as _};
 
 use super::{
     ELEMENT,
