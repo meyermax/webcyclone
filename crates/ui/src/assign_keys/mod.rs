@@ -16,7 +16,10 @@ use webcyclone_core::{
 };
 
 use crate::{
-    palettes::double_tap::{Input, Modifier, Recognizer},
+    palettes::{
+        double_tap::{Input, Modifier, Recognizer},
+        keys::click,
+    },
     window::{Scene, State},
 };
 
@@ -252,6 +255,23 @@ fn typed(s: &mut State, keystroke: Keystroke) {
     open.pressed.push(keystroke);
     let written: Vec<String> = open.pressed.iter().map(ToString::to_string).collect();
     try_keys(s, &written.join(" "));
+}
+
+/// A click in the field with a modifier held (UI-132); one without only gives it the focus.
+fn clicked(s: &mut State, tx: &mut Tx) {
+    let did = click(u32::from(tx.press_clicks()), tx.mods());
+    let with_a_modifier = |did: &Keystroke| did.modifiers != webcyclone_core::Modifiers::default();
+    if let Some(did) = did.filter(with_a_modifier) {
+        of_the_mouse(s, did);
+    }
+}
+
+/// What the mouse does stands alone, also when the person asked for two keystrokes.
+fn of_the_mouse(s: &mut State, did: Keystroke) {
+    if let Some(open) = &mut s.assign_keys.open {
+        open.pressed.clear();
+    }
+    try_keys(s, &did.to_string());
 }
 
 /// A modifier pressed twice, such as Shift Shift, is keys of its own.

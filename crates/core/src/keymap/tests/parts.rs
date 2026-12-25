@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 14] = [
+pub(super) const PARTS: [Part; 15] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES,
+    SOURCE, RECENT, SCHEMES, MOUSE,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -38,6 +38,23 @@ pub(super) const CLASHES: [Clashes; 13] = [
     SOURCE_CLASHES,
     RECENT_CLASHES,
 ];
+
+/// What the mouse does (U46, docs/decisions/0191).
+const MOUSE: Part = Part {
+    commands: &[],
+    macos: &[
+        "cmd-click editor.go-to-declaration",
+        "alt-cmd-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+    windows_linux: &[
+        "ctrl-click editor.go-to-declaration",
+        "ctrl-alt-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+};
 
 /// The schemes and the zoom of the window (U43, docs/decisions/0192).
 const SCHEMES: Part = Part {

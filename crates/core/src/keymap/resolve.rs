@@ -257,7 +257,8 @@ fn conflicts(bindings: &[Binding]) -> Vec<Conflict> {
     conflicts
 }
 
-/// The keys of each command, the highest priority first.
+/// The keys of each command, the highest priority first; what the mouse does comes after what the keyboard does, which a
+/// menu can show.
 fn shortcuts(bindings: &[Binding]) -> BTreeMap<String, Vec<Keys>> {
     let mut shortcuts: BTreeMap<String, Vec<Keys>> = BTreeMap::new();
     for (index, binding) in bindings.iter().enumerate().rev() {
@@ -268,6 +269,9 @@ fn shortcuts(bindings: &[Binding]) -> BTreeMap<String, Vec<Keys>> {
         if !keys.contains(&binding.keys) {
             keys.push(binding.keys.clone());
         }
+    }
+    for keys in shortcuts.values_mut() {
+        keys.sort_by_key(Keys::is_of_the_mouse);
     }
     shortcuts
 }

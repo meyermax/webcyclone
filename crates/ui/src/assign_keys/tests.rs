@@ -1,13 +1,13 @@
 //! U15, UI-130: the window that gives a command its keys, over the page Keymap on `rune::Runtime` without a screen.
 
-use rune::{Runtime, physical_key_from_dom};
+use rune::{PointerButton, Runtime, physical_key_from_dom};
 use webcyclone_core::{TrustLevel, testing as core_testing};
 
 use super::*;
 use crate::{
     settings_window::{self, KEYMAP_SEARCH_ID, Page, keymap_row_key},
     testing::{
-        TestProject, click, element_text, focused, headless, key_event, press_keys, settle,
+        TestProject, click, element_text, focused, headless, key_event, press_keys, rect, settle,
         type_text, until_open, wait_until,
     },
 };
@@ -180,6 +180,39 @@ fn u15_ui130_a_conflict_is_shown_before_the_file_is_written() {
     window.press("escape");
     window.until_closed();
     assert_eq!(window.file(), "");
+}
+
+/// U46, UI-132: a click in the field with a modifier held is a shortcut too, and so is a button at the side of the mouse; a
+/// click alone only gives the field the focus.
+#[test]
+fn u46_ui132_the_person_gives_a_command_a_click() {
+    let mut window = Window::of("", "acme.one");
+    click(&mut window.rt, FIELD_ID);
+    assert_eq!(window.keys(), None);
+    settle(&mut window.rt, 60);
+    let [x, y, w, h] = rect(&window.rt, FIELD_ID);
+    let (x, y) = (x + w / 2., y + h / 2.);
+    let alt = PhysicalInput::Modifiers(rune::Mods::ALT);
+    let none = PhysicalInput::Modifiers(rune::Mods::default());
+    window.rt.physical_input(alt);
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_up(x, y);
+    window.rt.frame(1. / 60.);
+    assert_eq!(window.keys().as_deref(), Some("alt-click"));
+    window.rt.physical_input(none);
+    window.rt.button_down(x, y, PointerButton::Forward);
+    window.rt.button_up(x, y, PointerButton::Forward);
+    window.rt.frame(1. / 60.);
+    assert_eq!(window.keys().as_deref(), Some("button5"));
+    // Forward is there already.
+    assert!(!window.warns().is_empty());
+    // Outside of the field the button is no shortcut.
+    window.press("backspace");
+    let [x, y, ..] = rect(&window.rt, WINDOW_ID);
+    window.rt.button_down(x + 3., y + 3., PointerButton::Back);
+    window.rt.button_up(x + 3., y + 3., PointerButton::Back);
+    window.rt.frame(1. / 60.);
+    assert_eq!(window.keys(), None);
 }
 
 /// U15, UI-130: two keystrokes are one shortcut when the person asks for it, and a modifier pressed twice is one too.

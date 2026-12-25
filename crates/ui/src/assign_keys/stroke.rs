@@ -2,21 +2,9 @@
 //! the key of a US keyboard in its place, as Rune finds the bindings of a Russian layout ([`rune::Chord::matches_tx`]).
 
 use rune::{Mods, PhysicalKeyCode as Code, dom_code};
-use webcyclone_core::{Keystroke, Modifiers};
+use webcyclone_core::Keystroke;
 
-/// The modifiers as the keymap names them; Rune reports Command on macOS as `cmd`, and Control elsewhere too.
-fn modifiers(mods: Mods) -> Modifiers {
-    Modifiers {
-        function: false,
-        ctrl: mods.ctrl,
-        alt: mods.alt,
-        cmd: match cfg!(target_os = "macos") {
-            true => mods.cmd || mods.logo,
-            false => mods.logo,
-        },
-        shift: mods.shift,
-    }
-}
+use crate::palettes::keys::modifiers;
 
 /// The names of the keys that type nothing, and of Space.
 fn named(key: Code) -> Option<&'static str> {

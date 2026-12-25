@@ -1,6 +1,6 @@
 //! How the window that gives a command its keys looks.
 
-use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
+use rune::{El, PointerEvent, TextStyle, Tx, TxHandler, col, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
     Binding, Source,
@@ -10,12 +10,12 @@ use webcyclone_view_api::{Look, Says as _};
 
 use super::{
     ASSIGN_ID, CANCEL_ID, COMMAND_ID, FIELD_ID, Open, RESET_ID, SECOND_ID, TAKE_ID, TITLE_ID,
-    WARNINGS_ID, WINDOW_ID, assign, leave, pressed, remove, remove_key, reset, turn_second,
-    turn_takes,
+    WARNINGS_ID, WINDOW_ID, assign, clicked, leave, of_the_mouse, pressed, remove, remove_key,
+    reset, turn_second, turn_takes,
 };
 use crate::{
     dialog::{self, Words, button},
-    palettes::keys::label,
+    palettes::keys::{label, side_button},
     settings_window::system_shortcut,
     surface,
     window::State,
@@ -127,6 +127,13 @@ fn field(open: &Open, look: &Look) -> El {
         .w_full()
         .focusable(true)
         .on_physical_input(pressed)
+        .on_press(clicked)
+        .on_any_press(|s: &mut State, button, at: PointerEvent, tx: &mut Tx| {
+            let is_inside = (0. ..=at.w).contains(&at.x) && (0. ..=at.h).contains(&at.y);
+            if is_inside && let Some(did) = side_button(button, tx.mods()) {
+                of_the_mouse(s, did);
+            }
+        })
         .child(inside.a11y_hidden())
 }
 

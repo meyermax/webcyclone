@@ -30,6 +30,7 @@ use crate::{
 };
 
 mod actions;
+mod mouse;
 
 /// What the commands of the test plugin were called with, in order: `run test.one`.
 #[derive(Clone, Default)]
@@ -490,7 +491,9 @@ fn ru6_ui1_rune_reads_the_keys_of_the_default_keymap() {
     let keymap = rt.state.palettes.bindings().unwrap().keymap().clone();
     let mut checked = 0;
     for binding in keymap.bindings() {
-        if super::double_tap::Modifier::of(&binding.keys).is_some() {
+        if super::double_tap::Modifier::of(&binding.keys).is_some()
+            || binding.keys.is_of_the_mouse()
+        {
             continue;
         }
         for keystroke in binding.keys.keystrokes() {

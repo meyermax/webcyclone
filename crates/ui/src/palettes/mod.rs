@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, Mods, PointerButton, TextEdit, Tx};
 use webcyclone_core::{
     Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, PickRequest,
     api::{
@@ -592,14 +592,29 @@ pub fn modifier_of_the_pair(s: &mut State) -> Option<double_tap::Modifier> {
 
 /// A button of the pointer went down somewhere in the window: two taps of a modifier around it are no double tap, such
 /// as two presses with Shift that extend a selection (NAV-6).
-pub fn pressed(s: &mut State, tx: &Tx) {
+///
+/// A button at the side of the mouse runs what the keymap binds it to where the focus is (U46).
+pub fn pressed(s: &mut State, button: PointerButton, tx: &mut Tx) {
     let Some(project) = &s.project else {
         return;
     };
     let interval = double_tap_interval(project);
-    if let Some(keys) = s.palettes.keys.as_mut() {
-        keys.interrupt(tx.clock(), interval);
+    let Some(keys) = s.palettes.keys.as_mut() else {
+        return;
+    };
+    keys.interrupt(tx.clock(), interval);
+    if let Some(did) = keys::side_button(button, tx.mods()) {
+        let context = place_keys(s, tx);
+        if let Some(command) = of_the_mouse(s, &did, &context) {
+            run_bound(s, &command, &context, tx);
+        }
     }
+}
+
+/// The command the keymap binds to what the mouse did.
+pub(crate) fn of_the_mouse(s: &State, did: &Keystroke, context: &ContextKeys) -> Option<String> {
+    let bindings = s.palettes.bindings()?;
+    bindings.of_the_mouse(did, context).map(str::to_owned)
 }
 
 /// The setting of the double tap in the project of the window, in seconds.

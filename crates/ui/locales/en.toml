@@ -778,12 +778,20 @@ wins_over = "These keys run it where %{action} is bound to them too."
 typing = "The keys type text where the binding works."
 system = "The system takes these keys: %{what}."
 
+# U46, docs/decisions/0191: what the mouse does, after the modifiers that are held: `⌘Click`.
+[mouse]
+click = "Click"
+double_click = "Double-Click"
+triple_click = "Triple-Click"
+button_4 = "Mouse Button 4"
+button_5 = "Mouse Button 5"
+
 [assign_keys]
 title = "Keyboard shortcut"
 none = "No shortcut yet"
 yours = "Yours"
 remove = "Remove %{keys}"
-field = "Press the new shortcut"
+field = "Press the new shortcut, or click with a modifier held"
 second = "Second keystroke"
 bound = "These keys run the command already."
 taken = "Now they run: %{commands}."

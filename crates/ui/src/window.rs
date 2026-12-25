@@ -335,7 +335,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             projects::focused(s, tx);
         })
-        .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx))
+        .on_any_press(|s: &mut State, button, _at, tx: &mut Tx| palettes::pressed(s, button, tx))
         // Rune moves the focus to the next pane by F6 before it gives the key to the program: what the keymap binds F6
         // to, such as Rename, comes first.
         .on_key_preview(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
@@ -687,7 +687,7 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
         // Ctrl let go opens the file of the Switcher (UI-3); Cmd held underlines the name a click goes from.
         .on_modifiers(|s: &mut State, mods, tx: &mut Tx| {
             navigation::switcher::modifiers(s, mods, tx);
-            editor::language::link::modifiers(&mut s.editor, mods);
+            editor::clicks::modifiers(s, mods);
         })
         // The documents are saved or asked about before the window loses them.
         .on_close_request(
