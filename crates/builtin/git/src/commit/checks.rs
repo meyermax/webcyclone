@@ -1,10 +1,10 @@
 //! What is looked at before a commit (G40, GT-52–GT-54, docs/decisions/0196).
 //!
 //! The person turns some [`Step`]s on, and the core does them ([`PREPARE`]): the imports and the format of the files the
-//! commit takes whole, the errors that are known of the files, the notes in the lines that are new. The core answers with
-//! [`PREPARED`], and the commit goes on. The rest is about what git would keep, so it is read from the index of the commit
-//! (`write.rs`): line breaks of Windows, large files, names that other systems do not have, a commit on no branch. What is
-//! found is said in the window, and nothing is committed until the person says Commit Anyway.
+//! commit takes whole, the errors that are known of the files, the notes in the lines that are new, the tests. The core
+//! answers with [`PREPARED`], and the commit goes on. The rest is about what git would keep, so it is read from the index
+//! of the commit (`write.rs`): line breaks of Windows, large files, names that other systems do not have, a commit on no
+//! branch. What is found is said in the window, and nothing is committed until the person says Commit Anyway.
 
 use std::collections::BTreeSet;
 
@@ -67,10 +67,18 @@ pub enum Step {
     Errors,
     /// TODO and the like in the new lines.
     Notes,
+    /// The tests that the files have to do with, or the run that the person chose (RN-81, docs/decisions/0201).
+    Tests,
 }
 
 impl Step {
-    pub const ALL: [Self; 4] = [Self::Imports, Self::Format, Self::Errors, Self::Notes];
+    pub const ALL: [Self; 5] = [
+        Self::Imports,
+        Self::Format,
+        Self::Errors,
+        Self::Notes,
+        Self::Tests,
+    ];
 
     /// What the core and the store call it.
     pub fn id(self) -> &'static str {
@@ -79,6 +87,7 @@ impl Step {
             Self::Format => "format",
             Self::Errors => "errors",
             Self::Notes => "notes",
+            Self::Tests => "tests",
         }
     }
 
@@ -89,6 +98,7 @@ impl Step {
             Self::Format => "git.check-format",
             Self::Errors => "git.check-errors",
             Self::Notes => "git.check-notes",
+            Self::Tests => "git.check-tests",
         }
     }
 
@@ -99,6 +109,7 @@ impl Step {
             Self::Format => "commands.check-format",
             Self::Errors => "commands.check-errors",
             Self::Notes => "commands.check-notes",
+            Self::Tests => "commands.check-tests",
         }
     }
 
@@ -109,6 +120,7 @@ impl Step {
             Self::Format => "commit.checks.format",
             Self::Errors => "commit.checks.errors",
             Self::Notes => "commit.checks.notes",
+            Self::Tests => "commit.checks.tests",
         }
     }
 
@@ -136,6 +148,8 @@ pub enum What {
     /// An error of the code, a note in it: what they say.
     Error(String),
     Note(String),
+    /// A test that failed, or what was to run before the commit and did not end well.
+    Test(String),
     /// A step the core could not do, and why.
     NotPrepared(String),
     /// Git would keep line breaks of Windows that the file did not have there.
@@ -165,6 +179,7 @@ impl Finding {
         let what = match kind {
             "error" => What::Error(words),
             "note" => What::Note(words),
+            "test" => What::Test(words),
             "failed" => What::NotPrepared(words),
             _ => return None,
         };
@@ -173,6 +188,12 @@ impl Finding {
             line: line.parse().ok().filter(|line| *line > 0),
             what,
         })
+    }
+
+    /// Whether it is about the whole of what is committed, whatever file it names: a test that failed is seldom one of the
+    /// files of the commit.
+    pub(super) fn is_of_the_commit(&self) -> bool {
+        self.path.is_empty() || matches!(self.what, What::Test(_))
     }
 
     /// Where it is, as people write it: `src/a.ts:12`; nothing when it is about the commit.
@@ -187,6 +208,7 @@ impl Finding {
         let (key, words) = match &self.what {
             What::Error(words) => ("commit.found.error", words.clone()),
             What::Note(words) => ("commit.found.note", words.clone()),
+            What::Test(words) => ("commit.found.test", words.clone()),
             What::NotPrepared(words) => ("commit.found.not-prepared", words.clone()),
             What::WindowsLineBreaks => ("commit.found.crlf", String::new()),
             What::Large(size) => ("commit.found.large", size.to_string()),
@@ -514,7 +536,8 @@ impl Git {
         let is_note = |finding: &Finding| matches!(finding.what, What::Note(_));
         for planned in &plan.files {
             let path = &planned.change.in_project;
-            let of_it = plan.found.iter().filter(|finding| finding.path == *path);
+            let of_it = plan.found.iter();
+            let of_it = of_it.filter(|it| it.path == *path && !it.is_of_the_commit());
             let (notes, others): (Vec<_>, Vec<_>) = of_it.partition(|finding| is_note(finding));
             found.extend(others.into_iter().cloned());
             if notes.is_empty() {
@@ -527,8 +550,8 @@ impl Git {
                 .filter(|note| note.line.is_some_and(is_new));
             found.extend(notes.cloned());
         }
-        let about_no_file = plan.found.iter().filter(|finding| finding.path.is_empty());
-        found.extend(about_no_file.cloned());
+        let others = plan.found.iter();
+        found.extend(others.filter(|finding| finding.is_of_the_commit()).cloned());
         found
     }
 

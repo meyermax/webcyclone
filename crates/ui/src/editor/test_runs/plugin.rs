@@ -9,11 +9,10 @@ use webcyclone_core::{
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         command_handler::CommandHandler,
-        commands::{Argument, Command, Parameter},
+        commands::{Argument, Command},
         errors::ApiError,
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
-        menus::{Menu, MenuItem},
         processes::Process,
         settings::{Setting, SettingChoice},
         values::{Value, ValueKind},
@@ -23,7 +22,7 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use super::runs::Runs;
-use crate::{editor::bookmarks::plugin::PROJECT_WINDOW, key_contexts};
+use crate::key_contexts;
 
 pub const PLUGIN: &str = "tests";
 /// The tool window: it is there from the first run on.
@@ -37,14 +36,10 @@ pub const RUN_HERE: &str = "tests.run-at-caret";
 pub const RUN_FILE: &str = "tests.run-file";
 /// Every test of the package of the file in front, or of the project.
 pub const RUN_ALL: &str = "tests.run-all";
-/// The file or the directory of a row of the window Project.
-pub const RUN_ROW: &str = "tests.run-row";
 pub const COVER_HERE: &str = "tests.cover-at-caret";
-pub const COVER_ROW: &str = "tests.cover-row";
 pub const HIDE_COVERAGE: &str = "tests.hide-coverage";
-/// Under the debugger (R14, R24): the test at the caret, a row of the window Project, the failed tests, the selected one.
+/// Under the debugger (R14, R24): the test at the caret, the failed tests, the selected one.
 pub const DEBUG_HERE: &str = "tests.debug-at-caret";
-pub const DEBUG_ROW: &str = "tests.debug-row";
 pub const DEBUG_FAILED: &str = "tests.debug-failed";
 pub const DEBUG_SELECTED: &str = "tests.debug-selected";
 
@@ -69,9 +64,6 @@ pub const OPEN_SOURCE: &str = "tests.open-source";
 pub const OPEN_FAILURE: &str = "tests.open-failure";
 pub const SHOW_DIFFERENCE: &str = "tests.show-difference";
 
-/// The path of a row of the window Project.
-pub const ELEMENT: &str = "element";
-
 pub const ENVIRONMENT: &str = "tests.environment";
 pub const HAS_PASSED: &str = "tests.has-passed";
 pub const HAS_IGNORED: &str = "tests.has-ignored";
@@ -87,7 +79,6 @@ const IN_WINDOW: &str = "tool-window == tests.window";
 /// (docs/decisions/0140).
 const KEYS: &str =
     "tool-window == tests.window && !editor && !terminal && !view && tool-window-content != tree";
-const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory || project-element == root)";
 
 /// The setting with the options of a framework.
 pub fn options_of(framework: Framework) -> &'static str {
@@ -186,7 +177,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 30] = [
+const COMMANDS: [Described; 27] = [
     (
         TOGGLE_WINDOW,
         "editor.tests.commands.toggle_window",
@@ -348,24 +339,6 @@ const COMMANDS: [Described; 30] = [
         Some(IN_WINDOW),
         ["cmd-d", "ctrl-d"],
     ),
-    (
-        RUN_ROW,
-        "editor.tests.commands.run_row",
-        Some(ON_A_ROW),
-        ["", ""],
-    ),
-    (
-        DEBUG_ROW,
-        "editor.tests.commands.debug_row",
-        Some(ON_A_ROW),
-        ["", ""],
-    ),
-    (
-        COVER_ROW,
-        "editor.tests.commands.cover_row",
-        Some(ON_A_ROW),
-        ["", ""],
-    ),
 ];
 
 fn contributions() -> Vec<Contribution> {
@@ -391,34 +364,16 @@ fn contributions() -> Vec<Contribution> {
                 );
             }
         }
-        let parameters = match condition {
-            Some(ON_A_ROW) => vec![Parameter {
-                name: ELEMENT.into(),
-                kind: ValueKind::Text,
-                required: false,
-            }],
-            _ => Vec::new(),
-        };
         all.push(
             Command {
                 id: id.into(),
                 title_key: title.into(),
                 condition: condition.map(str::to_owned),
-                parameters,
+                parameters: Vec::new(),
             }
             .into(),
         );
     }
-    // After the history of the window Project and before the bookmarks.
-    let rows = [(RUN_ROW, 10), (DEBUG_ROW, 15), (COVER_ROW, 20)];
-    all.extend(rows.map(|(command, order)| {
-        Contribution::from(MenuItem {
-            command: command.into(),
-            menu: Menu::ToolWindow(PROJECT_WINDOW.into()),
-            group: 75,
-            order,
-        })
-    }));
     let setting = |key: &str, kind, default: Value, description: &str| Setting {
         key: key.into(),
         kind,

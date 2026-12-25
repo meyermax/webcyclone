@@ -54,7 +54,7 @@ struct Played {
 }
 
 /// The services in memory. The calls have time on a machine with other work too.
-fn host() -> TestHost {
+pub(crate) fn host() -> TestHost {
     let long = Duration::from_secs(60);
     let limits = Limits {
         suggestion: long,

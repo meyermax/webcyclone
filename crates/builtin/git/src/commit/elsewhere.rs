@@ -355,9 +355,11 @@ impl Git {
         }
         let depth = |step: &Step| step.opened.location.workdir.components().count();
         steps.sort_by_key(|step| std::cmp::Reverse(depth(step)));
-        // What was found in no file is said once.
+        // What is about all of it is said once.
         for step in steps.iter_mut().skip(1) {
-            step.plan.found.retain(|finding| !finding.path.is_empty());
+            step.plan
+                .found
+                .retain(|finding| !finding.is_of_the_commit());
         }
         Ok(steps)
     }

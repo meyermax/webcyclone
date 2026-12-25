@@ -12,7 +12,7 @@ use webcyclone_plugin_api::{commands::Argument, errors::ApiError, storage::Store
 use webcyclone_view_api::not_open;
 
 use super::{
-    Background, Event, Tab, Terminal,
+    Background, Event, Home, Tab, Terminal,
     panes::{Group, Place},
     tasks::{Passed, block_on, spawn},
 };
@@ -115,6 +115,7 @@ impl Terminal {
                     false => panes[0],
                 },
                 place,
+                is_pinned: false,
             });
         }
         let ids = self.tabs.iter().map(|tab| tab.id);
@@ -190,7 +191,8 @@ impl Terminal {
     /// back as tabs of the window (U28). `is_last`: the project closes, and the output is taken now from every model that
     /// is free; else the threads of the terminals give it ([`crate::session::Told::Output`]).
     pub(super) fn keep(&mut self, is_last: bool) {
-        if self.reading || self.is_in_the_editors() {
+        // Nothing of the window Run comes back in the next run.
+        if self.reading || self.home != Home::Window {
             return;
         }
         let restore = self.shared.settings().restore;

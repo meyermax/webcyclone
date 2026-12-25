@@ -268,6 +268,41 @@ fn filled(text: &str, root: &str, about: Option<&About>) -> String {
     parts.collect()
 }
 
+/// The file in front, with its selection and its caret; `None`: there is no text in front.
+fn in_front(host: &Host, root: &str) -> Option<About> {
+    let documents = &host.documents;
+    documents.active().map(|editor| {
+        let all = documents.text(editor.path.clone());
+        let all = all.map(|all| all.text).unwrap_or_default();
+        About::of(root, &editor.path, Some((&editor, &all)))
+    })
+}
+
+/// What the macros of a run stand for (RN-19, docs/decisions/0201): the file in front as it was then.
+pub struct Filling {
+    root: String,
+    about: Option<About>,
+}
+
+impl Filling {
+    pub async fn of(host: &Host) -> Self {
+        let root = host.project.root().await;
+        let about = in_front(host, &root);
+        Self { root, about }
+    }
+
+    /// A text with its macros put in. What is none of them stays.
+    pub fn put_into(&self, text: &str) -> String {
+        file::with_known(text, |name| match name {
+            PROJECT => self.root.clone(),
+            name => {
+                let about = self.about.as_ref();
+                about.map(|about| about.value(name)).unwrap_or_default()
+            }
+        })
+    }
+}
+
 /// The command that opens the file, for the part `menu` of the editors.
 pub fn command_to_edit() -> Contribution {
     let command = Command {
@@ -296,11 +331,7 @@ impl Runner {
         let row = args.iter().find(|argument| argument.name == ELEMENT);
         let about = match row.map(|row| &row.value) {
             Some(Value::Text(row)) => Some(About::of(&root, row, None)),
-            _ => documents.active().map(|editor| {
-                let all = documents.text(editor.path.clone());
-                let all = all.map(|all| all.text).unwrap_or_default();
-                About::of(&root, &editor.path, Some((&editor, &all)))
-            }),
+            _ => in_front(&self.host, &root),
         };
         if tool.needs_a_file() && about.is_none() {
             return self.host.notifications.show(NO_FILE.into(), Vec::new());

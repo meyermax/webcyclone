@@ -38,7 +38,8 @@ use webcyclone_core::{
     run_configurations::{Configuration, Kind, Tests},
     test_runs::{
         Found, Framework, Package, Part, Place, Scope, Shows, State as Went, at_line,
-        coverage::Coverage, framework_of, names, own_place, tests_of,
+        coverage::Coverage, framework_of, frameworks::is_named_as_tests, names, own_place,
+        tests_of,
     },
 };
 
@@ -48,7 +49,6 @@ use self::{
     shown::Shown,
 };
 use super::{
-    bookmarks::plugin::text_of,
     caret_of,
     code_view::settings::{self, choice, is_on},
     debugger, follow_the_front,
@@ -103,22 +103,6 @@ impl InTab {
     }
 }
 
-/// What a press on an arrow or on an item of its menu does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Button {
-    /// Runs the test of a line of a file.
-    Run(Here),
-}
-
-/// A line of a file whose test is run.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Here {
-    pub tab: u64,
-    /// From zero; `None`: the whole file.
-    pub line: Option<usize>,
-    pub how: How,
-}
-
 /// What is asked for, before it is known what it is.
 enum Wanted {
     Known(Box<Asked>),
@@ -142,12 +126,6 @@ enum Wanted {
     },
 }
 
-pub fn press(s: &mut State, button: Button) {
-    match button {
-        Button::Run(here) => run_here(s, &here),
-    }
-}
-
 fn parts(s: &State) -> Option<&Parts> {
     s.project.as_ref().map(|project| &project.tests)
 }
@@ -161,25 +139,25 @@ fn nothing_to_run(message: String) -> ApiError {
     )
 }
 
-/// Runs the test of a line of a tab.
-fn run_here(s: &mut State, here: &Here) {
+/// Runs the test of a line of a tab; `None`: all of its tests.
+fn run_here(s: &mut State, tab: u64, line: Option<usize>, how: How) {
     let Some(root) = parts(s).map(Parts::root) else {
         return;
     };
-    let Some(tab) = s.editor.tab(here.tab) else {
+    let Some(tab) = s.editor.tab(tab) else {
         return;
     };
     // The run has a name from now on, and the keys run it again (R2).
-    if let Some((name, tests)) = tests_at(tab, here.line.unwrap_or(usize::MAX)) {
+    if let Some((name, tests)) = tests_at(tab, line.unwrap_or(usize::MAX)) {
         let run = Configuration::new(name, Kind::Tests(tests));
-        super::runs::start_the_code(s, run, here.how);
+        super::runs::start_the_code(s, run, how);
         return;
     }
     let wanted = Wanted::InText {
         file: root.join(&tab.name),
         text: tab.snapshot.clone(),
-        line: here.line,
-        how: here.how,
+        line,
+        how,
     };
     begin(s, wanted);
 }
@@ -187,13 +165,8 @@ fn run_here(s: &mut State, here: &Here) {
 /// Runs the test at a line of an open file, or the tests of the suite there (N37).
 pub(crate) fn run_at(s: &mut State, path: &str, line: usize) {
     let tab = s.editor.front().filter(|tab| tab.name == path);
-    let here = tab.map(|tab| Here {
-        tab: tab.id,
-        line: Some(line),
-        how: How::Run,
-    });
-    if let Some(here) = here {
-        run_here(s, &here);
+    if let Some(tab) = tab.map(|tab| tab.id) {
+        run_here(s, tab, Some(line), How::Run);
     }
 }
 
@@ -205,16 +178,11 @@ pub(super) fn debug_at_the_caret(s: &mut State) -> bool {
         .editor
         .front()
         .filter(|tab| tab.parts.test_runs.has_marks());
-    let here = front.map(|tab| Here {
-        tab: tab.id,
-        line: Some(caret_of(tab).line as usize),
-        how: How::Debug,
-    });
-    let has_tests = here.is_some();
-    if let Some(here) = here {
-        run_here(s, &here);
+    let here = front.map(|tab| (tab.id, caret_of(tab).line as usize));
+    if let Some((tab, line)) = here {
+        run_here(s, tab, Some(line), How::Debug);
     }
-    has_tests
+    here.is_some()
 }
 
 /// Shows the window and runs what is wanted.
@@ -436,8 +404,53 @@ pub(super) async fn start_configured(
     runs::start(parts, debugging, runtime, bell, asked).await
 }
 
+/// The tests that these files have to do with (G40), a run for each package that has some. Reads the disk.
+pub(super) fn about(parts: &Parts, files: &[String]) -> Vec<Asked> {
+    let root = parts.root();
+    let mut found: Vec<(Package, Framework, Vec<PathBuf>)> = Vec::new();
+    for file in files {
+        let path = root.join(file);
+        let Some(package) = Package::of(&path, &root) else {
+            continue;
+        };
+        // The tests of the pages take minutes: nobody waits for them before a commit.
+        let mut all = package.frameworks.iter().copied();
+        let Some(framework) = all.find(|framework| *framework != Framework::Playwright) else {
+            continue;
+        };
+        let is_wanted = match framework.knows_what_is_about() {
+            true => is_a_module(file),
+            false => is_named_as_tests(file),
+        };
+        if !is_wanted {
+            continue;
+        }
+        let of_the_package = found
+            .iter_mut()
+            .find(|(known, ..)| known.directory == package.directory);
+        match of_the_package {
+            Some((.., files)) => files.push(path),
+            None => found.push((package, framework, vec![path])),
+        }
+    }
+    let asked = found.into_iter().map(|(package, framework, files)| Asked {
+        several: t!("editor.tests.of_the_commit").into_owned(),
+        ..Asked::from(What::new(framework, package, Scope::About(files)))
+    });
+    asked.collect()
+}
+
+/// Whether a test can import a file.
+fn is_a_module(path: &str) -> bool {
+    let extension = path.rsplit_once('.').map(|(_, extension)| extension);
+    matches!(
+        extension,
+        Some("js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "json")
+    )
+}
+
 /// The tool window is one of the windows of the project from now on. Whether it is.
-fn add_window(s: &mut State) -> bool {
+pub(super) fn add_window(s: &mut State) -> bool {
     if s.editor.parts.test_runs.is_there {
         return true;
     }
@@ -487,7 +500,7 @@ pub(super) fn shows(settings: &SettingsStore) -> Shows {
 pub fn run(
     s: &mut State,
     command: &str,
-    args: &[Argument],
+    _: &[Argument],
     _: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     if !plugin::is_window_command(command) {
@@ -502,17 +515,17 @@ pub fn run(
         }
         plugin::RUN_HERE | plugin::COVER_HERE | plugin::DEBUG_HERE | plugin::RUN_FILE => {
             follow_the_front(&mut s.editor);
-            let here = s.editor.front().map(|tab| Here {
-                tab: tab.id,
-                line: (command != plugin::RUN_FILE).then(|| caret_of(tab).line as usize),
-                how: match command {
-                    plugin::COVER_HERE => How::Cover,
-                    plugin::DEBUG_HERE => How::Debug,
-                    _ => How::Run,
-                },
+            let how = match command {
+                plugin::COVER_HERE => How::Cover,
+                plugin::DEBUG_HERE => How::Debug,
+                _ => How::Run,
+            };
+            let here = s.editor.front().map(|tab| {
+                let line = (command != plugin::RUN_FILE).then(|| caret_of(tab).line as usize);
+                (tab.id, line)
             });
-            if let Some(here) = here {
-                run_here(s, &here);
+            if let Some((tab, line)) = here {
+                run_here(s, tab, line, how);
             }
         }
         plugin::RUN_ALL => {
@@ -524,17 +537,6 @@ pub fn run(
                     how: How::Run,
                 },
             );
-        }
-        plugin::RUN_ROW | plugin::COVER_ROW | plugin::DEBUG_ROW => {
-            let path = parts
-                .root()
-                .join(text_of(args, plugin::ELEMENT).unwrap_or_default());
-            let how = match command {
-                plugin::COVER_ROW => How::Cover,
-                plugin::DEBUG_ROW => How::Debug,
-                _ => How::Run,
-            };
-            begin(s, Wanted::Path { path, how });
         }
         plugin::HIDE_COVERAGE => {
             let mut list = parts.runs.lock();

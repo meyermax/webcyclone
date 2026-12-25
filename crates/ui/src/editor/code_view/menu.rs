@@ -53,8 +53,8 @@ pub enum Act {
     Debugger(crate::editor::debugger::Button),
     /// What an item of the column of the authors does (G16).
     Blame(blame::column::Button),
-    /// What an item of the menu of an arrow before a test does (R13).
-    Tests(crate::editor::test_runs::Button),
+    /// What an item of the menu of an arrow before a test or a script does (R4, R13).
+    Runs(crate::editor::runs::margin::Button),
     /// Inspect Code looks through a scope with this name (U50).
     Inspect(String),
     /// What an item of the menu of the button of a tool window does.
@@ -203,7 +203,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Http(choice)) => http::choose(s, choice),
         Some(Act::Debugger(button)) => crate::editor::debugger::press(s, button),
         Some(Act::Blame(button)) => blame::column::press(s, button, tx),
-        Some(Act::Tests(button)) => crate::editor::test_runs::press(s, button),
+        Some(Act::Runs(button)) => crate::editor::runs::margin::press(s, button),
         Some(Act::Inspect(name)) => inspection::scope(s, &name),
         Some(Act::ToolWindow(press)) => moving::press(s, press, tx),
         None => {}

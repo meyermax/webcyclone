@@ -112,6 +112,33 @@ pub fn parts(text: &str) -> Vec<Part<'_>> {
     parts
 }
 
+/// A text with the macros that there are put in by `value`; every other dollar stays, also `$$`: a line of the shell has its
+/// own.
+pub fn with_known(text: &str, value: impl Fn(&str) -> String) -> String {
+    let mut filled = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        let after = &rest[at + 1..];
+        let known = MACROS.into_iter().find(|name| {
+            let rest = after.strip_prefix(name);
+            rest.is_some_and(|rest| rest.starts_with('$'))
+        });
+        let taken = match known {
+            Some(name) => {
+                filled += &rest[..at];
+                filled += &value(name);
+                at + name.len() + 2
+            }
+            None => {
+                filled += &rest[..=at];
+                at + 1
+            }
+        };
+        rest = &rest[taken..];
+    }
+    filled + rest
+}
+
 type Table<'a> = DeTable<'a>;
 type Item<'a> = Spanned<DeValue<'a>>;
 /// What is wrong with an entry: where, what and what was expected.

@@ -21,10 +21,11 @@ use super::{
             signature::changing::CHANGE_SIGNATURE,
             this::REFACTOR_THIS,
         },
+        source::prettier,
         splits::commands::SHOW_IN_RIGHT_SPLIT,
         typing::commands::PASTE_FROM_HISTORY,
     },
-    copy, git, marks, open_in,
+    copy, git, marks, open_in, run,
 };
 use crate::{
     menus::model::Theme,
@@ -40,11 +41,13 @@ const CLIPBOARD: i32 = 10;
 const PLACES: i32 = 20;
 /// Rename…, Refactor, Generate….
 const REFACTORING: i32 = 30;
+/// Reformat with Prettier.
+const FORMATTING: i32 = 40;
 /// Open in Right Split, Open In.
 pub const OPENING: i32 = 60;
 
 /// The command, its group and its order there. The orders leave room for the items of the others.
-const ITEMS: [(&str, i32, i32); 13] = [
+const ITEMS: [(&str, i32, i32); 14] = [
     (language::SHOW_INTENTIONS, ACTIONS, 10),
     (plugin::CUT, CLIPBOARD, 10),
     (plugin::COPY, CLIPBOARD, 20),
@@ -57,11 +60,12 @@ const ITEMS: [(&str, i32, i32); 13] = [
     (language::GO_TO_TYPE_DECLARATION, PLACES, 22),
     (FIND_IN_FILES, PLACES, 30),
     (language::RENAME, REFACTORING, 10),
+    (prettier::REFORMAT, FORMATTING, 10),
     (SHOW_IN_RIGHT_SPLIT, OPENING, 10),
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 7] = [
+pub static THEMES: [Theme; 8] = [
     Theme {
         name: "open-in",
         commands: &[
@@ -136,6 +140,10 @@ pub static THEMES: [Theme; 7] = [
         name: git::NAME,
         commands: &git::COMMANDS,
     },
+    Theme {
+        name: run::NAME,
+        commands: &run::COMMANDS,
+    },
 ];
 
 /// What the row of a submenu says.
@@ -148,6 +156,7 @@ pub fn title_of(theme: &Theme) -> String {
         "refactor" => t!("editor.menu.themes.refactor"),
         "local-history" => t!("local_history.title"),
         git::NAME => t!("menus.themes.git"),
+        run::NAME => t!("editor.runs.menu.more"),
         name => name.into(),
     };
     title.into_owned()

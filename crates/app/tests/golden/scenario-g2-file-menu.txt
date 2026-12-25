@@ -33,6 +33,46 @@
               "name": "main"
             },
             {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "Current File"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
               "actions": [
                 "click"
               ],
@@ -192,6 +232,18 @@
                       ],
                       "key": "stripe-button-git.log",
                       "name": "Git",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.sonarqube",
+                      "name": "SonarQube",
                       "role": "button"
                     },
                     {
@@ -910,6 +962,21 @@
                   "name": "Optimize Imports"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "⌥⇧⌘P"
+                    }
+                  ],
+                  "description": "⌥⇧⌘P",
+                  "key": "tool-window-menu-item-project-tree.project-project-tree.reformat-with-prettier",
+                  "name": "Reformat with Prettier"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -1027,33 +1094,6 @@
                   "key": "tool-window-menu-theme-project-tree.project-git",
                   "name": "Git",
                   "role": "menu-item"
-                },
-                {
-                  "role": "splitter"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-tests.run-row",
-                  "name": "Run Tests"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-tests.debug-row",
-                  "name": "Debug Tests"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-tests.cover-row",
-                  "name": "Run Tests with Coverage"
                 },
                 {
                   "role": "splitter"

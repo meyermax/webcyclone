@@ -550,10 +550,22 @@ pub const OTHER: &[OtherCode] = &[
         fix: "look for marks of a conflict in the file itself",
     },
     OtherCode {
+        code: "lsp.checks-failed",
+        from: From::BuiltIn,
+        meaning: "ESLint or Prettier of the project did not answer: the process of Node.js ended, was too slow, or the project is not trusted",
+        fix: "do what the message names; `lsp.node` names the program node",
+    },
+    OtherCode {
         code: "debugger.not-trusted",
         from: From::BuiltIn,
         meaning: "the debugger was asked to attach to a program in a project that the person does not trust",
         fix: "ask the person to trust the project",
+    },
+    OtherCode {
+        code: "lsp.prettier-skipped",
+        from: From::BuiltIn,
+        meaning: "Prettier was asked for by its name about a file that it does not know, or that .prettierignore or .gitignore leaves out",
+        fix: "leave the file as it is, or take it out of the file that leaves it out",
     },
     OtherCode {
         code: "file-templates.unexpected-call",

@@ -1,0 +1,130 @@
+{
+  "role": "window",
+  "children": [
+    {
+      "role": "group",
+      "children": [
+        {
+          "role": "group",
+          "children": [
+            {
+              "states": [
+                "modal"
+              ],
+              "children": [
+                {
+                  "actions": [
+                    "click",
+                    "focus",
+                    "set-value",
+                    "replace-selected-text",
+                    "set-text-selection"
+                  ],
+                  "value": "dev",
+                  "key": "palette-query",
+                  "name": "Run anything: a run, a script or a command",
+                  "placeholder": "Run anything: a run, a script or a command",
+                  "role": "text-input",
+                  "states": [
+                    "focused"
+                  ]
+                },
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "scroll-up",
+                        "scroll-down",
+                        "set-scroll-offset"
+                      ],
+                      "states": [
+                        "clips"
+                      ],
+                      "children": [
+                        {
+                          "actions": [
+                            "scroll-into-view"
+                          ],
+                          "role": "group",
+                          "children": [
+                            {
+                              "actions": [
+                                "scroll-into-view"
+                              ],
+                              "role": "heading",
+                              "key": "palette-group-0",
+                              "name": "Scripts"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "selected"
+                              ],
+                              "key": "palette-row-0",
+                              "name": "npm run dev",
+                              "role": "list-box-option"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unselected"
+                              ],
+                              "key": "palette-row-1",
+                              "name": "npm run start:dev",
+                              "role": "list-box-option"
+                            },
+                            {
+                              "actions": [
+                                "click",
+                                "scroll-into-view"
+                              ],
+                              "states": [
+                                "unselected"
+                              ],
+                              "key": "palette-row-2",
+                              "name": "dev in the root of the project",
+                              "role": "list-box-option"
+                            }
+                          ],
+                          "key": "palette-rows-content"
+                        }
+                      ],
+                      "key": "palette-rows",
+                      "name": "Run Anything",
+                      "role": "list-box"
+                    }
+                  ],
+                  "key": "palette-rows-scroll-area"
+                },
+                {
+                  "role": "label",
+                  "key": "run-anything-hint",
+                  "name": "⇧↩ debugs"
+                }
+              ],
+              "key": "run-anything",
+              "name": "Run Anything",
+              "role": "dialog"
+            }
+          ],
+          "key": "palette-layer"
+        }
+      ],
+      "key": "window"
+    },
+    {
+      "states": [
+        "live-polite"
+      ],
+      "role": "status"
+    }
+  ],
+  "name": "sample"
+}
