@@ -678,9 +678,9 @@ mod tests {
         ));
         let mut three = of("a", "b");
         if let Asked::Open { paths, .. } = &mut three {
-            paths[0].middle = path(cwd, "diff", None, None).path.into();
+            paths[0].middle = path(cwd, "-c", None, None).path.into();
         }
-        assert_eq!(asked(&["diff", "a", "b", "./diff"]), Ok(three));
+        assert_eq!(asked(&["diff", "a", "b", "--", "-c"]), Ok(three));
         let too_many = &["diff", "a", "b", "a", "b"];
         for args in [&["diff"][..], &["diff", "a"], too_many] {
             assert_eq!(asked(args), Err(Wrong::Files(DIFF)), "{args:?}");
