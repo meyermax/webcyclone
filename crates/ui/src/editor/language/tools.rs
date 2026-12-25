@@ -34,6 +34,7 @@ use crate::{
             intentions::list::{self, Row},
             rename,
         },
+        regexp,
         source::{
             generate::{self, create::Create},
             go_to_test,
