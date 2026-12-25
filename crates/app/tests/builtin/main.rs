@@ -3,9 +3,9 @@
 //! `project` and `search` stand on the executor of GPUI there and are not here yet; `themes` is in `tests/shell`. Of the
 //! ones of `lsp` there are the questions that the contract got at stage E (docs/decisions/0194).
 
-#[cfg(feature = "builtin-git")]
-mod git;
 #[cfg(feature = "builtin-lsp")]
 mod checks;
+#[cfg(feature = "builtin-git")]
+mod git;
 #[cfg(feature = "builtin-lsp")]
 mod lsp;

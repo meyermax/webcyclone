@@ -19,7 +19,7 @@ use webcyclone_core::{
         diagnostics::Severity,
         documents::Document,
         languages::CodeAction,
-        project::{FileChange, ChangeKind, ProjectEvent},
+        project::{ChangeKind, FileChange, ProjectEvent},
         text::{Position, Range},
     },
     testing::{TestHost, eventually, wait},
@@ -215,14 +215,14 @@ fn l6_lg091_the_problems_are_corrected() {
     };
     let about = "ESLint: Show the description of 'no-var'";
     let of_the_file = "ESLint: Fix current file";
-    assert_eq!(titles(0), ["ESLint: fix 'no-var'", of_the_file, about]);
+    assert_eq!(titles(0), ["ESLint: fix 'no-var'", about, of_the_file]);
     assert_eq!(
         titles(1),
         [
             "ESLint: fix 'no-var'",
             "ESLint: Use '==='",
-            of_the_file,
-            about
+            about,
+            of_the_file
         ]
     );
 
@@ -251,8 +251,9 @@ fn l6_lg091_the_problems_are_corrected() {
     assert_eq!(text, "var a = 1;\nvar b = a === 1;\n");
     eventually(|| played.problems(A).len() == 2);
     let document = played.document();
-    let of_the_file = played.actions(&document, 0).remove(1).1;
-    let text = played.choose(&document, &of_the_file);
+    let actions = played.actions(&document, 0).into_iter();
+    let action = actions.filter(|(title, _)| title == of_the_file).last();
+    let text = played.choose(&document, &action.unwrap().1);
     assert_eq!(text, "let a = 1;\nlet b = a === 1;\n");
     eventually(|| played.problems(A).is_empty());
 }
