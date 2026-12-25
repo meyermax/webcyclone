@@ -64,10 +64,8 @@ impl Model {
             let selected = self.selected_commit();
             self.plan = Some(plan);
             // The same commit stays selected; without it all of them are.
-            self.row = self
-                .commit_ids()
-                .position(|id| Some(id) == selected)
-                .map_or(0, |at| at + 1);
+            let row = self.commit_ids().position(|id| Some(id) == selected);
+            self.row = row.map_or(0, |at| at + 1);
             self.version += 1;
             self.read_the_files(source);
         }
