@@ -393,7 +393,8 @@ fn u29_the_key_of_the_list_is_the_program_s_too() {
     assert!(!played().typed().contains(ASK));
 
     played().say(&prompt());
-    wait_for_screen(&mut rt, "$");
+    // The played shell has shown a `$` since its start.
+    wait_for_screen(&mut rt, "here $");
     ask(&mut rt);
     wait_for_typed(&mut rt, ASK);
     answer("", "", "w,x,");
@@ -407,9 +408,7 @@ fn u29_the_key_of_the_list_is_the_program_s_too() {
 
     // After Enter nobody knows who reads until the next prompt.
     played().say(&format!("\r\n{}", prompt()));
-    wait(&mut rt, "another prompt", |rt| {
-        screen(rt).matches('$').count() == 2
-    });
+    wait_for_screen(&mut rt, "~\n$");
     ask(&mut rt);
     press(&mut rt, "escape");
     press(&mut rt, "enter");
