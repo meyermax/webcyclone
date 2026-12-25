@@ -115,6 +115,14 @@ pub mod problems;
 pub mod splits;
 pub mod status;
 
+// --- The part `grey`.
+
+pub mod grey;
+
+// --- The part `spelling`.
+
+pub mod spelling;
+
 // --- The part `tabs`.
 
 // --- The part `source`.
