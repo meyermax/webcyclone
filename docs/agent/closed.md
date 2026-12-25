@@ -93,6 +93,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -109,6 +111,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 | Command | What it does | What to do instead |
 | --- | --- | --- |
+| `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
