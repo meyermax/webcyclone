@@ -490,6 +490,14 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.review-open-issue` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `git.jira-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.jira-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.sonar-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.sonar-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.sonar-choose-project` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-search-projects` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.sonar-search-projects-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-take-project` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-browse` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.sonar-rule` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.open-task` | opens a list where a person chooses | git.task-prepare with `issue`, the number of the issue |
 | `git.search-tasks` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.search-tasks-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |

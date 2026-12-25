@@ -41,6 +41,32 @@ pub const LOG_IN: &str = "git-jira-log-in";
 pub const CANCEL: &str = "git-jira-cancel";
 pub const REFUSAL: &str = "git-jira-refusal";
 
+/// What a tab of a login has: the one of Jira, and the one of SonarQube, whose token says who the person is.
+pub(super) struct Form {
+    pub(super) root: &'static str,
+    pub(super) server: &'static str,
+    pub(super) mail: Option<&'static str>,
+    pub(super) token: &'static str,
+    pub(super) log_in: &'static str,
+    pub(super) cancel: &'static str,
+    pub(super) refusal: &'static str,
+    /// The texts: the title and what is said under the token.
+    pub(super) title: &'static str,
+    pub(super) hint: &'static str,
+}
+
+static JIRA: Form = Form {
+    root: ROOT,
+    server: SERVER,
+    mail: Some(MAIL),
+    token: TOKEN,
+    log_in: LOG_IN,
+    cancel: CANCEL,
+    refusal: REFUSAL,
+    title: "jira.login",
+    hint: "jira.token-hint",
+};
+
 const FIELD: f32 = 28.;
 const WIDTH: f32 = 420.;
 
@@ -97,6 +123,7 @@ pub(super) fn card(card: &Card, key: String, given: &Given, look: &Look, press: 
 
 /// What the handlers of the tab hold.
 struct Core {
+    form: &'static Form,
     source: Arc<dyn JiraSource>,
     alarm: Arc<Alarm>,
     given: RefCell<Given>,
@@ -117,11 +144,20 @@ pub struct JiraLogin {
 
 impl JiraLogin {
     pub fn new(source: Arc<dyn JiraSource>) -> Self {
+        Self::with(&JIRA, source)
+    }
+
+    pub(super) fn with(form: &'static Form, source: Arc<dyn JiraSource>) -> Self {
         let account = source.account();
         let (server, mail) =
             account.map_or_else(Default::default, |account| (account.address, account.login));
-        let first = if server.is_empty() { SERVER } else { TOKEN };
+        let first = if server.is_empty() {
+            form.server
+        } else {
+            form.token
+        };
         let core = Core {
+            form,
             source,
             alarm: Alarm::new(),
             given: RefCell::default(),
@@ -149,10 +185,10 @@ impl JiraLogin {
             return;
         }
         if server.text.trim().is_empty() {
-            return core.focus.set(Some(SERVER));
+            return core.focus.set(Some(core.form.server));
         }
         if token.text.trim().is_empty() {
-            return core.focus.set(Some(TOKEN));
+            return core.focus.set(Some(core.form.token));
         }
         let entering = core.source.log_in(
             server.text.to_string(),
@@ -173,17 +209,22 @@ impl Core {
 
 impl NativeView for JiraLogin {
     fn title(&self) -> String {
-        self.core.given.borrow().text("jira.login")
+        self.core.given.borrow().text(self.core.form.title)
     }
 
     fn view(&self, look: &Look) -> El {
         let core = &self.core;
         let given = &core.given.borrow();
         let plain = |key: &str| text(given.text(key)).wrap().w_full().color(look.muted());
+        let own = core.form;
+        let mail = own.mail.map(|key| {
+            let mail = self.mail.borrow();
+            [plain("jira.mail"), field(core, given, key, &mail, look)]
+        });
         let mut form = col()
-            .key(ROOT)
+            .key(own.root)
             .role("form")
-            .label(given.text("jira.login"))
+            .label(given.text(own.title))
             .w_full()
             .max_w(WIDTH)
             .padding(16.)
@@ -191,31 +232,30 @@ impl NativeView for JiraLogin {
             .font(TextStyle::new(UI_TEXT_SIZE, 400.))
             .color(look.text())
             .child(plain("reviews.server"))
-            .child(field(core, given, SERVER, &self.server.borrow(), look))
-            .child(plain("jira.mail"))
-            .child(field(core, given, MAIL, &self.mail.borrow(), look))
+            .child(field(core, given, own.server, &self.server.borrow(), look))
+            .children(mail.into_iter().flatten())
             .child(plain("reviews.token"))
-            .child(field(core, given, TOKEN, &self.token.borrow(), look))
-            .child(plain("jira.token-hint"));
+            .child(field(core, given, own.token, &self.token.borrow(), look))
+            .child(plain(own.hint));
         if self.server.borrow().text.trim().starts_with("http://") {
             let warning = plain("reviews.not-encrypted").role("status");
             form = form.child(warning.color(look.color(ColorRole::Warning)));
         }
         if let Some(refusal) = &*core.refusal.borrow() {
-            let words = text(given.message(&said(refusal))).key(REFUSAL);
+            let words = text(given.message(&said(refusal))).key(own.refusal);
             let words = words.role("alert").wrap().w_full();
             form = form.child(words.color(look.color(ColorRole::Error)));
         }
         let main = match core.entering.borrow().is_some() {
             true => {
                 let words = given.text("reviews.logging-in");
-                controls::idle_button(LOG_IN, words, Face::Main, look)
+                controls::idle_button(own.log_in, words, Face::Main, look)
             }
             false => {
                 let enter = core.clone();
                 let press = TxHandler::any(move |_tx: &mut Tx| enter.enter());
                 controls::button(
-                    LOG_IN,
+                    own.log_in,
                     given.text("reviews.log-in"),
                     Face::Main,
                     look,
@@ -226,7 +266,7 @@ impl NativeView for JiraLogin {
         let leave = core.clone();
         let leave = TxHandler::any(move |_tx: &mut Tx| leave.source.leave());
         let cancel = given.text("reviews.cancel");
-        let cancel = controls::button(CANCEL, cancel, Face::Plain, look, leave);
+        let cancel = controls::button(own.cancel, cancel, Face::Plain, look, leave);
         let buttons = row().w_full().pt(4.).gap(8.).flex_wrap();
         form.child(
             buttons
@@ -287,24 +327,27 @@ impl NativeView for JiraLogin {
     }
 
     fn focus_key(&self) -> Option<String> {
-        Some(SERVER.into())
+        Some(self.core.form.server.into())
     }
 
     fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
-        match key {
-            SERVER => Some(self.server.get_mut()),
-            MAIL => Some(self.mail.get_mut()),
-            TOKEN => Some(self.token.get_mut()),
-            _ => None,
+        let form = self.core.form;
+        if key == form.server {
+            return Some(self.server.get_mut());
         }
+        if key == form.token {
+            return Some(self.token.get_mut());
+        }
+        (Some(key) == form.mail).then(|| self.mail.get_mut())
     }
 }
 
 /// A field of the login: Enter goes to the next one, and from the token on.
 fn field(core: &Rc<Core>, given: &Given, key: &'static str, own: &TextEdit, look: &Look) -> El {
+    let form = core.form;
     let (label, next) = match key {
-        SERVER => ("reviews.server", Some(MAIL)),
-        MAIL => ("jira.mail", Some(TOKEN)),
+        key if key == form.server => ("reviews.server", form.mail.or(Some(form.token))),
+        key if Some(key) == form.mail => ("jira.mail", Some(form.token)),
         _ => ("reviews.token", None),
     };
     let input = text_input(own, TextStyle::new(UI_TEXT_SIZE, 400.))

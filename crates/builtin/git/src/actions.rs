@@ -408,7 +408,7 @@ pub(crate) fn text(arguments: &[Argument], name: &str) -> Option<String> {
     }
 }
 
-fn unexpected(call: &str) -> ApiError {
+pub(crate) fn unexpected(call: &str) -> ApiError {
     ApiError {
         code: "git.unexpected-call".into(),
         place: format!("plugin git, {call}"),
@@ -867,6 +867,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.task_command(&command, &args).await {
                         return done;
                     }
+                    // SonarQube (L30, docs/decisions/0209).
+                    if let Some(done) = self.sonar_command(&command, &args).await {
+                        return done;
+                    }
                     if let Some(done) = self.review_command(&command, &args).await {
                         return done;
                     }
@@ -942,6 +946,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.list_items(&list, context.as_deref()) {
                         return Ok(items);
+                    }
+                    if let Some(items) = self.sonar_items(&list, context.as_deref()).await {
+                        return items;
                     }
                     if let Some(items) = self.compared_items(&list, context.as_deref()).await {
                         return items;
