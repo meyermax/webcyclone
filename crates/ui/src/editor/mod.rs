@@ -39,6 +39,7 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+mod autosave;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
@@ -498,6 +499,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= was_shown || s.editor.language.is_shown();
     }
     changed |= changes::poll(&mut s.editor, vcs_news);
+    autosave::tick(&mut s.editor, now, tx);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     changed |= splits::view::tick(&mut s.editor, tx);
@@ -1355,9 +1357,9 @@ fn reload(editor: &mut Editor, id: u64) {
     tab.publish(&store);
 }
 
-/// Saves the documents with changes, if the person wants it: the window lost the focus (ED-5).
+/// Saves the documents with changes, if the person wants it: the window lost the focus, or the terminal got it (ED-5).
 pub fn save_all_by_itself(editor: &mut Editor) {
-    if autosaves(editor) {
+    if autosaves(editor) && autosave::on_switch(editor) {
         let ids: Vec<u64> = editor.tabs.iter().map(|tab| tab.id).collect();
         for id in ids {
             save(editor, id, None);
