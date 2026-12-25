@@ -293,7 +293,7 @@ impl Queue {
     /// (step 6, `crate::commit`).
     pub async fn write_turn(&self, target: &Target) -> WriteTurn {
         WriteTurn {
-            _held: Writes::turn(&self.writes, &target.repository).await,
+            held: Writes::turn(&self.writes, &target.repository).await,
         }
     }
 
@@ -317,7 +317,7 @@ impl Queue {
         let turn = self.write_turn(target).await;
         let done = {
             let mut running = pin!(self.run_in_turn(&turn, target, run));
-            poll_fn(|cx| match turn._held.is_wanted(cx) {
+            poll_fn(|cx| match turn.held.is_wanted(cx) {
                 true => Poll::Ready(None),
                 false => running.as_mut().poll(cx).map(Some),
             })
@@ -700,7 +700,7 @@ impl Drop for Turn {
 
 /// The turn of the writes of a repository that a caller holds over several runs ([`Queue::write_turn`]).
 pub struct WriteTurn {
-    _held: TurnHeld,
+    held: TurnHeld,
 }
 
 /// The turn of the write that runs; dropping it lets the next one go.
