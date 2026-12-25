@@ -285,7 +285,10 @@ mod tests {
             whole("a\n  #parse( \"Both\" )"),
             Ok(format!("a\n{header}\n// both"))
         );
-        assert_eq!(whole("a #parse(\"Header\")"), Ok("a #parse(\"Header\")".into()));
+        assert_eq!(
+            whole("a #parse(\"Header\")"),
+            Ok("a #parse(\"Header\")".into())
+        );
         assert_eq!(whole("#parse(\"None\")\n"), Err("None".into()));
         assert_eq!(whole("#parse(\"Round\")"), Err("Round".into()));
     }

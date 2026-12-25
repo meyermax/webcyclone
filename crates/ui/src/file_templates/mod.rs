@@ -474,7 +474,10 @@ impl Handler {
             is_directory: false,
         };
         let ask = |answer| Request::AskToDelete { found, answer };
-        self.parts.asker.ask("command file-templates.delete", ask).await
+        self.parts
+            .asker
+            .ask("command file-templates.delete", ask)
+            .await
     }
 
     fn templates(&self, directory: &str) -> Vec<PickItem> {

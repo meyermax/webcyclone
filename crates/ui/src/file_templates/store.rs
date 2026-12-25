@@ -99,7 +99,9 @@ impl Store {
     }
 
     pub fn find(&self, name: &str) -> Option<Template> {
-        self.all().into_iter().find(|template| template.name == name)
+        self.all()
+            .into_iter()
+            .find(|template| template.name == name)
     }
 
     /// The text of an include; the one of the project first.
@@ -118,7 +120,9 @@ impl Store {
 
     /// Whether a file is one of the templates of the person.
     pub fn is_of_the_person(&self, file: &Path) -> bool {
-        self.person.as_ref().is_some_and(|own| file.starts_with(own))
+        self.person
+            .as_ref()
+            .is_some_and(|own| file.starts_with(own))
     }
 
     /// Makes a file of a template of the person; `false`: there is one.
@@ -146,11 +150,7 @@ impl Store {
                         writes::wrote(writes::Place::Data);
                         Ok(())
                     }
-                    Err(error) => Err(writes::failed_to_write(
-                        writes::Place::Data,
-                        &target,
-                        error,
-                    )),
+                    Err(error) => Err(writes::failed_to_write(writes::Place::Data, &target, error)),
                 }
             },
         );
