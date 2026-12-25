@@ -6,7 +6,6 @@ use rune::{Key, Mods, Runtime, clipboard::MemoryClipboard};
 use super::{
     copy,
     items::{THEMES, title_of},
-    model::{Line, Place},
     view::{MENU, SUBMENU, item_key, submenu_key},
 };
 use crate::{
@@ -16,6 +15,7 @@ use crate::{
         tests::{done, front_text, open, press, typed, until_text, window},
         view::{PAD_X, PAD_Y, text_key},
     },
+    menus::{Line, Place},
     testing::{TestProject, click, press_keys, rect, select, settle, wait_until},
     window::State,
 };
@@ -61,9 +61,12 @@ fn lines(rt: &Runtime<State>) -> Vec<String> {
     let lines = open.lines().iter().map(|line| match line {
         Line::Separator => "—".to_owned(),
         Line::Item(item) => item.title.clone(),
-        Line::Submenu { theme, items } => {
-            let items: Vec<_> = items.iter().map(|item| item.title.as_str()).collect();
-            format!("{}: {}", theme.name, items.join(", "))
+        Line::Submenu { name, lines, .. } => {
+            let items = lines.iter().filter_map(|line| match line {
+                Line::Item(item) => Some(item.title.as_str()),
+                _ => None,
+            });
+            format!("{name}: {}", items.collect::<Vec<_>>().join(", "))
         }
     });
     lines.collect()
@@ -74,7 +77,8 @@ fn is_open(rt: &Runtime<State>) -> bool {
 }
 
 fn here(rt: &Runtime<State>) -> Place {
-    rt.state.editor.parts.menu.open.as_ref().unwrap().place()
+    let open = rt.state.editor.parts.menu.open.as_ref();
+    open.unwrap().place().clone()
 }
 
 fn plain(rt: &mut Runtime<State>, key: Key) {
@@ -168,26 +172,27 @@ fn e19_the_keys_go_through_the_menu_and_its_submenu() {
     right_click(&mut rt, 1, 1);
     let caret = rt.state.editor.front().unwrap().edit.focus;
     plain(&mut rt, Key::Down);
-    assert_eq!(here(&rt).line, Some(0));
+    assert_eq!(here(&rt), Place::line(0));
     let lines_there = lines(&rt);
     let go_to = lines_there
         .iter()
         .position(|line| line.starts_with("go-to"));
-    while here(&rt).line != go_to {
+    while here(&rt).at != go_to {
         plain(&mut rt, Key::Down);
     }
     assert!(rt.find(SUBMENU).is_none());
     plain(&mut rt, Key::Right);
     settle(&mut rt, 1);
     assert!(rt.find(SUBMENU).is_some());
-    assert_eq!(here(&rt).inside, Some(Some(0)));
+    assert_eq!(here(&rt).open, [go_to.unwrap()]);
+    assert_eq!(here(&rt).at, Some(0));
     // The submenu stands at the right of its line.
     let (menu, submenu) = (rect(&rt, MENU), rect(&rt, SUBMENU));
     let line = rect(&rt, &submenu_key("go-to"));
     assert!(submenu[0] >= line[0] + line[2], "{menu:?} {submenu:?}");
     assert!((submenu[1] - line[1]).abs() < 2., "{line:?} {submenu:?}");
     plain(&mut rt, Key::Left);
-    assert!(is_open(&rt) && here(&rt).inside.is_none());
+    assert!(is_open(&rt) && here(&rt).open.is_empty());
     // A letter is not for the text while the menu is open.
     plain(&mut rt, Key::Text("x".into()));
     assert!(is_open(&rt));

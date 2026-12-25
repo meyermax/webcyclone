@@ -2,8 +2,8 @@
 //! tab, and what can be done with the file. It is about the tab under the pointer, which does not come to the front for it.
 //!
 //! An item that would do nothing is not here: Close Tabs to the Left of the first tab, the commands of a plugin the program
-//! is built without. The menu is drawn by the window ([`super::overlay`]), as the one of a tool window. The list of the tabs
-//! that did not fit ([`super::room`]) opens, closes and is chosen from the same way.
+//! is built without. The menu is one of the window ([`crate::menus`]) with its submenus. The list of the tabs that did not
+//! fit ([`super::room`]) opens, closes and is chosen from the same way.
 
 use std::path::Path;
 
@@ -31,6 +31,11 @@ use crate::{
         plugin,
         splits::commands as splits,
         take_focus,
+    },
+    menus::{
+        self, Line, Place,
+        model::{Added, Theme, arranged},
+        view::Whose,
     },
     navigation,
     plugin::{SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_RIGHT},
@@ -99,6 +104,43 @@ const GROUPS: [&[Act]; 7] = [
     &[Act::RevealInFinder, Act::OpenInTerminal],
 ];
 
+/// The submenus, by the names of the items.
+static THEMES: [Theme; 2] = [
+    Theme {
+        name: "copy-path",
+        commands: &["copy-path", "copy-relative-path"],
+    },
+    Theme {
+        name: "open-in",
+        commands: &["reveal", "terminal"],
+    },
+];
+
+/// What the line of a submenu says.
+fn title_of(theme: &Theme) -> String {
+    let title = match theme.name {
+        "copy-path" => t!("menus.themes.copy_path"),
+        "open-in" => t!("menus.themes.open_in"),
+        name => name.into(),
+    };
+    title.into_owned()
+}
+
+/// The menu of a tab for the ones that draw it and give it the keys.
+pub(super) const WHOSE: Whose = Whose {
+    open: |s| match &mut s.editor.parts.tabs.open.as_mut()?.shown {
+        Shown::Menu(menu) => Some(menu),
+        Shown::List(_) => None,
+    },
+    choose: |s, name, tx| {
+        if let Some(act) = Act::named(name) {
+            choose(s, act, tx);
+        }
+    },
+    close,
+    is_modal: true,
+};
+
 /// What the open list is about.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum About {
@@ -108,15 +150,29 @@ pub enum About {
     Bar(Bar),
 }
 
+/// What is open over the bar.
+pub enum Shown {
+    /// The menu of a tab.
+    Menu(menus::view::Open),
+    /// The tabs out of sight.
+    List(Popup<Act>),
+}
+
 /// A list while it is open.
 pub struct Open {
-    pub popup: Popup<Act>,
+    pub shown: Shown,
     pub about: About,
     /// What had the focus; `None`: the tab in front, or nothing.
     return_to: Option<String>,
 }
 
 impl Act {
+    /// The item of the menu with this name. Pin Tab and Unpin Tab share one and do the same.
+    fn named(name: &str) -> Option<Self> {
+        let mut acts = GROUPS.iter().copied().flatten().copied();
+        acts.find(|act| act.names().0 == name)
+    }
+
     /// The key of its element after `tab-menu-`, and the command whose keys it shows.
     fn names(self) -> (&'static str, Option<&'static str>) {
         match self {
@@ -215,18 +271,16 @@ impl Act {
         matches!(self, Self::RenameFile | Self::RevealInFinder)
     }
 
-    fn item(self, s: &State, of: u64) -> Item<Self> {
+    fn item(self, s: &State, of: u64) -> menus::Item {
         let (name, command) = self.names();
         let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
         let is_gone = s.editor.tab(of).is_some_and(|tab| tab.is_deleted());
-        Item {
-            what: self,
-            name: name.to_owned(),
-            title: self.title(),
+        menus::Item {
             keys: keymap
                 .zip(command)
                 .and_then(|(keymap, command)| keymap.shortcuts(command).first().map(shown_keys)),
             is_available: !(is_gone && self.needs_the_file()),
+            ..menus::Item::new(name, self.title())
         }
     }
 }
@@ -262,12 +316,20 @@ fn has_command(s: &State, command: &str) -> bool {
 
 /// The right button on a tab: its menu opens at the pointer.
 pub fn open(s: &mut State, id: u64, at: (f32, f32), tx: &mut Tx) {
-    let groups = GROUPS.iter().map(|group| {
-        let acts = group.iter().filter(|act| act.is_for(s, id));
-        acts.map(|act| act.item(s, id)).collect()
-    });
-    let popup = Popup::menu(groups.collect());
-    show(s, popup, About::Tab { id, at }, tx);
+    let menu = menus::view::Open::new(lines(s, id), Place::default());
+    show(s, menu.map(Shown::Menu), About::Tab { id, at }, tx);
+}
+
+fn lines(s: &State, id: u64) -> Vec<Line> {
+    let mut added = Vec::new();
+    for (group, acts) in (0..).zip(GROUPS) {
+        let acts = acts.iter().filter(|act| act.is_for(s, id));
+        added.extend(acts.map(|act| Added {
+            group,
+            item: act.item(s, id),
+        }));
+    }
+    arranged(added, &THEMES, title_of)
 }
 
 /// The items that bring tabs to the front, called as in their bar.
@@ -298,12 +360,12 @@ pub(super) fn items_of(s: &State, tabs: Vec<u64>) -> Vec<Item<Act>> {
 
 /// Opens a list, or nothing without items; the focus that is in the text of the tab in front goes to the tab that is in
 /// front when the list closes.
-pub(super) fn show(s: &mut State, popup: Option<Popup<Act>>, about: About, tx: &mut Tx) {
+pub(super) fn show(s: &mut State, shown: Option<Shown>, about: About, tx: &mut Tx) {
     let front = s.editor.front.map(text_key);
     let focused = tx.focused().map(str::to_owned);
     let return_to = focused.filter(|key| front.as_ref() != Some(key));
-    s.editor.parts.tabs.open = popup.map(|popup| Open {
-        popup,
+    s.editor.parts.tabs.open = shown.map(|shown| Open {
+        shown,
         about,
         return_to,
     });

@@ -332,7 +332,7 @@ pub(super) fn content(s: &State, tab: &ViewTab) -> El {
     };
     let key = content_key(tab.id);
     let mut content = col();
-    if let Some(menu) = tool_windows::menu_of_a_view(s, &key) {
+    for menu in tool_windows::menus_of_a_view(s, &key) {
         content = content.portal(MENUS, menu);
     }
     content

@@ -316,6 +316,7 @@ fn u5_ui146_the_menus() {
                 true => command.clone(),
                 false => format!("({command})"),
             },
+            MenuLine::Submenu { name, .. } => format!("{name} ›"),
         });
         lines.collect()
     };
