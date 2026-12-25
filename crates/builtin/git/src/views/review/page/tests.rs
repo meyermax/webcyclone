@@ -20,8 +20,8 @@ use crate::{
         Place,
         commands::{LOG_IN, REQUEST},
         detail::{
-            Approvals, Conversation, Detail, Entry, Merge, Note, Obstacle, Pipeline, Progress,
-            ReviewCommit, ReviewFile, Reviewer, Revisions, Spot, Verdict,
+            Approvals, Conversation, Detail, Entry, Merge, Note, NoteId, Obstacle, Pipeline,
+            Progress, Reaction, ReviewCommit, ReviewFile, Reviewer, Revisions, Spot, Verdict,
         },
         model::{Person, Review, Stage},
         server::Trouble,
@@ -291,6 +291,8 @@ fn g28_gt183_the_timeline() {
         body: body.into(),
         created: 1_700_000_000,
         is_edited: id == 2,
+        is_draft: false,
+        reactions: Vec::new(),
     };
     let spot = Spot {
         path: "src/pay.ts".into(),
@@ -662,4 +664,331 @@ fn g28_gt190_the_commands_are_about_the_page_in_front() {
         assert_eq!((selected.number, selected.is_of_a_fork), (12, true));
         assert_eq!(selected.source, "feature-12");
     }
+}
+
+// The conversations (G29).
+
+fn note(id: u64, author: Person, body: &str) -> Note {
+    Note {
+        id,
+        author,
+        body: body.into(),
+        created: 1_700_000_000,
+        is_edited: false,
+        is_draft: false,
+        reactions: Vec::new(),
+    }
+}
+
+fn conversation(id: &str, notes: Vec<Note>, is_resolved: Option<bool>) -> Entry {
+    Entry::Conversation(Conversation {
+        id: id.into(),
+        notes,
+        spot: None,
+        is_resolved,
+    })
+}
+
+/// The timeline with these entries, in front.
+fn talking(entries: Vec<Entry>) -> Opened {
+    let mut window = opened(|source| {
+        *source.timeline.lock().unwrap() = entries;
+        *source.people.lock().unwrap() = vec![somebody(1, "Ann"), somebody(2, "Bob")];
+    });
+    click(&mut window.rt, timeline_tab());
+    window
+}
+
+impl Opened {
+    fn type_text(&mut self, text: &str) {
+        for sign in text.chars() {
+            press(&mut self.rt, Key::Text(sign.to_string()));
+        }
+    }
+
+    fn says(&self) -> Vec<Say> {
+        let acts = self.acts().into_iter();
+        let says = acts.map(|act| match act {
+            Act::Say(say) => say,
+            other => panic!("{other:?}"),
+        });
+        says.collect()
+    }
+}
+
+/// GT-185: a comment about the whole review and an answer, at once or as a draft; the field goes once it is said.
+#[test]
+fn g29_gt185_a_comment_an_answer_and_a_draft() {
+    let said = conversation("d1", vec![note(1, somebody(1, "Ann"), "Why?")], Some(false));
+    let mut window = talking(vec![said]);
+    click(&mut window.rt, ADD);
+    assert_eq!(window.host.take_ran(), [WRITE]);
+    run(&mut window.rt, WRITE);
+    assert!(element(&window.rt, COMMENT).focused);
+    click(&mut window.rt, SAY);
+    assert!(window.acts().is_empty(), "nothing is written");
+    window.type_text("Good");
+    click(&mut window.rt, SAY);
+    settle(&mut window.rt, 3);
+    let new = Say::New {
+        spot: None,
+        body: "Good".into(),
+        is_draft: false,
+    };
+    assert_eq!(window.says(), [new]);
+    assert!(found(&window.rt, COMMENT).is_none());
+
+    click(&mut window.rt, &answer_key("d1"));
+    assert!(element(&window.rt, COMMENT).focused);
+    let field = element(&window.rt, COMMENT).text.unwrap_or_default();
+    assert_eq!(field, "", "not what was said before");
+    window.type_text("So");
+    // The server refuses: what is written stays.
+    *window.source.refusal.lock().unwrap() = Some(Trouble::Forbidden("locked".into()));
+    click(&mut window.rt, SAY_LATER);
+    settle(&mut window.rt, 3);
+    assert!(label(&window.rt, REFUSAL).unwrap().contains("locked"));
+    assert_eq!(element(&window.rt, COMMENT).text.as_deref(), Some("So"));
+    let answer = Say::Answer {
+        conversation: "d1".into(),
+        body: "So".into(),
+        is_draft: true,
+    };
+    assert_eq!(window.says(), [answer]);
+    press(&mut window.rt, Key::Escape);
+    assert!(found(&window.rt, COMMENT).is_none());
+    assert!(element(&window.rt, TIMELINE).focused);
+}
+
+/// GT-185: the person edits and deletes their own notes only; a deletion is asked for twice.
+#[test]
+fn g29_gt185_the_notes_of_the_person() {
+    let me = person("ivanova", "Анна Иванова");
+    let notes = vec![note(1, somebody(1, "Ann"), "Why?"), note(2, me, "So")];
+    let mut window = talking(vec![conversation("d1", notes, None)]);
+    assert!(found(&window.rt, &edit_key(1)).is_none());
+    assert!(found(&window.rt, &delete_key(1)).is_none());
+    assert!(found(&window.rt, &resolve_key("d1")).is_none());
+    click(&mut window.rt, &edit_key(2));
+    assert_eq!(element(&window.rt, COMMENT).text.as_deref(), Some("So"));
+    assert!(found(&window.rt, SAY_LATER).is_none(), "it is said already");
+    window.type_text("!");
+    click(&mut window.rt, SAY);
+    settle(&mut window.rt, 3);
+    let own = NoteId::Said {
+        conversation: "d1".into(),
+        note: 2,
+    };
+    let [Say::Edit { note, body }] = &window.says()[..] else {
+        panic!("no edit");
+    };
+    assert_eq!(*note, own);
+    assert!(body.contains('!') && body.contains("So"), "{body}");
+
+    click(&mut window.rt, &delete_key(2));
+    assert!(window.acts().is_empty(), "not at the first press");
+    let title = label(&window.rt, &delete_key(2));
+    assert_eq!(title.as_deref(), Some("Delete for Good"));
+    click(&mut window.rt, &delete_key(2));
+    assert_eq!(window.says(), [Say::Delete(own)]);
+}
+
+/// GT-185: a conversation is resolved and opened again; what waits for an answer is shown alone, or nothing is.
+#[test]
+fn g29_gt185_the_resolved_conversations() {
+    let ann = || somebody(1, "Ann");
+    let entries = vec![
+        Entry::Event {
+            by: ann(),
+            what: "added 1 commit".into(),
+            time: 1,
+        },
+        conversation("d1", vec![note(1, ann(), "Why?")], Some(false)),
+        conversation("d2", vec![note(2, ann(), "When?")], Some(true)),
+    ];
+    let mut window = talking(entries);
+    click(&mut window.rt, &resolve_key("d1"));
+    let resolve = |conversation: &str, is_resolved| Say::Resolve {
+        conversation: conversation.into(),
+        is_resolved,
+    };
+    assert_eq!(window.says(), [resolve("d1", true)]);
+    settle(&mut window.rt, 3);
+    click(&mut window.rt, &resolve_key("d2"));
+    assert_eq!(window.says(), [resolve("d2", false)]);
+    settle(&mut window.rt, 3);
+
+    let has = |window: &Opened| {
+        let said = window.words(TIMELINE);
+        ["added 1 commit", "Why?", "When?"].map(|words| said.contains(words))
+    };
+    assert_eq!(has(&window), [true, true, true]);
+    let shown = |shows| shows_key(shows);
+    assert_eq!(
+        is_checked(&window.rt, &shown(Shows::All)).as_deref(),
+        Some("checked")
+    );
+    click(&mut window.rt, &shown(Shows::Unresolved));
+    assert_eq!(has(&window), [false, true, false]);
+    click(&mut window.rt, &shown(Shows::Nothing));
+    assert_eq!(has(&window), [true, false, false]);
+}
+
+/// GT-185: the drafts are the person's own until they are sent together.
+#[test]
+fn g29_gt185_the_drafts_are_sent_together() {
+    let draft = |id| Note {
+        is_draft: true,
+        ..note(id, Person::default(), "Later")
+    };
+    let entries = vec![
+        conversation(
+            "d1",
+            vec![note(1, somebody(1, "Ann"), "Why?"), draft(5)],
+            Some(true),
+        ),
+        conversation("draft-6", vec![draft(6)], None),
+    ];
+    let mut window = talking(entries);
+    let said = window.words(&note_key(5));
+    assert!(
+        said.contains("Анна Иванова") && said.contains("Draft"),
+        "{said}"
+    );
+    assert!(found(&window.rt, &answer_key("draft-6")).is_none());
+    click(&mut window.rt, &shows_key(Shows::Unresolved));
+    assert!(found(&window.rt, &note_key(5)).is_some(), "it waits too");
+    let send = button_key(SEND_DRAFTS);
+    assert_eq!(label(&window.rt, &send).as_deref(), Some("Send drafts: 2"));
+    click(&mut window.rt, &send);
+    assert_eq!(window.host.take_ran(), [SEND_DRAFTS]);
+    run(&mut window.rt, SEND_DRAFTS);
+    assert_eq!(window.says(), [Say::SendDrafts]);
+
+    let mut quiet = talking(Vec::new());
+    assert!(found(&quiet.rt, &send).is_none());
+    run(&mut quiet.rt, SEND_DRAFTS);
+    assert!(quiet.acts().is_empty(), "there is nothing to send");
+}
+
+/// GT-185: a reaction says who left it; a press leaves the same one or takes one's own back.
+#[test]
+fn g29_gt185_the_reactions() {
+    let me = person("ivanova", "Анна Иванова");
+    let reaction = |name: &str, by| Reaction {
+        name: name.into(),
+        by,
+    };
+    let liked = Note {
+        reactions: vec![
+            reaction("thumbsup", vec![somebody(1, "Ann"), me.clone()]),
+            reaction("crab", vec![somebody(1, "Ann")]),
+        ],
+        ..note(1, somebody(2, "Bob"), "Done")
+    };
+    let mut window = talking(vec![conversation("d1", vec![liked], None)]);
+    let key = react_key(1, "thumbsup");
+    assert!(window.words(&key).contains("👍 2"));
+    assert_eq!(
+        label(&window.rt, &key).as_deref(),
+        Some("thumbsup: Ann, Анна Иванова")
+    );
+    assert_eq!(is_checked(&window.rt, &key).as_deref(), Some("checked"));
+    let crab = react_key(1, "crab");
+    assert_eq!(is_checked(&window.rt, &crab).as_deref(), Some("unchecked"));
+    let react = |name: &str, is_there| Say::React {
+        note: 1,
+        name: name.into(),
+        me: me.id,
+        is_there,
+    };
+    click(&mut window.rt, &key);
+    assert_eq!(window.says(), [react("thumbsup", false)]);
+    settle(&mut window.rt, 3);
+    click(&mut window.rt, &crab);
+    assert_eq!(window.says(), [react("crab", true)]);
+    settle(&mut window.rt, 3);
+    let heart = react_key(1, "heart");
+    assert!(found(&window.rt, &heart).is_none());
+    click(&mut window.rt, &react_menu_key(1));
+    click(&mut window.rt, &heart);
+    assert_eq!(window.says(), [react("heart", true)]);
+}
+
+/// GT-185: `@` offers the people of the project; Enter takes one, Escape hides them and then leaves the field.
+#[test]
+fn g29_gt185_the_people_after_the_sign() {
+    let mut window = talking(Vec::new());
+    run(&mut window.rt, WRITE);
+    window.type_text("Ask @");
+    settle(&mut window.rt, 3);
+    assert_eq!(
+        label(&window.rt, &offer_key(0)).as_deref(),
+        Some("Ann  @ann")
+    );
+    assert!(is_selected(&window.rt, &offer_key(0)));
+    press(&mut window.rt, Key::Down);
+    assert!(is_selected(&window.rt, &offer_key(1)));
+    press(&mut window.rt, Key::Enter);
+    let field = |window: &Opened| element(&window.rt, COMMENT).text.unwrap_or_default();
+    assert!(field(&window).starts_with("Ask @bob"), "{}", field(&window));
+    assert!(found(&window.rt, &offer_key(0)).is_none());
+    window.type_text("or @an");
+    assert!(found(&window.rt, &offer_key(1)).is_none(), "only one fits");
+    press(&mut window.rt, Key::Escape);
+    assert!(found(&window.rt, &offer_key(0)).is_none());
+    assert!(found(&window.rt, COMMENT).is_some());
+    press(&mut window.rt, Key::Escape);
+    assert!(found(&window.rt, COMMENT).is_none());
+}
+
+/// GT-185: a file goes to the server and its Markdown into the field; without a field there is nowhere to put it.
+#[test]
+fn g29_gt185_a_file_is_attached() {
+    let mut window = talking(Vec::new());
+    window.run_with(ATTACH_FILE, TEXT, "shot.png");
+    assert!(found(&window.rt, COMMENT).is_none());
+    run(&mut window.rt, WRITE);
+    window.type_text("See ");
+    click(&mut window.rt, &button_key(ATTACH));
+    assert_eq!(window.host.take_ran(), [ATTACH]);
+    window.run_with(ATTACH_FILE, TEXT, "shot.png");
+    settle(&mut window.rt, 3);
+    let field = element(&window.rt, COMMENT).text.unwrap_or_default();
+    assert_eq!(field, "See ![shot.png](/uploads/shot.png)");
+    *window.source.refusal.lock().unwrap() = Some(Trouble::NoConnection("no file".into()));
+    window.run_with(ATTACH_FILE, TEXT, "gone.png");
+    settle(&mut window.rt, 3);
+    assert!(label(&window.rt, REFUSAL).unwrap().contains("no file"));
+}
+
+/// GT-185: the place of a conversation opens the difference of its file.
+#[test]
+fn g29_gt185_the_place_opens_the_difference() {
+    let spot = Spot {
+        path: "src/b.ts".into(),
+        old_path: "src/b.ts".into(),
+        old_line: None,
+        new_line: Some(2),
+        revisions: Revisions::default(),
+    };
+    let said = Entry::Conversation(Conversation {
+        id: "d1".into(),
+        notes: vec![note(1, somebody(1, "Ann"), "Why?")],
+        spot: Some(spot),
+        is_resolved: None,
+    });
+    let mut window = opened(|source| {
+        *source.timeline.lock().unwrap() = vec![said];
+        *source.files.lock().unwrap() = ["src/a.ts", "src/b.ts"].map(changed).into();
+    });
+    click(&mut window.rt, timeline_tab());
+    assert_eq!(
+        label(&window.rt, &spot_key("d1")).as_deref(),
+        Some("src/b.ts:3")
+    );
+    click(&mut window.rt, &spot_key("d1"));
+    let diffs = window.diffs();
+    assert_eq!(diffs.len(), 1);
+    assert_eq!(diffs[0].2, 1, "the second file");
 }
