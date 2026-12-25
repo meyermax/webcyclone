@@ -2,8 +2,10 @@
 //! description and a digit or a letter that goes to it, if they gave them. They are in lists ([`model`]), they go with
 //! the edits and the names of their files (the history of the editors tells them), and the next run has them ([`kept`]).
 //! The plugin `bookmarks` ([`plugin`]) has the commands, the tool window and the popup; [`margin`] draws the marks
-//! before the text, [`signs`] is the card where a digit or a letter is chosen.
+//! before the text, [`signs`] is the card where a digit or a letter is chosen. A file, a folder and the open tabs are marked
+//! too (N54, NV-95, docs/decisions/0186); [`branches`] has a set for each branch of git.
 
+pub mod branches;
 pub mod kept;
 pub mod margin;
 pub mod model;
@@ -27,8 +29,12 @@ use super::{
     Editor, Tab, caret_of, follow_the_front,
     history::{self, places::Place},
 };
-use crate::{bell::Bell, project::Project, window::State};
+use crate::{
+    bell::Bell, editor::code_view::settings::is_on, key_contexts::ProjectElement, project::Project,
+    window::State,
+};
 use kept::Kept;
+use model::Of;
 use plugin::{Node, Parts};
 
 /// What the window keeps for the bookmarks of its project.
@@ -43,6 +49,7 @@ pub struct InWindow {
     saved: u64,
     /// What the tool window was last told of.
     shown: (u64, u64),
+    branches: branches::Branches,
 }
 
 /// How far the window is with the bookmarks of the last run.
@@ -121,6 +128,13 @@ pub fn poll(s: &mut State) -> bool {
                 Reading::NotKept
             }
         };
+    }
+    if let (Reading::Done, Some(link)) = (&own.reading, &s.editor.link) {
+        let is_on = is_on(&link.settings, branches::BY_BRANCH);
+        let switched = branches::poll(&mut own.branches, project, &s.bell, &mut bookmarks, is_on);
+        if let Err(error) = switched {
+            project.messages.command_failed(error);
+        }
     }
     for tab in &s.editor.tabs {
         let now = (tab.version, bookmarks.version());
@@ -211,6 +225,33 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
         }
         plugin::ADD_LIST_AS => named(&parts, None, text),
         plugin::RENAME_LIST_AS => named(&parts, element, text),
+        plugin::TOGGLE_ROW => {
+            let of = match s.tool_windows.selected_kind(plugin::PROJECT_WINDOW) {
+                Some(ProjectElement::File) => Some(Of::File),
+                Some(ProjectElement::Directory) => Some(Of::Directory),
+                Some(ProjectElement::Root) | None => None,
+            };
+            if let (Some(of), Some(path)) = (of, plugin::text_of(args, plugin::ELEMENT)) {
+                parts.bookmarks.lock().toggle_whole(path, of);
+            }
+            Ok(())
+        }
+        // Without a file in the tabs there is nothing to give a name to.
+        plugin::OPEN_TABS if files_of_the_tabs(&s.editor).is_empty() => Ok(()),
+        plugin::OPEN_TABS => ask_text(&parts, plugin::NAME_OF_TABS, "", None, None),
+        plugin::OPEN_TABS_AS => {
+            let mut bookmarks = parts.bookmarks.lock();
+            match wrong_name(&bookmarks, None, text, &parts.project) {
+                None => {
+                    bookmarks.add_files(text, &files_of_the_tabs(&s.editor));
+                    Ok(())
+                }
+                wrong => {
+                    drop(bookmarks);
+                    ask_text(&parts, plugin::NAME_OF_TABS, text.trim(), wrong, None)
+                }
+            }
+        }
         _ => match digit_of(command) {
             Some((plugin::TOGGLE_DIGIT, digit)) => {
                 if let Some((path, line)) = here(&mut s.editor) {
@@ -232,6 +273,20 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
             }
         },
     })
+}
+
+/// The files of the project in the tabs, in the order of the tabs.
+fn files_of_the_tabs(editor: &Editor) -> Vec<String> {
+    let layout = editor.parts.splits.layout();
+    let tabs = layout.groups().into_iter().flat_map(|group| group.tabs());
+    let mut files = Vec::new();
+    for tab in tabs.filter_map(|id| editor.tab(*id)) {
+        // A file may be in two splits.
+        if history::is_of_the_project(&tab.name) && !files.contains(&tab.name) {
+            files.push(tab.name.clone());
+        }
+    }
+    files
 }
 
 /// The digit of a command that has one, with what stands before it.
@@ -336,6 +391,22 @@ fn describe(s: &mut State, parts: &Parts, element: Option<Node>) -> Result<(), A
     now.map_or(Ok(()), |now| ask_text(parts, prompt, &now, None, node))
 }
 
+/// Why a list cannot have a name: it is empty, or another list than `own` has it.
+fn wrong_name(
+    bookmarks: &model::Bookmarks,
+    own: Option<u64>,
+    name: &str,
+    project: &str,
+) -> Option<&'static str> {
+    let name = name.trim();
+    let mut others = bookmarks.lists().iter().filter(|list| Some(list.id) != own);
+    if name.is_empty() {
+        return Some("editor.bookmarks.no_name");
+    }
+    let is_taken = others.any(|list| plugin::name_of(list, project) == name);
+    is_taken.then_some("editor.bookmarks.name_is_taken")
+}
+
 /// A list gets a name, a new one without `element`. An empty name and one that another list has are asked for again.
 fn named(parts: &Parts, element: Option<Node>, name: &str) -> Result<(), ApiError> {
     let mut bookmarks = parts.bookmarks.lock();
@@ -344,22 +415,14 @@ fn named(parts: &Parts, element: Option<Node>, name: &str) -> Result<(), ApiErro
         _ => None,
     };
     let name = name.trim();
-    let is_taken = bookmarks
-        .lists()
-        .iter()
-        .any(|list| Some(list.id) != own && plugin::name_of(list, &parts.project) == name);
-    let wrong = match (name.is_empty(), is_taken) {
-        (true, _) => "editor.bookmarks.no_name",
-        (_, true) => "editor.bookmarks.name_is_taken",
-        _ => {
-            match own {
-                Some(id) => bookmarks.rename_list(id, name),
-                None => {
-                    bookmarks.add_list(name);
-                }
+    let Some(wrong) = wrong_name(&bookmarks, own, name, &parts.project) else {
+        match own {
+            Some(id) => bookmarks.rename_list(id, name),
+            None => {
+                bookmarks.add_list(name);
             }
-            return Ok(());
         }
+        return Ok(());
     };
     drop(bookmarks);
     let prompt = match element {
@@ -420,10 +483,11 @@ pub fn selected_place(s: &State) -> Option<Location> {
     let node = Node::of(&s.tool_windows.selected_node(plugin::WINDOW)?)?;
     let bookmarks = s.project.as_ref()?.bookmarks.bookmarks.lock();
     let bookmark = match node {
-        Node::Bookmark(id) => bookmarks.get(id),
+        // A folder has no code.
+        Node::Bookmark(id) => bookmarks.get(id).filter(|it| it.of != Of::Directory),
         Node::File(list, path) => {
             let mut all = bookmarks.list(list)?.bookmarks.iter();
-            all.find(|bookmark| bookmark.path == path)
+            all.find(|bookmark| bookmark.is_of_a_line() && bookmark.path == path)
         }
         Node::List(_) => None,
     };

@@ -12,6 +12,7 @@ mod methods;
 pub mod options;
 pub mod plugin;
 pub mod select_in;
+pub(crate) mod signs;
 pub mod structure;
 pub mod switcher;
 pub mod symbols;
@@ -33,6 +34,7 @@ use crate::{
         code_view::place,
         history::{self, Direction},
         language::{FIND_USAGES, GO_TO_IMPLEMENTATION, RENAME},
+        refactor::{delete::SAFE_DELETE, this::REFACTOR_THIS},
     },
     palettes::{self, Kind},
     project::Project,
@@ -74,11 +76,16 @@ pub const STRUCTURE_JUMP: &str = "navigation.structure-jump-to-source";
 pub const STRUCTURE_FIND_USAGES: &str = "navigation.structure-find-usages";
 pub const STRUCTURE_IMPLEMENTATIONS: &str = "navigation.structure-go-to-implementation";
 pub const STRUCTURE_RENAME: &str = "navigation.structure-rename";
+pub const STRUCTURE_SAFE_DELETE: &str = "navigation.structure-safe-delete";
+/// The list of the refactorings: the reference has them in the submenu Refactor.
+pub const STRUCTURE_REFACTOR_THIS: &str = "navigation.structure-refactor-this";
+/// Marks the line of the symbol; the caret and the focus stay where they are.
+pub const STRUCTURE_BOOKMARK: &str = "navigation.structure-toggle-bookmark";
 /// The tool window Structure.
 pub const STRUCTURE: &str = "navigation.structure";
 
 /// The commands that the window does on its main thread, with the keys of their titles.
-pub(crate) const IN_THE_WINDOW: [(&str, &str); 18] = [
+pub(crate) const IN_THE_WINDOW: [(&str, &str); 21] = [
     (RECENT_FILES, "commands.recent_files"),
     (RECENTLY_CHANGED_FILES, "commands.recently_changed_files"),
     (RECENT_LOCATIONS, "commands.recent_locations"),
@@ -100,6 +107,9 @@ pub(crate) const IN_THE_WINDOW: [(&str, &str); 18] = [
         "commands.structure_go_to_implementation",
     ),
     (STRUCTURE_RENAME, "commands.structure_rename"),
+    (STRUCTURE_SAFE_DELETE, "commands.structure_safe_delete"),
+    (STRUCTURE_REFACTOR_THIS, "commands.structure_refactor_this"),
+    (STRUCTURE_BOOKMARK, "commands.structure_toggle_bookmark"),
 ];
 
 /// Whether the window does the command itself, in the keystroke that runs it.
@@ -202,6 +212,16 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         STRUCTURE_FIND_USAGES => at_symbol(s, &args, FIND_USAGES, tx),
         STRUCTURE_IMPLEMENTATIONS => at_symbol(s, &args, GO_TO_IMPLEMENTATION, tx),
         STRUCTURE_RENAME => at_symbol(s, &args, RENAME, tx),
+        STRUCTURE_SAFE_DELETE => at_symbol(s, &args, SAFE_DELETE, tx),
+        STRUCTURE_REFACTOR_THIS => at_symbol(s, &args, REFACTOR_THIS, tx),
+        STRUCTURE_BOOKMARK => {
+            if let Some((path, at)) = place_of(s, &args)
+                && let Some(project) = &s.project
+            {
+                let mut bookmarks = project.bookmarks.bookmarks.lock();
+                bookmarks.toggle(&path, at.line);
+            }
+        }
         _ => return Done::NotMine(args),
     }
     Done::Did(Ok(()))
@@ -209,11 +229,14 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
 
 /// Runs a command of the editor at the symbol of a row of the window Structure: the caret goes to its name first.
 fn at_symbol(s: &mut State, args: &[Argument], command: &str, tx: &mut Tx) {
-    let structure = s.navigation.structure.as_ref();
-    let place = element_of(args).and_then(|id| structure?.place_of(id));
-    if let Some((path, at)) = place {
+    if let Some((path, at)) = place_of(s, args) {
         place::run_at(s, &path, at, command, tx);
     }
+}
+
+/// Where the symbol of a row of the window Structure is.
+fn place_of(s: &State, args: &[Argument]) -> Option<(String, Position)> {
+    s.navigation.structure.as_ref()?.place_of(element_of(args)?)
 }
 
 /// The row that the menu of the window was opened for, or the selected one.

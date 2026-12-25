@@ -15,6 +15,7 @@
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
 //! layout = { version = 1, … }  # where the person moved the tool windows: `shell::places::kept`
+//! documentation = { width = 640.0, height = 320.0 }  # the size the person gave the popup
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
 //! file-type = [{ path = "src/a.foo", language = "typescript" }]
@@ -109,6 +110,8 @@ pub(crate) struct ProjectState {
     pub places: Vec<PlaceState>,
     /// Where the person moved the tool windows (U1, docs/decisions/0188).
     pub arrangement: Arrangement,
+    /// The width and the height the person gave the popup of the documentation (N29, docs/decisions/0186).
+    pub documentation: Option<[f32; 2]>,
     /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
     /// not count any more (docs/decisions/0090).
     pub windows: Vec<String>,
@@ -133,6 +136,7 @@ impl ProjectState {
             tabs: TabPlaces::default(),
             places: Vec::new(),
             arrangement: Arrangement::default(),
+            documentation: None,
             windows: Vec::new(),
             window: None,
             trees: Vec::new(),
@@ -504,6 +508,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         },
         places,
         arrangement: kept::read(table.get("layout")),
+        documentation: table.get("documentation").and_then(size),
         windows,
         window,
         trees,
@@ -535,6 +540,11 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     );
     if let Some(layout) = kept::written(&state.arrangement) {
         table.insert("layout".into(), layout);
+    }
+    if let Some([width, height]) = state.documentation {
+        let size = [("width", width), ("height", height)];
+        let size = size.map(|(side, size)| (side.to_owned(), Value::Float(size.into())));
+        table.insert("documentation".into(), Value::Table(Table::from_iter(size)));
     }
     let windows = state.windows.iter().map(|id| Value::String(id.clone()));
     table.insert("tool-windows".into(), Value::Array(windows.collect()));
@@ -840,6 +850,12 @@ fn window_table(window: &WindowPlace) -> Table {
 }
 
 /// A finite number, written as an integer or not; not beyond what a window could measure.
+fn size(value: &Value) -> Option<[f32; 2]> {
+    let table = value.as_table()?;
+    let side = |side| table.get(side).and_then(number);
+    Some([side("width")?, side("height")?])
+}
+
 fn number(value: &Value) -> Option<f32> {
     let number = match value {
         Value::Float(number) => *number,
@@ -909,6 +925,7 @@ mod tests {
                 sizes: vec![("git.log".into(), 320.5)],
                 names_width: Some(72.),
             },
+            documentation: Some([640., 320.5]),
             windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {
                 bounds: Rect::new(10., 20., 1200., 800.),
@@ -1002,6 +1019,27 @@ mod tests {
         assert_eq!(read.back, left.history.back[5..], "the next ones");
         assert_eq!(read.forward, left.history.forward[7..]);
         assert_eq!(read.spots, left.history.spots[5..], "the last ones");
+    }
+
+    /// N29, REL-3: the size of the documentation is read as it was written; something that is no size is left out.
+    #[test]
+    fn n29_rel3_the_size_of_the_documentation_is_kept() {
+        let left = state("/work/a");
+        let text = text_of_project(&left);
+        let read = project(&text.parse().unwrap()).unwrap();
+        assert_eq!(read.documentation, Some([640., 320.5]));
+        let nothing = text_of_project(&ProjectState::new("/work/a".into()));
+        assert!(!nothing.contains("documentation"));
+        for wrong in [
+            "3",
+            "{ width = 640 }",
+            "{ width = nan, height = 2 }",
+            "[640, 320]",
+        ] {
+            let text = format!("root = \"/work/a\"\ndocumentation = {wrong}\n");
+            let read = project(&text.parse().unwrap()).unwrap();
+            assert_eq!(read.documentation, None, "{wrong}");
+        }
     }
 
     fn left_with(recent: Vec<places::Place>, back: Vec<places::Place>) -> ProjectState {

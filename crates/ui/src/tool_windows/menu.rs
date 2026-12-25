@@ -89,7 +89,11 @@ static THEMES: [Theme; 8] = [
     },
     Theme {
         name: "copy-path",
-        commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
+        commands: &[
+            "project-tree.copy-path",
+            "project-tree.copy-relative-path",
+            "git.copy-hosting-link",
+        ],
     },
     Theme {
         name: "refactor",
@@ -98,6 +102,9 @@ static THEMES: [Theme; 8] = [
             "project-tree.move",
             "project-tree.copy-to",
             "project-tree.safe-delete",
+            "navigation.structure-refactor-this",
+            "navigation.structure-rename",
+            "navigation.structure-safe-delete",
         ],
     },
     Theme {

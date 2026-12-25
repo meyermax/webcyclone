@@ -4,9 +4,11 @@ use std::{fs, sync::Arc};
 
 use rune::Runtime;
 use webcyclone_core::api::{
-    code_insight::{CallDirection, Hierarchy, HierarchyCall, HierarchyItem, TypeDirection},
+    code_insight::{
+        CallDirection, Hierarchy, HierarchyCall, HierarchyItem, TypeDirection, TypeMethod,
+    },
     commands::Argument,
-    languages::{Location, SymbolKind},
+    languages::{DocumentSymbol, Location, SymbolKind},
     text::{Position, Range},
 };
 
@@ -16,15 +18,15 @@ use crate::{
         code_view::menu::{item_key, opened},
         language::{
             hierarchy::{
-                BASE_ON_THIS, CALLS, EXPAND_ALL, REFRESH, SHOW_IN_EDITOR, TYPES, VIEW_OPTIONS,
-                WINDOW,
+                BASE_ON_THIS, CALLS, EXPAND_ALL, IMPORTS, REFRESH, SHOW_IN_EDITOR, TYPES,
+                VIEW_OPTIONS, WINDOW,
             },
             sample::{Answers, SampleLanguage},
         },
         tests::{open, window},
     },
-    testing::{TestProject, click, press_keys, select, settle, wait_until},
-    tool_windows::row_key,
+    testing::{TestProject, click, element_text, press_keys, select, settle, wait_until},
+    tool_windows::{content_key, row_key},
     window::State,
 };
 
@@ -199,6 +201,63 @@ fn n28_nv39_what_is_above_a_class_and_below_it() {
     wait_for_rows(&mut rt, &["Shop", "  Kiosk"]);
 }
 
+/// N28, NV-40: the keys in a method open the classes around its class with what each does with the method, and a row leads to
+/// the method; outside of a class there is a note. Refresh keeps the method.
+#[test]
+fn n28_nv40_what_the_classes_do_with_a_method() {
+    let (_project, mut rt, language) = started("");
+    press_keys(&mut rt, "cmd-shift-h");
+    let note = |s: &State| s.editor.language.tools.note().map(str::to_owned);
+    wait_until(&mut rt, "there is no method", |s| {
+        note(s).is_some_and(|note| note.starts_with("There is no method of a class"))
+    });
+    let whole = Range::new(Position::new(0, 0), Position::new(9, 0));
+    let symbol = |name: &str, kind, depth| DocumentSymbol {
+        name: name.into(),
+        detail: None,
+        kind,
+        depth,
+        range: whole,
+        selection: Range::at(Position::new(3, 6)),
+    };
+    let method = |line: Option<u32>, has_body, is_concrete| TypeMethod {
+        location: line.map(|line| Location {
+            path: OTHER.into(),
+            range: Range::at(Position::new(line, 0)),
+        }),
+        has_body,
+        is_concrete,
+    };
+    language.says(|answers| {
+        let symbols = vec![
+            symbol("Shop", SymbolKind::Class, 0),
+            symbol("open", SymbolKind::Method, 1),
+        ];
+        answers.symbols.insert(FILE.into(), symbols);
+        let does = [
+            ("Place", method(Some(2), false, false)),
+            ("Shop", method(Some(3), true, true)),
+            ("Kiosk", method(None, false, true)),
+        ];
+        let does = does.map(|(name, method)| ((name.to_owned(), "open".to_owned()), method));
+        answers.methods = does.into();
+    });
+    press_keys(&mut rt, "cmd-shift-h");
+    wait_for_rows(&mut rt, &["Place", "  Shop", "    Kiosk"]);
+    assert_eq!(tabs(&rt), ["Method Hierarchy of Shop.open"]);
+    let shown = element_text(&rt, &content_key(WINDOW)).unwrap();
+    for word in ["declares it", "inherits it"] {
+        assert!(shown.contains(word), "{word}: {shown}");
+    }
+    ran(&mut rt, REFRESH, Vec::new());
+    settle(&mut rt, 20);
+    wait_for_rows(&mut rt, &["Place", "  Shop", "    Kiosk"]);
+    assert_eq!(tabs(&rt), ["Method Hierarchy of Shop.open"]);
+    select_row(&mut rt, "1:2");
+    press_keys(&mut rt, "f4");
+    wait_until(&mut rt, "the method", |s| is_in_front(s, OTHER, 3));
+}
+
 /// N28, NV-41: Expand All, and the scope that a person chooses; the setting is there in the next run.
 #[test]
 fn n28_nv41_everything_is_expanded_and_the_scope_hides() {
@@ -325,4 +384,46 @@ fn n28_nothing_at_the_caret() {
     wait_until(&mut rt, "another note", |s| {
         s.editor.language.tools.note() == Some(expected)
     });
+}
+
+/// N54, NV-191, RN-126: Import Hierarchy of the file in front, or of a row of the window Project: what it imports and,
+/// from the other side, who imports it. A file from elsewhere has none.
+#[test]
+fn n54_nv191_the_imports_of_a_file() {
+    const MAIN: &str = "\
+import { useState } from 'react';
+import { size } from './a';
+import type { Shop } from './a';
+import './none';
+";
+    let project = TestProject::new()
+        .file(FILE, "import { main } from './main';\n")
+        .file(OTHER, CALLER)
+        .file("src/main.ts", MAIN);
+    let mut rt = window(&project);
+    open(&mut rt, "src/main.ts");
+    ran(&mut rt, IMPORTS, Vec::new());
+    wait_for_rows(&mut rt, &["main.ts", "  react", "  a.ts", "  ./none"]);
+    assert_eq!(tabs(&rt), ["Imports of main.ts"]);
+    assert!(rt.state.shell.places.has_focus(WINDOW));
+    // The circle ends where it closes.
+    ran(&mut rt, EXPAND_ALL, Vec::new());
+    let rows = ["main.ts", "  react", "  a.ts", "    main.ts", "  ./none"];
+    wait_for_rows(&mut rt, &rows);
+
+    ran(&mut rt, IMPORTS, vec![Argument::new("element", FILE)]);
+    wait_for_rows(&mut rt, &["a.ts", "  main.ts"]);
+    choose(&mut rt, "Files That Import It");
+    wait_for_rows(&mut rt, &["a.ts", "  b.ts", "  main.ts"]);
+    assert_eq!(tabs(&rt), ["Importers of a.ts"]);
+    // Refresh reads the files again.
+    fs::write(project.root().join(OTHER), "function draw() {}\n").unwrap();
+    ran(&mut rt, REFRESH, Vec::new());
+    wait_for_rows(&mut rt, &["a.ts", "  main.ts"]);
+
+    let args = vec![Argument::new("element", "/etc/hosts")];
+    ran(&mut rt, IMPORTS, args);
+    let note = rt.state.editor.language.tools.note();
+    assert_eq!(note, Some("/etc/hosts is not in the project"));
+    assert_eq!(tabs(&rt), ["Importers of a.ts"]);
 }
