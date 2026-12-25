@@ -573,7 +573,10 @@ fn u10_several_files_move_with_their_imports() {
     assert_eq!(ran(&mut rt, MOVE_FILE, to_the_root), Ok(()));
     assert_eq!(disk(&project, "other.ts"), OTHER.replace("../src", "./src"));
     assert_eq!(moved(&mut rt, "other.ts", "lib/other.ts"), Ok(()));
-    assert_eq!(moved(&mut rt, "x.ts", "src/deep/x.ts"), Ok(()));
+    let one_is_there = several(&["lib/other.ts", "x.ts"], "lib/other.ts");
+    assert_eq!(ran(&mut rt, MOVE_FILE, one_is_there), Ok(()));
+    assert_eq!(disk(&project, "lib/other.ts"), OTHER, "where it was");
+    assert_eq!(moved(&mut rt, "lib/x.ts", "src/deep/x.ts"), Ok(()));
 
     let both = several(&["src/user.ts", "src/main.ts"], "lib/user.ts");
     assert_eq!(ran(&mut rt, MOVE_FILE, both), Ok(()));
