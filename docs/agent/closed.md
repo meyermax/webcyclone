@@ -208,6 +208,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
 | `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
 | `editor.change-signature` | asks for the name, the type and the parameters of the function at the caret | edit the files yourself |
+| `editor.update-usages` | asks what the calls give for the parameters that were written into a function | edit the files yourself |
 | `editor.move-symbol` | asks where what the file declares at the caret goes, or the file itself | edit the files yourself; editor.copy-file copies a file to a new path |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |

@@ -797,6 +797,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "editor.update-usages",
+        "asks what the calls give for the parameters that were written into a function",
+        "edit the files yourself",
+    ),
+    asks(
         "editor.move-symbol",
         "asks where what the file declares at the caret goes, or the file itself",
         "edit the files yourself; editor.copy-file copies a file to a new path",
