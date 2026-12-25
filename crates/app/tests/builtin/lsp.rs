@@ -15,7 +15,10 @@ use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     Calls, Limits, Registry, TrustLevel,
     api::{
-        code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection},
+        code_insight::{
+            CallDirection, Hierarchy, HierarchyItem, InlayHintKind, Member, TypeDirection,
+            Visibility,
+        },
         documents::{Document, Documents as _},
         language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
         languages::{Feature, SymbolKind},
@@ -66,6 +69,11 @@ fn host() -> TestHost {
 impl Played {
     /// TypeScript 7 of a trusted project.
     fn typescript(script: Script) -> (Self, Document) {
+        Self::typescript_of(TEXT, json!({}), script)
+    }
+
+    /// The same with another text of the document and with what the server says it can.
+    fn typescript_of(text: &str, capabilities: Value, script: Script) -> (Self, Document) {
         let host = host();
         let platform = lsp::platform().expect("TypeScript has a package for this platform");
         let native = format!("node_modules/@typescript/typescript-{platform}");
@@ -73,7 +81,7 @@ impl Played {
         let of_platform = format!("{native}/package.json");
         let package = r#"{"name": "typescript", "version": "7.0.2"}"#;
         for (path, text) in [
-            (SHAPES, TEXT),
+            (SHAPES, text),
             ("node_modules/typescript/package.json", package),
             (of_platform.as_str(), package),
             (program.as_str(), ""),
@@ -83,7 +91,7 @@ impl Played {
         host.processes.add_program(&program);
         let plugin = lsp::plugin(host.host());
         host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
-        Self::with(host, SHAPES, script, json!({}))
+        Self::with(host, SHAPES, script, capabilities)
     }
 
     /// A server of CSS that a plugin describes, beside the plugin of TypeScript as in the program, with what it says it can.
@@ -507,4 +515,192 @@ fn api_n14_an_action_says_its_edits_and_does_nothing() {
     assert!(played.asked("workspace/executeCommand").is_empty());
     let text = played.host.documents.text(SHAPES.into());
     assert_eq!(text.expect("it is open").text, TEXT);
+}
+
+/// Types with members, for [`with_members`].
+const MEMBERS: &str = "\
+interface Shape {
+  area(): number;
+  title: string;
+}
+abstract class Base implements Shape {
+  abstract area(): number;
+  protected draw(a: string): void;
+  protected draw(a: unknown) {}
+  private secret() {}
+  static make() {}
+}
+class Circle extends Base {
+  area() { return 1; }
+}
+";
+
+fn with_members(method: &str, params: &Value) -> Value {
+    let symbol = |name: &str, kind: u32, first: u32, last: u32, children: Value| {
+        let line = MEMBERS.lines().nth(first as usize).unwrap();
+        let (at, blanks) = (
+            line.find(name).unwrap(),
+            line.len() - line.trim_start().len(),
+        );
+        let end = MEMBERS.lines().nth(last as usize).unwrap().len();
+        json!({
+            "name": name, "kind": kind, "children": children,
+            "selectionRange": span(first, at as u32, (at + name.len()) as u32),
+            "range": {"start": {"line": first, "character": blanks}, "end": {"line": last, "character": end}},
+        })
+    };
+    let member = |name: &str, line: u32| symbol(name, 6, line, line, json!([]));
+    let line = params["position"]["line"].as_u64();
+    match method {
+        "textDocument/documentSymbol" => json!([
+            symbol(
+                "Shape",
+                11,
+                0,
+                3,
+                json!([member("area", 1), symbol("title", 7, 2, 2, json!([]))])
+            ),
+            symbol(
+                "Base",
+                5,
+                4,
+                10,
+                json!([
+                    member("area", 5),
+                    member("draw", 6),
+                    member("draw", 7),
+                    member("secret", 8),
+                    member("make", 9),
+                ])
+            ),
+            symbol("Circle", 5, 11, 13, json!([member("area", 12)])),
+        ]),
+        // The names after `implements`, after `extends` and the one of the class itself.
+        "textDocument/definition" => match (line, params["position"]["character"].as_u64()) {
+            (Some(4), Some(31)) => json!([place(0, 10, 15)]),
+            (Some(11), Some(21)) => json!([place(4, 15, 19)]),
+            (Some(11), Some(6)) => json!([place(11, 6, 12)]),
+            _ => Value::Null,
+        },
+        _ => Value::Null,
+    }
+}
+
+/// `Base.draw 7`.
+fn of(member: &Member) -> String {
+    let line = member.location.range.start.line;
+    format!("{}.{} {line}", member.of_type, member.name)
+}
+
+/// N37: the members of the types of a document, and the ones a class has from above: the nearest declaration of each, the
+/// last of its signatures, no private one.
+#[test]
+fn api2_n37_the_members_of_a_class_and_the_inherited_ones() {
+    let (played, document) = Played::typescript_of(MEMBERS, json!({}), with_members);
+    let calls = &played.host.calls;
+    let members = wait(calls.members(&document).unwrap()).unwrap();
+    let members = members.expect("a provider").value;
+    let expected = [
+        "Shape.area 1",
+        "Shape.title 2",
+        "Base.area 5",
+        "Base.draw 6",
+        "Base.draw 7",
+        "Base.secret 8",
+        "Base.make 9",
+        "Circle.area 12",
+    ];
+    assert_eq!(members.iter().map(of).collect::<Vec<_>>(), expected);
+    assert_eq!(members[4].visibility, Visibility::Protected);
+    assert_eq!(members[4].signature, "protected draw(a: unknown)");
+    assert_eq!(members[4].location.path, SHAPES);
+
+    let inherited = |line, character| {
+        let place = Position::new(line, character);
+        let found = calls.inherited_members(&document, place).unwrap();
+        let found = wait(found).unwrap().map(|answer| answer.value);
+        let found = found.unwrap_or_default();
+        found.iter().map(of).collect::<Vec<_>>()
+    };
+    let of_circle = ["Base.draw 7", "Base.make 9", "Shape.title 2"];
+    assert_eq!(inherited(11, 8), of_circle);
+    assert_eq!(inherited(4, 15), ["Shape.title 2"]);
+    assert!(inherited(12, 3).is_empty(), "a method has none");
+}
+
+/// N28, NV-40: a type of a tree says what it does with a method.
+#[test]
+fn api2_n28_a_type_of_a_tree_says_what_it_does_with_a_method() {
+    let (played, document) = Played::typescript_of(MEMBERS, json!({}), with_members);
+    let (provider, circle) = played.start(&document, Position::new(11, 6), Hierarchy::Types);
+    let base = played.types(&provider, &circle[0], TypeDirection::Supertypes);
+    let said = |item: &HierarchyItem, name: &str| {
+        let calls = &played.host.calls;
+        let method = calls.hierarchy_method(&provider, &item.data, name).unwrap();
+        let method = wait(method).unwrap();
+        let line = method.location.map(|location| location.range.start.line);
+        (line, method.has_body, method.is_concrete)
+    };
+    assert_eq!(said(&circle[0], "area"), (Some(12), true, true));
+    assert_eq!(said(&circle[0], "draw"), (None, false, true));
+    assert_eq!(said(&base[0], "area"), (Some(5), false, false));
+    assert_eq!(said(&base[0], "draw"), (Some(7), true, false));
+}
+
+/// N26: the code behind a name is asked of a server that says it knows it, and of no other.
+#[test]
+fn api2_n26_the_code_behind_a_name() {
+    let script: Script = |method, _| match method {
+        "custom/textDocument/sourceDefinition" => {
+            let uri = "file:///project/node_modules/shapes/src/index.js";
+            let link = json!({
+                "targetUri": uri, "targetRange": span(3, 0, 40), "targetSelectionRange": span(3, 16, 20),
+            });
+            json!([link])
+        }
+        _ => Value::Null,
+    };
+    let at = Position::new(6, 18);
+    let knows = json!({"experimental": {"customSourceDefinitionProvider": true}});
+    let (played, document) = Played::typescript_of(TEXT, knows, script);
+    let found = wait(played.host.calls.sources(&document, at).unwrap()).unwrap();
+    let found = found.expect("a provider").value;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].path, "node_modules/shapes/src/index.js");
+    assert_eq!(found[0].range.start, Position::new(3, 16));
+    let asked = &played.asked("custom/textDocument/sourceDefinition")[0];
+    assert_eq!(asked["position"], json!({"line": 6, "character": 18}));
+
+    let (played, document) = Played::typescript(script);
+    let found = wait(played.host.calls.sources(&document, at).unwrap()).unwrap();
+    assert!(found.is_none(), "{found:?}");
+    assert!(
+        played
+            .asked("custom/textDocument/sourceDefinition")
+            .is_empty()
+    );
+}
+
+/// N30: the names of parameters come for every argument, and the kind says which of them says nothing itself.
+#[test]
+fn api2_n30_a_hint_says_what_kind_of_an_argument_it_is_for() {
+    let text = "send(user, 1);\nenum Size { Small }\n";
+    let (played, document) = Played::typescript_of(text, json!({}), |method, _| match method {
+        "textDocument/inlayHint" => json!([
+            {"position": {"line": 0, "character": 5}, "label": "to:", "kind": 2},
+            {"position": {"line": 0, "character": 11}, "label": "times:", "kind": 2},
+            {"position": {"line": 1, "character": 17}, "label": "= 0"},
+        ]),
+        _ => Value::Null,
+    });
+    let lines = Range::new(Position::new(0, 0), Position::new(9, 0));
+    let hints = played.host.calls.inlay_hints(&document, lines).unwrap();
+    let hints = wait(hints).unwrap().expect("a provider").value;
+    let kinds: Vec<_> = hints.iter().map(|hint| hint.kind).collect();
+    let expected = [
+        InlayHintKind::ParameterOfExpression,
+        InlayHintKind::Parameter,
+        InlayHintKind::EnumValue,
+    ];
+    assert_eq!(kinds, expected);
 }

@@ -933,14 +933,15 @@ pub(crate) fn settings(told: &Told) -> Value {
     {
         all.extend(imports);
     }
-    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. The name of a
-    // parameter is given only where the argument says nothing itself, as in the reference.
+    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. Which names of
+    // parameters are before a literal and which before anything else the client says (`insight.rs`).
     let hints = json!({
-        "parameterNames": {"enabled": "literals", "suppressWhenArgumentMatchesName": true},
+        "parameterNames": {"enabled": "all", "suppressWhenArgumentMatchesName": true},
         "parameterTypes": {"enabled": true},
         "variableTypes": {"enabled": true, "suppressWhenTypeMatchesName": true},
         "propertyDeclarationTypes": {"enabled": true},
         "functionLikeReturnTypes": {"enabled": true},
+        "enumMemberValues": {"enabled": true},
     });
     let language = json!({"format": format, "preferences": preferences, "inlayHints": hints});
     json!({

@@ -17,6 +17,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    ops,
     sync::Arc,
 };
 
@@ -36,8 +37,8 @@ use crate::{Lsp, conversation::range, sync};
 const CLASS: u64 = 5;
 pub(crate) const INTERFACE: u64 = 11;
 /// Method, property, field.
-const MEMBERS: [u64; 3] = [6, 7, 8];
-const CONSTRUCTOR: u64 = 9;
+pub(crate) const MEMBERS: [u64; 3] = [6, 7, 8];
+pub(crate) const CONSTRUCTOR: u64 = 9;
 /// Property, field, variable, constant: whose value may be a class, `const Mixed = class extends Base {}`.
 const VALUES: [u64; 4] = [7, 8, 13, 14];
 /// How many levels of bases are looked through.
@@ -228,12 +229,13 @@ impl Symbols {
     }
 }
 
-/// The words before the name of a declaration that the marks look at.
+/// The words before the name of a declaration that the marks and the members look at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Modifiers {
-    is_abstract: bool,
-    is_static: bool,
+    pub(crate) is_abstract: bool,
+    pub(crate) is_static: bool,
     pub(crate) is_private: bool,
+    pub(crate) is_protected: bool,
     pub(crate) is_override: bool,
 }
 
@@ -253,13 +255,48 @@ impl Text {
         Self { text, lines }
     }
 
-    /// The modifiers of a declaration: the words from its start to its name, also on the lines before
-    /// the name (`static` alone on its line). The words of decorators and comments are not.
+    /// The bytes of the name of a declaration. The server selects a constructor as a whole: it has no name of its own.
+    fn name(&self, symbol: &Symbol) -> ops::Range<usize> {
+        let selected = self.lines.offsets(&self.text, symbol.selection);
+        match self.text[selected.clone()].find(&symbol.name) {
+            Some(at) if symbol.kind == CONSTRUCTOR => {
+                let start = selected.start + at;
+                start..start + symbol.name.len()
+            }
+            _ => selected,
+        }
+    }
+
+    /// What is after the name of a declaration, up to its end.
+    pub(crate) fn after_name(&self, symbol: &Symbol) -> &str {
+        let start = self.name(symbol).end;
+        let end = self.lines.offset(&self.text, symbol.range.end);
+        &self.text[start..end.max(start)]
+    }
+
+    /// The modifiers of a declaration.
     pub(crate) fn modifiers(&self, symbol: &Symbol) -> Modifiers {
+        let mut modifiers = Modifiers::default();
+        for word in self.words_before(symbol) {
+            match word {
+                "abstract" => modifiers.is_abstract = true,
+                "static" => modifiers.is_static = true,
+                "private" => modifiers.is_private = true,
+                "protected" => modifiers.is_protected = true,
+                "override" => modifiers.is_override = true,
+                _ => {}
+            }
+        }
+        modifiers
+    }
+
+    /// The words from the start of a declaration to its name, also on the lines before the name (`static` alone on its
+    /// line). The words of decorators and comments are not.
+    pub(crate) fn words_before(&self, symbol: &Symbol) -> Vec<&str> {
         let text = &self.text;
         let start = self.lines.offset(text, symbol.range.start);
-        let end = self.lines.offset(text, symbol.selection.start).max(start);
-        let mut modifiers = Modifiers::default();
+        let end = self.name(symbol).start.max(start);
+        let mut words = Vec::new();
         let (mut depth, mut before) = (0_i32, ' ');
         let mut characters = text[start..end].char_indices().peekable();
         while let Some((at, character)) = characters.next() {
@@ -287,13 +324,7 @@ impl Text {
                     }
                     // A decorator and its arguments, `@a.b(c)`, say nothing of the declaration.
                     if depth == 0 && before != '@' && before != '.' {
-                        match &text[start + at..start + word_end] {
-                            "abstract" => modifiers.is_abstract = true,
-                            "static" => modifiers.is_static = true,
-                            "private" => modifiers.is_private = true,
-                            "override" => modifiers.is_override = true,
-                            _ => {}
-                        }
+                        words.push(&text[start + at..start + word_end]);
                     }
                 }
                 _ => {}
@@ -302,7 +333,7 @@ impl Text {
                 before = character;
             }
         }
-        modifiers
+        words
     }
 
     /// Whether the value after the name of a variable or a property that ends at `name_end` is a class:
@@ -463,8 +494,31 @@ impl Found {
         &self.symbols.all[self.index]
     }
 
+    #[cfg(test)]
+    pub(crate) fn new(path: String, symbols: Arc<Symbols>, text: Arc<Text>, index: usize) -> Self {
+        Self {
+            path,
+            symbols,
+            text,
+            index,
+        }
+    }
+
+    /// The symbols of its file, and which one of them it is.
+    pub(crate) fn symbols(&self) -> &Symbols {
+        &self.symbols
+    }
+
+    pub(crate) fn index(&self) -> usize {
+        self.index
+    }
+
+    pub(crate) fn text(&self) -> &Text {
+        &self.text
+    }
+
     /// Its member that stands for `name` in the marks ([`Symbols::member`]).
-    fn member(&self, name: &str, is_static: bool) -> Option<usize> {
+    pub(crate) fn member(&self, name: &str, is_static: bool) -> Option<usize> {
         self.symbols.member(self.index, name, is_static, &self.text)
     }
 
@@ -673,6 +727,24 @@ impl Lsp {
         }))
     }
 
+    /// The classes and the interfaces of a file, in the order of its symbols.
+    pub(crate) async fn types_in(
+        &self,
+        asked: &Asked<'_>,
+        path: &str,
+    ) -> Result<Vec<Found>, ApiError> {
+        let symbols = self.symbols_in(asked, path).await?;
+        let text = self.text_of(asked, path).await?;
+        let types = (0..symbols.all.len()).filter(|index| symbols.is_type(*index, &text));
+        let types = types.map(|index| Found {
+            path: path.to_owned(),
+            symbols: symbols.clone(),
+            text: text.clone(),
+            index,
+        });
+        Ok(types.collect())
+    }
+
     /// The types under a type of the document: classes that extend or implement it, interfaces that
     /// extend it, at any depth.
     pub(crate) async fn below(
@@ -735,7 +807,11 @@ impl Lsp {
 
     /// The bases of a type of the document, level after level: the types named after `extends` and
     /// `implements`, then theirs. Each type once.
-    async fn above(&self, asked: &Asked<'_>, of: &Found) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
+    pub(crate) async fn above(
+        &self,
+        asked: &Asked<'_>,
+        of: &Found,
+    ) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
         let key = (of.path.clone(), of.symbol().selection.start);
         if let Some(levels) = self.state().marks.above.get(&key) {
             return Ok(levels.clone());
@@ -897,7 +973,7 @@ mod tests {
             is_abstract,
             is_static,
             is_private,
-            is_override: false,
+            ..Modifiers::default()
         };
         assert_eq!(of((0, 0), (0, 22)), only(true, false, false));
         assert_eq!(of((1, 2), (1, 21)), only(true, false, false));
