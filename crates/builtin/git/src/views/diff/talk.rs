@@ -582,6 +582,7 @@ impl Drawing<'_> {
         let words = given.text("review.resolved");
         pressed(resolved_key(&one.id), look)
             .label(format!("{words} {begins}"))
+            .expanded(is_opened)
             .w_full()
             .min_w(0.)
             .gap(8.)

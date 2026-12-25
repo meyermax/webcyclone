@@ -178,6 +178,8 @@ fn g29_gt185_the_conversations_stand_under_their_lines() {
     let resolved = label(&tab.rt, &resolved_key("d2")).unwrap();
     assert_eq!(resolved, "Resolved Bob: Fine");
     assert!(!tab.has(&answer_key("d2")));
+    let is_open = |tab: &Tab| element(&tab.rt, &resolved_key("d2")).expanded;
+    assert_eq!(is_open(&tab), Some(false));
     let (top, closed) = tab.block("d2");
     tab.click(&resolved_key("d2"));
     let opened = tab.block("d2").1;
@@ -186,6 +188,7 @@ fn g29_gt185_the_conversations_stand_under_their_lines() {
         "{top}"
     );
     assert!(tab.has(&answer_key("d2")));
+    assert_eq!(is_open(&tab), Some(true));
     tab.click(&resolved_key("d2"));
     assert!(!tab.has(&answer_key("d2")));
 }
@@ -261,7 +264,7 @@ fn g29_gt185_an_answer_at_a_line_and_its_end() {
         body: "So".into(),
         is_draft: false,
     };
-    assert_eq!(tab.said(), [answer.clone()]);
+    assert_eq!(tab.said(), std::slice::from_ref(&answer));
     *tab.source.refused.lock().unwrap() = None;
     tab.click(SAY);
     assert_eq!(tab.said(), [answer]);
