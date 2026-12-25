@@ -83,10 +83,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
-| `editor.http-send` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
-| `editor.http-send-all` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
+| `editor.http-send` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
+| `editor.http-send-all` | sends a request with the values and the secrets of the person | run `curl` yourself, or ask the person to send the request |
 
 ### The clipboard of the system: `control.clipboard`
 
@@ -271,6 +271,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
+| `editor.http-cancel` | ends the requests of the person | ask the person to do it in WebCyclone |
+| `editor.http-environment` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.http-open-body` | opens what a server answered the person | ask the person to do it in WebCyclone |
+| `editor.http-new-file` | makes a file for the person to write requests in | write a file `.http` in the project and open it with editor.open-file |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
 | `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file |
