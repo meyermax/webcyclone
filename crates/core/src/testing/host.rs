@@ -226,9 +226,18 @@ impl TestHost {
                 parameter("others", ValueKind::Texts, false),
             ],
         );
+        let prepare_files = command(
+            "editor.prepare-files",
+            vec![
+                parameter("paths", ValueKind::Texts, true),
+                parameter("partly", ValueKind::Texts, true),
+                parameter("steps", ValueKind::Texts, true),
+                parameter("request", ValueKind::Text, true),
+            ],
+        );
         let trust_project = command("app.trust-project", Vec::new());
         for (id, contributions) in [
-            ("editor", vec![open_file, delete_file]),
+            ("editor", vec![open_file, delete_file, prepare_files]),
             ("app", vec![trust_project]),
         ] {
             let plugin = Plugin {
@@ -309,6 +318,17 @@ impl CommandHandler for CoreCommands {
         Box::pin(async move {
             match command.as_str() {
                 "editor.open-file" => self.open_file(args),
+                // The test answers with `git.commit-prepared`.
+                "editor.prepare-files" => {
+                    let said = args.iter().map(|argument| match &argument.value {
+                        Value::Texts(texts) => format!("[{}]", texts.join(" ")),
+                        Value::Text(text) => text.clone(),
+                        other => panic!("the core checked the arguments: {other:?}"),
+                    });
+                    let line = format!("prepare {}", said.collect::<Vec<_>>().join(" "));
+                    self.log.lock().unwrap().push(line);
+                    Ok(())
+                }
                 // The question of the core: the test sees what it is about.
                 "editor.delete-file" => {
                     let named = args.iter().map(|argument| match &argument.value {

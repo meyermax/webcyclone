@@ -174,6 +174,7 @@ const IN_THE_TERMINAL: &str = "run the program yourself and look through what it
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const MARKS: &str = "changes the bookmarks of the person";
+const CHECKS: &str = "changes what is looked at before the commits of a person";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -946,6 +947,21 @@ pub const CLOSED: &[Closed] = &[
         "turns off the hooks that check the commits of a person",
         ASK,
     ),
+    // The checks before a commit (G40).
+    asks("git.check-imports", CHECKS, ASK),
+    asks("git.check-format", CHECKS, ASK),
+    asks("git.check-errors", CHECKS, ASK),
+    asks("git.check-notes", CHECKS, ASK),
+    asks(
+        "git.commit-anyway",
+        "commits what the checks of a person held back",
+        "put right what the window Commit says, then git.commit",
+    ),
+    asks(
+        "git.commit-prepared",
+        "is the answer of WebCyclone to its own question about the files of a commit",
+        "git.commit",
+    ),
     asks(
         "git.drop-shelved",
         "asks the person to confirm that shelved changes are dropped for good",
@@ -1136,6 +1152,11 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.reformat-files",
         CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.prepare-files",
+        "puts the files of a commit in order when the window Commit asks for it",
         "editor.open-file with the `path` of a file, then editor.reformat",
     ),
     asks(

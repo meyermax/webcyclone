@@ -10,6 +10,10 @@ task-pattern = "The number of a task in the name of a branch, as a regular expre
 task-prefix = "How the number of the task stands in the message of a commit: {task} is the number"
 subject-limit = "The most characters of the first line of a commit message before the window Commit says that it is long; 0, any number"
 body-limit = "The most characters of the other lines of a commit message before the window Commit says that they are long, and where Reformat Commit Message cuts them; 0, any number"
+warn-crlf = "Whether a commit that would put line breaks of Windows into Git is held back, for a file that does not have them there yet and that .gitattributes says nothing about"
+warn-no-branch = "Whether a commit is held back while HEAD is on no branch, or while a rebase waits"
+warn-names = "Whether a commit of new files is held back when Windows does not have such names, as con.txt or a:b"
+warn-large-files = "The size of a file in megabytes from which a commit of it is held back; 0, any size"
 path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
 
 [notifications]
@@ -57,6 +61,7 @@ not-saved = "A document of a chosen file is not saved, so it is not committed. S
 head-moved = "Another commit came while this one was prepared, so nothing was committed. Look at the changes again and commit"
 groups-changed = "In %{files} a change you left out and a change you chose became one by an edit, so nothing was committed. Choose the changes of its difference again, then commit"
 nothing-to-amend = "There is no commit to amend now: the branch has no commit yet, or a merge waits for its own commit. Turn Amend off to commit"
+checks = "Not committed: the checks found %{count}"
 other = "Git failed"
 
 # The branches and the network (step 7 of stage 3, docs/decisions/0057).
@@ -126,6 +131,13 @@ message-history = "Commit Message History"
 use-message = "Use an Earlier Commit Message"
 toggle-hooks = "Run Git Hooks"
 reformat-message = "Reformat Commit Message"
+show-commit-checks = "Show Commit Checks"
+commit-anyway = "Commit Anyway"
+commit-prepared = "Commit the Prepared Files"
+check-imports = "Optimize Imports Before a Commit"
+check-format = "Reformat Code Before a Commit"
+check-errors = "Look for Errors Before a Commit"
+check-notes = "Look for New TODO Before a Commit"
 edit-last-message = "Edit Last Commit Message"
 amend-earlier = "Amend an Earlier Commit…"
 amend-this = "Amend the Commit"
@@ -554,6 +566,25 @@ long-lines = "%{count} lines are longer than %{limit} characters, the first of t
 reformat = "Reformat"
 
 # The list of the messages of the commits made before (G7).
+# What is looked at before a commit (G40), and what it found.
+[commit.checks]
+title = "Before the commit"
+imports = "Optimize imports"
+format = "Reformat code"
+errors = "Check for known errors"
+notes = "Check for new TODO"
+anyway = "Commit Anyway"
+
+[commit.found]
+error = "%{words}"
+note = "%{words}"
+not-prepared = "not put in order: %{words}"
+crlf = "has line breaks of Windows, and Git would keep them"
+large = "is a file of %{words} MB"
+name = "is a name that Windows does not have"
+no-branch = "HEAD is on no branch: a commit here is easy to lose"
+in-rebase = "A rebase waits: the commit becomes a part of it"
+
 [commit.messages]
 title = "Commit Message History"
 placeholder = "Find a message"

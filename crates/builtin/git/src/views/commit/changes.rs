@@ -11,7 +11,7 @@
 //! expands, Page Up and Page Down go by what is in sight, Home and End to the ends, Space checks or unchecks the row, Enter
 //! shows the difference of a file with the flags of its groups, or expands a directory.
 
-use std::{rc::Rc, sync::Arc};
+use std::{collections::BTreeSet, rc::Rc, sync::Arc};
 
 use rune::{
     Color, El, Key, KeyEvent, PointerHandler, ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, col,
@@ -38,6 +38,7 @@ use crate::{
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
         SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
         amended::{CHOOSE, Earlier},
+        checks::{self, Finding, Step},
         commands::CHANGES_KEY,
         form::{REFORMAT, Remark, remarks},
         message::{EDIT_LAST, HISTORY, TOGGLE_HOOKS},
@@ -65,6 +66,9 @@ pub const JOINS: &str = "commit-joins";
 pub const REMARKS: &str = "commit-remarks";
 /// The key of the flag of the hooks (G7).
 pub const HOOKS: &str = "commit-hooks";
+/// The key of the flags of what is done before a commit, and of what it found (G40).
+pub const CHECKS: &str = "commit-checks";
+pub const FOUND: &str = "commit-found";
 pub const COMMIT_BUTTON: &str = "commit-commit";
 pub const AND_PUSH: &str = "commit-and-push";
 pub const SAID: &str = "commit-said";
@@ -111,6 +115,8 @@ struct Can {
     /// What the next commit joins (GT-47).
     joins: Option<Earlier>,
     without_hooks: bool,
+    /// What is done before a commit; `None`: its flags are not shown (G40).
+    steps: Option<BTreeSet<Step>>,
 }
 
 impl Can {
@@ -157,6 +163,7 @@ impl Can {
             amend: state.amend,
             joins: state.amend_of.clone(),
             without_hooks: state.without_hooks,
+            steps: state.shows_steps.then(|| state.steps.clone()),
         }
     }
 }
@@ -636,6 +643,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
                 ),
         )
         .child(amend(core, &given, &can, look))
+        .children(can.steps.as_ref().map(|on| steps(core, &given, on, look)))
         .child(field(core, &given, message, look))
         .children(remarks_of(core, &given, message, look))
         .child(buttons(core, &given, busy, can.amend, operation, look))
@@ -864,6 +872,15 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         enabled: true,
         on: None,
     };
+    let title = given.text("commands.show-commit-checks");
+    let checks = Tool {
+        key: checks::SHOW,
+        command: checks::SHOW,
+        title: &title,
+        picture: Picture::Icon(Icon::Action(ActionIcon::Settings)),
+        enabled: true,
+        on: Some(can.steps.is_some()),
+    };
     let joins = can.joins.as_ref().map(|earlier| {
         let words = Message::new("commit.joins")
             .with("commit", earlier.short.as_str())
@@ -886,8 +903,42 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         )
         .child(hooks.draw(core, given, look))
         .child(el().grow(1.))
-        .child(history.in_low_bar(given, look, core.command(HISTORY)));
+        .child(
+            row()
+                .gap(4.)
+                .center_y()
+                .child(checks.in_low_bar(given, look, core.command(checks::SHOW)))
+                .child(history.in_low_bar(given, look, core.command(HISTORY))),
+        );
     col().w_full().px(8.).pt(4.).children(joins).child(flags)
+}
+
+/// The flags of what is done with the files before a commit, under the button that shows them (G40).
+fn steps(core: &Rc<Core>, given: &Given, on: &BTreeSet<Step>, look: &Look) -> El {
+    let title = given.text("commit.checks.title");
+    let flags = Step::ALL.map(|step| {
+        let flag = Flag {
+            key: step.command(),
+            label: step.label_key(),
+            reason: given.text(step.title_key()),
+            check: match on.contains(&step) {
+                true => Check::Checked,
+                false => Check::Unchecked,
+            },
+            enabled: true,
+            command: step.command(),
+        };
+        flag.draw(core, given, look)
+    });
+    col()
+        .key(CHECKS)
+        .role("group")
+        .label(title.clone())
+        .w_full()
+        .px(8.)
+        .pt(4.)
+        .child(small(title, look.muted()).a11y_hidden())
+        .children(flags)
 }
 
 /// A flag above the message.
@@ -1099,6 +1150,13 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
                     );
                 block = block.child(given.scroll_bar(words, false, look));
             }
+            if let Reason::Checks { found, .. } = &failure.reason {
+                block = block.child(found_by_checks(core, given, found, look));
+                let label = given.text("commit.checks.anyway");
+                let anyway = core.command(checks::ANYWAY);
+                let anyway = controls::button(checks::ANYWAY, label, Face::Plain, look, anyway);
+                block = block.child(controls::small(anyway).self_start());
+            }
             if failure.reason == Reason::Untrusted {
                 let label = given.text("commit.trust");
                 let trust = core.command(TRUST);
@@ -1108,4 +1166,49 @@ fn said_block(core: &Rc<Core>, given: &Given, said: Said, look: &Look) -> El {
             block
         }
     }
+}
+
+/// What the checks before a commit found, a line for each; a press brings its file into sight in the list (G40).
+fn found_by_checks(core: &Rc<Core>, given: &Given, found: &[Finding], look: &Look) -> El {
+    let lines = found.iter().enumerate().map(|(index, finding)| {
+        let (place, words) = (finding.place(), given.message(&finding.message()));
+        let said = match place.is_empty() {
+            true => words.clone(),
+            false => format!("{place} {words}"),
+        };
+        let line = row()
+            .key(format!("{FOUND}-{index}"))
+            .w_full()
+            .gap(6.)
+            .px(4.)
+            .radius(4.)
+            .label(said)
+            .children((!place.is_empty()).then(|| small(place, look.panel_text()).a11y_hidden()))
+            .child(
+                small(words, look.muted())
+                    .wrap()
+                    .grow(1.)
+                    .min_w(0.)
+                    .a11y_hidden(),
+            );
+        if finding.path.is_empty() {
+            return line.role("note");
+        }
+        let (core, path) = (core.clone(), finding.path.clone());
+        let press = TxHandler::any(move |_tx: &mut Tx| {
+            core.commit.reveal(&path);
+        });
+        line.role("button")
+            .focusable(true)
+            .keyboard_focus_only()
+            .hover(look.hover())
+            .on_press(press)
+    });
+    let lines = col()
+        .key(FOUND)
+        .w_full()
+        .max_h(WORDS)
+        .scroll(ScrollSpec::default())
+        .children(lines);
+    given.scroll_bar(lines, false, look)
 }

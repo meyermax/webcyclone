@@ -476,7 +476,10 @@ fn git2_the_first_commit_of_an_empty_repository_and_one_on_a_detached_head() {
     write(&root.join("a.txt"), "a, detached\n");
     running.settled();
     changes_become(&running, &["a.txt Modified", "b.txt Untracked"]);
-    let said = commit(&running, "Detached", "git.commit");
+    // On no branch the commit is made after a word of the person (G40).
+    let failure = refused(commit(&running, "Detached", "git.commit"));
+    assert!(matches!(failure.reason, Reason::Checks { .. }));
+    let said = commit(&running, "Detached", "git.commit-anyway");
     assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
     assert_eq!(fixture.git(&root, &["rev-parse", "HEAD^"]), before);
     assert_eq!(

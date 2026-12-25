@@ -8,6 +8,7 @@ mod base;
 mod blame;
 mod branch_tree;
 mod branching;
+mod checks;
 mod commit;
 mod diff;
 mod files;

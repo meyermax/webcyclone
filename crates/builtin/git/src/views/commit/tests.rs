@@ -2,6 +2,7 @@
 //! what `main` checks of the views of GPUI (`crates/app/tests/builtin/git/commit_window.rs` and `commit_view.rs`), and
 //! what the rows of this one draw.
 
+mod checks;
 mod message;
 mod new_files;
 mod rollback;

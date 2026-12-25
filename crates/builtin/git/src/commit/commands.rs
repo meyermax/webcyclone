@@ -24,6 +24,8 @@
 //! - `git.show-ignored-files` shows what the repository ignores in a section of its own (`super::ignored`);
 //! - `git.show-commit`, `git.message-history`, `git.use-message` and `git.toggle-hooks` are about the message and the hooks
 //!   (`super::message`);
+//! - `git.show-commit-checks`, the flags `git.check-…` and `git.commit-anyway` are about what is looked at before a commit
+//!   (`super::checks`);
 //! - `git.select-opened-file-in-changes`, `git.expand-all-in-commit-window`, `git.collapse-all-in-commit-window`,
 //!   `git.jump-to-change-source`, `git.toggle-amend`;
 //! - the actions of a shelved entry or file of the tab Shelf are in `crate::shelf`.
@@ -423,6 +425,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     contributions.extend(super::amended::contributions());
     contributions.extend(super::start::settings());
     contributions.extend(super::form::settings());
+    contributions.extend(super::checks::contributions());
     contributions
 }
 
@@ -438,6 +441,9 @@ impl Git {
             return Some(done);
         }
         if let Some(done) = self.amend_command(command, &_args).await {
+            return Some(done);
+        }
+        if let Some(done) = self.checks_command(command, &_args) {
             return Some(done);
         }
         if let Some(done) = self.choosing_command(command) {
@@ -499,8 +505,8 @@ impl Git {
             return Some(self.say(without));
         }
         Some(match command {
-            COMMIT => self.ask_to_commit(false),
-            COMMIT_AND_PUSH => self.ask_to_commit(true),
+            COMMIT => self.ask_to_commit(false, false),
+            COMMIT_AND_PUSH => self.ask_to_commit(true, false),
             REFRESH => {
                 self.commit.shelf_changed();
                 self.want(crate::Wanted::SNAPSHOT.with(crate::Wanted::STATUSES))
@@ -663,8 +669,9 @@ impl Git {
         }
     }
 
-    /// Checks what can be checked at once and puts the commit into the queue of the operations.
-    fn ask_to_commit(&self, push: bool) -> Result<(), ApiError> {
+    /// Checks what can be checked at once, has the core do the steps before a commit where some are on (G40), and puts the
+    /// commit into the queue of the operations. `anyway`: whatever the checks would find.
+    pub(super) fn ask_to_commit(&self, push: bool, anyway: bool) -> Result<(), ApiError> {
         {
             let state = self.commit.lock();
             // The one that runs says how it went; the person who chooses what to roll back does not mean a commit.
@@ -677,6 +684,23 @@ impl Git {
             true => self.commit.plan(push),
             false => Err(Failure::untrusted()),
         };
+        let planned = planned.map(|plan| Plan { anyway, ..plan });
+        let asked = match &planned {
+            Ok(plan) if !anyway => self.commit.to_prepare(plan),
+            _ => None,
+        };
+        match asked {
+            Some(asked) => {
+                self.commit.set_busy(true);
+                self.prepare(asked)
+                    .inspect_err(|_| self.commit.set_busy(false))
+            }
+            None => self.begin_the_commit(planned),
+        }
+    }
+
+    /// Puts a commit into the queue, or says in the window why there is none.
+    pub(super) fn begin_the_commit(&self, planned: Result<Plan, Failure>) -> Result<(), ApiError> {
         match planned {
             Ok(plan) => {
                 self.commit.set_busy(true);
@@ -684,6 +708,7 @@ impl Git {
                     .inspect_err(|_| self.commit.set_busy(false))
             }
             Err(failure) => {
+                self.commit.set_busy(false);
                 self.commit_refused(failure);
                 Ok(())
             }

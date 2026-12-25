@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree,
-    commit::{choosing, commands as commit, form, message, selected},
+    commit::{checks, choosing, commands as commit, form, message, selected},
     confirm, conflicts,
     diff::commands as diff,
     files,
@@ -56,7 +56,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 50] = [
+pub const WRITES: [&str; 51] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -112,6 +112,8 @@ pub const WRITES: [&str; 50] = [
     // The files of the window Commit (G38).
     choosing::ROLL_BACK_CHOSEN,
     selected::DELETE,
+    // What the checks before a commit refused (G40).
+    checks::ANYWAY,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -159,7 +161,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 35] = [
+pub(crate) const KEYS: [Keys; 36] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -189,6 +191,14 @@ pub(crate) const KEYS: [Keys; 35] = [
         "vcs.showMessageHistory",
         &["ctrl-m"],
         &["ctrl-m"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    // The reference has it at the wheel beside the message (G40); the data has no action for it.
+    keys(
+        checks::SHOW,
+        "Show Commit Options",
+        &["ctrl-o"],
+        &["alt-o"],
         Some(IN_THE_COMMIT_TAB),
     ),
     // The reference offers it among its quick fixes, with their keys (G39).

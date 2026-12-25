@@ -10,7 +10,8 @@ use webcyclone_builtin_git::{
     },
     diff::commands::{NEXT_FILE, PREVIOUS_FILE},
     views::commit::{
-        AMEND, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, SHELF, change_key, check_key, shelf_key,
+        AMEND, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, MESSAGE, SAID, SHELF, change_key, check_key,
+        shelf_key,
     },
 };
 use webcyclone_ui::{
@@ -471,6 +472,45 @@ fn rs2_git2_the_documents_of_the_chosen_files_are_saved_before_the_commit() {
     assert!(!modified(&rt, FILE), "saved");
     assert!(modified(&rt, OTHER_FILE), "not chosen: not saved");
     assert_eq!(on_the_disk(&project, OTHER_FILE), "let o2;\n");
+}
+
+/// G40, GT-53: the core and the plugin together: a new note holds the commit back, one that was there does not count; Commit
+/// Anyway makes the commit.
+#[test]
+fn g40_a_new_note_holds_the_commit_back() {
+    let project = repository();
+    trusted(&project);
+    let with_a_note = HEAD.replace("let g;", "let g; // TODO old");
+    write(&project, FILE, &with_a_note);
+    git(project.root(), &["commit", "-q", "-am", "an old note"]);
+    let changed = with_a_note.replace("let a;", "let A; // TODO later");
+    write(&project, FILE, &changed);
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    click(&mut rt, MESSAGE);
+    type_text(&mut rt, "Checked");
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Command('o'), ctrl);
+    wait_for(&mut rt, "the flags", |rt| has(rt, CHECKS));
+    click(&mut rt, "git.check-notes");
+    wait_for(&mut rt, "the flag is on", |rt| {
+        element(rt, "git.check-notes").test_id.as_deref() == Some("checked")
+    });
+    click(&mut rt, COMMIT_BUTTON);
+    let first = format!("{FOUND}-0");
+    wait_for(&mut rt, "what was found", |rt| has(rt, &first));
+    let said = element(&rt, &first).label.map(|label| label.to_string());
+    assert_eq!(said.as_deref(), Some("src/main.ts:1 TODO later"));
+    assert!(!has(&rt, &format!("{FOUND}-1")), "the old one is not new");
+    assert_eq!(head_of(&project), "an old note");
+    click(&mut rt, "git.commit-anyway");
+    wait_for(&mut rt, "the commit", |rt| {
+        words(rt, SAID).is_some_and(|said| said.contains(": Checked"))
+    });
+    assert_eq!(head_of(&project), "Checked");
 }
 
 /// GIT-2, UI-2: Enter in the window shows the difference with a flag for each group; a group left out there makes the file

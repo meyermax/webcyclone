@@ -42,8 +42,8 @@ mod shelf;
 mod tests;
 
 pub use changes::{
-    AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, HOOKS, JOINS, MESSAGE, REMARKS, SAID, change_key,
-    check_key,
+    AMEND, AND_PUSH, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, HOOKS, JOINS, MESSAGE, REMARKS, SAID,
+    change_key, check_key,
 };
 pub use rollback::{ALL, DELETES, ROLLBACK_LIST, rollback_check_key, rollback_key};
 pub use shelf::{SHELF, shelf_key};

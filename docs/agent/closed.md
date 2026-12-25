@@ -241,6 +241,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.message-history` | opens a list where a person chooses | git.use-message with `text`, the message |
 | `git.amend-earlier` | opens a list where a person chooses | git.amend-this with `commit`, its id |
 | `git.toggle-hooks` | turns off the hooks that check the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-imports` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-format` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-errors` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-notes` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, then git.commit |
+| `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | git.commit |
 | `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
@@ -280,6 +286,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
+| `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |

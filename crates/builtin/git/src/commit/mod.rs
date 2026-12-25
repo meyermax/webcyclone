@@ -25,6 +25,7 @@ use std::{
 };
 
 pub mod amended;
+pub mod checks;
 pub mod choice;
 pub mod choosing;
 pub(crate) mod commands;
@@ -187,6 +188,9 @@ pub struct Plan {
     pub without_hooks: bool,
     /// The paths of the last commit that its amend has as they were before it (GT-47).
     pub without: Vec<String>,
+    /// What the core found in the files before the commit, and whether it is made whatever is found (G40).
+    pub found: Vec<checks::Finding>,
+    pub anyway: bool,
 }
 
 impl Plan {
@@ -292,6 +296,12 @@ pub struct State {
     pub only_message: bool,
     /// The next commits run no hook that could refuse them (GT-50).
     pub without_hooks: bool,
+    /// What is done with the files before a commit, and whether its flags are shown (G40).
+    pub steps: BTreeSet<checks::Step>,
+    pub shows_steps: bool,
+    /// What the core was asked last, and how many times it was.
+    waiting: Option<checks::Waiting>,
+    requests: u64,
     /// What a command asked the tab of the shelf to do.
     pub shelf_request: Option<ShelfRequest>,
     /// The files Commit File… is about, until their changes are read (GT-32).
@@ -793,6 +803,8 @@ impl Commit {
             without_hooks: state.without_hooks,
             without: state.left_out_of_the_amend(),
             joins: state.amend_of.clone(),
+            found: Vec::new(),
+            anyway: false,
         };
         state.said = None;
         self.changed(state);
