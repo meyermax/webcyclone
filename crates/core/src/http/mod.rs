@@ -8,7 +8,7 @@ mod pretty;
 mod send;
 mod variables;
 
-pub use complete::{Offer, Offers, offers};
+pub use complete::offers;
 pub use parse::{Body, Field, HttpFile, Piece, Request, Tags, parse};
 pub use pretty::pretty_json;
 pub use send::{Answer, LONGEST_ANSWER, Outgoing, Refusal, curl, outgoing, send};

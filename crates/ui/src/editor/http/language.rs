@@ -21,7 +21,8 @@ use webcyclone_core::{
         positions,
         text::{Range, TextEdit},
     },
-    http::{self, HttpFile, Offers},
+    http::{self, HttpFile},
+    offers::Offers,
 };
 
 use super::{LANGUAGE, LONGEST, client::environments};
