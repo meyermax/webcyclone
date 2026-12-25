@@ -267,8 +267,15 @@ pub fn name_for(code: &Code, class: Id) -> String {
     code.free_name(&wanted, code.syntax.root())
 }
 
-/// The edits that put the interface before the class and make the class implement it; they are in the order of the
-/// text.
+/// The interface of a class before its name is known.
+pub struct Extracted {
+    /// Puts it before the class and makes the class implement it, in the order of the text.
+    pub draft: Draft,
+    /// It has the type parameters of the class.
+    pub is_generic: bool,
+    pub is_exported: bool,
+}
+
 pub fn extracted(
     code: &Code,
     class: Id,
@@ -276,7 +283,7 @@ pub fn extracted(
     name: &str,
     unit: &str,
     types: &Types,
-) -> Result<Draft, Refused> {
+) -> Result<Extracted, Refused> {
     let syntax = &code.syntax;
     let body = syntax.child(class, Role::Body).ok_or(Refused::NoMembers)?;
     let statement = syntax.from(class).find(|id| {
@@ -330,5 +337,9 @@ pub fn extracted(
         None => " implements ",
     };
     draft.put(head..head, format!("{words}{name}{given}"));
-    Ok(draft)
+    Ok(Extracted {
+        draft,
+        is_generic,
+        is_exported,
+    })
 }
