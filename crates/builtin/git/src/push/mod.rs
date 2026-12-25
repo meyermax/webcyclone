@@ -78,6 +78,8 @@ pub struct Outgoing {
 /// What a push of a branch sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
+    /// The root of the repository that was read, when the plugin knows it (G51).
+    pub repository: Option<PathBuf>,
     /// The local branch, short.
     pub branch: String,
     /// The commit it is at.
@@ -105,6 +107,8 @@ impl Plan {
 /// A push that the person confirmed in the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Order {
+    /// The root of the repository the window showed: the push is for no other one (G51).
+    pub repository: Option<PathBuf>,
     /// The local branch, short.
     pub branch: String,
     pub target: PushTarget,
@@ -160,6 +164,7 @@ pub(crate) fn plan(
         .detach();
     let Some(target) = target(repository, branch, to)? else {
         return Ok(Plan {
+            repository: None,
             branch: branch.to_owned(),
             tip,
             goes: None,
@@ -183,6 +188,8 @@ pub(crate) fn plan(
         _ => 0,
     };
     Ok(Plan {
+        // The source knows.
+        repository: None,
         branch: branch.to_owned(),
         tip,
         oldest: oldest(repository, tip, &commits)?,

@@ -260,6 +260,18 @@ impl Operation {
     }
 }
 
+impl Operation {
+    /// The push that the person saw before they asked for it.
+    fn ordered(&self) -> Option<&Order> {
+        match self {
+            Self::PushTo(order) => Some(order),
+            Self::ForcePush(force) => Some(&force.order),
+            Self::UpdateAndPush(update) => Some(&update.order),
+            _ => None,
+        }
+    }
+}
+
 /// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`.
 pub fn short(branch: &str) -> &str {
     branch
@@ -633,6 +645,14 @@ impl Git {
         // SEC-2: before anything else, as the queue would say it at the first run.
         if !self.host.project.is_trusted() {
             return Some(self.failed(&Failure::untrusted(), operation));
+        }
+        // What the person saw in the window Push is of the repository they saw it in (G51).
+        if let Some(order) = operation.ordered()
+            && order.repository.is_some()
+            && order.repository != self.location().map(|location| location.workdir)
+        {
+            let told = Told::new("git.push-another-repository");
+            return Some(told.with("branch", order.branch.as_str()));
         }
         if operation.changes_the_work_tree()
             && let Err(told) = self.save_open_documents().await
@@ -1078,7 +1098,12 @@ impl Git {
                 return Some(self.failed(&unreadable("reading panicked".into()), operation));
             }
         };
-        self.send(operation, &Order { branch, target }, None).await
+        let order = Order {
+            repository: None,
+            branch,
+            target,
+        };
+        self.send(operation, &order, None).await
     }
 
     /// Runs the push of an order. With a lease it replaces what the server has, if that is this commit still (G25).
@@ -1088,7 +1113,7 @@ impl Git {
         order: &Order,
         lease: Option<ObjectId>,
     ) -> Option<Told> {
-        let Order { branch, target } = order.clone();
+        let Order { branch, target, .. } = order.clone();
         let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
         if let Some(there) = lease {
             arguments.push(format!("--force-with-lease={}:{there}", target.branch));

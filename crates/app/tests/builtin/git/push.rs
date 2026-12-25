@@ -60,6 +60,7 @@ fn told(plan: &Plan) -> (Vec<&str>, String) {
 fn send(running: &Running, plan: Plan) -> String {
     let source = push::source(&running.git);
     source.push(Order {
+        repository: plan.repository,
         branch: plan.branch,
         target: plan.goes.expect("a remote").target,
     });
@@ -280,6 +281,7 @@ fn with_a_changed_commit(fixture: &Fixture) -> (PathBuf, PathBuf) {
 
 fn force(running: &Running) {
     let order = Order {
+        repository: None,
         branch: "topic".into(),
         target: plan(running, "", None).goes.unwrap().target,
     };
