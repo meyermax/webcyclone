@@ -151,6 +151,17 @@ pub struct Note {
     pub body: String,
     pub created: Time,
     pub is_edited: bool,
+    /// Only the person sees it until the drafts are sent.
+    pub is_draft: bool,
+    pub reactions: Vec<Reaction>,
+}
+
+/// The people who answered a note with the same picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reaction {
+    /// The name on the server: `thumbsup`.
+    pub name: String,
+    pub by: Vec<Person>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +173,13 @@ pub struct Conversation {
     pub spot: Option<Spot>,
     /// `None`: nothing to resolve; else whether it is.
     pub is_resolved: Option<bool>,
+}
+
+impl Conversation {
+    /// Nobody but the person sees any of it yet.
+    pub fn is_draft(&self) -> bool {
+        self.notes.iter().all(|note| note.is_draft)
+    }
 }
 
 /// A part of the timeline.
@@ -214,6 +232,74 @@ pub enum Act {
     Reviewers(Vec<u64>),
     /// A reviewer who said something is asked to look again: the id.
     AskAgain(u64),
+    Say(Say),
+}
+
+/// What the person says in the conversations (G29).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Say {
+    /// Begins a conversation, about the whole review without a place.
+    New {
+        spot: Option<Lines>,
+        body: String,
+        is_draft: bool,
+    },
+    Answer {
+        conversation: String,
+        body: String,
+        is_draft: bool,
+    },
+    /// Another text of an own note.
+    Edit {
+        note: NoteId,
+        body: String,
+    },
+    Delete(NoteId),
+    Resolve {
+        conversation: String,
+        is_resolved: bool,
+    },
+    /// The picture is there, or is not any more.
+    React {
+        note: u64,
+        name: String,
+        is_there: bool,
+    },
+    /// All the drafts become comments that everybody sees.
+    SendDrafts,
+}
+
+/// Which note, as the server finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoteId {
+    Draft(u64),
+    Said { conversation: String, note: u64 },
+}
+
+/// The lines that a new conversation is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lines {
+    pub path: String,
+    pub old_path: String,
+    pub first: Line,
+    pub last: Line,
+    pub revisions: Revisions,
+}
+
+/// A line of a difference as both sides count it, from zero: a line that one side does not have is after so many lines of
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub old: usize,
+    pub new: usize,
+    pub kind: LineKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    Same,
+    Added,
+    Removed,
 }
 
 /// How a review is merged.

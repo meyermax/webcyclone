@@ -12,7 +12,7 @@ use super::{
         model::{Person, Stage},
         server::{Server, Trouble, both, escaped},
     },
-    person, review, time,
+    person, review, talk, time,
 };
 use crate::log::{ChangeKind, ChangedFile};
 
@@ -195,7 +195,7 @@ fn pipeline(value: &Value) -> Option<Pipeline> {
 }
 
 /// All the parts of a list, page after page.
-async fn all(server: &Server, path: &str) -> Result<Vec<Value>, Trouble> {
+pub(super) async fn all(server: &Server, path: &str) -> Result<Vec<Value>, Trouble> {
     let mut found = Vec::new();
     let mut page = 1;
     for _ in 0..PAGES {
@@ -297,8 +297,15 @@ pub(in crate::review) async fn timeline(
         format!("{path}/discussions"),
         format!("{path}/resource_state_events"),
     );
-    let (said, stages) = both(all(server, &said), all(server, &stages)).await;
+    let main = both(all(server, &said), all(server, &stages));
+    let more = both(
+        talk::drafts(server, &path),
+        talk::reactions(server, project, number),
+    );
+    let ((said, stages), (drafts, reactions)) = both(main, more).await;
     let mut entries: Vec<Entry> = said?.iter().filter_map(discussion).collect();
+    talk::add_reactions(&mut entries, reactions);
+    talk::add_drafts(&mut entries, drafts);
     // A server without these events still has the conversations.
     entries.extend(stages.unwrap_or_default().iter().filter_map(stage));
     entries.sort_by_key(Entry::time);
@@ -354,10 +361,12 @@ pub(super) fn note(value: &Value) -> Option<Note> {
         created,
         // To resolve a conversation changes the time too, but not in the same way on every server: a minute is no edit.
         is_edited: updated > created + 60 && value["resolvable"].as_bool() != Some(true),
+        is_draft: false,
+        reactions: Vec::new(),
     })
 }
 
-fn spot(value: &Value) -> Option<Spot> {
+pub(super) fn spot(value: &Value) -> Option<Spot> {
     let text = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
     let line = |name: &str| {
         value[name]
@@ -412,8 +421,10 @@ pub(in crate::review) async fn act(
     number: u64,
     act: &Act,
 ) -> Result<(), Trouble> {
-    if let Act::AskAgain(person) = act {
-        return ask_again(server, project, number, *person).await;
+    match act {
+        Act::AskAgain(person) => return ask_again(server, project, number, *person).await,
+        Act::Say(say) => return talk::say(server, &address(project, number), say).await,
+        _ => {}
     }
     let (method, rest, body) = request(act);
     let path = format!("{}{rest}", address(project, number));
@@ -461,8 +472,8 @@ fn question_again(project: &str, number: u64, person: u64) -> Value {
 
 fn request(act: &Act) -> (Method, &'static str, Value) {
     match act {
-        // Not by this way: `ask_again`.
-        Act::AskAgain(_) => (Method::Get, "", Value::Null),
+        // Not by this way: `ask_again`, `talk::say`.
+        Act::AskAgain(_) | Act::Say(_) => (Method::Get, "", Value::Null),
         // An empty list is said by a zero.
         Act::Reviewers(ids) if ids.is_empty() => (Method::Put, "", json!({"reviewer_ids": [0]})),
         Act::Reviewers(ids) => (Method::Put, "", json!({"reviewer_ids": ids})),
