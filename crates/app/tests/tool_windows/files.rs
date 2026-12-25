@@ -1485,6 +1485,7 @@ fn u36_directories_are_marked() {
         shown.find(|line| line.starts_with("Mark Directory As"))
     };
     let lines = |window: &Window, key: &str| {
+        use webcyclone_core::api::settings::Settings as _;
         let settings = &window.rt.state.project.as_ref().unwrap().settings;
         match settings.get(key.into()) {
             Ok(Value::Texts(lines)) => lines,
@@ -1502,8 +1503,10 @@ fn u36_directories_are_marked() {
         kind(window, "lib").as_deref() == Some("excluded")
     });
     assert_eq!(lines(&window, "search.excluded"), ["/lib/"]);
-    let written = window.read(".webcyclone/settings.toml");
-    assert!(written.contains("/lib/"), "{written}");
+    window.until("it is in the settings of the project", |window| {
+        let file = window.project.root().join(".webcyclone/settings.toml");
+        std::fs::read_to_string(file).is_ok_and(|text| text.contains("/lib/"))
+    });
     assert_ne!(fill(&window, "lib/util.ts"), before);
     assert_eq!(fill(&window, "lib/util.ts"), fill(&window, "lib"));
     assert_eq!(fill(&window, "src/a/deep.ts"), before);

@@ -24,6 +24,7 @@ use webcyclone_view_api::MenuLine as ViewMenuLine;
 
 use super::{
     host::WantedMenu,
+    options::PROJECT,
     panel::Content,
     view::{action_key, content_key, options_key, row_key},
 };
