@@ -343,9 +343,10 @@ fn n9_the_tool_window_gets_its_focus_back() {
     settle(&mut window.rt, 2);
     let list = Some(crate::tool_windows::content_key(FIND_WINDOW));
     assert_eq!(focused(&mut window.rt), list);
-    for is_pinned in [false, true] {
+    // The last time it is pinned before it opens.
+    for is_pinned in [false, true, true] {
         window.open();
-        if is_pinned {
+        if window.dialog().is_pinned() != is_pinned {
             crate::testing::click(&mut window.rt, view::PIN);
             settle(&mut window.rt, 2);
         }
