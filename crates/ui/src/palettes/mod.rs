@@ -164,7 +164,7 @@ pub struct Palette {
     pub locations: locations::Locations,
     /// Recent Files and Recent Locations show only what the person changed (NV-88).
     pub edited_only: bool,
-    /// Search Everywhere: the files of the libraries too (NV-59).
+    /// Search Everywhere: the files and the symbols of the libraries too (NV-59).
     pub with_outside: bool,
     /// Search Everywhere: the groups of the tab "all" that show all they have (NV-64).
     groups: groups::Shown,
@@ -642,7 +642,6 @@ pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut T
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     let kind = match command {
         plugin::FIND_ACTION => Kind::FindAction,
-        plugin::SEARCH_EVERYWHERE if extras::again(s) => return Done::Did(Ok(())),
         plugin::SEARCH_EVERYWHERE => Kind::Everywhere(Tab::All),
         plugin::GO_TO_CLASS => Kind::Everywhere(Tab::Classes),
         plugin::GO_TO_FILE => Kind::Everywhere(Tab::Files),
@@ -651,6 +650,11 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         plugin::MORE_TOOL_WINDOWS => Kind::ToolWindows,
         _ => return text_options::run(s, command).unwrap_or(Done::NotMine(args)),
     };
+    if let Kind::Everywhere(tab) = kind
+        && extras::again(s, tab)
+    {
+        return Done::Did(Ok(()));
+    }
     open_palette(s, kind, tx);
     Done::Did(Ok(()))
 }
