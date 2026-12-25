@@ -1324,7 +1324,7 @@ fn l38_lg138_the_window_of_the_sessions() {
 /// it; the ones of the person are in the list after the ones that are there. Without Claude Code it begins a session.
 #[test]
 fn l35_lg125_a_request_about_the_code() {
-    use webcyclone_builtin_agent::{ACTIONS, ASK, FIX_PROBLEM, REQUEST, REQUESTS};
+    use webcyclone_builtin_agent::{ACTIONS, ASK, FIX_PROBLEM, REQUEST, REQUESTS, TELL};
     let profile = Profile::new();
     std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
     let setting = REQUESTS.strip_prefix("agent.").unwrap();
@@ -1360,6 +1360,10 @@ fn l35_lg125_a_request_about_the_code() {
     let fixed = "Fix this problem, and say what caused it: Wrong sum @src/sum.ts#L2";
     running.until("the problem", |_| played().typed().ends_with(fixed));
     assert_eq!(commands_run(&running), 1);
+    // Words that name their places themselves get no other one (L37).
+    let notes = "Notes: (1) @src/a.ts#L3 rename it";
+    running.execute_by_person(TELL, vec![Argument::new("text", notes.to_owned())]);
+    running.until("the notes", |_| played().typed().ends_with(notes));
 
     running.execute_by_person(ACTIONS, Vec::new());
     running.until("the list", |running| running.palette_labels().len() == 8);
