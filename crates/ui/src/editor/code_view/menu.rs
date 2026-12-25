@@ -9,7 +9,7 @@ use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 use super::{definition, settings};
 use crate::{
     editor::{
-        docker, http,
+        blame, docker, http,
         kinds::level::{self, Level},
         language::{documentation, hierarchy},
         problems::inspection,
@@ -49,6 +49,8 @@ pub enum Act {
     Docker(docker::Choice),
     /// An environment of the HTTP client is chosen (R27).
     Http(http::Choose),
+    /// What an item of the column of the authors does (G16).
+    Blame(blame::column::Button),
     /// Inspect Code looks through a scope with this name (U50).
     Inspect(String),
     /// What an item of the menu of the button of a tool window does.
@@ -195,6 +197,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
         Some(Act::Docker(choice)) => docker::choose(s, choice),
         Some(Act::Http(choice)) => http::choose(s, choice),
+        Some(Act::Blame(button)) => blame::column::press(s, button, tx),
         Some(Act::Inspect(name)) => inspection::scope(s, &name),
         Some(Act::ToolWindow(press)) => moving::press(s, press, tx),
         None => {}

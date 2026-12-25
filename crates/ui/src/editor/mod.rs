@@ -40,6 +40,8 @@ use crate::{
 };
 
 mod autosave;
+pub(crate) mod beside;
+pub mod blame;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
@@ -119,6 +121,14 @@ pub mod problems;
 
 pub mod splits;
 pub mod status;
+
+// --- The part `grey`.
+
+pub mod grey;
+
+// --- The part `spelling`.
+
+pub mod spelling;
 
 // --- The part `tabs`.
 
@@ -321,6 +331,8 @@ enum News {
         question: u64,
         version: u64,
         groups: Vec<webcyclone_core::line_changes::Group>,
+        /// The lines of the base of the ones that have other spaces only.
+        of_spaces: std::collections::BTreeSet<(usize, usize)>,
     },
 }
 
@@ -1082,7 +1094,8 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             question,
             version,
             groups,
-        } => changes::compared(editor, tab, question, version, groups),
+            of_spaces,
+        } => changes::compared(editor, tab, question, version, (groups, of_spaces)),
     }
 }
 

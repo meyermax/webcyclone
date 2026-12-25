@@ -39,6 +39,26 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "agent.claude-path" => t!("settings_names.agent_claude_path"),
         "agent.claude-arguments" => t!("settings_names.agent_claude_arguments"),
         "git.path" => t!("settings_names.git_path"),
+        "editor.highlight-changes" => t!("settings_names.editor_highlight_changes"),
+        "editor.highlight-whitespace-changes" => {
+            t!("settings_names.editor_highlight_whitespace_changes")
+        }
+        "editor.blame-revision" => t!("settings_names.editor_blame_revision"),
+        "editor.blame-date" => t!("settings_names.editor_blame_date"),
+        "editor.blame-author" => t!("settings_names.editor_blame_author"),
+        "editor.blame-colors" => t!("settings_names.editor_blame_colors"),
+        "git.blame-ignore-whitespace" => t!("settings_names.git_blame_ignore_whitespace"),
+        "git.blame-movements" => t!("settings_names.git_blame_movements"),
+        "git.blame-commit-date" => t!("settings_names.git_blame_commit_date"),
+        "git.merge-takes-changes" => t!("settings_names.git_merge_takes_changes"),
+        "git.merge-resolves-imports" => t!("settings_names.git_merge_resolves_imports"),
+        "git.diff-ignore" => t!("settings_names.git_diff_ignore"),
+        "git.diff-highlighting" => t!("settings_names.git_diff_highlighting"),
+        "git.diff-context-lines" => t!("settings_names.git_diff_context_lines"),
+        "git.diff-soft-wraps" => t!("settings_names.git_diff_soft_wraps"),
+        "git.diff-whitespace" => t!("settings_names.git_diff_whitespace"),
+        "git.diff-line-numbers" => t!("settings_names.git_diff_line_numbers"),
+        "git.diff-next-file-after-last" => t!("settings_names.git_diff_next_file_after_last"),
         "git.cherry-pick-suffix" => t!("settings_names.git_cherry_pick_suffix"),
         "git.cherry-pick-empty" => t!("settings_names.git_cherry_pick_empty"),
         "git.issue-links" => t!("settings_names.git_issue_links"),
@@ -77,6 +97,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.kept-copies" => t!("settings_names.editor_kept_copies"),
         "editor.soft-wrap" => t!("settings_names.editor_soft_wrap"),
         "editor.soft-wrap-files" => t!("settings_names.editor_soft_wrap_files"),
+        "editor.soft-wrap-indent" => t!("settings_names.editor_soft_wrap_indent"),
         "editor.soft-wrap-longer-than" => t!("settings_names.editor_soft_wrap_longer_than"),
         "editor.line-numbers" => t!("settings_names.editor_line_numbers"),
         "editor.method-separators" => t!("settings_names.editor_method_separators"),
@@ -161,6 +182,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.editor_documentation_on_mouse_move")
         }
         "editor.documentation-delay" => t!("settings_names.editor_documentation_delay"),
+        "editor.package-versions" => t!("settings_names.editor_package_versions"),
         "editor.documentation-toolbar" => t!("settings_names.editor_documentation_toolbar"),
         "editor.documentation-font-size" => t!("settings_names.editor_documentation_font_size"),
         "editor.next-problem" => t!("settings_names.editor_next_problem"),
@@ -189,6 +211,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.code-vision-implementations" => {
             t!("settings_names.editor_code_vision_implementations")
         }
+        "editor.code-vision-author" => t!("settings_names.editor_code_vision_author"),
+        "editor.inline-blame" => t!("settings_names.editor_inline_blame"),
         "editor.format-on-save" => t!("settings_names.editor_format_on_save"),
         "editor.format-on-save-scope" => t!("settings_names.editor_format_on_save_scope"),
         "editor.format-on-save-files" => t!("settings_names.editor_format_on_save_files"),
@@ -282,6 +306,7 @@ const CLEAR: &[&str] = &[
     "editor.documentation-font-size",
     "editor.code-vision-usages",
     "editor.code-vision-implementations",
+    "editor.code-vision-author",
     "editor.optimize-imports-on-save",
     "editor.remove-trailing-blank-lines",
     "editor.final-newline",

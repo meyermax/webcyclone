@@ -7,6 +7,8 @@
 //! what it does not need: [`Part::NONE`] has it.
 
 pub mod autosave;
+pub mod beside;
+pub mod blame;
 pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
@@ -14,13 +16,16 @@ pub mod completion;
 pub mod docker;
 pub mod endpoints;
 pub mod find;
+pub mod grey;
 pub mod http;
 pub mod kinds;
 pub mod menu;
+pub mod packages;
 pub mod problems;
 pub mod refactor;
 pub mod scopes;
 pub mod source;
+pub mod spelling;
 pub mod splits;
 pub mod status;
 pub mod tabs;
@@ -129,6 +134,7 @@ pub const PARTS: &[Part] = &[
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
+    grey::PART,
     find::PART,
     carets::PART,
     typing::PART,
@@ -145,7 +151,11 @@ pub const PARTS: &[Part] = &[
     http::PART,
     endpoints::PART,
     docker::PART,
+    packages::PART,
+    spelling::PART,
     autosave::PART,
+    blame::PART,
+    beside::PART,
     scopes::PART,
 ];
 
@@ -153,6 +163,8 @@ pub const PARTS: &[Part] = &[
 #[derive(Default)]
 pub struct OfWindow {
     pub autosave: autosave::InWindow,
+    pub beside: beside::InWindow,
+    pub blame: blame::InWindow,
     pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
@@ -160,12 +172,15 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub docker: docker::InWindow,
     pub http: http::InWindow,
+    pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
+    pub packages: packages::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
+    pub spelling: spelling::InWindow,
     pub splits: splits::InWindow,
     pub status: status::InWindow,
     pub tabs: tabs::InWindow,
@@ -177,6 +192,8 @@ pub struct OfWindow {
 #[derive(Default)]
 pub struct OfTab {
     pub autosave: autosave::InTab,
+    pub beside: beside::InTab,
+    pub blame: blame::InTab,
     pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,
@@ -189,6 +206,7 @@ pub struct OfTab {
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub source: source::InTab,
+    pub spelling: spelling::InTab,
     pub splits: splits::InTab,
     pub status: status::InTab,
     pub tabs: tabs::InTab,
