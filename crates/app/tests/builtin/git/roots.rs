@@ -508,6 +508,7 @@ fn g51_gt179_a_command_of_a_commit_goes_to_its_repository() {
     assert_eq!(running.git.location().unwrap().workdir, library);
 
     // So are the files at a commit, and the history of a file.
+    running.told();
     let source = log::source(&running.git);
     let element = vec![Argument::new("element", own.as_str())];
     running.command(SHOW_REPOSITORY, element).unwrap();
@@ -520,10 +521,13 @@ fn g51_gt179_a_command_of_a_commit_goes_to_its_repository() {
         entries.contains(&("three".to_owned(), false)),
         "{entries:?}"
     );
+    let seen = source.state().seen();
     let path = vec![Argument::new("path", "ui/two")];
     running.command(SHOW_HISTORY, path).unwrap();
     assert_eq!(source.root(), 1);
-    assert!(running.told().is_empty());
+    let asked = source.state().news(seen).file.expect("the history");
+    assert_eq!(asked.path, "two");
+    assert_eq!(running.told(), [""; 0]);
 }
 
 /// GT-179: the filter of the repositories by its command and its list; a path takes it away, and it takes a path away.

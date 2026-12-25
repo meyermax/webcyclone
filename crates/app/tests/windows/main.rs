@@ -115,6 +115,7 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     page(&mut rt, "Git");
     let of_git = [
         "git.path",
+        "git.repositories-inside",
         "git.cherry-pick-suffix",
         "git.cherry-pick-empty",
         "git.issue-links",
