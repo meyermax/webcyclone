@@ -1,17 +1,11 @@
 //! The pages on GitLab and GitHub (G31, docs/decisions/0199) on real repositories: which page the commands open and copy
-//! for the file in front, for a row of the window Project and for a commit of the log, and what they say where there is
+//! for the lines of a file, for a row of the window Project and for a commit of the log, and what they say where there is
 //! none. The remotes have addresses that nobody asks: nothing goes over the network, the links are only written down.
 
 use std::path::Path;
 
 use webcyclone_builtin_git::hosting::{COPY, COPY_COMMIT, OPEN, OPEN_COMMIT};
-use webcyclone_core::{
-    api::{
-        commands::Argument,
-        text::{Position, Range},
-    },
-    testing::take,
-};
+use webcyclone_core::{api::commands::Argument, testing::take};
 
 use super::{
     branching::start_in,
@@ -44,11 +38,13 @@ fn hosted(fixture: &Fixture, name: &str, remote: &str) -> (std::path::PathBuf, S
 
 /// What a command did: the page it opened, the link it copied, the notification it showed.
 fn done(running: &Running, command: &str, element: Option<&str>) -> Vec<String> {
-    take(&running.host.log);
     let element = element.map(|element| Argument::new("element", element));
-    running
-        .command(command, element.into_iter().collect())
-        .unwrap();
+    done_with(running, command, element.into_iter().collect())
+}
+
+fn done_with(running: &Running, command: &str, arguments: Vec<Argument>) -> Vec<String> {
+    take(&running.host.log);
+    running.command(command, arguments).unwrap();
     let copied = running.copied.take().map(|link| format!("copied {link}"));
     let told = std::mem::take(&mut *running.told.shown.lock().unwrap());
     let told = told.into_iter().map(|(id, arguments)| {
@@ -62,23 +58,24 @@ fn done(running: &Running, command: &str, element: Option<&str>) -> Vec<String> 
     opened.chain(copied).chain(told).collect()
 }
 
-/// G31, GT-191: the file in front at the selected lines, and a row of the window Project — a file, a directory, the root
-/// of the project — in the commit of HEAD.
+/// G31, GT-191: the lines of a file that the window gives, and a row of the window Project — a file, a directory, the
+/// root of the project — in the commit of HEAD.
 #[test]
 fn g31_gt191_the_page_of_a_place() {
     let fixture = Fixture::new();
     let (root, id) = hosted(&fixture, "places", REMOTE);
     let running = start_in(&fixture, &root, Start::default());
-    let documents = &running.host.documents;
-    documents.add_file("src/shop.ts", "one\ntwo\nthree\n");
-    documents.open("src/shop.ts");
-    documents.select(Range::new(Position::new(0, 1), Position::new(2, 0)));
     let page = format!("{PAGE}/blob/{id}/src/shop.ts");
-    assert_eq!(
-        done(&running, OPEN, None),
-        [format!("open-url {page}#L1-2")]
-    );
-    assert_eq!(done(&running, COPY, None), [format!("copied {page}#L1-2")]);
+    let at = |first: i64, last: i64| {
+        let mut arguments = vec![Argument::new("element", "src/shop.ts")];
+        arguments.push(Argument::new("first-line", first));
+        arguments.push(Argument::new("last-line", last));
+        done_with(&running, OPEN, arguments)
+    };
+    assert_eq!(at(1, 2), [format!("open-url {page}#L1-2")]);
+    assert_eq!(at(2, 2), [format!("open-url {page}#L2")]);
+    let copied = done(&running, COPY, Some("src/shop.ts"));
+    assert_eq!(copied, [format!("copied {page}")]);
     let of_a_row = |path: &str| done(&running, OPEN, Some(path));
     assert_eq!(of_a_row("src/shop.ts"), [format!("open-url {page}")]);
     assert_eq!(of_a_row("src"), [format!("open-url {PAGE}/tree/{id}/src")]);

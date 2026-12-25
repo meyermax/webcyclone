@@ -14,7 +14,8 @@
 //! (`core::PERSON_ONLY_COMMANDS`).
 
 use std::{
-    fmt, io,
+    fmt,
+    io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -40,11 +41,11 @@ use super::{
         asked::{self, Asked, DO_REFACTOR, Kind},
         copying::{COPY_TO, OPENS},
         declarations::MOVE_DECLARATIONS,
-        delete::{Deletes, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
+        delete::{self, Deletes, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
         deleting::DELETE_SYMBOL,
         exports::CHANGE_EXPORT,
         moving::{Services, Wanted},
-        paths::{Move, last},
+        paths::{Move, directory, last},
         plan::{self, Plan},
         preview::Pending,
         signature::{changing::CHANGE_FUNCTION, object::CHANGE_PARAMETERS},
@@ -54,11 +55,15 @@ use super::{
 };
 use crate::messages::Messages;
 
+pub(in crate::editor) mod deleted;
+pub mod outside;
 pub mod question;
 pub(in crate::editor) mod tabs;
 
-/// Makes an empty file (`path`), with the directories above it, and opens it.
+/// Makes a file (`path`) with the text [`BEGINS`], or an empty one, with the directories above it, and opens it.
 pub const CREATE_FILE: &str = "editor.create-file";
+/// What a new file has (U9, docs/decisions/0189).
+const BEGINS: &str = "text";
 /// Makes a directory (`path`), with the ones above it.
 pub const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Copies a file or a directory with what it has (`path`) to a path of the project that is not there (`to`).
@@ -70,6 +75,8 @@ pub const MOVE_FILE: &str = "editor.move-file";
 /// Asks the person whether to delete a file or a directory (`path`) and moves it to the Trash of the system. Only a
 /// person runs it.
 pub const DELETE_FILE: &str = "editor.delete-file";
+/// The paths of the other files and directories that go with the one of `path` (U10, docs/decisions/0189).
+pub const OTHERS: &str = "others";
 /// Shows a file or a directory of the project (`path`) in the Finder.
 pub const REVEAL_FILE: &str = "editor.reveal-file";
 
@@ -96,7 +103,15 @@ pub(super) fn contributions() -> Vec<Contribution> {
     };
     // With required parameters: the project tree runs them with its rows, Find Action does not show them.
     vec![
-        command(CREATE_FILE, "editor.commands.create_file", &[PATH]),
+        with_choices(
+            command(CREATE_FILE, "editor.commands.create_file", &[PATH]),
+            [Parameter {
+                name: BEGINS.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }]
+            .into_iter(),
+        ),
         command(
             CREATE_DIRECTORY,
             "editor.commands.create_directory",
@@ -108,14 +123,24 @@ pub(super) fn contributions() -> Vec<Contribution> {
         ),
         with_choices(
             command(MOVE_FILE, "editor.commands.move_file", &[PATH, TO]),
-            asked::parameters(),
+            asked::parameters().chain([others()]),
         ),
-        command(DELETE_FILE, "editor.commands.delete_file", &[PATH]),
+        with_choices(
+            command(DELETE_FILE, "editor.commands.delete_file", &[PATH]),
+            [others()].into_iter(),
+        ),
         command(REVEAL_FILE, "editor.commands.reveal_file", &[PATH]),
     ]
     .into_iter()
     .chain(asked::contributions())
     .collect()
+}
+
+/// What `create` makes.
+enum Made {
+    /// With this text.
+    File(String),
+    Directory,
 }
 
 /// The commands of the files, on the threads of the core.
@@ -144,13 +169,23 @@ impl Files {
     ) -> Option<Result<Option<String>, ApiError>> {
         let path = text(args, PATH).unwrap_or_default();
         Some(match command {
-            CREATE_FILE => self.create(command, path, false).await.map(Some),
-            CREATE_DIRECTORY => self.create(command, path, true).await.map(|_| None),
+            CREATE_FILE => {
+                let begins = text(args, BEGINS).unwrap_or_default();
+                let made = self.create(command, path, Made::File(begins)).await;
+                self.can_be_undone(&made).await;
+                made.map(Some)
+            }
+            CREATE_DIRECTORY => {
+                let made = self.create(command, path, Made::Directory).await;
+                self.can_be_undone(&made).await;
+                made.map(|_| None)
+            }
             COPY_FILE => {
                 let to = text(args, TO).unwrap_or_default();
                 let is_on = |name| asked::said(args, name).unwrap_or_default();
                 let opens = is_on(OPENS).then(|| to.clone());
-                let made = self.copy(path, to, is_on(asked::REFERENCES)).await;
+                let made = self.copy(path, to.clone(), is_on(asked::REFERENCES)).await;
+                self.can_be_undone(&made.clone().map(|()| to)).await;
                 self.told_to_the_person(made).map(|_| opens)
             }
             COPY_TO => {
@@ -159,7 +194,8 @@ impl Files {
             }
             SAFE_DELETE_FILE => {
                 let mentions = asked::said(args, asked::MENTIONS);
-                let done = self.delete_safely(&path, mentions).await;
+                let others = texts(args, OTHERS);
+                let done = self.delete_safely(&path, &others, mentions).await;
                 self.told_to_the_person(done)
             }
             DELETE_SYMBOL => {
@@ -172,7 +208,14 @@ impl Files {
             }
             MOVE_FILE => {
                 let to = text(args, TO).unwrap_or_default();
-                let made = self.move_with_its_names(path, to, args).await;
+                let made = match texts(args, OTHERS).is_empty() {
+                    true => self.move_with_its_names(path, to, args, false).await,
+                    false => {
+                        let (files, args) = (self.clone(), args.to_vec());
+                        let work = async move { files.move_several(&path, &to, &args).await };
+                        self.to_the_end(MOVE_FILE, Box::pin(work)).await
+                    }
+                };
                 self.told_to_the_person(made)
             }
             asked::RENAME_FILE | asked::MOVE => {
@@ -181,7 +224,8 @@ impl Files {
                     _ => Kind::Rename,
                 };
                 let to = text(args, TO);
-                let asked = self.ask_where_to(command, kind, path, to).await;
+                let others = texts(args, OTHERS);
+                let asked = self.ask_where_to(command, kind, path, &others, to).await;
                 self.told_to_the_person(asked)
             }
             DO_REFACTOR => {
@@ -227,7 +271,7 @@ impl Files {
                 Ok(None)
             }
             DELETE_FILE => {
-                let asked = self.ask_to_delete(&path).await;
+                let asked = self.ask_to_delete(&path, &texts(args, OTHERS)).await;
                 self.told_to_the_person(asked)
             }
             REVEAL_FILE => {
@@ -236,6 +280,20 @@ impl Files {
             }
             _ => return None,
         })
+    }
+
+    /// Undo in the window Project asks whether to delete what was made (U34). What an agent makes has an undo of its own.
+    async fn can_be_undone(&self, made: &Result<String, ApiError>) {
+        if let Ok(name) = made
+            && !is_for_agent()
+        {
+            let keep = |answer| Request::Made {
+                name: name.clone(),
+                answer,
+            };
+            // A window that is closed has no undo.
+            let _ = self.asker.ask("what undo takes back", keep).await;
+        }
     }
 
     /// What goes wrong is a card of the window as well: the project tree that runs these does not wait for them. The same
@@ -285,12 +343,7 @@ impl Files {
     }
 
     /// `editor.create-file` and `editor.create-directory` (UI-13). Returns the name of what was made.
-    async fn create(
-        &self,
-        command: &str,
-        path: String,
-        is_directory: bool,
-    ) -> Result<String, ApiError> {
+    async fn create(&self, command: &str, path: String, what: Made) -> Result<String, ApiError> {
         if path.is_empty() {
             return Err(ErrorCode::ProjectInvalidPath.error(
                 format!("command {command}"),
@@ -320,13 +373,16 @@ impl Files {
                 // one card of the window (docs/decisions/0114, 0147).
                 move || {
                     is_inside(&guard, &target)?;
-                    let made = match (is_directory, target.parent()) {
-                        (true, _) => writes::create_dir_all(&target, None),
-                        (false, None) => writes::create_new(&target).map(drop),
-                        (false, Some(parent)) => writes::create_dir_all(parent, None)
-                            .and_then(|()| writes::create_new(&target).map(drop)),
+                    let made = || match &what {
+                        Made::Directory => writes::create_dir_all(&target, None),
+                        Made::File(begins) => {
+                            if let Some(parent) = target.parent() {
+                                writes::create_dir_all(parent, None)?;
+                            }
+                            writes::create_new(&target)?.write_all(begins.as_bytes())
+                        }
                     };
-                    told(&target, made)
+                    told(&target, made())
                 },
             );
             written.await.map_err(|error| match error.kind() {
@@ -390,12 +446,13 @@ impl Files {
     }
 
     /// `editor.move-file` (UI-23, N17): the file goes, its tabs follow it, and what names it in the project is changed in
-    /// the same step of undo.
+    /// the same step of undo; `joins`: in the one of the file that moved right before (U34).
     async fn move_with_its_names(
         &self,
         path: String,
         to: String,
         args: &[Argument],
+        joins: bool,
     ) -> Result<(), ApiError> {
         let found = existing(&self.paths, MOVE_FILE, &path)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &to)?;
@@ -434,7 +491,57 @@ impl Files {
             };
             return self.asker.ask(&place, asked).await;
         }
-        self.make_the_move(found, name, file, plan).await
+        self.make_the_move(found, name, file, plan, joins).await
+    }
+
+    /// `editor.move-file` of several (U10): they keep their names and go to the directory of `to` one after another, so
+    /// that each finds the imports as the one before left them. What would stop one of them is found before the first goes.
+    /// The person is asked about the imports of all of them once.
+    async fn move_several(&self, path: &str, to: &str, args: &[Argument]) -> Result<(), ApiError> {
+        let directory = directory(to);
+        let mut moves = Vec::new();
+        for found in all_existing(&self.paths, MOVE_FILE, path, &texts(args, OTHERS))? {
+            let to = asked::join(directory, last(&found.name));
+            if to == found.name {
+                continue; // it is there already
+            }
+            let (to, file) = target(&self.paths, MOVE_FILE, &found, &to)?;
+            let change = Move {
+                from: found.name,
+                to,
+                is_directory: found.is_directory,
+            };
+            if moves.iter().any(|other: &Move| other.to == change.to) {
+                return Err(exists(MOVE_FILE, &change.to, &file));
+            }
+            moves.push(change);
+        }
+        let how = asked::how(args, &self.settings);
+        if (how.asks || how.previews)
+            && let Some(services) = self.services()
+        {
+            let mut places = 0;
+            for change in &moves {
+                places += services.moving(change, how.wanted).await?.count().0;
+            }
+            if places > 0 {
+                let asked = Asked::NamesOfSeveral {
+                    paths: moves.into_iter().map(|change| change.from).collect(),
+                    directory: directory.to_owned(),
+                    places,
+                };
+                return self.ask(MOVE_FILE, asked).await;
+            }
+        }
+        let args = [
+            Argument::new(asked::REFERENCES, how.wanted.references),
+            Argument::new(asked::MENTIONS, how.wanted.mentions),
+        ];
+        for (index, change) in moves.into_iter().enumerate() {
+            self.move_with_its_names(change.from, change.to, &args, index > 0)
+                .await?;
+        }
+        Ok(())
     }
 
     /// `editor.do-refactor`: the refactoring of the preview, without what the person left out. The disk may be another one
@@ -539,7 +646,8 @@ impl Files {
                 plan::is_current(&services.documents, &plan).await?;
             }
             for name in made {
-                self.create(CREATE_FILE, name, false).await?;
+                let empty = Made::File(String::new());
+                self.create(CREATE_FILE, name, empty).await?;
             }
             let work = async move {
                 let file_of = |name: &str| services.file_of(name);
@@ -549,7 +657,7 @@ impl Files {
         };
         let found = existing(&self.paths, MOVE_FILE, &change.from)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;
-        self.make_the_move(found, name, file, plan).await
+        self.make_the_move(found, name, file, plan, false).await
     }
 
     /// The move of the file and the changes of the plan: all of it or, after an error, nothing.
@@ -559,6 +667,7 @@ impl Files {
         name: String,
         file: PathBuf,
         plan: Plan,
+        joins: bool,
     ) -> Result<(), ApiError> {
         let services = self.services();
         let (paths, calls, asker) = (self.paths.clone(), self.calls.clone(), self.asker.clone());
@@ -595,6 +704,7 @@ impl Files {
             let keep = |answer| Request::Refactored {
                 change,
                 done,
+                joins,
                 answer,
             };
             // A window that is closed has no undo.
@@ -611,10 +721,22 @@ impl Files {
         command: &str,
         kind: Kind,
         path: String,
+        others: &[String],
         to: Option<String>,
     ) -> Result<(), ApiError> {
-        let found = self.found_or_in_front(command, path)?;
-        self.ask(command, Asked::WhereTo { kind, found, to }).await
+        let mut all = match others.is_empty() {
+            true => vec![self.found_or_in_front(command, path)?],
+            false => all_existing(&self.paths, command, &path, others)?,
+        };
+        let found = all.remove(0);
+        let others = all.into_iter().map(|found| found.name).collect();
+        let asked = Asked::WhereTo {
+            kind,
+            found,
+            others,
+            to,
+        };
+        self.ask(command, asked).await
     }
 
     /// The file or the directory of a path; without one the document in front.
@@ -644,21 +766,31 @@ impl Files {
 
     /// `editor.safe-delete-file` (N50): the question, then with its answer who names the file. The window deletes it, or
     /// shows the places.
-    async fn delete_safely(&self, path: &str, mentions: Option<bool>) -> Result<(), ApiError> {
-        let found = existing(&self.paths, SAFE_DELETE_FILE, path)?;
+    async fn delete_safely(
+        &self,
+        path: &str,
+        others: &[String],
+        mentions: Option<bool>,
+    ) -> Result<(), ApiError> {
+        let found = all_existing(&self.paths, SAFE_DELETE_FILE, path, others)?;
         let Some(mentions) = mentions else {
             return self.ask(SAFE_DELETE_FILE, Asked::Delete(found)).await;
         };
         let Some(services) = self.services() else {
             return Ok(());
         };
-        let usages = services
-            .usages_of_a_file(&found.name, found.is_directory, mentions)
-            .await?;
+        let mut usages = Vec::new();
+        for found in &found {
+            let of_it = services.usages_of_a_file(&found.name, found.is_directory, mentions);
+            usages.extend(of_it.await?);
+        }
+        // What goes with them does not hold them (U10).
+        let goes = |path: &str| found.iter().any(|found| tabs::is_in(path, &found.name));
+        usages.retain(|place| !goes(&place.path));
         let used = Used {
-            name: last(&found.name).to_owned(),
+            name: delete::called(&found),
             usages,
-            deletes: Deletes::File(found),
+            deletes: Deletes::Files(found),
         };
         self.ask(SAFE_DELETE_FILE, Asked::Used(Box::new(used)))
             .await
@@ -697,8 +829,8 @@ impl Files {
     }
 
     /// `editor.delete-file`: the window asks the person; the command ends when the question is there.
-    async fn ask_to_delete(&self, path: &str) -> Result<(), ApiError> {
-        let found = existing(&self.paths, DELETE_FILE, path)?;
+    async fn ask_to_delete(&self, path: &str, others: &[String]) -> Result<(), ApiError> {
+        let found = all_existing(&self.paths, DELETE_FILE, path, others)?;
         let ask = |answer| Request::AskToDelete { found, answer };
         self.asker.ask(&format!("command {DELETE_FILE}"), ask).await
     }
@@ -775,6 +907,29 @@ pub(super) fn may_go(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), A
     target(paths, MOVE_FILE, &found, to).map(drop)
 }
 
+/// The files and the directories of the paths, `path` first (U10): one that is in another of them goes with it, so it is
+/// left out.
+fn all_existing(
+    paths: &ProjectPaths,
+    command: &str,
+    path: &str,
+    others: &[String],
+) -> Result<Vec<Found>, ApiError> {
+    let mut all: Vec<Found> = Vec::new();
+    for path in [path].into_iter().chain(others.iter().map(String::as_str)) {
+        let found = existing(paths, command, path)?;
+        if all
+            .iter()
+            .any(|other| tabs::is_in(&found.name, &other.name))
+        {
+            continue;
+        }
+        all.retain(|other| !tabs::is_in(&other.name, &found.name));
+        all.push(found);
+    }
+    Ok(all)
+}
+
 /// Whether a file or a directory can be copied to a path, whose directories may be missing.
 pub(super) fn may_be_copied(paths: &ProjectPaths, path: &str, to: &str) -> Result<(), ApiError> {
     let found = existing(paths, COPY_FILE, path)?;
@@ -823,6 +978,25 @@ impl<T> Future for AsAnAgent<T> {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<T> {
         for_agent(|| self.0.as_mut().poll(cx))
+    }
+}
+
+/// The texts of an argument; none without it.
+fn texts(args: &[Argument], name: &str) -> Vec<String> {
+    let mut args = args.iter().filter(|argument| argument.name == name);
+    let texts = args.find_map(|argument| match &argument.value {
+        Value::Texts(texts) => Some(texts.clone()),
+        _ => None,
+    });
+    texts.unwrap_or_default()
+}
+
+/// The parameter [`OTHERS`].
+pub(super) fn others() -> Parameter {
+    Parameter {
+        name: OTHERS.into(),
+        kind: ValueKind::Texts,
+        required: false,
     }
 }
 
@@ -1161,7 +1335,7 @@ struct Copying {
 }
 
 /// A file, or a directory with what it has; links are copied as links. A directory copied in part stays, and the
-/// error says how much of it is there.
+/// error says how much of it is there. A thing of another place has an absolute name (U33).
 async fn copy_all(
     paths: &Arc<ProjectPaths>,
     command: &str,
@@ -1172,6 +1346,7 @@ async fn copy_all(
     let copying = Arc::new(Mutex::new(Copying::default()));
     let (from, to, guard) = (found.file.clone(), file.to_owned(), paths.clone());
     let progress = copying.clone();
+    let is_of_the_project = !Path::new(&found.name).is_absolute();
     let copied = writes::write(
         file,
         writes::Place::Project,
@@ -1179,7 +1354,9 @@ async fn copy_all(
         writes::Patience::Again,
         None,
         move || {
-            is_inside(&guard, &from)?;
+            if is_of_the_project {
+                is_inside(&guard, &from)?;
+            }
             is_inside(&guard, &to)?;
             if let Some(parent) = to.parent().filter(|parent| !parent.is_dir()) {
                 told(parent, writes::create_dir_all(parent, None))?;
@@ -1228,9 +1405,17 @@ fn under(path: &Path, relative: &Path) -> PathBuf {
 
 /// The steps of a copy of `from`: itself, then what it has, a directory before what is in it.
 fn steps(from: &Path) -> io::Result<Vec<Step>> {
+    steps_up_to(from, usize::MAX).map(Option::unwrap_or_default)
+}
+
+/// The same; `None` when there are more than `most`.
+fn steps_up_to(from: &Path, most: usize) -> io::Result<Option<Vec<Step>>> {
     let mut steps = Vec::new();
     let mut waiting = vec![PathBuf::new()];
     while let Some(relative) = waiting.pop() {
+        if steps.len() == most {
+            return Ok(None);
+        }
         let path = under(from, &relative);
         let metadata = path.symlink_metadata()?;
         if metadata.is_symlink() {
@@ -1247,7 +1432,7 @@ fn steps(from: &Path) -> io::Result<Vec<Step>> {
             steps.push(Step::File(relative));
         }
     }
-    Ok(steps)
+    Ok(Some(steps))
 }
 
 /// Makes `made`, the copy of a step of `from`.

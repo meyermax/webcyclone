@@ -8,6 +8,7 @@
 //! (`view`, `table_view`, `form_view`, `menu`) draw them with Rune, the rows in sight only (`El::virtual_rows`).
 
 mod elements;
+pub(crate) mod errors;
 mod form;
 mod form_view;
 mod host;
@@ -15,9 +16,11 @@ mod load;
 mod menu;
 mod native;
 mod occurrences;
+pub(crate) mod options;
 mod panel;
 pub mod sample;
 mod service;
+pub(crate) mod speed_search;
 mod statuses;
 mod table;
 mod table_view;
@@ -41,25 +44,29 @@ use webcyclone_view_api::NativeViews;
 
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
+use errors::Errors;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
-pub use menu::{menu_item_key, menu_key, shown_keys, submenu_key};
-pub(crate) use menu::{on_key as key_of_the_menu, overlay as menus_of_a_view};
+pub use menu::{NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
+pub(crate) use menu::{
+    contributions as list_of_new, on_key as key_of_the_menu, open_list, overlay as menus_of_a_view,
+};
 pub use native::check as check_native_views;
 pub(crate) use native::{ViewMaker, closes};
 pub(crate) use panel::Native;
 pub use panel::{KEPT_NODES, TabsOfTree, reading};
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+pub use speed_search::{SPEED_SEARCH, search_key};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
-pub(crate) use view::check_box;
 pub use view::{
-    ACTIONS_ID, BUSY_ID, DETAIL_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
-    content_key, content_tab_key, minimize_key, row_key, rows_key, title_key,
+    ACTIONS_ID, BUSY_ID, DETAIL_ID, KIND_ID, MENUS, MINIMIZE_ID, PLATE_ID, ROW_ICON_ID, action_key,
+    content_key, content_tab_key, minimize_key, options_key, row_key, rows_key, title_key,
 };
+pub(crate) use view::{check_box, expand};
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor::language::windows::FIND_WINDOW,
+    editor::{language::windows::FIND_WINDOW, menu::marks::Marks},
     key_contexts,
     plugin::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, NEXT_TOOL_WINDOW_TAB,
@@ -89,9 +96,16 @@ pub struct ToolWindows {
     bell: Bell,
     /// What the window does for the native views (docs/decisions/0163).
     host: Option<std::rc::Rc<host::Host>>,
-    /// The file or the directory that Cut of the window Project took, until Paste moves it or Copy takes another (UI-23,
-    /// `ui.show-cut`): the rows of the trees with its path are muted.
+    /// The files and the directories that Cut of the window Project took, a path on a line, until Paste moves them or Copy
+    /// takes others (UI-23, U10, `ui.show-cut`): the rows of the trees with these paths are muted.
     cut: Option<String>,
+    /// How the levels of the trees look (U7).
+    levels: options::Levels,
+    /// What the directories are marked as (U36).
+    marks: Marks,
+    /// The files with errors (U37), and the news of them.
+    errors: Errors,
+    diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
@@ -110,6 +124,13 @@ impl ToolWindows {
                 project.services.vcs.subscribe(),
                 |updates| Box::pin(updates.next()),
             )),
+            diagnosed: Some(forward(
+                &*project.runtime,
+                bell,
+                project.services.diagnostics.subscribe(),
+                |paths| Box::pin(paths.next()),
+            )),
+            errors: Errors::of(&project.services.diagnostics.files()),
             native_views,
             bell: bell.clone(),
             host: Some(host::Host::of(project, bell)),
@@ -117,6 +138,23 @@ impl ToolWindows {
             answers: Some(answers),
             ..Self::default()
         }
+    }
+
+    /// Whether a file has errors, or a file below a directory (U37).
+    pub fn has_errors(&self, path: &str) -> bool {
+        self.errors.are_in(path)
+    }
+
+    /// The rows are drawn again with what is known of their paths now.
+    fn draw_the_rows_anew(&mut self) {
+        for panel in self.panels.values_mut() {
+            panel.version = panel.version.wrapping_add(1);
+        }
+    }
+
+    /// What the directories are marked as (U36).
+    pub fn marks(&self) -> &Marks {
+        &self.marks
     }
 
     /// The path that Cut of the window Project took and Paste has not moved yet (UI-23).
@@ -390,10 +428,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             webcyclone_core::VcsUpdate::Statuses | webcyclone_core::VcsUpdate::Provider
         )
     });
-    if statuses {
-        for panel in tool_windows.panels.values_mut() {
-            panel.version = panel.version.wrapping_add(1);
-        }
+    let diagnosed = tool_windows.diagnosed.as_ref().map(Inbox::drain);
+    let diagnosed: Vec<String> = diagnosed.into_iter().flatten().flatten().collect();
+    let mut errors = false;
+    for path in diagnosed {
+        let published = project.services.diagnostics.of(&path);
+        errors |= tool_windows.errors.said(&path, &published);
+    }
+    if statuses || errors {
+        tool_windows.draw_the_rows_anew();
         changed = true;
     }
     // The tables in sight ask for the pages around the rows in sight.
@@ -421,6 +464,21 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         };
         let notifications = &project.services.notifications;
         let _ = notifications.show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
+    }
+    let levels = options::Levels::of(&project);
+    if std::mem::replace(&mut s.tool_windows.levels, levels) != levels {
+        s.tool_windows.draw_the_rows_anew();
+        changed = true;
+    }
+    if let Some(marks) = s.tool_windows.marks.read(&project) {
+        s.tool_windows.marks = marks;
+        s.tool_windows.draw_the_rows_anew();
+        changed = true;
+    }
+    // Who went elsewhere looks for nothing any more (U6).
+    let places = &s.shell.places;
+    for (id, panel) in &mut s.tool_windows.panels {
+        changed |= !places.has_focus(id) && panel.close_search();
     }
     changed |= view::reveal(s, tx);
     if let Some(host) = s.tool_windows.host.clone() {
@@ -483,6 +541,25 @@ pub(crate) fn expand_all(s: &mut State, window: &str) {
     {
         panel.expand_all(&requester);
     }
+}
+
+/// The commands of the plugin of the editor about the rows: the search in them, New ▸ and the menu "⋮" of the window
+/// Project. A key and a menu run them alike, so the part `menu` of the editor hands them on. `false`: it is another one.
+pub(crate) fn run_for_the_rows(s: &mut State, command: &str, tx: &mut Tx) -> bool {
+    match command {
+        NEW_IN_PROJECT => menu::open_new(s, tx),
+        SPEED_SEARCH => {
+            let last = s.shell.places.last().map(str::to_owned);
+            if let Some(id) = last
+                && let Some(panel) = s.tool_windows.panels.get_mut(&id)
+            {
+                panel.open_search();
+                take_focus(s, &id, tx);
+            }
+        }
+        command => return options::run(s, command, tx),
+    }
+    true
 }
 
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
@@ -583,7 +660,12 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(element) = panel.selected_element() {
         keys.set_element(element);
     }
-    if let Some(kind) = panel.selected_kind() {
+    let several = panel.several_selected();
+    if !several.is_empty() {
+        keys.add(key_contexts::SEVERAL_ELEMENTS);
+        keys.set_elements(several);
+    }
+    for kind in panel.selected_kinds() {
         keys.set(key_contexts::PROJECT_ELEMENT, kind.as_str());
     }
     // The core draws the tabs of the tool window Find itself (N6).

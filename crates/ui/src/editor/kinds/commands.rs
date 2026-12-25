@@ -161,7 +161,7 @@ pub(in crate::editor) fn run(s: &mut State, command: &str) -> Option<Result<(), 
 }
 
 /// The file of the document or of the picture in front.
-fn file_in_front(editor: &Editor) -> Option<PathBuf> {
+pub(in crate::editor) fn file_in_front(editor: &Editor) -> Option<PathBuf> {
     if let Some(tab) = editor.front() {
         return Some(tab.file.clone());
     }
@@ -170,7 +170,7 @@ fn file_in_front(editor: &Editor) -> Option<PathBuf> {
 }
 
 /// The system starts the application: it may take a while, so a thread of the core waits for it.
-fn open_outside(editor: &Editor, file: PathBuf) {
+pub(in crate::editor) fn open_outside(editor: &Editor, file: PathBuf) {
     let Some(link) = &editor.link else {
         return;
     };

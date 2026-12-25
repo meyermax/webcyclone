@@ -3,7 +3,10 @@
 //!
 //! What adds items knows nothing of the submenus: the parts of the editor and the plugins add to one flat list
 //! (`MenuItem`), and [`arranged`] puts the ones of a theme into a submenu. It stands where the first of its items would.
-//! With one item it is that item: there is nothing to choose there.
+//! With one item it is that item: there is nothing to choose there. An item does not repeat the words of its submenu:
+//! `New TSX File…` is `TSX File…` in New ▸.
+
+use crate::tool_windows::speed_search::found;
 
 /// An item with a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,7 +122,7 @@ pub fn arranged(
         submenus[at].add(group, Line::Item(item));
     }
     for line in &mut menu.lines {
-        let Line::Submenu { name, lines, .. } = line else {
+        let Line::Submenu { name, title, lines } = line else {
             continue;
         };
         let at = themes.iter().position(|theme| theme.name == name.as_str());
@@ -128,9 +131,50 @@ pub fn arranged(
             .unwrap_or_default();
         if lines.len() == 1 {
             *line = lines.remove(0);
+            continue;
+        }
+        for line in lines {
+            if let Line::Item(item) = line
+                && let Some(rest) = without(&item.title, title)
+            {
+                item.title = rest;
+            }
         }
     }
     menu.lines
+}
+
+/// The title after the words it begins with, whatever the size of their letters; `None` when it does not begin with them.
+fn without(title: &str, words: &str) -> Option<String> {
+    let begins = title.get(..words.len())?;
+    if begins.to_lowercase() != words.to_lowercase() {
+        return None;
+    }
+    let rest = title[words.len()..].strip_prefix(' ')?;
+    (!rest.is_empty()).then(|| rest.to_owned())
+}
+
+/// Where the keys go when a person types over the open menu: the first line of the submenu that is open whose title
+/// begins with that, else one that has it (as [`found`] looks for it).
+pub fn typed(lines: &[Line], place: &Place, typed: &str) -> Option<Place> {
+    let here = within(lines, &place.open);
+    let available = available(here);
+    let title = |at: usize| match &here[at] {
+        Line::Item(Item { title, .. }) | Line::Submenu { title, .. } => title.as_str(),
+        Line::Separator => "",
+    };
+    let begins = |at: &&usize| {
+        title(**at)
+            .to_lowercase()
+            .starts_with(&typed.to_lowercase())
+    };
+    let has = |at: &&usize| found(typed, title(**at)).is_some();
+    let at = available.iter().find(begins);
+    let at = at.or_else(|| available.iter().find(has))?;
+    Some(Place {
+        open: place.open.clone(),
+        at: Some(*at),
+    })
 }
 
 /// What the keys or the pointer are at.
@@ -322,6 +366,69 @@ mod tests {
             Does::Goes(place) => place,
             does => panic!("{does:?}"),
         }
+    }
+
+    /// U9: an item of a submenu does not repeat its words, one that stands alone does.
+    #[test]
+    fn u9_an_item_does_not_repeat_the_words_of_its_submenu() {
+        assert_eq!(without("Go to Test", "Go To").as_deref(), Some("Test"));
+        assert_eq!(
+            without("New a.json File", "New").as_deref(),
+            Some("a.json File")
+        );
+        for title in ["Newer", "New", "New ", "Renew", "Ne", ""] {
+            assert_eq!(without(title, "New"), None, "{title}");
+        }
+        let added = |titles: &[(&str, &str)]| {
+            let added = titles.iter().map(|(command, title)| Added {
+                group: 1,
+                item: Item::new(*command, *title),
+            });
+            arranged(added.collect(), &THEMES, |_| "Go".to_owned())
+        };
+        let alone = added(&[("go.a", "Go Up")]);
+        assert_eq!(alone, [Line::Item(Item::new("go.a", "Go Up"))]);
+        let [Line::Submenu { lines, .. }] = &added(&[("go.a", "Go Up"), ("go.b", "Back")])[..]
+        else {
+            panic!("a submenu");
+        };
+        let titles = lines.iter().map(|line| match line {
+            Line::Item(item) => item.title.as_str(),
+            _ => "",
+        });
+        assert_eq!(titles.collect::<Vec<_>>(), ["Up", "Back"]);
+    }
+
+    /// U9: what is typed goes to the line that begins with it before one that only has it, over the gray ones and in the
+    /// submenu that is open.
+    #[test]
+    fn u9_what_is_typed_goes_to_a_line() {
+        let line = |title: &str, is_available| {
+            Line::Item(Item {
+                is_available,
+                ..Item::new(title, title)
+            })
+        };
+        let submenu = Line::Submenu {
+            name: "more".into(),
+            title: "More".into(),
+            lines: vec![line("Json File", true)],
+        };
+        let lines = [
+            line("TypeScript File", true),
+            line("Css (gray)", false),
+            line("A Css File", true),
+            line("Css File", true),
+            submenu,
+        ];
+        let to = |typed| super::typed(&lines, &at(&[], Some(0)), typed);
+        assert_eq!(to("css"), Some(at(&[], Some(3))));
+        assert_eq!(to("a"), Some(at(&[], Some(2))));
+        assert_eq!(to("ts"), Some(at(&[], Some(0))), "the words begin with it");
+        assert_eq!(to("mo"), Some(at(&[], Some(4))));
+        assert_eq!(to("json"), None, "it is in a closed submenu");
+        let inside = super::typed(&lines, &at(&[4], None), "json");
+        assert_eq!(inside, Some(at(&[4], Some(0))));
     }
 
     fn at(open: &[usize], at: Option<usize>) -> Place {

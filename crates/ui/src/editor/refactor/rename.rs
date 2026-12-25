@@ -223,7 +223,8 @@ fn ask_about_the_file(editor: &mut Editor, change: Move) {
                 references: true,
                 mentions: false,
             };
-            asked::move_file(editor, &change.from, &change.to, wanted, answer.previews);
+            let names = [change.from.clone()];
+            asked::move_files(editor, &names, &change.to, wanted, answer.previews);
             Ok(Next::Done)
         },
     );

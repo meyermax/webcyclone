@@ -14,6 +14,7 @@
 //! happened and wake the window with the waker the window gave the view (`NativeView::connect`); the window asks the
 //! view whether it changed when it polls.
 
+mod completion;
 mod editor_tab;
 mod find;
 mod grid;
@@ -51,9 +52,11 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 use webcyclone_view_api::{
-    Glyph, Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
+    Glyph, Look, NativeView, NativeViews, OVERLAYS, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
 };
 
+use completion::Completion;
+pub use completion::{COMPLETIONS, completion_key};
 pub use editor_tab::in_editor_tab;
 use editor_tab::{Common, Hearer};
 use find::Find;
@@ -66,10 +69,13 @@ pub use panes::{divider_key, in_slot};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, EDITOR_TAB, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, KEYS,
-    MOVE_DOWN, MOVE_RIGHT, NEW_TAB, NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PREVIOUS_PANE,
-    PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO, RETURN_TO_WINDOW, Request, SHELL,
+    CLEAR, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, FIND, FIND_MATCH_CASE,
+    FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, NEXT_COMMAND,
+    NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PREVIOUS_COMMAND, PREVIOUS_PANE, PREVIOUS_TAB,
+    PROVIDER, RENAME_TAB, RENAME_TAB_TO, RETURN_TO_WINDOW, Request, SELECT_OUTPUT, SHELL,
     SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
+    blocks::Which,
+    integration,
     kept::{self, Kept},
     links::{self, Target},
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
@@ -112,6 +118,11 @@ pub fn bell_key(id: usize) -> String {
 /// The key of the underline of a link under the pointer, its `n`-th line.
 pub fn link_key(n: usize) -> String {
     format!("terminal-link-{n}")
+}
+
+/// The key of the line over the row of the screen where a command begins.
+pub fn border_key(row: usize) -> String {
+    format!("terminal-border-{row}")
 }
 
 /// The size of a tab before the window was laid out once.
@@ -364,6 +375,10 @@ struct Terminal {
     held: Vec<Held>,
     /// The part of a line the wheel moved that is not a line yet.
     wheel: f32,
+    /// The list at the cursor of the shell.
+    completion: Option<Completion>,
+    /// The number of the command that the menu was opened at.
+    pointed_command: Option<u32>,
     /// The bar of the search in the output.
     find: Find,
     /// The root of the project, for the paths of the links (RUN-3).
@@ -440,6 +455,8 @@ impl TerminalView {
             selecting: false,
             held: Vec::new(),
             wheel: 0.,
+            completion: None,
+            pointed_command: None,
             find: Find::default(),
             root: None,
             checked: None,
@@ -635,6 +652,13 @@ impl NativeView for TerminalView {
             RENAME_TAB_TO,
             OPEN_AS_EDITOR_TAB,
             RETURN_TO_WINDOW,
+            PREVIOUS_COMMAND,
+            NEXT_COMMAND,
+            SELECT_OUTPUT,
+            COPY_OUTPUT,
+            COPY_COMMAND,
+            FOLD_OUTPUT,
+            COMPLETE,
         ];
         // A tab of the editors has no tabs of its own: the window does what is about them.
         let of_the_window = [
@@ -681,6 +705,9 @@ impl NativeView for TerminalView {
                 RENAME_TAB_TO => return terminal.rename(&args),
                 OPEN_AS_EDITOR_TAB => return terminal.open_in_the_editors(),
                 RETURN_TO_WINDOW => terminal.return_to_the_window(),
+                COMPLETE => terminal.complete(),
+                PREVIOUS_COMMAND | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND
+                | FOLD_OUTPUT => terminal.act_on_a_command(command),
                 _ => terminal.clear(),
             }
             terminal.changed = true;
@@ -932,9 +959,17 @@ impl Terminal {
         session.set_cell(width as u16, height as u16);
         session.change(Change::Behave(Behavior::from(&self.shared.settings())));
         let processes = self.host.processes.clone();
+        let has_marks = run.is_none() && self.shared.settings().shell_integration;
         let terminals = run.map(|run| (self.host.terminals.clone(), run));
         let (shared, model) = (session.shared().clone(), session.model.clone());
         spawn("parsing", move || {
+            let (command, token) = match has_marks {
+                true => integration::with_marks(command),
+                false => (command, None),
+            };
+            if let Some(token) = token {
+                shared.expects(token);
+            }
             block_on(async move {
                 let started = processes.start(SHELL.into(), command).await;
                 Session::run(shared, model, started, terminals).await;
@@ -1003,12 +1038,31 @@ impl Terminal {
 
     /// The selection of the active tab to the clipboard; while the model is busy, after its part.
     fn copy(&mut self) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        self.change_in_front(Change::Copy);
+    }
+
+    fn change_in_front(&mut self, change: Change) {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if let Some(text) = tab.session.change(Change::Copy) {
+        tab.fresh = true;
+        if let Some(text) = tab.session.change(change) {
             self.write_clipboard(text);
         }
+    }
+
+    /// The commands about a command of the shell (U29).
+    fn act_on_a_command(&mut self, command: &str) {
+        let pointed = self.pointed_command.take();
+        let which = pointed.map_or(Which::Near, Which::Number);
+        self.change_in_front(match command {
+            PREVIOUS_COMMAND => Change::Go { is_up: true },
+            NEXT_COMMAND => Change::Go { is_up: false },
+            SELECT_OUTPUT => Change::SelectOutput(which),
+            COPY_OUTPUT => Change::CopyOutput(which),
+            COPY_COMMAND => Change::CopyCommand(which),
+            _ => fold(which),
+        });
     }
 
     /// Puts a text on the clipboard of the system, through the core (the window writes it).
@@ -1036,9 +1090,11 @@ impl Terminal {
         if tab.ended.is_some() || tab.waiting {
             return;
         }
-        let written = tab.session.write(keys::paste(&text, tab.last.mode));
+        let bytes = keys::paste(&text, tab.last.mode);
+        let written = tab.session.write(bytes.clone());
         tab.session.change(Change::ScrollToBottom);
         tab.fresh = true;
+        self.typed_in_the_shell(&bytes, false);
         // The core keeps 16 MiB for a program that does not read: a paste over that is not sent, and the user hears
         // it (finding 17 of the review B).
         if let Err(error) = written {
@@ -1175,6 +1231,7 @@ impl Terminal {
         }
         self.start_the_shown();
         self.follow_the_tab();
+        self.follow_the_shell();
         let shown = self.shown();
         for tab in &mut self.tabs {
             if !tab.fresh || !shown.contains(&tab.id) {
@@ -1250,6 +1307,7 @@ impl Terminal {
                 }
                 Told::Copied(text) => self.write_clipboard(text),
                 Told::Bell => self.tabs[index].rang |= settings.bell,
+                Told::Completions(found) => self.completed(id, found),
                 Told::Output(output) => self.keep_output(id, output),
                 Told::Failed(reason) => {
                     if self.start_elsewhere(index) {
@@ -1344,6 +1402,7 @@ impl Terminal {
     /// Enter closes and any other key keeps the tab; a waiting tab starts on any key. The keys of the IDE — with Cmd,
     /// and the ones it keeps over the terminal — go on to the keymap of the window.
     fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        self.pointed_command = None;
         // Such a key is no answer to the question of a close: Cmd+W once more would ask again.
         if self.is_kept(event) || keys::has_cmd(event) || matches!(event.key, Key::Modifier { .. })
         {
@@ -1364,6 +1423,9 @@ impl Terminal {
         }
         if self.active_tab().is_some_and(|tab| tab.waiting) {
             self.start_waiting(self.active);
+            return true;
+        }
+        if self.key_of_the_completions(event) {
             return true;
         }
         let option_as_meta = self.shared.settings().is_option_meta();
@@ -1396,12 +1458,14 @@ impl Terminal {
         tab.session.change(Change::ScrollToBottom);
         tab.session.change(Change::ClearSelection);
         // A program that does not read loses what is typed over 16 MiB; nobody types that much.
-        let _ = tab.session.write(bytes);
+        let _ = tab.session.write(bytes.clone());
         tab.hovered = None;
         tab.target = None;
         tab.pointed = None;
         tab.fresh = true;
         self.cursor_on = true;
+        let is_text = matches!(event.key, Key::Text(_)) && !m.ctrl && !m.alt;
+        self.typed_in_the_shell(&bytes, is_text);
         self.look_again();
         true
     }
@@ -1428,6 +1492,7 @@ impl Terminal {
                     let _ = tab.session.write(text.as_bytes().to_vec());
                     tab.fresh = true;
                     self.cursor_on = true;
+                    self.typed_in_the_shell(text.as_bytes(), true);
                 }
             }
             _ => return false,
@@ -1492,6 +1557,8 @@ impl Terminal {
         let mouse = self.mouse_mode(tab, mods.shift);
         match drag.phase {
             Phase::Down => {
+                self.pointed_command = tab.session.command_at(line);
+                self.completion = None;
                 if !primary {
                     // Rune gives the focus with the primary button only.
                     tx.focus(self.key_in(SCREEN, self.active_slot()), false);
@@ -1526,6 +1593,12 @@ impl Terminal {
                 }
                 if mods.cmd || mods.logo {
                     self.open_link_at(line, column);
+                    return;
+                }
+                let tab = self.active_tab();
+                if let Some(folded) = tab.and_then(|tab| tab.session.folded_at(line, column)) {
+                    self.change_in_front(fold(Which::Number(folded)));
+                    self.changed = true;
                     return;
                 }
                 let kind = match (drag.clicks, mods.alt) {
@@ -1623,6 +1696,7 @@ impl Terminal {
         let Some(index) = self.index_of(id) else {
             return false;
         };
+        self.close_completions();
         let height = self.metrics.cell.1;
         self.wheel += event.dy / height;
         let lines = self.wheel.trunc();
@@ -2129,7 +2203,7 @@ impl Terminal {
             None => tab.map_or(self.size, |tab| tab.size).lines as f32 * line_height,
         };
         let above = tab.map_or(0., |tab| tab.last.history as f32 * line_height);
-        let screen = self.screen(index, slot, palette, state);
+        let screen = self.screen(index, slot, look, palette, state);
         let screen = screen.h(height).sticky_top(0.);
         let lines = col()
             .key(self.key_in("terminal-lines", slot))
@@ -2181,6 +2255,7 @@ impl Terminal {
         &mut self,
         index: Option<usize>,
         slot: usize,
+        look: &Look,
         palette: &Palette,
         state: &Rc<RefCell<Terminal>>,
     ) -> El {
@@ -2254,6 +2329,27 @@ impl Terminal {
         let cell_rect = |line: usize, column: usize| {
             (LEFT + column as f32 * cell_width, line as f32 * cell_height)
         };
+        // A line between two commands of the shell (U29).
+        let width = tab.and_then(|tab| tab.screen).map(|(width, _)| width);
+        let width = width.unwrap_or(size.columns as f32 * cell_width) + LEFT;
+        for &line in &snapshot.borders {
+            screen = screen.child(
+                el().key(self.key_in(&border_key(line), slot))
+                    .absolute(0., line as f32 * cell_height)
+                    .size(width, 1.)
+                    .fill(color(palette.foreground).alpha(0.18))
+                    .a11y_hidden(),
+            );
+        }
+        if let Some(line) = cursor_line
+            && let Some((column, list)) = self.completions_at(id, cursor_column, look, style, state)
+        {
+            let (x, y) = cell_rect(line, column);
+            let place = el().absolute(x, y).size(cell_width, cell_height);
+            screen = screen
+                .child(place.key(self.key_of(completion::PLACE)).a11y_hidden())
+                .portal(OVERLAYS, list);
+        }
         let cursor_color = color(palette.cursor);
         if shows_cursor && let Some(line) = cursor_line {
             let (x, y) = cell_rect(line, cursor_column);
@@ -2372,6 +2468,11 @@ fn close(host: &Host, tab: Tab) {
     {
         let _ = host.terminals.ended(PROVIDER.into(), run, None);
     }
+}
+
+fn fold(which: Which) -> Change {
+    let title = texts::text("window.folded_lines");
+    Change::Fold { which, title }
 }
 
 /// What a link to a file of the project shows under the screen: its path from the root and the place.

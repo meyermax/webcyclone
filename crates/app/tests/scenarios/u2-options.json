@@ -1,0 +1,7 @@
+[
+  {"t": 0.5, "type": "tap", "key": "tool-window-options-project-tree.project", "wait_s": 5},
+  {"t": 1.0, "type": "tap", "key": "tool-window-menu-theme-project-tree.project-appearance", "wait_s": 5},
+  {"t": 1.5, "type": "mark", "name": "options"},
+  {"t": 2.0, "type": "tap", "key": "tool-window-menu-item-project-tree.project-editor.toggle-tree-guides", "wait_s": 5},
+  {"t": 3.0, "type": "mark", "name": "guides"}
+]

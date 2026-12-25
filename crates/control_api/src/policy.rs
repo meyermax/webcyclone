@@ -398,6 +398,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.paste-files",
+        "copies the files that the person has on the clipboard into the project, from any place of the disk",
+        "editor.copy-file copies a file of the project to a new path",
+    ),
+    person(
+        "editor.paste-file-as",
+        "is the answer of the field of a name of Paste, for a file of any place of the disk",
+        "editor.copy-file copies a file of the project to a new path",
+    ),
+    person(
         "project-tree.rename",
         "asks the person for a new name of a file or a directory of the project",
         "ask the person to rename it in the window Project",
@@ -426,6 +436,8 @@ pub const CLOSED: &[Closed] = &[
     clipboard("editor.paste"),
     clipboard("terminal.copy"),
     clipboard("terminal.paste"),
+    clipboard("terminal.copy-output"),
+    clipboard("terminal.copy-command"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
@@ -445,6 +457,8 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "terminal.rename-tab-to with `text`, the name",
     ),
+    // The list at the cursor of the shell (U29).
+    asks("terminal.complete", CHOOSE, RUN_IT_YOURSELF),
     // A new tab with another shell or with `ssh` (U55): the list, the field for a server, and what they start.
     asks("terminal.new-predefined-session", CHOOSE, RUN_IT_YOURSELF),
     asks("terminal.start-ssh-session", TYPE, RUN_IT_YOURSELF),
@@ -652,6 +666,82 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("editor.find", TYPE, "read the file yourself"),
     asks("editor.replace", TYPE, "edit the file yourself"),
+    person(
+        "editor.open-in-finder",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-in-associated-application",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-in-browser",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-on-hosting",
+        "opens a page in the browser of the person",
+        ASK,
+    ),
+    asks("editor.open-file-path", CHOOSE, ASK),
+    asks(
+        "editor.new-in-project",
+        CHOOSE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-directory",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-typescript",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-tsx",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-javascript",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-html",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-stylesheet",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-json",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "editor.file-nesting",
+        "opens the window Settings for a person",
+        "settings.set of `project-tree.file-nesting` and `project-tree.nesting-rules`",
+    ),
+    asks(
+        "editor.speed-search",
+        TYPE,
+        "tool-windows.content reads the rows of a tool window",
+    ),
     asks(
         "editor.rename",
         "opens a field where a person types the new name",
@@ -982,6 +1072,7 @@ pub const CLOSED: &[Closed] = &[
         "settings.set with `editor.file-types`",
     ),
     // --- The part `menu`.
+    clipboard("editor.copy-files"),
     clipboard("editor.copy-path"),
     clipboard("editor.copy-file-name"),
     clipboard("editor.copy-path-from-content-root"),
