@@ -8,7 +8,7 @@ use std::{
 };
 
 use rune::{ClipboardContent, Mods, PhysicalInput, Runtime, clipboard::MemoryClipboard};
-use webcyclone_core::writes;
+use webcyclone_core::{SettingsLayer, api::values::Value, writes};
 use webcyclone_ui::{
     State,
     editor::{
@@ -222,6 +222,21 @@ impl Window {
             assert!(Instant::now() < deadline, "the focus stays in {before:?}");
             settle(&mut self.rt, 1);
         }
+    }
+
+    fn until(&mut self, what: &str, is_so: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !is_so(self) {
+            assert!(Instant::now() < deadline, "waited in vain: {what}");
+            settle(&mut self.rt, 1);
+        }
+    }
+
+    /// A setting of the person.
+    fn set(&mut self, key: &str, value: Value) {
+        let project = self.rt.state.project.as_ref().expect("the project");
+        let set = project.settings.set(SettingsLayer::User, key, value);
+        set.expect("the setting is known").detach();
     }
 
     fn text_of(&self, path: &str) -> String {
@@ -1339,6 +1354,8 @@ fn u7_the_menu_of_the_title_orders_the_rows() {
             "—",
             "Behavior ▸ Enable Preview Tab, Open Files with Single Click, Open Folders with Single Click, —, \
              Always Select Opened File",
+            "—",
+            "File Nesting…",
         ]
     );
     press_keys(&mut window.rt, "escape");
@@ -1348,6 +1365,77 @@ fn u7_the_menu_of_the_title_orders_the_rows() {
     window.until_rows(&["a9.ts", "a10.ts", "b.ts", "c", "d.css"]);
     window.turn("editor.toggle-tree-sort-by-type");
     window.until_rows(&["c", "d.css", "a9.ts", "a10.ts", "b.ts"]);
+}
+
+/// U31: what is made from a file, and its test, stand under it once it is expanded. It is a file all the same: a double
+/// click only opens it, and its menu is the one of a file. What is selected by its path is shown there, also a new file.
+/// The rules are in the settings; without nesting the files stand in the directory.
+#[test]
+fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
+    let project = support::project()
+        .file("lib/util.js", "u;\n")
+        .file("lib/util.spec.ts", "s;\n");
+    let mut window = window_of(project);
+    let in_lib = |window: &Window| -> Vec<String> {
+        let rows = window.rt.state.tool_windows.rows(TREE);
+        let rows = rows.iter().map(|row| row.trim().to_owned());
+        rows.filter(|row| row.starts_with("util")).collect()
+    };
+    assert_eq!(in_lib(&window), ["util.ts"]);
+    double_click(&mut window.rt, &row_key(TREE, "lib/util.ts"));
+    wait_until(&mut window.rt, "the file is open", |s| {
+        s.editor.named("lib/util.ts").is_some()
+    });
+    settle(&mut window.rt, 10);
+    assert_eq!(in_lib(&window), ["util.ts"], "it does not expand");
+    let menu = window.menu_of("lib/util.ts");
+    press_keys(&mut window.rt, "escape");
+    assert_eq!(menu, window.menu_of("src/a/deep.ts"));
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+
+    let chevron = format!("{}/chevron", row_key(TREE, "lib/util.ts"));
+    click(&mut window.rt, &chevron);
+    window.until_row("util.js");
+    assert_eq!(in_lib(&window), ["util.ts", "util.js", "util.spec.ts"]);
+    click(&mut window.rt, &chevron);
+    settle(&mut window.rt, 2);
+    assert_eq!(in_lib(&window), ["util.ts"]);
+
+    window.choose("lib", "project-tree.new");
+    window.answer("util.test.ts");
+    window.until_selected("lib/util.test.ts");
+    window.until_row("util.test.ts");
+    let all = ["util.ts", "util.js", "util.spec.ts", "util.test.ts"];
+    assert_eq!(in_lib(&window), all);
+
+    window.turn("editor.file-nesting");
+    wait_until(&mut window.rt, "the settings", |s| {
+        s.settings_window.is_open()
+    });
+    let found = window.rt.state.settings_window.found();
+    let rules = ["project-tree.file-nesting", "project-tree.nesting-rules"];
+    assert!(
+        rules.iter().all(|rule| found.contains(&(*rule).into())),
+        "{found:?}"
+    );
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 30);
+
+    window.set(
+        "project-tree.nesting-rules",
+        vec![".ts: .js".to_owned()].into(),
+    );
+    let of_the_rules = ["util.spec.ts", "util.test.ts", "util.ts", "util.js"];
+    window.until("the rules of the person", |window| {
+        in_lib(window) == of_the_rules
+    });
+    window.set("project-tree.file-nesting", false.into());
+    let in_order = ["util.js", "util.spec.ts", "util.test.ts", "util.ts"];
+    window.until("the files in the directory", |window| {
+        in_lib(window) == in_order
+    });
+    assert_eq!(window.cards(), [""; 0]);
 }
 
 /// U7: with Always Select Opened File the tree goes to the file that comes to the front, and at once to the one that is

@@ -327,9 +327,7 @@ fn options() -> impl Iterator<Item = Contribution> {
         group: 50,
         order: 1,
     };
-    items
-        .chain(settings)
-        .chain([rules.into(), nesting.into()])
+    items.chain(settings).chain([rules.into(), nesting.into()])
 }
 
 fn parameter(name: &str, required: bool) -> Parameter {
