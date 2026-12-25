@@ -239,6 +239,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.format-on-save-scope" => t!("settings_names.editor_format_on_save_scope"),
         "editor.format-on-save-files" => t!("settings_names.editor_format_on_save_files"),
         "editor.optimize-imports-on-save" => t!("settings_names.editor_optimize_imports_on_save"),
+        "editor.fix-on-save" => t!("settings_names.editor_fix_on_save"),
         "editor.strip-trailing-spaces" => t!("settings_names.editor_strip_trailing_spaces"),
         "editor.remove-trailing-blank-lines" => {
             t!("settings_names.editor_remove_trailing_blank_lines")
@@ -330,6 +331,7 @@ const CLEAR: &[&str] = &[
     "editor.code-vision-implementations",
     "editor.code-vision-author",
     "editor.optimize-imports-on-save",
+    "editor.fix-on-save",
     "editor.remove-trailing-blank-lines",
     "editor.final-newline",
     "editor.hierarchy-sort-alphabetically",

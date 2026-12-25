@@ -256,6 +256,49 @@ fn n22_save_optimizes_the_imports_and_formats() {
     assert_eq!(text(&desk.rt), typed_only, "one step");
 }
 
+/// L7, LG-092, NV-111: Save lets ESLint correct the file before it is formatted: the preferred action about the whole file,
+/// not another one of the language server; without one nothing is said.
+#[test]
+fn l7_save_runs_the_fixes_of_eslint() {
+    let mut desk = Desk::new("format-on-save = true\nfix-on-save = true", TEXT);
+    desk.says(&[spaces(4)], &[at((3, 0), (3, 3), "const")]);
+    let action = |title: &str, preferred: bool| CodeAction {
+        title: title.into(),
+        kind: CodeActionKind::Source,
+        preferred,
+        data: title.into(),
+    };
+    desk.language.says(|answers| {
+        let of_the_server = action("remove-unused", false);
+        answers.actions.push(of_the_server);
+        answers.actions.push(action("fix", true));
+    });
+    put_caret(&mut desk.rt, TEXT.len() - 1);
+    typed(&mut desk.rt, "0");
+    desk.save();
+    let after = "import b\nimport a\n\nconst x=1\nlet y = 2\nlet z=30\n";
+    assert_eq!(desk.on_disk(), after);
+    let asked = [
+        format!("code-actions {FILE} 0:0-0:0 Some(Source)"),
+        "resolve-action fix".into(),
+        format!("format {FILE}"),
+    ];
+    assert_eq!(desk.asked(), asked);
+    desk.undo();
+    assert_eq!(text(&desk.rt), TEXT.replace("z=3", "z=30"), "one step");
+
+    desk.language.forget_the_questions();
+    desk.language.says(|answers| answers.actions.clear());
+    typed(&mut desk.rt, "0");
+    desk.save();
+    let asked = [
+        format!("code-actions {FILE} 0:0-0:0 Some(Source)"),
+        format!("format {FILE}"),
+    ];
+    assert_eq!(desk.asked(), asked);
+    assert_eq!(desk.note(), None);
+}
+
 /// N22: only the changed lines are formatted when the setting says so, all of them without version control; and only the
 /// files of the masks.
 #[test]

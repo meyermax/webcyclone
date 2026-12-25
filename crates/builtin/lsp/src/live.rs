@@ -54,6 +54,7 @@ const CONFIGURATIONS: [&str; 5] = [
 
 /// The data of the actions that are not about one problem.
 const WHOLE_FILE: &str = "file";
+const FIX_THE_FILE: &str = "ESLint: Fix current file";
 const ABOUT: &str = "about:";
 
 #[derive(Default)]
@@ -266,6 +267,16 @@ impl Lsp {
         problems
     }
 
+    /// What a save does with a file (L7, LG-092): its fixes, also of a text that ESLint has not looked at yet.
+    pub(crate) fn fixes_of_the_file(&self, path: &str) -> Option<CodeAction> {
+        (self.is_live() && self.is_of_eslint(path)).then(|| CodeAction {
+            title: FIX_THE_FILE.into(),
+            kind: CodeActionKind::Source,
+            preferred: true,
+            data: WHOLE_FILE.into(),
+        })
+    }
+
     /// What is done with the whole file and with the rules at a place, besides the fixes of the problems.
     pub(crate) fn actions_about(&self, path: &str, at: Range) -> Vec<CodeAction> {
         let state = self.state();
@@ -282,7 +293,7 @@ impl Lsp {
         let mut actions = Vec::new();
         if problems.iter().any(Problem::has_a_fix) {
             actions.push(action(
-                "ESLint: Fix current file".into(),
+                FIX_THE_FILE.into(),
                 CodeActionKind::Source,
                 WHOLE_FILE.into(),
             ));

@@ -416,7 +416,14 @@ fn values(settings: &Json) -> Vec<(&'static str, Value)> {
         ("editor.soft-wrap-files", wraps(settings)),
         ("editor.visual-guides", guides(settings)),
         ("editor.tabs-limit", limit(settings)),
-        ("editor.optimize-imports-on-save", imports(settings)),
+        (
+            "editor.optimize-imports-on-save",
+            on_save(settings, &["source.organizeImports"]),
+        ),
+        (
+            "editor.fix-on-save",
+            on_save(settings, &["source.fixAll.eslint", "source.fixAll"]),
+        ),
         ("editor.complete-while-typing", suggestions(settings)),
     ];
     let others = others.into_iter();
@@ -476,12 +483,17 @@ fn limit(settings: &Json) -> Option<Value> {
     Some(Value::Integer(count))
 }
 
-fn imports(settings: &Json) -> Option<Value> {
-    const ORGANIZE: &str = "source.organizeImports";
+/// Whether a save does an action, by the names it may have; the first one that is told counts.
+fn on_save(settings: &Json, names: &[&str]) -> Option<Value> {
     let actions = settings.get("editor.codeActionsOnSave")?;
     let is_on = match actions.as_array() {
-        Some(actions) => actions.iter().any(|it| it.as_str() == Some(ORGANIZE)),
-        None => match actions.get(ORGANIZE)? {
+        Some(actions) => {
+            let mut actions = actions.iter().filter_map(Json::as_str);
+            // The others are not told of.
+            actions.find(|action| names.contains(action))?;
+            true
+        }
+        None => match names.iter().find_map(|name| actions.get(*name))? {
             Json::Bool(is_on) => *is_on,
             action => action.as_str()? != "never",
         },
@@ -616,6 +628,14 @@ mod tests {
             ),
             (
                 "\"editor.codeActionsOnSave\": {\"source.fixAll\": true}",
+                vec![("editor.fix-on-save", Value::Boolean(true))],
+            ),
+            (
+                "\"editor.codeActionsOnSave\": {\"source.fixAll\": true, \"source.fixAll.eslint\": \"never\"}",
+                vec![("editor.fix-on-save", Value::Boolean(false))],
+            ),
+            (
+                "\"editor.codeActionsOnSave\": {\"source.sortImports\": true}",
                 vec![],
             ),
             (

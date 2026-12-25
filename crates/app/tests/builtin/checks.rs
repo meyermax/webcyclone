@@ -18,9 +18,10 @@ use webcyclone_core::{
     api::{
         diagnostics::Severity,
         documents::Document,
-        languages::CodeAction,
-        project::{FileChange, ChangeKind, ProjectEvent},
+        languages::{CodeAction, CodeActionKind},
+        project::{ChangeKind, FileChange, ProjectEvent},
         text::{Position, Range},
+        values::Value as SettingValue,
     },
     testing::{TestHost, eventually, wait},
 };
@@ -302,4 +303,39 @@ fn l6_lg093_what_eslint_cannot_do() {
         kind: ChangeKind::Changed,
     }]));
     eventually(|| broken.host.processes.started().len() == 2);
+}
+
+/// L7, LG-092: a save asks for what ESLint corrects by itself, also when it has not looked at the text yet; not in the files
+/// it is not for, and nothing of a project without ESLint.
+#[test]
+fn l7_lg092_the_fixes_of_a_save() {
+    let asked_by_a_save = |played: &Played| {
+        let document = played.host.documents.open(A);
+        let start = Range::at(Position::new(0, 0));
+        let kind = Some(CodeActionKind::Source);
+        let asked = played.host.calls.code_actions(&document, start, kind);
+        let answers = wait(asked.unwrap()).unwrap().into_iter();
+        let mut answers = answers.filter(|answer| answer.provider == "lsp.eslint");
+        let action = answers.next().map(|answer| answer.value);
+        assert!(action.iter().all(|action| action.preferred));
+        action.map(|action| played.choose(&document, &action))
+    };
+    let played = Played::new(checks);
+    assert_eq!(asked_by_a_save(&played), None, "the project is not trusted");
+    played.host.trust.set(true);
+    let fixed = TEXT.replace("var", "let");
+    assert_eq!(asked_by_a_save(&played), Some(fixed));
+    let questions = played.asked().into_iter();
+    let fixes = questions.filter(|question| question["fix"] == true);
+    assert_eq!(fixes.count(), 1);
+
+    let others = Played::new(checks);
+    others.host.trust.set(true);
+    let masks = SettingValue::Texts(vec!["src/**/*.ts".into()]);
+    others.host.settings.set("lsp.eslint-files", masks);
+    assert_eq!(asked_by_a_save(&others), None);
+
+    let without = Played::new(|_| json!({"error": "no package", "code": "no-package"}));
+    without.host.trust.set(true);
+    assert_eq!(asked_by_a_save(&without).as_deref(), Some(TEXT));
 }

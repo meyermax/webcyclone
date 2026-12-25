@@ -39,6 +39,8 @@ const MOST_PARTS: usize = 8;
 pub(in crate::editor) enum Step {
     /// Optimize Imports.
     Imports,
+    /// What the linter of the project corrects by itself, `eslint --fix`: the preferred action of the kind Source.
+    Fixes,
     Format(Parts),
 }
 
@@ -196,17 +198,26 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
         Ok(Vec::new())
     };
     Ok(match step {
-        Step::Imports => {
+        Step::Imports | Step::Fixes => {
             let start = Place::at(Position::new(0, 0));
-            let kind = Some(CodeActionKind::OrganizeImports);
-            let request = services.calls.code_actions(&record, start, kind)?;
-            let organized = async move {
-                let edits = organized(&services, &record, request.await).await;
-                edits.map_err(|error| {
-                    tools::failed(&t!("editor.commands.optimize_imports"), &error.message)
-                })
+            let (kind, what) = match step {
+                Step::Fixes => (CodeActionKind::Source, t!("editor.source.tidy.fixes")),
+                _ => (
+                    CodeActionKind::OrganizeImports,
+                    t!("editor.commands.optimize_imports"),
+                ),
             };
-            let task = futures_lite::future::or(organized, limit);
+            let request = services.calls.code_actions(&record, start, Some(kind))?;
+            let done = async move {
+                let mut actions = request.await;
+                if let (CodeActionKind::Source, Ok(actions)) = (kind, &mut actions) {
+                    // A language server has others of this kind, which nobody asked for.
+                    actions.retain(|action| action.value.preferred && action.value.kind == kind);
+                }
+                let edits = organized(&services, &record, actions).await;
+                edits.map_err(|error| tools::failed(&what, &error.message))
+            };
+            let task = futures_lite::future::or(done, limit);
             ask(editor, async move { Said::Tidied(task.await) })
         }
         Step::Format(parts) => {
@@ -256,7 +267,7 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
 
 type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
 
-/// The edits of the action that puts the imports in order, in this document.
+/// The edits of the first action, such as the one that puts the imports in order, in this document.
 pub(super) async fn organized(
     services: &tools::Services,
     record: &Record,

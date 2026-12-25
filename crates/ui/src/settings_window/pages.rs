@@ -709,6 +709,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.format-on-save-scope",
                     "editor.format-on-save-files",
                     "editor.optimize-imports-on-save",
+                    "editor.fix-on-save",
                 ],
             ),
             (

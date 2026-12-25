@@ -104,7 +104,7 @@ const COMMANDS: [(&str, &str); 8] = [
 ];
 
 /// The settings that are on or off, with what they are without a word of the person.
-const SWITCHES: [(&str, bool, &str); 11] = [
+const SWITCHES: [(&str, bool, &str); 12] = [
     (
         generate::SAYS_OVERRIDE,
         true,
@@ -136,6 +136,7 @@ const SWITCHES: [(&str, bool, &str); 11] = [
         false,
         "editor.source.settings.optimize_imports_on_save",
     ),
+    (saving::FIX, false, "editor.source.settings.fix_on_save"),
     (
         saving::KEEP_AT_THE_CARET,
         true,
