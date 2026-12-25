@@ -1202,6 +1202,7 @@ fn disk_news(editor: &mut Editor, id: u64, known: Option<(Stamp, u64)>, now: Now
     }
     match now {
         Now::Changed(read) if !tab.is_modified() && tab.conflict.is_none() => {
+            told.history.borrow().from_the_disk(&tab.name);
             tab.take_from_disk(read);
             if let Some(event) = tab.follow(&store) {
                 told.document_event(&tab.language, event);

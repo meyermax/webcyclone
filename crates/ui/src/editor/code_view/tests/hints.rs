@@ -53,7 +53,6 @@ fn hints() -> Vec<InlayHint> {
         hint(0, 26, Parameter, "mode:"),
         hint(2, 19, Parameter, "width:"),
         hint(4, 8, Type, ": any"),
-        // Nobody can ask for these kinds yet (api-2).
         hint(2, 9, ParameterOfExpression, "of:"),
         hint(4, 4, EnumValue, "= 0"),
     ]
@@ -171,6 +170,34 @@ fn n30_nv33_the_types_stand_after_the_names() {
     assert_drawn_there(&mut rt, at("open"));
 }
 
+/// N30, NV-32, NV-33: the names before the other arguments and the values of an enumeration have switches of their own; the
+/// names before every argument need the ones before a number.
+#[test]
+fn n30_nv32_the_other_kinds_have_their_switches() {
+    let (shop, member) = (at("shop.area"), at("last"));
+    let config = "[editor]\ninlay-hints-parameters = false\ninlay-hints-values = true\n";
+    let (_project, mut rt, _language) = started(TEXT, config);
+    answered(&mut rt);
+    assert_eq!(shown(&rt.state), owned(&[(member, "= 0")]));
+
+    let config = "[editor]\ninlay-hints-every-parameter = true\n";
+    let (_project, mut rt, _language) = started(TEXT, config);
+    answered(&mut rt);
+    let names = shown(&rt.state);
+    assert_eq!(names.len(), 4, "{names:?}");
+    assert!(names.contains(&(shop, "of:".to_owned())));
+
+    let config = "[editor]\ninlay-hints-every-parameter = true\ninlay-hints-parameters = false\n\
+                  inlay-hints-types = true\n";
+    let (_project, mut rt, _language) = started(TEXT, config);
+    answered(&mut rt);
+    let names = shown(&rt.state);
+    assert!(
+        names.iter().all(|(_, label)| label.starts_with(':')),
+        "{names:?}"
+    );
+}
+
 /// N30, NV-35: the switch takes them away and brings them back; while they are shown by the keys only, Control and Option
 /// do it.
 #[test]
@@ -241,7 +268,9 @@ fn n30_lg021_the_menu_of_a_hint() {
     let expected = [
         "Do Not Show Hints for `open`",
         "Parameter Names",
+        "Parameter Names Before Every Argument",
         "Types",
+        "Values of Enum Members",
         "Show Inlay Hints",
         "Configure Inlay Hints…",
     ];
