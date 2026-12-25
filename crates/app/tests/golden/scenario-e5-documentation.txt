@@ -954,6 +954,18 @@
                         "context-menu"
                       ],
                       "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
                         "checked"
                       ],
                       "key": "stripe-button-editor.documentation",

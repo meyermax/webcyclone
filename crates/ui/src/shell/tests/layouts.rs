@@ -126,9 +126,11 @@ fn u26_the_windows_go_from_one_layout_to_another() {
     assert!(near(place[2], usual + 400. - crate::look::SIDE_PLACE_WIDTH));
 
     // The person changes something, and takes it back; a window that has all the room gives it back too.
-    click(&mut rt, &stripes::button_key("t.left2"));
-    click(&mut rt, &stripes::button_key("t.right"));
-    settle(&mut rt, 40);
+    for window in ["t.left2", "t.right"] {
+        click(&mut rt, &stripes::button_key(window));
+        wait_until(&mut rt, window, |s| s.shell.places.has_focus(window));
+        settle(&mut rt, 40);
+    }
     command(&mut rt, MAXIMIZE);
     assert_eq!(rt.state.shell.places.maximized(), Some("t.right"));
     command(&mut rt, RESTORE);
@@ -140,14 +142,16 @@ fn u26_the_windows_go_from_one_layout_to_another() {
     );
 
     // What is saved is what it is from then on.
-    click(&mut rt, &stripes::button_key("t.left"));
-    settle(&mut rt, 40);
+    rt.update(|s, _| {
+        s.shell.places.hide("t.left");
+        s.shell.sync_shown();
+    });
     until(&mut rt, &project, SAVE, |layouts| {
         let review = layouts.get("Review").expect("the layout");
         !review.places.iter().any(|place| place.is_open)
     });
     click(&mut rt, &stripes::button_key("t.left"));
-    settle(&mut rt, 40);
+    wait_until(&mut rt, "t.left", |s| s.shell.places.is_shown("t.left"));
     command(&mut rt, RESTORE);
     wait_until(&mut rt, "as saved", |s| s.shell.shown == ["t.left2"]);
 

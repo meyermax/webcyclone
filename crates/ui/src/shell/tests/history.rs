@@ -193,7 +193,7 @@ fn u40_a_kind_is_only_in_the_window_or_nowhere() {
     assert!(kind.contains("Pushed … commits"), "{kind}");
     let checked = |rt: &Runtime<State>, how: How| {
         let choice = element_text(rt, &choice_key("t.info", how)).unwrap();
-        choice.contains("checked")
+        !choice.contains("unchecked")
     };
     assert!(checked(&rt, How::Card) && !checked(&rt, How::Window));
 

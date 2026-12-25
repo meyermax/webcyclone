@@ -249,6 +249,13 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
 | `editor.override-methods` | opens a list where a person chooses | edit the file yourself |
 | `editor.reformat-file` | opens a window where a person chooses what is formatted | editor.reformat formats the document in front, editor.optimize-imports puts its imports in order |
+| `ui.close-first-notification` | closes a card a person may not have read | ask the person to do it in WebCyclone |
+| `ui.close-all-notifications` | closes the cards a person may not have read | ask the person to do it in WebCyclone |
+| `ui.layouts` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `ui.save-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `ui.save-layout-as` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `ui.rename-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `ui.delete-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 
 ### While a document is not saved: `dialogs.not-asked`
 
@@ -266,6 +273,7 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | --- | --- |
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
+| `ui.quiet-notifications` | says which notifications are not shown: an agent must not silence what a person is told |
 
 And every setting whose description says it names a program that WebCyclone or a plugin starts — its path, its arguments or its environment —, such as `git.path`, `terminal.shell-path`, `terminal.shell-arguments` and `lsp.node`: WebCyclone would start what an agent named, and the Undo of the person would run it. `settings.list` says `closed` of each. A `changes.commit` of `settings.toml` that changes one of them, and a `changes.rollback` that would, are refused the same way; edit the file back.
 

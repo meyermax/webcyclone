@@ -300,7 +300,10 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
         ],
         "the ones of the plugin `editor` come first"
     );
-    assert_eq!(stripes::order(s, Dock::Right), ["t.right"]);
+    assert_eq!(
+        stripes::order(s, Dock::Right),
+        [super::history::WINDOW, "t.right"]
+    );
     let y = |key: &str| rect(&rt, key)[1];
     let more = y(stripes::MORE_KEY);
     let line = y(&stripes::separator_key("stripe-top"));

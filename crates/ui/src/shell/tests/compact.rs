@@ -38,7 +38,7 @@ fn assert_drawn(rt: &Runtime<State>, m: &Measures) {
 /// window without it is as it was before the mode was there.
 #[test]
 fn u14_compact_mode_makes_the_bars_and_the_gaps_smaller() {
-    let project = with_t();
+    let project = with_t().file("a.ts", "one");
     let mut rt = opened(&project);
     open_file(&mut rt, "a.ts");
     settle(&mut rt, 30);

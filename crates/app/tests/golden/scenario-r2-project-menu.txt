@@ -553,6 +553,30 @@
                 }
               ],
               "key": "islands"
+            },
+            {
+              "role": "toolbar",
+              "children": [
+                {
+                  "role": "group",
+                  "children": [
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-ui.notifications",
+                      "name": "Notifications",
+                      "role": "button"
+                    }
+                  ],
+                  "key": "stripe-right-top"
+                }
+              ],
+              "key": "stripe-right"
             }
           ],
           "key": "body"

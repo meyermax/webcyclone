@@ -8,7 +8,7 @@ use crate::{
     editor::code_view::menu::{self, Line},
     look, menus,
     shell::{
-        Focus, frame,
+        Focus, frame, history,
         moving::{GAP_KEY, MAXIMIZE, PLACE_KEY},
         places::Slot,
         stripes,
@@ -157,12 +157,13 @@ fn u1_a_command_moves_the_active_window() {
     let project = with_t();
     let mut rt = opened(&project);
     command(&mut rt, "ui.move-tool-window-right-top");
-    assert_eq!(ids(&rt, RIGHT), ["t.right"], "no window had the focus");
+    let before = [history::WINDOW, "t.right"];
+    assert_eq!(ids(&rt, RIGHT), before, "no window had the focus");
     click(&mut rt, &title_key("t.left"));
     settle(&mut rt, 2);
     assert!(rt.state.shell.places.has_focus("t.left"));
     command(&mut rt, "ui.move-tool-window-right-top");
-    assert_eq!(ids(&rt, RIGHT), ["t.right", "t.left"]);
+    assert_eq!(ids(&rt, RIGHT), [history::WINDOW, "t.right", "t.left"]);
     assert_eq!(rt.state.shell.shown, ["t.left"]);
     let frame = rect(&rt, frame::place_key(Dock::Right));
     let title = rect(&rt, &title_key("t.left"));
