@@ -413,10 +413,6 @@ impl Panel {
         let window = self.entry.value.id.clone();
         match &mut self.content {
             Content::Elements(elements) => {
-                if self.reveal && elements.selected_row().is_some() {
-                    // The row may move when the levels above come again.
-                    self.reveal = !elements.is_selection_fresh();
-                }
                 self.unfold_stopped |= elements.take_unfold_stopped();
                 let garbage = elements.take_garbage();
                 if !garbage.is_empty() {
