@@ -14,12 +14,15 @@ pub mod carets;
 pub mod code_view;
 pub mod completion;
 pub mod find;
+pub mod grey;
 pub mod kinds;
 pub mod menu;
+pub mod packages;
 pub mod problems;
 pub mod refactor;
 pub mod scopes;
 pub mod source;
+pub mod spelling;
 pub mod splits;
 pub mod status;
 pub mod tabs;
@@ -128,6 +131,7 @@ pub const PARTS: &[Part] = &[
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
+    grey::PART,
     find::PART,
     carets::PART,
     typing::PART,
@@ -141,6 +145,8 @@ pub const PARTS: &[Part] = &[
     status::PART,
     bookmarks::PART,
     todo::PART,
+    packages::PART,
+    spelling::PART,
     autosave::PART,
     blame::PART,
     beside::PART,
@@ -158,12 +164,15 @@ pub struct OfWindow {
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
     pub find: find::InWindow,
+    pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
+    pub packages: packages::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
+    pub spelling: spelling::InWindow,
     pub splits: splits::InWindow,
     pub status: status::InWindow,
     pub tabs: tabs::InWindow,
@@ -187,6 +196,7 @@ pub struct OfTab {
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub source: source::InTab,
+    pub spelling: spelling::InTab,
     pub splits: splits::InTab,
     pub status: status::InTab,
     pub tabs: tabs::InTab,

@@ -502,6 +502,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "packages.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the packages of `package.json` were asked for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "todo.unexpected-call",
         from: From::BuiltIn,
         meaning: "the list of the TODO items was called for something it does not contribute",

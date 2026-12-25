@@ -14,9 +14,13 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+// The test of what a plugin reads from the disk looks for the letters `fs` before a `::`.
+use gix::bstr::ByteSlice as _;
+
 use crate::{
     Git,
     diff::DiffKey,
+    operations::Told,
     run::{Access, GitRun},
 };
 
@@ -29,6 +33,10 @@ pub const COMMIT_DATE: &str = "git.blame-commit-date";
 pub const HIDE: &str = "git.hide-revision";
 pub const RESTORE: &str = "git.restore-hidden-revisions";
 pub const PREVIOUS: &str = "git.annotate-previous-revision";
+/// So is what its message names (G13) and its own page on the server (G31).
+pub const OPEN_ISSUE: &str = "git.open-issue-of-revision";
+pub const OPEN_PAGE: &str = "git.open-revision-in-browser";
+const NO_ISSUE: &str = "git.no-issue-of-revision";
 const PATH: &str = "path";
 const REVISION: &str = "revision";
 const NOTHING_HIDDEN: &str = "git.no-hidden-revisions";
@@ -160,6 +168,20 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             &[PATH, REVISION],
         )
         .into(),
+        command(
+            OPEN_ISSUE,
+            "commands.open-issue-of-revision",
+            &[PATH, REVISION],
+        )
+        .into(),
+        command(OPEN_PAGE, "commands.log-view-in-browser", &[PATH, REVISION]).into(),
+        Notification {
+            id: NO_ISSUE.into(),
+            severity: Severity::Information,
+            text_key: "outcomes.no-issue-of-revision".into(),
+            actions: Vec::new(),
+        }
+        .into(),
         Notification {
             id: NOTHING_HIDDEN.into(),
             severity: Severity::Information,
@@ -257,8 +279,45 @@ impl Git {
                     other => other.map(|_| ()),
                 }
             }
+            OPEN_ISSUE => self.open_the_issue(argument(args, REVISION)).await,
+            OPEN_PAGE => match argument(args, REVISION) {
+                revision if is_id(revision) => {
+                    let commit = Some(revision.to_owned());
+                    self.page(String::new(), None, commit, false).await
+                }
+                _ => Ok(()),
+            },
             _ => return None,
         })
+    }
+
+    /// Opens the task that the message of a commit names, the first one when there are several, as its links in the log do
+    /// (G13, GT-201). The annotations have only the first line of a message: the whole of it is read.
+    async fn open_the_issue(&self, revision: &str) -> Result<(), ApiError> {
+        let Some((opened, _)) = self.known_repository().await else {
+            return self.say("git.no-repository-page");
+        };
+        if !is_id(revision) {
+            return Ok(());
+        }
+        let id = revision.to_owned();
+        let read = self.read.run(move |_| {
+            let repository = opened.repository.to_thread_local();
+            let id = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
+            let commit = repository.find_commit(id).ok()?;
+            let message = commit.message_raw().ok()?;
+            Some(message.to_str_lossy().into_owned())
+        });
+        let message = read.await.ok().flatten().unwrap_or_default();
+        let links = self.issues().links(&message);
+        match links.into_iter().next() {
+            Some((_, address)) => self.host.system.open_url(address).await,
+            None => {
+                let short = revision.get(..8).unwrap_or(revision);
+                self.tell(Told::new(NO_ISSUE).with("commit", short));
+                Ok(())
+            }
+        }
     }
 
     /// The difference that a commit made to a file, with the annotations of both sides: at the left is the file as it was

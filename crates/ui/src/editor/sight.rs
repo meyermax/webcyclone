@@ -283,12 +283,12 @@ pub fn place(
         return None;
     }
     let caret_line = rows.shown(tab.caret_line);
-    let (part, before) = tab.in_its_row(caret_line, tab.edit.focus);
+    let (part, from_left) = tab.in_its_row(caret_line, tab.edit.focus, style);
     let line = style.line_px();
     Some(
         el().key(key(editor.jumps))
             .pin(
-                Some(rune::text::advance(&before, style)),
+                Some(from_left),
                 Some(view::PAD_Y + (rows.of(caret_line) + part) as f32 * line),
                 None,
                 None,

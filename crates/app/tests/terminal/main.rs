@@ -18,6 +18,7 @@ mod played;
 mod scroll_bar;
 mod sessions;
 mod split;
+mod tools;
 
 use std::{
     sync::{Arc, Mutex, atomic::Ordering},

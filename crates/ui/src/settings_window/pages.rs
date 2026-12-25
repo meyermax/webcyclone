@@ -275,6 +275,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.soft-wrap",
                     "editor.soft-wrap-files",
                     "editor.soft-wrap-longer-than",
+                    "editor.soft-wrap-indent",
                 ],
             ),
         ],
@@ -477,6 +478,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.documentation-delay",
                     "editor.documentation-toolbar",
                     "editor.documentation-font-size",
+                    "editor.package-versions",
                 ],
             ),
             (
