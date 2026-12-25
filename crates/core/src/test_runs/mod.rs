@@ -14,7 +14,9 @@ pub mod source;
 
 pub use events::{Failure, State, Values, without_escapes};
 pub use folder::{Folder, Package, Reader, settings_near};
-pub use frameworks::{Chosen, Extra, Framework, Scope, arguments, framework_of, words};
+pub use frameworks::{
+    Chosen, Extra, Framework, MEASURERS, Scope, arguments, framework_of, measured, words,
+};
 pub use places::{Place, own_place, place_in};
 pub use results::{Counts, Order, Results, Row, Shows};
 pub use source::{Found, Kind, Part, at_line, names, tests_of};

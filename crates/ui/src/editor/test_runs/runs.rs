@@ -13,20 +13,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode, Runtime,
     api::{
         errors::ApiError,
         processes::{EnvironmentVariable, ProcessCommand, ProcessOutput},
     },
+    debugger::Wanted,
     test_runs::{
-        Extra, Folder, Framework, Package, Part, Results, Scope, arguments, coverage::Coverage,
-        settings_near, without_escapes, words,
+        Extra, Folder, Framework, MEASURERS, Package, Part, Results, Scope, arguments,
+        coverage::Coverage, measured, settings_near, without_escapes, words,
     },
 };
 
 use super::plugin::{ENVIRONMENT, PROCESS, Parts, options_of};
-use crate::{bell::Bell, editor::code_view::settings::choice};
+use crate::{
+    bell::Bell,
+    editor::{code_view::settings::choice, debugger},
+};
 
 /// How often what the reporter says is read.
 const OFTEN: Duration = Duration::from_millis(80);
@@ -35,13 +40,39 @@ const MOST: usize = 50_000;
 /// The most runs that have a tab.
 const TABS: usize = 8;
 
+/// How the tests are run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum How {
+    #[default]
+    Run,
+    /// The lines that they go through are counted (R25).
+    Cover,
+    /// Under the debugger, in a tab of the terminal.
+    Debug,
+}
+
+/// What runs the tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Program {
+    /// A process of the plugin.
+    Process(u32),
+    /// A debugged program, by the number of its run in the terminal.
+    Debugged(u32),
+}
+
+/// What a debugged run needs of the debugger, as the window had it when the run was asked for.
+pub struct Debugging {
+    pub parts: debugger::plugin::Parts,
+    pub wanted: Wanted,
+}
+
 /// What is run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct What {
     pub framework: Framework,
     pub package: Package,
     pub scope: Scope,
-    pub is_covered: bool,
+    pub how: How,
     pub updates_snapshots: bool,
 }
 
@@ -51,7 +82,7 @@ impl What {
             framework,
             package,
             scope,
-            is_covered: false,
+            how: How::Run,
             updates_snapshots: false,
         }
     }
@@ -114,7 +145,7 @@ pub struct Run {
     pub results: Results,
     pub output: Output,
     pub phase: Phase,
-    process: Option<u32>,
+    program: Option<Program>,
     began: Instant,
     took: Option<Duration>,
     pub coverage: Option<Arc<Coverage>>,
@@ -165,9 +196,9 @@ impl List {
         }
     }
 
-    /// A place for a new run: the tab of the one of the same name, or a new tab. With the process that ran there. A quiet
+    /// A place for a new run: the tab of the one of the same name, or a new tab. With the program that ran there. A quiet
     /// one is shown where the one before it was.
-    fn begin(&mut self, title: String, what: What, is_quiet: bool) -> (u64, Option<u32>) {
+    fn begin(&mut self, title: String, what: What, is_quiet: bool) -> (u64, Option<Program>) {
         self.last += 1;
         self.version += 1;
         let id = self.last;
@@ -178,7 +209,7 @@ impl List {
             results: Results::default(),
             output: Output::default(),
             phase: Phase::Starting,
-            process: None,
+            program: None,
             began: Instant::now(),
             took: None,
             coverage: None,
@@ -207,9 +238,9 @@ impl List {
         run.repeats = before.repeats;
         // What the tests went through stays until it is measured again.
         run.coverage = before.coverage.take();
-        let process = before.process.filter(|_| !before.is_over());
+        let program = before.program.filter(|_| !before.is_over());
         *before = run;
-        (id, process)
+        (id, program)
     }
 }
 
@@ -230,8 +261,8 @@ impl Runs {
         }
     }
 
-    /// Takes the tab of a run away; its process, if it still runs.
-    pub fn close(&self, id: u64) -> Option<u32> {
+    /// Takes the tab of a run away; its program, if it still runs.
+    pub fn close(&self, id: u64) -> Option<Program> {
         let mut list = self.lock();
         let at = list.runs.iter().position(|run| run.id == id)?;
         let run = list.runs.remove(at);
@@ -240,20 +271,29 @@ impl Runs {
             list.shown = next.map(|run| run.id);
         }
         list.version += 1;
-        run.process.filter(|_| !run.is_over())
+        run.program.filter(|_| !run.is_over())
     }
 
-    /// The process of a run that goes on; the run counts as stopped by the person.
-    pub fn stop(&self, id: u64) -> Option<u32> {
-        let mut process = None;
+    /// The program of a run that goes on; the run counts as stopped by the person.
+    pub fn stop(&self, id: u64) -> Option<Program> {
+        let mut program = None;
         self.change(id, |run| {
             if !run.is_over() {
                 run.is_stopped = true;
-                process = run.process;
+                program = run.program;
             }
         });
-        process
+        program
     }
+}
+
+/// Ends a program; nobody waits for it.
+pub fn end(parts: &Parts, program: Program) {
+    // One that has ended already is what was wanted.
+    let _ = match program {
+        Program::Process(process) => parts.host.processes.kill(process),
+        Program::Debugged(terminal) => parts.host.terminals.stop(terminal),
+    };
 }
 
 /// The names of what is run and where it goes.
@@ -307,10 +347,31 @@ fn program_of(what: &What, root: &Path, path: &str) -> Result<String, ApiError> 
     Ok(program.to_string_lossy().into_owned())
 }
 
+/// The program that measures the tests of Mocha, by its name and its path: `None` for the frameworks that measure
+/// themselves.
+fn measurer_of(what: &What, root: &Path) -> Result<Option<(&'static str, String)>, ApiError> {
+    if what.how != How::Cover || what.framework != Framework::Mocha {
+        return Ok(None);
+    }
+    let installed = MEASURERS.into_iter().find_map(|name| {
+        let program = what.package.installed(name, root)?;
+        Some((name, program.to_string_lossy().into_owned()))
+    });
+    installed.map(Some).ok_or_else(|| {
+        cannot_start(
+            what,
+            "Mocha does not measure the coverage itself, and neither nyc nor c8 is installed"
+                .into(),
+            "add nyc or c8 to the project, then run the tests again",
+        )
+    })
+}
+
 /// Runs tests in a tab of the window. Completes when the program has started; what goes on comes into the list. In a
 /// project that is not trusted nothing runs (SEC-2).
 pub async fn start(
     parts: Parts,
+    debugging: Debugging,
     runtime: Arc<dyn Runtime>,
     bell: Bell,
     asked: Asked,
@@ -333,6 +394,7 @@ pub async fn start(
     let path = parts.user_path.get().await.path.clone();
     let root = parts.root();
     let program = program_of(&asked, &root, &path)?;
+    let measurer = measurer_of(&asked, &root)?;
     let folder = Folder::new().map_err(|error| {
         cannot_start(
             &asked,
@@ -340,16 +402,27 @@ pub async fn start(
             "free some room on the disk, then run the tests again",
         )
     })?;
-    let command = command(&parts, &asked, &folder, program, path);
-    let title = what.title().unwrap_or(several);
-    let (id, before) = parts.runs.lock().begin(title, what, is_quiet);
-    bell.ring();
-    if let Some(process) = before {
-        let _ = parts.host.processes.kill(process);
+    let mut command = command(&parts, &asked, &folder, program, path);
+    if let Some((name, measurer)) = measurer {
+        let program = std::mem::replace(&mut command.program, measurer);
+        command.arguments = measured(name, &folder.coverage(), &program, command.arguments);
     }
-    let started = parts.host.processes.start(PROCESS.into(), command).await;
-    let process = match started {
-        Ok(process) => process,
+    let title = what.title().unwrap_or(several);
+    let (id, before) = parts.runs.lock().begin(title.clone(), what, is_quiet);
+    bell.ring();
+    if let Some(program) = before {
+        end(&parts, program);
+    }
+    let is_debugged = asked.how == How::Debug;
+    let started = match is_debugged {
+        true => debug(&debugging, &runtime, &bell, title, command).await,
+        false => {
+            let process = parts.host.processes.start(PROCESS.into(), command).await;
+            process.map(Program::Process)
+        }
+    };
+    let program = match started {
+        Ok(program) => program,
         Err(error) => {
             parts.runs.change(id, |run| {
                 run.phase = Phase::Over(None);
@@ -363,21 +436,49 @@ pub async fn start(
     let mut is_wanted = false;
     parts.runs.change(id, |run| {
         run.phase = Phase::Running;
-        run.process = Some(process);
+        run.program = Some(program);
         is_wanted = !run.is_stopped;
+        if is_debugged {
+            run.output.push(&t!("editor.tests.window.in_the_terminal"));
+        }
     });
     // Its tab was closed, or it was stopped, before it began.
     if !is_wanted {
-        let _ = parts.host.processes.kill(process);
+        end(&parts, program);
     }
-    let measured = asked.is_covered.then(|| asked.package.directory.clone());
+    let measured = (asked.how == How::Cover).then(|| asked.package.directory.clone());
     let ended = follow_events(&parts, &bell, id, folder, measured);
     runtime.spawn(Box::pin(async move {
-        let code = follow_output(&parts, &bell, id, process).await;
+        let code = match program {
+            Program::Process(process) => follow_output(&parts, &bell, id, process).await,
+            Program::Debugged(terminal) => {
+                let ended = parts.host.terminals.wait(terminal).await;
+                ended.ok().flatten()
+            }
+        };
         *ended.code.lock().unwrap_or_else(PoisonError::into_inner) = code;
         ended.is_over.store(true, Ordering::Release);
     }));
     Ok(())
+}
+
+/// Runs the program under the debugger, in a tab of the terminal, where it writes what it writes.
+async fn debug(
+    debugging: &Debugging,
+    runtime: &Arc<dyn Runtime>,
+    bell: &Bell,
+    title: String,
+    command: ProcessCommand,
+) -> Result<Program, ApiError> {
+    let terminal = debugger::runs::start(
+        debugging.parts.clone(),
+        debugging.wanted.clone(),
+        runtime.clone(),
+        bell.clone(),
+        title,
+        command,
+    );
+    terminal.await.map(Program::Debugged)
 }
 
 fn command(
@@ -400,7 +501,8 @@ fn command(
         options: words(&choice(settings, options_of(what.framework))),
         settings: near,
         updates_snapshots: what.updates_snapshots,
-        coverage: what.is_covered.then(|| folder.coverage()),
+        coverage: (what.how == How::Cover).then(|| folder.coverage()),
+        is_debugged: what.how == How::Debug,
         has_tsx: what.package.has_tsx,
     };
     let reporter = folder.reporter(what.framework);
@@ -534,12 +636,12 @@ mod tests {
         };
         let (first, _) = begin("a.test.ts");
         runs.change(first, |run| {
-            run.process = Some(7);
+            run.program = Some(Program::Process(7));
             run.phase = Phase::Running;
             run.repeats = true;
         });
         let (again, before) = begin("a.test.ts");
-        assert_eq!(before, Some(7));
+        assert_eq!(before, Some(Program::Process(7)));
         {
             let list = runs.lock();
             assert_eq!((list.runs.len(), list.shown), (1, Some(again)));
@@ -557,7 +659,7 @@ mod tests {
             .collect();
         assert_eq!((titles.len(), titles[0].as_str()), (TABS, "0.test.ts"));
         let last = runs.lock().shown.unwrap();
-        assert_eq!(runs.stop(last), None, "it has no process yet");
+        assert_eq!(runs.stop(last), None, "it has no program yet");
         assert!(runs.lock().shown().unwrap().is_stopped);
         runs.close(last);
         assert_eq!(runs.lock().shown().unwrap().title, "6.test.ts");

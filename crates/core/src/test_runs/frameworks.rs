@@ -206,8 +206,39 @@ pub struct Extra {
     pub updates_snapshots: bool,
     /// Where the coverage goes, when it is measured.
     pub coverage: Option<PathBuf>,
+    /// The debugger is there: a test may stand for as long as the person looks, and the files run one after another.
+    pub is_debugged: bool,
     /// The package has `tsx`, which Node.js and Mocha run TypeScript with.
     pub has_tsx: bool,
+}
+
+/// The longest time that Jest takes for a limit: it has no word for none.
+const LONGEST: i32 = i32::MAX;
+
+/// The programs that measure what the tests of Mocha went through, which measures nothing itself: the first one that is
+/// installed does.
+pub const MEASURERS: [&str; 2] = ["nyc", "c8"];
+
+/// The arguments of one of [`MEASURERS`] around a program and its own ones. The folder gets the report and what the program
+/// writes on the way, which would go into the project otherwise.
+pub fn measured(
+    measurer: &str,
+    folder: &Path,
+    program: &str,
+    arguments: Vec<String>,
+) -> Vec<String> {
+    let folder = shown(folder);
+    let (report, on_the_way) = match measurer {
+        "nyc" => ("--report-dir", "--temp-dir"),
+        _ => ("--reports-dir", "--temp-directory"),
+    };
+    let own = [
+        "--reporter=json".to_owned(),
+        format!("{report}={folder}"),
+        format!("{on_the_way}={folder}/raw"),
+        program.to_owned(),
+    ];
+    own.into_iter().chain(arguments).collect()
 }
 
 /// The arguments of the program of a framework ([`Framework::program`], or `node`), run in the directory of the package.
@@ -241,6 +272,10 @@ pub fn arguments(
                 add("--coverageReporters=json".into());
                 add(format!("--coverageDirectory={coverage}"));
             }
+            if extra.is_debugged {
+                add("--runInBand".into());
+                add(format!("--testTimeout={LONGEST}"));
+            }
             if let Some(names) = names {
                 add(format!("--testNamePattern={names}"));
             }
@@ -271,6 +306,11 @@ pub fn arguments(
                 add("--coverage.reporter=json".into());
                 add(format!("--coverage.reportsDirectory={coverage}"));
             }
+            if extra.is_debugged {
+                add("--no-file-parallelism".into());
+                add("--testTimeout=0".into());
+                add("--hookTimeout=0".into());
+            }
             if let Some(names) = names {
                 add(format!("--testNamePattern={names}"));
             }
@@ -286,6 +326,10 @@ pub fn arguments(
             add(reporter);
             if let Some(settings) = settings {
                 add(format!("--config={settings}"));
+            }
+            if extra.is_debugged {
+                add("--timeout".into());
+                add("0".into());
             }
             if let Some(names) = names {
                 add(format!("--grep={names}"));
@@ -305,6 +349,10 @@ pub fn arguments(
             }
             if extra.updates_snapshots {
                 add("--update-snapshots".into());
+            }
+            if extra.is_debugged {
+                add("--workers=1".into());
+                add("--timeout=0".into());
             }
             extra.options.iter().cloned().for_each(&mut add);
             let escaped = |path: &Path| escaped(&shown(path));
@@ -603,6 +651,7 @@ mod tests {
             settings: Some("/p/test/jest-e2e.json".into()),
             updates_snapshots: true,
             coverage: Some("/c".into()),
+            is_debugged: false,
             has_tsx: true,
         };
         let of = |framework| arguments(framework, &Scope::All, &extra, Path::new("/r"));
@@ -630,5 +679,52 @@ mod tests {
         assert!(node.contains(&"--test-reporter-destination=/c/lcov.info".to_owned()));
         assert!(of(Framework::Playwright).contains(&"--update-snapshots".to_owned()));
         assert!(words("  ").is_empty());
+    }
+
+    /// RN-71, RN-74: under the debugger no test has a limit of time, and the files run one after another.
+    #[test]
+    fn r14_rn74_a_debugged_test_has_no_limit() {
+        let extra = Extra {
+            is_debugged: true,
+            ..Extra::default()
+        };
+        let file = Scope::File("/p/a.ts".into());
+        for (framework, expected) in [
+            (
+                Framework::Jest,
+                "--runInBand --testTimeout=2147483647 --runTestsByPath /p/a.ts",
+            ),
+            (
+                Framework::Vitest,
+                "--no-file-parallelism --testTimeout=0 --hookTimeout=0 /p/a.ts",
+            ),
+            (Framework::Mocha, "/r --timeout 0 /p/a.ts"),
+            (Framework::Playwright, "--workers=1 --timeout=0 /p/a\\.ts$"),
+            // Its tests have no limit of their own.
+            (
+                Framework::Node,
+                "--test-reporter-destination=stderr /p/a.ts",
+            ),
+        ] {
+            let asked = arguments(framework, &file, &extra, Path::new("/r")).join(" ");
+            assert!(asked.ends_with(expected), "{asked}");
+        }
+    }
+
+    /// RN-82: what the tests of Mocha go through measures another program, which writes nothing into the project.
+    #[test]
+    fn r25_rn82_the_coverage_of_mocha() {
+        let around = |measurer: &str| {
+            let own = vec!["--reporter".to_owned(), "/r".to_owned()];
+            measured(measurer, Path::new("/c"), "/p/mocha", own).join(" ")
+        };
+        assert_eq!(
+            around("nyc"),
+            "--reporter=json --report-dir=/c --temp-dir=/c/raw /p/mocha --reporter /r"
+        );
+        assert_eq!(
+            around("c8"),
+            "--reporter=json --reports-dir=/c --temp-directory=/c/raw /p/mocha --reporter /r"
+        );
     }
 }
