@@ -177,7 +177,7 @@ fn piece(spot: &Spot, text: &str) -> Option<Piece> {
             line.replace('\t', "    ").chars().take(COLUMNS).collect()
         })
         .collect();
-    let kinds = code::kinds_of(language_of(&spot.place.path), &lines.join("\n"));
+    let kinds = code::kinds_of(&language_of(&spot.place.path), &lines.join("\n"));
     Some(Piece {
         place: spot.place.clone(),
         is_edited: spot.is_edited,

@@ -46,6 +46,7 @@ use crate::{
     window::{Opening, State},
 };
 
+mod branch_tabs;
 pub mod clone;
 #[cfg(any(test, feature = "testing"))]
 pub mod desk;
@@ -67,6 +68,7 @@ pub(crate) mod welcome;
 #[cfg(test)]
 mod tests;
 
+pub use branch_tabs::branch_of_the_tabs;
 pub use directory::Directory;
 pub use files::Outside;
 pub use here::{

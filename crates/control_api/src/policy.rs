@@ -174,6 +174,11 @@ const TYPE: &str = "opens a field where a person types";
 const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
+/// Tags (G46).
+const MAKE_A_TAG: &str = "git.make-tag with `tag`, `commit` and `text`, the message or nothing";
+const SENDS_A_TAG: &str = "sends a tag to the server, where other people see it";
+const TAGS_OF_THE_SERVER: &str = "tell the person that the tag is ready to be pushed";
+const GOES_ON_THE_SERVER: &str = "asks the person to confirm that a tag goes on the server";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const REMOTE_ADDRESS: &str = "changes where the commits of the person go";
 const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the project";
@@ -202,6 +207,9 @@ const CHECKS: &str = "changes what is looked at before the commits of a person";
 const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
+
+/// What the commands of the runs do.
+const RUNS_A_PROGRAM: &str = "runs a program of the project in the window of the person";
 
 /// What the commands of the debugger do.
 const BREAKPOINTS: &str = "changes the breakpoints of the person";
@@ -542,6 +550,13 @@ pub const CLOSED: &[Closed] = &[
     asks("git.open-revision-in-browser", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
     // The tests of the project in the window of the person (docs/decisions/0204).
+    // What the person runs (docs/decisions/0201).
+    asks("runs.run", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.start", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.run-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.debug-at-caret", RUNS_A_PROGRAM, RUN_IT_YOURSELF),
+    asks("runs.stop", "ends a program that the person runs", ASK),
     asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
     asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),
@@ -1213,6 +1228,16 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("git.restore-branch-on-server", SENDS, SHOW_THE_PUSH),
+    // Tags (G46, docs/decisions/0195).
+    asks("git.new-tag", TYPE, MAKE_A_TAG),
+    asks("git.new-tag-named", TYPE, MAKE_A_TAG),
+    asks("git.new-tag-at", TYPE, MAKE_A_TAG),
+    asks("git.push-tag", SENDS_A_TAG, TAGS_OF_THE_SERVER),
+    asks("git.branch-push-tag", SENDS_A_TAG, TAGS_OF_THE_SERVER),
+    asks("git.delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.delete-last-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.branch-delete-tag-on-server", GOES_ON_THE_SERVER, ASK),
+    asks("git.restore-tag-on-server", SENDS_A_TAG, TAGS_OF_THE_SERVER),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",
@@ -1742,6 +1767,11 @@ pub const CLOSED: &[Closed] = &[
     asks(
         "editor.edit-external-tools",
         "opens the file of the external tools of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-file-types",
+        "opens the file of the types of files of the user in the editor for a person, making it if there is none",
         ASK,
     ),
     // --- The part `scopes`.

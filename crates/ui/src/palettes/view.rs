@@ -2,10 +2,10 @@
 //! from its top, over the window it dims, with the row of the query and the rows below it. It springs in and out, opaque
 //! from its first frame, so no text of the window is seen through it; it is modal: the window under it takes no input,
 //! Escape and a press outside close it and the focus goes back where it was. A list asked for from an item of the status
-//! bar is above the item and dims nothing.
+//! bar is above the item, the one of the branch under the branch in the title bar, and dims nothing.
 
 use rune::{
-    Align, Color, Cx, El, GrowthSpec, KeyEvent, PointerPress, ScrollSpec, Side, Span, TextStyle,
+    Align, Color, Cx, El, GrowthSpec, KeyEvent, PointerPress, ScrollSpec, Span, TextStyle,
     Transition, Tx, TxHandler, col, el, rich, row, text, text_input,
 };
 use webcyclone_core::api::{search::SearchSource, themes::ColorRole};
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     icons, scroll_bars,
-    shell::status_bar,
+    shell::title_branch,
     surface::{self, Face, HEADING_HEIGHT, LIST_PADDING, ROW_HEIGHT, ROW_PADDING},
     window::State,
 };
@@ -175,8 +175,9 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
         }
     };
     if let Some(item) = &palette.above {
-        // Over the item it was asked for from, as the lists of the reference.
-        return Some(card.anchored(status_bar::item_key(item), Side::Top, Align::Start, 6.));
+        // At the item it was asked for from, as the lists of the reference.
+        let (key, side) = title_branch::place_of_a_list(s, item);
+        return Some(card.anchored(key, side, Align::Start, 6.));
     }
     Some(surface::over(LAYER_ID, look, card))
 }
