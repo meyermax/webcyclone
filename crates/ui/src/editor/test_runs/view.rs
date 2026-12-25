@@ -547,6 +547,8 @@ fn tree_row(row_of: Row, node: &DrawnNode, is_closed: bool, is_selected: bool, l
 fn open_menu(s: &mut State, (x, y): (f32, f32), tx: &mut Tx) {
     let items = [
         plugin::RERUN_SELECTED,
+        plugin::DEBUG_SELECTED,
+        plugin::DEBUG_FAILED,
         plugin::UPDATE_SNAPSHOTS,
         plugin::OPEN_SOURCE,
         plugin::OPEN_FAILURE,
@@ -564,6 +566,8 @@ fn title(command: &str) -> String {
         plugin::STOP => t!("editor.tests.commands.stop"),
         plugin::RERUN_FAILED => t!("editor.tests.commands.rerun_failed"),
         plugin::RERUN_SELECTED => t!("editor.tests.commands.rerun_selected"),
+        plugin::DEBUG_SELECTED => t!("editor.tests.commands.debug_selected"),
+        plugin::DEBUG_FAILED => t!("editor.tests.commands.debug_failed"),
         plugin::REPEAT => t!("editor.tests.commands.repeat"),
         plugin::NEXT_FAILED => t!("editor.tests.commands.next_failed"),
         plugin::PREVIOUS_FAILED => t!("editor.tests.commands.previous_failed"),
