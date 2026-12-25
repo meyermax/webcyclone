@@ -4,10 +4,13 @@
 
 use std::{ops::Range, sync::Arc};
 
-use webcyclone_core::api::{
-    languages::{CompletionDetails, CompletionItem, SymbolKind},
-    settings::Settings as _,
-    values::Value,
+use webcyclone_core::{
+    api::{
+        languages::{CompletionDetails, CompletionItem, SymbolKind},
+        settings::Settings as _,
+        values::Value,
+    },
+    data_files::dotenv,
 };
 
 use super::{Put, user};
@@ -40,6 +43,8 @@ pub enum Own {
     Around(Arc<Live>, Range<usize>),
     /// The code of a method of a parent, as a template.
     Method(String),
+    /// A name as it is: a variable of the environment (L24).
+    Name(String),
 }
 
 /// The text in front and what the templates ask of it.
@@ -53,12 +58,12 @@ struct Place<'a> {
 impl Own {
     /// Whether it is a template: the letters typed are the beginning of its name, not letters of it here and there.
     pub fn is_template(&self) -> bool {
-        !matches!(self, Self::Method(_))
+        !matches!(self, Self::Method(_) | Self::Name(_))
     }
 
     /// Whether it is offered among the names of the provider before anything of it is typed: after a dot.
     pub fn is_offered_at_once(&self) -> bool {
-        matches!(self, Self::Method(_) | Self::Postfix(..))
+        matches!(self, Self::Method(_) | Self::Name(_) | Self::Postfix(..))
     }
 }
 
@@ -99,6 +104,7 @@ fn item(label: &str, detail: Option<String>, code: String, own: Own) -> Item {
             label: label.to_owned(),
             kind: match own {
                 Own::Method(_) => SymbolKind::Method,
+                Own::Name(_) => SymbolKind::Constant,
                 _ => SymbolKind::Text,
             },
             detail,
@@ -175,7 +181,9 @@ pub(crate) fn items(editor: &Editor, start: usize) -> Vec<Item> {
         return Vec::new();
     };
     if before.ends_with('.') {
-        return after_the_dot(editor, &place, start - 1);
+        let mut items = variables(editor, tab, start);
+        items.extend(after_the_dot(editor, &place, start - 1));
+        return items;
     }
     let live = live_templates(editor, place.language).into_iter();
     live.filter(|live| live.is_typed_at(place.text, start))
@@ -188,6 +196,22 @@ pub(crate) fn items(editor: &Editor, start: usize) -> Vec<Item> {
             )
         })
         .collect()
+}
+
+/// The variables of the files `.env` after `process.env.` (L24): their names and their files, never their values.
+fn variables(editor: &Editor, tab: &Tab, start: usize) -> Vec<Item> {
+    let envs = editor.parts.data.envs.as_ref();
+    let envs = envs.filter(|_| dotenv::begins_at(&tab.snapshot, start));
+    let names = envs
+        .map(|envs| envs.names_for(&tab.name))
+        .unwrap_or_default();
+    let items = names.into_iter().map(|(name, files)| {
+        let mut item = item(&name, Some(files), String::new(), Own::Name(name.clone()));
+        item.details = None;
+        item.item.sort_text = Some(String::new());
+        item
+    });
+    items.collect()
 }
 
 fn after_the_dot(editor: &Editor, place: &Place<'_>, dot: usize) -> Vec<Item> {
@@ -265,6 +289,7 @@ pub fn put_of(
             let out = live.expanded(place.layout(range.start), selected, &around(tab));
             (range.clone(), out)
         }
+        Own::Name(name) => return Some((start..caret, Put::Text(name.clone()))),
         Own::Method(template) => {
             let nothing = |_: &str| Variable::Asked(String::new());
             (start..caret, expand(template, place.layout(start), nothing))

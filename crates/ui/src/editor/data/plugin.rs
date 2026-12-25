@@ -7,7 +7,7 @@ use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc};
 use regex::Regex;
 use rust_i18n::t;
 use webcyclone_core::{
-    SettingsStore,
+    Runtime, SettingsStore,
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         diagnostics::{Diagnostic, DiagnosticTag, Severity},
@@ -16,7 +16,7 @@ use webcyclone_core::{
         errors::ApiError,
         languages::{
             CompletionEdit, CompletionItem, DocumentSymbol, Feature, HoverText, LanguageProvider,
-            SymbolKind, Target,
+            Location, SymbolKind, Target,
         },
         listeners::{DocumentListener, ProjectListener},
         manifest::{Contribution, Manifest, StringResource},
@@ -28,7 +28,7 @@ use webcyclone_core::{
         values::{Value as Of, ValueKind},
     },
     data_files::{
-        Id, LONGEST, Problem, Tree, Value, complete,
+        Id, LONGEST, Problem, Tree, Value, complete, dotenv,
         fixes::{self, Form},
         json, names,
         schema::Described,
@@ -37,10 +37,10 @@ use webcyclone_core::{
     },
 };
 
-use super::words;
+use super::{envs::Envs, outline, words};
 use crate::{
     bell::Bell,
-    editor::language::simple::{Fix, Rules, Simple},
+    editor::language::simple::{self, Fix, Rules, Simple},
     projects,
 };
 
@@ -50,8 +50,22 @@ const PROVIDER: &str = "data-files.documents";
 pub const EXPAND_KEYS: &str = "data-files.expand-pasted-keys";
 /// Whether the commas, the quotes and the blanks of JSON come by themselves, and the deeper line of YAML.
 pub const SMART_TYPING: &str = "data-files.smart-typing";
-const LANGUAGES: [&str; 3] = ["json", "jsonc", YAML];
+const LANGUAGES: [&str; 4] = ["json", "jsonc", YAML, DOTENV];
 const YAML: &str = "yaml";
+const DOTENV: &str = "dotenv";
+/// Structure of the languages without a server (L23).
+const OUTLINE: &str = "data-files.outline";
+/// The variables of the environment that a code asks for (L24).
+const VARIABLES: &str = "data-files.variables";
+const CODES: [&str; 7] = [
+    "typescript",
+    "typescriptreact",
+    "javascript",
+    "javascriptreact",
+    "vue",
+    "svelte",
+    "astro",
+];
 const TRIGGERS: [&str; 3] = ["\"", ":", " "];
 /// More of them nobody reads.
 const MOST_SYMBOLS: usize = 5_000;
@@ -61,6 +75,7 @@ const MOST_PROBLEMS: usize = 1_000;
 #[derive(Clone)]
 pub struct Parts {
     pub schemas: Schemas,
+    pub envs: Envs,
     bell: Arc<std::sync::Mutex<Bell>>,
 }
 
@@ -79,9 +94,11 @@ impl Parts {
 pub fn plugin(
     host: Host,
     settings: SettingsStore,
+    runtime: &Arc<dyn Runtime>,
     root: PathBuf,
     data: Option<PathBuf>,
 ) -> (Plugin, Parts) {
+    let envs = Envs::new(host.clone(), runtime.clone());
     let bell: Arc<std::sync::Mutex<Bell>> = Arc::default();
     let (rings, of_the_news) = (bell.clone(), host.clone());
     let news = move |schemas: &Schemas| {
@@ -95,11 +112,13 @@ pub fn plugin(
     let schemas = Schemas::new(host.clone(), settings, root, data, aside, news);
     let parts = Parts {
         schemas: schemas.clone(),
+        envs: envs.clone(),
         bell,
     };
     let handler = Arc::new(Handler {
         host: host.clone(),
         schemas: schemas.clone(),
+        envs: envs.clone(),
     });
     let plugin = Plugin {
         manifest: Manifest {
@@ -121,7 +140,11 @@ pub fn plugin(
             document_handler: Some(handler.clone()),
             project_handler: Some(handler.clone()),
             settings_handler: Some(handler),
-            language_handler: Some(Arc::new(Simple(DataRules { host, schemas }))),
+            language_handler: Some(Arc::new(Simple(DataRules {
+                host,
+                schemas,
+                envs,
+            }))),
             ..Handlers::default()
         },
     };
@@ -161,8 +184,28 @@ fn contributions() -> Vec<Contribution> {
             signature_triggers: Vec::new(),
         }
         .into(),
+        LanguageProvider {
+            id: OUTLINE.into(),
+            languages: outline::LANGUAGES.map(str::to_owned).into(),
+            features: vec![Feature::DocumentSymbols],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        LanguageProvider {
+            id: VARIABLES.into(),
+            languages: CODES.map(str::to_owned).into(),
+            features: vec![Feature::Declaration],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
         DocumentListener {
-            languages: LANGUAGES.map(str::to_owned).into(),
+            languages: LANGUAGES
+                .iter()
+                .chain(&CODES)
+                .map(|it| (*it).to_owned())
+                .collect(),
             selections: false,
         }
         .into(),
@@ -269,6 +312,25 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
     let Some(text) = text.filter(|text| text.text.len() <= LONGEST) else {
         return;
     };
+    if document.language == DOTENV {
+        let lines = Lines::new(&text.text);
+        let problems = dotenv::parse(&text.text).1.into_iter();
+        let found = problems.map(|problem| Diagnostic {
+            range: lines.range(&text.text, problem.range),
+            severity: Severity::Warning,
+            message: words::of(&problem.wrong, DOTENV),
+            code: None,
+            source: Some(".env".into()),
+            tags: Vec::new(),
+            related: Vec::new(),
+        });
+        let (path, version) = (document.path.clone(), Some(text.version));
+        let found = found.take(MOST_PROBLEMS).collect();
+        let _ = host
+            .diagnostics
+            .publish(PROVIDER.into(), path, version, found);
+        return;
+    }
     let Some((file, problems)) = File::read(&document.language, &text.text) else {
         return;
     };
@@ -281,7 +343,7 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
     let of_the_text = problems.iter().map(|problem| Diagnostic {
         range: lines.range(&text.text, problem.range.clone()),
         severity: words::severity_of(&problem.wrong),
-        message: words::of(&problem.wrong, document.language == YAML),
+        message: words::of(&problem.wrong, &document.language),
         code: None,
         source: Some(source.into()),
         tags: Vec::new(),
@@ -323,16 +385,34 @@ fn publish(host: &Host, schemas: &Schemas, document: &Document) {
 struct Handler {
     host: Host,
     schemas: Schemas,
+    envs: Envs,
+}
+
+impl Handler {
+    /// A document is open or has another text.
+    fn look_at(&self, document: &Document, is_new: bool) {
+        let is_a_code = CODES.contains(&document.language.as_str());
+        if is_a_code {
+            if is_new {
+                self.envs.look_for(&document.path);
+            }
+            return;
+        }
+        if document.language == DOTENV && !is_new {
+            self.envs.changed(std::iter::once(document.path.as_str()));
+        }
+        publish(&self.host, &self.schemas, document);
+    }
 }
 
 impl DocumentHandler for Handler {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         match event {
-            DocumentEvent::Opened(document) => publish(&self.host, &self.schemas, &document),
+            DocumentEvent::Opened(document) => self.look_at(&document, true),
             DocumentEvent::Changed(change) => {
                 let mut open = self.host.documents.open_documents().into_iter();
                 if let Some(document) = open.find(|document| document.path == change.path) {
-                    publish(&self.host, &self.schemas, &document);
+                    self.look_at(&document, false);
                 }
             }
             DocumentEvent::Closed(path) => {
@@ -354,9 +434,10 @@ impl ProjectHandler for Handler {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         match event {
             ProjectEvent::FilesChanged(files) => {
-                let schemas = files.iter().map(|file| file.path.as_str());
+                let paths = || files.iter().map(|file| file.path.as_str());
+                self.envs.changed(paths());
                 self.schemas
-                    .changed(schemas.filter(|path| path.ends_with(".json")));
+                    .changed(paths().filter(|path| path.ends_with(".json")));
             }
             ProjectEvent::TrustChanged(true) => self.schemas.follow_the_setting(),
             _ => {}
@@ -379,6 +460,7 @@ impl SettingsHandler for Handler {
 struct DataRules {
     host: Host,
     schemas: Schemas,
+    envs: Envs,
 }
 
 impl DataRules {
@@ -439,6 +521,10 @@ impl Rules for DataRules {
         text: &'a str,
         at: usize,
     ) -> BoxFuture<'a, Vec<CompletionItem>> {
+        if self.language_of(path).as_deref() == Some(DOTENV) {
+            let items = variables_of_the_file(text, at);
+            return Box::pin(std::future::ready(items));
+        }
         let found = self.with_the_schema(path, text, at, |file, number, schema| match file {
             File::Json(tree) => complete::in_json(text, tree, at, schema),
             File::Yaml(file) => complete::in_yaml(text, &file.documents[number], at, schema),
@@ -456,10 +542,25 @@ impl Rules for DataRules {
 
     fn symbols(&self, path: &str, text: &str) -> Vec<DocumentSymbol> {
         let language = self.language_of(path).unwrap_or_default();
+        if outline::LANGUAGES.contains(&language.as_str()) {
+            return outline::symbols(&language, text);
+        }
+        let lines = Lines::new(text);
+        if language == DOTENV {
+            let variables = dotenv::parse(text).0.into_iter();
+            let symbols = variables.take(MOST_SYMBOLS).map(|one| DocumentSymbol {
+                range: lines.range(text, one.range.start..one.value.end.max(one.range.end)),
+                selection: lines.range(text, one.range),
+                name: one.name,
+                detail: None,
+                kind: SymbolKind::Constant,
+                depth: 0,
+            });
+            return symbols.collect();
+        }
         let Some((file, _)) = File::read(&language, text) else {
             return Vec::new();
         };
-        let lines = Lines::new(text);
         let mut found = Vec::new();
         for tree in file.trees() {
             if let Some(root) = tree.root() {
@@ -486,6 +587,13 @@ impl Rules for DataRules {
         at: usize,
         target: Target,
     ) -> Vec<std::ops::Range<usize>> {
+        if self.language_of(path).as_deref() == Some(DOTENV) {
+            let name = dotenv::name_in_a_value(text, at).filter(|_| target == Target::Declaration);
+            let name = name.map(|range| &text[range]);
+            let variables = dotenv::parse(text).0.into_iter();
+            let found = variables.filter(|one| Some(one.name.as_str()) == name);
+            return found.map(|one| one.range).collect();
+        }
         let file = yaml::parse(text);
         let Some(named) = file.named_at(at) else {
             let document = file.at(at).filter(|_| target == Target::Declaration);
@@ -500,6 +608,28 @@ impl Rules for DataRules {
                 .collect(),
             _ => vec![anchor.range.clone()],
         }
+    }
+
+    /// The name of a variable in a code leads to the files that have it.
+    fn locations<'a>(
+        &'a self,
+        path: &'a str,
+        text: &'a str,
+        at: usize,
+        target: Target,
+    ) -> BoxFuture<'a, Vec<Location>> {
+        Box::pin(async move {
+            let is_a_code = self
+                .language_of(path)
+                .is_some_and(|language| CODES.contains(&language.as_str()));
+            if is_a_code {
+                return match dotenv::name_in_code(text, at) {
+                    Some(name) => self.envs.places_of(path, &text[name]).await,
+                    None => Vec::new(),
+                };
+            }
+            simple::in_the_file(path, text, self.places(path, text, at, target))
+        })
     }
 
     fn name_at(&self, text: &str, at: usize) -> Option<Vec<std::ops::Range<usize>>> {
@@ -528,6 +658,27 @@ impl Rules for DataRules {
         });
         fix.into_iter().collect()
     }
+}
+
+/// The names that a value of a file `.env` may have in it: `${NAME}`.
+fn variables_of_the_file(text: &str, at: usize) -> Vec<CompletionItem> {
+    let Some(name) = dotenv::name_in_a_value(text, at) else {
+        return Vec::new();
+    };
+    let variables = dotenv::parse(text).0.into_iter();
+    let choices = variables.map(|one| complete::Choice {
+        text: one.name.clone(),
+        label: one.name,
+        is_a_key: true,
+        detail: None,
+        words: None,
+        is_deprecated: false,
+    });
+    let found = complete::Choices {
+        range: name,
+        choices: choices.collect(),
+    };
+    items(text, at, found)
 }
 
 fn items(text: &str, at: usize, found: complete::Choices) -> Vec<CompletionItem> {

@@ -15,7 +15,7 @@ use webcyclone_core::{
     },
 };
 
-use super::words;
+use super::{envs::Envs, words};
 use crate::{
     editor::{
         Tab,
@@ -40,6 +40,8 @@ pub struct InWindow {
     is_connected: bool,
     /// What was known of the schemas when the window was drawn.
     version: u64,
+    /// The variables of the files `.env`, for the list of a code (L24).
+    pub envs: Option<Envs>,
     /// The person wants to say something of the schemas that the list does not have.
     opens_the_page: bool,
 }
@@ -55,6 +57,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let own = &mut s.editor.parts.data;
     if !std::mem::replace(&mut own.is_connected, true) {
         project.data_files.connect(&s.bell);
+        own.envs = Some(project.data_files.envs.clone());
     }
     let version = project.data_files.schemas.version();
     std::mem::replace(&mut own.version, version) != version

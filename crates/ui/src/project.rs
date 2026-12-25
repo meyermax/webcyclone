@@ -512,6 +512,15 @@ pub fn open(
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     packages.look_soon();
+    // A name of the environment leads to its file, whatever a server knows of `process.env`.
+    let (plugin, data_files) = editor::data::plugin::plugin(
+        registry.host_of(&host, editor::data::plugin::PLUGIN),
+        settings.clone(),
+        &runtime,
+        root.clone(),
+        paths.as_ref().map(|paths| paths.data_dir().to_owned()),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
@@ -539,13 +548,6 @@ pub fn open(
         registry.clone(),
         calls.clone(),
         &runtime,
-    );
-    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
-    let (plugin, data_files) = editor::data::plugin::plugin(
-        registry.host_of(&host, editor::data::plugin::PLUGIN),
-        settings.clone(),
-        root.clone(),
-        paths.as_ref().map(|paths| paths.data_dir().to_owned()),
     );
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(

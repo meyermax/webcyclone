@@ -595,3 +595,111 @@ fn l22_lg063_the_schema_of_a_file_is_chosen() {
     let written = written.unwrap_or_default();
     assert!(written.contains("/config/b.json = none"), "{written}");
 }
+
+/// LG-070: a code has the names of the files `.env` beside it and above it after `process.env.`, a name leads to its files,
+/// the nearest first, and a name that a file has twice is said. A file that changes is read again.
+#[test]
+fn l24_lg070_a_code_knows_the_variables_of_the_project() {
+    let code = "const a = process.env.API_KEY;\n";
+    let project = TestProject::new()
+        .file(".env", "API_KEY=1\nHOST=a\nHOST=b\n")
+        .file(
+            "api/.env.local",
+            "API_KEY=2\nPORT=3\nURL=http://x:${PORT}\n",
+        )
+        .file("api/src/a.ts", code)
+        .file("b.ts", "");
+    let mut rt = window(&project);
+    open(&mut rt, "api/src/a.ts");
+    let names = |s: &State, path: &str| {
+        let envs = &s.project.as_ref().unwrap().data_files.envs;
+        let names = envs.names_for(path).into_iter();
+        names
+            .map(|(name, files)| format!("{name}: {files}"))
+            .collect::<Vec<_>>()
+    };
+    let all = [
+        "API_KEY: api/.env.local, .env",
+        "PORT: api/.env.local",
+        "URL: api/.env.local",
+        "HOST: .env",
+    ];
+    wait_until(&mut rt, "the variables", |s| {
+        names(s, "api/src/a.ts") == all
+    });
+    assert_eq!(names(&rt.state, "b.ts"), ["API_KEY: .env", "HOST: .env"]);
+    let offered = |rt: &Runtime<State>, at: usize| -> Vec<String> {
+        let items = crate::editor::completion::own::items(&rt.state.editor, at).into_iter();
+        let items = items.filter(|item| item.is_a_name());
+        items.map(|item| item.item.label).collect()
+    };
+    settle(&mut rt, 2);
+    let start = code.find("API").unwrap();
+    assert_eq!(offered(&rt, start), ["API_KEY", "PORT", "URL", "HOST"]);
+    assert!(offered(&rt, 0).is_empty());
+
+    let calls = rt.state.project.as_ref().unwrap().calls.clone();
+    let target = webcyclone_core::api::languages::Target::Declaration;
+    let leads = |rt: &mut Runtime<State>, path: &str, text: &str, at: usize| -> Vec<String> {
+        let open = documents(rt).open_documents().into_iter();
+        let document = open
+            .into_iter()
+            .find(|document| document.path == path)
+            .unwrap();
+        let place = webcyclone_core::api::positions::position(text, at);
+        let found = calls.locate(&document, place, target).expect("a provider");
+        let found = crate::editor::tests::answer_of(rt, found).unwrap();
+        let found = found
+            .map(|found| found.value)
+            .unwrap_or_default()
+            .into_iter();
+        found
+            .map(|place| format!("{}:{}", place.path, place.range.start.line))
+            .collect()
+    };
+    let found = leads(&mut rt, "api/src/a.ts", code, start + 2);
+    assert_eq!(found, ["api/.env.local:0", ".env:0"]);
+
+    open(&mut rt, "api/.env.local");
+    let text = front_text(&rt);
+    let at = text.find("{PORT").unwrap() + 2;
+    let found = leads(&mut rt, "api/.env.local", &text, at);
+    assert_eq!(found, ["api/.env.local:1"]);
+    put_caret(&mut rt, 0);
+    typed(&mut rt, "X");
+    wait_until(&mut rt, "the new name", |s| {
+        names(s, "api/src/a.ts")[0].starts_with("XAPI_KEY")
+    });
+
+    open(&mut rt, ".env");
+    wait_until(&mut rt, "the name that is there twice", |s| {
+        problems(s) == ["The file has HOST above: only one of them counts"]
+    });
+}
+
+/// LG-066: Structure has the parts of the languages without a server.
+#[test]
+fn l23_lg066_structure_of_the_files_beside_the_code() {
+    let project = TestProject::new()
+        .file("a.md", "# One\n## Two\n")
+        .file("a.css", ".a {}\n")
+        .file("a.yaml", "a:\n  b: 1\n")
+        .file(".env", "A=1\n");
+    let mut rt = window(&project);
+    for (path, expected) in [
+        ("a.md", vec!["One", "Two"]),
+        ("a.css", vec![".a"]),
+        ("a.yaml", vec!["a", "b"]),
+        (".env", vec!["A"]),
+    ] {
+        open(&mut rt, path);
+        let calls = rt.state.project.as_ref().unwrap().calls.clone();
+        let mut open = documents(&rt).open_documents().into_iter();
+        let document = open.find(|document| document.path == path).unwrap();
+        let symbols = calls.document_symbols(&document).expect("a provider");
+        let symbols = crate::editor::tests::answer_of(&mut rt, symbols).unwrap();
+        let symbols = symbols.expect("the parts").value.into_iter();
+        let names: Vec<String> = symbols.map(|symbol| symbol.name).collect();
+        assert_eq!(names, expected, "{path}");
+    }
+}

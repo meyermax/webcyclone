@@ -3,8 +3,10 @@
 //! built-in ones is a part of the contract of plugins. A plugin of the person that brings one of them has it instead
 //! (`languages.taken`). The types of files a person describes are in [`own_type`] (L14).
 
+pub mod envs;
 mod languages;
 pub mod markup;
+mod outline;
 pub mod own_type;
 pub mod plugin;
 #[cfg(test)]

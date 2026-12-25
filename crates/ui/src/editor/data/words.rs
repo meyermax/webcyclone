@@ -13,9 +13,14 @@ pub fn severity_of(wrong: &Wrong) -> Severity {
     }
 }
 
-/// `in_yaml`: the same mistake has other words in the two forms.
-pub fn of(wrong: &Wrong, in_yaml: bool) -> String {
+/// The same mistake has other words in the languages.
+pub fn of(wrong: &Wrong, language: &str) -> String {
+    let in_yaml = language == "yaml";
     match wrong {
+        Wrong::NoColon if language == "dotenv" => t!("editor.data.wrong.no_equals"),
+        Wrong::SameKey(key) if language == "dotenv" => {
+            t!("editor.data.wrong.same_variable", key = key)
+        }
         Wrong::NoColon if in_yaml => t!("editor.data.wrong.no_colon_in_yaml"),
         Wrong::Unexpected(':') if in_yaml => t!("editor.data.wrong.second_colon"),
         Wrong::Unexpected('-') if in_yaml => t!("editor.data.wrong.dash"),
