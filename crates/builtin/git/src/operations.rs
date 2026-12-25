@@ -67,9 +67,12 @@ pub enum Operation {
     Checkout {
         branch: String,
     },
+    /// A local branch, or one of a server (G3, `crate::delete`).
     Delete {
         branch: String,
     },
+    /// The deletion that the person agreed to, and the way back from one.
+    Deleting(Box<crate::delete::Step>),
     /// `branch` into the current one.
     Merge {
         branch: String,
@@ -210,6 +213,7 @@ impl Operation {
             Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
+            | Self::Deleting(_)
             | Self::Fetch
             | Self::Push
             | Self::PushAmended
@@ -233,6 +237,7 @@ impl Operation {
             }
             Self::Checkout { branch } => with_branch("progress.checkout", branch),
             Self::Delete { branch } => with_branch("progress.delete", branch),
+            Self::Deleting(step) => step.message(),
             Self::Merge { branch } => with_branch("progress.merge", branch),
             Self::Rebase { branch } => with_branch("progress.rebase", branch),
             Self::CheckoutAndRebase { branch, onto } => {
@@ -716,17 +721,8 @@ impl Git {
                 let ran = self.run_git(operation, Access::Write, arguments).await;
                 ran.err().map(|failure| self.failed(&failure, operation))
             }
-            Operation::Delete { branch } => {
-                let arguments = strings(&["branch", "-d", short(branch)]);
-                match self.run_git(operation, Access::Write, arguments).await {
-                    Ok(_) => {
-                        // The log of a branch that is gone shows every branch (UI-24).
-                        self.forget_in_the_log(branch, None);
-                        Some(Told::new("git.deleted").with("branch", short(branch)))
-                    }
-                    Err(failure) => Some(self.failed(&failure, operation)),
-                }
-            }
+            Operation::Delete { branch } => self.delete_branch(operation, branch, None).await,
+            Operation::Deleting(step) => self.delete_step(operation, step).await,
             Operation::CheckoutAndRebase { branch, onto } => {
                 let arguments = strings(&["rebase", "--autostash", onto, short(branch)]);
                 match self.run_git(operation, Access::Write, arguments).await {
@@ -1239,7 +1235,7 @@ impl Git {
     }
 
     /// The log filtered by a branch that was renamed or deleted shows it by its new name, or every branch (UI-24).
-    fn forget_in_the_log(&self, branch: &str, renamed: Option<&str>) {
+    pub(crate) fn forget_in_the_log(&self, branch: &str, renamed: Option<&str>) {
         let filter = self.log.filter();
         if filter.branch.as_deref() == Some(branch) {
             self.log.set_branch(renamed.map(str::to_owned));

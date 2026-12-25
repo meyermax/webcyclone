@@ -69,6 +69,8 @@ pub mod commit;
 pub mod confirm;
 pub mod conflicts;
 pub mod console;
+// Deleting a branch and the way back (G3, docs/decisions/0195).
+pub mod delete;
 pub mod diff;
 pub mod failure;
 /// What is done with files from their menus (G4, docs/decisions/0196).
@@ -187,6 +189,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         pushing: Mutex::default(),
         changes_kept: Mutex::default(),
+        branches_deleted: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
@@ -282,6 +285,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     contributions.extend(branch_list::contributions());
     contributions.extend(smart::contributions());
+    contributions.extend(delete::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -354,6 +358,8 @@ pub struct Git {
     pushing: Mutex<push::rejected::Pushing>,
     /// The checkout or the merge that git refused for the changes, and what became of them (G2).
     changes_kept: Mutex<smart::Kept>,
+    /// The last branches that were deleted, here and on a server (G3).
+    branches_deleted: Mutex<delete::Deleted>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).

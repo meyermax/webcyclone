@@ -115,8 +115,8 @@ pub enum Line {
 /// The menu of a row, in the order and the groups of the reference (decision 44 of docs/plans/stage-6b.md): the
 /// checkouts, the comparisons, rebase and merge, update and push, rename and delete. A local branch that is not the
 /// current one has all; the current one none that is about itself — no Checkout, no Compare, no Rebase or Merge with
-/// itself — and Delete gray; a branch of a remote checks out a local branch, has no Update, Push, Rename, Delete (its
-/// deletion on the server is not done: decision 45); a tag the same without Checkout; HEAD on a commit a new branch
+/// itself — and Delete gray; a branch of a remote checks out a local branch, has no Update, Push, Rename, and its Delete
+/// is of the server (G3); a tag the same without Checkout and Delete; HEAD on a commit a new branch
 /// and the difference with the working tree. Without a current branch nothing is merged into it.
 pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
     let item = |command: &'static str, key: &str| Line::Item {
@@ -199,6 +199,10 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 ],
                 false => Vec::new(),
             },
+            (of == MenuOf::Remote)
+                .then(|| item(DELETE, "branches-panel.menu.delete-on-server"))
+                .into_iter()
+                .collect(),
         ],
         MenuOf::Detached => vec![
             vec![item(NEW, "branches-panel.menu.new-from")],
@@ -539,9 +543,11 @@ impl Git {
                 None => self.say("git.not-a-local-branch"),
                 Some((name, _)) => self.ask_new_name(name, name.to_owned(), None),
             },
-            DELETE => match chosen.local() {
-                None => self.say("git.not-a-local-branch"),
-                Some(_) => self.enqueue(Operation::Delete { branch: full }),
+            DELETE => match &chosen {
+                Chosen::Local { .. } | Chosen::Remote(_) => {
+                    self.enqueue(Operation::Delete { branch: full })
+                }
+                Chosen::Tag(_) | Chosen::Detached => self.say("git.not-a-local-branch"),
             },
             _ => Ok(()),
         }
@@ -857,6 +863,8 @@ mod tests {
                 "—",
                 "rebase git.branch-rebase",
                 "merge git.branch-merge",
+                "—",
+                "delete-on-server git.branch-delete",
             ]
         );
         let tag = shown(&menu(MenuOf::Tag, "v1.0", "main"));

@@ -14,7 +14,7 @@ use webcyclone_plugin_api::{
 use crate::{
     actions, branch_actions as tree, branch_list,
     commit::commands as commit,
-    confirm, conflicts,
+    confirm, conflicts, delete,
     diff::{commands as diff, compare},
     files, history,
     log::commands as log,
@@ -169,6 +169,11 @@ pub const WRITES: &[&str] = &[
     smart::SMART,
     smart::FORCE,
     smart::KEEP,
+    // Deleting a branch and the way back (G3).
+    delete::RESTORE,
+    delete::RESTORE_ON_SERVER,
+    delete::DELETE_TRACKED,
+    delete::DELETE_FOLLOWERS,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
