@@ -11,7 +11,7 @@ struct Known {
     id: &'static str,
     /// The lexer of Rune.
     lexer: &'static str,
-    /// The key of its name in the table `editor.data`.
+    /// The key of its name.
     name: &'static str,
     extensions: &'static [&'static str],
     file_names: &'static [&'static str],
@@ -45,7 +45,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "yaml",
         lexer: "yaml",
-        name: "yaml",
+        name: "editor.data.yaml",
         extensions: &["yaml", "yml"],
         file_names: &[".clang-format", ".yamllint"],
         comment: Some("#"),
@@ -55,7 +55,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "dotenv",
         lexer: "dotenv",
-        name: "dotenv",
+        name: "editor.data.dotenv",
         extensions: &["env"],
         file_names: &[
             ".env",
@@ -82,7 +82,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "shellscript",
         lexer: "shellscript",
-        name: "shell",
+        name: "editor.data.shell",
         extensions: &["sh", "bash", "zsh", "ksh", "command"],
         file_names: &[
             ".bash_aliases",
@@ -105,7 +105,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "sql",
         lexer: "sql",
-        name: "sql",
+        name: "editor.data.sql",
         extensions: &["sql", "ddl", "dml", "mysql", "pgsql", "psql"],
         comment: Some("--"),
         block_comment: C_STYLE,
@@ -115,7 +115,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "graphql",
         lexer: "graphql",
-        name: "graphql",
+        name: "editor.data.graphql",
         extensions: &["graphql", "gql", "graphqls"],
         comment: Some("#"),
         quotes: &["\""],
@@ -124,7 +124,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "prisma",
         lexer: "prisma",
-        name: "prisma",
+        name: "editor.data.prisma",
         extensions: &["prisma"],
         comment: Some("//"),
         quotes: &["\""],
@@ -133,7 +133,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "toml",
         lexer: "toml",
-        name: "toml",
+        name: "editor.data.toml",
         extensions: &["toml"],
         file_names: &[
             "Cargo.lock",
@@ -149,7 +149,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "xml",
         lexer: "xml",
-        name: "xml",
+        name: "editor.data.xml",
         extensions: &[
             "xml", "atom", "plist", "resx", "rss", "svg", "wsdl", "xhtml", "xlf", "xsd", "xsl",
             "xslt",
@@ -161,7 +161,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "less",
         lexer: "less",
-        name: "less",
+        name: "editor.data.less",
         extensions: &["less"],
         comment: Some("//"),
         block_comment: C_STYLE,
@@ -170,7 +170,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "sass",
         lexer: "sass",
-        name: "sass",
+        name: "editor.data.sass",
         extensions: &["sass"],
         comment: Some("//"),
         block_comment: C_STYLE,
@@ -179,7 +179,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "postcss",
         lexer: "postcss",
-        name: "postcss",
+        name: "editor.data.postcss",
         extensions: &["pcss", "postcss"],
         block_comment: C_STYLE,
         ..NONE
@@ -187,7 +187,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "vue",
         lexer: "vue",
-        name: "vue",
+        name: "editor.data.vue",
         extensions: &["vue"],
         block_comment: TAGS,
         quotes: EVERY_QUOTE,
@@ -196,7 +196,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "svelte",
         lexer: "svelte",
-        name: "svelte",
+        name: "editor.data.svelte",
         extensions: &["svelte"],
         block_comment: TAGS,
         quotes: EVERY_QUOTE,
@@ -205,7 +205,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "astro",
         lexer: "astro",
-        name: "astro",
+        name: "editor.data.astro",
         extensions: &["astro"],
         block_comment: TAGS,
         quotes: EVERY_QUOTE,
@@ -214,7 +214,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "ini",
         lexer: "ini",
-        name: "ini",
+        name: "editor.data.ini",
         extensions: &["ini", "cfg"],
         file_names: &[".editorconfig", ".gitconfig", ".gitmodules", ".npmrc"],
         // The files of the names above take it as well as `#`, which the others do not have.
@@ -225,7 +225,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "properties",
         lexer: "properties",
-        name: "properties",
+        name: "editor.data.properties",
         extensions: &["properties", "conf"],
         comment: Some("#"),
         quotes: &[],
@@ -234,7 +234,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "makefile",
         lexer: "makefile",
-        name: "makefile",
+        name: "editor.data.makefile",
         extensions: &["mk", "mak"],
         file_names: &["Makefile", "makefile", "GNUmakefile"],
         comment: Some("#"),
@@ -243,7 +243,7 @@ static KNOWN: [Known; 18] = [
     Known {
         id: "diff",
         lexer: "diff",
-        name: "diff",
+        name: "editor.data.diff",
         extensions: &["diff", "patch", "rej"],
         brackets: &[],
         quotes: &[],
@@ -268,7 +268,7 @@ pub fn contributions() -> Vec<Contribution> {
         let quotes = known.quotes.iter().map(|quote| (*quote, *quote));
         Language {
             id: known.id.into(),
-            name_key: format!("editor.data.{}", known.name),
+            name_key: known.name.into(),
             extensions: own(known.extensions),
             file_names: own(known.file_names),
             comment: known.comment.map(str::to_owned),
