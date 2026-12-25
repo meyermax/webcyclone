@@ -201,18 +201,12 @@ impl Bookmarks {
         self.learnt = own.learnt + 1;
         let mut has_any = false;
         for bookmark in own.lists.into_iter().flat_map(|list| list.bookmarks) {
-            if !self.all().any(|there| there.is_like(&bookmark))
-                && let Some(id) = self.add(bookmark.clone())
-            {
-                has_any = true;
-                let sign = bookmark.sign.filter(|sign| self.signed(*sign).is_none());
-                let new = self.all_mut().find(|bookmark| bookmark.id == id);
-                *new.expect("the new one") = Bookmark {
-                    id,
-                    sign,
-                    ..bookmark
-                };
+            if self.all().any(|there| there.is_like(&bookmark)) {
+                continue;
             }
+            // A sign of the last run stays where it was.
+            let sign = bookmark.sign.filter(|sign| self.signed(*sign).is_none());
+            has_any |= self.add(Bookmark { sign, ..bookmark }).is_some();
         }
         has_any
     }
