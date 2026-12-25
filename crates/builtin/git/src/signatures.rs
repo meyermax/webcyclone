@@ -281,7 +281,9 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 impl Git {
     /// What the signatures of these commits are worth; nothing for the ones that git says nothing of.
     pub(crate) async fn signatures(&self, commits: &[ObjectId]) -> Signatures {
-        let Some(target) = self.target() else {
+        // Git starts the `gpg.program` of the configuration, which may be a program of the repository (SEC-2).
+        let target = self.target().filter(|_| self.host.project.is_trusted());
+        let Some(target) = target else {
             return Signatures::new();
         };
         let ids: Vec<String> = commits.iter().map(ObjectId::to_string).collect();

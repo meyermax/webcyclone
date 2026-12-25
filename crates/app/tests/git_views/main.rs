@@ -19,5 +19,6 @@ mod kit;
 mod log;
 mod marks;
 mod push;
+mod settings;
 mod texts;
 mod two;
