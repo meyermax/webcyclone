@@ -14,7 +14,7 @@ use webcyclone_plugin_api::{
 };
 
 use super::{
-    COMMIT, ELEMENT, ON_A_COMMIT, Rewritten, Step, command, confirmation, shown, text, words,
+    COMMIT, ELEMENT, ON_ONE_COMMIT, Rewritten, Step, command, confirmation, shown, text, words,
 };
 use crate::{
     Git,
@@ -111,7 +111,7 @@ impl Way {
 
 pub(super) fn contributions() -> Vec<Contribution> {
     let on_a_commit =
-        |id: &str, title: &str| command(id, title, Some(ON_A_COMMIT), &[(ELEMENT, false)]);
+        |id: &str, title: &str| command(id, title, Some(ON_ONE_COMMIT), &[(ELEMENT, false)]);
     vec![
         on_a_commit(RESET_TO_HERE, "commands.log-reset-to-here"),
         on_a_commit(UNDO_COMMIT, "commands.log-undo-commit"),

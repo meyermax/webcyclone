@@ -198,6 +198,13 @@ impl NativeView for GitWindow {
         }
     }
 
+    fn elements(&self) -> Vec<String> {
+        match self.tab.get() {
+            Tab::Log => self.log.elements(),
+            Tab::Console => Vec::new(),
+        }
+    }
+
     fn focus_key(&self) -> Option<String> {
         let key = match self.tab.get() {
             Tab::Log => self.log.focus_key(),

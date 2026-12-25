@@ -9,6 +9,7 @@
 //! | The index against HEAD | 6 | [`DiffKey::staged`] |
 //! | The working file against HEAD, the groups chosen for a commit | 6 | [`DiffKey::for_commit`] |
 //! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
+//! | A file of several selected commits, and of two versions (G10, docs/decisions/0197) | — | [`DiffKey::of_several`], [`DiffKey::of_versions`] |
 //! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
 //! | A text somebody gave, against a file or another text (U48, docs/decisions/0193) | — | [`DiffKey::text`] |
 
@@ -68,13 +69,37 @@ impl DiffKey {
 
     /// A file of a commit against the first parent (step 8); `old_path` when the commit renamed it.
     pub fn in_commit(commit: &str, path: impl Into<String>, old_path: Option<String>) -> Self {
+        Self::of_several(commit, commit, path, old_path)
+    }
+
+    /// A file from before the commit `oldest` to after `newest`: what the selected commits did to it (G10).
+    pub fn of_several(
+        oldest: &str,
+        newest: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        let (old, new) = (
+            Revision::ParentOf(oldest.into()),
+            Revision::Commit(newest.into()),
+        );
         Self {
             old_path,
-            ..Self::new(
-                Revision::ParentOf(commit.into()),
-                Revision::Commit(commit.into()),
-                path,
-            )
+            ..Self::new(old, new, path)
+        }
+    }
+
+    /// A file in two commits: Compare Versions of the log (G10).
+    pub fn of_versions(
+        old: &str,
+        new: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        let (old, new) = (Revision::Commit(old.into()), Revision::Commit(new.into()));
+        Self {
+            old_path,
+            ..Self::new(old, new, path)
         }
     }
 
@@ -250,6 +275,8 @@ mod tests {
             DiffKey::for_commit("src/a b.ts"),
             DiffKey::in_commit(id, "src/new.ts", Some("src/old name.ts".into())),
             DiffKey::in_commit(id, "src/x:y.ts", None),
+            DiffKey::of_several(id, "abc", "src/a.ts", None),
+            DiffKey::of_versions("abc", id, "src/new.ts", Some("src/old.ts".into())),
             DiffKey::files("/tmp/old name.ts", "src/new.ts"),
             DiffKey::text("On Disk", "src/new.ts"),
             DiffKey::texts("The first text", "100% the second"),

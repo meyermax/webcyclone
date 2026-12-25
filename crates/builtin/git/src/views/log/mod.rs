@@ -48,7 +48,7 @@ mod tree;
 pub use bar::{REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};
 pub use list::{LIST, author_key, commit_key, date_key, labels_key, subject_key};
-pub use panel::{COPY_ID, FILES, PANEL, file_key, panel_button_key};
+pub use panel::{COPY_ID, FILES, MORE_SELECTED, PANEL, file_key, message_key, panel_button_key};
 
 use branch_state::BranchState;
 use model::Model;
@@ -393,6 +393,17 @@ impl Log {
         Some(id.to_string())
     }
 
+    /// The selected commits when they are several, the newest first: what a command with the parameter `elements` gets
+    /// (G10).
+    pub(super) fn elements(&self) -> Vec<String> {
+        let model = self.model.borrow();
+        if model.count_selected() < 2 || self.place() == Spot::Branches {
+            return Vec::new();
+        }
+        let commits = model.selected_commits().into_iter();
+        commits.map(|id| id.to_string()).collect()
+    }
+
     // The commands.
 
     /// Does a command of the view on the main thread.
@@ -414,9 +425,12 @@ impl Log {
                     .for_each(|path| self.wish(Wish::Copy(path)));
             }
             COPY_REVISION => {
-                let id = self.model.borrow().selected_commit();
-                id.into_iter()
-                    .for_each(|id| self.wish(Wish::Copy(id.to_string())));
+                // Of several the oldest first, as `git cherry-pick` takes them (G10).
+                let ids = self.model.borrow().selected_commits().into_iter().rev();
+                let ids: Vec<String> = ids.map(|id| id.to_string()).collect();
+                if !ids.is_empty() {
+                    self.wish(Wish::Copy(ids.join(" ")));
+                }
             }
             _ => return Err(not_open(command)),
         }

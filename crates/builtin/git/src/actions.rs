@@ -834,6 +834,9 @@ impl PickListHandler for Git {
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
                         return items;
                     }
+                    if let Some(items) = self.compared_items(&list, context.as_deref()).await {
+                        return items;
+                    }
                     if let Some(items) = self.reset_items(&list, context.as_deref()) {
                         return Ok(items);
                     }

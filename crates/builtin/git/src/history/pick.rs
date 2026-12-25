@@ -137,7 +137,7 @@ pub(super) const NOTIFICATIONS: [(&str, &str, Severity); 9] = [
 ];
 
 /// The commits a command is about: every selected one, or the one.
-fn commits_of(arguments: &[Argument]) -> Vec<String> {
+pub(super) fn commits_of(arguments: &[Argument]) -> Vec<String> {
     let several = arguments.iter().find_map(|argument| match &argument.value {
         Value::Texts(all) if argument.name == ELEMENTS && !all.is_empty() => Some(all.clone()),
         _ => None,

@@ -893,6 +893,17 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the changes of files are thrown away",
         ASK,
     ),
+    // The lists of the files that differ (G10, docs/decisions/0197).
+    asks(
+        "git.log-compare-versions",
+        CHOOSE,
+        "git.versions-diff with `old`, `new` and `path`",
+    ),
+    asks(
+        "git.log-compare-local",
+        CHOOSE,
+        "git.branch-file-diff with `branch`, the commit, and `path`",
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",

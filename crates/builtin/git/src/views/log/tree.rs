@@ -3,8 +3,6 @@
 
 use std::collections::HashSet;
 
-use crate::log::ChangedFile;
-
 /// A row of the tree of the changed files (decision 50 of docs/plans/stage-6b.md): the root, a folder (several names
 /// joined when each has one folder and no file in it, as `src/components`) or a file, with how deep it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,9 +15,9 @@ pub(super) struct TreeRow {
     pub(super) folder: Option<(String, usize)>,
 }
 
-/// The rows of the tree of `files`: the root with every file, then in each folder its folders first, then its files,
+/// The rows of the tree of the files with these `paths`: the root with every file, then in each folder its folders first, then its files,
 /// each by name; a folder that has one folder and no file in it is one row with it (`docs/a/b`).
-pub(super) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
+pub(super) fn tree_of(paths: &[&str]) -> Vec<TreeRow> {
     #[derive(Default)]
     struct Node {
         directories: std::collections::BTreeMap<String, Node>,
@@ -62,8 +60,8 @@ pub(super) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
         }
     }
     let mut root = Node::default();
-    for (index, file) in files.iter().enumerate() {
-        let mut names: Vec<&str> = file.path.split('/').collect();
+    for (index, path) in paths.iter().enumerate() {
+        let mut names: Vec<&str> = path.split('/').collect();
         let name = names.pop().unwrap_or_default();
         let mut node = &mut root;
         for directory in names {
@@ -75,7 +73,7 @@ pub(super) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
         depth: 0,
         name: String::new(),
         file: None,
-        folder: Some((String::new(), files.len())),
+        folder: Some((String::new(), paths.len())),
     }];
     put(&mut rows, &root, "", 1);
     rows
@@ -106,15 +104,6 @@ pub(super) fn visible_rows(tree: &[TreeRow], collapsed: &HashSet<String>) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log::ChangeKind;
-
-    fn file(path: &str) -> ChangedFile {
-        ChangedFile {
-            kind: ChangeKind::Modified,
-            path: path.into(),
-            old_path: None,
-        }
-    }
 
     fn shown(rows: &[TreeRow], visible: &[usize]) -> Vec<String> {
         visible
@@ -135,11 +124,11 @@ mod tests {
     #[test]
     fn rs5_git6_ui26_the_files_of_a_commit_are_a_tree_with_counts() {
         let files = [
-            file("src/views/log.rs"),
-            file("README.md"),
-            file("src/lib.rs"),
-            file("src/views/mod.rs"),
-            file("docs/a/b/c.md"),
+            "src/views/log.rs",
+            "README.md",
+            "src/lib.rs",
+            "src/views/mod.rs",
+            "docs/a/b/c.md",
         ];
         let rows = tree_of(&files);
         let all: Vec<usize> = (0..rows.len()).collect();
@@ -158,7 +147,7 @@ mod tests {
             ]
         );
         // A later sibling splits a folder that was alone.
-        let files = [file("a/b/y.rs"), file("a/c/z.rs")];
+        let files = ["a/b/y.rs", "a/c/z.rs"];
         let rows = tree_of(&files);
         let all: Vec<usize> = (0..rows.len()).collect();
         assert_eq!(

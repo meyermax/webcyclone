@@ -10,10 +10,12 @@
 //! branch may go back to where it was, while nothing else moved it ([`Rewritten`]); the changes of the files are left in
 //! peace, or git refuses.
 //!
-//! - [`menu`]: the menu of a commit;
+//! - [`menu`]: the menu of a commit, and of several;
+//! - [`compare`]: Compare Versions and Compare with Local;
 //! - [`pick`]: Cherry-Pick and Revert Commit;
 //! - [`reset`]: Reset Current Branch to Here, Reset HEAD, Undo Commit, and the way back.
 
+pub mod compare;
 pub mod menu;
 pub mod pick;
 pub mod reset;
@@ -79,6 +81,9 @@ pub const GO_BACK: &str = "git.history-undo";
 
 /// Where the actions of a commit work: in the log, but not in the tree of the branches, whose element is a branch.
 pub const ON_A_COMMIT: &str = "tool-window == git.log && tool-window-tab == log && !git-branches";
+/// The same for what is done with one commit only (G10).
+pub const ON_ONE_COMMIT: &str =
+    "tool-window == git.log && tool-window-tab == log && !git-branches && !several-elements";
 
 const ELEMENT: &str = "element";
 const COMMIT: &str = "commit";
@@ -221,7 +226,7 @@ fn confirmation(id: &str, title: &str, text: &str, button: &str, command: &str) 
 
 pub(crate) fn contributions() -> Vec<Contribution> {
     let on_a_commit =
-        |id: &str, title: &str| command(id, title, Some(ON_A_COMMIT), &[(ELEMENT, false)]);
+        |id: &str, title: &str| command(id, title, Some(ON_ONE_COMMIT), &[(ELEMENT, false)]);
     let mut contributions = vec![
         on_a_commit(CHECKOUT, "commands.log-checkout-revision"),
         on_a_commit(NEW_BRANCH, "commands.log-new-branch"),
@@ -283,6 +288,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             REBASE_ONTO_CONFIRMED,
         ),
     ];
+    contributions.extend(compare::contributions());
     contributions.extend(pick::contributions());
     contributions.extend(reset::contributions());
     for (id, text_key, severity) in notifications() {
@@ -311,7 +317,9 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 /// What came of the actions, and what they need.
 fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity)> {
     let of_a_commit = NOTIFICATIONS.into_iter().chain(pick::NOTIFICATIONS);
-    of_a_commit.chain(reset::NOTIFICATIONS)
+    of_a_commit
+        .chain(reset::NOTIFICATIONS)
+        .chain(compare::NOTIFICATIONS)
 }
 
 const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
@@ -418,12 +426,16 @@ impl Git {
                     None => self.say("git.nothing-to-go-back"),
                 });
             }
+            compare::COMPARE_VERSIONS | compare::COMPARE_LOCAL | compare::VERSIONS_DIFF => ELEMENT,
             command if COMMIT_ACTIONS.contains(&command) => ELEMENT,
             command if reset::COMMANDS.contains(&command) => COMMIT,
             _ => return None,
         };
         if !self.repository_now().await {
             return Some(self.say("git.no-repository-branches"));
+        }
+        if let Some(done) = self.compare_command(command, arguments).await {
+            return Some(done);
         }
         // Before a name or an answer is asked: it would come to nothing.
         if !self.host.project.is_trusted() {

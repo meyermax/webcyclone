@@ -2,10 +2,10 @@
 //! of the branches and the tags of the commit in it, and the actions from the menu and from Find Action with what they
 //! ask.
 
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods, PhysicalInput, Runtime};
 use webcyclone_builtin_git::{
     branch_actions as actions,
-    history::{self, reset},
+    history::{self, compare, reset},
     log::commands::WINDOW,
     views::{branch_key, commit::MESSAGE, commit_key},
 };
@@ -73,6 +73,7 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         "Cherry-Pick (off)".into(),
         "—".into(),
         format!("Checkout Revision '{}'", &third[..8]),
+        "Compare with Local".into(),
         "—".into(),
         "Reset Current Branch to Here…".into(),
         "Revert Commit".into(),
@@ -94,11 +95,11 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         shown[3],
         format!("Checkout ▸ topic, Revision '{}'", &first[..8])
     );
-    assert_eq!(shown[8], "Rebase 'main' onto Selected Commit…");
+    assert_eq!(shown[9], "Rebase 'main' onto Selected Commit…");
     let of_topic =
         "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
-    assert!(shown[11].starts_with(of_topic), "{shown:?}");
-    assert!(shown[12].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+    assert!(shown[12].starts_with(of_topic), "{shown:?}");
+    assert!(shown[13].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
 }
 
 /// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of
@@ -233,4 +234,80 @@ fn g9_undo_and_reset_in_the_window() {
     answer(&mut rt, "Reset");
     wait_for(&mut rt, "the reset", |_| id(&project, "main") == shared);
     assert!(!project.root().join("src/three.ts").exists());
+}
+
+/// Whether Find Action has the command, and not gray.
+fn is_offered(rt: &mut Runtime<State>, title: &str) -> bool {
+    rt.update(|s, tx| palettes::open_palette(s, Kind::FindAction, tx));
+    settle(rt, 2);
+    type_text(rt, title);
+    settle(rt, 2);
+    let mut rows = rt.state.palettes.open.iter().flat_map(|open| &open.rows);
+    let is_offered = rows.any(|row| row.label == title && row.available);
+    press(rt, Key::Escape, Mods::NONE);
+    settle(rt, 3);
+    is_offered
+}
+
+/// G10, GT-73, GT-100: with Cmd a second commit is selected; the menu and Find Action have what is done with both, and
+/// Compare Versions shows the files that differ in them.
+#[test]
+fn g10_two_commits_are_compared_in_the_window() {
+    const NEW_TAG: &str = "New Tag on Selected Commit…";
+    let project = repository();
+    let mut rt = started(&project);
+    select(&mut rt, "Three files");
+    assert!(is_offered(&mut rt, NEW_TAG));
+    assert!(!is_offered(&mut rt, "Compare Selected Commits"));
+    let also = match cfg!(target_os = "macos") {
+        true => Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+        false => Mods {
+            ctrl: true,
+            ..Mods::NONE
+        },
+    };
+    rt.physical_input(PhysicalInput::Modifiers(also));
+    select(&mut rt, "third");
+    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    assert!(!is_offered(&mut rt, NEW_TAG), "of one commit");
+    let lines = menu_of(&mut rt, "Three files");
+    let expected = [
+        "Copy Revision Numbers",
+        "Cherry-Pick",
+        "—",
+        "Compare Versions",
+        "—",
+        "Revert Commits",
+    ];
+    assert_eq!(shown_in_menu(&lines), expected);
+    click(&mut rt, &menu_item_key(WINDOW, compare::COMPARE_VERSIONS));
+    let files = dialog(&mut rt, Kind::PickList, "Differences of Two Commits");
+    assert_eq!(files, ["src/three.ts"]);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 3);
+    find_action(&mut rt, "Compare Selected Commits");
+    dialog(&mut rt, Kind::PickList, "Differences of Two Commits");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_until(&mut rt, "the difference", |s| s.palettes.open.is_none());
+}
+
+/// G10, GT-100: the keys of Compare Versions work with two commits selected, and with a file of a commit they are the ones
+/// of its difference as before.
+#[cfg(target_os = "macos")]
+#[test]
+fn g10_gt100_the_keys_of_compare_versions() {
+    let project = repository();
+    let mut rt = started(&project);
+    select(&mut rt, "Three files");
+    let shift = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Up, shift);
+    settle(&mut rt, 3);
+    crate::kit::command_key(&mut rt, 'd', false, false);
+    dialog(&mut rt, Kind::PickList, "Differences of Two Commits");
 }

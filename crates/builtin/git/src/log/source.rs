@@ -6,7 +6,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 use webcyclone_plugin_api::{BoxFuture, commands::Argument};
 
 use super::{
-    ChangedFile, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading, References,
+    Combined, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading, References,
     details, history,
 };
 use crate::{Git, diff::DiffKey, worker};
@@ -106,9 +106,23 @@ impl LogSource for GitLog {
         &self.0.log
     }
 
-    fn open_diff(&self, commit: ObjectId, file: &ChangedFile) {
-        let key = DiffKey::in_commit(&commit.to_string(), &file.path, file.old_path.clone());
-        let _ = self.0.open_diff(&key, true);
+    fn open_diff(&self, files: &[Combined], at: usize) {
+        let key = |combined: &Combined| {
+            let file = &combined.file;
+            let (oldest, newest) = (combined.oldest.to_string(), combined.newest.to_string());
+            DiffKey::of_several(&oldest, &newest, &file.path, file.old_path.clone())
+        };
+        let Some(file) = files.get(at) else {
+            return;
+        };
+        // The list of the files of one commit is found by the commit.
+        let first = &files[0];
+        let is_one = |file: &Combined| (file.oldest, file.newest) == (first.newest, first.newest);
+        self.0.log.set_compared(match files.iter().all(is_one) {
+            true => Vec::new(),
+            false => files.iter().map(key).collect(),
+        });
+        let _ = self.0.open_diff(&key(file), true);
     }
 
     fn branches(&self) -> BoxFuture<'static, Option<Result<crate::branch_tree::Listing, String>>> {

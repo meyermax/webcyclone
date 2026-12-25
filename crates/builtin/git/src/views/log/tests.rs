@@ -23,8 +23,8 @@ use crate::{
     console::Console,
     history,
     log::{
-        ChangeKind, ChangedFile, Commit, Date, DateFilter, Details, Fed, Feed, Filter, Label,
-        LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
+        ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
+        Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
         commands::{
             self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
             RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
@@ -108,6 +108,16 @@ struct Fake {
     jumped: Mutex<Vec<String>>,
     kept: Mutex<HashMap<String, String>>,
     parents: Mutex<usize>,
+    /// The commits that have a message and files of their own, by their numbers.
+    own: Mutex<HashMap<u32, (String, Vec<ChangedFile>)>>,
+    /// The commits whose details were read, one after the other.
+    read: Mutex<Vec<u32>>,
+}
+
+/// The number of a commit of the test.
+fn number(id: &ObjectId) -> u32 {
+    let bytes = id.as_bytes();
+    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
 impl Fake {
@@ -123,7 +133,20 @@ impl Fake {
             jumped: Mutex::default(),
             kept: Mutex::default(),
             parents: Mutex::new(1),
+            own: Mutex::default(),
+            read: Mutex::default(),
         })
+    }
+
+    /// The commit has this message and changes these files.
+    fn commit_has(&self, commit: u32, message: &str, files: &[(ChangeKind, &str)]) {
+        let files = files.iter().map(|(kind, path)| ChangedFile {
+            kind: *kind,
+            path: (*path).to_owned(),
+            old_path: None,
+        });
+        let own = (message.to_owned(), files.collect());
+        self.own.lock().unwrap().insert(commit, own);
     }
 
     fn readings(&self) -> usize {
@@ -213,6 +236,12 @@ impl LogSource for Fake {
         if self.deleted.load(Ordering::SeqCst) {
             files.push(file(ChangeKind::Deleted, "gone.ts", None));
         }
+        let mut message = format!("Message of {}\n\nMore", commit.to_hex_with_len(6));
+        let own = self.own.lock().unwrap().get(&number(&commit)).cloned();
+        if let Some(own) = own {
+            (message, files) = own;
+        }
+        self.read.lock().unwrap().push(number(&commit));
         Box::pin(async move {
             Ok(Details {
                 id: commit,
@@ -221,7 +250,7 @@ impl LogSource for Fake {
                 email: "anna@example.org".into(),
                 time: 1_700_000_000,
                 committer: None,
-                message: format!("Message of {}\n\nMore", commit.to_hex_with_len(6)),
+                message,
                 files,
             })
         })
@@ -231,8 +260,16 @@ impl LogSource for Fake {
         &self.state
     }
 
-    fn open_diff(&self, commit: ObjectId, file: &ChangedFile) {
-        let opened = format!("{} {}", commit.to_hex_with_len(6), file.path);
+    fn open_diff(&self, files: &[Combined], at: usize) {
+        let Combined {
+            file,
+            oldest,
+            newest,
+        } = &files[at];
+        let mut opened = format!("{} {}", newest.to_hex_with_len(6), file.path);
+        if oldest != newest {
+            opened = format!("{}..{} {}", number(oldest), number(newest), file.path);
+        }
         self.opened.lock().unwrap().push(opened);
     }
 
@@ -418,6 +455,37 @@ impl Opened {
 
     fn element(&self) -> Option<String> {
         self.rt.state.view.element()
+    }
+
+    /// The rows of the selected commits that are drawn (G10).
+    fn all_selected(&self) -> Vec<usize> {
+        let keys = rows_of(&self.rt, LIST)
+            .into_iter()
+            .filter_map(|row| row.key);
+        let selected = keys.filter(|key| is_selected(&self.rt, key));
+        let rows = selected.filter_map(|key| key.strip_prefix("git-log-commit-")?.parse().ok());
+        rows.collect()
+    }
+
+    /// The commit that a command of one gets, and the ones that a command of several gets, by their numbers.
+    fn chosen(&self) -> (Option<u32>, Vec<u32>) {
+        let several = self.rt.state.view.elements().into_iter();
+        let several = several.map(|id| number(&ObjectId::from_hex(id.as_bytes()).unwrap()));
+        let one = self.selected_commit();
+        (one.map(|id| number(&id)), several.collect())
+    }
+
+    /// A press on a commit with modifiers held.
+    fn press_with(&mut self, mods: Mods, row: usize) {
+        self.rt.physical_input(PhysicalInput::Modifiers(mods));
+        self.click(&commit_key(row));
+        let none = PhysicalInput::Modifiers(Mods::default());
+        self.rt.physical_input(none);
+    }
+
+    fn press_shift(&mut self, key: Key) {
+        self.rt.key(KeyEvent { key, mods: SHIFT });
+        self.settle();
     }
 
     fn selected_commit(&self) -> Option<ObjectId> {
@@ -1150,6 +1218,7 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
         COPY_REVISION,
         history::pick::CHERRY_PICK,
         history::CHECKOUT,
+        history::compare::COMPARE_LOCAL,
         history::reset::RESET_TO_HERE,
         history::pick::REVERT,
         history::REBASE_ONTO,
@@ -2048,10 +2117,6 @@ fn rs5_git6_the_list_leaves_the_keys_of_the_keymap() {
             alt: true,
             ..Mods::default()
         },
-        Mods {
-            shift: true,
-            ..Mods::default()
-        },
     ] {
         window.rt.key(KeyEvent {
             key: Key::Down,
@@ -2060,4 +2125,225 @@ fn rs5_git6_the_list_leaves_the_keys_of_the_keymap() {
         window.settle();
         assert_eq!(window.selected(), Some(0), "{mods:?}");
     }
+}
+
+const SHIFT: Mods = Mods {
+    shift: true,
+    ..Mods::NONE
+};
+
+/// Cmd, or Ctrl on Windows and Linux.
+fn also() -> Mods {
+    match cfg!(target_os = "macos") {
+        true => Mods {
+            cmd: true,
+            ..Mods::NONE
+        },
+        false => Mods {
+            ctrl: true,
+            ..Mods::NONE
+        },
+    }
+}
+
+/// G10, GT-73: a press with Cmd adds a commit or takes it out, with Shift everything from the last one that was chosen
+/// without it; Shift with an arrow goes on by a row. A press and an arrow alone select one again. The commands of one
+/// commit get the one that leads, the others get all of them from the top down.
+#[test]
+fn g10_gt73_the_pointer_and_the_keys_select_several_commits() {
+    let mut window = open_with(20, (1200., 700.), false);
+    window.click(&commit_key(2));
+    assert_eq!(window.chosen(), (Some(2), Vec::new()));
+    window.press_with(also(), 5);
+    assert_eq!(window.all_selected(), [2, 5]);
+    assert_eq!(window.chosen(), (Some(5), vec![2, 5]));
+    window.press_with(also(), 3);
+    assert_eq!(window.chosen(), (Some(3), vec![2, 3, 5]));
+    assert_eq!(window.focused().as_deref(), Some(LIST), "not a double one");
+    window.press_with(also(), 5);
+    assert_eq!(window.chosen(), (Some(3), vec![2, 3]), "the lead stays");
+    window.press_with(also(), 3);
+    assert_eq!(window.all_selected(), [2]);
+    assert_eq!(window.chosen(), (Some(2), Vec::new()));
+    window.press_with(also(), 2);
+    assert_eq!(window.all_selected(), [2], "the only one stays");
+
+    window.click(&commit_key(4));
+    window.press_with(SHIFT, 7);
+    assert_eq!(window.chosen(), (Some(7), vec![4, 5, 6, 7]));
+    window.press_with(SHIFT, 2);
+    assert_eq!(window.chosen(), (Some(2), vec![2, 3, 4]));
+    window.press_shift(Key::Down);
+    assert_eq!(window.chosen(), (Some(3), vec![3, 4]));
+    window.press_shift(Key::End);
+    assert_eq!(window.chosen(), (Some(19), (4..20).collect()));
+    window.press_shift(Key::Home);
+    assert_eq!(window.chosen(), (Some(0), (0..5).collect()));
+    window.press_shift(Key::Enter);
+    assert_eq!(window.focused().as_deref(), Some(LIST));
+    window.press(&[Key::Down]);
+    assert_eq!(window.all_selected(), [1]);
+
+    // The branch of the tree is one.
+    window.press_shift(Key::Down);
+    window.click(&branch_key(MAIN));
+    assert!(window.rt.state.view.elements().is_empty());
+    assert_eq!(window.all_selected(), [1, 2], "they stay selected");
+}
+
+/// G10, GT-73: the panel has the files of all the selected commits as one tree and the message of each; a file opens its
+/// difference from the first of them that changed it to the last. One more commit reads only itself.
+#[test]
+fn g10_gt73_the_panel_of_several_commits() {
+    use ChangeKind::{Added, Deleted, Modified};
+    let mut window = open_with(20, (1200., 700.), false);
+    let source = window.source.clone();
+    source.commit_has(
+        2,
+        "The second",
+        &[(Added, "new.ts"), (Modified, "src/a.ts")],
+    );
+    source.commit_has(
+        5,
+        "The fifth",
+        &[(Modified, "b.ts"), (Modified, "src/a.ts")],
+    );
+    source.commit_has(6, "The sixth", &[(Added, "b.ts"), (Deleted, "gone.ts")]);
+    window.click(&commit_key(2));
+    source.read.lock().unwrap().clear();
+    window.press_with(also(), 5);
+    let files = [
+        "v work 3 files",
+        "  v src 1 file",
+        "    a.ts",
+        "  b.ts",
+        "  new.ts",
+    ];
+    assert_eq!(window.tree(FILES), files);
+    let message = |window: &Opened, index| element(&window.rt, &message_key(index)).text;
+    assert_eq!(message(&window, 0).as_deref(), Some("The second"));
+    assert_eq!(message(&window, 1).as_deref(), Some("The fifth"));
+    assert!(found(&window.rt, COPY_ID).is_none(), "the menu has it");
+    assert!(found(&window.rt, MORE_SELECTED).is_none());
+    run(&mut window.rt, SHOW_DIFF);
+    double_click(&mut window.rt, &file_key(3));
+    let opened = std::mem::take(&mut *source.opened.lock().unwrap());
+    assert_eq!(opened.len(), 2, "{opened:?}");
+    assert_eq!(opened[0], "5..2 src/a.ts");
+    assert!(
+        opened[1].ends_with(" b.ts") && !opened[1].contains(".."),
+        "{opened:?}"
+    );
+
+    window.press_with(SHIFT, 6);
+    assert_eq!(window.chosen(), (Some(6), vec![5, 6]));
+    let files = [
+        "v work 3 files",
+        "  v src 1 file",
+        "    a.ts",
+        "  b.ts",
+        "  gone.ts",
+    ];
+    assert_eq!(window.tree(FILES), files);
+    let spoken = |row| label(&window.rt, &file_key(row)).unwrap();
+    assert_eq!(spoken(3), "b.ts, added", "added first, then changed");
+    assert_eq!(*source.read.lock().unwrap(), [5, 6], "each of them once");
+}
+
+/// G10, GT-73: of many selected commits the panel reads the newest ones and says so.
+#[test]
+fn g10_gt73_the_panel_of_too_many_commits() {
+    let mut window = open_with(80, (1200., 700.), false);
+    window.source.read.lock().unwrap().clear();
+    window.press_shift(Key::End);
+    assert_eq!(window.chosen().1.len(), 80);
+    let words = element(&window.rt, MORE_SELECTED).text;
+    let expected = "The last 50 of 80 selected commits are here";
+    assert_eq!(words.as_deref(), Some(expected));
+    let read = window.source.read.lock().unwrap().clone();
+    assert_eq!(read, (1..50).collect::<Vec<_>>());
+    // Fewer of them, the same commits in the panel: nothing is read, and the words follow.
+    window.press_shift(Key::Up);
+    let words = element(&window.rt, MORE_SELECTED).text;
+    let expected = "The last 50 of 79 selected commits are here";
+    assert_eq!(words.as_deref(), Some(expected));
+    assert_eq!(window.source.read.lock().unwrap().len(), read.len());
+}
+
+/// G10, GT-73: the log that is read again has the same commits selected, once all of them came; another filter selects
+/// one.
+#[test]
+fn g10_gt73_the_selected_commits_stay_when_the_log_is_read_again() {
+    let source = Fake::new();
+    *source.refs.lock().unwrap() = refs(1);
+    let mut window = open(&source);
+    source.give_all(1, 31);
+    window.settle();
+    window.click(&commit_key(1));
+    window.press_with(also(), 9);
+    window.press_with(also(), 3);
+    assert_eq!(window.chosen(), (Some(4), vec![2, 4, 10]));
+    // A new commit on top.
+    *source.refs.lock().unwrap() = refs(0);
+    source.state.repository_changed();
+    window.settle();
+    source.start(refs(0));
+    let mut given = parts(0, 31, 6).into_iter();
+    source.give(Fed::Part(given.next().unwrap()));
+    window.settle();
+    assert_eq!(
+        window.all_selected(),
+        [1, 3, 9],
+        "one of them did not come yet"
+    );
+    source.give_parts(given);
+    source.done();
+    window.settle();
+    assert_eq!(window.all_selected(), [2, 4, 10]);
+    assert_eq!(window.chosen(), (Some(4), vec![2, 4, 10]));
+    window.press_shift(Key::Down);
+    assert_eq!(
+        window.chosen(),
+        (Some(5), vec![4, 5]),
+        "from the one that leads"
+    );
+
+    source.state.set_author(Some("Анна".into()));
+    window.settle();
+    source.start(refs(0));
+    source.give(Fed::Part(flat(0, 20)));
+    source.done();
+    window.settle();
+    assert_eq!(window.chosen(), (Some(5), Vec::new()));
+}
+
+/// G10, GT-73, GT-100: the right button on one of the selected commits opens the menu of all of them, on another commit
+/// the menu of that one; Copy Revision Numbers copies them the oldest first.
+#[test]
+fn g10_the_menu_and_the_numbers_of_several_commits() {
+    let mut window = open_with(20, (1200., 700.), false);
+    let menu = |window: &mut Opened, row: usize| {
+        right_click(&mut window.rt, &commit_key(row));
+        window.settle();
+        let items = window.host.take_menu().into_iter();
+        items.collect::<Vec<(String, bool)>>()
+    };
+    let several = |compares: bool| {
+        [
+            (COPY_REVISION.to_owned(), true),
+            (history::pick::CHERRY_PICK.to_owned(), true),
+            (history::compare::COMPARE_VERSIONS.to_owned(), compares),
+            (history::pick::REVERT.to_owned(), true),
+        ]
+    };
+    window.click(&commit_key(2));
+    window.press_with(also(), 5);
+    assert_eq!(menu(&mut window, 2), several(true));
+    assert_eq!(window.chosen(), (Some(5), vec![2, 5]));
+    let copied = run_and_take(&mut window, COPY_REVISION);
+    assert_eq!(copied, Some(format!("{} {}", id(5), id(2))));
+    window.press_with(also(), 8);
+    assert_eq!(menu(&mut window, 5), several(false));
+    assert!(menu(&mut window, 6).len() > 4);
+    assert_eq!(window.all_selected(), [6]);
 }

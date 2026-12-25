@@ -9,6 +9,7 @@ mod blame;
 mod branch_tree;
 mod branching;
 mod commit;
+mod compare;
 mod diff;
 mod history;
 mod history_changes;

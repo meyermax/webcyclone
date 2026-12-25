@@ -1,4 +1,5 @@
-//! The panel of the selected commit (GIT-6, UI-26, docs/decisions/0151, 0167): its bar — Show Diff, Expand All, Collapse
+//! The panel of the selected commit, or of several (G10, docs/decisions/0197): the files of all of them as one tree, and
+//! the message of each under it (GIT-6, UI-26, docs/decisions/0151, 0167): its bar — Show Diff, Expand All, Collapse
 //! All —, the changed files as a tree in the colors of their kinds, and under them the message, the author, the
 //! committer when it is another one, what a merge is compared with, and the id with Copy.
 //!
@@ -8,7 +9,7 @@
 
 use std::rc::Rc;
 
-use rune::{El, Key, KeyEvent, PointerHandler, ScrollSpec, Tx, TxHandler, col, row, text};
+use rune::{El, Key, KeyEvent, PointerHandler, ScrollSpec, Tx, TxHandler, col, el, row, text};
 use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
     texts::Message,
@@ -26,7 +27,7 @@ use super::{
     write_date,
 };
 use crate::log::{
-    ChangeKind,
+    ChangeKind, Details, Zone,
     commands::{
         COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FILE_SELECTED, FILES_KEY,
         JUMP_TO_SOURCE, SHOW_DIFF,
@@ -37,6 +38,8 @@ use crate::log::{
 pub const PANEL: &str = "git-log-panel";
 /// The key of the tree of its files: it takes the focus.
 pub const FILES: &str = "git-log-files";
+/// The key of the words that not all of the selected commits are shown.
+pub const MORE_SELECTED: &str = "git-log-more-selected";
 /// The key of the button Copy beside the id.
 pub const COPY_ID: &str = "git-log-copy-id";
 
@@ -61,6 +64,14 @@ const FILE: Form = Form {
     picture: 14.,
     gap: 4.,
 };
+
+/// The key of the message of a selected commit, by its place among them from the newest one.
+pub fn message_key(index: usize) -> String {
+    match index {
+        0 => "git-log-message".to_owned(),
+        _ => format!("git-log-message-{index}"),
+    }
+}
 
 /// How much of the height of the panel the message and what is under it get at most.
 const WORDS: f32 = 0.45;
@@ -237,7 +248,8 @@ fn file(log: &Rc<Log>, index: usize, focused: bool, given: &Given, look: &Look) 
             }),
         });
     }
-    if let Some(changed) = line.file.and_then(|file| shown.details.files.get(file)) {
+    if let Some(changed) = line.file.and_then(|file| shown.files.get(file)) {
+        let changed = &changed.file;
         let (role, spoken) = match changed.kind {
             ChangeKind::Added => (ColorRole::VcsAdded, "log.change.added"),
             ChangeKind::Modified => (ColorRole::VcsModified, "log.change.modified"),
@@ -293,14 +305,18 @@ fn menu(log: &Log) -> Vec<MenuLine> {
     ]
 }
 
-/// The message of the commit and who made it, under its files.
-fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
-    let details = &shown.details;
-    let zone = &log.model.borrow().zone;
+/// The message of a commit and who made it.
+fn about(
+    index: usize,
+    details: &Details,
+    zone: Option<&Zone>,
+    given: &Given,
+    look: &Look,
+) -> Vec<El> {
     let author = Message::new("log.author")
         .with("author", details.author.as_str())
         .with("email", details.email.as_str())
-        .with("date", write_date(details.time, zone.as_ref(), given, None));
+        .with("date", write_date(details.time, zone, given, None));
     let mut lines = vec![given.message(&author)];
     if let Some(committer) = &details.committer {
         let committer = Message::new("log.committer").with("committer", committer.as_str());
@@ -310,6 +326,69 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
         let parents = details.parents.len().to_string();
         lines.push(given.message(&Message::new("log.merge").with("count", parents)));
     }
+    let message = text(details.message.clone())
+        .key(message_key(index))
+        .color(look.text())
+        .w_full()
+        .wrap()
+        .selectable(true);
+    let lines = lines.into_iter().map(|line| {
+        let line = text(line).color(look.muted()).w_full();
+        line.wrap().selectable(true)
+    });
+    std::iter::once(message).chain(lines).collect()
+}
+
+/// The id of a commit; a narrow panel cuts it.
+fn id_of(details: &Details, look: &Look) -> El {
+    text(details.id.to_string())
+        .font(rune::TextStyle::new(SMALL_TEXT, 400.).mono())
+        .color(look.muted())
+        .truncate()
+        .min_w(0.)
+        .shrink()
+}
+
+/// What is under the files: the message of the commit, or of each of the selected ones.
+fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
+    let model = log.model.borrow();
+    let words = col()
+        .key("git-log-words")
+        .w_full()
+        .max_h_frac(WORDS)
+        .shrink_by(0.)
+        .padding(8.)
+        .gap(4.)
+        .border_sides([1., 0., 0., 0.], look.border())
+        .scroll(ScrollSpec::default());
+    let zone = model.zone.as_ref();
+    let words = match shown.commits.as_slice() {
+        [details] => words
+            .children(about(0, details, zone, given, look))
+            .child(id_with_copy(log, given, details, look)),
+        several => {
+            let commits = several.iter().enumerate().flat_map(|(index, details)| {
+                let line =
+                    (index > 0).then(|| el().w_full().h(1.).shrink_by(0.).fill(look.border()));
+                let words = about(index, details, zone, given, look);
+                line.into_iter().chain(words).chain([id_of(details, look)])
+            });
+            let count = model.count_selected();
+            let more = (count > several.len()).then(|| {
+                let more = Message::new("log.more-selected")
+                    .with("shown", several.len().to_string())
+                    .with("count", count.to_string());
+                let more = text(given.message(&more)).key(MORE_SELECTED);
+                more.role("status").color(look.muted()).w_full().wrap()
+            });
+            words.children(more).children(commits)
+        }
+    };
+    given.scroll_bar(words, false, look)
+}
+
+/// The id of the only commit with Copy beside it, which has the whole of it.
+fn id_with_copy(log: &Rc<Log>, given: &Given, details: &Details, look: &Look) -> El {
     let copy_title = given.text("commands.log-copy-revision");
     let copy = row()
         .key(COPY_ID)
@@ -327,43 +406,12 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
         .hover(look.hover())
         .child(small(given.text("log.copy-id"), look.text()).nowrap())
         .on_press(log.command(COPY_REVISION, None));
-    // In a narrow panel the id is cut, and Copy beside it, which has the whole of it, stays.
-    let id = text(details.id.to_string())
-        .font(rune::TextStyle::new(SMALL_TEXT, 400.).mono())
-        .color(look.muted())
-        .truncate()
+    row()
+        .w_full()
         .min_w(0.)
-        .shrink();
-    let message = text(details.message.clone())
-        .key("git-log-message")
-        .color(look.text())
-        .w_full()
-        .wrap()
-        .selectable(true);
-    let lines = lines.into_iter().map(|line| {
-        let line = text(line).color(look.muted()).w_full();
-        line.wrap().selectable(true)
-    });
-    let words = col()
-        .key("git-log-words")
-        .w_full()
-        .max_h_frac(WORDS)
         .shrink_by(0.)
-        .padding(8.)
         .gap(4.)
-        .border_sides([1., 0., 0., 0.], look.border())
-        .scroll(ScrollSpec::default())
-        .child(message)
-        .children(lines)
-        .child(
-            row()
-                .w_full()
-                .min_w(0.)
-                .shrink_by(0.)
-                .gap(4.)
-                .center_y()
-                .child(id)
-                .child(copy),
-        );
-    given.scroll_bar(words, false, look)
+        .center_y()
+        .child(id_of(details, look))
+        .child(copy)
 }

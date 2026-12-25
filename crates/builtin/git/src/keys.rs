@@ -126,6 +126,8 @@ const IN_THE_LOG: &str =
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
+/// Several commits selected in the log (G10); a file of theirs has Show Diff under the same keys.
+const ON_COMMITS_OF_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log && several-elements && !git-log-file && !git-branches && !editor && !view";
 
 /// The shortcuts of a command.
 pub(crate) struct Keys {
@@ -153,7 +155,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 28] = [
+pub(crate) const KEYS: [Keys; 29] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -340,6 +342,14 @@ pub(crate) const KEYS: [Keys; 28] = [
         &["cmd-d"],
         &["ctrl-d"],
         Some(ON_A_FILE_OF_THE_LOG),
+    ),
+    // Compare Versions of two selected commits (G10): the keys of Show Diff there.
+    keys(
+        history::compare::COMPARE_VERSIONS,
+        "vcs.log.changes.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(ON_COMMITS_OF_THE_LOG),
     ),
     keys(
         log::COPY_REVISION,

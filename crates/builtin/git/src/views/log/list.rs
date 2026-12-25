@@ -140,30 +140,67 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
 }
 
 fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
         return false;
     }
     let mut model = log.model.borrow_mut();
     let page = model.list.page();
-    match &event.key {
-        Key::Up => model.move_by(-1),
-        Key::Down => model.move_by(1),
-        Key::PageUp => model.move_by(-page),
-        Key::PageDown => model.move_by(page),
-        Key::Home => model.choose(0),
-        Key::End => model.choose(usize::MAX),
-        Key::Right | Key::Enter => {
+    let from = model.selected.unwrap_or(0);
+    let row = match &event.key {
+        Key::Up => from.saturating_sub(1),
+        Key::Down => from + 1,
+        Key::PageUp => from.saturating_add_signed(-page),
+        Key::PageDown => from.saturating_add_signed(page),
+        Key::Home => 0,
+        Key::End => usize::MAX,
+        Key::Right | Key::Enter if !event.mods.shift => {
             drop(model);
             log.go_to(Spot::Files, tx);
+            return true;
         }
         _ => return false,
+    };
+    match event.mods.shift {
+        true => model.choose_up_to(row),
+        false => model.choose(row),
     }
     true
 }
 
-/// The menu of the selected commit (G8, docs/decisions/0197).
+/// A press on a commit: with Cmd (Ctrl on Windows and Linux) it joins the selected ones or leaves them, with Shift
+/// everything up to it is selected (G10).
+fn on_press(log: &Log, index: usize, tx: &mut Tx) {
+    let mods = tx.mods();
+    let is_also = match cfg!(target_os = "macos") {
+        true => mods.cmd,
+        false => mods.ctrl,
+    };
+    let mut model = log.model.borrow_mut();
+    match (mods.shift, is_also) {
+        (true, _) => model.choose_up_to(index),
+        (false, true) => model.choose_also(index),
+        (false, false) => model.choose(index),
+    }
+    drop(model);
+    // Twice: on to the files of the commit.
+    let is_twice = tx.press_clicks() == 2 && !mods.shift && !is_also;
+    log.go_to(
+        match is_twice {
+            true => Spot::Files,
+            false => Spot::Commits,
+        },
+        tx,
+    );
+}
+
+/// The menu of the selected commit (G8, docs/decisions/0197), or of the selected ones (G10).
 fn menu(log: &Log) -> Vec<MenuLine> {
     let model = log.model.borrow();
+    let count = model.count_selected();
+    if count > 1 {
+        let lines = menu::menu_of_several(count, model.has_merge());
+        return in_words(lines, &log.given.borrow());
+    }
     let Some(id) = model.selected_commit() else {
         return Vec::new();
     };
@@ -173,7 +210,7 @@ fn menu(log: &Log) -> Vec<MenuLine> {
         labels: model.rows.labels(&id),
         current: refs.current(),
         is_head: model.rows.is_head(&id),
-        is_merge: model.is_merge(),
+        is_merge: model.has_merge(),
     });
     in_words(lines, &log.given.borrow())
 }
@@ -222,7 +259,7 @@ impl Drawing {
         let Some(commit) = model.rows.commits.get(index) else {
             return el().h(COMMIT_ROW);
         };
-        let selected = model.selected == Some(index);
+        let selected = model.is_selected(index);
         let author = model.rows.author(commit).to_owned();
         let date = write_date(commit.time, model.zone.as_ref(), &self.given, self.today);
         let labels = model.rows.labels(&commit.id);
@@ -297,18 +334,15 @@ impl Drawing {
             .label(self.given.message(&spoken))
             .says_selected(selected)
             .on_press(TxHandler::any(move |tx: &mut Tx| {
-                press.model.borrow_mut().choose(index);
-                // Twice: on to the files of the commit.
-                press.go_to(
-                    match tx.press_clicks() {
-                        2 => Spot::Files,
-                        _ => Spot::Commits,
-                    },
-                    tx,
-                );
+                on_press(&press, index, tx);
             }))
             .on_secondary_press_local_handler(PointerHandler::any(move |press, tx: &mut Tx| {
-                menu_log.model.borrow_mut().choose(index);
+                // On one of several selected commits the menu is about all of them.
+                let mut model = menu_log.model.borrow_mut();
+                if model.count_selected() < 2 || !model.is_selected(index) {
+                    model.choose(index);
+                }
+                drop(model);
                 let at = press.window();
                 menu_log.open_menu(Spot::Commits, (at.x, at.y), menu(&menu_log), tx);
             }))

@@ -16,6 +16,7 @@ pub mod graph;
 pub mod history;
 pub mod paths;
 pub mod search;
+pub mod several;
 pub(crate) mod source;
 
 use std::{
@@ -36,6 +37,9 @@ use webcyclone_plugin_api::BoxFuture;
 
 pub use details::{ChangeKind, ChangedFile, Details};
 use graph::Graph;
+pub use several::Combined;
+
+use crate::diff::DiffKey;
 
 /// The log as the plugin reads it, for the window and the tests.
 pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
@@ -284,8 +288,9 @@ pub trait LogSource: Send + Sync {
     /// What the commands of the plugin tell the view.
     fn state(&self) -> &Arc<LogState>;
 
-    /// Opens the difference of a file of a commit against its first parent, with the focus.
-    fn open_diff(&self, commit: ObjectId, file: &ChangedFile);
+    /// Opens the difference of the file `at` of the files that the window shows, with the focus: from the first parent of
+    /// the oldest commit that changed it to the newest one.
+    fn open_diff(&self, files: &[Combined], at: usize);
 
     /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository, in the editor.
     fn jump_to_source(&self, _path: &str) {}
@@ -425,6 +430,8 @@ struct StateInner {
     authors: Vec<String>,
     /// What a command asked of the tree of the branches (UI-24), and when.
     tree: Option<(u64, TreeRequest)>,
+    /// The files of several selected commits, as the window had them when a difference of one was opened (G10).
+    compared: Vec<DiffKey>,
     wakers: Vec<Waker>,
 }
 
@@ -593,6 +600,17 @@ impl LogState {
     /// Asks the tree of the branches to do something (UI-24): it does it when it is open, or when it opens.
     pub fn tree(&self, request: TreeRequest) {
         self.bump(|inner, generation| inner.tree = Some((generation, request)));
+    }
+
+    /// The files that a difference of several commits goes through, one after the other (G10).
+    pub fn set_compared(&self, files: Vec<DiffKey>) {
+        self.lock().compared = files;
+    }
+
+    /// The files opened with this one; `None` when others were opened since.
+    pub fn compared_with(&self, key: &DiffKey) -> Option<Vec<DiffKey>> {
+        let inner = self.lock();
+        inner.compared.contains(key).then(|| inner.compared.clone())
     }
 
     /// The authors the list of the filter offers.

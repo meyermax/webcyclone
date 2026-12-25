@@ -1,10 +1,11 @@
 //! The menu of a commit of the log (G8, docs/decisions/0197), without the screen: what may be done with it, and the menus
-//! of the branches and the tags that point at it.
+//! of the branches and the tags that point at it; and the menu of several commits (G10).
 
 use webcyclone_plugin_api::texts::Message;
 
 use super::{
     CHECKOUT, NEW_BRANCH, NEW_TAG, PUSH_UP_TO, REBASE_ONTO,
+    compare::{COMPARE_LOCAL, COMPARE_VERSIONS},
     pick::{CHERRY_PICK, REVERT},
     reset::{RESET_TO_HERE, UNDO_COMMIT},
     shown,
@@ -134,11 +135,40 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
             item(COPY_REVISION, "commands.log-copy-revision"),
             of_changes(item(CHERRY_PICK, "history.menu.cherry-pick"), place.is_head),
         ],
-        vec![checkout(place, &branches)],
+        vec![
+            checkout(place, &branches),
+            item(COMPARE_LOCAL, "history.menu.compare-local"),
+        ],
         changes,
         history,
         marks,
     ];
+    joined(groups)
+}
+
+/// The menu of several selected commits (G10): only what is done with all of them. `has_merge`: one of them is a merge.
+pub fn menu_of_several(count: usize, has_merge: bool) -> Vec<Line> {
+    let item = |command: &'static str, key: &str, available: bool| Line::Item {
+        command,
+        message: Message::new(key),
+        available,
+    };
+    joined([
+        vec![
+            item(COPY_REVISION, "history.menu.copy-revisions", true),
+            item(CHERRY_PICK, "history.menu.cherry-pick", !has_merge),
+        ],
+        vec![item(
+            COMPARE_VERSIONS,
+            "history.menu.compare-versions",
+            count == 2,
+        )],
+        vec![item(REVERT, "history.menu.revert-several", !has_merge)],
+    ])
+}
+
+/// The groups with a line between them.
+fn joined(groups: impl IntoIterator<Item = Vec<Line>>) -> Vec<Line> {
     let mut lines = Vec::new();
     for group in groups.into_iter().filter(|group| !group.is_empty()) {
         if !lines.is_empty() {
@@ -308,6 +338,7 @@ mod tests {
             "cherry-pick 01234567 main",
             "—",
             "checkout-revision 01234567",
+            "compare-local 01234567 main",
             "—",
             "reset-to-here 01234567 main",
             "revert 01234567 main",
@@ -323,8 +354,8 @@ mod tests {
             ..place
         };
         expected[1] = "cherry-pick 01234567 main (gray)";
-        expected[8] = "rebase-onto 01234567 main (gray)";
-        expected.insert(7, "undo-commit 01234567 main");
+        expected[9] = "rebase-onto 01234567 main (gray)";
+        expected.insert(8, "undo-commit 01234567 main");
         assert_eq!(read(&menu(&at_head)), expected);
         let detached = Place {
             current: None,
@@ -335,6 +366,7 @@ mod tests {
             "cherry-pick 01234567 HEAD (gray)",
             "—",
             "checkout-revision 01234567 (gray)",
+            "compare-local 01234567 HEAD",
             "—",
             "reset-to-here 01234567 HEAD",
             "revert 01234567 HEAD",
@@ -416,7 +448,7 @@ mod tests {
         let shown = read(&lines);
         assert_eq!(shown[3], "checkout  ▸ checkout");
         assert_eq!(
-            shown[12..15],
+            shown[13..16],
             [
                 "branch main ▸ refs/heads/main",
                 "branch origin/main ▸ refs/remotes/origin/main",
@@ -459,7 +491,7 @@ mod tests {
             };
             menu(&place)
         };
-        let marks = |lines: &[Line]| read(lines)[9..].to_vec();
+        let marks = |lines: &[Line]| read(lines)[10..].to_vec();
         let few = read_with(&labels);
         assert_eq!(
             marks(&few)[..3],
@@ -484,6 +516,31 @@ mod tests {
         assert_eq!(
             read(inside(&many, "tags")),
             ["name v1 ▸ refs/tags/v1", "name v2 ▸ refs/tags/v2"]
+        );
+    }
+
+    /// G10, GT-73, GT-100: several commits have what is done with all of them; two are compared, and with a merge among
+    /// them nothing is picked or reverted.
+    #[test]
+    fn g10_the_menu_of_several_commits() {
+        let expected = [
+            "copy-revisions",
+            "cherry-pick",
+            "—",
+            "compare-versions",
+            "—",
+            "revert-several",
+        ];
+        assert_eq!(read(&menu_of_several(2, false)), expected);
+        let grays = |count, has_merge| {
+            let lines = read(&menu_of_several(count, has_merge)).into_iter();
+            let grays = lines.filter(|line| line.ends_with("(gray)"));
+            grays.collect::<Vec<_>>()
+        };
+        assert_eq!(grays(3, false), ["compare-versions (gray)"]);
+        assert_eq!(
+            grays(2, true),
+            ["cherry-pick (gray)", "revert-several (gray)"]
         );
     }
 }

@@ -7,10 +7,16 @@
 //!   commit: nothing flickers, the selection and the scroll stay.
 //! - **The repository changed.** The references are compared first: when the log starts where it did, only the labels are
 //!   taken and nothing is read.
+//! - **Several commits** (G10, docs/decisions/0197): one of them leads, the others are selected with it. The panel has the
+//!   files of all of them as one list; the details that were read for the selection are not read again when it grows.
 //! - **Show Commit** (an annotation, a hash of a text) selects a commit once it is read; when the filter leaves it out,
 //!   the filters go.
 
-use std::{collections::HashSet, rc::Rc, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    rc::Rc,
+    sync::Arc,
+};
 
 use webcyclone_plugin_api::BoxFuture;
 
@@ -20,14 +26,16 @@ use super::{
     tree::{TreeRow, tree_of, visible_rows},
 };
 use crate::log::{
-    ChangeKind, ChangedFile, Commit, Details, Fed, Filter, Label, LogSource, News, ObjectId, Part,
-    Reading, References, Zone, graph::Graph,
+    ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
+    ObjectId, Part, Reading, References, Zone, graph::Graph, several::combined,
 };
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
 const PARTS: usize = 4;
 /// How many signs of an id the words about a commit that is not there have.
 const SHORT_ID: usize = 8;
+/// How many of the selected commits the panel shows at most, the newest ones: each is read and compared with its parent.
+const SHOWN: usize = 50;
 
 /// What the list shows.
 #[derive(Default)]
@@ -102,28 +110,33 @@ pub(super) enum Status {
     Searching(usize),
 }
 
-/// The panel of the selected commit.
+/// The panel of the selected commits.
 pub(super) enum Panel {
     Empty,
-    Loading(ObjectId),
+    Loading(Vec<ObjectId>),
     Loaded(Box<Shown>),
     Failed(String),
 }
 
-/// The details of a commit and the tree of its files as rows.
+/// The details of the selected commits and the tree of their files as rows.
 pub(super) struct Shown {
-    pub(super) details: Details,
+    /// The newest first.
+    pub(super) commits: Vec<Details>,
+    pub(super) files: Vec<Combined>,
     pub(super) tree: Vec<TreeRow>,
     /// The rows in sight, by their index in `tree`: what is in a folder that is closed is not.
     pub(super) visible: Vec<usize>,
 }
 
 impl Shown {
-    fn new(details: Details) -> Self {
-        let tree = tree_of(&details.files);
+    fn new(commits: Vec<Details>) -> Self {
+        let files = combined(&commits);
+        let paths = files.iter().map(|combined| combined.file.path.as_str());
+        let tree = tree_of(&paths.collect::<Vec<_>>());
         let visible = (0..tree.len()).collect();
         Self {
-            details,
+            commits,
+            files,
             tree,
             visible,
         }
@@ -135,6 +148,9 @@ impl Shown {
     }
 }
 
+/// The details of the selected commits that are read.
+type Loading = BoxFuture<'static, Result<Vec<Details>, String>>;
+
 pub(super) struct Model {
     source: Arc<dyn LogSource>,
     alarm: Arc<Alarm>,
@@ -143,9 +159,18 @@ pub(super) struct Model {
     incoming: Option<Rows>,
     reading: Option<Reading>,
     looking: Option<BoxFuture<'static, Option<Arc<References>>>>,
-    loading: Option<(ObjectId, BoxFuture<'static, Result<Details, String>>)>,
+    loading: Option<(Vec<ObjectId>, Loading)>,
+    /// What was read of the commits that are still selected while the panel waits for the others.
+    known: HashMap<ObjectId, Details>,
     pub(super) zone: Option<Zone>,
+    /// The selected row; the one that leads when they are several (G10).
     pub(super) selected: Option<usize>,
+    /// The other selected rows.
+    others: BTreeSet<usize>,
+    /// The row that Shift selects from.
+    anchor: Option<usize>,
+    /// The others of the rows that were replaced, until they are selected again.
+    others_before: HashSet<ObjectId>,
     /// The commit that was selected under another filter: selected again if the new list has it.
     before: Option<ObjectId>,
     /// The commit Show Commit asked for, until it is read.
@@ -175,8 +200,12 @@ impl Model {
             reading: None,
             looking: None,
             loading: None,
+            known: HashMap::new(),
             zone: None,
             selected: None,
+            others: BTreeSet::new(),
+            anchor: None,
+            others_before: HashSet::new(),
             before: None,
             wanted: None,
             not_found: None,
@@ -198,10 +227,37 @@ impl Model {
         Some(commit.id)
     }
 
-    /// The selected commit has more than one parent.
-    pub(super) fn is_merge(&self) -> bool {
-        let selected = self.selected.and_then(|row| self.rows.commits.get(row));
-        selected.is_some_and(|commit| commit.merge)
+    /// The rows of the selected commits from the top down.
+    fn selected_rows(&self) -> BTreeSet<usize> {
+        let mut rows = self.others.clone();
+        rows.extend(self.selected);
+        rows
+    }
+
+    /// The selected commits from the top down: the newest first.
+    pub(super) fn selected_commits(&self) -> Vec<ObjectId> {
+        let rows = self.selected_rows().into_iter();
+        rows.filter_map(|row| Some(self.rows.commits.get(row)?.id))
+            .collect()
+    }
+
+    pub(super) fn count_selected(&self) -> usize {
+        usize::from(self.selected.is_some()) + self.others.len()
+    }
+
+    pub(super) fn is_selected(&self, row: usize) -> bool {
+        self.selected == Some(row) || self.others.contains(&row)
+    }
+
+    /// A selected commit has more than one parent.
+    pub(super) fn has_merge(&self) -> bool {
+        let mut rows = self.others.iter().copied().chain(self.selected);
+        rows.any(|row| {
+            self.rows
+                .commits
+                .get(row)
+                .is_some_and(|commit| commit.merge)
+        })
     }
 
     /// Every commit of the filter is shown.
@@ -251,7 +307,7 @@ impl Model {
         self.before = self.before.or_else(|| self.selected_commit());
         self.incoming = None;
         self.rows = Rows::new(filter);
-        self.selected = None;
+        self.select_nothing();
     }
 
     /// Takes what came since the last look; `true` when something the window shows changed.
@@ -330,13 +386,20 @@ impl Model {
 
     fn forget_the_commit(&mut self) {
         self.before = self.before.or_else(|| self.selected_commit());
-        self.selected = None;
+        self.select_nothing();
         self.loading = None;
         self.panel = Panel::Empty;
         self.files_version += 1;
     }
 
-    /// The incoming rows replace the shown ones once they have the selected commit and the one at the top, or every
+    fn select_nothing(&mut self) {
+        self.selected = None;
+        self.others.clear();
+        self.others_before.clear();
+        self.anchor = None;
+    }
+
+    /// The incoming rows replace the shown ones once they have the selected commits and the one at the top, or every
     /// commit. The place of the person is asked for now: they may have scrolled while the log was read.
     fn swap_if_ready(&mut self) {
         let Some(incoming) = &self.incoming else {
@@ -346,7 +409,15 @@ impl Model {
         let top = self.rows.commits.get(top).map(|commit| commit.id);
         let selected = self.before.or_else(|| self.selected_commit());
         let has = |id: Option<ObjectId>| id.is_none_or(|id| incoming.find(&id).is_some());
-        if !(incoming.done || has(selected) && has(top)) {
+        let others = self.others.iter();
+        let others = others.filter_map(|row| Some(self.rows.commits.get(*row)?.id));
+        let others: HashSet<ObjectId> = others.collect();
+        let has_others = || {
+            let commits = incoming.commits.iter();
+            others.is_empty()
+                || commits.filter(|it| others.contains(&it.id)).count() == others.len()
+        };
+        if !(incoming.done || has(selected) && has(top) && has_others()) {
             return;
         }
         let Some(incoming) = self.incoming.take() else {
@@ -354,7 +425,8 @@ impl Model {
         };
         self.rows = incoming;
         self.before = selected;
-        self.selected = None;
+        self.select_nothing();
+        self.others_before = others;
         if let Some(row) = top.and_then(|id| self.rows.find(&id)) {
             self.list.scroll_to(row, within);
         }
@@ -368,7 +440,12 @@ impl Model {
         if let Some(id) = self.before {
             if let Some(row) = self.rows.find(&id) {
                 self.before = None;
-                self.select(row);
+                let before = std::mem::take(&mut self.others_before);
+                let commits = self.rows.commits.iter().enumerate();
+                let others = commits.filter(|(_, commit)| before.contains(&commit.id));
+                let others = others.map(|(row, _)| row).collect();
+                self.anchor = Some(row);
+                self.select_rows(row, others);
                 return;
             }
             if self.rows.done {
@@ -460,59 +537,130 @@ impl Model {
 
     // The selection and the panel.
 
-    /// The person moves the selection: what the view meant to select itself is forgotten.
-    pub(super) fn choose(&mut self, row: usize) {
-        let Some(last) = self.rows.commits.len().checked_sub(1) else {
-            return;
-        };
-        let row = row.min(last);
+    /// The person moves the selection: what the view meant to select itself is forgotten. The row that is there.
+    fn moved_to(&mut self, row: usize) -> Option<usize> {
+        let last = self.rows.commits.len().checked_sub(1)?;
         self.before = None;
         self.wanted = None;
-        self.select(row);
+        let row = row.min(last);
         self.list.show(row);
+        Some(row)
     }
 
-    pub(super) fn move_by(&mut self, delta: isize) {
-        self.choose(self.selected.unwrap_or(0).saturating_add_signed(delta));
+    pub(super) fn choose(&mut self, row: usize) {
+        if let Some(row) = self.moved_to(row) {
+            self.select(row);
+        }
+    }
+
+    /// Everything from the row that was chosen last without Shift to this one (G10).
+    pub(super) fn choose_up_to(&mut self, row: usize) {
+        let Some(row) = self.moved_to(row) else {
+            return;
+        };
+        let from = self.anchor.or(self.selected).unwrap_or(row);
+        let rows = from.min(row)..=from.max(row);
+        self.anchor = Some(from);
+        self.select_rows(row, rows.collect());
+    }
+
+    /// One more commit is selected, or a selected one is not any more (G10); the only one stays.
+    pub(super) fn choose_also(&mut self, row: usize) {
+        let Some(row) = self.moved_to(row) else {
+            return;
+        };
+        let mut rows = self.selected_rows();
+        let leads = match rows.remove(&row) {
+            // The one that led goes on when another one left.
+            true => {
+                let lead = self.selected.filter(|selected| *selected != row);
+                lead.or_else(|| rows.first().copied()).unwrap_or(row)
+            }
+            false => row,
+        };
+        self.anchor = Some(row);
+        self.select_rows(leads, rows);
     }
 
     fn select(&mut self, row: usize) {
-        let Some(commit) = self.rows.commits.get(row) else {
+        self.anchor = Some(row);
+        self.select_rows(row, BTreeSet::new());
+    }
+
+    /// Selects `row`, which leads, and `others`, which may have it too.
+    fn select_rows(&mut self, row: usize, mut others: BTreeSet<usize>) {
+        if self.rows.commits.get(row).is_none() {
             return;
-        };
-        let id = commit.id;
-        if self.selected != Some(row) {
-            self.selected = Some(row);
-            self.version += 1;
         }
+        others.remove(&row);
+        if self.selected != Some(row) || self.others != others {
+            self.selected = Some(row);
+            self.others = others;
+            self.version += 1;
+            // The panel says how many there are.
+            self.files_version += 1;
+        }
+        self.show_the_selected();
+    }
+
+    /// The commits the panel is to show.
+    fn commits_to_show(&self) -> Vec<ObjectId> {
+        let mut commits = self.selected_commits();
+        commits.truncate(SHOWN);
+        commits
+    }
+
+    fn show_the_selected(&mut self) {
+        let ids = self.commits_to_show();
         let already = match &self.panel {
-            Panel::Loaded(shown) => shown.details.id == id,
-            Panel::Loading(loading) => *loading == id && self.loading.is_some(),
+            Panel::Loaded(shown) => shown.commits.iter().map(|it| it.id).eq(ids.iter().copied()),
+            Panel::Loading(loading) => *loading == ids && self.loading.is_some(),
             Panel::Empty | Panel::Failed(_) => false,
         };
         if already {
             return;
         }
-        self.panel = Panel::Loading(id);
+        let before = std::mem::replace(&mut self.panel, Panel::Loading(ids.clone()));
+        if let Panel::Loaded(shown) = before {
+            let commits = shown.commits.into_iter();
+            self.known
+                .extend(commits.map(|details| (details.id, details)));
+        }
+        self.known.retain(|id, _| ids.contains(id));
         self.file = 0;
         self.files_version += 1;
-        // The details of the commit before are dropped with what waited for them.
-        self.loading = Some((id, self.source.details(id)));
+        // The details that were read before are dropped with what waited for them. Each commit is asked for when the one
+        // before it is there: a selection that goes on changing leaves nothing behind.
+        let commit = |id: &ObjectId| -> BoxFuture<'static, Result<Details, String>> {
+            match self.known.get(id) {
+                Some(details) => Box::pin(std::future::ready(Ok(details.clone()))),
+                None => self.source.details(*id),
+            }
+        };
+        let commits: Vec<_> = ids.iter().map(commit).collect();
+        let loading = async move {
+            let mut read = Vec::with_capacity(commits.len());
+            for details in commits {
+                read.push(details.await?);
+            }
+            Ok(read)
+        };
+        self.loading = Some((ids, Box::pin(loading)));
         self.alarm.ring();
     }
 
     fn look_at_the_details(&mut self) -> bool {
-        let Some((id, loading)) = &mut self.loading else {
+        let Some((_, loading)) = &mut self.loading else {
             return false;
         };
-        let id = *id;
         let Some(details) = self.alarm.look(loading.as_mut()) else {
             return false;
         };
-        self.loading = None;
-        if self.selected_commit() != Some(id) {
+        let ids = self.loading.take().map(|(ids, _)| ids);
+        if ids != Some(self.commits_to_show()) {
             return false;
         }
+        self.known.clear();
         self.panel = match details {
             Ok(details) => {
                 // Every folder open for a new commit, the first file selected, not a folder above it.
@@ -541,7 +689,8 @@ impl Model {
     /// The selected row of the files, when it is a file: the file of the commit.
     pub(super) fn selected_file(&self) -> Option<&ChangedFile> {
         let shown = self.shown()?;
-        shown.details.files.get(shown.row(self.file)?.file?)
+        let combined = shown.files.get(shown.row(self.file)?.file?)?;
+        Some(&combined.file)
     }
 
     /// The folder of the selected row, and whether it is open.
@@ -575,8 +724,11 @@ impl Model {
     }
 
     pub(super) fn show_diff(&self) {
-        if let (Some(shown), Some(file)) = (self.shown(), self.selected_file()) {
-            self.source.open_diff(shown.details.id, file);
+        let selected = self
+            .shown()
+            .and_then(|shown| Some((shown, shown.row(self.file)?.file?)));
+        if let Some((shown, file)) = selected {
+            self.source.open_diff(&shown.files, file);
         }
     }
 
