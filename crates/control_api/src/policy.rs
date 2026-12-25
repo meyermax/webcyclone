@@ -992,6 +992,18 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
     ),
+    clipboard("git.branch-copy-name"),
+    asks(
+        "git.branch-tracked",
+        CHOOSE,
+        "git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none",
+    ),
+    asks(
+        "git.delete-tracked-branch",
+        "asks the person to confirm that a branch goes on the server",
+        ASK,
+    ),
+    asks("git.restore-branch-on-server", SENDS, SHOW_THE_PUSH),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",
@@ -1441,6 +1453,7 @@ pub const CLOSED: &[Closed] = &[
     asks("git.review-new-template", CHOOSE, NEW_SET),
     // What the person says there (G29).
     asks("git.review-comment", TYPE, ASK),
+    asks("git.review-comment-line", TYPE, ASK),
     asks("git.review-send-drafts", OTHERS_SEE, ASK),
     asks("git.review-ask-for-changes", TYPE, ASK),
     asks("git.review-attach", TYPE, ASK),

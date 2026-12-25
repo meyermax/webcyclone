@@ -63,12 +63,16 @@ pub mod blame;
 pub mod branch_actions;
 // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
 pub mod branch_list;
+// The name of a branch, what it tracks (G32, docs/decisions/0195).
+pub mod branch_options;
 pub mod branch_tree;
 pub mod branches;
 pub mod commit;
 pub mod confirm;
 pub mod conflicts;
 pub mod console;
+// Deleting a branch and the way back (G3, docs/decisions/0195).
+pub mod delete;
 pub mod diff;
 pub mod failure;
 /// What is done with files from their menus (G4, docs/decisions/0196).
@@ -189,6 +193,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         pushing: Mutex::default(),
         changes_kept: Mutex::default(),
+        branches_deleted: Mutex::default(),
+        branch_renamed: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         annotated: AtomicBool::new(false),
@@ -284,6 +290,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     contributions.extend(branch_list::contributions());
     contributions.extend(smart::contributions());
+    contributions.extend(delete::contributions());
+    contributions.extend(branch_options::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
@@ -358,6 +366,10 @@ pub struct Git {
     pushing: Mutex<push::rejected::Pushing>,
     /// The checkout or the merge that git refused for the changes, and what became of them (G2).
     changes_kept: Mutex<smart::Kept>,
+    /// The last branches that were deleted, here and on a server (G3).
+    branches_deleted: Mutex<delete::Deleted>,
+    /// The branch that was renamed last and still tracks the one with the old name (G32).
+    branch_renamed: Mutex<Option<String>>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
@@ -1190,8 +1202,9 @@ mod tests {
         // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15). The
         // list of the branches on macOS too (G1). The search, Refresh and the mark of a viewed file of the merge requests
         // on two kinds of systems (G27, G28). Open Task and Switch Task (R33). The list of a difference
-        // (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21).
-        assert_eq!(bound, 145);
+        // (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21). Rename
+        // with two keys and Copy Name of a branch on two kinds of systems (G32).
+        assert_eq!(bound, 151);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.
