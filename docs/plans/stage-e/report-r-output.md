@@ -12,7 +12,7 @@
 | R32 External Tools | да | да | да, `a1c8ec4f` |
 | R20 Окно Services | нет | нет | нет |
 
-Сюда же относятся тесты перед коммитом (RN-81) из G40: ещё один шаг в `crates/builtin/git/src/commit/checks.rs`.
+Тесты перед коммитом (RN-81) из G40 подключает E4 вместе с `r-run`; куда — в `report-g-commit.md`, раздел G40.
 
 ## R19
 

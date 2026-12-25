@@ -210,6 +210,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `navigation.structure-rename` | opens a field where a person types the new name | edit the files yourself |
 | `navigation.structure-refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
 | `navigation.structure-toggle-bookmark` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `navigation.structure-run` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
 | `bookmarks.show` | opens a list where a person chooses | editor.open-file with `line` opens a file at a place |
 | `bookmarks.toggle-with-mnemonic` | opens a list where a person chooses | ask the person to do it in WebCyclone |
