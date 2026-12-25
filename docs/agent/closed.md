@@ -168,20 +168,34 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `runs.run` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
 | `runs.debug` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
 | `runs.start` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.rerun` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
 | `runs.run-at-caret` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
 | `runs.debug-at-caret` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.cover-at-caret` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.run-row` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.debug-row` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.cover-row` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
 | `runs.stop` | ends a program that the person runs | ask the person to do it in WebCyclone |
+| `runs.edit-configurations` | opens a field where a person types | write a file into `.webcyclone/runs` of the project |
+| `runs.modify-at-caret` | opens a field where a person types | write a file into `.webcyclone/runs` of the project |
+| `runs.modify-row` | opens a field where a person types | write a file into `.webcyclone/runs` of the project |
+| `runs.run-anything` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
+| `runs.run-script` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.run-line` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.choose-and-run` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
+| `runs.choose-and-debug` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
+| `runs.show-running` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `runs.choose-runtime` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `runs.use-runtime` | says which program runs the files of the person | ask the person to do it in WebCyclone |
+| `runs.use-manager` | says which program runs the scripts of the person | ask the person to do it in WebCyclone |
 | `tests.run-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.run-file` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.run-all` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
-| `tests.run-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.cover-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
-| `tests.cover-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.rerun` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.rerun-failed` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.rerun-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.debug-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
-| `tests.debug-row` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.debug-failed` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.debug-selected` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.update-snapshots` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
@@ -431,6 +445,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.check-format` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
 | `git.check-errors` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
 | `git.check-notes` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
+| `git.check-tests` | changes what is looked at before the commits of a person | ask the person to do it in WebCyclone |
 | `git.commit-anyway` | commits what the checks of a person held back | put right what the window Commit says, then git.commit |
 | `git.commit-prepared` | is the answer of WebCyclone to its own question about the files of a commit | git.commit |
 | `git.drop-shelved` | asks the person to confirm that shelved changes are dropped | ask the person to do it in WebCyclone |
@@ -510,6 +525,14 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.review-open-issue` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `git.jira-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.jira-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.sonar-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.sonar-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.sonar-choose-project` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-search-projects` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.sonar-search-projects-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-take-project` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.sonar-browse` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.sonar-rule` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.open-task` | opens a list where a person chooses | git.task-prepare with `issue`, the number of the issue |
 | `git.search-tasks` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.search-tasks-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -585,9 +608,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
 | `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
 | `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
+| `lsp.services` | opens a list where a person chooses what to do with the language services | lsp.restart, lsp.restart-checks and lsp.check-project |
 | `editor.generate` | opens a list where a person chooses | edit the file yourself |
 | `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
+| `project-tree.reformat-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
+| `editor.reformat-files-with-prettier` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat-with-prettier |
 | `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.prepare-files` | puts the files of a commit in order when the window Commit asks for it | editor.open-file with the `path` of a file, then editor.reformat |
 | `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |

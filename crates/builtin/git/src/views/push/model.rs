@@ -1,7 +1,7 @@
 //! What the window Push Commits knows, without the screen (G24, docs/decisions/0199): the plan of the push, the target
 //! that the person named, the selected row and the files of it.
 
-use std::sync::Arc;
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 use webcyclone_plugin_api::BoxFuture;
 
@@ -42,6 +42,13 @@ pub(super) struct Model {
     /// Whether the target becomes the upstream, as the person said.
     as_upstream: Option<bool>,
     pub(super) editing: Option<Naming>,
+    /// The other repositories of the project that have something to push (G51): only for the current branch.
+    pub(super) beside: Vec<Plan>,
+    reading_beside: Option<BoxFuture<'static, Vec<Plan>>>,
+    /// The repositories whose flag the person took away, by their roots.
+    left_out: HashSet<Option<PathBuf>>,
+    /// Whose commits are shown: 0 is the repository of the window, the others are after it.
+    pub(super) shown: usize,
     /// The first row is all the commits, the others are the commits.
     pub(super) row: usize,
     pub(super) files: Files,
@@ -53,6 +60,10 @@ impl Model {
     /// Reads the plan again; the one there is stays until the new one comes.
     pub(super) fn read(&mut self, source: &dyn PushSource, branch: &str) {
         self.reading = Some(source.plan(branch, self.to.clone()));
+        // A branch that the person chose is one of this repository.
+        if branch.is_empty() {
+            self.reading_beside = Some(source.beside());
+        }
     }
 
     /// Takes what came.
@@ -63,11 +74,20 @@ impl Model {
             self.reading = None;
             let selected = self.selected_commit();
             self.plan = Some(plan);
-            // The same commit stays selected; without it all of them are.
-            let row = self.commit_ids().position(|id| Some(id) == selected);
-            self.row = row.map_or(0, |at| at + 1);
-            self.version += 1;
-            self.read_the_files(source);
+            self.came(selected, source);
+        }
+        if let Some(reading) = &mut self.reading_beside
+            && let Some(plans) = alarm.look(reading.as_mut())
+        {
+            self.reading_beside = None;
+            let selected = self.selected_commit();
+            let shown = self.shown_plan().map(|plan| plan.repository.clone());
+            self.beside = plans;
+            // The same repository stays shown; without it the one of the window is.
+            let mut others = self.beside.iter();
+            let at = others.position(|plan| Some(&plan.repository) == shown.as_ref());
+            self.shown = at.filter(|_| self.shown > 0).map_or(0, |at| at + 1);
+            self.came(selected, source);
         }
         if let Some(reading) = &mut self.files.reading
             && let Some(read) = alarm.look(reading.as_mut())
@@ -76,6 +96,18 @@ impl Model {
             self.files.read = Some(read);
             self.version += 1;
         }
+    }
+
+    /// The commits are others now: the same one stays selected; without it all of them are.
+    fn came(&mut self, selected: Option<ObjectId>, source: &dyn PushSource) {
+        // The repository of the window is on no branch: the first of the others is shown.
+        if self.shown == 0 && matches!(self.plan, Some(Err(_))) && !self.beside.is_empty() {
+            self.shown = 1;
+        }
+        let row = self.commit_ids().position(|id| Some(id) == selected);
+        self.row = row.map_or(0, |at| at + 1);
+        self.version += 1;
+        self.read_the_files(source);
     }
 
     pub(super) fn is_reading(&self) -> bool {
@@ -90,8 +122,51 @@ impl Model {
         self.plan()?.goes.as_ref()
     }
 
+    // The repositories (G51).
+
+    /// The first row of the list of the repositories: the one of the window is there when it is on a branch.
+    pub(super) fn first(&self) -> usize {
+        usize::from(self.plan().is_none())
+    }
+
+    /// The plan of a repository: 0 is the one of the window.
+    pub(super) fn of(&self, at: usize) -> Option<&Plan> {
+        match at.checked_sub(1) {
+            None => self.plan(),
+            Some(at) => self.beside.get(at),
+        }
+    }
+
+    /// The plan whose commits are shown.
+    pub(super) fn shown_plan(&self) -> Option<&Plan> {
+        self.of(self.shown)
+    }
+
+    pub(super) fn show(&mut self, at: usize, source: &dyn PushSource) {
+        self.shown = at.max(self.first()).min(self.beside.len());
+        self.row = 0;
+        self.version += 1;
+        self.read_the_files(source);
+    }
+
+    /// Whether Push sends the commits of a repository. With one repository there is no flag to take away.
+    pub(super) fn sends(&self, at: usize) -> bool {
+        let plan = self.of(at).filter(|plan| plan.can_push());
+        plan.is_some_and(|plan| self.beside.is_empty() || !self.left_out.contains(&plan.repository))
+    }
+
+    pub(super) fn toggle(&mut self, at: usize) {
+        let Some(root) = self.of(at).map(|plan| plan.repository.clone()) else {
+            return;
+        };
+        if !self.left_out.remove(&root) {
+            self.left_out.insert(root);
+        }
+        self.version += 1;
+    }
+
     fn commit_ids(&self) -> impl Iterator<Item = ObjectId> {
-        let commits = self.plan().map_or(&[][..], |plan| &plan.commits);
+        let commits = self.shown_plan().map_or(&[][..], |plan| &plan.commits);
         commits.iter().map(|commit| commit.id)
     }
 
@@ -123,7 +198,7 @@ impl Model {
                 newest: id,
             });
         }
-        let plan = self.plan()?;
+        let plan = self.shown_plan()?;
         Some(Range {
             oldest: plan.oldest?,
             newest: plan.tip,
@@ -243,6 +318,24 @@ impl Model {
         }
         self.plan().filter(|plan| plan.can_push())?;
         self.ordered()
+    }
+
+    /// What Push sends now in every repository that has its flag.
+    pub(super) fn orders(&self) -> Vec<Order> {
+        if self.is_reading() {
+            return Vec::new();
+        }
+        let own = self.order().filter(|_| self.sends(0));
+        let others = (1..=self.beside.len()).filter(|at| self.sends(*at));
+        let others = others.filter_map(|at| {
+            let plan = self.of(at)?;
+            Some(Order {
+                repository: plan.repository.clone(),
+                branch: plan.branch.clone(),
+                target: plan.goes.as_ref()?.target.clone(),
+            })
+        });
+        own.into_iter().chain(others).collect()
     }
 
     /// The branch and its target with what the person said about the upstream.

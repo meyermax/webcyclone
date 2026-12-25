@@ -5,6 +5,8 @@
 generate = "Generate…"
 go_to_test = "Go to Test"
 reformat_files = "Reformat Files of the Project…"
+reformat_with_prettier = "Reformat with Prettier"
+reformat_files_with_prettier = "Reformat Files of the Project with Prettier…"
 optimize_imports_in_files = "Optimize Imports in Files of the Project…"
 prepare_files = "Prepare Files for a Commit"
 implement_members = "Implement Members…"
@@ -48,6 +50,7 @@ field = "Create field '%{name}' in '%{of}'"
 [editor.source.bulk]
 reformat = "Reformat Code: %{name}"
 imports = "Optimize Imports: %{name}"
+prettier = "Reformat with Prettier: %{name}"
 project = "the project"
 subdirectories = "Include subdirectories"
 only_changed = "Only files with changes that are not committed"
@@ -85,6 +88,7 @@ run = "Run"
 
 # What puts a document in order: Reformat File and Save.
 [editor.source.tidy]
+fixes = "Fix with ESLint"
 no_formatter = "nothing formats a part of a file of this language"
 nothing = "Nothing to change"
 stale = "The text changed meanwhile: the rest was not done. Try again."
@@ -105,6 +109,7 @@ says_override = "Write the word override before an overridden method of TypeScri
 align_on_typing = "Align a line with the code around it when ; or } ends it"
 reformat_on_paste = "What happens to the indentation of pasted lines: the block moves as a whole, each line stands by the brackets around it, or a formatter formats the block"
 editorconfig = "Files .editorconfig are stronger than the settings of the indentation, of the line breaks and of what a save cleans; for the files that open from now on"
+fix_on_save = "Correct a file with ESLint of the project on Save, as eslint --fix does"
 final_newline = "End every saved file with a line break"
 format_files = "The masks of the files that are formatted on Save, such as *.ts; empty means all of them"
 format_scope = "What is formatted on Save: the whole file, or only the lines that differ from version control"

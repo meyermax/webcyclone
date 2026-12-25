@@ -23,6 +23,10 @@ mod says;
 /// them.
 pub const PRIVATE: &str = "webcyclone-private";
 
+/// A variable of a program that a person runs (`crates/ui/src/editor/runs`, docs/decisions/0201): the terminal takes it out and
+/// gives the program a tab of the window Run, not of the window Terminal. The contract has no word for the place of a run.
+pub const OF_A_RUN: &str = "WEBCYCLONE_RUN";
+
 /// The layer over the whole window (`El::portal`): what a view hangs over its own edges, such as a list at the cursor.
 pub const OVERLAYS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
 

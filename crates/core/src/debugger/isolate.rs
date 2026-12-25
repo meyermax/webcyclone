@@ -1013,8 +1013,14 @@ impl Isolate {
         let is_target = target.is_some_and(|target| target.set.iter().any(|(id, ..)| hit(id)));
         let is_only = target.is_some_and(|target| target.is_only);
         let is_a_statement = reason == "other" && hits.is_empty() && !self.is_pausing;
+        // A step that comes to `debugger;` has two reasons at once.
+        let reasons = params.pointer("/data/reasons").and_then(Value::as_array);
+        let mut reasons = reasons.into_iter().flatten();
+        let is_at_a_statement = is_a_statement
+            || reason == "ambiguous" && reasons.any(|one| text_of(one, "reason") == Some("other"));
         let is_passed = self.step.as_ref().is_some_and(|step| {
-            step.is_forced && step.from.is_under(&params) && (!own.is_empty() || is_a_statement)
+            let stops = !own.is_empty() || is_at_a_statement;
+            step.is_forced && step.from.is_under(&params) && stops
         });
         if is_passed && !is_target {
             match is_landing {

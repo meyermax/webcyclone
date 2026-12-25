@@ -179,3 +179,21 @@ fn r32_the_macros() {
     assert_eq!(outside.value("FileExt"), "");
     assert_eq!(filled("$FilePath$", "/p", None), "");
 }
+
+/// RN-19: in a run only the macros that there are count; every other dollar is of the shell.
+#[test]
+fn r17_rn19_the_other_dollars_stay() {
+    let value = |name: &str| format!("<{name}>");
+    for (text, expected) in [
+        (
+            "$FileName$ $FileNameWithoutExtension$",
+            "<FileName> <FileNameWithoutExtension>",
+        ),
+        ("$HOME/$FileName", "$HOME/$FileName"),
+        ("$A$FileName$", "$A<FileName>"),
+        ("kill $$; echo $", "kill $$; echo $"),
+        ("$Unknown$", "$Unknown$"),
+    ] {
+        assert_eq!(file::with_known(text, value), expected, "{text}");
+    }
+}

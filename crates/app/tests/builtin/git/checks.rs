@@ -10,7 +10,10 @@ use webcyclone_builtin_git::{
     },
     failure::Reason,
 };
-use webcyclone_core::api::{commands::Argument, values::Value};
+use webcyclone_core::{
+    api::{commands::Argument, values::Value},
+    testing::eventually,
+};
 
 use super::{
     commit::{changes_become, commit, refused, start_on, status},
@@ -255,4 +258,55 @@ fn g40_the_steps_are_kept() {
     running.git.commit().set_steps(Default::default());
     running.git.read_steps();
     assert_eq!(steps(&running), [Step::Imports, Step::Errors]);
+}
+
+/// G40, RN-81: a test that failed holds the commit back, although its file is not in it, and so does what did not end well;
+/// without a word about them the commit is made.
+#[test]
+fn g40_rn81_a_failed_test_holds_the_commit_back() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("tests");
+    write(&root.join("a.txt"), "one\nTWO\nthree\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    running.command(Step::Tests.command(), Vec::new()).unwrap();
+    running.host.take_log();
+    commit(&running, "Tested", COMMIT);
+    assert_eq!(asked(&running), "prepare [a.txt] [] [tests] 1");
+    let lines = [
+        "test\tsrc/shop.test.ts\t3\tShop › adds",
+        "test\t\t0\t“api” ended with code 1",
+        "test\ta.txt\t0\tShop",
+    ];
+    answer(&running, "1", &lines);
+    let expected = [
+        "src/shop.test.ts:3 Test(\"Shop › adds\")",
+        " Test(\"“api” ended with code 1\")",
+        "a.txt Test(\"Shop\")",
+    ];
+    assert_eq!(found(&running), expected);
+    assert_eq!(count(&fixture, &root), "1");
+    commit(&running, "Tested", COMMIT);
+    answer(&running, "2", &[]);
+    assert!(is_committed(&running));
+}
+
+/// G40, G51: a test that failed is said once when the commit goes into several repositories.
+#[test]
+fn g40_g51_a_failed_test_is_said_once() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    write(&root.join("a.txt"), "changed\n");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    eventually(|| !running.git.commit().lock().elsewhere().is_empty());
+    running.git.commit().toggle("file:ui/a.txt");
+    running.command(Step::Tests.command(), Vec::new()).unwrap();
+    commit(&running, "Both", COMMIT);
+    answer(&running, "1", &["test\tui/a.test.ts\t3\tadds"]);
+    assert_eq!(found(&running), ["ui/a.test.ts:3 Test(\"adds\")"]);
+    assert_eq!(count(&fixture, &root), "1");
+    assert_eq!(count(&fixture, &library), "1");
 }

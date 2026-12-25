@@ -52,6 +52,7 @@ pub enum Place {
     Navigate,
     Code,
     Refactor,
+    Run,
     Tools,
     Git,
     Window,

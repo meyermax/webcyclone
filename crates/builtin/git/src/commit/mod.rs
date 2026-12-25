@@ -29,6 +29,7 @@ pub mod checks;
 pub mod choice;
 pub mod choosing;
 pub(crate) mod commands;
+pub mod elsewhere;
 pub mod form;
 pub(crate) mod ignored;
 pub mod lists;
@@ -192,9 +193,19 @@ pub struct Plan {
     /// What the core found in the files before the commit, and whether it is made whatever is found (G40).
     pub found: Vec<checks::Finding>,
     pub anyway: bool,
+    /// What it takes of the other repositories of the project (G51).
+    pub others: Vec<elsewhere::Taken>,
 }
 
 impl Plan {
+    /// The files, by their paths of the project.
+    fn paths(&self) -> Vec<String> {
+        let files = self.files.iter();
+        files
+            .map(|planned| planned.change.in_project.clone())
+            .collect()
+    }
+
     /// The arguments of the commit, whose message is the input.
     pub(crate) fn arguments(&self) -> Vec<&'static str> {
         let mut arguments = vec!["commit", "-F", "-"];
@@ -217,6 +228,17 @@ pub struct Planned {
     /// The groups of the file as the window knew them, and what each is in the commit: the commit reads the
     /// difference again and resolves its groups by them (`choice::resolve`).
     pub before: Vec<(GroupKey, Resolved)>,
+}
+
+impl Planned {
+    /// All of the change.
+    fn whole(change: Change) -> Self {
+        Self {
+            change,
+            excluded_groups: BTreeSet::new(),
+            before: Vec::new(),
+        }
+    }
 }
 
 /// What the window says next to its buttons.
@@ -264,6 +286,9 @@ pub struct State {
     /// The files of a section are under their directories; else in a list (UI-27, decision 58). The plugin reads it
     /// from its store at the start and keeps it there.
     pub grouped: bool,
+    /// The changes of the other repositories, and the name of the one the window works with (G51).
+    others: Vec<elsewhere::Elsewhere>,
+    here: Option<String>,
     /// What git does not track beside the changes, and whether the ignored files are shown (G6).
     pub outside: Outside,
     pub show_ignored: bool,
@@ -343,6 +368,7 @@ impl State {
             ),
             None => Rows::default(),
         };
+        self.rows_elsewhere(&mut rows);
         rows.rows.extend(self.rows_of_the_last_commit());
         if self.show_ignored {
             let ignored = ignored::rows(&self.outside.ignored, &self.collapsed);
@@ -361,8 +387,9 @@ impl State {
             .cursor
             .as_ref()
             .and_then(|cursor| rows.position(cursor));
-        let file = |row: &Row| match row.what {
-            RowKind::File { change } => tree.changes().get(change).cloned(),
+        let file = |row: &Row| match &row.what {
+            RowKind::File { change } => tree.changes().get(*change).cloned(),
+            RowKind::Elsewhere { change } => Some(change.clone()),
             _ => None,
         };
         match at {
@@ -470,7 +497,8 @@ impl Commit {
         let Some(tree) = state.tree.clone() else {
             return false;
         };
-        let parents = tree.parents_of(in_project);
+        let mut parents = tree.parents_of(in_project);
+        parents.extend(state.repository_of(in_project));
         if parents.is_empty() {
             return false;
         }
@@ -490,6 +518,7 @@ impl Commit {
             (false, Some(tree)) => {
                 let own = [Section::Amended, Section::Ignored];
                 let own = own.map(|section| section.id().to_owned());
+                let own = own.into_iter().chain(state.repositories());
                 tree.collapsible().into_iter().chain(own).collect()
             }
             _ => BTreeSet::new(),
@@ -613,6 +642,7 @@ impl Commit {
     pub fn no_repository(&self) {
         let mut state = self.lock();
         state.tree = None;
+        state.others.clear();
         state.repository = Some(false);
         self.changed(state);
     }
@@ -628,6 +658,7 @@ impl Commit {
         state.operation = None;
         state.last_commit = None;
         state.last_files.clear();
+        state.others.clear();
         state.choice = Choice::default();
         state.outside = Outside::default();
         state.of_git = None;
@@ -663,7 +694,7 @@ impl Commit {
     /// Checks or unchecks a row: a file, or every file of a directory or a section — all of them when some are
     /// not chosen.
     pub fn toggle(&self, id: &str) {
-        if self.toggle_amended(id) {
+        if self.toggle_amended(id) || self.toggle_elsewhere(id) {
             return;
         }
         let mut state = self.lock();
@@ -698,6 +729,7 @@ impl Commit {
             }
             state.choice.set(change, chosen);
         }
+        state.set_all_elsewhere(chosen);
         self.changed(state);
     }
 
@@ -815,8 +847,9 @@ impl Commit {
             },
             false => None,
         };
+        let others = state.taken_elsewhere();
         // An amend may change only the message of the last commit.
-        if files.is_empty() && amend.is_none() {
+        if files.is_empty() && others.is_empty() && amend.is_none() {
             return Err(Failure::new(Reason::NothingChosen, ""));
         }
         // The window does not decide for the user where a left-out group and a chosen one became one (review C,
@@ -842,6 +875,7 @@ impl Commit {
             joins: state.amend_of.clone(),
             found: Vec::new(),
             anyway: false,
+            others,
         };
         state.said = None;
         self.changed(state);
@@ -929,13 +963,16 @@ impl Commit {
             state.before_amend = None;
             state.put_by_amend = None;
         }
-        let paths: Vec<String> = plan
-            .files
-            .iter()
-            .map(|planned| planned.change.in_project.clone())
-            .collect();
-        state.choice.committed(&paths, left);
+        state.choice.committed(&plan.paths(), left);
         state.said = Some(Said::Committed { commit, subject });
+        self.changed(state);
+    }
+
+    /// The commit is made in this repository, and others are to come: the choice of its files is forgotten, and the message
+    /// is theirs still (G51).
+    fn forget_the_choice(&self, plan: &Plan, left: &BTreeMap<String, Vec<GroupKey>>) {
+        let mut state = self.lock();
+        state.choice.committed(&plan.paths(), left);
         self.changed(state);
     }
 }

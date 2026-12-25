@@ -480,8 +480,9 @@ function add(a, b) { return a + b; }
 const o = { f(x) { debugger; return x; } };
 function run(no) {
   debugger;
-  const r = add(add(1, 2), o.f(3)) + (no && add(4, 5));
-  const next = o.f(r);
+  const r = add(add(1, 2), o.f(3));
+  const s = no && add(4, 5);
+  const next = o.f(r + s);
   return next;
 }
 console.log(run(0));
@@ -493,13 +494,11 @@ console.log(run(0));
     let file = || run.root.join("main.js");
     session.go(&thread, Go::Over);
     assert_eq!(run.stands(2).1, "main.js:6");
-    let line = main.lines().nth(5).unwrap();
-    let at = |text: &str, from: usize| {
-        let column = line[from..].find(text).unwrap() + from;
-        Spot::new(5, column as u32)
+    let at = |line: u32, text: &str| {
+        let column = main.lines().nth(line as usize).unwrap().find(text);
+        Spot::new(line, column.unwrap() as u32)
     };
-    let end = at(" + (no", 0);
-    session.go(&thread, Go::IntoCall(file(), at("add(add", 0), end));
+    session.go(&thread, Go::IntoCall(file(), at(5, "add(add"), at(5, ";")));
     // The inner `add` and `o.f` are on the way, which the step only enters and leaves.
     assert_eq!(run.stands(3).1, "main.js:2");
     let stop = session.threads().remove(0).stop.unwrap();
@@ -511,11 +510,12 @@ console.log(run(0));
     ));
     assert_eq!(sum.unwrap().text, "33", "the outer one: 3 and 3");
     session.go(&thread, Go::Out);
-    assert_eq!(run.stands(4).1, "main.js:6");
-    session.go(&thread, Go::IntoCall(file(), at("add(4", 0), at(";", 0)));
-    assert_eq!(run.stands(5).1, "main.js:7", "the call was not made");
+    // Nothing is left to do in the line of the call.
+    assert_eq!(run.stands(4).1, "main.js:7");
+    session.go(&thread, Go::IntoCall(file(), at(6, "add(4"), at(6, ";")));
+    assert_eq!(run.stands(5).1, "main.js:8", "the call was not made");
     session.go(&thread, Go::ForceOver);
-    assert_eq!(run.stands(6).1, "main.js:8", "past `debugger;`");
+    assert_eq!(run.stands(6).1, "main.js:9", "past `debugger;`");
     session.go(&thread, Go::Resume);
     assert_eq!(run.ends(), "6\n");
 }

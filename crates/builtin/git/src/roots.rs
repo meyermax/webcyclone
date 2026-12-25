@@ -108,6 +108,32 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Severity::Error,
             "repositories.not-fetched",
         ),
+        says("git.pushed-others", information, "repositories.pushed"),
+        says(
+            "git.others-not-pushed",
+            Severity::Error,
+            "repositories.not-pushed",
+        ),
+        says(
+            "git.nowhere-to-push",
+            Severity::Warning,
+            "repositories.nowhere-to-push",
+        ),
+        says(
+            "git.committed-in-each",
+            information,
+            "repositories.committed",
+        ),
+        says(
+            "git.committed-in-part",
+            Severity::Error,
+            "repositories.committed-in-part",
+        ),
+        says(
+            "git.committed-nowhere",
+            Severity::Error,
+            "repositories.committed-nowhere",
+        ),
         Setting {
             key: INSIDE.into(),
             kind: ValueKind::Boolean,
