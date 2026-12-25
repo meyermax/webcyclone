@@ -336,6 +336,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             projects::focused(s, tx);
         })
         .on_any_press(|s: &mut State, button, _at, tx: &mut Tx| palettes::pressed(s, button, tx))
+        .on_drop_files(|s: &mut State, paths, _tx: &mut Tx| projects::dropped(s, paths))
         // Rune moves the focus to the next pane by F6 before it gives the key to the program: what the keymap binds F6
         // to, such as Rename, comes first.
         .on_key_preview(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {

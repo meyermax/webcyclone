@@ -27,6 +27,8 @@ mod tests;
 
 /// How many of the last projects the menu has; the list with all of them is under it.
 const RECENT: usize = 15;
+/// And how many the menu of the icon in the Dock has (U21).
+const IN_THE_DOCK: usize = 10;
 
 /// What the window of a menu is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +56,8 @@ pub enum Place {
     Git,
     Window,
     Help,
+    /// Of the icon in the Dock.
+    Dock,
 }
 
 /// An item of one of them.
@@ -143,6 +147,11 @@ pub fn items(facts: &Facts) -> Vec<Item> {
             what,
         }));
     }
+    let recent = facts.recent_projects().into_iter();
+    all.extend(recent.take(IN_THE_DOCK).map(|what| Item {
+        place: Place::Dock,
+        what,
+    }));
     all
 }
 

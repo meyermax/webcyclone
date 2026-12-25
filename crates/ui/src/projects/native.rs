@@ -6,7 +6,12 @@
 //! `tabbing_identifier`, and the system puts them together by itself. The window draws its title row under the controls
 //! of the system (`App::chrome` instead of `App::titlebar`), so the row of the tabs comes under it and not over it.
 
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+};
 
 use rune::{
     AnyWindowSpec, App, AppHandle, AppSpec, Cx, Display, MenuItem, RunOptions, Shortcut, Tx,
@@ -183,6 +188,7 @@ where
         match place {
             Place::Application => made,
             // After what Rune puts there itself.
+            Place::Dock => made.dock(),
             Place::Edit => made.menu("Edit").after("selectAll:"),
             Place::Window => made.menu("Window").after("performZoom:"),
             place => made.menu(id_of(place)),
@@ -205,6 +211,7 @@ pub(super) fn id_of(place: Place) -> &'static str {
         Place::Git => "Git",
         Place::Window => "Window",
         Place::Help => "Help",
+        Place::Dock => "Dock",
     }
 }
 
@@ -275,6 +282,9 @@ struct Host {
     program: Program,
     /// What the jobs run with: a window without a project, which nobody sees.
     state: State,
+    /// The menu while no window is in front, and the recent projects it has.
+    menu: Rc<OnceCell<AppHandle<Host>>>,
+    recent: Vec<PathBuf>,
 }
 
 /// How often the part without a window looks whether the program has any left, where the system does not keep a program
@@ -287,9 +297,12 @@ fn host(program: &Program) -> App<Host> {
     let here = here::Here::new(program.clone(), HOST, WindowKind::Welcome);
     let mut state = State::without_project(Some(here));
     state.program = program.0.behind.clone();
+    let menu = Rc::<OnceCell<_>>::default();
     let state = Host {
         program: program.clone(),
         state,
+        menu: menu.clone(),
+        recent: Vec::new(),
     };
     program.0.rings.add(HOST, state.state.bell.clone());
     let spec = AppSpec {
@@ -297,6 +310,7 @@ fn host(program: &Program) -> App<Host> {
         poll: Some(|s: &mut Host, _now, tx: &mut Tx| {
             s.program.hear();
             s.program.do_jobs(&mut s.state, tx);
+            follow_recent(s);
             ends_without_windows(s, tx);
             false
         }),
@@ -312,6 +326,16 @@ fn host(program: &Program) -> App<Host> {
             true
         })
         .on_open_files(|s: &mut Host, paths, _tx| open_all(&s.program, paths));
+    let _ = menu.set(app.handle());
+    let mut app = app;
+    for item in without_a_window(program, &[]) {
+        app = app.menu_item(item);
+    }
+    app
+}
+
+/// The menu while no window is in front, with these of the recent projects.
+fn without_a_window(program: &Program, recent: &[PathBuf]) -> Vec<MenuItem<Host>> {
     let process = program.process();
     let items = menu::items(&menu::Facts {
         of: Of::Nothing,
@@ -321,8 +345,7 @@ fn host(program: &Program) -> App<Host> {
         registry: &process.registry,
         context: &webcyclone_core::ContextKeys::default(),
         marks: &HashMap::new(),
-        // They are read later than the program starts; the list with all of them has an item.
-        recent: &[],
+        recent,
     });
     let run = |chosen: Chosen| {
         move |s: &mut Host, tx: &mut Tx| match &chosen {
@@ -336,11 +359,20 @@ fn host(program: &Program) -> App<Host> {
             Chosen::Project(root) => s.program.open_directory(root.clone()),
         }
     };
-    let mut app = app;
-    for item in of_the_system(items, run, None) {
-        app = app.menu_item(item);
+    of_the_system(items, run, None)
+}
+
+/// The recent projects are read later than the program starts, and are others with each one that opens.
+fn follow_recent(s: &mut Host) {
+    let (recent, _) = s.program.recent();
+    if s.recent == recent {
+        return;
     }
-    app
+    if let Some(menu) = s.menu.get() {
+        // Where the system has no such menu nothing shows it.
+        let _ = menu.set_menu(without_a_window(&s.program, &recent));
+    }
+    s.recent = recent;
 }
 
 /// On macOS a program without windows goes on, elsewhere it ends with the last of them.

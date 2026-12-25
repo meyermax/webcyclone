@@ -874,10 +874,25 @@ pub fn opened_by_the_system(s: &mut State, paths: &[std::path::PathBuf]) {
     }
 }
 
+/// Files and directories of another program were dropped on the window (U21): a directory opens as a project, a file in
+/// this window when no open project has it.
+pub fn dropped(s: &State, paths: &[std::path::PathBuf]) {
+    let Some(program) = &s.projects.program else {
+        return;
+    };
+    let own = s.project.as_ref().map(|project| project.root.clone());
+    let paths = paths.iter().map(|path| Outside {
+        near: own.clone(),
+        ..Outside::single(path.clone())
+    });
+    program.open_from_outside(paths.collect());
+}
+
 /// The scene of the window without a project, over the project of `--scene`.
 pub(super) fn scene_welcome(s: &mut State) {
     s.project = None;
     s.projects.kind = WindowKind::Welcome;
+    switcher::scene_of_the_window(s);
 }
 
 /// The scene of a project whose directory cannot be reached.

@@ -17,7 +17,10 @@ use rune::{
     Transition, Tx, col, el, row, text, text_input,
 };
 use rust_i18n::t;
-use webcyclone_core::api::themes::ColorRole;
+use webcyclone_core::api::{
+    icons::{ActionIcon, Icon},
+    themes::ColorRole,
+};
 use webcyclone_view_api::{Look as Colors, Says as _};
 
 mod badge;
@@ -53,6 +56,11 @@ pub const NOTE_ID: &str = "project-list-note";
 /// The line of the list with this number, from 0.
 pub fn line_key(line: usize) -> String {
     format!("project-list-line-{line}")
+}
+
+/// The button that takes the project of the line out of the list (U21).
+pub fn remove_key(line: usize) -> String {
+    format!("project-list-remove-{line}")
 }
 
 /// How long the list looks at the disk for each project, in seconds of the window.
@@ -96,11 +104,24 @@ struct Open {
     query: TextEdit,
     /// What had the focus before.
     return_to: Option<String>,
-    /// Under the button, else in the middle of the window.
-    is_under_button: bool,
+    spot: Spot,
+    made_of: MadeOf,
     opened_at: f64,
     looks: Receiver<(usize, Look)>,
 }
+
+/// Where the list is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    UnderTheButton,
+    /// In the middle of the window, over it.
+    OverTheWindow,
+    /// A part of the window without a project, there all the time (U21).
+    OfTheWindow,
+}
+
+/// The projects of a list: the key of its window, the open ones, the recent ones, what is wrong with the file of these.
+type MadeOf = (String, Vec<OpenProject>, Vec<PathBuf>, Option<String>);
 
 impl Switcher {
     pub fn is_open(&self) -> bool {
@@ -128,7 +149,7 @@ pub fn read_the_disk(root: &Path) -> Look {
 }
 
 /// The open projects and the recent ones; a window outside of the program has its own project.
-fn projects_of(s: &State) -> (String, Vec<OpenProject>, Vec<PathBuf>, Option<String>) {
+fn projects_of(s: &State) -> MadeOf {
     if let Some(program) = &s.projects.program {
         let (recent, problem) = program.recent();
         return (
@@ -148,26 +169,87 @@ fn projects_of(s: &State) -> (String, Vec<OpenProject>, Vec<PathBuf>, Option<Str
 
 /// Opens the list with the focus in its field (the command Recent Projects).
 pub fn open(s: &mut State, tx: &mut Tx) {
-    if s.switcher.open.is_some() {
+    if let Some(open) = &s.switcher.open {
+        if open.spot == Spot::OfTheWindow {
+            tx.focus(QUERY_ID, false);
+        }
         return;
     }
     // One of the lists at a time: the place with the focus is the one from before the palette.
     crate::palettes::close(s, tx);
-    let (here, open, recent, problem) = projects_of(s);
-    let list = List::new(&here, open, recent, problem);
+    let spot = match s.project {
+        Some(_) => Spot::UnderTheButton,
+        None => Spot::OverTheWindow,
+    };
+    make(s, spot, tx.clock());
+    if let Some(open) = &mut s.switcher.open {
+        open.return_to = tx.focused().map(str::to_owned);
+    }
+    tx.animated();
+}
+
+/// Makes the list of the projects there are now; one that was there goes on in it.
+fn make(s: &mut State, spot: Spot, now: f64) {
+    let before = s.switcher.open.take();
+    let made_of = projects_of(s);
+    let (here, open, recent, problem) = made_of.clone();
+    let mut list = List::new(&here, open, recent, problem);
+    if spot == Spot::OfTheWindow {
+        list = list.without_open();
+    }
+    let (query, return_to) = match before {
+        Some(before) => {
+            list.go_on(&before.list);
+            (before.query, before.return_to)
+        }
+        None => (TextEdit::new(""), None),
+    };
     let (sender, looks) = async_channel::unbounded();
-    for (row, found) in list.rows.iter().enumerate() {
+    let new = list.rows.iter().enumerate();
+    for (row, found) in new.filter(|(_, row)| row.look.is_none()) {
         look_at(s, row, found.root.clone(), sender.clone());
     }
     s.switcher.open = Some(Open {
         list,
-        query: TextEdit::new(""),
-        return_to: tx.focused().map(str::to_owned),
-        is_under_button: s.project.is_some(),
-        opened_at: tx.clock(),
+        query,
+        return_to,
+        spot,
+        made_of,
+        opened_at: now,
         looks,
     });
-    tx.animated();
+}
+
+/// The window without a project has the list all the time; it is made again when the projects are others.
+fn keep_in_the_window(s: &mut State, now: f64) -> bool {
+    if !s.projects.is_welcome() {
+        return false;
+    }
+    let shown = s.switcher.open.as_ref();
+    if shown.is_some_and(|open| open.made_of == projects_of(s)) {
+        return false;
+    }
+    make(s, Spot::OfTheWindow, now);
+    true
+}
+
+/// Takes the project of a line out of the recent ones (U21). Nothing happens to the project itself; opened again, it is
+/// in the list again.
+fn remove(s: &mut State, line: usize, tx: &mut Tx) {
+    let Some(open) = &s.switcher.open else {
+        return;
+    };
+    let Some(Entry::Project(row)) = open.list.lines.get(line).map(|line| line.entry) else {
+        return;
+    };
+    let (row, spot) = (&open.list.rows[row], open.spot);
+    if row.is_open() {
+        return;
+    }
+    if let Some(program) = &s.projects.program {
+        program.forget(&row.root);
+    }
+    make(s, spot, tx.clock());
 }
 
 /// A thread for each directory: one on a disk that does not answer holds no other.
@@ -182,6 +264,14 @@ fn look_at(s: &State, row: usize, root: PathBuf, sender: Sender<(usize, Look)>) 
 
 /// Closes the list; the focus goes back where it was.
 pub fn close(s: &mut State, tx: &mut Tx) {
+    if let Some(open) = &mut s.switcher.open
+        && open.spot == Spot::OfTheWindow
+    {
+        // It is always there: only what was looked for goes.
+        open.query = TextEdit::new("");
+        open.list.find("");
+        return;
+    }
     let Some(open) = s.switcher.open.take() else {
         return;
     };
@@ -244,7 +334,8 @@ fn poll_pictures(s: &mut State) -> bool {
 
 /// What the disk said since the last frame, in time.
 pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
-    let mut changed = poll_pictures(s);
+    let mut changed = keep_in_the_window(s, now);
+    changed |= poll_pictures(s);
     let Some(open) = &mut s.switcher.open else {
         return changed;
     };
@@ -286,10 +377,26 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             }
             return true;
         }
+        // The list in the window has nothing to close.
+        Key::Escape if open.spot == Spot::OfTheWindow => {
+            close(s, tx);
+            return true;
+        }
+        // Where it has nothing to delete in the field.
+        Key::Delete if is_at_the_end(&open.query) => {
+            if let Some(line) = open.list.selected {
+                remove(s, line, tx);
+            }
+            return true;
+        }
         _ => return false,
     }
     reveal(open, tx);
     true
+}
+
+fn is_at_the_end(query: &TextEdit) -> bool {
+    query.anchor == query.focus && query.focus == query.text.len()
 }
 
 /// The pointer moved over a line: it is the highlighted one, if it can be chosen.
@@ -387,6 +494,9 @@ pub(crate) fn button(s: &State) -> El {
 /// The list over the window while it is open.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
     let open = s.switcher.open.as_ref()?;
+    if open.spot == Spot::OfTheWindow {
+        return None;
+    }
     let look = &s.look;
     let title = t!("commands.recent_projects").into_owned();
     let most = (cx.window_size().1 - AROUND).clamp(IN_SIGHT.0, IN_SIGHT.1);
@@ -397,24 +507,30 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
         .w(WIDTH)
         .modal_tx(true, |s: &mut State, tx: &mut Tx| close(s, tx))
         .child(surface::query_row(field(open, look), look))
-        .child(lines(s, open, title, most))
-        .children(open.list.note().map(|note| {
-            text(note.clone())
-                .key(NOTE_ID)
-                .role("status")
-                .label(note)
-                .px(16.)
-                .py(12.)
-                .wrap()
-                .font(NAME)
-                .color(look.muted())
-        }));
-    if open.is_under_button {
+        .child(lines(s, open, title, |lines, height| {
+            lines.h(height.min(most))
+        }))
+        .children(note(open, look));
+    if open.spot == Spot::UnderTheButton {
         let card = surface::springs_in(card, Transition::offset(0., -6.));
         return Some(card.anchored(BUTTON_ID, Side::Bottom, Align::Start, 4.));
     }
     let card = surface::springs_in(card, Transition::scale(0.94));
     Some(surface::over("project-list-layer", look, card))
+}
+
+fn note(open: &Open, look: &Colors) -> Option<El> {
+    let note = open.list.note()?;
+    let shown = text(note.clone())
+        .key(NOTE_ID)
+        .role("status")
+        .label(note)
+        .px(16.)
+        .py(12.)
+        .wrap()
+        .font(NAME)
+        .color(look.muted());
+    Some(shown)
 }
 
 fn field(open: &Open, look: &Colors) -> El {
@@ -433,8 +549,23 @@ fn field(open: &Open, look: &Colors) -> El {
         .on_input_key(field_key)
 }
 
-/// The lines of the list; what is higher than `most` scrolls.
-fn lines(s: &State, open: &Open, title: String, most: f32) -> El {
+/// The list as a part of the window without a project: its field and its lines.
+pub(crate) fn of_the_window(s: &State) -> Option<El> {
+    let open = s.switcher.open.as_ref()?;
+    let look = &s.look;
+    let title = t!("commands.recent_projects").into_owned();
+    let list = col()
+        .key(LIST_ID)
+        .role("group")
+        .label(title.clone())
+        .child(surface::query_row(field(open, look), look))
+        .child(lines(s, open, title, |lines, _| lines.grow(1.).min_h(0.)))
+        .children(note(open, look));
+    Some(list)
+}
+
+/// The lines of the list, which scroll in the room that `sized` gives them: it is told how high all of them are.
+fn lines(s: &State, open: &Open, title: String, sized: impl FnOnce(El, f32) -> El) -> El {
     let look = &s.look;
     let list = &open.list;
     let mut content = col().key("project-list-content").padding(LIST_PADDING);
@@ -448,7 +579,16 @@ fn lines(s: &State, open: &Open, title: String, most: f32) -> El {
         let is_on = list.selected == Some(at);
         let (inside, line_height) = match line.entry {
             Entry::Open => (open_line(look), OPEN_LINE),
-            Entry::Project(row) => (project_line(s, &list.rows[row], list.is_searching()), LINE),
+            Entry::Project(row) => {
+                let row = &list.rows[row];
+                let line = project_line(s, row, list.is_searching());
+                // What is gone is not to be highlighted, and is what the person wants to be rid of.
+                let can_go = !row.is_open() && (is_on || row.is_gone());
+                (
+                    line.children(can_go.then(|| remove_button(at, row, look))),
+                    LINE,
+                )
+            }
         };
         height += line_height;
         content = content.child(
@@ -475,17 +615,34 @@ fn lines(s: &State, open: &Open, title: String, most: f32) -> El {
         .key(ROWS_ID)
         .role("listbox")
         .label(title)
-        .h(height.min(most))
         .scroll(ScrollSpec::default())
         .child(content);
-    scroll_bars::down(viewport, look)
+    scroll_bars::down(sized(viewport, height), look)
+}
+
+fn remove_button(line: usize, project: &Row, look: &Colors) -> El {
+    let label = t!("project_list.remove", name = project.title).into_owned();
+    let icon = Icon::Action(ActionIcon::Close);
+    el().key(remove_key(line))
+        .size(20., 20.)
+        .radius(4.)
+        .center()
+        .hover(look.button_hover())
+        .role("button")
+        .label(label)
+        .help(t!("project_list.remove_help").into_owned())
+        // The field keeps the keys.
+        .focusable(false)
+        .preserve_focus_on_press(true)
+        .on_press(move |s: &mut State, tx: &mut Tx| remove(s, line, tx))
+        .child(icons::picture(&icon).element(look.dark, 14., Some(look.muted())))
 }
 
 fn open_line(look: &Colors) -> El {
     let label = t!("project_list.open_directory").into_owned();
     row()
         .child(
-            icons::picture(&webcyclone_core::api::icons::Icon::Directory)
+            icons::picture(&Icon::Directory)
                 .element(look.dark, 16., None)
                 .a11y_hidden(),
         )
@@ -550,6 +707,21 @@ pub const SCENES: &[Scene] = &[
     ("s3-project-list-found", |s| scene(s, "server")),
 ];
 
+/// The list of the window without a project, for its scene.
+pub(crate) fn scene_of_the_window(s: &mut State) {
+    scene(s, "");
+    if let Some(open) = &mut s.switcher.open {
+        let recent = RECENT.map(PathBuf::from).into();
+        let mut list = List::new("", Vec::new(), recent, None).without_open();
+        list.go_on(&open.list);
+        list.find("");
+        open.list = list;
+        open.spot = Spot::OfTheWindow;
+    }
+}
+
+const RECENT: [&str; 3] = ["/work/server/billing", "/work/notes", "/work/old-server"];
+
 fn scene(s: &mut State, query: &str) {
     let open = [
         ("1", "/work/sample", "sample"),
@@ -560,8 +732,7 @@ fn scene(s: &mut State, query: &str) {
         root: root.into(),
         title: title.into(),
     });
-    let recent = ["/work/server/billing", "/work/notes", "/work/old-server"];
-    let mut list = List::new("1", open.into(), recent.map(PathBuf::from).into(), None);
+    let mut list = List::new("1", open.into(), RECENT.map(PathBuf::from).into(), None);
     for (row, branch) in [
         Some("main"),
         Some("feature/orders"),
@@ -583,7 +754,11 @@ fn scene(s: &mut State, query: &str) {
         list,
         query: TextEdit::new(query),
         return_to: None,
-        is_under_button: s.project.is_some(),
+        spot: match s.project {
+            Some(_) => Spot::UnderTheButton,
+            None => Spot::OverTheWindow,
+        },
+        made_of: MadeOf::default(),
         opened_at: 0.,
         looks: async_channel::unbounded().1,
     });

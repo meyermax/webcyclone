@@ -397,6 +397,8 @@ open = "open"
 gone = "not on the disk"
 none = "No project was opened yet"
 nothing = "No project matches"
+remove = "Remove %{name} from the recent projects"
+remove_help = "Remove from the recent projects  ⌦"
 unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
 
 [tool_windows]

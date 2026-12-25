@@ -15,7 +15,11 @@ fn rs3_ui8_the_window_without_a_project_opens_the_first_one() {
     assert_eq!(desk.front().kind, WindowKind::Welcome);
     assert_eq!(desk.front_title(), "WebCyclone");
     let says = element_text(&desk.front().rt, WELCOME_ID).expect("the window without a project");
-    for text in ["No project is open", "Open Project…", "Recent Projects"] {
+    for text in [
+        "No project is open",
+        "Open Project…",
+        "No project was opened yet",
+    ] {
         assert!(says.contains(text), "{text}: {says}");
     }
     // The person changes their mind.

@@ -232,6 +232,12 @@ fn u41_the_last_projects_are_in_the_menu() {
         [&titles[0], &titles[1], "lib", "-", "All Recent Projects…"]
     );
     assert_ne!(titles[0], titles[1]);
+    // U21, UI-13: the menu of the icon in the Dock has them too.
+    let in_the_dock = |all: &[String]| -> Vec<String> {
+        let all = all.iter().filter_map(|path| path.strip_prefix("Dock > "));
+        all.map(str::to_owned).collect()
+    };
+    assert_eq!(in_the_dock(&all), [&titles[0], &titles[1], "lib"]);
     let many = (0..40).map(|at| format!("/work/{at}").into()).collect();
     let items = made(
         Of::Welcome,
@@ -240,7 +246,9 @@ fn u41_the_last_projects_are_in_the_menu() {
             ..Given::default()
         },
     );
-    let shown = paths(&items)
+    let all = paths(&items);
+    assert_eq!(in_the_dock(&all).len(), IN_THE_DOCK);
+    let shown = all
         .into_iter()
         .filter(|path| path.starts_with("File > Recent Projects > "));
     assert_eq!(shown.count(), RECENT + 2);

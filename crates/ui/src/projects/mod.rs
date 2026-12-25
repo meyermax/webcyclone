@@ -69,15 +69,16 @@ mod tests;
 pub use directory::Directory;
 pub use files::Outside;
 pub use here::{
-    Here, before_closing, closed, focused, on_key, open_from_outside, opened_by_the_system,
-    overlay, placed, poll, put_together_behind, run, run_bound, without_project,
+    Here, before_closing, closed, dropped, focused, on_key, open_from_outside,
+    opened_by_the_system, overlay, placed, poll, put_together_behind, run, run_bound,
+    without_project,
 };
 pub(crate) use here::{
     come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
 };
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_FOLDER_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
-pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
+pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID};
 
 use process::Process;
 use session::{
@@ -1473,6 +1474,21 @@ impl Program {
             set.recent.retain(|known| *known != root);
             set.recent.insert(0, root.clone());
         }
+        self.change_recent(move |file| file.add(&root));
+    }
+
+    /// The person wants the project out of the list of the recent ones (U21).
+    pub(crate) fn forget(&self, root: &Path) {
+        self.0.set.borrow_mut().recent.retain(|known| known != root);
+        let root = root.to_owned();
+        self.change_recent(move |file| file.remove(&root));
+    }
+
+    /// Changes the file of the recent projects; without the files of a person there is none.
+    fn change_recent(
+        &self,
+        change: impl Fn(&RecentFile) -> std::io::Result<Vec<PathBuf>> + Send + 'static,
+    ) {
         let file = RecentFile::of(self.0.setup.paths.as_ref());
         let Some(place) = file.path().map(Path::to_owned) else {
             return;
@@ -1480,14 +1496,14 @@ impl Program {
         self.ask_recent(move || {
             let read = file.read();
             // What the system refused is done again (docs/decisions/0114); the projects opened since wait for their turn.
-            let adding = file.clone();
+            let changed = file.clone();
             let written = webcyclone_core::writes::write(
                 &place,
                 webcyclone_core::writes::Place::Data,
                 webcyclone_core::writes::Kind::Change,
                 Patience::Again,
                 None,
-                move || adding.add(&root),
+                move || change(&changed),
             );
             match futures_lite::future::block_on(written) {
                 // Written anew, also when it could not be read.
