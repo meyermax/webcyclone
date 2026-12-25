@@ -15,7 +15,7 @@ use webcyclone_core::{
     offers::Offers,
 };
 
-use super::{LANGUAGE, LONGEST, client::environments};
+use super::{LANGUAGE, LONGEST, work::environments};
 use crate::{
     editor::language::{
         simple::{Rules, range_of},
