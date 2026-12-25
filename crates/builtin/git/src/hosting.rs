@@ -185,6 +185,12 @@ impl Git {
         Some(self.page(path, lines, commit, is_copied).await)
     }
 
+    /// Opens the page of a commit that is not of the log.
+    pub(crate) async fn page_of_commit(&self, commit: &str) -> Result<(), ApiError> {
+        self.page(String::new(), None, Some(commit.to_owned()), false)
+            .await
+    }
+
     async fn page(
         &self,
         path: String,
