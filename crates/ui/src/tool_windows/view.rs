@@ -36,6 +36,7 @@ use crate::{
         CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
         PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
     },
+    navigation::signs::Signs,
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
     scroll_bars,
     surface::CONTROL_RADIUS,
@@ -544,6 +545,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
             let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
+            let signs = crate::navigation::signs::of_row(s, window, &element.id);
             let row = element_row(
                 window,
                 panel.is_tree(),
@@ -555,6 +557,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 statuses.as_deref(),
                 cut,
                 is_excluded,
+                signs.as_ref(),
                 look,
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
@@ -597,11 +600,12 @@ fn element_row(
     statuses: Option<&Statuses>,
     cut: Option<&str>,
     is_excluded: bool,
+    signs: Option<&Signs>,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
     let path = element.path.as_deref();
-    let state = statuses::state(statuses, path);
+    let state = statuses::state(statuses, path).or(signs.and_then(|signs| signs.change));
     let outside = statuses::outside(statuses, path, element.expandable);
     let is_cut = cut.is_some_and(|cut| path == Some(cut));
     let mut plate = row()
@@ -655,6 +659,10 @@ fn element_row(
                 .key(format!("{key}/{ROW_ICON_ID}"))
                 .mr(ICON_GAP),
         );
+    }
+    if let Some(signs) = signs {
+        let lock = signs.lock(look, format!("{key}/lock"));
+        plate = plate.children(lock.map(|lock| lock.mr(ICON_GAP)));
     }
     // The label keeps its width up to the whole row, the gray text gets what is left.
     let mut label = label_of(element, look)
@@ -722,6 +730,9 @@ fn element_row(
     // Under the plate, across the row (UI-19).
     if outside.is_some() {
         row = row.fill(statuses::outside_background(look));
+    }
+    if let Some(signs) = signs {
+        row = signs.told(row);
     }
     let press_window = window.to_owned();
     let press_id = element.id.to_string();

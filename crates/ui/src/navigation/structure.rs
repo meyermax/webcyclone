@@ -242,6 +242,12 @@ impl Structure {
         place_of(&shown, &id)
     }
 
+    /// The document and the symbols that the window shows.
+    pub(super) fn shown_symbols(&self) -> Option<(String, Arc<SymbolTree>)> {
+        let shown = lock(&self.shown);
+        shown.path.clone().zip(shown.symbols.tree().cloned())
+    }
+
     /// Where a symbol of the window is.
     pub(super) fn place_of(&self, id: &str) -> Option<(String, Position)> {
         place_of(&lock(&self.shown), id)

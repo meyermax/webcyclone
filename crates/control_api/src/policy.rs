@@ -347,6 +347,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "navigation.structure-safe-delete",
+        "asks the person whether to delete the symbol of a row",
+        "edit the files yourself",
+    ),
+    person(
         "editor.safe-delete-file",
         "asks the person whether to delete a file or a directory of the project that nothing uses",
         "ask the person to delete it in the window Project",
@@ -520,6 +525,12 @@ pub const CLOSED: &[Closed] = &[
         "opens a field where a person types the new name",
         "edit the files yourself",
     ),
+    asks(
+        "navigation.structure-refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks("navigation.structure-toggle-bookmark", MARKS, ASK),
     asks(
         "navigation.select-in",
         CHOOSE,

@@ -25,9 +25,10 @@ use webcyclone_view_api::MainThreadCommands;
 
 use super::{
     BACK, ELEMENT, FILE_STRUCTURE, FORWARD, IN_THE_WINDOW, LAST_EDIT_LOCATION, NEXT_EDIT_LOCATION,
-    NEXT_METHOD, PREVIOUS_METHOD, SELECT_IN, STRUCTURE, STRUCTURE_EXPAND_ALL,
+    NEXT_METHOD, PREVIOUS_METHOD, SELECT_IN, STRUCTURE, STRUCTURE_BOOKMARK, STRUCTURE_EXPAND_ALL,
     STRUCTURE_FIND_USAGES, STRUCTURE_IMPLEMENTATIONS, STRUCTURE_JUMP, STRUCTURE_OPTIONS,
-    STRUCTURE_RENAME, TOGGLE_STRUCTURE, element_of, is_window_command, options,
+    STRUCTURE_REFACTOR_THIS, STRUCTURE_RENAME, STRUCTURE_SAFE_DELETE, TOGGLE_STRUCTURE, element_of,
+    is_window_command, options,
     structure::{Shown, lock, nodes, place_of},
 };
 use crate::{
@@ -44,11 +45,14 @@ const STRUCTURE_KEYS: &str =
 
 /// The menu of a row (NV-87): the groups with their commands and the keys of the keymap data (see NOTICE), the same
 /// ones on every platform.
-const ROW_MENU: [(i32, &str, &str); 4] = [
+const ROW_MENU: [(i32, &str, &str); 7] = [
     (10, STRUCTURE_JUMP, "f4"),
     (20, STRUCTURE_FIND_USAGES, "alt-f7"),
     (20, STRUCTURE_IMPLEMENTATIONS, "alt-cmd-b"),
+    (30, STRUCTURE_REFACTOR_THIS, "ctrl-t"),
     (30, STRUCTURE_RENAME, "shift-f6"),
+    (30, STRUCTURE_SAFE_DELETE, "cmd-delete"),
+    (40, STRUCTURE_BOOKMARK, "f3"),
 ];
 
 /// What the plugin and the window of its project share: made with the plugin, taken by the window that opens the project

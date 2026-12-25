@@ -405,8 +405,11 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     let on = palette.selected == Some(index);
     let decor = &found.decor;
     let stands_out = found.available && !decor.faint && !decor.struck;
+    let signs = decor.signs.as_ref();
     let color = match stands_out {
-        true => look.popup_text(),
+        true => signs
+            .and_then(|signs| signs.color(look))
+            .unwrap_or_else(|| look.popup_text()),
         false => look.muted(),
     };
     // Only what a source of search found shows what of it matches: the lists of commands and of files do not.
@@ -451,6 +454,10 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     } else if palette.kind == Kind::Everywhere(Tab::All) {
         // The names of the actions are under the ones of the files.
         line = line.child(el().w(ICON));
+    }
+    if let Some(signs) = signs {
+        line = signs.told(line);
+        line = line.children(signs.lock(look, format!("palette-row-{index}-lock")));
     }
     let mut name = rich(found.label.as_str(), spans)
         .key(format!("palette-row-{index}-name"))
