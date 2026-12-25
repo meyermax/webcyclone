@@ -158,6 +158,15 @@ fn menu_lines(rt: &Runtime<State>) -> Vec<menus::Line> {
     }
 }
 
+/// Where the keys are in the menu that is open.
+fn menu_place(rt: &Runtime<State>) -> menus::Place {
+    let open = rt.state.editor.parts.tabs.open.as_ref();
+    match open.map(|open| &open.shown) {
+        Some(Shown::Menu(menu)) => menu.place().clone(),
+        _ => panic!("no menu"),
+    }
+}
+
 /// The titles with the keys at their right; a submenu has its items after `▸`.
 fn titles(lines: &[menus::Line]) -> Vec<String> {
     let lines = lines.iter().map(|line| match line {
@@ -270,15 +279,17 @@ fn u8_the_menu_of_a_tab_has_a_submenu() {
     rt.use_clipboard(&clipboard);
     menu_of(&mut rt, "src/a.ts");
     let line = submenu_key("copy-path");
-    for _ in 0..20 {
-        if element(&rt, &line).fill == rt.state.look.selected_row() {
-            break;
-        }
+    let at = menu_lines(&rt)
+        .iter()
+        .position(|line| matches!(line, menus::Line::Submenu { name, .. } if name == "copy-path"));
+    let at = at.expect("the submenu");
+    while menu_place(&rt).at != Some(at) {
         press(&mut rt, Key::Down, Mods::NONE);
-        settle(&mut rt, 1);
     }
+    assert_eq!(element(&rt, &line).fill, rt.state.look.selected_row());
     press(&mut rt, Key::Right, Mods::NONE);
-    settle(&mut rt, 2);
+    assert_eq!(menu_place(&rt).open, [at]);
+    assert!(rt.find(SUBMENU).is_some(), "the submenu is drawn");
     let (beside, submenu) = (rect(&rt, &line), rect(&rt, SUBMENU));
     assert!(
         submenu[0] >= beside[0] + beside[2],
@@ -359,6 +370,7 @@ fn e2_the_menu_opens_the_closed_tab_again() {
     choose(&mut rt, "a.ts", "close");
     assert_eq!(names(&rt), ["b.ts"]);
     choose(&mut rt, "b.ts", "reopen");
+    assert!(rt.find(MENU).is_none(), "the item was chosen");
     wait_until(&mut rt, "the tab is open again", |s| {
         s.editor.named("a.ts").is_some()
     });
