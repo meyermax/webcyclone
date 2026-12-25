@@ -44,14 +44,14 @@ impl InWindow {
     }
 }
 
-/// The start of a frame: the plugin hears what the window alone knows.
+/// The start of a frame: the plugin hears what the window alone knows. The patterns are the ones of this frame already:
+/// the reading of the texts follows them, and it comes before ([`super::parts::PARTS`]).
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(project) = &s.project else {
         return false;
     };
     let parts = &project.todo;
     let own = &mut s.editor.parts.todo;
-    own.follow(&project.settings);
     if let Some((note, until)) = &mut own.shows {
         let until = *until.get_or_insert(now + OPENS_WITHIN);
         let front = s.editor.front.filter(|id| {
