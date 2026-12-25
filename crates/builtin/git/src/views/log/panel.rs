@@ -20,6 +20,7 @@ use webcyclone_view_api::{Glyph, Look, MenuLine};
 
 use super::{
     super::{
+        jira::card,
         parts::{Given, SMALL_TEXT, Tool, of_change, small},
         rows::{Arrow, Form, List, Row},
     },
@@ -29,6 +30,7 @@ use super::{
 };
 use crate::{
     history::{file, part, show::ALL_FILES},
+    hosting::{COPY_COMMIT, OPEN_COMMIT},
     log::{
         ChangeKind, Details, ObjectId, Zone,
         about::{Containing, Signature, Verdict},
@@ -54,6 +56,11 @@ pub const BRANCHES_WITH: &str = "git-log-branches-with";
 pub const TAGS_WITH: &str = "git-log-tags-with";
 /// The id of the link that shows every name in them.
 pub const SHOW_ALL: &str = "git-log-show-all";
+
+/// The key of the card of an issue that the message names (G55).
+pub fn issue_key(key: &str) -> String {
+    format!("git-log-issue:{key}")
+}
 
 /// The key of a row of the files, by its place among the rows in sight.
 pub fn file_key(row: usize) -> String {
@@ -397,6 +404,10 @@ pub(super) fn menu_of_the_history(log: &Log) -> Vec<MenuLine> {
         MenuLine::Separator,
         item(ALL_FILES, "commands.history-all-files", !several),
         item(COPY_REVISION, numbers, true),
+        MenuLine::Separator,
+        // The page of the commit on the server (G31).
+        item(COPY_COMMIT, "commands.log-copy-link", !several),
+        item(OPEN_COMMIT, "commands.log-view-in-browser", !several),
     ]
 }
 
@@ -511,6 +522,11 @@ fn looked_up(log: &Rc<Log>, given: &Given, look: &Look) -> Vec<El> {
         .map(|signature| signature_of(signature, given, look))
         .into_iter()
         .collect();
+    lines.extend(model.about.cards().iter().map(|issue| {
+        let (log, address) = (log.clone(), issue.address.clone());
+        let press = TxHandler::any(move |_: &mut Tx| log.follow(&address));
+        card(issue, issue_key(&issue.key), given, look, press)
+    }));
     if let Some(Containing { branches, tags }) = model.about.containing() {
         let words = match branches.len() {
             0 => "log.in-no-branch",

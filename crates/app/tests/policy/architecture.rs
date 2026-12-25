@@ -50,6 +50,8 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // The window Git draws its log and its console itself, on Rune (stage R, docs/decisions/0155, 0157): only in the
     // module `views`, as GPUI was.
     ("webcyclone-builtin-git", "rune"),
+    // The answers of GitLab and GitHub (G27, docs/decisions/0200): the crate of the plugin of the language servers.
+    ("webcyclone-builtin-git", "serde_json"),
     // The model of the screen of the terminal (docs/decisions/0050, 0051, 0055).
     ("webcyclone-builtin-terminal", "alacritty_terminal"),
     // Paths and links in the text of the screen (RUN-3, docs/decisions/0055).

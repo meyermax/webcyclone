@@ -376,11 +376,13 @@ fn g14_a_file_of_a_commit_in_the_window() {
 }
 
 /// G15, GT-115, GT-120: History Up to Here of a file of a commit opens the tab of its history, with what became of the file
-/// in the selected commit beside the commits; another commit has its own. The tab closes.
+/// in the selected commit beside the commits; another commit has its own, and its page on the server (G31). The tab closes.
 #[test]
 fn g15_the_history_of_a_file_in_the_window() {
     let project = repository();
     commit(&project, 6, &["src/login.ts"], "Again the login");
+    let remote = "git@git.example.com:shop/web.git";
+    git(project.root(), &["config", "remote.origin.url", remote]);
     let mut rt = started_with(&project, 7);
     select(&mut rt, "Again the login");
     wait_for(&mut rt, "the files", |rt| has(rt, &file_key(2)));
@@ -408,6 +410,18 @@ fn g15_the_history_of_a_file_in_the_window() {
     wait_for(&mut rt, "the first one alone", |rt| {
         shows(rt, first) && !shows(rt, last)
     });
+    right_click(&mut rt, &commit_key(1));
+    settle(&mut rt, 3);
+    click(&mut rt, &menu_item_key(WINDOW, hosting::OPEN_COMMIT));
+    wait_for(&mut rt, "the page of the commit", |_| {
+        !project.links().is_empty()
+    });
+    let fix = git(
+        project.root(),
+        &["log", "--format=%H", "--grep=Fix the login"],
+    );
+    let page = format!("https://git.example.com/shop/web/-/commit/{}", fix.trim());
+    assert_eq!(project.links(), [page]);
     click(&mut rt, CLOSE);
     wait_for(&mut rt, "the log again", |rt| !has(rt, HISTORY_PATH));
     assert_eq!(subjects(&rt).len(), 7);

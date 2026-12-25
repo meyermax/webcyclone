@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use rune::{Color, El};
-use webcyclone_plugin_api::icons::Icon;
+use webcyclone_plugin_api::{icons::Icon, values::Value};
 
 use crate::theme::Look;
 
@@ -89,10 +89,20 @@ pub trait ViewHost {
     /// window over everything, with the keys of the commands; the arrows, Enter and Escape are its own. A chosen item
     /// runs its command in the tool window of the view, with the selected element of the view.
     fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>);
+
+    /// Reads the bytes of a file as it is on the disk, by its path in the project, for a view that shows what is no text,
+    /// such as a picture (G48, docs/decisions/0198): a plugin does not read the disk itself (AR-3). `done` gets them on a
+    /// thread of the core, or the words of the error.
+    fn read_file(&self, _path: &str, done: FileRead) {
+        done(Err(String::new()));
+    }
 }
 
+/// What gets the bytes of a file ([`ViewHost::read_file`]).
+pub type FileRead = Box<dyn FnOnce(Result<Vec<u8>, String>) + Send>;
+
 /// A line of a menu that a view opens ([`ViewHost::open_menu`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum MenuLine {
     /// Between two groups of items.
     Separator,
@@ -103,6 +113,15 @@ pub enum MenuLine {
         /// Gray and not pressed otherwise.
         available: bool,
     },
+    /// A value of a setting, one of several that are lines of the menu (G19, docs/decisions/0198): the one the setting has
+    /// is marked, and choosing a line gives the setting its value, for the person.
+    Choice {
+        setting: String,
+        value: Value,
+        title: String,
+    },
+    /// A setting that is on or off: marked while it is on, choosing it turns it the other way.
+    Switch { setting: String, title: String },
     /// An item about something else than what the view has selected, such as a branch in the menu of its commit (G8,
     /// docs/decisions/0197): its command gets this element.
     ItemOf {
