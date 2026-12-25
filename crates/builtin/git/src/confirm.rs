@@ -27,6 +27,9 @@ pub const STOP_CONFIRMED: &str = "git.stop-confirmed";
 /// The question before Abort, and its command.
 pub const CONFIRM_ABORT: &str = "git.confirm-abort";
 pub const ABORT_CONFIRMED: &str = "git.abort-confirmed";
+/// The question before a commit is left out (G20), and its command.
+pub const CONFIRM_SKIP: &str = "git.confirm-skip";
+pub const SKIP_CONFIRMED: &str = "git.skip-confirmed";
 
 /// The parameter of the commands: what the question was about.
 const OPERATION: &str = "operation";
@@ -48,6 +51,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     vec![
         command(STOP_CONFIRMED, "commands.stop-confirmed"),
         command(ABORT_CONFIRMED, "commands.abort-confirmed"),
+        command(SKIP_CONFIRMED, "commands.skip-confirmed"),
         Confirmation {
             id: CONFIRM_STOP.into(),
             title_key: "confirm.stop-title".into(),
@@ -62,6 +66,14 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             text_key: "confirm.abort".into(),
             confirm_key: "confirm.abort-button".into(),
             command: ABORT_CONFIRMED.into(),
+        }
+        .into(),
+        Confirmation {
+            id: CONFIRM_SKIP.into(),
+            title_key: "confirm.skip-title".into(),
+            text_key: "confirm.skip".into(),
+            confirm_key: "confirm.skip-button".into(),
+            command: SKIP_CONFIRMED.into(),
         }
         .into(),
         Notification {
@@ -118,6 +130,19 @@ impl Git {
             .confirm(CONFIRM_ABORT.into(), texts, arguments)
     }
 
+    /// The question before the commit that waits is left out: with its message, so the person sees what goes.
+    pub(crate) async fn ask_to_skip(&self, waits: InProgress) -> Result<(), ApiError> {
+        let commit = self.read_stopped_at(waits).await.unwrap_or_default();
+        let texts = vec![MessageArgument {
+            name: "commit".into(),
+            value: commit,
+        }];
+        let arguments = vec![Argument::new(OPERATION, name(waits))];
+        self.host
+            .dialogs
+            .confirm(CONFIRM_SKIP.into(), texts, arguments)
+    }
+
     /// Runs a command of the questions; `None` when it is not one.
     pub(crate) async fn confirm_command(
         &self,
@@ -135,19 +160,26 @@ impl Git {
                     false => self.say("git.nothing-to-cancel"),
                 }
             }
-            ABORT_CONFIRMED => {
+            ABORT_CONFIRMED | SKIP_CONFIRMED => {
+                let step = match command {
+                    SKIP_CONFIRMED => Step::Skip,
+                    _ => Step::Abort,
+                };
                 let waits = self.read_snapshot_now().await.and_then(|now| now.operation);
                 match waits.filter(|waits| name(*waits) == asked) {
                     Some(_) if !self.host.project.is_trusted() => {
                         let told = self.failed(
                             &crate::failure::Failure::untrusted(),
-                            &Operation::Conflict(Step::Abort),
+                            &Operation::Conflict(step),
                         );
                         self.tell(told);
                         Ok(())
                     }
-                    Some(_) => self.enqueue(Operation::Conflict(Step::Abort)),
-                    None => self.say("git.nothing-to-abort"),
+                    Some(_) => self.enqueue(Operation::Conflict(step)),
+                    None => self.say(match step {
+                        Step::Skip => "git.nothing-to-skip",
+                        _ => "git.nothing-to-abort",
+                    }),
                 }
             }
             _ => return None,

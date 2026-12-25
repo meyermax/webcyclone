@@ -52,7 +52,7 @@ pub(super) fn bar_key(old: bool) -> &'static str {
 impl Core {
     /// Puts the thumbs where the code is.
     pub(super) fn place_the_bars(&self) {
-        let (at, most) = (-self.across.get()[0], self.across_most.get());
+        let (at, most) = (-self.together.across.get()[0], self.across_most.get());
         for bar in &self.bars {
             let width = bar.width.get();
             if most <= 0. || width <= 0. {
@@ -98,7 +98,7 @@ fn bar(core: &Rc<Core>, old: bool, look: &Look) -> El {
             let (_, length) = bar.thumb(0., most.max(1.));
             // How far the code moves with a point of the thumb.
             let step = most / (bar.width.get() - length).max(1.);
-            let now = || -dragged.across.get()[0];
+            let now = || -dragged.together.across.get()[0];
             if drag.phase == Phase::Down {
                 let [start, _, length, _] = bar.thumb.get();
                 // A press beside the thumb brings its middle there.

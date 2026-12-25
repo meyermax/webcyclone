@@ -237,8 +237,9 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     open_file(&mut rt, OTHER_FILE);
     let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, Create Patch…, \
                           Copy as Patch to Clipboard, —, Push…, Update Project, Fetch";
-    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Show History, Rollback… (off), \
-                       Create Patch… (off), Copy as Patch to Clipboard (off), —, Push…, Update Project, Fetch";
+    let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Annotate with Git Blame, Show Diff (off), \
+                       Show History, Show History for Selection, Rollback… (off), Create Patch… (off), Copy as \
+                       Patch to Clipboard (off), —, Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
     close(&mut rt);
@@ -254,7 +255,7 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let shown = git_of(&lines).expect("the submenu");
     assert!(
         shown.starts_with(
-            "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback… (off)"
+            "Git ▸ Commit File…, Add (off), —, Annotate with Git Blame, Show Diff, Show History, Show History for Selection, Rollback… (off)"
         )
     );
     open_the_submenu_of(&mut rt, &lines, "git.commit-file", text_menu::submenu_key);

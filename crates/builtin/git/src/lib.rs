@@ -79,8 +79,10 @@ pub mod history;
 pub mod hosting;
 pub mod jira;
 pub mod keys;
+pub mod lines_history;
 pub mod log;
 mod markers;
+pub mod merge;
 mod names;
 mod operations;
 pub mod program;
@@ -186,6 +188,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         pushing: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
+        annotated: AtomicBool::new(false),
+        hidden: Mutex::default(),
         by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
@@ -278,6 +282,9 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(branch_list::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::options::contributions());
+    contributions.extend(blame::options::contributions());
+    contributions.extend(lines_history::contributions());
     contributions.extend(diff::compare::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
@@ -301,6 +308,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(shelf::commands::contributions());
     contributions.extend(patch::contributions());
     contributions.extend(conflicts::contributions());
+    // The window with the files in conflict and the merge of a file (G20, G21, docs/decisions/0198).
+    contributions.extend(merge::commands::contributions());
     // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
@@ -347,6 +356,10 @@ pub struct Git {
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
     collapsed: AtomicBool,
+    /// The differences have who last changed their lines (G47).
+    annotated: AtomicBool,
+    /// The revisions that the annotations look behind, as this run knows them (G47).
+    hidden: Mutex<Vec<String>>,
     /// The lines of a tab of a commit have a flag each: what the last switch chose (G5).
     by_lines: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
@@ -988,6 +1001,13 @@ impl ProjectHandler for Git {
 impl SettingsHandler for Git {
     fn changed(&self, key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if diff::options::is_one(&key) {
+                // The open differences are compared and drawn anew.
+                self.changes.everything();
+            }
+            if blame::options::is_one(&key) {
+                self.annotations_changed();
+            }
             if key == PATH_SETTING {
                 self.queue.forget_program();
                 if self.state().repository.is_some() {
@@ -1163,8 +1183,9 @@ mod tests {
         // on two kinds of systems too: the field of the filters (G44), Compare Versions (G10), Edit Commit Message with two
         // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15). The
         // list of the branches on macOS too (G1). The search, Refresh and the mark of a viewed file of the merge requests
-        // on two kinds of systems (G27, G28). Open Task and Switch Task (R33).
-        assert_eq!(bound, 131);
+        // on two kinds of systems (G27, G28). Open Task and Switch Task (R33). The list of a difference
+        // (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21).
+        assert_eq!(bound, 145);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

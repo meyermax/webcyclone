@@ -829,6 +829,24 @@
                                                 "focus"
                                               ],
                                               "role": "button",
+                                              "key": "git.diff-edit",
+                                              "name": "Edit Beside the Old Version"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.diff-show-all-files",
+                                              "name": "Show All Files in One View"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
                                               "key": "git.diff-previous-file",
                                               "name": "Compare Previous File"
                                             },
@@ -856,6 +874,28 @@
                                               "key": "git.diff-collapse-unchanged",
                                               "name": "Collapse Unchanged Fragments",
                                               "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "states": [
+                                                "unchecked"
+                                              ],
+                                              "key": "git.diff-annotate",
+                                              "name": "Annotate Both Sides",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "description": "Ignore Differences…",
+                                              "key": "git.diff-ignore-differences",
+                                              "name": "Ignore Differences…: Do Not Ignore"
                                             },
                                             {
                                               "actions": [
@@ -894,6 +934,15 @@
                                               "key": "diff-unified",
                                               "name": "Unified",
                                               "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "role": "button",
+                                              "key": "git.diff-options",
+                                              "name": "Diff View Options…"
                                             }
                                           ],
                                           "key": "diff-toolbar",
@@ -914,6 +963,7 @@
                                                   "name": "src/greet.ts"
                                                 }
                                               ],
+                                              "description": "<head>\nTester, 2026-12-01 12:00\n\nThe sample",
                                               "key": "diff-header-old",
                                               "name": "HEAD <head>, read-only, src/greet.ts"
                                             },

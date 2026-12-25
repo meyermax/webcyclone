@@ -24,6 +24,7 @@ mod lists;
 mod log;
 mod log_filters;
 mod look_c;
+mod merge;
 mod message;
 mod network;
 mod new_files;

@@ -333,6 +333,13 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.apply-chosen-patch` | applies the files of a patch that a person checked | run git apply in a terminal |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `git.skip-commit` | asks the person to confirm that a commit is left out of a rebase | ask the person to do it in WebCyclone |
+| `git.resolve-conflicts` | opens a tab where a person resolves the conflicts | resolve the conflicts in the files yourself |
+| `git.conflicts-merge` | opens a tab where a person merges a file | resolve the conflicts in the file yourself |
+| `git.merge-compare` | opens a list where a person chooses | compare the files yourself |
+| `git.merge-edit` | opens a field where a person types | resolve the conflicts in the file yourself |
+| `git.diff-ignore-differences` | opens a list where a person chooses | set the setting git.diff-ignore |
+| `git.diff-options` | opens a list where a person chooses | set the settings git.diff-highlighting, git.diff-context-lines and the others of git.diff-* |
 | `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |

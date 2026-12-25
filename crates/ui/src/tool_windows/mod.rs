@@ -48,7 +48,8 @@ pub(crate) use elements::UNFOLD_LIMIT;
 use errors::Errors;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
 pub use menu::{
-    MOVE_TO, NEW_IN_PROJECT, menu_item_key, menu_item_of_key, menu_key, shown_keys, submenu_key,
+    MOVE_TO, NEW_IN_PROJECT, menu_item_key, menu_item_of_key, menu_key, menu_value_key, shown_keys,
+    submenu_key,
 };
 pub(crate) use menu::{
     contributions as list_of_new, lines as lines_of_the_menu, on_key as key_of_the_menu, open_list,
