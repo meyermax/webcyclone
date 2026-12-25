@@ -248,6 +248,10 @@ pub struct Requests {
 impl Project {
     /// The tabs in the title of a tool window with a tree, if it has some.
     pub(crate) fn tabs_of_tree(&self, window: &str) -> Option<Arc<dyn TabsOfTree>> {
+        if window == editor::language::hierarchy::WINDOW {
+            let tabs = editor::language::hierarchy::Tabs(self.language.shared()?);
+            return Some(Arc::new(tabs));
+        }
         (window == editor::todo::plugin::WINDOW)
             .then(|| Arc::new(self.todo.clone()) as Arc<dyn TabsOfTree>)
     }

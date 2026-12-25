@@ -1361,6 +1361,9 @@ fn u45_ui117_a_program_is_found_in_a_dialog() {
     window.written(Some("[forge]\ntool = \"/opt/forge/bin/forge\"\n"));
     assert_eq!(window.view().field(TOOL), Some("/opt/forge/bin/forge"));
     press(&mut window);
+    let (_, options) = window.rt.file_dialog().unwrap();
+    let beside = options.directory.as_deref();
+    assert_eq!(beside, Some(Path::new("/opt/forge/bin")));
     window.rt.refuse_file_dialog("no dialogs here");
     window.wait("the row says why", |view| view.error(TOOL).is_some());
     let error = window.view().error(TOOL).unwrap();
