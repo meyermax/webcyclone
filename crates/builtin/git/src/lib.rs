@@ -62,6 +62,7 @@ mod base;
 pub mod blame;
 pub mod branch_actions;
 // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
+pub mod branch_list;
 pub mod branch_tree;
 pub mod branches;
 pub mod commit;
@@ -253,6 +254,7 @@ fn contributions() -> Vec<Contribution> {
     ];
     // The branches and the network (step 7 of stage 3, docs/decisions/0057).
     contributions.extend(actions::contributions());
+    contributions.extend(branch_list::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).

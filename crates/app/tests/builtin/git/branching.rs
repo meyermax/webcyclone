@@ -215,10 +215,12 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
     assert_eq!(
         running.picks(None),
         [
-            "!New Branch…",
-            "!Fetch",
             "!Update Project",
+            "!Commit…",
             "!Push",
+            "!New Branch…",
+            "!Checkout Tag or Revision…",
+            "!Fetch",
             "[Local] main (current) — origin/main ↑1",
             "[Local] alpha",
             "[Local] zeta",

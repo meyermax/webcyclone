@@ -12,7 +12,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
+    actions, branch_actions as tree, branch_list, commit::commands as commit, confirm, conflicts,
     diff::commands as diff, files, log::commands as log, stash,
 };
 
@@ -46,7 +46,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 42] = [
+pub const WRITES: [&str; 44] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -92,6 +92,9 @@ pub const WRITES: [&str; 42] = [
     // Git ▸ of a file (G4, docs/decisions/0196).
     files::ADD,
     files::ROLLBACK,
+    // The list Branches (G1, docs/decisions/0195).
+    branch_list::CHECKOUT_REVISION,
+    branch_list::CHECKOUT_REVISION_NAMED,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -183,11 +186,12 @@ pub(crate) const KEYS: [Keys; 29] = [
     ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
-    // The data has none on macOS.
+    // The data has none on macOS, where the system takes the same keys with Cmd for the windows of a program: the ones of
+    // the other systems (G1, docs/decisions/0195).
     keys(
         actions::SHOW_BRANCHES,
         "vcs.branches",
-        &[],
+        &["ctrl-shift-`"],
         &["ctrl-shift-`"],
         None,
     ),
