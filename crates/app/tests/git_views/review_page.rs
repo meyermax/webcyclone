@@ -13,6 +13,7 @@ use webcyclone_builtin_git::{
         TOGGLE_VIEWED,
     },
     review::current::ITEM as OF_THE_BRANCH,
+    review::mode::{COMMENT_HERE, MODE, NEXT_COMMENT, PROVIDER as OF_THE_MODE},
     views::diff::talk::{COMMENT as AT_A_LINE, SAY as SAY_AT_A_LINE, number_key, talk_key},
     views::review::{
         new::{CREATE_BUTTON, DESCRIPTION, TITLE},
@@ -20,9 +21,10 @@ use webcyclone_builtin_git::{
         review_key,
     },
 };
-use webcyclone_core::api::commands::Argument;
+use webcyclone_core::{api::commands::Argument, line_changes::Kind as Change};
 use webcyclone_ui::{
     State,
+    editor::changes_view::{SHOW_DIFF, bar_key},
     shell::status_bar::item_key,
     testing::{TestProject, click, element, open_file},
 };
@@ -263,6 +265,141 @@ fn g29_gt185_a_comment_at_a_line_of_the_difference() {
         .find(|asked| asked.what.starts_with("POST ") && asked.what.contains("/discussions"));
     let expected = json!({"body": "Why", "position": place});
     assert_eq!(sent.expect("the comment").body, expected);
+}
+
+/// The marks at the margin of [`FILE`]: the lines and what they are.
+fn marks(rt: &Runtime<State>) -> Vec<(usize, Change)> {
+    let tab = rt.state.editor.named(FILE).expect("the tab");
+    let groups = tab.changes.groups().iter();
+    groups
+        .map(|group| (group.new.start, group.kind()))
+        .collect()
+}
+
+/// What Review Mode has at the lines of [`FILE`].
+fn notes(rt: &Runtime<State>) -> Vec<(u32, String)> {
+    let project = rt.state.project.as_ref().expect("a project");
+    let published = project.services.diagnostics.of(FILE).into_iter();
+    let of_the_mode = published.filter(|published| published.provider == OF_THE_MODE);
+    of_the_mode
+        .flat_map(|published| published.diagnostics.to_vec())
+        .map(|note| (note.range.start.line, note.message))
+        .collect()
+}
+
+/// GT-186: in Review Mode the marks at the margin are the changes of the merge request, also Show Diff of one, and what is
+/// said is at its lines, wherever the person moved them. A comment begins at the caret, goes to the server with the line
+/// of the commit and is a note at once. The mode ends by its command and with the branch.
+#[test]
+fn g52_gt186_review_mode_in_the_editor() {
+    let told = told();
+    let (server, root) = (&told.server, told.project.root());
+    let mut rt = page(&told);
+    assert!(
+        !has(&rt, &button_key(MODE)),
+        "the files are of another branch"
+    );
+    let notified = |rt: &Runtime<State>, words: &str| {
+        let project = rt.state.project.as_ref().expect("a project");
+        let shown = project.services.notifications.shown("en").into_iter();
+        shown
+            .map(|shown| shown.text)
+            .any(|text| text.contains(words))
+    };
+    execute(&mut rt, MODE, Vec::new());
+    wait_for(&mut rt, "why there is no mode", |rt| {
+        notified(rt, "no open merge request")
+    });
+    let place = json!({
+        "position_type": "text", "base_sha": told.base, "start_sha": told.base,
+        "head_sha": told.remote.head(), "old_path": FILE, "new_path": FILE, "new_line": 2,
+    });
+    let said = |id: u64, by: Value, body: &str| {
+        let note = json!({
+            "id": id, "body": body, "author": by, "system": false,
+            "created_at": "2026-12-20T10:00:00Z", "updated_at": "2026-12-20T10:00:00Z",
+            "resolvable": true, "resolved": false, "position": place,
+        });
+        json!({"id": format!("d{id}"), "individual_note": false, "notes": [note]})
+    };
+    let why = said(1, person(2, "petrov", "Peter"), "Why");
+    let discussions = format!("GET {REVIEW}/discussions?");
+    server.answer(&discussions, 200, &json!([why]));
+    click(&mut rt, &button_key(CHECKOUT));
+    wait_for(&mut rt, "the button of the mode", |rt| {
+        has(rt, &button_key(MODE)) && current_branch(root) == "card"
+    });
+    // A line that is not committed, over all of them.
+    write(&told.project, FILE, &format!("let mine;\n{}", theirs()));
+    open_file(&mut rt, FILE);
+    let of_head = [(0, Change::Added)];
+    wait_for(&mut rt, "the marks against HEAD", |rt| marks(rt) == of_head);
+
+    execute(&mut rt, MODE, Vec::new());
+    wait_for(&mut rt, "the marks of the review", |rt| {
+        marks(rt) == [(0, Change::Added), (2, Change::Modified)]
+    });
+    let first = [(2, "Peter: Why".to_owned())];
+    wait_for(&mut rt, "the comment at its line", |rt| notes(rt) == first);
+    let number = |rt: &Runtime<State>| {
+        let project = rt.state.project.as_ref().expect("a project");
+        let items = project.services.status_items.items("en").into_iter();
+        let mut number = items.filter(|item| item.id == OF_THE_BRANCH);
+        number.next().map(|item| item.text).unwrap_or_default()
+    };
+    wait_for(&mut rt, "the mode in the status bar", |rt| {
+        number(rt) == "!12, Review Mode"
+    });
+    // Who wrote the lines that the marks compare with: the second one is not of the last commit of the branch there.
+    wait_for(&mut rt, "the annotations of the target", |rt| {
+        let tab = rt.state.editor.named(FILE).expect("the tab");
+        let blamed = tab.parts.blame.blamed();
+        let commit = blamed.and_then(|blamed| blamed.at(1));
+        commit.is_some_and(|commit| told.base.starts_with(&commit.revision))
+    });
+    click(&mut rt, &bar_key(1));
+    click(&mut rt, SHOW_DIFF);
+    wait_for_differences(&mut rt, 2);
+    open_file(&mut rt, FILE);
+
+    execute(&mut rt, NEXT_COMMENT, Vec::new());
+    wait_for(&mut rt, "the caret at the comment", |rt| {
+        let front = rt.state.editor.front();
+        front.is_some_and(|tab| tab.name == FILE && tab.caret_line == 2)
+    });
+    execute(&mut rt, COMMENT_HERE, Vec::new());
+    wait_for(&mut rt, "the field in the difference", |rt| {
+        has(rt, AT_A_LINE) && element(rt, AT_A_LINE).focused
+    });
+    type_text(&mut rt, "Because");
+    let because = said(7, person(1, "ivanova", "Anna"), "Because");
+    server.answer(&discussions, 200, &json!([why, because]));
+    server.answer(&format!("POST {REVIEW}/discussions"), 201, &json!({}));
+    server.asked();
+    click(&mut rt, SAY_AT_A_LINE);
+    wait_for(&mut rt, "both comments in the editor", |rt| {
+        notes(rt) == [first[0].clone(), (2, "Anna: Because".to_owned())]
+    });
+    let asked = server.asked();
+    let sent = asked
+        .iter()
+        .find(|asked| asked.what.starts_with("POST ") && asked.what.contains("/discussions"));
+    let expected = json!({"body": "Because", "position": place});
+    assert_eq!(sent.expect("the comment").body, expected);
+
+    open_file(&mut rt, FILE);
+    execute(&mut rt, MODE, Vec::new());
+    wait_for(&mut rt, "the marks against HEAD again", |rt| {
+        marks(rt) == of_head && notes(rt).is_empty() && number(rt) == "!12"
+    });
+
+    // The mode ends with the branch.
+    execute(&mut rt, MODE, Vec::new());
+    wait_for(&mut rt, "the mode again", |rt| notes(rt).len() == 2);
+    git(root, &["checkout", "-q", "-f", "main"]);
+    wait_for(&mut rt, "no mode on another branch", |rt| {
+        marks(rt).is_empty() && notes(rt).is_empty()
+    });
 }
 
 /// The commit is gone from the server and is not in the repository: the tab says why there is nothing to compare.
