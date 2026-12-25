@@ -429,6 +429,12 @@ log-go-to-revision = "Go to Commit in Git Log"
 log-path = "Filter Git Log by Path"
 log-text = "Filter Git Log by Text or Hash"
 log-date-range = "Filter Git Log by Days"
+# The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
+smart-checkout = "Smart Checkout or Merge"
+force-checkout = "Force Checkout…"
+force-checkout-confirmed = "Force Checkout"
+show-files-in-the-way = "Show Files in the Way of the Checkout or Merge"
+keep-thrown-away = "Stash the Changes That Force Checkout Threw Away"
 
 [branches]
 title = "Git Branches"
@@ -1085,6 +1091,28 @@ pop = "Apply and Drop %{stash}"
 drop = "Drop %{stash}…"
 drop-question = "%{stash} is dropped for good: this cannot be undone."
 drop-button = "Drop"
+
+# The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
+[smart]
+checkout = "Smart Checkout"
+merge = "Smart Merge"
+force = "Force Checkout…"
+show-files = "Show Files"
+files = "Changes in the Way"
+filter = "Filter files"
+changed = "Changed files"
+checkout-refused = "%{branch} is not checked out: it would overwrite your changes in %{files}. Smart Checkout takes them along"
+merge-refused = "%{branch} is not merged: it would overwrite your changes in %{files}. Smart Merge puts them away and brings them back"
+force-title = "Throw your changes away?"
+force-question = "The checkout of %{branch} discards every change that is not committed. Files: %{count}\n%{files}"
+force-button = "Force Checkout"
+thrown-away = "Checked out %{branch} and threw your changes away. Files: %{count}. They can still go into the stash"
+keep = "Keep in Stash"
+changes-conflict = "Your changes met conflicts in %{files} when they came back. The files have conflict markers to resolve; the stash has the changes too"
+changes-in-stash = "Your changes are in the stash and were not put back: %{stash}%{why}"
+changes-wait = "Your changes that are not committed are put away. Git brings them back when the merge or the rebase is finished or aborted"
+nothing-refused = "There is no checkout or merge that your changes kept from happening"
+nothing-thrown-away = "There are no changes that Force Checkout threw away"
 
 # The questions before what cannot be taken back (review A, docs/decisions/0062).
 [confirm]
