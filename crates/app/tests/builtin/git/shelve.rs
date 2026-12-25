@@ -28,6 +28,13 @@ fn entries(running: &Running) -> Vec<shelf::ShelvedEntry> {
     wait(source.entries()).unwrap().expect("a repository")
 }
 
+/// How many entries the stash has: the ones that were dropped lately are listed too (G41).
+fn in_the_stash(running: &Running) -> usize {
+    let entries = entries(running).into_iter();
+    let there = entries.filter(|entry| entry.state != shelf::ShelvedState::Deleted);
+    there.count()
+}
+
 fn files(running: &Running, id: &str) -> Vec<shelf::ShelvedFile> {
     wait(shelf::source(&running.git).files(id)).unwrap()
 }
@@ -218,7 +225,7 @@ fn ui27_unshelve_unshelve_and_drop_drop_and_the_difference_of_a_file() {
         std::fs::read_to_string(root.join("a.txt")).unwrap(),
         "ONE\ntwo\nthree\n"
     );
-    assert_eq!(entries(&running).len(), 2, "it stays");
+    assert_eq!(in_the_stash(&running), 2, "it stays");
 
     // Applied over its own changes: a conflict, told with its files; the entry stays.
     // Next to the line of Second, not to the one of First: Second meets a conflict, First does not.
@@ -234,7 +241,7 @@ fn ui27_unshelve_unshelve_and_drop_drop_and_the_difference_of_a_file() {
         .unwrap();
     let told = running.the_told();
     assert!(told.starts_with("git.stash-conflict-kept: "), "{told}");
-    assert_eq!(entries(&running).len(), 2);
+    assert_eq!(in_the_stash(&running), 2);
     fixture.git(&root, &["reset", "-q", "--hard"]);
     running.settled();
 
@@ -244,7 +251,7 @@ fn ui27_unshelve_unshelve_and_drop_drop_and_the_difference_of_a_file() {
             .the_told()
             .starts_with("git.stash-popped: Applied and dropped stash@{0}: On main: First")
     );
-    assert_eq!(entries(&running).len(), 1);
+    assert_eq!(in_the_stash(&running), 1);
     fixture.git(&root, &["reset", "-q", "--hard"]);
     running.settled();
 
@@ -285,7 +292,7 @@ fn ui27_unshelve_unshelve_and_drop_drop_and_the_difference_of_a_file() {
         )
         .unwrap();
     assert!(running.the_told().starts_with("git.stash-dropped: "));
-    assert!(entries(&running).is_empty());
+    assert_eq!(in_the_stash(&running), 0);
 }
 
 fn read(path: &std::path::Path) -> String {

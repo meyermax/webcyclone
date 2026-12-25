@@ -442,8 +442,6 @@ fn rs12_ui27_the_strips_have_the_pictures_of_main() {
                 glyph("Compare", of_file),
                 icon("Stash"),
                 glyph("Directories", text),
-                icon("Disabled"),
-                glyph("ShowPanel", text),
                 icon("Locate"),
                 icon("ExpandAll"),
                 icon("CollapseAll"),

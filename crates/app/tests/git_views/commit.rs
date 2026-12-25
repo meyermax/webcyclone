@@ -671,6 +671,8 @@ fn g7_gt40_the_keys_of_commit_go_to_the_message_first() {
         ctrl: true,
         ..Mods::NONE
     };
+    let focus = webcyclone_ui::testing::focused(&mut rt);
+    assert_eq!(focus.as_deref(), Some(MESSAGE), "a commit leaves it there");
     press(&mut rt, Key::Command('m'), control);
     let messages = dialog(&mut rt, Kind::PickList, "Commit Message History");
     assert_eq!(messages[0], "By the keys");

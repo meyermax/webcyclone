@@ -177,7 +177,8 @@ fn r33_rn116_one_task_after_another() {
     wait_for(&mut rt, "its words", |rt| message(rt) == pay);
 
     execute(&mut rt, CLOSE, Vec::new());
-    wait_for(&mut rt, "no words", |rt| message(rt).is_empty());
+    // The branch is still the one of the task: its number stays, as before any other task (G39).
+    wait_for(&mut rt, "no words", |rt| message(rt).trim() == "SHOP-12:");
     assert_eq!(branch_now(&project), "SHOP-12");
     execute(&mut rt, SWITCH, Vec::new());
     let labels = dialog(&mut rt, Kind::PickList, "Switch Task");
