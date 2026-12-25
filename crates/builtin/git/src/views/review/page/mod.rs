@@ -367,7 +367,7 @@ impl NativeView for ReviewPage {
         drop(model);
         // The tabs of the differences show what is said at their lines.
         if let Some(talk) = talk {
-            core.source.state().keep_talk(talk);
+            core.source.keep_talk(talk);
         }
         self.fill_the_field();
         true

@@ -31,6 +31,8 @@ use webcyclone_ui::State;
 /// left for the answer.
 pub const SERVERS_WAIT: Duration = Duration::from_secs(4);
 
+use webcyclone_builtin_git::review::mode::PROVIDER as COMMENTS_OF_A_REVIEW;
+
 use super::{inside, project};
 use crate::program;
 
@@ -138,6 +140,8 @@ fn answer(asked: Asked) -> DiagnosticsListAnswer {
             continue;
         }
         published.sort_by(|a, b| a.provider.cmp(&b.provider));
+        // What other people say in a review is for the person (G52): an agent would take it for a task.
+        published.retain(|published| published.provider != COMMENTS_OF_A_REVIEW);
         for published in published {
             let wanted = published
                 .diagnostics

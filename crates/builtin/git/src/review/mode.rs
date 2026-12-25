@@ -18,21 +18,22 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     languages::LanguageProvider,
     manifest::Contribution,
-    notifications::Notification,
+    notifications::{Notification, NotificationAction},
     text::{Position, Range},
 };
 
 use super::{
     ReviewState,
+    commands::OPEN_CURRENT,
     detail::{Conversation, Revisions},
     either,
-    lines::{Chosen, Talk},
+    lines::Talk,
     model::prefix,
     server::Trouble,
 };
 use crate::{
     Git,
-    diff::{Content, DiffKey, Difference, Revision, Sides, commands::OPEN_FILE},
+    diff::{Content, DiffKey, Difference, Revision, Sides, files::OPEN_FILE},
     operations::Told,
 };
 
@@ -52,6 +53,7 @@ const NO_REVIEW: &str = "git.branch-without-review";
 const IS_ON: &str = "git.review-mode-is-on";
 const NOT_READ: &str = "git.review-not-read";
 const NO_COMMENTS: &str = "git.review-without-comments";
+const NOT_CHANGED: &str = "git.review-without-the-file";
 
 /// So many letters of a conversation are in its note.
 const LONGEST: usize = 1000;
@@ -60,6 +62,8 @@ const LONGEST: usize = 1000;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Mode {
     number: u64,
+    /// The number as the server writes it: `!12`.
+    shown: String,
     revisions: Revisions,
     /// Where the notes are now: the files of the project and the lines, in order.
     places: Vec<(String, usize)>,
@@ -77,10 +81,24 @@ impl ReviewState {
         self.lock().mode.0.clone()
     }
 
-    /// The commit that the files are compared with while the mode is on.
-    pub(crate) fn base_of_the_mode(&self) -> Option<String> {
+    pub(super) fn is_in_the_mode(&self) -> bool {
+        self.lock().mode.0.is_some()
+    }
+
+    /// What a file of the repository is compared with while the mode is on: the commit, and its name there.
+    pub(crate) fn base_of(&self, path: &str) -> Option<(String, String)> {
+        let revisions = self.mode()?.revisions;
+        let files = self.files_of(&whole(&revisions)).unwrap_or_default();
+        let file = files.iter().find(|key| key.path == path);
+        let name = file.map_or(path, DiffKey::old_path).to_owned();
+        Some((revisions.base, name))
+    }
+
+    /// Whether the mode has notes in a file of the project.
+    fn has_notes_in(&self, path: &str) -> bool {
         let mode = &self.lock().mode.0;
-        mode.as_ref().map(|mode| mode.revisions.base.clone())
+        let mut places = mode.iter().flat_map(|mode| &mode.places);
+        places.any(|(file, _)| file == path)
     }
 
     fn want(&self, reads: bool) {
@@ -100,9 +118,14 @@ impl ReviewState {
 
     pub(crate) fn take_comment(&self, key: &DiffKey) -> Option<usize> {
         let comment = &mut self.lock().comment;
-        let (_, line) = comment.take_if(|(of, _)| of == key)?;
+        let (_, line) = comment.take_if(|(of, _)| *of == *key)?;
         Some(line)
     }
+}
+
+/// The difference of the whole review: its two commits.
+fn whole(revisions: &Revisions) -> DiffKey {
+    DiffKey::between(&revisions.base, &revisions.head, "", None)
 }
 
 pub(super) fn contributions() -> Vec<Contribution> {
@@ -115,15 +138,21 @@ pub(super) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
-    let notification = |id: &str, severity, text: &str| -> Contribution {
-        Notification {
+    let notification = |id: &str, severity, text: &str, action: Option<(&str, &str)>| {
+        let action = action.map(|(command, title)| NotificationAction {
+            title_key: title.into(),
+            command: command.into(),
+        });
+        Contribution::from(Notification {
             id: id.into(),
             severity,
             text_key: text.into(),
-            actions: Vec::new(),
-        }
-        .into()
+            actions: action.into_iter().collect(),
+        })
     };
+    let told = Severity::Information;
+    let next = Some((NEXT_COMMENT, "commands.review-next-comment"));
+    let page = Some((OPEN_CURRENT, "commands.review-open-current"));
     vec![
         command(MODE, "commands.review-mode"),
         command(COMMENT_HERE, "commands.review-comment-here"),
@@ -143,10 +172,11 @@ pub(super) fn contributions() -> Vec<Contribution> {
             at_start: false,
         }
         .into(),
-        notification(NO_REVIEW, Severity::Information, "review.mode-no-review"),
-        notification(IS_ON, Severity::Information, "review.mode-is-on"),
-        notification(NOT_READ, Severity::Warning, "review.mode-not-read"),
-        notification(NO_COMMENTS, Severity::Information, "review.mode-no-comments"),
+        notification(NO_REVIEW, told, "review.mode-no-review", None),
+        notification(IS_ON, told, "review.mode-is-on", next),
+        notification(NOT_READ, Severity::Warning, "review.mode-not-read", page),
+        notification(NO_COMMENTS, told, "review.mode-no-comments", None),
+        notification(NOT_CHANGED, told, "review.mode-not-changed", None),
     ]
 }
 
@@ -155,9 +185,9 @@ impl Git {
     pub(super) async fn mode_command(&self, command: &str) -> Option<Result<(), ApiError>> {
         Some(match command {
             MODE => match self.reviews.mode() {
-                Some(_) => {
+                Some(mode) => {
                     self.leave_the_mode();
-                    Ok(())
+                    self.show_the_number(Some(mode.shown))
                 }
                 None => match self.reviews.of_the_branch() {
                     Some(_) => self.ask_for_the_mode(true),
@@ -179,11 +209,37 @@ impl Git {
         self.host.background.start(TASK.into())
     }
 
-    /// The files or what is said changed: the notes go to their lines again. `reads`: the server says something else now.
-    pub(crate) fn refresh_the_mode(&self, reads: bool) {
+    /// The server may say something else about the review now; the notes go to their lines again.
+    pub(crate) fn read_the_mode_again(&self) {
         if self.reviews.mode().is_some() {
-            // Without it the notes stay where they were.
-            let _ = self.ask_for_the_mode(reads);
+            // Without it the notes stay what they were.
+            let _ = self.ask_for_the_mode(true);
+        }
+    }
+
+    /// Keeps what is said at the lines of a review; the notes of the mode are it.
+    pub(super) fn keep_the_talk(&self, talk: Talk) {
+        let mode = self.reviews.mode();
+        let mode = mode.filter(|mode| mode.number == talk.number);
+        let is_of_these_commits = mode.is_some_and(|mode| mode.revisions == talk.revisions);
+        if self.reviews.keep_talk(talk) {
+            match is_of_these_commits {
+                true => self.place_the_notes_again(),
+                false => self.read_the_mode_again(),
+            }
+        }
+    }
+
+    pub(crate) fn place_the_notes_again(&self) {
+        if self.reviews.mode().is_some() {
+            let _ = self.ask_for_the_mode(false);
+        }
+    }
+
+    /// The text of files of the project is another one.
+    pub(crate) fn files_of_the_mode<'a>(&self, mut paths: impl Iterator<Item = &'a str>) {
+        if paths.any(|path| self.reviews.has_notes_in(path)) {
+            self.place_the_notes_again();
         }
     }
 
@@ -194,7 +250,7 @@ impl Git {
         };
         let files: BTreeSet<String> = mode.places.into_iter().map(|(path, _)| path).collect();
         for path in files {
-            self.publish_notes(path, None, Vec::new());
+            self.publish_the_notes(path, Notes::default());
         }
         self.annotations_changed();
     }
@@ -214,13 +270,18 @@ impl Git {
     }
 
     async fn read_for_the_mode(&self) -> Result<(), Trouble> {
-        let Some(number) = self.reviews.of_the_branch() else {
+        let (branch, known) = (self.branch_now(), self.reviews.mode());
+        let known = known.map(|mode| mode.number);
+        let Some(number) = known.or_else(|| self.reviews.of_the_branch()) else {
             return Ok(());
         };
         let (server, project) = self.server_of_the_project().await?;
         let detail = either::detail(&server, &project.path, number).await?;
         let files = either::files(&server, &project.path, number, None).await?;
         let timeline = either::timeline(&server, &project.path, number).await?;
+        if self.branch_now() != branch {
+            return Ok(()); // another one was checked out meanwhile
+        }
         let revisions = detail.revisions;
         let keys = files.into_iter().map(|file| {
             let (path, old_path) = (file.changed.path, file.changed.old_path);
@@ -230,22 +291,27 @@ impl Git {
         let talk = Talk::of(&project, number, &revisions, &timeline);
         let count = talk.conversations.iter().filter(|one| is_open(one)).count();
         self.reviews.keep_talk(talk);
-        let was_on = {
+        let shown = format!("{}{number}", prefix(project.account.kind));
+        let before = {
             let mode = &mut self.reviews.lock().mode.0;
             let before = mode.take();
             let places = before.as_ref().map(|mode| mode.places.clone());
             *mode = Some(Mode {
                 number,
-                revisions,
+                shown: shown.clone(),
+                revisions: revisions.clone(),
                 places: places.unwrap_or_default(),
             });
-            before.is_some()
+            before.map(|mode| mode.revisions.base)
         };
-        if !was_on {
+        if before.as_ref() != Some(&revisions.base) {
             self.annotations_changed();
-            let number = format!("{}{number}", prefix(project.account.kind));
-            let told = Told::new(IS_ON).with("number", number);
+        }
+        if before.is_none() {
+            let told = Told::new(IS_ON).with("number", shown.as_str());
             self.tell(told.with("count", count.to_string()));
+            // Without it the status bar only does not say that the mode is on.
+            let _ = self.show_the_number(Some(shown));
         }
         Ok(())
     }
@@ -255,31 +321,30 @@ impl Git {
         let Some(mode) = self.reviews.mode() else {
             return;
         };
-        let whole = DiffKey::between(&mode.revisions.base, &mode.revisions.head, "", None);
-        let Some(talk) = self.reviews.talk_of(&whole) else {
+        let Some(talk) = self.reviews.talk_of(&whole(&mode.revisions)) else {
             return;
         };
-        let of_the_project = |path: &str| self.location()?.in_project(path);
-        let mut files: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
+        let Some(location) = self.location() else {
+            return;
+        };
         // The files that had some lose the ones that are gone.
-        for (path, _) in &mode.places {
-            files.insert(path.clone(), Vec::new());
-        }
+        let empty = mode.places.iter();
+        let mut files: BTreeMap<String, Notes> = empty
+            .map(|(path, _)| (path.clone(), Notes::default()))
+            .collect();
         let names: BTreeSet<&str> = talk.conversations.iter().filter_map(path_of).collect();
         let mut places = Vec::new();
         for name in names {
-            let Some(path) = of_the_project(name) else {
+            let Some(path) = location.in_project(name) else {
                 continue;
             };
             let notes = self.notes_of(&talk, name, &path).await;
-            places.extend(
-                notes
-                    .iter()
-                    .map(|note| (path.clone(), note.range.start.line as usize)),
-            );
+            let lines = notes.notes.iter().map(|note| note.range.start.line);
+            places.extend(lines.map(|line| (path.clone(), line as usize)));
             files.insert(path, notes);
         }
         places.sort();
+        places.dedup();
         let is_the_same = {
             let mode_now = &mut self.reviews.lock().mode.0;
             let same = mode_now
@@ -291,61 +356,71 @@ impl Git {
             return;
         }
         for (path, notes) in files {
-            let version = self.host.documents.text(path.clone());
-            self.publish_notes(path, version.map(|text| text.version), notes);
+            self.publish_the_notes(path, notes);
         }
     }
 
-    fn publish_notes(&self, path: String, version: Option<u32>, notes: Vec<Diagnostic>) {
+    fn publish_the_notes(&self, path: String, Notes { version, notes }: Notes) {
+        let diagnostics = &self.host.diagnostics;
         // A provider that is gone has no notes either.
-        let _ = (self.host.diagnostics).publish(PROVIDER.into(), path, version, notes);
+        let _ = diagnostics.publish(PROVIDER.into(), path, version, notes);
     }
 
     /// The notes of a file by its name in the repository, at the lines that its text has now.
-    async fn notes_of(&self, talk: &Talk, name: &str, path: &str) -> Vec<Diagnostic> {
-        let of = |old: bool| {
-            let revision = match old {
-                true => &talk.revisions.base,
-                false => &talk.revisions.head,
-            };
-            Revision::Commit(revision.clone())
+    async fn notes_of(&self, talk: &Talk, name: &str, path: &str) -> Notes {
+        let key = DiffKey {
+            path: name.to_owned(),
+            ..whole(&talk.revisions)
         };
-        let key = DiffKey::between(&talk.revisions.base, &talk.revisions.head, name, None);
-        let conversations: Vec<_> = talk
-            .of_the_file(&key)
-            .filter(|(one, ..)| is_open(one))
-            .collect();
-        let mut notes = Vec::new();
+        let conversations = talk.of_the_file(&key).filter(|(one, ..)| is_open(one));
+        let conversations: Vec<_> = conversations.collect();
+        let mut made = Notes::default();
         for old in [false, true] {
-            let mut here = conversations.iter().filter(|one| one.1 == old).peekable();
-            if here.peek().is_none() {
+            let here = conversations.iter().filter(|one| one.1 == old);
+            let here: Vec<_> = here.collect();
+            let Some(spot) = here.first().and_then(|one| one.0.spot.as_ref()) else {
                 continue;
-            }
-            let Some(sides) = self.against_the_file(of(old), name, path).await else {
+            };
+            let (commit, name) = match old {
+                true => (&talk.revisions.base, spot.old_path.as_str()),
+                false => (&talk.revisions.head, name),
+            };
+            let Some(sides) = self.against_the_file(commit, name, path).await else {
                 continue;
             };
             let lines = lines_of(&sides);
+            made.version = sides.version;
             let difference = Difference::new(sides.old, sides.new);
             for (one, _, line) in here {
                 let line = difference.line_on_new(*line);
+                // Below the end where the end was taken away.
+                let line = line.min(lines.len().saturating_sub(1));
                 let text = lines.get(line).map_or("", String::as_str);
-                notes.push(note(one, line, text, talk));
+                made.notes.push(note(one, line, text, talk));
             }
         }
-        notes.sort_by_key(|note| note.range.start.line);
-        notes
+        made.notes.sort_by_key(|note| note.range.start.line);
+        made
     }
 
-    /// A file of a commit against the one of the project; `None`: one of them is not there.
-    async fn against_the_file(&self, revision: Revision, name: &str, path: &str) -> Option<Sides> {
-        let key = DiffKey {
-            old_path: Some(name.to_owned()),
+    /// A file of a commit against the one of the project.
+    fn against(&self, commit: &str, name: &str, path: &str) -> Option<DiffKey> {
+        Some(DiffKey {
+            old: Revision::Commit(commit.to_owned()),
+            old_path: Some(self.location()?.in_project(name)?),
             ..DiffKey::working(path)
-        };
-        let key = DiffKey {
-            old: revision,
-            ..key
-        };
+        })
+    }
+
+    /// The difference that the marks at the margin of a file are of; `None`: they are against HEAD.
+    pub(crate) fn of_the_marks(&self, path: &str) -> Option<DiffKey> {
+        let (commit, name) = self.reviews.base_of(&self.in_the_repository(path)?)?;
+        self.against(&commit, &name, path)
+    }
+
+    /// The two texts; `None`: one of them is not there.
+    async fn against_the_file(&self, commit: &str, name: &str, path: &str) -> Option<Sides> {
+        let key = self.against(commit, name, path)?;
         let sides = self.sides(&key).await.ok()?;
         (!sides.new.is_absent() && !sides.old.is_absent()).then_some(sides)
     }
@@ -360,21 +435,16 @@ impl Git {
             return Ok(());
         };
         let name = self.in_the_repository(&active.path);
-        let (base, head) = (&mode.revisions.base, &mode.revisions.head);
-        let whole = DiffKey::between(base, head, "", None);
-        let files = self.reviews.files_of(&whole).unwrap_or_default();
-        let key = files.into_iter().find(|key| Some(&key.path) == name.as_ref());
-        let (Some(key), Some(name)) = (key, name) else {
-            // The merge request does not change it, so its server has no place for a comment there.
-            self.tell(Told::new(NO_COMMENTS));
+        let files = self.reviews.files_of(&whole(&mode.revisions));
+        let mut files = files.unwrap_or_default().into_iter();
+        let Some(key) = files.find(|key| Some(&key.path) == name.as_ref()) else {
+            // The server has no place for a comment there.
+            self.tell(Told::new(NOT_CHANGED));
             return Ok(());
         };
-        let revision = Revision::Commit(head.clone());
         let line = active.caret.line as usize;
-        let line = match self
-            .against_the_file(revision, &name, &active.path)
-            .await
-        {
+        let head = &mode.revisions.head;
+        let line = match self.against_the_file(head, &key.path, &active.path).await {
             // The other way round: from the text of the editor to the commit.
             Some(sides) => Difference::new(sides.new, sides.old).line_on_new(line),
             None => line,
@@ -404,6 +474,13 @@ impl Git {
         ];
         self.host.commands.execute(OPEN_FILE.into(), arguments)
     }
+}
+
+/// The notes of a file, and the version of the document that their lines are of.
+#[derive(Default)]
+struct Notes {
+    version: Option<u32>,
+    notes: Vec<Diagnostic>,
 }
 
 /// A conversation that waits for somebody.
@@ -450,7 +527,11 @@ fn note(one: &Conversation, line: usize, text: &str, talk: &Talk) -> Diagnostic 
         severity: Severity::Information,
         message,
         code: None,
-        source: Some(format!("{}{}", prefix(talk.project.account.kind), talk.number)),
+        source: Some(format!(
+            "{}{}",
+            prefix(talk.project.account.kind),
+            talk.number
+        )),
         tags: Vec::new(),
         related: Vec::new(),
     }
@@ -473,11 +554,87 @@ fn neighbor(
     next.or(round).cloned()
 }
 
-/// The new conversation of a tab of a difference at a line of its new side.
-pub(crate) fn chosen_at(line: usize) -> Chosen {
-    Chosen {
-        old: false,
-        first: line,
-        last: line,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::{Project, accounts::Account, detail::Note, model::Person};
+    use webcyclone_plugin_api::hosting::Kind;
+
+    fn person(name: &str) -> Person {
+        Person {
+            name: name.into(),
+            ..Person::default()
+        }
+    }
+
+    fn said(author: &str, body: &str, is_draft: bool) -> Note {
+        Note {
+            id: 1,
+            author: person(author),
+            body: body.into(),
+            created: 0,
+            is_edited: false,
+            is_draft,
+            reactions: Vec::new(),
+        }
+    }
+
+    fn talk() -> Talk {
+        let account = Account {
+            kind: Kind::GitLab,
+            address: "https://gitlab.example".into(),
+            person: person("Anna"),
+        };
+        let project = Project {
+            account,
+            path: "shop/site".into(),
+        };
+        Talk::of(&project, 12, &Revisions::default(), &[])
+    }
+
+    #[test]
+    fn g52_gt186_a_conversation_as_a_note() {
+        let mut one = Conversation {
+            id: "a".into(),
+            notes: vec![said("Peter", " Why?\n", false), said("", "Because", true)],
+            spot: None,
+            is_resolved: None,
+        };
+        assert!(is_open(&one));
+        // The emoji is two units of UTF-16.
+        let made = note(&one, 4, "\t\tlet 🎴;  ", &talk());
+        assert_eq!(made.message, "Peter: Why?\nAnna: Because");
+        let range = Range::new(Position::new(4, 2), Position::new(4, 9));
+        assert_eq!((made.range, made.source.as_deref()), (range, Some("!12")));
+        assert_eq!(made.severity, Severity::Information);
+        // A line without a letter has no width.
+        let empty = note(&one, 0, "  ", &talk());
+        assert_eq!(
+            empty.range,
+            Range::new(Position::new(0, 2), Position::new(0, 2))
+        );
+        one.notes[0].body = "ж".repeat(LONGEST);
+        let cut = note(&one, 0, "", &talk()).message;
+        assert!(cut.ends_with('…') && cut.chars().count() == LONGEST + 1);
+        one.is_resolved = Some(true);
+        assert!(!is_open(&one));
+    }
+
+    #[test]
+    fn g52_gt186_from_one_comment_to_another() {
+        let at = |path: &str, line| Some((path.to_owned(), line));
+        let places: Vec<_> = [at("a", 1), at("a", 5), at("b", 0)]
+            .into_iter()
+            .flatten()
+            .collect();
+        let go = |from, forward| neighbor(places.clone(), from, forward);
+        assert_eq!(go(at("a", 1), true), at("a", 5));
+        assert_eq!(go(at("a", 9), true), at("b", 0));
+        assert_eq!(go(at("b", 0), true), at("a", 1), "round");
+        assert_eq!(go(at("a", 5), false), at("a", 1));
+        assert_eq!(go(at("a", 1), false), at("b", 0), "round");
+        assert_eq!(go(None, true), at("a", 1));
+        assert_eq!(go(None, false), at("b", 0));
+        assert_eq!(neighbor(Vec::new(), at("a", 1), true), None);
     }
 }
