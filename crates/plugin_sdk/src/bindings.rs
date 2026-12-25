@@ -5269,6 +5269,24 @@ pub mod webcyclone {
                         .finish()
                 }
             }
+            /// When an entry of a directory was changed.
+            #[derive(Clone)]
+            pub struct EntryTime {
+                pub name: _rt::String,
+                /// Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to.
+                pub modified: u64,
+            }
+            impl ::core::fmt::Debug for EntryTime {
+                fn fmt(
+                    &self,
+                    f: &mut ::core::fmt::Formatter<'_>,
+                ) -> ::core::fmt::Result {
+                    f.debug_struct("EntryTime")
+                        .field("name", &self.name)
+                        .field("modified", &self.modified)
+                        .finish()
+                }
+            }
             #[repr(u8)]
             #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
             pub enum ChangeKind {
@@ -5699,6 +5717,267 @@ pub mod webcyclone {
                                                                 position: super::super::super::webcyclone::plugin::text::Position {
                                                                     line: l28 as u32,
                                                                     character: l29 as u32,
+                                                                },
+                                                            }
+                                                        };
+                                                        Some(e)
+                                                    }
+                                                    _ => _rt::invalid_enum_discriminant(),
+                                                },
+                                            }
+                                        };
+                                        Err(e)
+                                    }
+                                    _ => _rt::invalid_enum_discriminant(),
+                                }
+                            }
+                        }
+                    }
+                    _MySubtask {
+                        _unused: core::marker::PhantomData,
+                    }
+                        .call((path,))
+                        .await
+                }
+            }
+            #[allow(unused_unsafe, clippy::all)]
+            /// When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked
+            /// about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of
+            /// `read-directory`. Added in 0.4.2.
+            #[allow(async_fn_in_trait)]
+            pub async fn read_times(
+                path: _rt::String,
+            ) -> ::core::result::Result<_rt::Vec<EntryTime>, ApiError> {
+                unsafe {
+                    #[derive(Copy, Clone)]
+                    struct ParamsLower(*mut u8, usize);
+                    unsafe impl Send for ParamsLower {}
+                    use wit_bindgen::rt::async_support::Subtask as _Subtask;
+                    struct _MySubtask<'a> {
+                        _unused: core::marker::PhantomData<&'a ()>,
+                    }
+                    #[allow(unused_parens)]
+                    unsafe impl<'a> _Subtask for _MySubtask<'a> {
+                        type Params = (_rt::String,);
+                        type Results = ::core::result::Result<
+                            _rt::Vec<EntryTime>,
+                            ApiError,
+                        >;
+                        type ParamsLower = ParamsLower;
+                        fn abi_layout(&mut self) -> ::core::alloc::Layout {
+                            unsafe {
+                                ::core::alloc::Layout::from_size_align_unchecked(
+                                    (8 + 14 * ::core::mem::size_of::<*const u8>()),
+                                    ::core::mem::size_of::<*const u8>(),
+                                )
+                            }
+                        }
+                        fn results_offset(&mut self) -> usize {
+                            0
+                        }
+                        unsafe fn call_import(
+                            &mut self,
+                            _params: Self::ParamsLower,
+                            _results: *mut u8,
+                        ) -> u32 {
+                            #[cfg(target_arch = "wasm32")]
+                            #[link(
+                                wasm_import_module = "webcyclone:plugin/project@0.4.2"
+                            )]
+                            unsafe extern "C" {
+                                #[link_name = "[async-lower]read-times"]
+                                fn call(_: *mut u8, _: usize, _: *mut u8) -> i32;
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            unsafe extern "C" fn call(
+                                _: *mut u8,
+                                _: usize,
+                                _: *mut u8,
+                            ) -> i32 {
+                                unreachable!()
+                            }
+                            unsafe { call(_params.0, _params.1, _results) as u32 }
+                        }
+                        unsafe fn params_dealloc_lists(
+                            &mut self,
+                            _params: Self::ParamsLower,
+                        ) {
+                            unsafe {
+                                _rt::cabi_dealloc(_params.0, _params.1, 1);
+                            }
+                        }
+                        unsafe fn params_dealloc_lists_and_own(
+                            &mut self,
+                            _params: Self::ParamsLower,
+                        ) {
+                            unsafe {
+                                _rt::cabi_dealloc(_params.0, _params.1, 1);
+                            }
+                        }
+                        unsafe fn params_lower(
+                            &mut self,
+                            (_lower0,): Self::Params,
+                            _ptr: *mut u8,
+                        ) -> Self::ParamsLower {
+                            unsafe {
+                                let vec0 = (_lower0.into_bytes()).into_boxed_slice();
+                                let ptr0 = vec0.as_ptr().cast::<u8>();
+                                let len0 = vec0.len();
+                                ::core::mem::forget(vec0);
+                                ParamsLower(ptr0.cast_mut(), len0)
+                            }
+                        }
+                        unsafe fn results_lift(
+                            &mut self,
+                            _ptr: *mut u8,
+                        ) -> Self::Results {
+                            unsafe {
+                                let l0 = i32::from(*_ptr.add(0).cast::<u8>());
+                                match l0 {
+                                    0 => {
+                                        let e = {
+                                            let l1 = *_ptr
+                                                .add(::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>();
+                                            let l2 = *_ptr
+                                                .add(2 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>();
+                                            let base7 = l1;
+                                            let len7 = l2;
+                                            let mut result7 = _rt::Vec::with_capacity(len7);
+                                            for i in 0..len7 {
+                                                let base = base7
+                                                    .add(i * (8 + 2 * ::core::mem::size_of::<*const u8>()));
+                                                let e7 = {
+                                                    let l3 = *base.add(0).cast::<*mut u8>();
+                                                    let l4 = *base
+                                                        .add(::core::mem::size_of::<*const u8>())
+                                                        .cast::<usize>();
+                                                    let len5 = l4;
+                                                    let bytes5 = _rt::Vec::from_raw_parts(
+                                                        l3.cast(),
+                                                        len5,
+                                                        len5,
+                                                    );
+                                                    let l6 = *base
+                                                        .add(2 * ::core::mem::size_of::<*const u8>())
+                                                        .cast::<i64>();
+                                                    EntryTime {
+                                                        name: _rt::string_lift(bytes5),
+                                                        modified: l6 as u64,
+                                                    }
+                                                };
+                                                result7.push(e7);
+                                            }
+                                            _rt::cabi_dealloc(
+                                                base7,
+                                                len7 * (8 + 2 * ::core::mem::size_of::<*const u8>()),
+                                                8,
+                                            );
+                                            result7
+                                        };
+                                        Ok(e)
+                                    }
+                                    1 => {
+                                        let e = {
+                                            let l8 = *_ptr
+                                                .add(::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>();
+                                            let l9 = *_ptr
+                                                .add(2 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>();
+                                            let len10 = l9;
+                                            let bytes10 = _rt::Vec::from_raw_parts(
+                                                l8.cast(),
+                                                len10,
+                                                len10,
+                                            );
+                                            let l11 = *_ptr
+                                                .add(3 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>();
+                                            let l12 = *_ptr
+                                                .add(4 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>();
+                                            let len13 = l12;
+                                            let bytes13 = _rt::Vec::from_raw_parts(
+                                                l11.cast(),
+                                                len13,
+                                                len13,
+                                            );
+                                            let l14 = *_ptr
+                                                .add(5 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>();
+                                            let l15 = *_ptr
+                                                .add(6 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>();
+                                            let len16 = l15;
+                                            let bytes16 = _rt::Vec::from_raw_parts(
+                                                l14.cast(),
+                                                len16,
+                                                len16,
+                                            );
+                                            let l17 = *_ptr
+                                                .add(7 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>();
+                                            let l18 = *_ptr
+                                                .add(8 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>();
+                                            let len19 = l18;
+                                            let bytes19 = _rt::Vec::from_raw_parts(
+                                                l17.cast(),
+                                                len19,
+                                                len19,
+                                            );
+                                            let l20 = *_ptr
+                                                .add(9 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<*mut u8>();
+                                            let l21 = *_ptr
+                                                .add(10 * ::core::mem::size_of::<*const u8>())
+                                                .cast::<usize>();
+                                            let len22 = l21;
+                                            let bytes22 = _rt::Vec::from_raw_parts(
+                                                l20.cast(),
+                                                len22,
+                                                len22,
+                                            );
+                                            let l23 = i32::from(
+                                                *_ptr
+                                                    .add(11 * ::core::mem::size_of::<*const u8>())
+                                                    .cast::<u8>(),
+                                            );
+                                            super::super::super::webcyclone::plugin::errors::ApiError {
+                                                code: _rt::string_lift(bytes10),
+                                                place: _rt::string_lift(bytes13),
+                                                message: _rt::string_lift(bytes16),
+                                                expected: _rt::string_lift(bytes19),
+                                                fix: _rt::string_lift(bytes22),
+                                                source: match l23 {
+                                                    0 => None,
+                                                    1 => {
+                                                        let e = {
+                                                            let l24 = *_ptr
+                                                                .add(12 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<*mut u8>();
+                                                            let l25 = *_ptr
+                                                                .add(13 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<usize>();
+                                                            let len26 = l25;
+                                                            let bytes26 = _rt::Vec::from_raw_parts(
+                                                                l24.cast(),
+                                                                len26,
+                                                                len26,
+                                                            );
+                                                            let l27 = *_ptr
+                                                                .add(14 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<i32>();
+                                                            let l28 = *_ptr
+                                                                .add(4 + 14 * ::core::mem::size_of::<*const u8>())
+                                                                .cast::<i32>();
+                                                            super::super::super::webcyclone::plugin::errors::SourcePlace {
+                                                                path: _rt::string_lift(bytes26),
+                                                                position: super::super::super::webcyclone::plugin::text::Position {
+                                                                    line: l27 as u32,
+                                                                    character: l28 as u32,
                                                                 },
                                                             }
                                                         };
@@ -35335,9 +35614,9 @@ macro_rules! __export_plugin_engine_impl {
         #[cfg(target_arch = "wasm32")] #[unsafe (link_section =
         "component-type:wit-bindgen:0.63.0:webcyclone:engine@0.1.0:plugin-engine:imports and exports")]
         #[doc(hidden)] #[allow(clippy::octal_escapes)] pub static
-        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18248] = *
+        __WIT_BINDGEN_COMPONENT_TYPE : [u8; 18318] = *
         b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xc3\x8d\x01\x01A\x02\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\x89\x8e\x01\x01A\x02\
 \x01A\x86\x01\x01B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\
 \x03\0\0\x01r\x05\x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs\
 -exception\x03\0\x02\x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\
@@ -35482,55 +35761,57 @@ submit\x03\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x0
 parent\x0c\0\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\
 \x04\0\x04show\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06\
 windows\x04nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windo\
-ws@0.4.2\x05\x1a\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
+ws@0.4.2\x05\x1a\x01B\x1c\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
 \x04file\x09directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04\
-kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01m\x03\x07cre\
-ated\x07changed\x07deleted\x04\0\x0bchange-kind\x03\0\x06\x01r\x02\x04paths\x04k\
-ind\x07\x04\0\x0bfile-change\x03\0\x08\x01p\x09\x01ps\x01q\x03\x0dtrust-changed\x01\
-\x7f\0\x0dfiles-changed\x01\x0a\0\x06rescan\x01\x0b\0\x04\0\x0dproject-event\x03\
-\0\x0c\x01C\0\0s\x04\0\x04root\x01\x0e\x01p\x05\x01j\x01\x0f\x01\x01\x01C\x01\x04\
-paths\0\x10\x04\0\x0eread-directory\x01\x11\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\
-\x12\x03\0\x1fwebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01\
-B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09ap\
-i-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\
-\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\
-\x05files\x07symbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02\
-ids\x04kind\x0b\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directo\
-ry\x0e\x0amatch-case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\
-\x04\0\x0esearch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07option\
-s\x11\x04\0\x0csearch-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\
-\x14\x04\0\x0ecommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\
-\0\x07command\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\
-\x05labels\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\
-\x0dsearch-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07re\
-sults\x1d\0\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\
-\x1d\x01B\x1e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\
-\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\
-\x01\x0d\x04\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\
-\x08\x01m\x04\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\
-\x01k\x07\x01ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07com\
-mand\x0d\x04icon\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\
-\x05orderz\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\
-\x05title\x14\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-r\
-eport\x03\0\x16\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06up\
-date\x01\x19\x01k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\
-\0\"webcyclone:plugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\
-\x01B\x11\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\
-\x09api-error\x03\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01\
-r\x02\x09title-keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01\
-r\x04\x02ids\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\
-\0\x09\x01p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\
-\0\x04show\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%w\
-ebcyclone:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\
-\x08at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04t\
-asks\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\
-\x01\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-le\
-aving\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-tu\
-rn\x01\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05\
-!\x01B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\
-\x07message\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04\
-names\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
+kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04nam\
+es\x08modifiedw\x04\0\x0aentry-time\x03\0\x06\x01m\x03\x07created\x07changed\x07\
+deleted\x04\0\x0bchange-kind\x03\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfi\
+le-change\x03\0\x0a\x01p\x0b\x01ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-\
+changed\x01\x0c\0\x06rescan\x01\x0d\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\
+\x04\0\x04root\x01\x10\x01p\x05\x01j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\
+\0\x0eread-directory\x01\x13\x01p\x07\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\
+\x04\0\x0aread-times\x01\x16\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fw\
+ebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\
+\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\
+\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\x04\0\x08locati\
+on\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\x05files\x07sy\
+mbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\
+\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directory\x0e\x0amatch\
+-case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\x04\0\x0esear\
+ch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07options\x11\x04\0\x0c\
+search-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\x14\x04\0\x0ec\
+ommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\0\x07command\
+\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\
+\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\x0dsearch\
+-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07results\x1d\0\
+\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\x1d\x01B\x1e\
+\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04ico\
+n\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\
+\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\x08\x01m\x04\
+\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01\
+ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04i\
+con\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\
+\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\
+\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\
+\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01\
+k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:p\
+lugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\
+\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01r\x02\x09title\
+-keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01r\x04\x02id\
+s\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01\
+p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04s\
+how\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclo\
+ne:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-\
+error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08\
+at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\
+\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\
+\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-leavin\
+g\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\
+\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05!\x01\
+B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07m\
+essage\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04na\
+mes\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
 rows{\x04\0\x0dterminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07progr\
 ams\x09arguments\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08termina\
 l\x0d\x04\0\x0fprocess-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06\
@@ -35760,8 +36041,8 @@ pub use __export_plugin_engine_impl as export_world;
 )]
 #[doc(hidden)]
 #[allow(clippy::octal_escapes)]
-pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14660] = *b"\
-\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xa0q\x01A\x02\x01AT\x01\
+pub static __WIT_BINDGEN_COMPONENT_TYPE: [u8; 14730] = *b"\
+\0asm\x0d\0\x01\0\0\x19\x16wit-component-encoding\x04\0\x07\xe6q\x01A\x02\x01AT\x01\
 B\x0c\x01m\x04\x05debug\x04info\x04warn\x05error\x04\0\x05level\x03\0\0\x01r\x05\
 \x07messages\x04files\x04liney\x06columny\x05stacks\x04\0\x0cjs-exception\x03\0\x02\
 \x01@\x02\x05level\x01\x07messages\x01\0\x04\0\x03log\x01\x04\x01@\0\0w\x04\0\x07\
@@ -35906,55 +36187,57 @@ submit\x03\0>\x01p=\x01r\x02\x06fields\xc0\0\x06submit?\x04\0\x0cform-content\x0
 parent\x0c\0\xc7\0\x04\0\x07refresh\x01H\x01@\x02\x06windows\x05focus\x7f\0\xc7\0\
 \x04\0\x04show\x01I\x01@\x01\x06windows\0\xc7\0\x04\0\x06toggle\x01J\x01@\x02\x06\
 windows\x04nodes\0\xc7\0\x04\0\x06select\x01K\x03\0$webcyclone:plugin/tool-windo\
-ws@0.4.2\x05\x1a\x01B\x16\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
+ws@0.4.2\x05\x1a\x01B\x1c\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x01m\x03\
 \x04file\x09directory\x05other\x04\0\x0aentry-kind\x03\0\x02\x01r\x03\x04names\x04\
-kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01m\x03\x07cre\
-ated\x07changed\x07deleted\x04\0\x0bchange-kind\x03\0\x06\x01r\x02\x04paths\x04k\
-ind\x07\x04\0\x0bfile-change\x03\0\x08\x01p\x09\x01ps\x01q\x03\x0dtrust-changed\x01\
-\x7f\0\x0dfiles-changed\x01\x0a\0\x06rescan\x01\x0b\0\x04\0\x0dproject-event\x03\
-\0\x0c\x01C\0\0s\x04\0\x04root\x01\x0e\x01p\x05\x01j\x01\x0f\x01\x01\x01C\x01\x04\
-paths\0\x10\x04\0\x0eread-directory\x01\x11\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\
-\x12\x03\0\x1fwebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01\
-B!\x02\x03\x02\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09ap\
-i-error\x03\0\x02\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\
-\x04\0\x08location\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\
-\x05files\x07symbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02\
-ids\x04kind\x0b\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directo\
-ry\x0e\x0amatch-case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\
-\x04\0\x0esearch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07option\
-s\x11\x04\0\x0csearch-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\
-\x14\x04\0\x0ecommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\
-\0\x07command\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\
-\x05labels\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\
-\x0dsearch-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07re\
-sults\x1d\0\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\
-\x1d\x01B\x1e\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\
-\x04\0\x04icon\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\
-\x01\x0d\x04\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\
-\x08\x01m\x04\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\
-\x01k\x07\x01ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07com\
-mand\x0d\x04icon\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\
-\x05orderz\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\
-\x05title\x14\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-r\
-eport\x03\0\x16\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06up\
-date\x01\x19\x01k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\
-\0\"webcyclone:plugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\
-\x01B\x11\x02\x03\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\
-\x09api-error\x03\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01\
-r\x02\x09title-keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01\
-r\x04\x02ids\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\
-\0\x09\x01p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\
-\0\x04show\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%w\
-ebcyclone:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09\
-api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\
-\x08at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04t\
-asks\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\
-\x01\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-le\
-aving\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-tu\
-rn\x01\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05\
-!\x01B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\
-\x07message\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04\
-names\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
+kind\x03\x0dsymbolic-link\x7f\x04\0\x0fdirectory-entry\x03\0\x04\x01r\x02\x04nam\
+es\x08modifiedw\x04\0\x0aentry-time\x03\0\x06\x01m\x03\x07created\x07changed\x07\
+deleted\x04\0\x0bchange-kind\x03\0\x08\x01r\x02\x04paths\x04kind\x09\x04\0\x0bfi\
+le-change\x03\0\x0a\x01p\x0b\x01ps\x01q\x03\x0dtrust-changed\x01\x7f\0\x0dfiles-\
+changed\x01\x0c\0\x06rescan\x01\x0d\0\x04\0\x0dproject-event\x03\0\x0e\x01C\0\0s\
+\x04\0\x04root\x01\x10\x01p\x05\x01j\x01\x11\x01\x01\x01C\x01\x04paths\0\x12\x04\
+\0\x0eread-directory\x01\x13\x01p\x07\x01j\x01\x14\x01\x01\x01C\x01\x04paths\0\x15\
+\x04\0\x0aread-times\x01\x16\x01@\0\0\x7f\x04\0\x0ais-trusted\x01\x17\x03\0\x1fw\
+ebcyclone:plugin/project@0.4.2\x05\x1b\x02\x03\0\x09\x08argument\x01B!\x02\x03\x02\
+\x01\x1c\x04\0\x08argument\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\x02\
+\x02\x03\x02\x01\x18\x04\0\x04icon\x03\0\x04\x02\x03\x02\x01\x0f\x04\0\x08locati\
+on\x03\0\x06\x02\x03\x02\x01\x0c\x04\0\x04span\x03\0\x08\x01m\x04\x05files\x07sy\
+mbols\x07actions\x04text\x04\0\x0bsearch-kind\x03\0\x0a\x01r\x02\x02ids\x04kind\x0b\
+\x04\0\x0dsearch-source\x03\0\x0c\x01ks\x01ps\x01r\x05\x09directory\x0e\x0amatch\
+-case\x7f\x0awhole-word\x7f\x12regular-expression\x7f\x05files\x0f\x04\0\x0esear\
+ch-options\x03\0\x10\x01r\x04\x03runy\x04texts\x05limity\x07options\x11\x04\0\x0c\
+search-query\x03\0\x12\x01p\x01\x01r\x02\x07commands\x09arguments\x14\x04\0\x0ec\
+ommand-target\x03\0\x15\x01q\x03\x04file\x01s\0\x08location\x01\x07\0\x07command\
+\x01\x16\0\x04\0\x0dsearch-target\x03\0\x17\x01p\x09\x01k\x05\x01r\x06\x05labels\
+\x07matches\x19\x06detail\x0e\x04icon\x1a\x04rankz\x06target\x18\x04\0\x0dsearch\
+-result\x03\0\x1b\x01p\x1c\x01j\x01\x7f\x01\x03\x01@\x02\x03runy\x07results\x1d\0\
+\x1e\x04\0\x03add\x01\x1f\x03\0\x1ewebcyclone:plugin/search@0.4.2\x05\x1d\x01B\x1e\
+\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x18\x04\0\x04ico\
+n\x03\0\x02\x02\x03\x02\x01\x19\x04\0\x05label\x03\0\x04\x02\x03\x02\x01\x0d\x04\
+\0\x07message\x03\0\x06\x01m\x02\x04left\x05right\x04\0\x04side\x03\0\x08\x01m\x04\
+\x06normal\x04busy\x07warning\x05error\x04\0\x0cstatus-level\x03\0\x0a\x01k\x07\x01\
+ks\x01k\x03\x01r\x05\x04text\x07\x07tooltip\x0c\x05level\x0b\x07command\x0d\x04i\
+con\x0e\x04\0\x06status\x03\0\x0f\x01k\x10\x01r\x04\x02ids\x04side\x09\x05orderz\
+\x07initial\x11\x04\0\x0bstatus-item\x03\0\x12\x01k\x05\x01ku\x01r\x04\x05title\x14\
+\x06detail\x14\x08fraction\x15\x09stoppable\x7f\x04\0\x0fprogress-report\x03\0\x16\
+\x01j\0\x01\x01\x01@\x02\x04items\x06status\x11\0\x18\x04\0\x06update\x01\x19\x01\
+k\x17\x01@\x01\x06report\x1a\0\x18\x04\0\x08progress\x01\x1b\x03\0\"webcyclone:p\
+lugin/status-bar@0.4.2\x05\x1e\x02\x03\0\x04\x10message-argument\x01B\x11\x02\x03\
+\x02\x01\x11\x04\0\x08severity\x03\0\0\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\
+\0\x02\x02\x03\x02\x01\x1f\x04\0\x10message-argument\x03\0\x04\x01r\x02\x09title\
+-keys\x07commands\x04\0\x13notification-action\x03\0\x06\x01p\x07\x01r\x04\x02id\
+s\x08severity\x01\x08text-keys\x07actions\x08\x04\0\x0cnotification\x03\0\x09\x01\
+p\x05\x01j\0\x01\x03\x01@\x02\x0cnotifications\x09arguments\x0b\0\x0c\x04\0\x04s\
+how\x01\x0d\x01@\x01\x0cnotifications\0\x0c\x04\0\x04hide\x01\x0e\x03\0%webcyclo\
+ne:plugin/notifications@0.4.2\x05\x20\x01B\x12\x02\x03\x02\x01\x06\x04\0\x09api-\
+error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07message\x03\0\x02\x01r\x02\x02ids\x08\
+at-start\x7f\x04\0\x0fbackground-task\x03\0\x04\x01j\0\x01\x01\x01@\x01\x04tasks\
+\0\x06\x04\0\x05start\x01\x07\x01C\x01\x0cmillisecondsy\x01\0\x04\0\x05sleep\x01\
+\x08\x01k\x03\x01@\x02\x04tasks\x05doing\x09\0\x06\x04\0\x15finish-before-leavin\
+g\x01\x0a\x01C\x01\x04tasks\0\x06\x04\0\x09take-turn\x01\x0b\x04\0\x08end-turn\x01\
+\x07\x04\0\x09want-turn\x01\x07\x03\0\"webcyclone:plugin/background@0.4.2\x05!\x01\
+B*\x02\x03\x02\x01\x06\x04\0\x09api-error\x03\0\0\x02\x03\x02\x01\x0d\x04\0\x07m\
+essage\x03\0\x02\x01r\x01\x02ids\x04\0\x07process\x03\0\x04\x01ks\x01r\x02\x04na\
+mes\x05value\x06\x04\0\x14environment-variable\x03\0\x07\x01r\x02\x07columns{\x04\
 rows{\x04\0\x0dterminal-size\x03\0\x09\x01ps\x01p\x08\x01k\x0a\x01r\x06\x07progr\
 ams\x09arguments\x0b\x09directory\x06\x0benvironment\x0c\x05argv0\x06\x08termina\
 l\x0d\x04\0\x0fprocess-command\x03\0\x0e\x01r\x03\x07programs\x09directory\x06\x06\

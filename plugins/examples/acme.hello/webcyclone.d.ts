@@ -668,6 +668,13 @@ declare module "webcyclone:plugin" {
     symbolicLink: boolean;
   }
 
+  /** When an entry of a directory was changed. */
+  export interface EntryTime {
+    name: string;
+    /** Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to. */
+    modified: number;
+  }
+
   export type ChangeKind = "created" | "changed" | "deleted";
 
   export interface FileChange {
@@ -709,6 +716,14 @@ declare module "webcyclone:plugin" {
      * @throws {ApiError}
      */
     readDirectory(path: string): Promise<DirectoryEntry[]>;
+    /**
+     * When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked
+     * about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of
+     * `read-directory`. Added in 0.4.2.
+     *
+     * @throws {ApiError}
+     */
+    readTimes(path: string): Promise<EntryTime[]>;
     /**
      * Whether the user said that the project is trusted. A plugin runs nothing that the project
      * brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at

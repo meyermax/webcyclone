@@ -13,6 +13,7 @@ import { project } from "webcyclone:plugin";
 
 await project.root();
 await project.readDirectory(path);
+await project.readTimes(path);
 project.isTrusted();
 ```
 
@@ -38,6 +39,19 @@ readDirectory(path: string): Promise<DirectoryEntry[]>;
 The entries of a directory of the project, without its subdirectories' content, in no particular order. The root is the empty path. Entries whose names are not Unicode are left out.
 
 A third-party plugin needs the permission to read the directory (`permissions.files`), by its real path.
+
+- Permission: `files = { read = ["project"] }` in `[permissions]` of `plugin.toml`.
+- Rule: the file is in a place that `files.read` or `files.write` names, by its real path: `"project"` for the files of the project, `{ path = "~/notes" }` for a place outside of it.
+- Throws `ApiError` when it fails.
+- Errors: `permissions.not-granted`.
+
+### `project.readTimes`
+
+```ts
+readTimes(path: string): Promise<EntryTime[]>;
+```
+
+When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of `read-directory`. Added in 0.4.2.
 
 - Permission: `files = { read = ["project"] }` in `[permissions]` of `plugin.toml`.
 - Rule: the file is in a place that `files.read` or `files.write` names, by its real path: `"project"` for the files of the project, `{ path = "~/notes" }` for a place outside of it.
@@ -70,6 +84,13 @@ export interface DirectoryEntry {
 }
 
 export type EntryKind = "file" | "directory" | "other";
+
+/** When an entry of a directory was changed. */
+export interface EntryTime {
+  name: string;
+  /** Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to. */
+  modified: number;
+}
 
 export interface Position {
   line: number;

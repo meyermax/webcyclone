@@ -930,6 +930,12 @@ pub async fn read_directory(path: String) -> Result<Vec<DirectoryEntry>, ApiErro
 The entries of a directory of the project, without its subdirectories' content, in no particular order.
 
 ```rust
+pub async fn read_times(path: String) -> Result<Vec<EntryTime>, ApiError>;
+```
+
+When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked about each entry.
+
+```rust
 pub fn is_trusted() -> bool;
 ```
 
@@ -950,6 +956,14 @@ pub struct DirectoryEntry {
     /// For a symbolic link it is the kind of what the link points to.
     pub kind: EntryKind,
     pub symbolic_link: bool,
+}
+
+/// When an entry of a directory was changed.
+#[derive(Clone)]
+pub struct EntryTime {
+    pub name: String,
+    /// Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to.
+    pub modified: u64,
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]

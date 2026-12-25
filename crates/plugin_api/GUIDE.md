@@ -1840,6 +1840,7 @@ secrets = true
 | `tool-windows.select` | its own contribution, number or data |
 | `project.root` | nothing |
 | `project.read-directory` | files: read |
+| `project.read-times` | files: read |
 | `project.is-trusted` | nothing |
 | `documents.open-documents` | files: read |
 | `documents.active` | files: read |
