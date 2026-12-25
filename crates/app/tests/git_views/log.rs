@@ -823,7 +823,7 @@ fn g44_go_to_a_branch_and_several_branches() {
     let row = subjects(&rt).iter().position(|subject| subject == "first");
     let first = commit_key(row.expect("the first commit"));
     wait_for(&mut rt, "the commit of the branch", |rt| {
-        element(rt, &first).selected == Some(true)
+        element(rt, &first).item_selected
     });
     assert_eq!(subjects(&rt).len(), 6);
     assert_eq!(filter(&rt, CHOOSE_BRANCH), "Branch");
