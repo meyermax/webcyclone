@@ -110,11 +110,11 @@ fn letter(rt: &Runtime<State>, offset: usize) -> (f32, f32) {
     let line = tab.edit.text[..offset].matches('\n').count();
     let rows = tab.rows();
     let of = rows.shown(line);
-    let (part, before) = tab.in_its_row(of, offset);
+    let (part, from_left) = tab.in_its_row(of, offset, style);
     let [left, top, ..] = rect(rt, &text_key(tab.id));
     let row = (rows.of(of) + part) as f32;
     (
-        left + PAD_X + rune::text::advance(&before, style),
+        left + PAD_X + from_left,
         top + PAD_Y + (row + 0.5) * style.line_px(),
     )
 }

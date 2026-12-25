@@ -92,8 +92,11 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `packages.install` | runs the package manager of the project in a terminal of the person, and with it the scripts of the packages | run the package manager yourself |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
+
+And every command `external-tools.run-…`: it starts a program that the person wrote into the file of their external tools. Run the program yourself.
 
 ### The clipboard of the system: `control.clipboard`
 
@@ -136,6 +139,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | Command | What it does | What to do instead |
 | --- | --- | --- |
 | `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.open-issue-of-revision` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.open-revision-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
@@ -258,6 +263,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
+| `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
+| `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
@@ -367,6 +374,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-external-tools` | opens the file of the external tools of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |

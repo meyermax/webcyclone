@@ -1,0 +1,12 @@
+# The texts of the part `grey` of the editors (docs/decisions/0175, 0211): only the table below and the ones in it.
+[editor.grey]
+offered = "Suggestion: %{code}"
+nothing = "There is no suggestion for this place"
+no_source = "No service for suggestions is connected"
+not_trusted = "Code goes to a service only in a project that you trust"
+ignored = "This file is named in .aiignore: no service gets it"
+
+[editor.grey.commands]
+show = "Show Inline Suggestion"
+next = "Next Inline Suggestion"
+previous = "Previous Inline Suggestion"
