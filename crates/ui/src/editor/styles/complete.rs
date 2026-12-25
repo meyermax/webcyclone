@@ -91,16 +91,17 @@ fn place<'a>(
         return words.is_empty().then_some(Place::Rule);
     }
     if let Some(rule) = words.strip_prefix('@') {
-        return match rule.trim_end() {
-            "include" => Some(Place::Mixin),
+        let (rule, rest) = rule.split_once(' ').unwrap_or((rule, ""));
+        // With the name of the module it comes from: `@include names.big`.
+        let module = rest.trim().strip_suffix('.');
+        let is_first =
+            rest.trim().is_empty() || module.is_some_and(|module| module.chars().all(is_of_a_name));
+        return match rule {
+            "include" if is_first => Some(Place::Mixin),
             "extend" => Some(Place::Placeholder),
+            "use" | "import" | "forward" => None,
             // The arguments of a mixin and the like are values.
-            rule => {
-                let is_of_a_file = ["use", "import", "forward"]
-                    .iter()
-                    .any(|it| rule.starts_with(it));
-                (is_scss && !is_of_a_file).then_some(Place::Value(""))
-            }
+            _ => is_scss.then_some(Place::Value("")),
         };
     }
     if let Some((property, _)) = words.split_once(':') {
@@ -294,6 +295,10 @@ mod tests {
         assert_eq!(
             first("%card { } a { @extend %‸; }"),
             "%card { } a { @extend %card; }"
+        );
+        assert_eq!(
+            first("@mixin big { } a { @include names.b‸; }"),
+            "@mixin big { } a { @include names.big; }"
         );
         assert_eq!(
             first("$gap: 1px; a { @include big($‸); }"),

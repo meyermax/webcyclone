@@ -312,8 +312,8 @@ impl Styles {
         Some((text.text, sheet))
     }
 
-    /// The sheets of the project that declare a name.
-    async fn find(&self) -> BTreeSet<String> {
+    /// The sheets of the project that declare a name; `None` when no search answered: the next one who asks tries again.
+    async fn find(&self) -> Option<BTreeSet<String>> {
         let mut paths = BTreeSet::new();
         let options = SearchOptions {
             directory: None,
@@ -323,19 +323,23 @@ impl Styles {
             files: FILES.map(str::to_owned).into(),
         };
         let started = self.search.start(SearchKind::Text, LINES, LIMIT, &options);
-        let Ok(mut run) = started else {
-            return paths;
-        };
+        let mut run = started.ok()?;
+        let mut has_answered = false;
         while let Some(update) = run.next().await {
-            let SearchUpdate::Results { results, .. } = update else {
-                continue;
-            };
-            paths.extend(results.into_iter().filter_map(|line| match line.target {
-                SearchTarget::Location(place) => Some(place.path),
-                SearchTarget::File(_) | SearchTarget::Command(_) => None,
-            }));
+            match update {
+                SearchUpdate::Results { results, .. } => {
+                    paths.extend(results.into_iter().filter_map(|line| match line.target {
+                        SearchTarget::Location(place) => Some(place.path),
+                        SearchTarget::File(_) | SearchTarget::Command(_) => None,
+                    }));
+                }
+                // A search that stopped at its limit has found something.
+                SearchUpdate::Ended { result, .. } => {
+                    has_answered |= result.is_ok() || !paths.is_empty();
+                }
+            }
         }
-        paths
+        has_answered.then_some(paths)
     }
 
     /// The names of every sheet but this one, by the path. The first time the whole project is read, later what changed.
@@ -343,7 +347,10 @@ impl Styles {
         let is_known = self.lock().names.is_some();
         let wanted = match is_known {
             true => std::mem::take(&mut self.lock().changed),
-            false => self.find().await,
+            false => match self.find().await {
+                Some(paths) => paths,
+                None => return Vec::new(),
+            },
         };
         for wanted in wanted {
             let read = self.host.documents.read(wanted.clone()).await;

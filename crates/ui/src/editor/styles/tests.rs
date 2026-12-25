@@ -44,7 +44,6 @@ fn project() -> TestProject {
     TestProject::new()
         .file("a.scss", SHEET)
         .file("_names.scss", NAMES)
-        .file("node_modules/b/c.css", ":root { --other: 1 }\n")
 }
 
 fn found(s: &State) -> Vec<Diagnostic> {
@@ -92,54 +91,20 @@ fn l21_lg054_what_is_wrong_is_marked_and_mended() {
     wait_until(&mut rt, "one mark", |s| found(s).len() == 1);
 }
 
-/// L21, LG-054: the names of the sheets of the project are offered, the ones of a library are not.
+/// L21, LG-054: without a search of the project the names of the sheet itself are offered and lead to their places. With one:
+/// `crates/app/tests/palettes/styles.rs`.
 #[test]
-fn l21_lg054_the_names_of_the_project_are_offered() {
+fn l21_lg054_the_names_of_a_sheet_alone() {
     let project = project();
     let mut rt = window(&project);
     open_file(&mut rt, "a.scss");
     put_after(&mut rt, "width: $");
     asked(&mut rt, COMPLETE);
-    assert_eq!(labels(&rt), ["$own", "$wide"]);
+    assert_eq!(labels(&rt), ["$own"]);
     press(&mut rt, Key::Escape);
-    put_after(&mut rt, "var(--");
-    asked(&mut rt, COMPLETE);
-    assert_eq!(labels(&rt), ["--main"]);
-    press(&mut rt, Key::Escape);
-    // A name that comes later is there too.
-    let project = project.file("_more.scss", "$wild: 1;\n");
-    wait_until(&mut rt, "the new name", |s| {
-        s.project.is_some() && project.root().join("_more.scss").is_file()
+    put_after(&mut rt, "0px $o");
+    run(&rt, GO_TO_DECLARATION, Vec::new());
+    wait_until(&mut rt, "the variable", |s| {
+        s.editor.front().is_some_and(|tab| tab.caret_line == 1)
     });
-    let deadline = std::time::Instant::now() + crate::testing::WAIT;
-    loop {
-        put_after(&mut rt, "width: $w");
-        asked(&mut rt, COMPLETE);
-        let labels = labels(&rt);
-        press(&mut rt, Key::Escape);
-        if labels == ["$wide", "$wild"] {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "{labels:?}");
-    }
-}
-
-/// L21, LG-054: a variable, a mixin and a property of the project lead to where they are declared.
-#[test]
-fn l21_lg054_a_name_leads_to_its_declaration() {
-    let project = project();
-    let mut rt = window(&project);
-    let mut goes = |from: &str, file: &'static str, line: usize| {
-        open_file(&mut rt, "a.scss");
-        put_after(&mut rt, from);
-        run(&rt, GO_TO_DECLARATION, Vec::new());
-        wait_until(&mut rt, from, |s| {
-            let front = s.editor.front();
-            front.is_some_and(|tab| tab.name == file && tab.caret_line == line)
-        });
-    };
-    goes("0px $o", "a.scss", 1);
-    goes("width: $w", "_names.scss", 3);
-    goes("names.lif", "_names.scss", 4);
-    goes("var(--m", "_names.scss", 1);
 }
