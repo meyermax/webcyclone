@@ -352,6 +352,8 @@ fn pl8_a_third_party_language_provider_gives_quick_fixes_only() {
         Feature::CallHierarchy,
         Feature::TypeHierarchy,
         Feature::CodeActionPreviews,
+        Feature::Members,
+        Feature::SourceDefinitions,
     ] {
         let provider = checks(vec![Feature::CodeActions, feature, Feature::Implementation]);
         let error = refused(
@@ -687,6 +689,8 @@ fn pl11_a_language_server_names_its_program_and_its_download_is_pinned() {
         (Feature::CallHierarchy, "`call-hierarchy`"),
         (Feature::TypeHierarchy, "`type-hierarchy`"),
         (Feature::CodeActionPreviews, "`code-action-previews`"),
+        (Feature::Members, "`members`"),
+        (Feature::SourceDefinitions, "`source-definitions`"),
     ] {
         let built_in_only = LanguageServer {
             features: vec![Feature::Hover, feature],

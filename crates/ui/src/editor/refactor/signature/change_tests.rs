@@ -10,7 +10,7 @@ use webcyclone_core::api::{
 use super::{
     calls::Edited,
     change::{Cells, Change, Fault, Met, Parameter, Signature, bare, signature_of},
-    changing::{ask, in_a_file},
+    changing::{Changed, ask, in_a_file},
     function_at,
 };
 use crate::{
@@ -59,21 +59,20 @@ fn done(
     let found = regex::Regex::new(&word).unwrap();
     let said = found.find_iter(&text).map(|found| found.range());
     let said = said.filter(|range| *range != own).collect();
-    let edited = Edited::default();
-    let is_a_constructor = function.is_a_constructor;
-    let found = in_a_file(
-        &change,
-        &code,
-        Some(function.node),
+    let changed = Changed {
+        change: &change,
+        own: Some(function.node),
         said,
-        edited,
-        is_a_constructor,
-    );
+        is_a_constructor: function.is_a_constructor,
+        names: None,
+    };
+    let found = in_a_file(&code, &[changed], Edited::default());
     let mut draft = Draft::default();
     for (range, new) in found.edited.edits {
         draft.put(range, new);
     }
-    let left = found.left.into_iter().map(|range| text[range].to_owned());
+    let left = found.left.into_iter();
+    let left = left.map(|(_, range)| text[range].to_owned());
     let met = found.met.into_iter().map(|(_, met)| met);
     Ok((draft.applied(&text), left.collect(), met.collect()))
 }
@@ -165,7 +164,7 @@ fn n49_nv149_a_call_that_is_not_known_stays() {
     let push = |it: &mut Signature| it.parameters.push(new("c", "", "", ""));
     let (text, left, _) = done(code, push).unwrap();
     assert_eq!(text, "function f(a, c) {}\nf(1);\nf(...b);\ng(f);\n");
-    assert_eq!(left, ["f", "f(1)", "f(...b)"]);
+    assert_eq!(left, ["f(1)", "f(...b)", "f"]);
     // Nothing is said when the calls stay as they are.
     let returns = |it: &mut Signature| it.returns = "void".into();
     assert_eq!(
