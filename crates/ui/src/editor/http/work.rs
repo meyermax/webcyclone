@@ -208,7 +208,7 @@ impl Work {
         };
         let asks = known.secure.asks(id, &mut fill);
         let asks = match asks.map_err(|refused| words_of_a_sign_in(id, &refused))? {
-            Asks::Server(asks) => asks,
+            Asks::Server(asks) => *asks,
             Asks::InTheBrowser(page) => self.in_the_browser(id, &page)?,
         };
         let answer = http::send(curl, &asks, &self.aside, &|| self.is_cancelled())?;

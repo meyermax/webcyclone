@@ -128,7 +128,7 @@ impl Secure {
             pairs.push(("username", name));
             pairs.push(("password", password));
         }
-        Ok(Asks::Server(client.sign(token, pairs)))
+        Ok(Asks::Server(Box::new(client.sign(token, pairs))))
     }
 }
 
@@ -136,7 +136,7 @@ impl Secure {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asks {
     /// One request to the server.
-    Server(Outgoing),
+    Server(Box<Outgoing>),
     /// The person signs in on a page of the server first.
     InTheBrowser(Box<Page>),
 }
@@ -314,7 +314,7 @@ mod tests {
             secure.asks(id, &mut fill)
         };
         let asks = |id: &str| match ask(id) {
-            Ok(Asks::Server(asks)) => asks,
+            Ok(Asks::Server(asks)) => *asks,
             other => panic!("{other:?}"),
         };
         let shop = asks("shop");
