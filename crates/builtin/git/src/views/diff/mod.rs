@@ -12,7 +12,8 @@
 //! layout. A tab opened from a list shows the next file in place, and Next Difference at the last difference of a file
 //! goes to the next one when it is pressed again.
 //!
-//! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does.
+//! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does; the lines of the
+//! groups may have flags of their own ([`lines`]).
 
 use std::{
     cell::{Cell, RefCell},
@@ -27,27 +28,33 @@ use webcyclone_view_api::{Look, NativeView, NativeViews, Texts, ViewHost, not_op
 
 use super::{parts::Given, shared::Shared};
 use crate::{
-    commit::{Check, Commit, GroupKey, group_keys, tree::file_id},
+    commit::{Check, Commit, GroupKey, Resolved, group_keys, tree::file_id},
     diff::{
-        CONTEXT_LINES, DiffKey, DiffSource, Difference, Group, Problem, Revision,
+        CONTEXT_LINES, Content, DiffKey, DiffSource, Difference, Group, Problem, Revision, Side,
         commands::{
-            COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
+            BY_LINES, COLLAPSE_UNCHANGED, DIFF, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
             PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
+        compare::{PASTE, SWAP_SIDES},
+        sides::name_of_side,
+        three::THREE_SIDES,
     },
 };
 
 mod across;
 mod draw;
+pub mod lines;
 mod read;
 pub mod rows;
 #[cfg(test)]
 mod tests;
 pub mod words;
 
+pub(super) use draw::spans;
 pub use draw::{
     BODY, LINE_TINT, ROOT, WORD_TINT, choose_key, fold_key, group_key, part_key, sign_key,
 };
+pub(super) use read::kinds_of;
 pub use read::{Compared, Dress, Text};
 use rows::{Anchor, Layout, Opened, Row, Rows, Shows};
 
@@ -102,10 +109,14 @@ struct Inner {
     rows: Rc<Rows>,
     split: bool,
     collapsed: bool,
+    /// The lines have a flag each, in a tab of a commit (G5).
+    by_lines: bool,
     /// The folds the person opened ([`Rows::stretch_of`]).
     opened: Opened,
     /// The group the person went to last, which Revert Difference takes back.
     current: Option<usize>,
+    /// The line of that group the keys are at, by its row in the group, among the flags of the lines (G5).
+    line: Option<usize>,
     /// Why the last revert or jump did not happen.
     note: Option<String>,
     /// A tab of a commit: the keys of its groups.
@@ -120,6 +131,8 @@ struct Inner {
     armed: Option<bool>,
     /// The tab went to another file by Next or Previous Difference: its first group, or its last, once it is read.
     pending: Option<bool>,
+    /// The side the person chose for the text they paste next: the old one, or the new one (U19).
+    paste_into_old: Option<bool>,
     go: Option<Go>,
     /// The generation of the shared data that was taken.
     seen: u64,
@@ -187,14 +200,17 @@ impl DiffView {
             rows: Rc::default(),
             split: source.split(),
             collapsed: source.collapsed(),
+            by_lines: source.by_lines(),
             opened: Opened::new(),
             current: None,
+            line: None,
             note: None,
             keys: Vec::new(),
             files: None,
             last_at: None,
             armed: None,
             pending: None,
+            paste_into_old: None,
             go: None,
             seen: 0,
             version: 0,
@@ -309,6 +325,18 @@ impl Inner {
         Some(self.given.message(&message))
     }
 
+    /// Whether the text that is pasted next goes to the old side, in a tab that takes pasted ones: where the person
+    /// pressed, else the first side that has none.
+    fn pastes_into_old(&self) -> Option<bool> {
+        if !self.key.is_blank() {
+            return None;
+        }
+        let sides = &self.compared()?.sides;
+        let is_empty = |side: &Side| side.content == Content::Bytes(Arc::default());
+        let first = is_empty(&sides.old) || !is_empty(&sides.new);
+        Some(self.paste_into_old.unwrap_or(first))
+    }
+
     /// What the bar says to the person who pressed Next Difference at the last difference.
     fn hint(&self) -> Option<String> {
         Some(match self.armed? {
@@ -321,7 +349,8 @@ impl Inner {
     /// when the person went to none, else the start; `None` when there is no new side.
     fn source_line(&self) -> Option<usize> {
         let compared = self.compared()?;
-        if compared.sides.new.is_absent() {
+        // A text that came with a command is in no file.
+        if compared.sides.new.is_absent() || self.key.new.is_given() {
             return None;
         }
         let group = compared.difference.groups().get(self.current.unwrap_or(0));
@@ -330,6 +359,16 @@ impl Inner {
 
     /// The title of the tab: the name of the file and what is compared with what (`diff.title`).
     fn title(&self) -> String {
+        if self.key.is_of_two() {
+            if self.key.is_blank() {
+                return self.given.text("diff.title-of-pasted");
+            }
+            let name = |revision, path| self.given.message(&name_of_side(revision, path));
+            let message = Message::new("diff.title-of-files")
+                .with("old", name(&self.key.old, self.key.old_path()))
+                .with("new", name(&self.key.new, &self.key.path));
+            return self.given.message(&message);
+        }
         let name = self.key.path.rsplit('/').next().unwrap_or(&self.key.path);
         let message = Message::new("diff.title")
             .with("name", name)
@@ -343,9 +382,10 @@ impl Inner {
         match revision {
             Revision::Head => "HEAD".into(),
             Revision::Index => self.given.text("diff.short.index"),
-            Revision::WorkingTree => self.given.text("diff.short.working"),
             Revision::Commit(id) => short(id),
             Revision::ParentOf(id) => format!("{}^", short(id)),
+            // The sides of two have names of their own.
+            _ => self.given.text("diff.short.working"),
         }
     }
 }
@@ -395,6 +435,7 @@ impl Core {
             inner.dress = Rc::default();
             inner.opened.clear();
             inner.current = None;
+            inner.line = None;
             inner.note = None;
             inner.armed = None;
             inner.pending = go;
@@ -413,6 +454,37 @@ impl Core {
         }
         self.read();
         self.remember_place();
+    }
+
+    /// Swap Sides (`git.diff-swap-sides`): the sides of two files or texts in the places of each other. The file that is at
+    /// the right now is the one that changes are taken into.
+    fn swap_sides(&self) {
+        let key = self.inner.borrow().key.clone();
+        if let Some(swapped) = self.source.swap(&key) {
+            self.inner.borrow_mut().paste_into_old = None;
+            self.show_file(swapped, None);
+        }
+    }
+
+    /// Three-Side Viewer (`git.diff-three-sides`): the pasted texts go on in a tab with a middle one.
+    fn go_on_with_three(&self) {
+        let inner = self.inner.borrow();
+        if inner.key.is_blank() {
+            let opening = self.source.three_sides(&inner.key);
+            read::act(&self.shared, "diff.jump-failed", opening);
+        }
+    }
+
+    /// Puts the clipboard into a side of a tab of pasted texts (`git.diff-paste`).
+    fn paste(&self) {
+        let mut inner = self.inner.borrow_mut();
+        if let Some(old) = inner.pastes_into_old() {
+            inner.note = None;
+            inner.paste_into_old = None;
+            inner.version += 1;
+            let pasting = self.source.paste(&inner.key, old);
+            read::act(&self.shared, "diff.paste-failed", pasting);
+        }
     }
 
     /// The previous or the next file of the list (`git.diff-previous-file`, `git.diff-next-file`); nothing at an end.
@@ -446,7 +518,10 @@ impl Core {
     fn toggle_layout(&self) {
         let split = !self.inner.borrow().split;
         self.source.set_split(split);
-        self.keeping_the_place(|inner| inner.split = split);
+        self.keeping_the_place(|inner| {
+            inner.split = split;
+            inner.line = None;
+        });
     }
 
     /// Shows the lines of the fold at a row, or a part of them.
@@ -559,15 +634,22 @@ impl Core {
         inner.go_to(next);
     }
 
-    /// Whether each group is chosen for the commit, in a tab of a commit.
-    fn chosen_groups(&self) -> Option<Vec<bool>> {
+    /// What each group is in the commit, in a tab of a commit.
+    fn group_states(&self) -> Option<Vec<Resolved>> {
         let commit = self.commit()?;
         let inner = self.inner.borrow();
-        let chosen = inner.keys.iter().map(|key| {
-            let chosen = commit.group_chosen(&inner.key.path, *key);
+        let states = inner.keys.iter().map(|key| {
+            let state = commit.group(&inner.key.path, *key);
             // A file that the statuses do not know yet is all in.
-            chosen.unwrap_or(true)
+            state.unwrap_or(Resolved::In)
         });
+        Some(states.collect())
+    }
+
+    /// Whether each group is in the commit, all of it or a part, in a tab of a commit.
+    fn chosen_groups(&self) -> Option<Vec<bool>> {
+        let states = self.group_states()?.into_iter();
+        let chosen = states.map(|state| matches!(state, Resolved::In | Resolved::Part(_)));
         Some(chosen.collect())
     }
 
@@ -584,6 +666,7 @@ impl Core {
         };
         let mut inner = self.inner.borrow_mut();
         inner.current = Some(group);
+        inner.line = None;
         inner.version += 1;
         if let Some(key) = inner.keys.get(group) {
             commit.set_group(&inner.key.path, &inner.keys, *key, chosen);
@@ -594,15 +677,15 @@ impl Core {
     /// in the commit or out of it, as a press on its flag does — the keyboard reaches what the pointer does (UI-4).
     /// `false` when the tab has no flags.
     fn toggle_current_group(&self) -> bool {
-        let Some(chosen) = self.chosen_groups() else {
+        let Some(states) = self.group_states() else {
             return false;
         };
-        if !self.can_choose() || chosen.is_empty() {
+        if !self.can_choose() || states.is_empty() {
             return false;
         }
         let current = self.inner.borrow().current.unwrap_or(0);
-        let group = current.min(chosen.len() - 1);
-        self.choose_group(group, !chosen[group]);
+        let group = current.min(states.len() - 1);
+        self.choose_group(group, states[group] != Resolved::In);
         true
     }
 
@@ -718,6 +801,7 @@ impl Core {
         let keys = commit.as_ref().map(|_| group_keys(&compared.difference));
         self.keeping_the_place(|inner| {
             inner.current = inner.current.filter(|current| *current < groups);
+            inner.line = None;
             inner.keys = keys.unwrap_or_default();
             // The colors and the words come after the lines.
             inner.dress = Rc::default();
@@ -808,6 +892,7 @@ impl Inner {
     fn go_to(&mut self, group: usize) {
         const ABOVE: usize = 2;
         self.current = Some(group);
+        self.line = None;
         self.version += 1;
         if let Some(row) = self.rows.of_group(group) {
             self.go = Some(Go {
@@ -842,6 +927,10 @@ impl NativeView for DiffView {
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),
+            SWAP_SIDES => core.swap_sides(),
+            PASTE => core.paste(),
+            THREE_SIDES => core.go_on_with_three(),
+            BY_LINES => core.toggle_by_lines(),
             _ => return Err(not_open(command)),
         }
         Ok(())

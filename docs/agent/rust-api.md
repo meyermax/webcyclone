@@ -291,6 +291,25 @@ pub enum Feature {
     /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
     /// `locate` with `implementation`.
     LineMarks,
+    /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
+    /// asks every server that knows them.
+    DocumentHighlights,
+    /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+    CompletionStops,
+    /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+    /// `document-highlights`.
+    InlayHints,
+    /// Who calls a function and whom it calls. Built-in plugins only, as `document-highlights`.
+    CallHierarchy,
+    /// What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.
+    TypeHierarchy,
+    /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
+    /// `document-highlights`.
+    CodeActionPreviews,
+    /// The members of the types of a document, also the inherited ones. Built-in plugins only, as `document-highlights`.
+    Members,
+    /// The code behind a name whose declaration has none. Built-in plugins only, as `document-highlights`.
+    SourceDefinitions,
 }
 
 /// What the user asks about.
@@ -911,6 +930,12 @@ pub async fn read_directory(path: String) -> Result<Vec<DirectoryEntry>, ApiErro
 The entries of a directory of the project, without its subdirectories' content, in no particular order.
 
 ```rust
+pub async fn read_times(path: String) -> Result<Vec<EntryTime>, ApiError>;
+```
+
+When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked about each entry.
+
+```rust
 pub fn is_trusted() -> bool;
 ```
 
@@ -931,6 +956,14 @@ pub struct DirectoryEntry {
     /// For a symbolic link it is the kind of what the link points to.
     pub kind: EntryKind,
     pub symbolic_link: bool,
+}
+
+/// When an entry of a directory was changed.
+#[derive(Clone)]
+pub struct EntryTime {
+    pub name: String,
+    /// Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to.
+    pub modified: u64,
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]

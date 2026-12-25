@@ -5,7 +5,8 @@ use crate::{
         commands::{Argument, Command, Parameter},
         errors::ApiError,
         menus::{Menu, MenuItem},
-        values::ValueKind,
+        settings::Settings,
+        values::{Value, ValueKind},
     },
     call::{Call, Calls, unknown_command},
     condition::{Condition, ContextKeys},
@@ -45,10 +46,41 @@ pub struct MenuEntry {
     pub is_available: bool,
     /// Whether the command gets the id of the element of the tool window as the argument [`ELEMENT`].
     pub takes_element: bool,
+    /// The setting whose value is the check mark of the item (`menus.title-item`).
+    pub mark: Option<Mark>,
+}
+
+/// What gives an item its check mark.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub setting: String,
+    /// The item is one of several to choose from: the setting is this text. Without it the setting is yes or no.
+    pub value: Option<String>,
+}
+
+impl Mark {
+    /// Whether the item has the mark; `None` if it is not one that can have it.
+    pub fn is_on(&self, settings: &dyn Settings) -> Option<bool> {
+        match (settings.get(self.setting.clone()), &self.value) {
+            (Ok(Value::Boolean(is_on)), None) => Some(is_on),
+            (Ok(Value::Text(chosen)), Some(value)) => Some(chosen == *value),
+            _ => None,
+        }
+    }
+}
+
+/// Whether an item is of a menu: the ones in the title of a window are of the same menu whatever their marks are.
+fn is_of(item: &Menu, menu: &Menu) -> bool {
+    match (item, menu) {
+        (Menu::ToolWindowTitle(item), Menu::ToolWindowTitle(menu)) => item.window == menu.window,
+        _ => item == menu,
+    }
 }
 
 /// The argument with the node or the list item that the menu of a tool window was opened for.
 pub const ELEMENT: &str = "element";
+/// The parameter that gets the ids of all the selected nodes when a person selected several (U10).
+pub const ELEMENTS: &str = "elements";
 
 /// The commands of a [`Registry`]. A clone is the same catalog.
 ///
@@ -96,13 +128,13 @@ impl CommandCatalog {
     /// The items that plugins add to a menu, in the order they are shown.
     pub fn menu(&self, menu: &Menu, context: &ContextKeys, locale: &str) -> Vec<MenuEntry> {
         let items = self.registry().all::<MenuItem>().into_iter();
-        let mut items: Vec<_> = items.filter(|item| item.value.menu == *menu).collect();
+        let mut items: Vec<_> = items.filter(|item| is_of(&item.value.menu, menu)).collect();
         items.sort_by_key(|item| (item.value.group, item.value.order));
         let entries = items.into_iter().filter_map(|item| {
             // The plugin that has the command may be absent.
             let entry = self.registry().find::<Command>(&item.value.command)?;
             let takes_element = |parameter: &Parameter| {
-                matches!(menu, Menu::ToolWindow(_))
+                !matches!(menu, Menu::Editor)
                     && parameter.name == ELEMENT
                     && parameter.kind == ValueKind::Text
             };
@@ -118,6 +150,13 @@ impl CommandCatalog {
                 group: item.value.group,
                 is_available: check(&entry, context).is_ok(),
                 takes_element: parameters.iter().any(takes_element),
+                mark: match &item.value.menu {
+                    Menu::ToolWindowTitle(item) => item.setting.clone().map(|setting| Mark {
+                        setting,
+                        value: item.value.clone(),
+                    }),
+                    Menu::Editor | Menu::ToolWindow(_) => None,
+                },
             })
         });
         entries.collect()
@@ -213,7 +252,15 @@ pub fn takes_element(command: &Command) -> bool {
     parameters.any(|parameter| parameter.name == ELEMENT && parameter.kind == ValueKind::Text)
 }
 
-/// The arguments with the element of the context, for a command that takes one and was not given one.
+/// Whether a command gets all that is selected in a tool window where several can be: it has the parameter
+/// [`ELEMENTS`] of the kind `texts` (U10, docs/decisions/0189).
+pub fn takes_elements(command: &Command) -> bool {
+    let mut parameters = command.parameters.iter();
+    parameters.any(|parameter| parameter.name == ELEMENTS && parameter.kind == ValueKind::Texts)
+}
+
+/// The arguments with the element of the context, for a command that takes one and was not given one; with all the
+/// selected ones when there are several and the command takes them.
 fn with_element(
     entry: &Entry<Command>,
     mut args: Vec<Argument>,
@@ -225,6 +272,9 @@ fn with_element(
         && takes_element(&entry.value)
     {
         args.push(Argument::new(ELEMENT, element));
+        if takes_elements(&entry.value) && !context.elements().is_empty() {
+            args.push(Argument::new(ELEMENTS, context.elements().to_vec()));
+        }
     }
     args
 }
@@ -239,6 +289,11 @@ fn check(entry: &Entry<Command>, context: &ContextKeys) -> Result<(), ApiError> 
         )),
         _ => Ok(()),
     }
+}
+
+/// Whether the condition of a command holds in this context; a condition that cannot be read never does.
+pub fn is_available(entry: &Entry<Command>, context: &ContextKeys) -> bool {
+    check(entry, context).is_ok()
 }
 
 fn condition(entry: &Entry<Command>) -> Result<Option<Condition>, ApiError> {

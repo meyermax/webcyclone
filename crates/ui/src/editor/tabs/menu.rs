@@ -2,8 +2,8 @@
 //! tab, and what can be done with the file. It is about the tab under the pointer, which does not come to the front for it.
 //!
 //! An item that would do nothing is not here: Close Tabs to the Left of the first tab, the commands of a plugin the program
-//! is built without. The menu is drawn by the window ([`super::overlay`]), as the one of a tool window. The list of the tabs
-//! that did not fit ([`super::room`]) opens, closes and is chosen from the same way.
+//! is built without. The menu is one of the window ([`crate::menus`]) with its submenus. The list of the tabs that did not
+//! fit ([`super::room`]) opens, closes and is chosen from the same way.
 
 use std::path::Path;
 
@@ -27,10 +27,19 @@ use crate::{
         closing::{close_together, together},
         files::REVEAL_FILE,
         history,
+        menu::{
+            git,
+            open_in::{self, NEW_TERMINAL},
+        },
         parts::tabs as part,
         plugin,
         splits::commands as splits,
         take_focus,
+    },
+    menus::{
+        self, Line, Place,
+        model::{Added, Theme, arranged},
+        view::Whose,
     },
     navigation,
     plugin::{SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_RIGHT},
@@ -38,9 +47,8 @@ use crate::{
     window::State,
 };
 
-/// Commands of the plugins of the build; one that is not there has no item.
+/// A command of a plugin of the build; one that is not there has no item.
 const RENAME: &str = "project-tree.rename";
-const NEW_TERMINAL: &str = "terminal.new-tab-in-directory";
 
 /// What an item of a list does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +67,10 @@ pub enum Act {
     RenameFile,
     RevealInFinder,
     OpenInTerminal,
+    /// A command of [`open_in`], about the file of the tab (U35).
+    OpenIn(&'static str),
+    /// A command of Git ▸ about the file of the tab (G4, docs/decisions/0196): the plugin says which there are.
+    Git(&'static str),
     /// Of the list of the tabs out of sight: the tab comes to the front.
     Show(u64),
 }
@@ -96,8 +108,64 @@ const GROUPS: [&[Act]; 7] = [
     &[Act::Pin, Act::Unpin, Act::KeepOpen],
     &[Act::ReopenClosedTab],
     &[Act::RenameFile],
-    &[Act::RevealInFinder, Act::OpenInTerminal],
+    &[
+        Act::RevealInFinder,
+        Act::OpenIn(open_in::ASSOCIATED),
+        Act::OpenIn(open_in::BROWSER),
+        Act::OpenInTerminal,
+        Act::OpenIn(open_in::FILE_PATH),
+        Act::OpenIn(open_in::HOSTING),
+    ],
 ];
+
+/// The submenus, by the names of the items.
+static THEMES: [Theme; 3] = [
+    Theme {
+        name: "copy-path",
+        commands: &["copy-path", "copy-relative-path"],
+    },
+    Theme {
+        name: "open-in",
+        commands: &[
+            "reveal",
+            "terminal",
+            open_in::ASSOCIATED,
+            open_in::BROWSER,
+            open_in::FILE_PATH,
+            open_in::HOSTING,
+        ],
+    },
+    Theme {
+        name: git::NAME,
+        commands: &git::COMMANDS,
+    },
+];
+
+/// What the line of a submenu says.
+fn title_of(theme: &Theme) -> String {
+    let title = match theme.name {
+        "copy-path" => t!("menus.themes.copy_path"),
+        "open-in" => t!("menus.themes.open_in"),
+        git::NAME => t!("menus.themes.git"),
+        name => name.into(),
+    };
+    title.into_owned()
+}
+
+/// The menu of a tab for the ones that draw it and give it the keys.
+pub(super) const WHOSE: Whose = Whose {
+    open: |s| match &mut s.editor.parts.tabs.open.as_mut()?.shown {
+        Shown::Menu(menu) => Some(menu),
+        Shown::List(_) => None,
+    },
+    choose: |s, name, tx| {
+        if let Some(act) = Act::named(name) {
+            choose(s, act, tx);
+        }
+    },
+    close,
+    is_modal: true,
+};
 
 /// What the open list is about.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,15 +176,30 @@ pub enum About {
     Bar(Bar),
 }
 
+/// What is open over the bar.
+pub enum Shown {
+    /// The menu of a tab.
+    Menu(menus::view::Open),
+    /// The tabs out of sight.
+    List(Popup<Act>),
+}
+
 /// A list while it is open.
 pub struct Open {
-    pub popup: Popup<Act>,
+    pub shown: Shown,
     pub about: About,
     /// What had the focus; `None`: the tab in front, or nothing.
     return_to: Option<String>,
 }
 
 impl Act {
+    /// The item of the menu with this name. Pin Tab and Unpin Tab share one and do the same.
+    fn named(name: &str) -> Option<Self> {
+        let mut acts = GROUPS.iter().copied().flatten().copied();
+        let act = acts.find(|act| act.names().0 == name);
+        act.or_else(|| git::command(name).map(Self::Git))
+    }
+
     /// The key of its element after `tab-menu-`, and the command whose keys it shows.
     fn names(self) -> (&'static str, Option<&'static str>) {
         match self {
@@ -139,6 +222,7 @@ impl Act {
             Self::RenameFile => ("rename", None),
             Self::RevealInFinder => ("reveal", None),
             Self::OpenInTerminal => ("terminal", None),
+            Self::OpenIn(command) | Self::Git(command) => (command, Some(command)),
             Self::Show(_) => ("show", None),
         }
     }
@@ -171,8 +255,12 @@ impl Act {
             Self::RenameFile => t!("editor.tab.menu.rename_file"),
             Self::RevealInFinder => t!("editor.tab.menu.reveal_in_finder"),
             Self::OpenInTerminal => t!("editor.tab.menu.open_in_terminal"),
-            // Its title is the name of the tab.
-            Self::Show(_) => t!("editor.tab.commands.show_hidden"),
+            Self::OpenIn(open_in::ASSOCIATED) => t!("editor.menu.commands.open_in_associated"),
+            Self::OpenIn(open_in::BROWSER) => t!("editor.menu.commands.open_in_browser"),
+            Self::OpenIn(open_in::FILE_PATH) => t!("editor.menu.commands.open_file_path"),
+            Self::OpenIn(_) => t!("editor.menu.commands.open_on_hosting"),
+            // Its title is the name of the tab, the ones of Git ▸ are the plugin's.
+            Self::Show(_) | Self::Git(_) => t!("editor.tab.commands.show_hidden"),
         };
         title.into_owned()
     }
@@ -206,27 +294,31 @@ impl Act {
             Self::CopyPathFromProjectRoot | Self::RevealInFinder => in_the_project,
             Self::RenameFile => in_the_project && has_command(s, RENAME),
             Self::OpenInTerminal => in_the_project && has_command(s, NEW_TERMINAL),
-            Self::Show(_) => false,
+            Self::OpenIn(command) => {
+                file.is_some_and(|tab| open_in::is_shown(s, command, &tab.name))
+            }
+            Self::Show(_) | Self::Git(_) => false,
         }
     }
 
     /// Nothing can be done with a file that is gone from the disk.
     fn needs_the_file(self) -> bool {
-        matches!(self, Self::RenameFile | Self::RevealInFinder)
+        matches!(
+            self,
+            Self::RenameFile | Self::RevealInFinder | Self::OpenIn(_)
+        )
     }
 
-    fn item(self, s: &State, of: u64) -> Item<Self> {
+    fn item(self, s: &State, of: u64) -> menus::Item {
         let (name, command) = self.names();
         let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
         let is_gone = s.editor.tab(of).is_some_and(|tab| tab.is_deleted());
-        Item {
-            what: self,
-            name: name.to_owned(),
-            title: self.title(),
+        menus::Item {
             keys: keymap
                 .zip(command)
                 .and_then(|(keymap, command)| keymap.shortcuts(command).first().map(shown_keys)),
             is_available: !(is_gone && self.needs_the_file()),
+            ..menus::Item::new(name, self.title())
         }
     }
 }
@@ -262,12 +354,23 @@ fn has_command(s: &State, command: &str) -> bool {
 
 /// The right button on a tab: its menu opens at the pointer.
 pub fn open(s: &mut State, id: u64, at: (f32, f32), tx: &mut Tx) {
-    let groups = GROUPS.iter().map(|group| {
-        let acts = group.iter().filter(|act| act.is_for(s, id));
-        acts.map(|act| act.item(s, id)).collect()
-    });
-    let popup = Popup::menu(groups.collect());
-    show(s, popup, About::Tab { id, at }, tx);
+    let menu = menus::view::Open::new(lines(s, id), Place::default());
+    show(s, menu.map(Shown::Menu), About::Tab { id, at }, tx);
+}
+
+fn lines(s: &State, id: u64) -> Vec<Line> {
+    let mut added = Vec::new();
+    for (group, acts) in (0..).zip(GROUPS) {
+        let acts = acts.iter().filter(|act| act.is_for(s, id));
+        added.extend(acts.map(|act| Added {
+            group,
+            item: act.item(s, id),
+        }));
+    }
+    if let Some(tab) = s.editor.tab(id) {
+        added.extend(git::of_a_tab(s, tab, GROUPS.len() as i32));
+    }
+    arranged(added, &THEMES, title_of)
 }
 
 /// The items that bring tabs to the front, called as in their bar.
@@ -298,12 +401,12 @@ pub(super) fn items_of(s: &State, tabs: Vec<u64>) -> Vec<Item<Act>> {
 
 /// Opens a list, or nothing without items; the focus that is in the text of the tab in front goes to the tab that is in
 /// front when the list closes.
-pub(super) fn show(s: &mut State, popup: Option<Popup<Act>>, about: About, tx: &mut Tx) {
+pub(super) fn show(s: &mut State, shown: Option<Shown>, about: About, tx: &mut Tx) {
     let front = s.editor.front.map(text_key);
     let focused = tx.focused().map(str::to_owned);
     let return_to = focused.filter(|key| front.as_ref() != Some(key));
-    s.editor.parts.tabs.open = popup.map(|popup| Open {
-        popup,
+    s.editor.parts.tabs.open = shown.map(|shown| Open {
+        shown,
         about,
         return_to,
     });
@@ -371,7 +474,11 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
             }
         }
         Act::Show(tab) => bring_to_front(&mut s.editor, tab),
-        Act::RenameFile | Act::RevealInFinder | Act::OpenInTerminal => {}
+        Act::RenameFile
+        | Act::RevealInFinder
+        | Act::OpenInTerminal
+        | Act::OpenIn(_)
+        | Act::Git(_) => {}
     }
     // A tab that came to the front or that is asked about has the focus already.
     if s.editor.front == front && s.editor.closing.is_none() {
@@ -383,6 +490,21 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
         Act::RenameFile => (RENAME, Argument::new("element", name.clone())),
         Act::RevealInFinder => (REVEAL_FILE, Argument::new(plugin::PATH, name.clone())),
         Act::OpenInTerminal => (NEW_TERMINAL, Argument::new("directory", directory)),
+        Act::Git(command) => return git::run(s, command, name),
+        Act::OpenIn(command) => {
+            let args = [Argument::new(plugin::PATH, name.clone())];
+            if let Some(Err(error)) = open_in::run(s, command, &args, tx)
+                && let Some(project) = &s.project
+            {
+                project.messages.command_refused(error);
+            }
+            // The list of the directories stands where the menu was.
+            if let (Some(list), About::Tab { at, .. }) = (&mut s.editor.parts.menu.open, open.about)
+            {
+                list.stands_at(at);
+            }
+            return;
+        }
         _ => return,
     };
     if let Some(project) = &s.project {

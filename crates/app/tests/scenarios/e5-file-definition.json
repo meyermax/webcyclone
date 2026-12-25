@@ -1,0 +1,5 @@
+[
+  {"t": 1.0, "type": "tap", "key": "tool-window-row-project-tree.project-package.json", "wait_s": 5},
+  {"t": 1.8, "type": "key", "name": "y", "cmd": true},
+  {"t": 2.6, "type": "mark", "name": "the text of the file"}
+]

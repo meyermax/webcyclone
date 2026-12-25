@@ -27,7 +27,7 @@ use webcyclone_plugin_api::{
     background::BackgroundTask,
     background_handler::BackgroundHandler,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     document_handler::DocumentHandler,
     documents::DocumentEvent,
@@ -49,14 +49,22 @@ use webcyclone_plugin_api::{
 mod conversation;
 mod described;
 mod diagnostics;
+pub mod eslint;
 mod features;
 mod framing;
 mod glob;
+mod hierarchy;
 mod imports;
+mod insight;
 mod locate;
 mod marks;
+mod members;
 mod navigation;
+pub mod own_checks;
 mod prettier;
+pub mod project_errors;
+mod promises;
+mod snippet;
 mod status;
 mod sync;
 mod uri;
@@ -194,11 +202,25 @@ pub fn plugin(host: Host) -> Plugin {
             document_handler: Some(lsp.clone()),
             project_handler: Some(lsp.clone()),
             language_handler: Some(lsp.clone()),
+            code_insight_handler: Some(lsp.clone()),
             search_handler: Some(lsp.clone()),
             background_handler: Some(lsp),
             ..Handlers::default()
         },
     }
+}
+
+/// The setting of a check of the plugin.
+fn own_check(key: &str, description_key: &str) -> Contribution {
+    Setting {
+        key: key.into(),
+        kind: ValueKind::Boolean,
+        default: SettingValue::Boolean(true),
+        description_key: description_key.into(),
+        choices: Vec::new(),
+        program: false,
+    }
+    .into()
 }
 
 fn contributions() -> Vec<Contribution> {
@@ -219,6 +241,42 @@ fn contributions() -> Vec<Contribution> {
             signature_triggers: Vec::new(),
         }
         .into(),
+        // The problems of an inspection and their fixes.
+        LanguageProvider {
+            id: eslint::PROVIDER.into(),
+            languages: languages(),
+            features: vec![Feature::CodeActions, Feature::CodeActionPreviews],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        BackgroundTask {
+            id: eslint::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: eslint::PROCESS.into(),
+        }
+        .into(),
+        Command {
+            id: eslint::INSPECT.into(),
+            title_key: "commands.inspect-code".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: eslint::PATHS.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                },
+                Parameter {
+                    name: eslint::AGAIN.into(),
+                    kind: ValueKind::Boolean,
+                    required: false,
+                },
+            ],
+        }
+        .into(),
         SearchSource {
             id: SYMBOLS.into(),
             kind: SearchKind::Symbols,
@@ -231,6 +289,43 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         Process {
             id: prettier::PRETTIER_PROCESS.into(),
+        }
+        .into(),
+        BackgroundTask {
+            id: project_errors::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: project_errors::PROCESS.into(),
+        }
+        .into(),
+        BackgroundTask {
+            id: own_checks::TASK.into(),
+            at_start: false,
+        }
+        .into(),
+        own_check(own_checks::UNUSED, "settings.unused-exports"),
+        own_check(own_checks::PROMISES, "settings.forgotten-promises"),
+        Command {
+            id: project_errors::CHECK.into(),
+            title_key: "commands.check-project".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: project_errors::ONLY_STALE.into(),
+                kind: ValueKind::Boolean,
+                required: false,
+            }],
+        }
+        .into(),
+        Setting {
+            key: project_errors::SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: SettingValue::Boolean(true),
+            description_key: "settings.project-errors".into(),
+            choices: Vec::new(),
+            // Whether a program runs: only a person says it (docs/decisions/0102, 0120).
+            program: true,
         }
         .into(),
         Setting {
@@ -279,6 +374,14 @@ fn contributions() -> Vec<Contribution> {
                 Feature::Formatting,
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
+                Feature::DocumentHighlights,
+                Feature::CompletionStops,
+                Feature::InlayHints,
+                Feature::CallHierarchy,
+                Feature::TypeHierarchy,
+                Feature::CodeActionPreviews,
+                Feature::Members,
+                Feature::SourceDefinitions,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).
@@ -498,7 +601,7 @@ pub(crate) struct State {
     writer: Option<Waker>,
     /// The version of each document that the server has.
     sent: BTreeMap<String, u32>,
-    /// How the server was told that files are indented and imports are written.
+    /// How the server was told that files are indented and imports are written, and where it looks for symbols.
     told: Option<conversation::Told>,
     last_id: i64,
     waiting: HashMap<i64, Waiting>,
@@ -526,12 +629,21 @@ pub(crate) struct State {
     held: std::collections::BTreeSet<String>,
     /// What the server said is wrong with each open document, as it said it, with the version.
     diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
+    /// A search for the symbols of the project has its turn, and who waits for theirs (N34).
+    looks_for_symbols: bool,
+    symbol_wakers: Vec<Waker>,
     /// The code actions of the last answers, with the versions the server had then.
     actions: navigation::Actions,
+    /// The errors of the whole project (N12).
+    errors: project_errors::Known,
     /// The pull of the diagnostics (NAV-5).
     pull: diagnostics::Pull,
     /// What was asked for the marks of the lines (NAV-8).
     marks: marks::Memory,
+    /// What the plugin itself finds in the document on the screen (N42, N43).
+    own_checks: own_checks::OwnChecks,
+    /// What ESLint said of the files a person inspected (N44).
+    inspection: eslint::Inspection,
 }
 
 #[derive(Clone)]
@@ -755,10 +867,14 @@ impl DocumentHandler for Lsp {
                 DocumentEvent::Opened(document) => {
                     self.opened(&document);
                     self.pull_diagnostics();
+                    self.look_at(&document.path);
                     // The first document starts the server.
                     self.talk()
                 }
                 DocumentEvent::Changed(change) => {
+                    self.text_changed(&change.path);
+                    self.lose_problems(&change.path);
+                    self.look_at(&change.path);
                     self.changed(change);
                     self.pull_diagnostics();
                     Ok(())
@@ -766,6 +882,7 @@ impl DocumentHandler for Lsp {
                 // The listener does not ask for the selection.
                 DocumentEvent::IndentationChanged(_) | DocumentEvent::SelectionChanged(_) => Ok(()),
                 DocumentEvent::Saved(document) => {
+                    self.text_saved(&document.path);
                     self.saved(&document.path);
                     Ok(())
                 }
@@ -787,18 +904,24 @@ impl ProjectHandler for Lsp {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match event {
-                ProjectEvent::TrustChanged(is_trusted) => self.trust_changed(is_trusted),
+                ProjectEvent::TrustChanged(is_trusted) => {
+                    self.count_a_change();
+                    self.trust_changed(is_trusted)
+                }
                 ProjectEvent::FilesChanged(changes) => {
                     let paths: Vec<String> =
                         changes.iter().map(|change| change.path.clone()).collect();
                     self.state().marks.forget(Some(&paths));
                     self.forget_projects(&changes);
+                    self.errors_are_old(&changes);
+                    self.inspect_changed(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
                 // The protocol has no «look again»: a new server does.
                 ProjectEvent::Rescan(_) => {
                     self.state().marks.forget(None);
+                    self.count_a_change();
                     self.restart()
                 }
             }
@@ -814,6 +937,9 @@ impl BackgroundHandler for Lsp {
                 task if task == ids.conversation => self.conversation().await,
                 task if task == ids.installation => self.install().await,
                 task if task == ids.diagnostics => self.pull().await,
+                project_errors::TASK => self.check_until_fresh().await,
+                own_checks::TASK => self.run_own_checks().await,
+                eslint::TASK => self.run_inspections().await,
                 task if task == described::look_id(&ids.plugin) => self.look(),
                 _ => Err(self.unexpected(&task)),
             }
@@ -822,7 +948,7 @@ impl BackgroundHandler for Lsp {
 }
 
 impl CommandHandler for Lsp {
-    fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let ids = &self.ids;
             match command.as_str() {
@@ -844,6 +970,25 @@ impl CommandHandler for Lsp {
                 // A download takes longer than a command may.
                 command if command == ids.download => {
                     self.host.background.start(ids.installation.clone())
+                }
+                project_errors::CHECK => {
+                    let only_stale = args.iter().any(|arg| {
+                        arg.name == project_errors::ONLY_STALE
+                            && arg.value == SettingValue::Boolean(true)
+                    });
+                    self.check_project(only_stale).await
+                }
+                eslint::INSPECT => {
+                    let value = |name: &str| {
+                        let arg = args.iter().find(|arg| arg.name == name);
+                        arg.map(|arg| arg.value.clone())
+                    };
+                    let paths = match value(eslint::PATHS) {
+                        Some(SettingValue::Text(paths)) => paths,
+                        _ => String::new(),
+                    };
+                    let again = value(eslint::AGAIN) == Some(SettingValue::Boolean(true));
+                    self.inspect(&paths, again)
                 }
                 _ => Err(self.unexpected(&command)),
             }

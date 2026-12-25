@@ -4,9 +4,17 @@
 use rune::Runtime;
 use webcyclone_ui::{
     State,
-    editor::tabs::overlay::item_key,
-    palettes::Kind,
-    testing::{TestProject, click, focused, open_file, press_keys, settle, type_text, wait_until},
+    editor::{
+        refactor::view::{FIELD_ID, is_asked},
+        tabs::{
+            menu::Shown,
+            overlay::{item_key, submenu_key},
+        },
+    },
+    testing::{
+        TestProject, click, element_text, focused, open_file, open_the_submenu_of, press_keys,
+        settle, type_text, wait_until,
+    },
     tool_windows::row_key,
 };
 
@@ -30,6 +38,12 @@ fn choose(rt: &mut Runtime<State>, path: &str, item: &str) {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt, 2);
+    let open = rt.state.editor.parts.tabs.open.as_ref();
+    let Some(Shown::Menu(menu)) = open.map(|open| &open.shown) else {
+        panic!("the menu of the tab is open");
+    };
+    let lines = menu.lines().to_vec();
+    open_the_submenu_of(rt, &lines, item, submenu_key);
     click(rt, &item_key(item));
     settle(rt, 1);
 }
@@ -39,13 +53,11 @@ fn choose(rt: &mut Runtime<State>, path: &str, item: &str) {
 fn e2_rename_file_of_a_tab_renames_its_file() {
     let (project, mut rt) = window(support::project());
     choose(&mut rt, "src/a/deep.ts", "rename");
-    wait_until(&mut rt, "the field of a name", |s| {
-        let open = s.palettes.open.as_ref();
-        open.is_some_and(|palette| palette.kind == Kind::Prompt)
-    });
-    settle(&mut rt, 1);
-    let asked = rt.state.palettes.open.as_ref().expect("the field");
-    assert_eq!(asked.query.text, "deep.ts");
+    wait_until(&mut rt, "the dialog Rename", is_asked);
+    // The card springs in.
+    settle(&mut rt, 30);
+    let field = element_text(&rt, FIELD_ID).expect("the field");
+    assert!(field.contains("deep.ts"), "of that tab: {field}");
     press_keys(&mut rt, "cmd-a");
     type_text(&mut rt, "deeper.ts");
     press_keys(&mut rt, "enter");
@@ -103,6 +115,8 @@ fn e23_a_file_selected_in_the_project_is_previewed() {
         focused(&mut rt).is_some_and(|key| key.contains(TREE)),
         "the focus is in the tree"
     );
+    // The first click was on this row too: within half a second the next one would be the second of a double click.
+    settle(&mut rt, 40);
     double_click(&mut rt, &row_key(TREE, "one.txt"));
     wait_until(&mut rt, "the file that stays", |s| {
         let front = s.editor.front();

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    Calls, ProjectPaths, Runtime,
+    Calls, ProjectPaths, Runtime, SearchResults, SettingsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -118,6 +118,8 @@ pub struct EditorPlugin {
     pub editors: Arc<dyn Editors>,
     /// What the window takes on its main thread.
     pub requests: Requests,
+    /// Asks the window: for the plugins whose files the editors show, too.
+    pub asker: Asker,
     /// The windows Find and Problems: the project gives them its services once it has them.
     pub language: LanguageWindows,
 }
@@ -131,6 +133,8 @@ pub struct Parts {
     pub messages: Messages,
     /// How a file is shown in the file manager; `None`: with the system.
     pub reveal: Option<files::Reveal>,
+    pub settings: SettingsStore,
+    pub search: SearchResults,
 }
 
 /// The plugin `editor` of a project.
@@ -142,6 +146,8 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
         runtime,
         messages,
         reveal,
+        settings,
+        search,
     } = parts;
     let windows = LanguageWindows::default();
     let handler = EditorCommands {
@@ -152,6 +158,9 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
             messages,
             asker: asker.clone(),
             reveal,
+            settings,
+            search,
+            windows: windows.clone(),
         },
         paths,
         windows: windows.clone(),
@@ -170,14 +179,15 @@ pub fn plugin(parts: Parts) -> EditorPlugin {
     };
     EditorPlugin {
         plugin,
-        editors: Arc::new(WindowEditors(asker)),
+        editors: Arc::new(WindowEditors(asker.clone())),
         requests,
+        asker,
         language: windows,
     }
 }
 
 /// A command of the language or of its windows, for the manifest.
-pub(super) fn language_command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
+pub(crate) fn language_command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
     Command {
         id: id.into(),
         title_key: title_key.into(),
@@ -216,6 +226,8 @@ fn manifest() -> Manifest {
     // What a document is for, where there is one: in an editor, or in a tool window next to them.
     let in_editor = Some(key_contexts::EDITOR);
     let with_documents = Some("editor || tool-window");
+    // In the window Project Undo takes back the move of a file (N17, docs/decisions/0187).
+    let with_undo = Some("editor || tool-window == project-tree.project");
     // Any tab of the editor area: a document, or a native view such as a difference (docs/decisions/0052).
     let in_a_tab = Some("editor || view");
     let mut contributions = vec![
@@ -257,7 +269,7 @@ fn manifest() -> Manifest {
             in_editor,
             Vec::new(),
         ),
-        command(UNDO, "editor.actions.undo", in_editor, Vec::new()),
+        command(UNDO, "editor.actions.undo", with_undo, Vec::new()),
         command(REDO, "editor.actions.redo", in_editor, Vec::new()),
         command(
             SELECT_ALL,

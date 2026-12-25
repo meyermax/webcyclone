@@ -12,7 +12,10 @@
 
 use std::collections::BTreeSet;
 
-use rune::{Align, Color, Cx, El, LoopSpec, Side, TextStyle, Transition, Tx, col, el, row, text};
+use rune::{
+    Align, Color, Cx, El, LoopSpec, PointerPress, Side, TextStyle, Transition, Tx, col, el, row,
+    text,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     CoreText, ShownOperation, ShownStatusItem, ShownText,
@@ -26,13 +29,20 @@ use webcyclone_core::{
 use webcyclone_view_api::PRIVATE;
 
 use crate::{
-    editor::kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
-    icons, look,
+    editor::{
+        code_view::encoding,
+        kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+        plugin::GO_TO_LINE,
+        status::{indents, line_breaks},
+    },
+    icons,
     plugin::SHOW_BACKGROUND_OPERATIONS,
     project::Project,
     theme::Look,
     window::State,
 };
+
+use super::status_widgets::{self, Hidden};
 
 /// What the document of the editor with the focus, or that had it last, says about itself. The editor (R3) sets
 /// [`StatusBar::document`]; without it the bar has no items of the editor.
@@ -53,6 +63,8 @@ pub struct DocumentStatus {
     pub indentation: Indentation,
     /// The disk does not let the file be written (E57).
     pub is_locked: bool,
+    /// What says the indentation (U39).
+    pub indents_from: indents::From,
 }
 
 /// `4 spaces`, `Tab`.
@@ -274,7 +286,11 @@ impl Item {
         }
     }
 
-    fn view(self, look: &Look) -> El {
+    /// The item, or its empty place when the person does not want to see it.
+    fn view(self, hidden: &Hidden, look: &Look) -> El {
+        if hidden.has(&self.key) {
+            return status_widgets::place_of(self.key);
+        }
         let color = match self.level {
             StatusLevel::Normal | StatusLevel::Busy => look.muted(),
             StatusLevel::Warning => look.color(ColorRole::Warning),
@@ -320,7 +336,7 @@ impl Item {
             item = item
                 .hover(look.hover())
                 .keyboard_focus_only()
-                .on_press(move |s: &mut State, _tx: &mut Tx| super::run_command(s, &command));
+                .on_press(move |s: &mut State, _tx: &mut Tx| super::run_of_the_bar(s, &command));
         }
         item
     }
@@ -330,27 +346,40 @@ impl Item {
 pub fn view(s: &State) -> El {
     let look = &s.look;
     let bar = &s.shell.status;
+    let hidden = Hidden::of(s);
     let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
     if let Some(document) = &bar.document {
         items.extend([
-            Item::of_editor(
-                CARET_KEY,
-                CARET_ORDER,
-                document.caret_text(),
-                t!("status_bar.caret_tooltip").into_owned(),
-            ),
-            Item::of_editor(
-                LINE_BREAKS_KEY,
-                LINE_BREAKS_ORDER,
-                document.line_breaks.clone(),
-                t!("status_bar.line_breaks_tooltip").into_owned(),
-            ),
-            Item::of_editor(
-                ENCODING_KEY,
-                ENCODING_ORDER,
-                document.encoding.clone(),
-                t!("status_bar.encoding_tooltip").into_owned(),
-            ),
+            Item {
+                command: Some(GO_TO_LINE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    CARET_KEY,
+                    CARET_ORDER,
+                    document.caret_text(),
+                    t!("status_bar.caret_tooltip").into_owned(),
+                )
+            },
+            Item {
+                command: Some(line_breaks::CHOOSE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    LINE_BREAKS_KEY,
+                    LINE_BREAKS_ORDER,
+                    document.line_breaks.clone(),
+                    t!("status_bar.line_breaks_tooltip").into_owned(),
+                )
+            },
+            Item {
+                command: Some(encoding::CHOOSE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    ENCODING_KEY,
+                    ENCODING_ORDER,
+                    document.encoding.clone(),
+                    t!("status_bar.encoding_tooltip").into_owned(),
+                )
+            },
             Item {
                 command: Some(CHOOSE_INDENTATION.to_owned()),
                 role: "button",
@@ -358,7 +387,11 @@ pub fn view(s: &State) -> El {
                     INDENTATION_KEY,
                     INDENTATION_ORDER,
                     indentation_text(document.indentation),
-                    t!("status_bar.indentation_tooltip").into_owned(),
+                    t!(
+                        "status_bar.indentation_tooltip",
+                        from = document.indents_from.name()
+                    )
+                    .into_owned(),
                 )
             },
         ]);
@@ -383,25 +416,38 @@ pub fn view(s: &State) -> El {
         .partition(|item| item.side == ItemSide::Left);
     let mut left_items = row().key("status-left").h_full().center_y();
     for item in left {
-        left_items = left_items.child(item.view(look));
+        left_items = left_items.child(item.view(&hidden, look));
     }
     let mut right_items = row().key("status-right").h_full().center_y();
     if let Some(indicator) = indicator(s) {
+        // The list of operations opens over its place.
+        let indicator = match hidden.is_bar {
+            true => status_widgets::place_of(INDICATOR_KEY.to_owned()),
+            false => indicator,
+        };
         right_items = right_items.child(indicator);
     }
     for item in right.into_iter().rev() {
-        right_items = right_items.child(item.view(look));
+        right_items = right_items.child(item.view(&hidden, look));
     }
+    let height = match hidden.is_bar {
+        true => 0.,
+        false => look.measures().status_bar,
+    };
     row()
-        .key("status-bar")
+        .key(status_widgets::BAR)
         .role("group")
         .label(t!("status_bar.title").into_owned())
-        .h(look::STATUS_BAR_HEIGHT)
+        .on_secondary_press(|s: &mut State, at: PointerPress, tx: &mut Tx| {
+            status_widgets::open(s, Some((at.x, at.y)), tx);
+        })
+        .h(height)
         .w_full()
         .preserve_focus_on_press(true)
         .px(4.)
         .fill(look.color(ColorRole::StatusBarBackground))
         .center_y()
+        .children(crate::navigation_bar::view(s))
         .child(left_items)
         .child(el().grow(1.))
         .child(right_items)

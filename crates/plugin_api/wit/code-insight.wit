@@ -1,0 +1,193 @@
+/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
+/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what, the
+/// members of a type, the code a package was built from.
+///
+/// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
+/// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
+/// was built before them is linked as it was.
+///
+/// The rules of `languages` hold: the core asks the providers of the language that have the feature, in their order, until
+/// one has something to say; the positions of an answer belong to the version of the document in the request.
+interface code-insight {
+  use languages.{location, symbol-kind};
+  use text.{position, range, span};
+
+  /// A use of the name at a place, in the same document.
+  record highlight {
+    range: range,
+    kind: highlight-kind,
+  }
+
+  enum highlight-kind {
+    /// The name is read, or the server does not say what is done with it.
+    read,
+    /// It is declared there or gets a value.
+    write,
+  }
+
+  /// A place in the text of a completion that a person fills in: Tab goes through them in the order of the numbers.
+  record tab-stop {
+    /// The same number at several places: they have the same text and are typed at once. 0 is where the caret ends.
+    number: u32,
+    /// In the text that the item inserts (`languages.completion-edit.new-text`). What is there already is selected. The
+    /// places do not overlap.
+    place: span,
+  }
+
+  /// What the editor may show between the words though it is not in the text: `name:` before an argument, `: string` after
+  /// a variable.
+  record inlay-hint {
+    /// The hint is before the character there.
+    position: position,
+    label: string,
+    kind: inlay-hint-kind,
+    /// Whether there is a blank between the hint and what is before it, and after it.
+    padding-left: bool,
+    padding-right: bool,
+  }
+
+  enum inlay-hint-kind {
+    /// The name of the parameter that an argument is for, where the argument says nothing itself: a number, a string,
+    /// `true`, `null`.
+    parameter,
+    /// The same before any other argument: a name, a call, a function.
+    parameter-of-expression,
+    /// The type of a variable, a property, a parameter or of what a function returns.
+    %type,
+    /// The value of a member of an enumeration that has none in the text.
+    enum-value,
+    /// The provider does not say.
+    other,
+  }
+
+  /// What a tree is of: who calls what, or what inherits from what.
+  enum hierarchy {
+    calls,
+    types,
+  }
+
+  /// A function or a type in a tree.
+  record hierarchy-item {
+    name: string,
+    kind: symbol-kind,
+    /// What the provider says beside the name, such as the class of a method.
+    detail: option<string>,
+    /// Its name where it is declared.
+    location: location,
+    /// Of the provider, for the next question about it.
+    data: string,
+  }
+
+  /// Who calls a function, or whom it calls.
+  record hierarchy-call {
+    item: hierarchy-item,
+    /// Where the calls are: of `incoming` in the file of `item`, of `outgoing` in the file that was asked about.
+    places: list<range>,
+  }
+
+  enum call-direction {
+    /// Who calls it.
+    incoming,
+    /// Whom it calls.
+    outgoing,
+  }
+
+  enum type-direction {
+    /// What it extends and implements.
+    supertypes,
+    /// What extends and implements it.
+    subtypes,
+  }
+
+  /// What a type of a tree does with a method. Whether it inherits a body the tree says: a type above it has one.
+  record type-method {
+    /// The name of the method where the type itself declares it; absent if it does not.
+    location: option<location>,
+    /// The declaration there has a body, or a value.
+    has-body: bool,
+    /// The type is a class that is not abstract: it needs a body of the method, its own or one from above.
+    is-concrete: bool,
+  }
+
+  /// Who may use a member.
+  enum visibility {
+    public,
+    protected,
+    private,
+  }
+
+  /// A member of a class or an interface: what `languages.document-symbol` does not say of it.
+  record member {
+    name: string,
+    kind: symbol-kind,
+    /// Its name where it is declared; in the document of the question the same as `document-symbol.selection`.
+    location: location,
+    /// The name of the type that declares it.
+    of-type: string,
+    visibility: visibility,
+    is-static: bool,
+    is-abstract: bool,
+    /// The declaration in one line, without its decorators, its body and its value.
+    signature: string,
+  }
+}
+
+/// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members` and
+/// `source-definitions`. `provider` is the id of the contribution.
+///
+/// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
+/// the rest.
+interface code-insight-handler {
+  use code-insight.{
+    call-direction, hierarchy, hierarchy-call, hierarchy-item, highlight, inlay-hint, member, tab-stop, type-direction,
+    type-method,
+  };
+  use documents.{document, document-edits};
+  use errors.{api-error};
+  use languages.{location, place};
+  use text.{range};
+
+  /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
+  highlights: async func(provider: string, place: place) -> result<list<highlight>, api-error>;
+
+  /// The places to fill in of an item of the last answer to `language-handler.complete`, in the order of its text; `data`
+  /// is the one of the item. Empty if there are none. An item that is chosen before the answer goes in without them.
+  tab-stops: async func(provider: string, document: document, data: string) -> result<list<tab-stop>, api-error>;
+
+  /// The hints whose places are in `lines`, in the order of the text. The core asks for the lines it shows and a few around
+  /// them, after the text has not changed for a while.
+  inlay-hints: async func(provider: string, document: document, lines: range) -> result<list<inlay-hint>, api-error>;
+
+  /// What a tree starts with: the function or the type whose name is at the place. Empty if there is none. The core asks
+  /// for `calls` a provider with the feature `call-hierarchy`, for `types` one with `type-hierarchy`.
+  prepare-hierarchy: async func(provider: string, place: place, hierarchy: hierarchy) -> result<list<hierarchy-item>, api-error>;
+
+  /// The next level of a tree of calls; `data` is the one of an item that `prepare-hierarchy` or `calls` gave.
+  calls: async func(provider: string, data: string, direction: call-direction) -> result<list<hierarchy-call>, api-error>;
+
+  /// The next level of a tree of types, only what is directly above or below; `data` is the one of an item that
+  /// `prepare-hierarchy` or `types` gave.
+  types: async func(provider: string, data: string, direction: type-direction) -> result<list<hierarchy-item>, api-error>;
+
+  /// What a type of a tree does with the method `name`, for a tree of the method; `data` is the one of an item that
+  /// `prepare-hierarchy` or `types` gave. Of the feature `type-hierarchy`.
+  method: async func(provider: string, data: string, name: string) -> result<type-method, api-error>;
+
+  /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
+  /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
+  /// not known before the action is done.
+  preview-code-action: async func(provider: string, document: document, data: string) -> result<option<list<document-edits>>, api-error>;
+
+  /// The members of every class and interface of the document, in the order of the text. Of the feature `members`.
+  members: async func(provider: string, document: document) -> result<list<member>, api-error>;
+
+  /// The members that the type whose name is at the place has from the types above it: the nearest ones first, without the
+  /// ones it declares itself, the private ones and the constructors. Of the feature `members`.
+  inherited-members: async func(provider: string, place: place) -> result<list<member>, api-error>;
+
+  /// Where the code of the name at the place is: of a name from a package the JavaScript or the TypeScript it was built
+  /// from, where `languages.locate` leads to its `.d.ts`. Empty if the provider finds none. Of the feature
+  /// `source-definitions`.
+  sources: async func(provider: string, place: place) -> result<list<location>, api-error>;
+}

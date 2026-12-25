@@ -1,19 +1,34 @@
-//! The menu of the program on macOS (docs/decisions/0043): what the menus have besides the standard items the system and
-//! Rune give (Services, Hide, Quit, Edit, Minimize, Zoom) — Settings…, the projects in File, the round of the projects,
-//! the full screen and the tabs in Window —, as plain data that the tests read; [`super::native`] makes the items of the system from it.
+//! The menu of the program on macOS (docs/decisions/0043, 0191), as plain data that the tests read; [`super::native`]
+//! makes the items of the system from it. [`table`] says what is where, [`follow`] when a window makes it again.
 //!
 //! The menu is the one of the window in front. An item runs its command there; without a window in front the program
-//! finds one ([`super::Program::run_without_window`]). The keys are the ones of the keymap in force, so an item shows
-//! what the keys do, and the window hears a key before its menu does.
+//! finds one ([`super::Program::run_without_window`]). The titles are the ones the commands are registered with, the keys
+//! the ones of the keymap in force, so an item shows what the keys do, and the window hears a key before its menu does.
+//! What nobody registered has no item; what cannot be done where the focus is has a gray one.
 //!
 //! The system puts Enter Full Screen and its items of the tabs into a menu that is there when the program has started.
 //! Rune makes the menu later, so here are the ones a window of Rune can do (docs/decisions/0173).
 
-use rust_i18n::t;
-use webcyclone_core::{Keymap, Keys};
+use std::{collections::HashMap, path::PathBuf};
 
-use super::plugin;
-use crate::editor::parts::tabs::SHOW_HIDDEN_TABS;
+use rust_i18n::t;
+use webcyclone_core::{
+    ContextKeys, Keymap, Keys, Registry,
+    api::{commands::Command, tool_windows::ToolWindow},
+};
+
+use self::table::Entry;
+use super::{plugin, titles};
+
+pub mod follow;
+pub mod table;
+#[cfg(test)]
+mod tests;
+
+/// How many of the last projects the menu has; the list with all of them is under it.
+const RECENT: usize = 15;
+/// And how many the menu of the icon in the Dock has (U21).
+const IN_THE_DOCK: usize = 10;
 
 /// What the window of a menu is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,16 +41,26 @@ pub enum Of {
     Nothing,
 }
 
-/// Where an item is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The menus of the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Place {
     /// The menu of the application, first.
     Application,
     File,
+    Edit,
+    View,
+    Navigate,
+    Code,
+    Refactor,
+    Tools,
+    Git,
     Window,
+    Help,
+    /// Of the icon in the Dock.
+    Dock,
 }
 
-/// An item: a line, or a command with its title.
+/// An item of one of them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub place: Place,
@@ -46,17 +71,28 @@ pub struct Item {
 pub enum What {
     Line,
     Command {
-        id: &'static str,
+        id: String,
         title: String,
         /// The strongest keys of the command that the menu can show: one keystroke.
         keys: Option<Keys>,
         is_enabled: bool,
+        /// Whether what the command turns is on; `None`: it turns nothing.
+        is_on: Option<bool>,
     },
     /// What the window does itself.
     OfWindow {
         act: Act,
         title: String,
         is_enabled: bool,
+    },
+    /// Opens a project, or brings its window to the front.
+    Project {
+        root: PathBuf,
+        title: String,
+    },
+    Under {
+        title: String,
+        items: Vec<What>,
     },
 }
 
@@ -65,6 +101,8 @@ pub enum What {
 pub enum Act {
     /// Into the full screen, or out of it.
     FullScreen,
+    /// The row of the tabs of the system comes or goes, also with one project.
+    TabBar,
     /// Every window of a project becomes a tab of this one.
     MergeAll,
 }
@@ -74,159 +112,225 @@ impl Act {
     pub fn id(self) -> &'static str {
         match self {
             Self::FullScreen => "window.full-screen",
+            Self::TabBar => "window.tab-bar",
             Self::MergeAll => "window.merge-all",
         }
     }
 }
 
-/// The items of the menu while a window of this kind is in front, which fills the screen or not.
-pub fn items(of: Of, is_full_screen: bool, keymap: &Keymap) -> Vec<Item> {
-    let has_project = matches!(of, Of::Project | Of::Waiting);
-    let command = |place, id: &'static str, title: String, is_enabled| Item {
-        place,
-        what: What::Command {
-            id,
-            title,
-            keys: keymap
-                .shortcuts(id)
-                .iter()
-                .find(|keys| keys.keystrokes().len() == 1)
-                .cloned(),
-            is_enabled,
-        },
-    };
-    let line = |place| Item {
-        place,
-        what: What::Line,
-    };
-    let of_window = |act, title: String, is_enabled| Item {
-        place: Place::Window,
-        what: What::OfWindow {
-            act,
-            title,
-            is_enabled,
-        },
-    };
-    let full_screen = match is_full_screen {
-        true => t!("menu.exit_full_screen"),
-        false => t!("menu.enter_full_screen"),
-    };
-    vec![
-        // The settings window is over the window of a project put together.
-        command(
-            Place::Application,
-            crate::plugin::OPEN_SETTINGS,
-            t!("menu.settings").into_owned(),
-            of == Of::Project,
-        ),
-        command(
-            Place::File,
-            plugin::OPEN_PROJECT,
-            t!("commands.open_project").into_owned(),
-            true,
-        ),
-        command(
-            Place::File,
-            plugin::RECENT_PROJECTS,
-            t!("commands.recent_projects").into_owned(),
-            true,
-        ),
-        line(Place::File),
-        command(
-            Place::File,
-            plugin::CLOSE_PROJECT,
-            t!("commands.close_project").into_owned(),
-            has_project,
-        ),
-        line(Place::Window),
-        command(
-            Place::Window,
-            plugin::NEXT_PROJECT,
-            t!("commands.next_project").into_owned(),
-            has_project,
-        ),
-        command(
-            Place::Window,
-            plugin::PREVIOUS_PROJECT,
-            t!("commands.previous_project").into_owned(),
-            has_project,
-        ),
-        line(Place::Window),
-        command(
-            Place::Window,
-            SHOW_HIDDEN_TABS,
-            t!("editor.tab.commands.show_hidden").into_owned(),
-            of == Of::Project,
-        ),
-        line(Place::Window),
-        of_window(Act::FullScreen, full_screen.into_owned(), of != Of::Nothing),
-        of_window(
-            Act::MergeAll,
-            t!("menu.merge_all_windows").into_owned(),
-            has_project,
-        ),
-    ]
+/// What a menu is made of.
+pub struct Facts<'a> {
+    pub of: Of,
+    pub is_full_screen: bool,
+    /// Another project is open too.
+    pub has_others: bool,
+    pub keymap: &'a Keymap,
+    /// The commands of the window: the ones of its project, or of the program without one.
+    pub registry: &'a Registry,
+    /// Where the focus is.
+    pub context: &'a ContextKeys,
+    /// The commands that turn something, and whether it is on.
+    pub marks: &'a HashMap<&'static str, bool>,
+    /// The projects of the person, the last one first, without the one of the window.
+    pub recent: &'a [PathBuf],
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The items of the menu, menu by menu.
+pub fn items(facts: &Facts) -> Vec<Item> {
+    let mut all = Vec::new();
+    for (place, entries) in table::MENUS {
+        // The menu Window begins with the items of the system: the line under them stays.
+        let is_after_others = matches!(place, Place::Edit | Place::Window);
+        let items = lines_between(facts.of_entries(entries), is_after_others);
+        all.extend(items.into_iter().map(|what| Item {
+            place: *place,
+            what,
+        }));
+    }
+    let recent = facts.recent_projects().into_iter();
+    all.extend(recent.take(IN_THE_DOCK).map(|what| Item {
+        place: Place::Dock,
+        what,
+    }));
+    all
+}
 
-    fn enabled(of: Of) -> Vec<&'static str> {
-        let items = items(of, false, &Keymap::default());
-        let commands = items.into_iter().filter_map(|item| match item.what {
-            What::Command { id, is_enabled, .. } if is_enabled => Some(id),
-            What::OfWindow {
-                act, is_enabled, ..
-            } if is_enabled => Some(act.id()),
+/// An item of a command, wherever it is, for the tests.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub title: String,
+    pub keys: Option<Keys>,
+    pub is_enabled: bool,
+    pub is_on: Option<bool>,
+}
+
+/// The first item of a command.
+pub fn find(items: &[Item], command: &str) -> Option<Found> {
+    fn inside(what: &What, command: &str) -> Option<Found> {
+        match what {
+            What::Command {
+                id,
+                title,
+                keys,
+                is_enabled,
+                is_on,
+            } if id == command => Some(Found {
+                title: title.clone(),
+                keys: keys.clone(),
+                is_enabled: *is_enabled,
+                is_on: *is_on,
+            }),
+            What::Under { items, .. } => items.iter().find_map(|what| inside(what, command)),
             _ => None,
+        }
+    }
+    items.iter().find_map(|item| inside(&item.what, command))
+}
+
+/// Every item by the titles above it: `File > Close Project`. A line is `File > -`.
+pub fn paths(items: &[Item]) -> Vec<String> {
+    fn add(what: &What, above: &str, all: &mut Vec<String>) {
+        match what {
+            What::Line => all.push(format!("{above} > -")),
+            What::Command { title, .. }
+            | What::OfWindow { title, .. }
+            | What::Project { title, .. } => all.push(format!("{above} > {title}")),
+            What::Under { title, items } => {
+                let above = format!("{above} > {title}");
+                for what in items {
+                    add(what, &above, all);
+                }
+            }
+        }
+    }
+    let mut all = Vec::new();
+    for item in items {
+        add(&item.what, &format!("{:?}", item.place), &mut all);
+    }
+    all
+}
+
+/// The items without the lines that have nothing on one of their sides. `is_after_others`: something stands before the
+/// first one.
+fn lines_between(items: Vec<What>, is_after_others: bool) -> Vec<What> {
+    let mut kept: Vec<What> = Vec::with_capacity(items.len());
+    for item in items {
+        let is_line = item == What::Line;
+        let has_before = kept
+            .last()
+            .map_or(is_after_others, |last| *last != What::Line);
+        if !is_line || has_before {
+            kept.push(item);
+        }
+    }
+    if kept.last() == Some(&What::Line) {
+        kept.pop();
+    }
+    kept
+}
+
+impl Facts<'_> {
+    fn of_entries(&self, entries: &[Entry]) -> Vec<What> {
+        let mut items = Vec::new();
+        for entry in entries {
+            match entry {
+                Entry::Line => items.push(What::Line),
+                Entry::Do(id) => items.extend(self.command(id, None)),
+                Entry::Named(id, title) => items.extend(self.command(id, Some(title().into()))),
+                Entry::OfWindow(act) => items.push(self.of_window(*act)),
+                Entry::Under(title, entries) => {
+                    let inside = lines_between(self.of_entries(entries), false);
+                    if !inside.is_empty() {
+                        items.push(What::Under {
+                            title: title().into(),
+                            items: inside,
+                        });
+                    }
+                }
+                Entry::ToolWindows => items.extend(self.tool_windows()),
+                Entry::RecentProjects => items.extend(self.recent_projects()),
+            }
+        }
+        items
+    }
+
+    /// The item of a command; `None`: it is not there, or needs more than a click.
+    fn command(&self, id: &str, title: Option<String>) -> Option<What> {
+        let entry = self.registry.find::<Command>(id)?;
+        if !webcyclone_core::is_action(&entry.value) {
+            return None;
+        }
+        let title = title.unwrap_or_else(|| {
+            self.registry
+                .text(entry.plugin.as_str(), &entry.value.title_key, "en")
         });
-        commands.collect()
+        let shortcuts = self.keymap.shortcuts(id);
+        let mut of_one = shortcuts.iter().filter(|keys| keys.keystrokes().len() == 1);
+        Some(What::Command {
+            id: id.to_owned(),
+            title,
+            keys: of_one.next().cloned(),
+            is_enabled: self.can(id) && webcyclone_core::is_available(&entry, self.context),
+            is_on: self.marks.get(id).copied(),
+        })
     }
 
-    /// UI-8 (docs/decisions/0043, 0044): Open Project… and Recent Projects work in every window and without one; the
-    /// commands of a project need one, and a project that waits is one; the settings need a project put together.
-    #[test]
-    fn rs3_ui8_the_menu_has_what_can_be_done_in_the_window_in_front() {
-        let of_projects = [
-            plugin::OPEN_PROJECT,
-            plugin::RECENT_PROJECTS,
-            plugin::CLOSE_PROJECT,
-            plugin::NEXT_PROJECT,
-            plugin::PREVIOUS_PROJECT,
-            Act::FullScreen.id(),
-            Act::MergeAll.id(),
-        ];
-        let mut all = vec![crate::plugin::OPEN_SETTINGS];
-        all.extend(of_projects);
-        all.insert(6, SHOW_HIDDEN_TABS);
-        assert_eq!(enabled(Of::Project), all);
-        assert_eq!(enabled(Of::Waiting), of_projects);
-        let always = [plugin::OPEN_PROJECT, plugin::RECENT_PROJECTS];
-        let of_welcome = [always[0], always[1], Act::FullScreen.id()];
-        assert_eq!(enabled(Of::Welcome), of_welcome);
-        assert_eq!(enabled(Of::Nothing), always);
+    /// Whether the window has what a command of the program is about.
+    fn can(&self, command: &str) -> bool {
+        let has_project = matches!(self.of, Of::Project | Of::Waiting);
+        match command {
+            plugin::OPEN
+            | plugin::OPEN_PROJECT
+            | plugin::RECENT_PROJECTS
+            | plugin::SHOW_LOG
+            | plugin::COLLECT_LOGS => true,
+            plugin::CLOSE_OTHERS => has_project && self.has_others,
+            plugin::CLOSE_PROJECT
+            | plugin::CLOSE_ALL
+            | plugin::NEXT_PROJECT
+            | plugin::PREVIOUS_PROJECT => has_project,
+            _ => self.of == Of::Project,
+        }
     }
 
-    /// RS-12, UI-8: Rune puts Zoom into the menu Window itself, so the program has none; the item of the full screen says
-    /// what it does now.
-    #[test]
-    fn rs12_ui8_the_menu_window_has_no_second_zoom_and_says_what_the_full_screen_does() {
-        let titles = |is_full_screen| -> Vec<String> {
-            let items = items(Of::Project, is_full_screen, &Keymap::default());
-            let of_window = items.into_iter().filter(|it| it.place == Place::Window);
-            let titles = of_window.filter_map(|item| match item.what {
-                What::Command { title, .. } | What::OfWindow { title, .. } => Some(title),
-                What::Line => None,
-            });
-            titles.collect()
+    fn of_window(&self, act: Act) -> What {
+        let has_project = matches!(self.of, Of::Project | Of::Waiting);
+        let (title, is_enabled) = match act {
+            Act::FullScreen if self.is_full_screen => {
+                (t!("menu.exit_full_screen"), self.of != Of::Nothing)
+            }
+            Act::FullScreen => (t!("menu.enter_full_screen"), self.of != Of::Nothing),
+            Act::TabBar => (t!("menu.toggle_tab_bar"), has_project),
+            Act::MergeAll => (t!("menu.merge_all_windows"), has_project),
         };
-        let with = |full_screen| {
-            let of_projects = ["Next Project", "Previous Project"];
-            let others = ["Show Hidden Tabs", full_screen, "Merge All Windows"];
-            [&of_projects[..], &others].concat()
-        };
-        assert_eq!(titles(false), with("Enter Full Screen"));
-        assert_eq!(titles(true), with("Exit Full Screen"));
+        What::OfWindow {
+            act,
+            title: title.into_owned(),
+            is_enabled,
+        }
+    }
+
+    /// An item for each tool window, in the order of their names: it shows and hides the window as its button does.
+    fn tool_windows(&self) -> Vec<What> {
+        let mut windows = self.registry.all::<ToolWindow>();
+        let name = |plugin: &str, key: &str| self.registry.text(plugin, key, "en");
+        windows.sort_by_cached_key(|entry| {
+            name(entry.plugin.as_str(), &entry.value.title_key).to_lowercase()
+        });
+        let items = windows.iter().filter_map(|entry| {
+            let title = name(entry.plugin.as_str(), &entry.value.title_key);
+            self.command(&entry.value.toggle_command, Some(title))
+        });
+        items.collect()
+    }
+
+    fn recent_projects(&self) -> Vec<What> {
+        let shown = &self.recent[..self.recent.len().min(RECENT)];
+        let titles = titles::titles(shown);
+        let items = shown.iter().zip(titles).map(|(root, title)| What::Project {
+            root: root.clone(),
+            title,
+        });
+        items.collect()
     }
 }

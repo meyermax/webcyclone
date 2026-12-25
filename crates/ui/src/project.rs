@@ -19,7 +19,7 @@ use webcyclone_core::{
     LeavingMarks, LocalProject, NetworkDownloads, NoCaller, Operations, OwnServices, Paths,
     PickRequests, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SecretService,
     SettingsFiles, SettingsSeverity, SettingsStore, StorageService, SystemProcesses, SystemService,
-    TerminalService, TrustLevel, TrustedProjects, UserPath, VcsWatcher, WATCH_INTERVAL,
+    TerminalService, TrustLevel, Trusted, TrustedProjects, UserPath, VcsWatcher, WATCH_INTERVAL,
     WatchingVcs,
     api::{
         BoxFuture, Host,
@@ -30,18 +30,20 @@ use webcyclone_core::{
     },
     current_platform,
     documents::{DocumentService, DocumentStore},
+    local_history::LocalHistory,
 };
 use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
 use crate::{
     commands::CommandRunner,
-    editor,
+    editor::{self, language::windows},
     messages::{MessageRequests, Messages, messages},
     navigation,
     program::{Joined, Parts, Program},
+    projects::trust::follow_the_list,
     runtime::{ProjectRuntime, ThreadPool},
     settings_window::OpenFile,
-    tool_windows::{ToolWindowRequests, tool_windows},
+    tool_windows::{TabsOfTree, ToolWindowRequests, tool_windows},
 };
 
 /// Registers plugins that are not a part of the core; returns the errors of the ones that could not be registered.
@@ -76,6 +78,8 @@ pub struct Startup {
     /// How a file opens in the application the system has for it: the files of the person, Open in External Editor. The
     /// tests start none.
     pub open_file: OpenFile,
+    /// How a link that a plugin gives opens in the browser; `None`: with the program of the system. The tests open none.
+    pub system: Option<SystemService>,
     /// What the projects of one process have together (`crate::projects`); `None`: this project has its own.
     pub shared: Option<Shared>,
 }
@@ -117,17 +121,31 @@ pub struct Trusting {
 }
 
 impl Trusting {
-    /// From now on the project with this real root is trusted, also in the next runs. Reads the disk: not on the thread
-    /// that draws.
-    pub(crate) fn add(
+    /// From now on this is trusted, also in the next runs. Reads the disk: not on the thread that draws.
+    pub(crate) fn trust(
         &self,
-        root: &Path,
+        what: Trusted,
     ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
         let writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         // The writes of the file come in this order; the end may come later.
-        let added = self.trusted.add(root);
+        let written = self.trusted.trust(what);
         drop(writing);
-        added
+        written
+    }
+
+    /// From now on this trusts nothing, as [`Self::trust`].
+    pub(crate) fn forget(
+        &self,
+        what: Trusted,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + use<> {
+        let writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let written = self.trusted.forget(what);
+        drop(writing);
+        written
+    }
+
+    pub(crate) fn trusted(&self) -> &TrustedProjects {
+        &self.trusted
     }
 }
 
@@ -151,6 +169,7 @@ impl Startup {
                 // What the system says goes nowhere: the person sees that nothing opened.
                 let _ = webcyclone_core::open_with_the_system(file, project);
             }),
+            system: None,
             shared: None,
         }
     }
@@ -184,6 +203,12 @@ pub struct Project {
     pub language: editor::language::windows::LanguageWindows,
     /// What the plugin `navigation` and the window share (S1).
     pub navigation: navigation::plugin::Parts,
+    /// The bookmarks: the plugin of the same name and the window share them (N39).
+    pub bookmarks: editor::bookmarks::plugin::Parts,
+    /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
+    pub todo: editor::todo::plugin::Parts,
+    /// What the files were before every change (U18).
+    pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -227,6 +252,17 @@ pub struct Requests {
 }
 
 impl Project {
+    /// The tabs in the title of a tool window with a tree, if it has some.
+    pub(crate) fn tabs_of_tree(&self, window: &str) -> Option<Arc<dyn TabsOfTree>> {
+        use editor::language::hierarchy;
+        match window {
+            editor::todo::plugin::WINDOW => Some(Arc::new(self.todo.clone())),
+            hierarchy::WINDOW => Some(Arc::new(hierarchy::Tabs(self.language.shared()?))),
+            windows::PROBLEMS_WINDOW => Some(editor::problems::tabs(&self.language)),
+            _ => None,
+        }
+    }
+
     /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project
     /// or none. All of it begins at once; the future completes when it is over, for who can wait.
     pub fn close(&self) -> impl Future<Output = ()> + Send + 'static + use<> {
@@ -279,6 +315,7 @@ pub fn open(
         runtime,
         reveal,
         open_file,
+        system,
         shared,
     } = startup;
     let pool = runtime.unwrap_or_else(|| Arc::new(ThreadPool::shared()));
@@ -350,6 +387,8 @@ pub fn open(
         runtime: runtime.clone(),
         messages: messages.clone(),
         reveal,
+        settings: settings.clone(),
+        search: services.search.clone(),
     });
     problems.extend(registry.register(editor.plugin, TrustLevel::BuiltIn).err());
     crate::fonts::check_values(&settings);
@@ -410,7 +449,7 @@ pub fn open(
         documents: Arc::new(documents.clone()),
         processes: Arc::new(processes.clone()),
         downloads: Arc::new(downloads),
-        system: Arc::new(SystemService::new(project_paths.clone())),
+        system: Arc::new(system.unwrap_or_else(|| SystemService::new(project_paths.clone()))),
         native_views: view_tabs,
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,
@@ -450,7 +489,49 @@ pub fn open(
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
-    let (plugin, navigation) = navigation::plugin::plugin(&host, window);
+    let (plugin, navigation) = navigation::plugin::plugin(&host, window.clone());
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let name = root.file_name().unwrap_or(root.as_os_str());
+    let (plugin, todo) = editor::todo::plugin::plugin(
+        registry.host_of(&host, editor::todo::plugin::PLUGIN),
+        window.clone(),
+        &runtime,
+        &services,
+        &name.to_string_lossy(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
+        registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
+        window.clone(),
+        &name.to_string_lossy(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::scratches::plugin(crate::scratches::Parts {
+        host: registry.host_of(&host, crate::scratches::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+        window,
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
+        host: registry.host_of(&host, crate::file_templates::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, local_history) = crate::local_history::plugin(crate::local_history::Parts {
+        host: registry.host_of(&host, crate::local_history::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        user: paths.clone(),
+    });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
@@ -489,6 +570,17 @@ pub fn open(
     );
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
+    // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
+    let of_the_program = paths.as_ref().map(Paths::data_dir);
+    if !of_the_program.is_some_and(|directory| root.starts_with(directory)) {
+        crate::local_history::start(
+            &local_history,
+            &watcher,
+            &settings,
+            &configuration_read,
+            &runtime,
+        );
+    }
     let mut project = Project {
         root,
         registry,
@@ -508,6 +600,9 @@ pub fn open(
         editor: editor.requests,
         language: editor.language,
         navigation,
+        bookmarks,
+        todo,
+        local_history,
         watcher,
         paths: project_paths,
         messages,
@@ -547,11 +642,13 @@ fn remember_trust(
     runtime.spawn(Box::pin(async move {
         paths.find_real_root();
         let root = paths.real_root().unwrap_or(paths.root());
+        let changes = trusted.subscribe();
         match trusted.contains(root) {
             Ok(true) => trust.set(true),
             Ok(false) => {}
             Err(error) => messages.not_used(vec![error]),
         }
+        follow_the_list(&trust, root, &trusted, changes).await;
     }));
 }
 

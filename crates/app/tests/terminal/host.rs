@@ -6,6 +6,7 @@
 //! core of a temporary project: the plugin of the terminal registered with its shells played or real.
 
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     rc::Rc,
     sync::{
@@ -16,10 +17,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rune::{App, AppSpec, Color, Cx, El, Env, Ime, KeyEvent, Runtime, Tx, col, el};
+use rune::{
+    App, AppSpec, Color, Cx, EditLens, El, Env, Ime, KeyEvent, Runtime, Tx, TxHandler, col, el,
+};
 use webcyclone_builtin_terminal::WINDOW;
 use webcyclone_core::{
-    ClipboardRequest,
+    ClipboardRequest, PickRequest, PickRequests,
     api::{commands::Argument, icons::Icon},
 };
 use webcyclone_ui::{
@@ -57,16 +60,25 @@ pub struct Host {
     pub moves: Vec<Move>,
     /// The keys no element took: they reached the window, as the keymap would get them.
     pub keys_to_the_window: Vec<KeyEvent>,
+    /// How many commands the view was asked to do: each comes on a task of its own, and two of them in any order.
+    pub commands: usize,
     /// How many times the view woke the window, and how many times the window was rung at all.
     pub wakes: Arc<AtomicUsize>,
     /// What the plugin of the editor asked the window to bring to the front (R3): the document and the place.
     opened: Arc<Mutex<Vec<String>>>,
     mail: Arc<Mutex<Mail>>,
     waker: Arc<Mutex<Option<rune::Waker>>>,
+    menu: Rc<RefCell<Vec<MenuLine>>>,
+    questions: PickRequests,
+    asked: Option<Asked>,
 }
 
-/// The window as the terminal sees it: of all that the window does for views it takes the bars only.
-struct Window;
+/// A field for a text that a plugin asked for: its command, what is in it, and what goes to the command with the text.
+pub type Asked = (String, String, Vec<Argument>);
+
+/// The window as the terminal sees it: of all that the window does for views it takes the bars, a field and the menus,
+/// whose last one is kept.
+struct Window(Rc<RefCell<Vec<MenuLine>>>);
 
 impl ViewHost for Window {
     fn icon(&self, _icon: &Icon, _size: f32, _dark: bool, _tint: Option<Color>) -> El {
@@ -87,8 +99,13 @@ impl ViewHost for Window {
         code::code_colors()
     }
 
-    fn field(&self, _key: &str, input: El) -> El {
+    fn field(&self, key: &str, input: El) -> El {
+        let (lens, changed) = (key.to_owned(), key.to_owned());
+        let lens = rune::edit_access_opt(move |host: &mut Host| host.view.field(&lens));
+        let typed = move |host: &mut Host, _tx: &mut Tx| host.view.typed(&changed);
         input
+            .on_edit_handler(EditLens::new_opt(lens))
+            .on_input_change_handler(TxHandler::new(typed))
     }
 
     fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El {
@@ -96,7 +113,9 @@ impl ViewHost for Window {
         scroll_bars::down(viewport, look)
     }
 
-    fn open_menu(&self, _at: (f32, f32), _lines: Vec<MenuLine>) {}
+    fn open_menu(&self, _at: (f32, f32), lines: Vec<MenuLine>) {
+        *self.0.borrow_mut() = lines;
+    }
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -128,6 +147,8 @@ impl Host {
     pub fn open(project: &TestProject, trusted: bool, dark: bool) -> Self {
         let (opened, requests) =
             webcyclone_ui::project::open(project.startup(), None).expect("the project opens");
+        // Until then every setting is the default one.
+        let _ = opened.configuration_read.recv_blocking();
         opened.trust.set(trusted);
         let mail = Arc::new(Mutex::new(Mail::default()));
         let waker: Arc<Mutex<Option<rune::Waker>>> = Arc::default();
@@ -153,6 +174,7 @@ impl Host {
             clipboard,
             native_views,
             mut tool_windows,
+            pick_lists: questions,
             ..
         } = requests;
         let views = native_views
@@ -213,7 +235,8 @@ impl Host {
         let view = factory("");
         // The window gives the view its waker once the view is made (the seam of R2).
         view.connect(ring);
-        view.host(Rc::new(Window));
+        let menu = Rc::default();
+        view.host(Rc::new(Window(Rc::clone(&menu))));
         let look = look_of(&opened, dark);
         Self {
             project: opened,
@@ -222,10 +245,14 @@ impl Host {
             clipboard: None,
             moves: Vec::new(),
             keys_to_the_window: Vec::new(),
+            commands: 0,
             wakes,
             opened: opened_files,
             mail,
             waker,
+            menu,
+            questions,
+            asked: None,
         }
     }
 
@@ -251,6 +278,33 @@ impl Host {
         let mut rt = self.app().headless_runtime(SIZE, Env::new(false, 2.));
         rt.frame(0.);
         rt
+    }
+
+    /// The menu that the view opened since the last time.
+    pub fn menu(&self) -> Vec<MenuLine> {
+        self.menu.take()
+    }
+
+    /// The last field for a text that a plugin asked for, until a test takes it.
+    pub fn asked(&mut self) -> &mut Option<Asked> {
+        for question in self.questions.take() {
+            if let PickRequest::Ask {
+                prompt,
+                initial,
+                arguments,
+                ..
+            } = question
+            {
+                self.asked = Some((prompt.command, initial, arguments));
+            }
+        }
+        &mut self.asked
+    }
+
+    /// The project closes, as the window has it closed: the views first, then the data of the plugins and the programs.
+    pub fn close(&self) {
+        self.view.closes();
+        block_on(self.project.close());
     }
 
     /// What the editor was asked to open, in the order it was asked.
@@ -303,6 +357,7 @@ fn poll(host: &mut Host, now: f64, tx: &mut Tx) -> bool {
     for request in mail.commands {
         let (command, args, answer) = request.into_parts();
         answer.send(host.view.run(&command, args));
+        host.commands += 1;
         changed = true;
     }
     for request in mail.clipboard {

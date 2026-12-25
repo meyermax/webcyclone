@@ -1,4 +1,5 @@
-/// Extension point "menu items": commands in the menus that the right button opens.
+/// Extension point "menu items": commands in the menus that the right button opens, and in the one of the button "⋮" in the
+/// title of a tool window.
 interface menus {
   record menu-item {
     /// A command of the plugin or `editor.open-file` for a third-party plugin (`contribution.foreign-command`),
@@ -25,5 +26,20 @@ interface menus {
     editor,
     /// The payload is the id of the window.
     tool-window(string),
+    /// The menu of the button "⋮" in the title of a tool window: what is about the window and not about a row of it. The
+    /// core draws the button when the menu has an item. Added in 0.4.2.
+    tool-window-title(title-item),
+  }
+
+  /// An item of the menu in the title of a tool window.
+  record title-item {
+    /// The id of the window.
+    window: string,
+    /// The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting
+    /// that does not exist gives no mark.
+    setting: option<string>,
+    /// The item is one of several to choose from: it has the mark while the setting, which is a text, is this value, and
+    /// the command sets it.
+    value: option<string>,
   }
 }

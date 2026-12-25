@@ -10,7 +10,12 @@ use webcyclone_core::{
 pub use webcyclone_view_api::Look;
 use webcyclone_view_api::theme::UI_TEXT_SIZE;
 
-use crate::bell::{Bell, Inbox, forward};
+use crate::{
+    bell::{Bell, Inbox, forward},
+    color_schemes,
+    shell::compact,
+    window::State,
+};
 
 /// Key of the setting: the id of the current theme, empty for the standard look.
 pub const THEME_SETTING: &str = "ui.theme";
@@ -31,7 +36,14 @@ pub fn current(registry: &Registry, settings: &SettingsStore, system_dark: bool)
         Ok(Value::Text(id)) => id,
         _ => String::new(),
     };
-    let id = match (chosen.as_str(), system_dark) {
+    let mut look = named(registry, &chosen, system_dark);
+    look.is_compact = compact::is_on(settings);
+    look
+}
+
+/// The look of the theme with this id; of an empty one, the theme of the appearance of the system.
+pub fn named(registry: &Registry, chosen: &str, system_dark: bool) -> Look {
+    let id = match (chosen, system_dark) {
         ("", true) => DARK_THEME,
         ("", false) => LIGHT_THEME,
         (chosen, _) => chosen,
@@ -39,6 +51,21 @@ pub fn current(registry: &Registry, settings: &SettingsStore, system_dark: bool)
     match registry.find::<Theme>(id) {
         Some(entry) => Look::of(&entry.value),
         None => Look::standard(system_dark),
+    }
+}
+
+/// The look the settings give a window now, with the color scheme of the code (U44).
+pub(crate) fn of_window(s: &State) -> Look {
+    color_schemes::put_on(s, without_scheme(s), &color_schemes::chosen(s))
+}
+
+/// The look of the theme alone: by the settings of the project of the window, else by the ones of the person.
+pub(crate) fn without_scheme(s: &State) -> Look {
+    let system_dark = s.system_dark.get().unwrap_or_default();
+    match (&s.project, s.projects.of_the_person()) {
+        (Some(project), _) => current(&project.registry, &project.settings, system_dark),
+        (None, Some((registry, settings))) => current(registry, settings, system_dark),
+        (None, None) => Look::standard(system_dark),
     }
 }
 
@@ -70,11 +97,12 @@ impl ThemeChanges {
 
     /// Whether something came since the last call that may change the look.
     pub fn changed(&self) -> bool {
-        let setting = self
-            .settings
-            .drain()
-            .iter()
-            .any(|change| change.key == THEME_SETTING);
+        let setting = self.settings.drain().iter().any(|change| {
+            {
+                [THEME_SETTING, color_schemes::SETTING, compact::SETTING]
+                    .contains(&change.key.as_str())
+            }
+        });
         let themes = self.registry.drain().iter().any(|change| {
             matches!(
                 change,

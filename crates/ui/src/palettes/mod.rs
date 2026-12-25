@@ -12,9 +12,9 @@
 
 use std::ops::Range;
 
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, Mods, PointerButton, TextEdit, Tx};
 use webcyclone_core::{
-    Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, PickRequest,
+    Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, Keystroke, PickRequest,
     api::{
         commands::Argument,
         errors::ApiError,
@@ -28,19 +28,29 @@ use webcyclone_core::{
 
 use crate::{
     bell::{Bell, Inbox, forward},
-    editor::history::File,
-    navigation::{self, file_structure::FileStructure, switcher::Switcher},
+    editor::history::{File, places::Place, spots::Spot},
+    navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
+    settings_window,
     window::{Done, Scene, State},
 };
 
+pub(crate) mod actions;
+mod calculator;
 pub mod double_tap;
+pub mod extras;
+pub mod filter;
+mod groups;
 pub mod keys;
+pub mod locations;
 pub mod open;
 pub mod pick_lists;
 pub mod recent;
 pub mod search;
+pub mod side;
+mod slash;
+pub mod text_options;
 mod view;
 
 #[cfg(test)]
@@ -48,13 +58,16 @@ mod tests;
 
 pub use keys::{Bindings, context_keys};
 pub use search::Tab;
+pub use view::EDITED_ONLY_ID;
 
 /// The element of each palette, as `main` named them.
 pub const FIND_ACTION_ID: &str = "find-action";
 pub const SEARCH_EVERYWHERE_ID: &str = "search-everywhere";
 pub const RECENT_FILES_ID: &str = "recent-files";
+pub const RECENT_LOCATIONS_ID: &str = "recent-locations";
 pub const SWITCHER_ID: &str = "switcher";
 pub const FILE_STRUCTURE_ID: &str = "file-structure";
+pub const SELECT_IN_ID: &str = "select-in";
 pub const TOOL_WINDOW_LIST_ID: &str = "tool-window-list";
 /// The palettes of what plugins ask: a list of choices, a field for a line of text, a question.
 pub const PICK_LIST_ID: &str = "pick-list";
@@ -72,6 +85,16 @@ pub const ROWS_ID: &str = "palette-rows";
 pub struct Palettes {
     /// The palette that is open.
     pub open: Option<Palette>,
+    /// How Search Everywhere looks for a text.
+    pub text: text_options::TextOptions,
+    /// What Search Everywhere leaves out.
+    pub filter: filter::Filter,
+    /// The code under the list of Search Everywhere.
+    code: extras::Code,
+    /// The actions the person ran, in a window without a program behind it.
+    ran: Vec<String>,
+    /// The clicks in the text of an editor with Shift held.
+    pub(crate) clicks: keys::Clicks,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
@@ -139,12 +162,24 @@ pub struct Palette {
     answered: Option<
         async_channel::Receiver<Result<Vec<webcyclone_core::api::pick_lists::PickItem>, ApiError>>,
     >,
-    /// The files of Recent Files and of the Switcher.
+    /// The files of Recent Files and of the Switcher; for Search Everywhere the recent ones.
     files: Vec<File>,
+    /// The tool windows beside the files of Recent Files.
+    pub side: side::Side,
+    /// The places of Recent Locations.
+    pub locations: locations::Locations,
+    /// Recent Files and Recent Locations show only what the person changed (NV-88).
+    pub edited_only: bool,
+    /// Search Everywhere: the files and the symbols of the libraries too (NV-59).
+    pub with_outside: bool,
+    /// Search Everywhere: the groups of the tab "all" that show all they have (NV-64).
+    groups: groups::Shown,
     /// What the Switcher needs besides.
     pub(crate) switcher: Switcher,
     /// The symbols of File Structure.
     pub(crate) structure: FileStructure,
+    /// The document of Select In.
+    document: Option<String>,
     /// Changes with the rows.
     version: usize,
     /// The highlighted row has to come in sight.
@@ -171,17 +206,29 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// Whether Backspace takes the highlighted row out: a list of the history without a query.
+    fn can_take_out(&self) -> bool {
+        let is_history = matches!(self.kind, Kind::RecentFiles | Kind::RecentLocations);
+        is_history && self.query.text.is_empty() && self.side.selected.is_none()
+    }
+}
+
 /// Which palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     FindAction,
     Everywhere(Tab),
     RecentFiles,
+    /// The places the person was at, with their code (NV-90).
+    RecentLocations,
     ToolWindows,
     /// The open files, held by the keys that opened it (UI-3).
     Switcher,
     /// The symbols of the document in front (NAV-7).
     FileStructure,
+    /// Where the document in front can be shown (NV-08).
+    SelectIn,
     /// A list of choices of a plugin.
     PickList,
     /// A field of a plugin for one line of text.
@@ -197,8 +244,10 @@ impl Kind {
             Self::FindAction => FIND_ACTION_ID,
             Self::Everywhere(_) => SEARCH_EVERYWHERE_ID,
             Self::RecentFiles => RECENT_FILES_ID,
+            Self::RecentLocations => RECENT_LOCATIONS_ID,
             Self::Switcher => SWITCHER_ID,
             Self::FileStructure => FILE_STRUCTURE_ID,
+            Self::SelectIn => SELECT_IN_ID,
             Self::ToolWindows => TOOL_WINDOW_LIST_ID,
             Self::PickList => PICK_LIST_ID,
             Self::Prompt => PROMPT_ID,
@@ -212,9 +261,11 @@ impl Kind {
             Self::FindAction => rust_i18n::t!("commands.find_action"),
             Self::Everywhere(_) => rust_i18n::t!("commands.search_everywhere"),
             Self::RecentFiles => rust_i18n::t!("commands.recent_files"),
+            Self::RecentLocations => rust_i18n::t!("commands.recent_locations"),
             Self::Switcher => rust_i18n::t!("commands.switcher"),
             Self::FileStructure => rust_i18n::t!("commands.file_structure"),
             Self::ToolWindows => rust_i18n::t!("commands.more_tool_windows"),
+            Self::SelectIn => rust_i18n::t!("commands.select_in"),
             // Their titles are the ones of their plugins (`Palette::title`).
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
@@ -226,8 +277,10 @@ impl Kind {
             Self::FindAction => rust_i18n::t!("find_action.placeholder"),
             Self::Everywhere(_) => rust_i18n::t!("search_everywhere.placeholder"),
             Self::RecentFiles | Self::Switcher => rust_i18n::t!("recent_files.placeholder"),
+            Self::RecentLocations => rust_i18n::t!("recent_locations.placeholder"),
             Self::FileStructure => rust_i18n::t!("file_structure.placeholder"),
             Self::ToolWindows => rust_i18n::t!("tool_window_list.placeholder"),
+            Self::SelectIn => rust_i18n::t!("select_in.placeholder"),
             Self::PickList | Self::Prompt | Self::Confirm => return String::new(),
         }
         .into_owned()
@@ -262,6 +315,12 @@ pub struct Decor {
     pub faint: bool,
     /// Its file is not on the disk any more.
     pub struck: bool,
+    /// Whether the setting it stands for is on; `None`: it is no such setting.
+    pub is_on: Option<bool>,
+    /// The code under the name of a place.
+    pub code: Option<std::rc::Rc<locations::Piece>>,
+    /// The state, the lock and the declaration of a symbol (NV-86).
+    pub(crate) signs: Option<navigation::signs::Signs>,
 }
 
 /// What choosing a row does.
@@ -273,12 +332,26 @@ pub enum Target {
     Found(SearchTarget),
     /// Opens a file the person was in.
     Recent(File),
+    /// Goes to a place the person was at.
+    Place(Place),
     /// Shows a tool window with the focus in it.
     ToolWindow(String),
+    /// Shows the document in front there.
+    SelectIn(select_in::Place),
     /// The button of a question of a plugin: runs its command.
     Confirm,
     /// Closes the question.
     Cancel,
+    /// Shows the other rows of a group of Search Everywhere (NV-64).
+    More(Tab),
+    /// Puts the text on the clipboard: the result of the calculator (NV-66).
+    Copy(String),
+    /// Puts a group of commands into the field: `/git ` (NV-66).
+    Group(String),
+    /// Turns a setting, or shows it in its window (NV-66).
+    Setting(String),
+    /// Shows a page of the window of the settings (U16).
+    Page(settings_window::Page),
 }
 
 impl Row {
@@ -398,20 +471,16 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     // A chord that waited long enough.
-    let late = s
-        .palettes
-        .keys
-        .as_mut()
-        .and_then(|keys| keys.time_passed(now));
-    if let Some((command, context)) = late {
-        run_bound(s, &command, &context, tx);
+    changed |= late_chord(s, now, tx);
+    changed |= search::poll(s, now, tx);
+    changed |= slash::poll(s);
+    changed |= extras::poll(s, tx);
+    changed |= poll_requests(s, tx);
+    let palette = s.palettes.open.as_mut();
+    if palette.is_some_and(|palette| palette.locations.poll()) {
+        refresh(s, true);
         changed = true;
     }
-    if let Some(until) = s.palettes.keys.as_ref().and_then(Bindings::waits_until) {
-        tx.wake_at(until);
-    }
-    changed |= search::poll(s, now, tx);
-    changed |= poll_requests(s, tx);
     // The highlighted row of a list that came at once is in sight, wherever it is.
     if let Some(palette) = s.palettes.open.as_mut()
         && std::mem::take(&mut palette.reveal)
@@ -516,14 +585,36 @@ pub fn modifier_of_the_pair(s: &mut State) -> Option<double_tap::Modifier> {
 
 /// A button of the pointer went down somewhere in the window: two taps of a modifier around it are no double tap, such
 /// as two presses with Shift that extend a selection (NAV-6).
-pub fn pressed(s: &mut State, tx: &Tx) {
+///
+/// A button at the side of the mouse runs what the keymap binds it to where the focus is (U46).
+pub fn pressed(s: &mut State, button: PointerButton, tx: &mut Tx) {
     let Some(project) = &s.project else {
         return;
     };
     let interval = double_tap_interval(project);
-    if let Some(keys) = s.palettes.keys.as_mut() {
-        keys.interrupt(tx.clock(), interval);
+    let Some(keys) = s.palettes.keys.as_mut() else {
+        return;
+    };
+    keys.interrupt(tx.clock(), interval);
+    if let Some(did) = keys::side_button(button, tx.mods()) {
+        let context = place_keys(s, tx);
+        if let Some(command) = of_the_mouse(s, &did, &context) {
+            run_bound(s, &command, &context, tx);
+        }
     }
+}
+
+/// The command the keymap binds to what the mouse did.
+pub(crate) fn of_the_mouse(s: &State, did: &Keystroke, context: &ContextKeys) -> Option<String> {
+    let bindings = s.palettes.bindings()?;
+    bindings.of_the_mouse(did, context).map(str::to_owned)
+}
+
+/// The setting of the double tap in the project of the window, in seconds.
+pub(crate) fn double_tap_in_seconds(s: &State) -> f64 {
+    let default = webcyclone_core::DOUBLE_TAP_INTERVAL_DEFAULT.into();
+    let default = webcyclone_core::double_tap_interval(&default).as_secs_f64();
+    s.project.as_ref().map_or(default, double_tap_interval)
 }
 
 /// The setting of the double tap, in seconds.
@@ -536,6 +627,39 @@ fn double_tap_interval(project: &Project) -> f64 {
     webcyclone_core::double_tap_interval(&value).as_secs_f64()
 }
 
+/// `run` with the keys of another window: a chord that is typed waits by the clock of its window (U25).
+pub(crate) fn with_keys<T>(
+    s: &mut State,
+    keys: &mut Option<Bindings>,
+    run: impl FnOnce(&mut State) -> T,
+) -> T {
+    let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
+    if let Some(keymap) = keymap {
+        let known = keys.get_or_insert_with(|| Bindings::new(keymap.clone()));
+        if !std::sync::Arc::ptr_eq(known.keymap(), &keymap) {
+            known.replace(keymap);
+        }
+    }
+    std::mem::swap(&mut s.palettes.keys, keys);
+    let result = run(s);
+    std::mem::swap(&mut s.palettes.keys, keys);
+    result
+}
+
+/// Runs what a chord that waited long enough at `now` is bound to.
+pub(crate) fn late_chord(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let keys = s.palettes.keys.as_mut();
+    let late = keys.and_then(|keys| keys.time_passed(now));
+    let is_late = late.is_some();
+    if let Some((command, context)) = late {
+        run_bound(s, &command, &context, tx);
+    }
+    if let Some(until) = s.palettes.keys.as_ref().and_then(Bindings::waits_until) {
+        tx.wake_at(until);
+    }
+    is_late
+}
+
 /// Whether the window does the command itself on the main thread, in the keystroke that runs it: what is typed after
 /// the keys of a palette is its query (`main`: `crates/ui/src/commands/main_thread.rs`). The commands of the plugin `app`
 /// are all the window's (`crate::projects`).
@@ -543,7 +667,10 @@ pub fn is_window_command(command: &str) -> bool {
     (command.starts_with("ui.") && command != plugin::SELECT_THEME)
         || command.starts_with("app.")
         || navigation::is_window_command(command)
+        || crate::editor::bookmarks::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
+        // It is about the text that is selected in the keystroke (U47).
+        || command == crate::scratches::NEW
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
         // They change the text between the letters that are typed.
@@ -553,6 +680,11 @@ pub fn is_window_command(command: &str) -> bool {
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the
 /// runner of commands with the check of its condition; any other one in the background.
 pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut Tx) {
+    // Pressed in the window of a tool window (U25): the window of the project does its commands.
+    if is_window_command(command) && crate::shell::away::passes_on(s, command, context, tx) {
+        return;
+    }
+    crate::view_modes::assistant::ran(s, command, tx);
     let Some(project) = &s.project else {
         return;
     };
@@ -571,11 +703,18 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     let kind = match command {
         plugin::FIND_ACTION => Kind::FindAction,
         plugin::SEARCH_EVERYWHERE => Kind::Everywhere(Tab::All),
+        plugin::GO_TO_CLASS => Kind::Everywhere(Tab::Classes),
         plugin::GO_TO_FILE => Kind::Everywhere(Tab::Files),
         plugin::GO_TO_SYMBOL => Kind::Everywhere(Tab::Symbols),
+        plugin::GO_TO_TEXT => Kind::Everywhere(Tab::Text),
         plugin::MORE_TOOL_WINDOWS => Kind::ToolWindows,
-        _ => return Done::NotMine(args),
+        _ => return text_options::run(s, command).unwrap_or(Done::NotMine(args)),
     };
+    if let Kind::Everywhere(tab) = kind
+        && extras::again(s, tab)
+    {
+        return Done::Did(Ok(()));
+    }
     open_palette(s, kind, tx);
     Done::Did(Ok(()))
 }
@@ -607,6 +746,29 @@ pub fn open_files(s: &mut State, kind: Kind, files: Vec<File>, tx: &mut Tx) {
     refresh(s, true);
 }
 
+/// Opens Recent Locations with the places, the last one last: their code is read in the background.
+pub fn open_locations(s: &mut State, spots: Vec<Spot>, tx: &mut Tx) {
+    open_palette(s, Kind::RecentLocations, tx);
+    if let (Some(palette), Some(project)) = (&mut s.palettes.open, &s.project) {
+        palette.locations = locations::Locations::read(spots, project, &s.bell);
+    }
+    refresh(s, true);
+}
+
+/// Show Edited Only of Recent Files and of Recent Locations: on or off.
+pub fn show_edited_only(s: &mut State, on: bool) {
+    if let Some(palette) = &mut s.palettes.open {
+        palette.edited_only = on;
+        refresh(s, true);
+    }
+}
+
+/// Whether Recent Files or Recent Locations is open and shows only what the person changed.
+pub fn shows_edited_only(s: &State) -> bool {
+    let open = s.palettes.open.as_ref();
+    open.is_some_and(|palette| palette.edited_only)
+}
+
 /// Opens File Structure with what is known of the document.
 pub fn open_structure(s: &mut State, structure: FileStructure, tx: &mut Tx) {
     open_palette(s, Kind::FileStructure, tx);
@@ -616,15 +778,25 @@ pub fn open_structure(s: &mut State, structure: FileStructure, tx: &mut Tx) {
     refresh(s, true);
 }
 
-/// Closed files that are gone from the disk leave Recent Files; the highlighted one stays, if it is not one of them.
-/// Whether the palette changed.
+/// Opens Select In for the document in front, if there is one.
+pub fn open_select_in(s: &mut State, document: Option<String>, tx: &mut Tx) {
+    open_palette(s, Kind::SelectIn, tx);
+    if let Some(palette) = &mut s.palettes.open {
+        palette.document = document;
+    }
+    refresh(s, true);
+}
+
+/// Closed files that are gone from the disk leave Recent Files and Search Everywhere; the highlighted one stays, if it is
+/// not one of them. Whether the palette changed.
 pub fn forget_files(s: &mut State, gone: &[String]) -> bool {
-    if !is_open(s, Kind::RecentFiles) {
+    let Some(palette) = s.palettes.open.as_mut() else {
+        return false;
+    };
+    if !matches!(palette.kind, Kind::RecentFiles | Kind::Everywhere(_)) {
         return false;
     }
-    if let Some(palette) = &mut s.palettes.open {
-        palette.files.retain(|file| !gone.contains(&file.path));
-    }
+    palette.files.retain(|file| !gone.contains(&file.path));
     refresh(s, false);
     true
 }
@@ -653,6 +825,10 @@ fn open_with(
         Some(old) => (old.context, old.return_to),
         None => focus(),
     };
+    let files = match kind {
+        Kind::Everywhere(_) => crate::editor::history::recent_files(&mut s.editor),
+        _ => Vec::new(),
+    };
     s.palettes.open = Some(Palette {
         kind,
         query: TextEdit::new(""),
@@ -668,9 +844,15 @@ fn open_with(
         above: None,
         items: None,
         answered: None,
-        files: Vec::new(),
+        files,
+        side: side::Side::default(),
+        locations: locations::Locations::default(),
+        edited_only: false,
+        with_outside: false,
+        groups: groups::Shown::default(),
         switcher: Switcher::default(),
         structure: FileStructure::default(),
+        document: None,
         version: 0,
         reveal: false,
     });
@@ -692,6 +874,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 /// The rows of the palette for its query anew. `fresh`: the query changed, so the first row that can be chosen is
 /// highlighted; else the same row as before stays highlighted.
 pub fn refresh(s: &mut State, fresh: bool) {
+    let known = actions::Known::of(s);
     let Some(project) = s.project.as_ref() else {
         return;
     };
@@ -710,20 +893,46 @@ pub fn refresh(s: &mut State, fresh: bool) {
     // The row to highlight, for a list that has one of its own.
     let mut wanted = None;
     let rows = match palette.kind {
-        Kind::FindAction => find_actions(&query, project, &palette.context),
+        Kind::FindAction => actions::rows(&query, project, &palette.context, &known),
         Kind::Everywhere(tab) => {
-            if fresh {
-                search::start(palette, project, bell, tab, &query);
+            // `/` asks for a group of commands, and nothing else is looked for.
+            let commands = (tab == Tab::All)
+                .then(|| slash::rows(&query, project, &palette.context))
+                .flatten();
+            match commands {
+                Some(rows) => {
+                    palette.live = None;
+                    rows
+                }
+                None => {
+                    let filter = &s.palettes.filter;
+                    if fresh {
+                        palette.groups = groups::Shown::default();
+                        let options = match tab {
+                            Tab::Text => s.palettes.text.options(),
+                            _ => text_options::plain(),
+                        };
+                        search::start(palette, project, bell, tab, &query, &options, filter);
+                    }
+                    search::rows(palette, project, tab, &query, filter, &known)
+                }
             }
-            search::rows(palette, project, tab, &query)
         }
-        Kind::RecentFiles | Kind::Switcher => recent::rows(&palette.files, &query),
+        Kind::RecentFiles => {
+            let rows = recent::rows(&palette.files, &query, palette.edited_only);
+            let windows = tool_windows(&query, project);
+            palette.side.put(windows, !rows.is_empty(), fresh);
+            rows
+        }
+        Kind::Switcher => recent::rows(&palette.files, &query, false),
+        Kind::RecentLocations => palette.locations.rows(&query, palette.edited_only),
         Kind::FileStructure => {
             let (rows, highlighted) = navigation::file_structure::rows(&palette.structure, &query);
             wanted = highlighted;
             rows
         }
         Kind::ToolWindows => tool_windows(&query, project),
+        Kind::SelectIn => select_in::rows(palette.document.as_deref(), &query, project),
         Kind::PickList | Kind::Prompt | Kind::Confirm => pick_lists::rows(palette, project, &query),
     };
     let palette = s.palettes.open.as_mut().expect("the palette");
@@ -771,6 +980,25 @@ fn note(palette: &Palette, project: &Project) -> Option<String> {
         Kind::RecentFiles if palette.files.is_empty() => {
             Some(rust_i18n::t!("recent_files.none").into_owned())
         }
+        Kind::RecentFiles
+            if palette.edited_only && !palette.files.iter().any(|it| it.is_edited) =>
+        {
+            Some(rust_i18n::t!("recent_files.none_edited").into_owned())
+        }
+        Kind::RecentLocations => Some(
+            match (
+                palette.locations.is_reading(),
+                palette.locations.has_any(palette.edited_only),
+            ) {
+                (true, _) => rust_i18n::t!("recent_locations.reading"),
+                (false, true) => rust_i18n::t!("recent_locations.nothing"),
+                (false, false) if palette.edited_only => {
+                    rust_i18n::t!("recent_locations.none_edited")
+                }
+                (false, false) => rust_i18n::t!("recent_locations.none"),
+            }
+            .into_owned(),
+        ),
         Kind::Switcher if palette.files.is_empty() => {
             Some(rust_i18n::t!("recent_files.no_open_files").into_owned())
         }
@@ -781,6 +1009,13 @@ fn note(palette: &Palette, project: &Project) -> Option<String> {
             navigation::file_structure::note(&palette.structure, &palette.query.text)
         }
         Kind::ToolWindows => Some(rust_i18n::t!("tool_window_list.nothing").into_owned()),
+        Kind::SelectIn => Some(
+            match palette.document {
+                Some(_) => rust_i18n::t!("select_in.nothing"),
+                None => rust_i18n::t!("select_in.no_document"),
+            }
+            .into_owned(),
+        ),
     }
 }
 
@@ -841,10 +1076,22 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
             available: true,
             group: None,
             target: Target::ToolWindow(entry.value.id.clone()),
-            decor: Decor::default(),
+            decor: Decor {
+                icon: entry.value.icon.clone(),
+                ..Decor::default()
+            },
         })
     });
     rows.collect()
+}
+
+/// Whether a word starts at this character: `T` of `closeTab`, `m` of `my-menu`.
+fn starts_word(characters: &[(usize, char)], index: usize) -> bool {
+    match index.checked_sub(1).map(|before| characters[before].1) {
+        None => true,
+        Some(before) if !before.is_alphanumeric() => true,
+        Some(before) => before.is_lowercase() && characters[index].1.is_uppercase(),
+    }
 }
 
 /// Where the words of a query are in a text, as `fuzzy_score` finds them: each character of each word after the
@@ -853,11 +1100,7 @@ fn tool_windows(query: &str, project: &Project) -> Vec<Row> {
 pub fn matched(query: &str, text: &str) -> Vec<Range<usize>> {
     let characters: Vec<(usize, char)> = text.char_indices().collect();
     let lower = |character: char| character.to_lowercase().next().unwrap_or(character);
-    let starts_word = |index: usize| match index.checked_sub(1).map(|before| characters[before].1) {
-        None => true,
-        Some(before) if !before.is_alphanumeric() => true,
-        Some(before) => before.is_lowercase() && characters[index].1.is_uppercase(),
-    };
+    let starts_word = |index: usize| starts_word(&characters, index);
     let mut taken = vec![false; characters.len()];
     for word in query.split_whitespace() {
         // The whole word side by side, at the start of a word if it is there so: `Tool` of `Jump to Last Tool Window`.
@@ -912,13 +1155,33 @@ fn query_changed(s: &mut State, _tx: &mut Tx) {
 /// A key in the field of the palette, before the field: the keymap first, as it is stronger than the palette in
 /// `main` (with no key of the context there), then the keys of the list.
 fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if keymap_key(s, event, &ContextKeys::default(), tx) {
+    let mut context = ContextKeys::default();
+    if text_options::is_shown(s) {
+        context.add(text_options::CONTEXT);
+    }
+    if is_open(s, Kind::FileStructure) {
+        context.add(navigation::file_structure::CONTEXT);
+    }
+    if keymap_key(s, event, &context, tx) {
+        return true;
+    }
+    let is_alone = event.mods.alt && !(event.mods.cmd || event.mods.ctrl || event.mods.shift);
+    if event.key == Key::Enter && is_alone && actions::give_keys(s, tx) {
         return true;
     }
     let Some(palette) = s.palettes.open.as_mut() else {
         return false;
     };
+    let is_plain = event.mods == Mods::NONE;
+    if let Some(is_forward) = groups::direction(palette, event) {
+        groups::step(palette, is_forward, tx);
+        return true;
+    }
     match event.key {
+        Key::Left | Key::Right if is_plain && palette.kind == Kind::RecentFiles => {
+            side::cross(palette, event.key == Key::Left, tx);
+        }
+        Key::Backspace | Key::Delete if is_plain && palette.can_take_out() => take_out(s, tx),
         Key::Down => move_selection(palette, 1, tx),
         Key::Up => move_selection(palette, -1, tx),
         Key::PageDown => move_selection(palette, 10, tx),
@@ -927,9 +1190,10 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
             let Kind::Everywhere(tab) = palette.kind else {
                 return false;
             };
+            let tabs = Tab::shown(s.project.as_ref());
             let next = match event.mods.shift {
-                true => tab.previous(),
-                false => tab.next(),
+                true => tab.previous(&tabs),
+                false => tab.next(&tabs),
             };
             open_palette(s, Kind::Everywhere(next), tx);
         }
@@ -963,6 +1227,9 @@ fn list_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Moves the highlight by `by` rows that can be chosen, around the ends for one row.
 pub(crate) fn move_selection(palette: &mut Palette, by: isize, tx: &mut Tx) {
+    if side::step(&mut palette.side, by, tx) {
+        return;
+    }
     let available: Vec<usize> = (0..palette.rows.len())
         .filter(|&index| palette.rows[index].available)
         .collect();
@@ -989,18 +1256,53 @@ fn pointed_at(s: &mut State, index: usize) {
         && palette.rows.get(index).is_some_and(|row| row.available)
     {
         palette.selected = Some(index);
+        palette.side.selected = None;
+    }
+}
+
+/// Backspace and Delete without a query: the highlighted file or place is taken out of the list and of the history. An
+/// open file stays open.
+fn take_out(s: &mut State, tx: &mut Tx) {
+    let Some(palette) = s.palettes.open.as_mut() else {
+        return;
+    };
+    let Some(index) = palette.selected else {
+        return;
+    };
+    let mut history = s.editor.history.borrow_mut();
+    match palette.rows.get(index).map(|row| &row.target) {
+        Some(Target::Recent(file)) => {
+            history.remove_recent(&file.path);
+            let path = file.path.clone();
+            palette.files.retain(|file| file.path != path);
+        }
+        Some(Target::Place(place)) => {
+            history.remove_spot(place);
+            let place = place.clone();
+            palette.locations.remove(&place);
+        }
+        _ => return,
+    }
+    drop(history);
+    refresh(s, false);
+    // The next row is highlighted, or the last one.
+    if let Some(palette) = s.palettes.open.as_mut()
+        && let Some(last) = palette.rows.len().checked_sub(1)
+    {
+        palette.selected = Some(index.min(last));
+        tx.scroll_into_view(view::row_key(index.min(last)));
     }
 }
 
 /// Enter: the highlighted row.
 fn choose_selected(s: &mut State, tx: &mut Tx) {
-    let selected = s
-        .palettes
-        .open
-        .as_ref()
-        .and_then(|palette| palette.selected);
-    if let Some(index) = selected {
-        choose(s, index, tx);
+    let Some(palette) = s.palettes.open.as_ref() else {
+        return;
+    };
+    match (palette.side.selected, palette.selected) {
+        (Some(window), _) => side::choose(s, window, tx),
+        (None, Some(index)) => choose(s, index, tx),
+        (None, None) => {}
     }
 }
 
@@ -1016,6 +1318,17 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         return;
     }
     let context = palette.context.clone();
+    match &row.target {
+        Target::More(group) => return groups::show_all(s, *group, index, tx),
+        Target::Group(group) => return slash::choose_group(s, group),
+        Target::Setting(key) => return slash::choose_setting(s, key, tx),
+        Target::Page(page) => return settings_window::open_at(s, page.clone(), tx),
+        Target::Copy(text) => {
+            tx.copy(text.clone());
+            return close(s, tx);
+        }
+        _ => {}
+    }
     if matches!(palette.kind, Kind::PickList | Kind::Confirm) {
         let Some(project) = &s.project else {
             return;
@@ -1037,9 +1350,27 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
     let action = match &row.target {
         Target::Action(id) => Some(id.clone()),
         Target::Found(target) => open::action_of(target).map(str::to_owned),
-        Target::Recent(_) | Target::ToolWindow(_) | Target::Confirm | Target::Cancel => None,
+        Target::Recent(_)
+        | Target::Place(_)
+        | Target::ToolWindow(_)
+        | Target::SelectIn(_)
+        | Target::Confirm
+        | Target::Cancel
+        | Target::More(_)
+        | Target::Copy(_)
+        | Target::Group(_)
+        | Target::Setting(_)
+        | Target::Page(_) => None,
     };
     if let Some(action) = action {
+        if matches!(row.target, Target::Action(_)) {
+            actions::remember(s, &action);
+        }
+        // What it turned is seen in the list, which stays.
+        if row.decor.is_on.is_some() {
+            run_bound(s, &action, &context, tx);
+            return;
+        }
         // Where the focus was, the action runs; a palette it opens gives the focus back there too.
         let closed = s.palettes.open.take();
         run_bound(s, &action, &context, tx);
@@ -1058,14 +1389,35 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         tx.animated();
         return;
     }
+    open_target(s, &row.target, tx);
+}
+
+/// Opens what a row stands for and closes the palette, which says why when it could not be started.
+fn open_target(s: &mut State, target: &Target, tx: &mut Tx) {
     let Some(project) = &s.project else {
         return;
     };
-    let opened: Result<(), ApiError> = match &row.target {
+    let opened: Result<(), ApiError> = match target {
         Target::Found(target) => open::open_result(target, &project.runner),
         Target::Recent(file) => open::open_file(&project.runner, &file.path, file.place),
+        Target::Place(place) => open::open_file(&project.runner, &place.path, Some(place.position)),
         Target::ToolWindow(id) => project.host.tool_windows.show(id.clone(), true),
-        Target::Action(_) | Target::Confirm | Target::Cancel => Ok(()),
+        Target::SelectIn(place) => {
+            let palette = s.palettes.open.as_ref();
+            match palette.and_then(|palette| palette.document.as_ref()) {
+                Some(path) => select_in::select(*place, path, project),
+                None => Ok(()),
+            }
+        }
+        // Done by `choose`.
+        Target::Action(_)
+        | Target::Confirm
+        | Target::Cancel
+        | Target::More(_)
+        | Target::Copy(_)
+        | Target::Group(_)
+        | Target::Setting(_)
+        | Target::Page(_) => Ok(()),
     };
     match opened {
         Ok(()) => close(s, tx),

@@ -1,13 +1,76 @@
 //! What the file of an open document is now, found out on a thread of the core (ED-5, AR-4): the same as
-//! `crates/editor/src/disk_news.rs` of `main`, without its edits — the tab makes them on the main thread.
+//! `crates/editor/src/disk_news.rs` of `main`, without its edits — the tab makes them on the main thread. And how it
+//! differs from the text of the tab (U48, docs/decisions/0193).
 
 use std::path::Path;
 
+use rust_i18n::t;
 use webcyclone_core::{
     ErrorCode,
-    api::errors::ApiError,
+    api::{
+        commands::{Argument, Command},
+        errors::ApiError,
+        manifest::Contribution,
+    },
     documents::{Now, Stamp, Unreadable, disk},
 };
+
+use super::{no_editor, tab::Conflict};
+use crate::{key_contexts, window::State};
+
+/// The file on the disk against the text of the tab in front.
+pub const SHOW_DIFFERENCE: &str = "editor.show-disk-difference";
+
+/// The command of the plugin of git that shows how a text differs from a file, and its parameters.
+const COMPARE_TEXT: &str = "git.compare-text";
+
+pub(super) fn command() -> Contribution {
+    Command {
+        id: SHOW_DIFFERENCE.into(),
+        title_key: "editor.autosave.commands.show_disk_difference".into(),
+        condition: Some(key_contexts::EDITOR.into()),
+        parameters: Vec::new(),
+    }
+    .into()
+}
+
+pub(super) fn run(s: &mut State, command: &str) -> Option<Result<(), ApiError>> {
+    (command == SHOW_DIFFERENCE).then(|| match s.editor.front().map(|tab| tab.id) {
+        Some(id) => show_difference(s, id),
+        None => Err(no_editor(command)),
+    })
+}
+
+/// A tab with the text of the disk at the left and the one of the editor at the right, whose differences can be taken
+/// over one by one. Without a conflict the disk has what the editor read or wrote last.
+pub(super) fn show_difference(s: &State, id: u64) -> Result<(), ApiError> {
+    let (Some(project), Some(tab)) = (&s.project, s.editor.tab(id)) else {
+        return Err(no_editor(SHOW_DIFFERENCE));
+    };
+    let of_the_disk = match &tab.conflict {
+        Some(Conflict::Changed(read)) => read.file.text.clone(),
+        Some(Conflict::NotText { reason }) => return Err(not_text(&tab.name, reason)),
+        None => tab.saved.to_string(),
+    };
+    let title = t!("editor.autosave.on_disk").into_owned();
+    let arguments = vec![
+        Argument::new("text", of_the_disk),
+        Argument::new("title", title),
+        Argument::new("path", tab.name.clone()),
+    ];
+    project
+        .runner
+        .execute_by_person(COMPARE_TEXT.into(), arguments)
+}
+
+fn not_text(name: &str, reason: &str) -> ApiError {
+    ErrorCode::DocumentsNotText.error(
+        format!("command {SHOW_DIFFERENCE}, file {name}"),
+        format!("the file on the disk cannot be read as a text: {reason}"),
+        "a text file",
+        "open the file in another program to see what it is",
+    )
+}
 
 /// Looks at the file of a document. A file of the project that became a symbolic link out of it is not read again
 /// silently: the document keeps its text and says why (docs/decisions/0084) — a branch of a repository could point it

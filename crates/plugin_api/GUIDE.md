@@ -644,6 +644,23 @@ impl Drop for Request<'_> {
 
 Ядро (редактор) спрашивает `Calls::line_marks(документ, строки)` → `Request<Option<Answer<Vec<LineMark>>>>`; текст подсказки на языке интерфейса — `Calls::provider_text`. Как плагин `lsp` отвечает на сервере TypeScript 7.0.2 без иерархии типов — `docs/decisions/0039-inheritance-marks.md`.
 
+### Больше о коде: `code-insight-handler` (только встроенным)
+
+Вопросы, которых нет в `language-handler`: они в мире `built-in`, стороннему плагину их не видно, и его модуль от них не меняется (`docs/decisions/0194`). Поставщик называет возможность и даёт `code_insight_handler` в `Handlers`; без него регистрация отвечает `plugin.missing-handler`.
+
+| Возможность | Вопрос | Ответ |
+| --- | --- | --- |
+| `document-highlights` | `highlights(поставщик, место)`, предел 5 с | Использования имени в этом документе, с объявлением; вид `write` у объявления и присваивания, иначе `read`. Пусто — ядро оставляет места, найденные по тексту |
+| `completion-stops` | `tab-stops(поставщик, документ, данные пункта)`, предел 5 с; спрашивается о выбранном пункте списка | Номера и отрезки (UTF-16) в тексте, который вставит пункт. Пункт, выбранный до ответа, вставляется без мест |
+| `inlay-hints` | `inlay-hints(поставщик, документ, строки)`, предел 30 с; спрашивается о видимых строках | Место, текст и вид: `parameter` (имя параметра у числа, строки, `true`, `null`), `parameter-of-expression` (у любого другого аргумента), `type`, `enum-value` (значение элемента `enum`), `other`. Что из этого показать, решает ядро |
+| `call-hierarchy` | `prepare-hierarchy(поставщик, место, calls)`, дальше `calls(поставщик, данные, направление)`; предел 30 с | С чего дерево начинается; потом кто вызывает функцию (`incoming`) или кого она вызывает (`outgoing`), с местами вызовов |
+| `type-hierarchy` | `prepare-hierarchy(поставщик, место, types)`, дальше `types(поставщик, данные, направление)`; предел 30 с | То же о типах: `supertypes` — прямые родители, `subtypes` — прямые наследники |
+| `type-hierarchy` | `method(поставщик, данные, имя)`; предел 30 с | Что тип из дерева делает с методом: где он в нём объявлен, есть ли у него тело и нужно ли оно типу (класс не абстрактный) |
+| `members` | `members(поставщик, документ)`; предел 30 с | Члены всех классов и интерфейсов документа: тип, видимость, `static`, `abstract`, объявление одной строкой. Место имени то же, что `selection` в `document-symbols` |
+| `members` | `inherited-members(поставщик, место имени типа)`; предел 30 с | Что тип получил от типов выше: сначала от ближних, без своих, закрытых и конструкторов |
+| `source-definitions` | `sources(поставщик, место)`; предел 30 с | Где код имени из пакета, когда его объявление — `.d.ts`. Пусто — ядро идёт к объявлению |
+| `code-action-previews` | `preview-code-action(поставщик, документ, данные действия)`; предел 30 с | Что изменит действие из `code-actions`. Ничего не меняет и команд не запускает; пусто — заранее не известно |
+
 ### Символы и использования до первого открытого файла
 
 До первого `didOpen` сервер TypeScript отвечает на `workspace/symbol` пустым списком, а использования и переименование не видят пакет монорепозитория, в котором ничего не открыто (пробы p1 и p9 проверки контракта). Приёмочный сценарий с этого начинается: запуск, двойной Shift, имя символа.
@@ -1598,7 +1615,7 @@ title-key = "commands.greet"
 
 [[key-binding]]
 command = "acme.hello.greet"
-keys = "ctrl-alt-h"
+keys = "ctrl-alt-g"
 
 [[notification]]
 id = "acme.hello.greeting"
@@ -1823,6 +1840,7 @@ secrets = true
 | `tool-windows.select` | its own contribution, number or data |
 | `project.root` | nothing |
 | `project.read-directory` | files: read |
+| `project.read-times` | files: read |
 | `project.is-trusted` | nothing |
 | `documents.open-documents` | files: read |
 | `documents.active` | files: read |
@@ -2374,7 +2392,7 @@ secrets = true
 | `background` | `core::BackgroundTasks` | Готово | — |
 | `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
 | `tool-windows.show`, `tool-windows.select` | `crates/ui` | Готово | — |
-| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — нет | — |
+| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — окно: правая кнопка на строке (`0147`), «⋮» в заголовке (`0194`) | — |
 
 | Служба 0.3 (`Host`) | Сторона ядра | Кто делает (шаги этапа 3) | До тех пор |
 | --- | --- | --- | --- |

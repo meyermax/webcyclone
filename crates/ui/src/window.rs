@@ -29,17 +29,19 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadRequest;
 
 use crate::{
+    assign_keys,
     bell::{Bell, Inbox, forward},
-    editor, fonts,
+    code_preview, color_schemes, editor, find_in_files, find_window, fonts,
     jobs::{self, Jobs, MainThread},
     leaving::{self, After},
     messages::Message,
-    navigation, palettes,
+    navigation, navigation_bar, palettes,
     program::Program,
     project::{Project, Requests, Startup},
-    projects, settings_window, shell, switcher, terminal,
+    projects, schemes, scratches, settings_window, shell, switcher, terminal,
     theme::{self, Look, ThemeChanges},
     tool_windows::{self, Pending},
+    view_modes,
 };
 
 /// How a project opens in a window of the program ([`projects::Setup`]): the program gives [`Startup`] with its built-in
@@ -94,8 +96,23 @@ pub struct State {
     pub terminal: terminal::Terminal,
     /// The list of projects (UI-9).
     pub switcher: switcher::Switcher,
+    /// Quick Switch Scheme and the zoom of the window (U43).
+    pub schemes: schemes::Schemes,
+    /// Distraction-Free, Zen and Presentation Mode (U58).
+    pub view_modes: view_modes::ViewModes,
+    /// The color schemes of the code (U44).
+    pub color_schemes: color_schemes::ColorSchemes,
+    /// The window that gives a command its keys (U15).
+    pub assign_keys: assign_keys::AssignKeys,
+    /// The way to the file in front (U38).
+    pub navigation_bar: navigation_bar::NavigationBar,
     /// The settings window (UI-6).
     pub settings_window: settings_window::SettingsWindow,
+    /// Find in Files (N9), and what the tool window Find needs of the window (N6).
+    pub find_in_files: find_in_files::FindInFiles,
+    /// The code beside the lists of the tool windows (N7).
+    pub beside: code_preview::beside::Beside,
+    pub find_window: find_window::FindWindow,
     /// What other threads ask of the main thread (`crate::jobs`, docs/decisions/0165).
     pub(crate) jobs: Jobs,
     /// The keys of the place with the focus, as the conditions of commands read them, when the last jobs ran.
@@ -168,7 +185,15 @@ impl Default for State {
             palettes: palettes::Palettes::default(),
             terminal: terminal::Terminal::default(),
             switcher: switcher::Switcher::default(),
+            schemes: schemes::Schemes::default(),
+            view_modes: view_modes::ViewModes::default(),
+            color_schemes: color_schemes::ColorSchemes::default(),
+            assign_keys: assign_keys::AssignKeys::default(),
+            navigation_bar: navigation_bar::NavigationBar::default(),
             settings_window: settings_window::SettingsWindow::default(),
+            find_in_files: find_in_files::FindInFiles::default(),
+            beside: code_preview::beside::Beside::default(),
+            find_window: find_window::FindWindow::default(),
         }
     }
 }
@@ -213,7 +238,7 @@ impl State {
             pick_lists,
             clipboard,
             application,
-            native_views,
+            mut native_views,
             view_tabs,
         } = requests;
         self.inboxes = Some(Inboxes {
@@ -250,12 +275,16 @@ impl State {
         self.font_to_put = true;
         self.open_error = None;
         self.shell = shell::Shell::of(&project, &bell);
+        native_views.push(shell::history::views(&self.shell.history));
         self.tool_windows = tool_windows::ToolWindows::of(&project, native_views, &bell);
         self.editor = editor::Editor::of(&project, view_tabs, &bell);
         self.navigation = navigation::Navigation::of(&project, &bell);
         self.palettes = palettes::Palettes::of(&project, &bell);
         self.terminal = terminal::Terminal::of(&project, &bell);
         self.settings_window = settings_window::SettingsWindow::of(&project, &bell);
+        self.find_in_files = find_in_files::FindInFiles::default();
+        self.beside = code_preview::beside::Beside::default();
+        self.find_window = find_window::FindWindow::default();
         self.project = Some(project);
         self.first_frame = FirstFrame::Waits;
         self.on_the_screen = None;
@@ -286,6 +315,9 @@ impl State {
 
 /// The view of the window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // The size of the whole window (U43).
+    schemes::put_zoom(s, cx);
+    s.view_modes.look(cx);
     let dark = cx.system_dark();
     let seen = s.system_dark.replace(Some(dark));
     if seen != Some(dark) {
@@ -302,12 +334,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Leaving the window saves the documents, when the person wants them saved by themselves (ED-5).
         .on_window_focus(|s: &mut State, focused, tx: &mut Tx| {
             s.has_focus = focused;
+            shell::away::main_focused(s, focused, tx);
             if !focused {
                 editor::save_all_by_itself(&mut s.editor);
             }
             projects::focused(s, tx);
         })
-        .on_any_press(|s: &mut State, _button, _at, tx: &mut Tx| palettes::pressed(s, tx))
+        .on_any_press(|s: &mut State, button, _at, tx: &mut Tx| palettes::pressed(s, button, tx))
+        .on_drop_files(|s: &mut State, paths, _tx: &mut Tx| projects::dropped(s, paths))
         // Rune moves the focus to the next pane by F6 before it gives the key to the program: what the keymap binds F6
         // to, such as Rename, comes first.
         .on_key_preview(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
@@ -331,18 +365,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // What is at the caret of the editor (S1), over the cards too and under everything the person opens over the window.
     root.children(editor::language::view::overlay(s, cx))
         .children(editor::parts::overlay(s, cx))
+        .children(find_in_files::overlay(s, cx))
+        .children(navigation_bar::overlay(s))
         // Find Action opens over the settings window too.
         .children(settings_window::overlay(s, cx))
+        .children(settings_window::exchange::overlay(s))
         .children(palettes::overlay(s, cx))
+        .children(assign_keys::overlay(s))
+        .children(schemes::overlay(s, cx))
         .children(projects::overlay(s, cx))
         .children(editor::files::question::overlay(s))
         .children(leaving::questions::overlay(s))
+        .children(view_modes::assistant::overlay(s))
 }
 
 /// The start of every frame: what the core said reaches the stations. Returns whether the view has to be built again.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = follow_theme(s, tx);
     changed |= follow_font(s, tx);
+    changed |= view_modes::poll(s, now, tx);
+    changed |= schemes::poll(s);
     if let Some(inboxes) = &s.inboxes {
         let messages = inboxes.messages.drain();
         let pending = inboxes.tool_windows.drain();
@@ -373,10 +415,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= jobs::poll(s, tx);
     changed |= projects::poll(s, now, tx);
     changed |= settings_window::poll(s, now, tx);
+    changed |= assign_keys::poll(s, tx);
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
+    changed |= shell::away::poll(s, tx);
     changed |= editor::poll(s, now, tx);
     changed |= navigation::poll(s);
+    changed |= navigation_bar::poll(s);
+    changed |= find_in_files::poll(s, now, tx);
+    changed |= find_window::poll(s, now, tx);
     changed |= leaving::poll(s, now, tx);
     changed |= palettes::poll(s, now, tx);
     changed |= terminal::poll(s, now, tx);
@@ -425,15 +472,12 @@ fn follow_first_frame(s: &mut State, tx: &mut Tx) {
 /// follows it: the system draws the controls of the window, its tabs and its dialogs by the appearance, not by the theme.
 fn follow_theme(s: &mut State, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    let mut heard = s.theme.as_ref().is_some_and(ThemeChanges::changed);
+    heard |= color_schemes::poll(s);
     let system_dark = s.system_dark.get().unwrap_or_default();
     if (heard || system_dark != s.themed_for) && !s.scene_look {
         s.themed_for = system_dark;
-        let look = match (&s.project, s.projects.of_the_person()) {
-            (Some(project), _) => theme::current(&project.registry, &project.settings, system_dark),
-            (None, Some((registry, settings))) => theme::current(registry, settings, system_dark),
-            (None, None) => Look::standard(system_dark),
-        };
+        let look = theme::of_window(s);
         if look != s.look {
             s.look = look;
             changed = true;
@@ -501,6 +545,14 @@ pub fn run_command(
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };
+    let args = match schemes::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match view_modes::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
     let args = match shell::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
@@ -514,6 +566,18 @@ pub fn run_command(
         Done::NotMine(args) => args,
     };
     let args = match navigation::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match navigation_bar::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match scratches::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match find_in_files::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };
@@ -588,6 +652,7 @@ pub fn scenes() -> &'static [Scene] {
         let all: Vec<_> = [
             SCENES,
             shell::SCENES,
+            shell::title_menu::SCENES,
             tool_windows::SCENES,
             editor::SCENES,
             &editor::parts::scenes(),
@@ -597,6 +662,9 @@ pub fn scenes() -> &'static [Scene] {
             switcher::SCENES,
             projects::SCENES,
             settings_window::SCENES,
+            assign_keys::SCENES,
+            navigation_bar::SCENES,
+            schemes::SCENES,
         ]
         .concat();
         Box::leak(all.into_boxed_slice())
@@ -638,7 +706,7 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
         // Ctrl let go opens the file of the Switcher (UI-3); Cmd held underlines the name a click goes from.
         .on_modifiers(|s: &mut State, mods, tx: &mut Tx| {
             navigation::switcher::modifiers(s, mods, tx);
-            editor::language::link::modifiers(&mut s.editor, mods);
+            editor::clicks::modifiers(s, mods);
         })
         // The documents are saved or asked about before the window loses them.
         .on_close_request(
@@ -654,7 +722,10 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
             true => QuitResponse::Quit,
             false => QuitResponse::Defer,
         })
-        .on_close(|s: &mut State, _tx| projects::closed(s))
+        .on_close(|s: &mut State, _tx| {
+            shell::away::end(s);
+            projects::closed(s);
+        })
         .on_quit(|s: &mut State, _tx| leaving::end(s))
         .on_quit_cleanup(leaving::END, |s: &mut State, cleanup, _tx| {
             leaving::wait_for_the_end(s, cleanup);

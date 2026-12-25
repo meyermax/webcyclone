@@ -55,7 +55,7 @@ fn range(start: (u32, u32), end: (u32, u32)) -> Range {
     Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1))
 }
 
-fn place(path: &str, start: (u32, u32), end: (u32, u32)) -> Location {
+pub(super) fn place(path: &str, start: (u32, u32), end: (u32, u32)) -> Location {
     Location {
         path: path.into(),
         range: range(start, end),
@@ -67,7 +67,7 @@ fn declaration() -> Location {
     place(FILE, (1, 4), (1, 8))
 }
 
-fn finds(language: &SampleLanguage, target: Target, places: Vec<Location>) {
+pub(super) fn finds(language: &SampleLanguage, target: Target, places: Vec<Location>) {
     language.says(|answers| {
         answers.places.retain(|(of, _)| *of != target);
         answers.places.push((target, places));
@@ -139,7 +139,7 @@ fn undo(rt: &mut Runtime<State>) {
 }
 
 /// Where the character after `marker` is in the window.
-fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
+pub(super) fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
     let content = text(rt);
     let at = content.find(marker).expect("the marker") + marker.len();
     let start = content[..at].rfind('\n').map_or(0, |at| at + 1);
@@ -156,7 +156,7 @@ fn point_after(rt: &Runtime<State>, marker: &str) -> (f32, f32) {
 }
 
 /// Presses the main button on the character after `marker`.
-fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
+pub(super) fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
     let (x, y) = point_after(rt, marker);
     rt.pointer_move(x, y);
     rt.physical_input(PhysicalInput::Modifiers(mods));
@@ -166,7 +166,15 @@ fn press_on(rt: &mut Runtime<State>, marker: &str, mods: Mods) {
     rt.frame(1. / 60.);
 }
 
-fn cmd() -> Mods {
+/// A press at a point of the window.
+pub(super) fn press_at(rt: &mut Runtime<State>, x: f32, y: f32) {
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt, 2);
+}
+
+pub(super) fn cmd() -> Mods {
     Mods {
         cmd: true,
         logo: true,
@@ -280,9 +288,12 @@ fn rs1_nav3_go_to_declaration_on_a_declaration_lists_its_usages_and_one_opens() 
     );
     press(&mut rt, Key::Escape);
 
+    // Show Usages has a list of its own (N5, `crate::show_usages`).
     press_keys(&mut rt, "alt-cmd-f7");
-    answered(&mut rt);
-    assert_eq!(pick(&rt), rows, "Show Usages is the same list");
+    wait_until(&mut rt, "Show Usages has the same usages", |s| {
+        let list = s.find_window.show_usages.as_ref();
+        list.is_some_and(|list| list.shown().count() == 2)
+    });
     press(&mut rt, Key::Escape);
 
     finds(
@@ -558,6 +569,10 @@ fn rs1_nav4_shift_f6_renames_beside_a_tool_window() {
         s.shell.places.has_focus(STRUCTURE)
     });
     open_file(&mut rt, FILE);
+    // The tab is open already: only the focus says that the editor has the keys.
+    wait_until(&mut rt, "the editor has the focus", |s| {
+        !s.shell.places.has_focus(STRUCTURE)
+    });
     settle(&mut rt, 2);
     let possible = RenameCheck::Possible(RenameTarget {
         range: range((1, 4), (1, 8)),
@@ -588,9 +603,11 @@ fn rs1_ed3_the_keys_of_the_editor_in_a_field_over_the_text_leave_the_document() 
             placeholder: "user".into(),
         });
         language.says(|answers| answers.rename_check = Some(possible));
-        // Something to undo, and something undone to make again.
-        type_text(&mut rt, "xy");
+        // Something to undo, and something undone to make again. Blanks: a letter asks for completions, and a question that
+        // nobody waits for any more may still reach the provider while the field is open.
+        type_text(&mut rt, "  ");
         press_keys(&mut rt, "cmd-z");
+        answered(&mut rt);
         let open = |rt: &mut Runtime<State>| {
             press_keys(rt, opens);
             answered(rt);
@@ -828,7 +845,7 @@ fn rs13_nav4_undo_after_rename_and_after_a_fix_takes_every_file_back() {
     });
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
-    assert_eq!(pick(&rt), ["> Fix everywhere"]);
+    assert_eq!(pick(&rt)[0], "> Fix everywhere");
     press(&mut rt, Key::Enter);
     answered(&mut rt);
     changed(&rt);
@@ -869,10 +886,17 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
     assert_eq!(
-        language.asked()[0],
+        language.asked_for_actions()[0],
         format!("code-actions {FILE} 1:6-1:6 None")
     );
-    assert_eq!(pick(&rt), ["> Add import", "Extract to function"]);
+    // The ones of the editor itself stand behind the ones of the provider (N45).
+    let ours = [
+        "Split into Declaration and Assignment",
+        "Introduce Destructuring",
+        "Move 'user' to File…",
+    ];
+    assert_eq!(pick(&rt)[..2], ["> Add import", "Extract to function"]);
+    assert_eq!(pick(&rt)[2..], ours);
     press(&mut rt, Key::Enter);
     answered(&mut rt);
     assert!(language.asked().contains(&"resolve-action import".into()));
@@ -911,6 +935,8 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     press_keys(&mut rt, "ctrl-alt-o");
     answered(&mut rt);
     assert_eq!(note(&rt).as_deref(), Some("The imports are in order"));
+    // On the empty line the editor has nothing of its own either.
+    caret_after(&mut rt, TEXT);
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
     assert_eq!(note(&rt).as_deref(), Some("No actions here"));

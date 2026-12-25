@@ -1,25 +1,29 @@
 //! A window as one of the set of the program: what it is of, what the program told it, what it tells the program — that it
 //! has the focus, where it is, how its project is now —, and the commands of the plugin `app` in it.
 
-use std::{cell::RefCell, path::Path, sync::Arc};
+use std::{cell::RefCell, path::Path};
 
 use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
-use webcyclone_core::{ContextKeys, Keymap, Registry, SettingsStore, api::commands::Argument};
+use webcyclone_core::{ContextKeys, Registry, SettingsStore, api::commands::Argument};
 
 use super::{
-    Looks, Mail, Program, WindowKind, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, logs, menu, plugin,
     process::Process,
     session::{
         self, Tab,
         file::{ProjectState, TabPlace, TabPlaces},
     },
-    trust,
+    single, trust,
     waiting::{self, Waiting},
     welcome,
 };
 use crate::{
     bell::{Inbox, forward},
-    editor::{self, splits::layout::Kept},
+    editor::{
+        self,
+        splits::layout::Kept,
+        visits::{self, Visit},
+    },
     leaving::{self, After},
     messages::{Message, MessageKind},
     palettes::{self, Bindings},
@@ -47,14 +51,18 @@ pub struct Here {
     pub(crate) kind: WindowKind,
     /// The project waits for the person to look at it.
     pub(crate) waits: Option<Waiting>,
-    /// The question whether the project is trusted, while it is asked.
-    pub(crate) trust: Option<trust::Question>,
+    /// The question whether the project is trusted, and what the person trusts.
+    pub(crate) trust: trust::State,
     /// What a window without a project put together works with.
     follow: Option<Following>,
     /// The tabs that are being opened again; the set keeps the project as it was left until they are.
     restoring: Option<Inbox<Restored>>,
     /// Tabs of the same project that waited in another window: they open once the ones of this one are open.
     more_tabs: Option<TabPlaces>,
+    /// The files from outside the windows that open once the tabs are there: the last one is in front (U20).
+    files: Vec<Outside>,
+    /// Who waits until the project closes (U49).
+    visits: Vec<Visit>,
     /// The tabs whose files could not be read again because their disk was away: kept for the next run.
     kept: Vec<TabPlace>,
     /// When the window looks how its project is, and when it looked last.
@@ -67,9 +75,8 @@ pub struct Here {
     title: Option<String>,
     /// The row of the tabs of the system the window was drawn with.
     had_tabs: Option<f32>,
-    menu: Option<Vec<menu::Item>>,
-    /// What the menu was made of: the keymap, and whether the window filled the screen.
-    menu_of: Option<(Arc<Keymap>, bool)>,
+    /// The menu of the system while this window is in front.
+    pub(super) menu: menu::follow::Follow,
 }
 
 impl Default for Here {
@@ -79,18 +86,19 @@ impl Default for Here {
             key: String::new(),
             kind: WindowKind::Project,
             waits: None,
-            trust: None,
+            trust: trust::State::default(),
             follow: None,
             restoring: None,
             more_tabs: None,
+            files: Vec::new(),
+            visits: Vec::new(),
             kept: Vec::new(),
             look_at: None,
             looked: None,
             let_go: false,
             title: None,
             had_tabs: None,
-            menu: None,
-            menu_of: None,
+            menu: menu::follow::Follow::default(),
         }
     }
 }
@@ -206,8 +214,12 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     let Some(project) = s.project.clone() else {
         return;
     };
+    s.shell.places.arrange(&left.arrangement);
     let _ = s.shell.places.restore(&left.places, &left.windows);
     s.shell.sync_shown();
+    if let Some(size) = left.documentation {
+        editor::language::documentation::put_back(&mut s.editor, size);
+    }
     for state in session::of_built_in(&project.registry, left.trees) {
         tool_windows::restore_tree(s, &state.window, &state.tree);
     }
@@ -340,6 +352,27 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         s.projects.restoring = Some(read_tabs(s, &project, more));
     }
+    if s.projects.restoring.is_none()
+        && let Some(project) = &s.project
+    {
+        for outside in std::mem::take(&mut s.projects.files) {
+            if outside.against.is_none() {
+                single::stands_alone(&mut s.editor, project, &outside.path);
+            }
+            let against = outside.against.as_ref().map(|old| old.to_string_lossy());
+            let opened = visits::open(
+                &s.editor,
+                &project.runner,
+                &outside.path.to_string_lossy(),
+                outside.place,
+                against.as_deref(),
+                outside.visit,
+            );
+            if let Err(error) = opened {
+                project.messages.command_failed(error);
+            }
+        }
+    }
     if s.project.is_none() {
         changed |= without_a_project(s, now, tx);
     }
@@ -348,7 +381,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     // Another window came to the tabs of the system or left them.
     let tab_bar = s.projects.tab_bar();
     changed |= std::mem::replace(&mut s.projects.had_tabs, tab_bar) != tab_bar;
-    follow_menu(s, &program);
+    menu::follow::follow(s, &program, tx);
     if s.project.is_some() {
         look_now_and_then(s, &program, now, tx);
     }
@@ -419,6 +452,8 @@ fn read_mail(s: &mut State, mail: Mail, program: &Program, tx: &mut Tx) {
             // After the ones of this project itself, which may still be on their way.
             s.projects.more_tabs = Some(tabs);
         }
+        Mail::Open(outside) => s.projects.files.push(outside),
+        Mail::Visit(visit) => s.projects.visits.push(visit),
         Mail::Run(command) => run_bound(s, &command, &ContextKeys::default(), tx),
         Mail::Stay => {
             s.projects.let_go = false;
@@ -507,35 +542,6 @@ fn follow_title(s: &mut State, program: &Program, tx: &mut Tx) -> bool {
     }
     s.projects.title = title;
     true
-}
-
-/// The menu of the system while this window is in front: its keys are the ones of the keymap in force.
-fn follow_menu(s: &mut State, program: &Program) {
-    let keymap = match &s.project {
-        Some(project) => project.keymap.keymap(),
-        None => program.process().keymap.keymap(),
-    };
-    let is_full_screen = program.0.windows.is_full_screen(&s.projects.key);
-    let is_same = s
-        .projects
-        .menu_of
-        .as_ref()
-        .is_some_and(|(known, was)| Arc::ptr_eq(known, &keymap) && *was == is_full_screen);
-    if is_same && s.projects.menu.is_some() {
-        return;
-    }
-    let kind = match (s.projects.kind, s.project.is_some()) {
-        (WindowKind::Welcome, _) => menu::Of::Welcome,
-        (WindowKind::Project, true) => menu::Of::Project,
-        (WindowKind::Project, false) => menu::Of::Waiting,
-    };
-    let items = menu::items(kind, is_full_screen, &keymap);
-    if s.projects.menu.as_ref() != Some(&items) {
-        program.0.windows.set_menu(&s.projects.key, items.clone());
-    }
-    s.projects.menu = Some(items);
-    // A project that is put together later has a keymap of its own.
-    s.projects.menu_of = Some((keymap, is_full_screen));
 }
 
 /// The window looks how its project is a little after something happened in it, so that a window at rest does nothing:
@@ -697,14 +703,45 @@ pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut T
     }
 }
 
+/// Runs an item of the menu of the system: the focus is where it was, and the command is about what is there.
+pub(super) fn run_from_the_menu(s: &mut State, command: &str, tx: &mut Tx) {
+    let context = palettes::place_keys(s, tx);
+    run_bound(s, command, &context, tx);
+}
+
 /// The commands of the plugin `app`.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     match command {
         plugin::QUIT => tx.request_quit(),
+        plugin::OPEN => single::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
         plugin::TRUST_PROJECT => trust::ask(s, tx),
         plugin::CLOSE_PROJECT => close_project(s, tx),
+        plugin::RELOAD_ALL => {
+            if let Some(project) = &s.project {
+                project.watcher.lost();
+            }
+        }
+        plugin::SHOW_LOG => {
+            if let Some(program) = &s.projects.program {
+                logs::show(program);
+            }
+        }
+        plugin::COLLECT_LOGS => {
+            if let Some(program) = &s.projects.program {
+                match &s.project {
+                    Some(project) => logs::collect(program, &project.registry),
+                    None => logs::collect(program, &program.process().registry),
+                }
+            }
+        }
+        plugin::CLOSE_ALL | plugin::CLOSE_OTHERS => {
+            if let Some(program) = &s.projects.program {
+                let but = (command == plugin::CLOSE_OTHERS).then_some(s.projects.key.as_str());
+                program.close_all(but);
+            }
+        }
         plugin::NEXT_PROJECT | plugin::PREVIOUS_PROJECT => {
             if let Some(program) = &s.projects.program {
                 let by = if command == plugin::NEXT_PROJECT {
@@ -763,6 +800,7 @@ pub fn before_closing(s: &State) {
 
 /// The window closed: its project ends, and the set keeps how it was left (REL-3).
 pub fn closed(s: &mut State) {
+    s.projects.visits.clear();
     if let Some(program) = s.projects.program.clone() {
         deposit(s, &program);
         program.closed(&s.projects.key);
@@ -771,6 +809,7 @@ pub fn closed(s: &mut State) {
     if !rune::quitting()
         && let Some(project) = s.project.take()
     {
+        crate::tool_windows::closes(&s.tool_windows);
         if s.projects.program.is_none()
             && let Some(behind) = &s.program
         {
@@ -822,6 +861,16 @@ pub(crate) fn stays(s: &State) {
     }
 }
 
+/// Opens what a terminal gave the program of this window, with the places of the carets (U20); without any path the
+/// window nearest to the front comes to the front.
+pub fn open_from_outside(s: &State, all: Vec<Outside>) {
+    match &s.projects.program {
+        Some(program) if all.is_empty() => program.reopen(),
+        Some(program) => program.open_from_outside(all),
+        None => {}
+    }
+}
+
 /// The system opens files with the program.
 pub fn opened_by_the_system(s: &mut State, paths: &[std::path::PathBuf]) {
     if let Some(program) = &s.projects.program {
@@ -829,10 +878,32 @@ pub fn opened_by_the_system(s: &mut State, paths: &[std::path::PathBuf]) {
     }
 }
 
+/// Files and directories of another program were dropped on the window (U21): a directory opens as a project, a file in
+/// this window when no open project has it.
+pub fn dropped(s: &State, paths: &[std::path::PathBuf]) {
+    let Some(program) = &s.projects.program else {
+        return;
+    };
+    let own = s.project.as_ref().map(|project| project.root.clone());
+    let paths = paths.iter().map(|path| Outside {
+        near: own.clone(),
+        ..Outside::single(path.clone())
+    });
+    program.open_from_outside(paths.collect());
+}
+
+/// The same on an editor, which takes the files itself: the directories open as projects.
+pub fn dropped_on_an_editor(s: &State, paths: &[std::path::PathBuf]) {
+    if let Some(program) = &s.projects.program {
+        program.open_directories_among(paths);
+    }
+}
+
 /// The scene of the window without a project, over the project of `--scene`.
 pub(super) fn scene_welcome(s: &mut State) {
     s.project = None;
     s.projects.kind = WindowKind::Welcome;
+    switcher::scene_of_the_window(s);
 }
 
 /// The scene of a project whose directory cannot be reached.

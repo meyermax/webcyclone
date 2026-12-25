@@ -13,8 +13,27 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 10] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, SPLITS, TABS, SOURCE,
+pub(super) const PARTS: [Part; 20] = [
+    COMPLETION,
+    FIND,
+    CARETS,
+    TYPING,
+    CODE_VIEW,
+    KINDS,
+    MENU,
+    REFACTOR,
+    SPLITS,
+    TABS,
+    PROBLEMS,
+    SOURCE,
+    RECENT,
+    SCHEMES,
+    SCRATCHES,
+    LOCAL_HISTORY,
+    TOOL_WINDOWS,
+    ROWS,
+    MOUSE,
+    WAY,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -22,7 +41,7 @@ pub(super) const PARTS: [Part; 10] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 10] = [
+pub(super) const CLASHES: [Clashes; 14] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -30,10 +49,112 @@ pub(super) const CLASHES: [Clashes; 10] = [
     CODE_VIEW_CLASHES,
     KINDS_CLASHES,
     MENU_CLASHES,
+    REFACTOR_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
+    PROBLEMS_CLASHES,
     SOURCE_CLASHES,
+    RECENT_CLASHES,
+    LOCAL_HISTORY_CLASHES,
 ];
+
+/// What the mouse does (U46, docs/decisions/0191).
+const MOUSE: Part = Part {
+    commands: &[],
+    macos: &[
+        "cmd-click editor.go-to-declaration",
+        "alt-cmd-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+    windows_linux: &[
+        "ctrl-click editor.go-to-declaration",
+        "ctrl-alt-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+};
+
+/// The navigation bar (U38, docs/decisions/0191).
+const WAY: Part = Part {
+    commands: &["ui.navigation-bar"],
+    macos: &["cmd-up ui.navigation-bar"],
+    windows_linux: &["alt-home ui.navigation-bar"],
+};
+
+/// The trees and the lists of the tool windows (U6, U9, U35, docs/decisions/0189).
+const ROWS: Part = Part {
+    commands: &[
+        "editor.new-in-project",
+        "editor.open-file-path",
+        "editor.speed-search",
+    ],
+    macos: &[
+        "alt-cmd-f12 editor.open-file-path",
+        "cmd-n editor.new-in-project",
+        "cmd-f editor.speed-search",
+    ],
+    windows_linux: &[
+        "ctrl-alt-f12 editor.open-file-path",
+        "alt-insert editor.new-in-project",
+        "ctrl-f editor.speed-search",
+    ],
+};
+
+/// The schemes and the zoom of the window (U43, docs/decisions/0192).
+const SCHEMES: Part = Part {
+    commands: &[
+        "ui.quick-switch-scheme",
+        "ui.zoom-in",
+        "ui.zoom-out",
+        "ui.zoom-reset",
+    ],
+    macos: &[
+        "ctrl-` ui.quick-switch-scheme",
+        "ctrl-alt-= ui.zoom-in",
+        "ctrl-alt-- ui.zoom-out",
+        "ctrl-alt-0 ui.zoom-reset",
+    ],
+    windows_linux: &[
+        "ctrl-` ui.quick-switch-scheme",
+        "alt-shift-= ui.zoom-in",
+        "alt-shift-- ui.zoom-out",
+        "alt-shift-0 ui.zoom-reset",
+    ],
+};
+
+/// The scratch files (U47, docs/decisions/0193).
+const SCRATCHES: Part = Part {
+    commands: &["scratches.new"],
+    macos: &["cmd-shift-n scratches.new"],
+    windows_linux: &["ctrl-alt-shift-insert scratches.new"],
+};
+
+/// The local history (U18, docs/decisions/0193).
+const LOCAL_HISTORY: Part = Part {
+    commands: &["local-history.show-project"],
+    macos: &["alt-shift-c local-history.show-project"],
+    windows_linux: &["alt-shift-c local-history.show-project"],
+};
+
+/// The local history.
+const LOCAL_HISTORY_CLASHES: Clashes = &[
+    // Show Project History (U18, docs/decisions/0193).
+    (Platform::Macos, "alt-shift-c Typing"),
+];
+
+/// The tool windows (U3, docs/decisions/0188).
+const TOOL_WINDOWS: Part = Part {
+    commands: &["ui.maximize-tool-window", "ui.restore-layout"],
+    macos: &[
+        "cmd-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
+    windows_linux: &[
+        "ctrl-shift-' ui.maximize-tool-window",
+        "shift-f12 ui.restore-layout",
+    ],
+};
 
 /// The part `completion`.
 const COMPLETION_CLASHES: Clashes = &[
@@ -68,6 +189,8 @@ const TYPING_CLASHES: Clashes = &[
 
 /// The part `code_view`.
 const CODE_VIEW_CLASHES: Clashes = &[
+    // Quick Definition (N4, docs/decisions/0186).
+    (Platform::Macos, "alt-space Typing"),
     // Next and Previous Highlighted Usage (E16, docs/decisions/0180).
     (Platform::Linux, "ctrl-alt-down System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-up System(SwitchDesktop)"),
@@ -89,11 +212,31 @@ const SPLITS_CLASHES: Clashes = &[
     (Platform::Macos, "alt-shift-tab Typing"),
 ];
 
+/// The part `refactor`.
+const REFACTOR_CLASHES: Clashes = &[
+    // Extract Method (N47, docs/decisions/0187): the system minimizes windows with it where nothing else takes it.
+    (Platform::Macos, "alt-cmd-m System(Minimize)"),
+];
+
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
 
+/// The part `problems`.
+const PROBLEMS_CLASHES: Clashes = &[
+    // Apply the First Quick-Fix (N13, docs/decisions/0184).
+    (Platform::Macos, "alt-shift-enter Typing"),
+];
+
 /// The part `source`.
 const SOURCE_CLASHES: Clashes = &[];
+
+/// Recent places and the search.
+const RECENT_CLASHES: Clashes = &[
+    // The switches of the text of Search Everywhere, while its field has the focus (NV-57, docs/decisions/0185).
+    (Platform::Macos, "alt-c Typing"),
+    (Platform::Macos, "alt-w Typing"),
+    (Platform::Macos, "alt-x Typing"),
+];
 
 /// The part `completion`.
 const COMPLETION: Part = Part {
@@ -120,18 +263,66 @@ const COMPLETION: Part = Part {
 /// The part `find`.
 const FIND: Part = Part {
     commands: &[
+        "editor.find-close-tab",
+        "editor.find-exclude",
+        "editor.find-group-by-directory",
+        "editor.find-group-by-directory-structure",
+        "editor.find-group-by-file-structure",
+        "editor.find-group-by-module",
+        "editor.find-group-by-usage-type",
         "editor.find-in-selection",
+        "editor.find-include",
         "editor.find-match-case",
         "editor.find-next-word-at-caret",
+        "editor.find-open-at-right",
+        "editor.find-open-source",
         "editor.find-previous-word-at-caret",
         "editor.find-regex",
+        "editor.find-remove",
+        "editor.find-rerun",
+        "editor.find-show-imports",
+        "editor.find-show-reads",
+        "editor.find-show-writes",
+        "editor.find-usages-in-file",
+        "editor.find-usages-settings",
         "editor.find-whole-words",
+        "editor.next-occurrence",
+        "editor.previous-occurrence",
+        "editor.replace-all",
+        "editor.replace-in-files",
+        "editor.replace-match",
     ],
     macos: &[
         "alt-c editor.find-match-case",
         "alt-w editor.find-whole-words",
         "alt-x editor.find-regex",
         "ctrl-alt-e editor.find-in-selection",
+        "cmd-shift-r editor.replace-in-files",
+        "alt-enter editor.replace-match",
+        "alt-shift-enter editor.replace-all",
+        "cmd-r editor.find-rerun",
+        "ctrl-shift-f4 editor.find-close-tab",
+        "backspace editor.find-exclude",
+        "delete editor.find-exclude",
+        "shift-backspace editor.find-include",
+        "shift-delete editor.find-include",
+        "alt-backspace editor.find-remove",
+        "alt-delete editor.find-remove",
+        "f4 editor.find-open-source",
+        "cmd-down editor.find-open-source",
+        "shift-enter editor.find-open-at-right",
+        "ctrl-t editor.find-group-by-usage-type",
+        "ctrl-m editor.find-group-by-module",
+        "ctrl-p editor.find-group-by-directory",
+        "ctrl-d editor.find-group-by-directory-structure",
+        "ctrl-s editor.find-group-by-file-structure",
+        "ctrl-r editor.find-show-reads",
+        "ctrl-w editor.find-show-writes",
+        "ctrl-i editor.find-show-imports",
+        "cmd-f7 editor.find-usages-in-file",
+        "alt-cmd-shift-f7 editor.find-usages-settings",
+        "alt-cmd-down editor.next-occurrence",
+        "alt-cmd-up editor.previous-occurrence",
     ],
     windows_linux: &[
         "alt-c editor.find-match-case",
@@ -140,6 +331,25 @@ const FIND: Part = Part {
         "ctrl-alt-e editor.find-in-selection",
         "ctrl-f3 editor.find-next-word-at-caret",
         "ctrl-shift-f3 editor.find-previous-word-at-caret",
+        "ctrl-shift-r editor.replace-in-files",
+        "alt-enter editor.replace-match",
+        "alt-shift-enter editor.replace-all",
+        "ctrl-f5 editor.find-rerun",
+        "ctrl-shift-f4 editor.find-close-tab",
+        "delete editor.find-exclude",
+        "shift-delete editor.find-include",
+        "alt-delete editor.find-remove",
+        "f4 editor.find-open-source",
+        "shift-enter editor.find-open-at-right",
+        "ctrl-t editor.find-group-by-usage-type",
+        "ctrl-m editor.find-group-by-module",
+        "ctrl-p editor.find-group-by-directory",
+        "ctrl-d editor.find-group-by-directory-structure",
+        "ctrl-r editor.find-show-reads",
+        "ctrl-w editor.find-show-writes",
+        "ctrl-i editor.find-show-imports",
+        "ctrl-f7 editor.find-usages-in-file",
+        "ctrl-alt-shift-f7 editor.find-usages-settings",
     ],
 };
 
@@ -202,13 +412,31 @@ const TYPING: Part = Part {
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
     commands: &[
+        "editor.call-hierarchy",
         "editor.decrease-font-size",
+        "editor.go-to-related-symbol",
+        "editor.go-to-source-definition",
+        "editor.hierarchy-jump-to-source",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
+        "editor.method-hierarchy",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
+        "editor.quick-definition",
+        "editor.quick-definition-of-file",
+        "editor.type-hierarchy",
     ],
     macos: &[
+        "alt-space editor.quick-definition",
+        "cmd-y editor.quick-definition",
+        "alt-space editor.quick-definition-of-file",
+        "cmd-y editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "cmd-shift-h editor.method-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
+        "ctrl-cmd-up editor.go-to-related-symbol",
+        "f4 editor.go-to-source-definition",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
@@ -216,6 +444,14 @@ const CODE_VIEW: Part = Part {
         "ctrl-shift-. editor.increase-font-size",
     ],
     windows_linux: &[
+        "ctrl-shift-i editor.quick-definition",
+        "ctrl-shift-i editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "ctrl-shift-h editor.method-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
+        "ctrl-alt-home editor.go-to-related-symbol",
+        "f4 editor.go-to-source-definition",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
@@ -267,6 +503,49 @@ const MENU: Part = Part {
     ],
 };
 
+/// The part `refactor`.
+const REFACTOR: Part = Part {
+    commands: &[
+        "editor.move-symbol",
+        "editor.refactor-this",
+        "editor.introduce-variable",
+        "editor.introduce-constant",
+        "editor.introduce-field",
+        "editor.introduce-parameter",
+        "editor.extract-method",
+        "editor.copy-to",
+        "editor.safe-delete",
+        "editor.inline",
+        "editor.change-signature",
+    ],
+    macos: &[
+        "f6 editor.move-symbol",
+        "ctrl-t editor.refactor-this",
+        "alt-cmd-v editor.introduce-variable",
+        "alt-cmd-c editor.introduce-constant",
+        "alt-cmd-f editor.introduce-field",
+        "alt-cmd-p editor.introduce-parameter",
+        "alt-cmd-m editor.extract-method",
+        "f5 editor.copy-to",
+        "cmd-delete editor.safe-delete",
+        "alt-cmd-n editor.inline",
+        "cmd-f6 editor.change-signature",
+    ],
+    windows_linux: &[
+        "f6 editor.move-symbol",
+        "ctrl-alt-shift-t editor.refactor-this",
+        "ctrl-alt-v editor.introduce-variable",
+        "ctrl-alt-c editor.introduce-constant",
+        "ctrl-alt-f editor.introduce-field",
+        "ctrl-alt-p editor.introduce-parameter",
+        "ctrl-alt-m editor.extract-method",
+        "f5 editor.copy-to",
+        "alt-delete editor.safe-delete",
+        "ctrl-alt-n editor.inline",
+        "ctrl-f6 editor.change-signature",
+    ],
+};
+
 /// The part `splits`.
 const SPLITS: Part = Part {
     // They are the window's, and the test of the default keymaps has them there.
@@ -282,9 +561,155 @@ const TABS: Part = Part {
     windows_linux: &[],
 };
 
+/// The part `problems`.
+const PROBLEMS: Part = Part {
+    commands: &["editor.apply-first-fix"],
+    macos: &[
+        "alt-enter editor.show-problem-fixes",
+        "cmd-c editor.copy-problems",
+        "alt-shift-enter editor.apply-first-fix",
+    ],
+    windows_linux: &[
+        "alt-enter editor.show-problem-fixes",
+        "ctrl-c editor.copy-problems",
+        "alt-shift-enter editor.apply-first-fix",
+    ],
+};
+
 /// The part `source`.
 const SOURCE: Part = Part {
-    commands: &[],
-    macos: &[],
-    windows_linux: &[],
+    commands: &[
+        "editor.generate",
+        "editor.go-to-test",
+        "editor.implement-members",
+        "editor.override-methods",
+        "editor.reformat-file",
+    ],
+    macos: &[
+        "alt-cmd-shift-l editor.reformat-file",
+        "cmd-shift-t editor.go-to-test",
+        "cmd-n editor.generate",
+        "ctrl-i editor.implement-members",
+        "ctrl-o editor.override-methods",
+    ],
+    windows_linux: &[
+        "ctrl-alt-shift-l editor.reformat-file",
+        "ctrl-shift-t editor.go-to-test",
+        "alt-insert editor.generate",
+        "ctrl-i editor.implement-members",
+        "ctrl-o editor.override-methods",
+    ],
+};
+
+/// Recent places and the search (docs/decisions/0185): no part of the editors, but a list of its own all the same.
+const RECENT: Part = Part {
+    commands: &[
+        "ui.go-to-class",
+        "ui.go-to-text",
+        "ui.search-match-case",
+        "ui.search-words",
+        "ui.search-regex",
+        "navigation.recent-locations",
+        "navigation.select-in",
+        "navigation.next-method",
+        "navigation.previous-method",
+        "navigation.last-edit-location",
+        "navigation.next-edit-location",
+        "bookmarks.toggle",
+        "bookmarks.toggle-with-mnemonic",
+        "bookmarks.show",
+        "bookmarks.toggle-window",
+        "bookmarks.toggle-0",
+        "bookmarks.go-to-0",
+        "bookmarks.toggle-1",
+        "bookmarks.go-to-1",
+        "bookmarks.toggle-2",
+        "bookmarks.go-to-2",
+        "bookmarks.toggle-3",
+        "bookmarks.go-to-3",
+        "bookmarks.toggle-4",
+        "bookmarks.go-to-4",
+        "bookmarks.toggle-5",
+        "bookmarks.go-to-5",
+        "bookmarks.toggle-6",
+        "bookmarks.go-to-6",
+        "bookmarks.toggle-7",
+        "bookmarks.go-to-7",
+        "bookmarks.toggle-8",
+        "bookmarks.go-to-8",
+        "bookmarks.toggle-9",
+        "bookmarks.go-to-9",
+    ],
+    macos: &[
+        "cmd-o ui.go-to-class",
+        "alt-cmd-shift-e ui.go-to-text",
+        "alt-c ui.search-match-case",
+        "alt-w ui.search-words",
+        "alt-x ui.search-regex",
+        "cmd-shift-e navigation.recent-locations",
+        "alt-f1 navigation.select-in",
+        "ctrl-shift-down navigation.next-method",
+        "ctrl-shift-up navigation.previous-method",
+        "cmd-shift-backspace navigation.last-edit-location",
+        "f3 bookmarks.toggle",
+        "alt-f3 bookmarks.toggle-with-mnemonic",
+        "cmd-f3 bookmarks.show",
+        "cmd-2 bookmarks.toggle-window",
+        "ctrl-shift-0 bookmarks.toggle-0",
+        "ctrl-0 bookmarks.go-to-0",
+        "ctrl-shift-1 bookmarks.toggle-1",
+        "ctrl-1 bookmarks.go-to-1",
+        "ctrl-shift-2 bookmarks.toggle-2",
+        "ctrl-2 bookmarks.go-to-2",
+        "ctrl-shift-3 bookmarks.toggle-3",
+        "ctrl-3 bookmarks.go-to-3",
+        "ctrl-shift-4 bookmarks.toggle-4",
+        "ctrl-4 bookmarks.go-to-4",
+        "ctrl-shift-5 bookmarks.toggle-5",
+        "ctrl-5 bookmarks.go-to-5",
+        "ctrl-shift-6 bookmarks.toggle-6",
+        "ctrl-6 bookmarks.go-to-6",
+        "ctrl-shift-7 bookmarks.toggle-7",
+        "ctrl-7 bookmarks.go-to-7",
+        "ctrl-shift-8 bookmarks.toggle-8",
+        "ctrl-8 bookmarks.go-to-8",
+        "ctrl-shift-9 bookmarks.toggle-9",
+        "ctrl-9 bookmarks.go-to-9",
+    ],
+    windows_linux: &[
+        "ctrl-n ui.go-to-class",
+        "ctrl-alt-shift-e ui.go-to-text",
+        "alt-c ui.search-match-case",
+        "alt-w ui.search-words",
+        "alt-x ui.search-regex",
+        "ctrl-shift-e navigation.recent-locations",
+        "alt-f1 navigation.select-in",
+        "alt-down navigation.next-method",
+        "alt-up navigation.previous-method",
+        "ctrl-shift-backspace navigation.last-edit-location",
+        "f11 bookmarks.toggle",
+        "ctrl-f11 bookmarks.toggle-with-mnemonic",
+        "shift-f11 bookmarks.show",
+        "alt-2 bookmarks.toggle-window",
+        "ctrl-shift-0 bookmarks.toggle-0",
+        "ctrl-0 bookmarks.go-to-0",
+        "ctrl-shift-1 bookmarks.toggle-1",
+        "ctrl-1 bookmarks.go-to-1",
+        "ctrl-shift-2 bookmarks.toggle-2",
+        "ctrl-2 bookmarks.go-to-2",
+        "ctrl-shift-3 bookmarks.toggle-3",
+        "ctrl-3 bookmarks.go-to-3",
+        "ctrl-shift-4 bookmarks.toggle-4",
+        "ctrl-4 bookmarks.go-to-4",
+        "ctrl-shift-5 bookmarks.toggle-5",
+        "ctrl-5 bookmarks.go-to-5",
+        "ctrl-shift-6 bookmarks.toggle-6",
+        "ctrl-6 bookmarks.go-to-6",
+        "ctrl-shift-7 bookmarks.toggle-7",
+        "ctrl-7 bookmarks.go-to-7",
+        "ctrl-shift-8 bookmarks.toggle-8",
+        "ctrl-8 bookmarks.go-to-8",
+        "ctrl-shift-9 bookmarks.toggle-9",
+        "ctrl-9 bookmarks.go-to-9",
+    ],
 };

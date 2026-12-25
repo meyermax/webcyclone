@@ -5,11 +5,15 @@
 //! - `git.show-diff`: the tab of the working file against HEAD, of the file `path` or else of the one in the
 //!   active editor; with `line`, at the group there. It is the `diff-command` of the provider too: "Show
 //!   Diff" of the panel of a change on the margin.
+//! - `git.compare-files`: the tab of two files, `old` and `new`; no repository is needed.
+//! - `git.compare-text`: the tab of a text, `text`, that the person reads about as `title`, against the file `path` or
+//!   against another text, `new-text` with `new-title`.
 //! - `git.next-difference`, `git.previous-difference`, `git.toggle-diff-layout`, `git.revert-difference`:
 //!   where the focus is in a tab of a difference (`view == git.diff`);
 //! - `git.diff-jump-to-source`, `git.diff-collapse-unchanged` there too, `git.diff-previous-file` and
 //!   `git.diff-next-file` in a tab opened from a list that has a file before or after the shown one (UI-28,
-//!   docs/decisions/0154).
+//!   docs/decisions/0154);
+//! - `git.diff-by-lines` in a tab of a commit: a flag for each line of the groups (G5, docs/decisions/0196).
 
 use std::sync::atomic::Ordering;
 
@@ -22,14 +26,13 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     listeners::DocumentListener,
     manifest::Contribution,
-    menus::{Menu, MenuItem},
     native_views::EditorView,
     notifications::Notification,
     storage::Store,
     values::{Value, ValueKind},
 };
 
-use super::DiffKey;
+use super::{DiffKey, compare, texts::Given, three};
 use crate::Git;
 
 /// The key of the layout of the differences in the global store of the plugin, and its values.
@@ -40,16 +43,34 @@ const UNIFIED: &str = "unified";
 pub const DIFF_UNCHANGED: &str = "diff.unchanged";
 const COLLAPSED: &str = "collapsed";
 const EXPANDED: &str = "expanded";
+/// The key of the flags of the lines in the same store, and its values (G5).
+pub const DIFF_INCLUDES: &str = "diff.includes";
+const LINES: &str = "lines";
+const CHUNKS: &str = "chunks";
 
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
 pub const SHOW_DIFF: &str = "git.show-diff";
-/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147): the same as
-/// Show Diff with the path of the row.
+/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147;
+/// `crate::files`): the same as Show Diff with the path of the row.
 pub const SHOW_FILE_DIFF: &str = "git.show-file-diff";
 /// The window Project, and its key of the core for what its selected row is (docs/decisions/0147).
 const ON_A_FILE_OF_THE_PROJECT: &str =
     "tool-window == project-tree.project && project-element == file";
+/// How two files of the disk differ, in a repository or not (U49, docs/decisions/0190): what `webcyclone diff` of a
+/// terminal opens.
+pub const COMPARE_FILES: &str = "git.compare-files";
+const OLD: &str = "old";
+const NEW: &str = "new";
+/// How a text that is in no file differs from a file or from another text (U48, docs/decisions/0193): what the disk has
+/// while the editor has something else, the clipboard, an earlier version.
+pub const COMPARE_TEXT: &str = "git.compare-text";
+const TEXT: &str = "text";
+const TITLE: &str = "title";
+const NEW_TEXT: &str = "new-text";
+const NEW_TITLE: &str = "new-title";
+/// The language of two texts, as `documents.wit` names it.
+const LANGUAGE: &str = "language";
 pub const NEXT_DIFFERENCE: &str = "git.next-difference";
 pub const PREVIOUS_DIFFERENCE: &str = "git.previous-difference";
 pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
@@ -59,6 +80,10 @@ pub const JUMP_TO_SOURCE: &str = "git.diff-jump-to-source";
 pub const PREVIOUS_FILE: &str = "git.diff-previous-file";
 pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
+/// Split Chunks into Smaller Parts (G5).
+pub const BY_LINES: &str = "git.diff-by-lines";
+/// The key a tab of a commit puts into its key context.
+pub const OF_A_COMMIT: &str = "git-diff-of-commit";
 /// The keys a tab of a difference opened from a list puts into its key context while there is a file before, or
 /// after, the one it shows.
 pub const HAS_PREVIOUS_FILE: &str = "git-diff-previous-file";
@@ -71,9 +96,12 @@ const NO_REPOSITORY: &str = "git.no-repository-diff";
 
 /// The condition of the commands of a tab of a difference.
 const IN_A_DIFF: &str = "view == git.diff";
+/// Of two sides or of three (`three.rs`).
+const IN_ANY_DIFF: &str = "view == git.diff || view == git.three-sides";
 /// With a file before the one shown, or after it.
 const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
+const IN_A_TAB_OF_A_COMMIT: &str = "view == git.diff && git-diff-of-commit";
 
 /// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
 const PATH: &str = "path";
@@ -111,19 +139,40 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             )
         }
         .into(),
-        // Its group comes after the ones of the window Project (crates/builtin/project_tree/src/menu.rs).
-        MenuItem {
-            command: SHOW_FILE_DIFF.into(),
-            menu: Menu::ToolWindow("project-tree.project".into()),
-            group: 70,
-            order: 0,
+        Command {
+            parameters: [OLD, NEW]
+                .map(|name| Parameter {
+                    required: true,
+                    ..optional(name, ValueKind::Text)
+                })
+                .into(),
+            ..command(COMPARE_FILES, "commands.compare-files", None)
         }
         .into(),
-        command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_A_DIFF)).into(),
+        Command {
+            parameters: [TEXT, TITLE]
+                .map(|name| Parameter {
+                    required: true,
+                    ..optional(name, ValueKind::Text)
+                })
+                .into_iter()
+                .chain(
+                    [PATH, NEW_TEXT, NEW_TITLE, LANGUAGE].map(|it| optional(it, ValueKind::Text)),
+                )
+                .collect(),
+            ..command(COMPARE_TEXT, "commands.compare-text", None)
+        }
+        .into(),
+        command(
+            NEXT_DIFFERENCE,
+            "commands.next-difference",
+            Some(IN_ANY_DIFF),
+        )
+        .into(),
         command(
             PREVIOUS_DIFFERENCE,
             "commands.previous-difference",
-            Some(IN_A_DIFF),
+            Some(IN_ANY_DIFF),
         )
         .into(),
         command(
@@ -156,6 +205,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             COLLAPSE_UNCHANGED,
             "commands.diff-collapse-unchanged",
             Some(IN_A_DIFF),
+        )
+        .into(),
+        command(
+            BY_LINES,
+            "commands.diff-by-lines",
+            Some(IN_A_TAB_OF_A_COMMIT),
         )
         .into(),
         // An open difference reads its document again when it changes: every language.
@@ -234,6 +289,26 @@ impl Git {
             .set(Store::Global, DIFF_UNCHANGED.into(), Some(unchanged.into()));
     }
 
+    /// Whether the lines of a tab of a commit have a flag each, as the layout is kept (G5): not when nothing was chosen.
+    pub fn diffs_are_by_lines(&self) -> bool {
+        match self.host.storage.get(Store::Global, DIFF_INCLUDES.into()) {
+            Ok(Some(includes)) => includes == LINES,
+            Ok(None) => false,
+            Err(_) => self.by_lines.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Split Chunks into Smaller Parts was turned on or off: for this run and the next ones.
+    pub fn set_diffs_by_lines(&self, by_lines: bool) {
+        self.by_lines.store(by_lines, Ordering::SeqCst);
+        let includes = match by_lines {
+            true => LINES,
+            false => CHUNKS,
+        };
+        let storage = &self.host.storage;
+        let _ = storage.set(Store::Global, DIFF_INCLUDES.into(), Some(includes.into()));
+    }
+
     /// The switch chose: for this run and the next ones.
     pub fn set_diffs_split(&self, split: bool) {
         self.split.store(split, Ordering::SeqCst);
@@ -275,9 +350,42 @@ impl Git {
         self.open_diff(&key, true)
     }
 
+    async fn compare_files(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let file = |name| match argument(&args, name) {
+            Some(Value::Text(path)) => path.as_str(),
+            // The core checks the arguments of a command.
+            _ => "",
+        };
+        let old = self.in_project(file(OLD)).await;
+        let new = self.in_project(file(NEW)).await;
+        self.open_diff(&DiffKey::files(old, new), true)
+    }
+
+    async fn compare_text(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let given = |name| match argument(&args, name) {
+            Some(Value::Text(text)) => Some(text.as_str()),
+            _ => None,
+        };
+        let title = given(TITLE).unwrap_or_default();
+        let (key, new) = match (given(PATH), given(NEW_TEXT)) {
+            (Some(path), _) => (DiffKey::text(title, self.in_project(path).await), None),
+            (None, Some(new)) => {
+                let new_title = given(NEW_TITLE).unwrap_or_default();
+                (DiffKey::texts(title, new_title), Some(new.into()))
+            }
+            (None, None) => return Err(nothing_to_compare()),
+        };
+        let texts = Given {
+            old: Some(given(TEXT).unwrap_or_default().into()),
+            new,
+            language: given(LANGUAGE).unwrap_or("plaintext").into(),
+        };
+        self.show_given(key, texts)
+    }
+
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
-    async fn in_project(&self, path: &str) -> String {
+    pub(crate) async fn in_project(&self, path: &str) -> String {
         if !path.starts_with('/') {
             return path.to_owned();
         }
@@ -289,7 +397,7 @@ impl Git {
     }
 }
 
-fn argument<'a>(args: &'a [Argument], name: &str) -> Option<&'a Value> {
+pub(super) fn argument<'a>(args: &'a [Argument], name: &str) -> Option<&'a Value> {
     let mut args = args.iter();
     args.find(|argument| argument.name == name)
         .map(|argument| &argument.value)
@@ -305,6 +413,8 @@ impl Git {
     ) -> Option<Result<(), ApiError>> {
         Some(match command {
             SHOW_DIFF => self.show_diff(args).await,
+            COMPARE_FILES => self.compare_files(args).await,
+            COMPARE_TEXT => self.compare_text(args).await,
             SHOW_FILE_DIFF => {
                 // Without a row there is no file of the tree.
                 let Some(Value::Text(path)) = argument(&args, "element").cloned() else {
@@ -313,15 +423,34 @@ impl Git {
                 self.show_diff(vec![Argument::new(PATH, path)]).await
             }
             // What a tab does, when another plugin runs it: the window of the tab does it.
-            NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
-            | JUMP_TO_SOURCE | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED => {
-                match &self.main_thread {
-                    Some(main_thread) => main_thread.run(command.to_owned(), args).await,
-                    None => Err(no_views(command)),
-                }
-            }
-            _ => return None,
+            NEXT_DIFFERENCE
+            | PREVIOUS_DIFFERENCE
+            | TOGGLE_DIFF_LAYOUT
+            | REVERT_DIFFERENCE
+            | JUMP_TO_SOURCE
+            | PREVIOUS_FILE
+            | NEXT_FILE
+            | COLLAPSE_UNCHANGED
+            | BY_LINES
+            | compare::SWAP_SIDES
+            | three::THREE_SIDES
+            | compare::PASTE => match &self.main_thread {
+                Some(main_thread) => main_thread.run(command.to_owned(), args).await,
+                None => Err(no_views(command)),
+            },
+            _ => return self.compare_command(command, &args).await,
         })
+    }
+}
+
+fn nothing_to_compare() -> ApiError {
+    ApiError {
+        code: "commands.invalid-arguments".into(),
+        place: format!("command {COMPARE_TEXT}"),
+        message: "nothing is given to compare the text with".into(),
+        expected: format!("`{PATH}`, a file, or `{NEW_TEXT}`, another text"),
+        fix: format!("give `{PATH}` or `{NEW_TEXT}`"),
+        source: None,
     }
 }
 

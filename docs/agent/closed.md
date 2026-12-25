@@ -47,18 +47,51 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.stop-recording` | is the command Stop Recording of a person | call recording.stop |
 | `agent.start-claude-code` | starts Claude Code, a program, in a tab of the terminal: an agent would start another agent | you are connected already; ask the person if another session is needed |
 | `app.download-rust-compiler` | asks the person to allow the download of the compiler of Rust, which only a person allows | ask the person to allow the download of the compiler of Rust in WebCyclone |
+| `app.create-launcher` | puts the command `webcyclone` into a directory where the shell of the person looks for programs | ask the person to choose Create Command-Line Launcher in WebCyclone |
 | `plugins.port` | is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port | call the method plugins.port: you get the task, and its change rolls back |
 | `app.port-plugin` | begins the port of a plugin for the person and starts Claude Code with its task in the terminal | call the method plugins.port: you get the task, and its change rolls back |
 | `plugins.turn-on-rust` | is the button Turn On the Rust Version of the window Plugins: what it writes into the folder is the person's | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
 | `app.port-activate-plugin` | turns the version in Rust of a plugin on for the person, who is told what became of it | call the method plugins.port-activate: it answers what the gate found, and its change rolls back |
 | `editor.move-file` | moves or renames a file or a directory of the project, which only a person decides | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
+| `editor.rename-symbol` | gives what the code declares another name in all the project, as the dialog Rename of a person says | edit the files yourself |
+| `editor.rename-file` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
+| `editor.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
+| `editor.do-refactor` | is the button of the preview of a refactoring that a person looks at | edit the files yourself |
+| `editor.cancel-refactoring` | is the button of the preview of a refactoring that a person looks at | leave the preview to the person |
 | `editor.delete-file` | asks the person whether to move a file or a directory of the project to the Trash | ask the person to delete it in the window Project |
+| `scratches.rename-as` | gives a scratch file of the person another name | ask the person to do it in WebCyclone |
+| `scratches.move-as` | makes a scratch file of the person a file of the project | ask the person to do it in WebCyclone |
+| `scratches.delete` | asks the person whether to move a scratch file to the Trash | ask the person to do it in WebCyclone |
+| `file-templates.delete` | asks the person whether to move a template of theirs to the Trash | ask the person to do it in WebCyclone |
+| `local-history.revert` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.undo-change` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.do-revert` | is the button of a question to the person | ask the person to do it in WebCyclone |
+| `local-history.clear` | asks the person whether to delete what the files were | ask the person to do it in WebCyclone |
+| `local-history.do-clear` | is the button of a question to the person | ask the person to do it in WebCyclone |
+| `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
+| `navigation.structure-safe-delete` | asks the person whether to delete the symbol of a row | edit the files yourself |
+| `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
+| `editor.delete-symbol` | deletes what the code declares, as the dialog Safe Delete of a person says | edit the files yourself |
+| `editor.change-export` | makes a default export a named one or back in all the project, as Refactor This of a person says | edit the files yourself |
+| `editor.change-parameters` | makes one object of the parameters of a function in all of its calls, as Refactor This of a person says | edit the files yourself |
+| `editor.change-function` | gives a function another signature and its calls other arguments, as the dialog Change Signature of a person says | edit the files yourself |
+| `editor.extract-class-interface` | extracts an interface of a class and puts it where the class stood in all the project, as the dialog Extract Interface of a person says | edit the files yourself |
+| `editor.move-declarations` | moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says | edit the files yourself |
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
 | `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
 | `project-tree.paste-as` | is the answer of the field of a name of Paste | editor.copy-file copies a file to a new path |
+| `editor.paste-files` | copies the files that the person has on the clipboard into the project, from any place of the disk | editor.copy-file copies a file of the project to a new path |
+| `editor.paste-file-as` | is the answer of the field of a name of Paste, for a file of any place of the disk | editor.copy-file copies a file of the project to a new path |
 | `project-tree.rename` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
-| `project-tree.rename-to` | is the answer of the field of Rename…: it renames a file or a directory of the project | ask the person to rename it in the window Project |
+| `project-tree.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
+| `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
+| `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
+| `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
+| `editor.open-on-hosting` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-external-editor` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.toggle-read-only` | changes whether a file may be written | ask the person to do it in WebCyclone |
 
@@ -74,10 +107,18 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.analyze-stack-trace` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.compare-with-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path-from-content-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -85,6 +126,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.copy-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path-or-reference` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-problems` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 
 ### A window where a person chooses, types or confirms: `dialogs.not-asked`
 
@@ -92,25 +134,122 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 | Command | What it does | What to do instead |
 | --- | --- | --- |
+| `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
+| `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
+| `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
+| `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
+| `terminal.rename-tab` | opens a field where a person types | terminal.rename-tab-to with `text`, the name |
+| `terminal.complete` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
+| `terminal.new-predefined-session` | opens a list where a person chooses | run the program yourself, or ask the person for what needs a terminal |
+| `terminal.start-ssh-session` | opens a field where a person types | run the program yourself, or ask the person for what needs a terminal |
 | `ui.find-action` | opens a list where a person chooses | find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute |
 | `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one. To see what a search source of a third-party plugin gives Search Everywhere, and what each result opens, call search.results |
 | `ui.go-to-file` | opens a field where a person types | editor.open-file with `path` opens a file |
+| `ui.go-to-class` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
 | `ui.go-to-symbol` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
+| `ui.go-to-text` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
 | `ui.find-in-files` | opens a field where a person types | read the files of the project yourself. To see what a search source of a third-party plugin of the kind `text` gives Find in Files, call search.results with its options |
 | `navigation.recent-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
+| `navigation.recently-changed-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
+| `navigation.recent-locations` | opens a list where a person chooses | read the files yourself; editor.open-file with `line` opens one at a place |
 | `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
+| `navigation.structure-view-options` | opens a list where a person chooses | read the file yourself: the menu sorts what a person sees in the window Structure |
+| `navigation.structure-rename` | opens a field where a person types the new name | edit the files yourself |
+| `navigation.structure-refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
+| `navigation.structure-toggle-bookmark` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
+| `bookmarks.show` | opens a list where a person chooses | editor.open-file with `line` opens a file at a place |
+| `bookmarks.toggle-with-mnemonic` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `bookmarks.move-to` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `bookmarks.edit-description` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.new-list` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.toggle` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-row` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-0` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-1` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-2` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-3` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-4` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-5` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-6` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-7` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-8` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-9` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.delete` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.make-default` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.move-up` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.move-down` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.sort` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.group-by-file` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.describe-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.add-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.rename-list-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
+| `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `scratches.rename` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `scratches.move-to-project` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.new-file` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
+| `file-templates.ask-name` | opens a field where a person types | write a file where you need it and show it with editor.open-file |
+| `file-templates.make` | opens a field where a person types | write a file where you need it and show it with editor.open-file |
+| `file-templates.show` | opens a list where a person chooses | editor.open-file opens a file by its path |
+| `file-templates.new-template` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.save-file` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `file-templates.save-as` | makes a template of the person | ask the person to do it in WebCyclone |
+| `local-history.put-label` | opens a field where a person types | local-history.put-label-as takes the name of the moment |
+| `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
+| `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
+| `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
 | `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-all-projects` | closes every project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-other-projects` | closes the other projects, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `ui.status-bar-widgets` | opens a list where a person chooses | settings.set of `ui.hidden-status-widgets` |
+| `ui.quick-switch-scheme` | opens a list where a person chooses | ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window |
 | `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |
+| `ui.export-settings` | asks the person where the file with their settings goes | settings.list |
+| `ui.import-settings` | asks the person for a file with settings, which take the place of theirs | settings.set |
+| `ui.import-vscode-settings` | asks the person which settings of VS Code they want here | settings.set |
+| `ui.restore-default-settings` | asks the person before their settings go back to the standard | settings.reset |
 | `ui.open-settings-file` | opens the settings file of the user in the editor for a person, making it if there is none | settings.set, or edit the file yourself and call changes.commit |
 | `ui.open-keymap-file` | opens the keymap file of the user in the editor for a person, making it if there is none | keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit |
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
+| `editor.open-file-path` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `editor.new-in-project` | opens a list where a person chooses | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-directory` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-typescript` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-tsx` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-javascript` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-html` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-stylesheet` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `project-tree.new-json` | opens a field where a person types | editor.create-file with `path` makes a file, editor.create-directory a directory |
+| `editor.file-nesting` | opens the window Settings for a person | settings.set of `project-tree.file-nesting` and `project-tree.nesting-rules` |
+| `editor.speed-search` | opens a field where a person types | tool-windows.content reads the rows of a tool window |
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
+| `editor.refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
+| `editor.introduce-variable` | asks which expression gets a name, which a person types | edit the file yourself |
+| `editor.introduce-constant` | asks which expression becomes a constant, whose name a person types | edit the file yourself |
+| `editor.introduce-field` | asks which expression becomes a field, whose name a person types | edit the file yourself |
+| `editor.introduce-parameter` | asks which expression becomes a parameter, whose name a person types | edit the file yourself |
+| `editor.extract-method` | asks where the selected code goes, and a person types the name of the function | edit the file yourself |
+| `editor.extract-type-alias` | asks which type gets a name, which a person types | edit the file yourself |
+| `editor.extract-interface` | asks which members an interface has, and a person types its name | edit the file yourself |
+| `editor.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
+| `project-tree.copy-to` | asks the person for the name and the directory of a copy | editor.copy-file with `path` and `to` |
+| `editor.inline` | asks which of the usages get the value of the name at the caret | edit the file yourself |
+| `editor.change-signature` | asks for the name, the type and the parameters of the function at the caret | edit the files yourself |
+| `editor.update-usages` | asks what the calls give for the parameters that were written into a function | edit the files yourself |
+| `editor.move-symbol` | asks where what the file declares at the caret goes, or the file itself | edit the files yourself; editor.copy-file copies a file to a new path |
 | `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
 | `editor.complete` | opens a list where a person chooses | edit the file yourself |
 | `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |
@@ -120,6 +259,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
+| `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
+| `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |
@@ -129,29 +270,67 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
 | `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
+| `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |
+| `git.push-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-rebase` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
 | `editor.replace-match` | replaces what a person typed in the panel of the search | edit the file yourself |
 | `editor.replace-all` | replaces what a person typed in the panel of the search | edit the file yourself |
+| `editor.replace-in-files` | opens a field where a person types | edit the files yourself |
+| `editor.find-replace-all` | replaces what a person typed in the panel of the search | edit the files yourself |
+| `editor.find-replace-selected` | replaces what a person typed in the panel of the search | edit the files yourself |
+| `editor.find-show-tabs` | opens a list where a person chooses | search yourself |
+| `editor.recent-find-usages` | opens a list where a person chooses | search yourself |
+| `editor.find-usages-settings` | opens a list where a person chooses | search yourself |
 | `editor.surround-with` | opens a list where a person chooses | write the code around it into the file |
 | `editor.unwrap` | opens a list where a person chooses | take the code around it away in the file |
 | `editor.configure-gutter-icons` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-sticky-lines` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-breadcrumbs` | opens the window Settings for a person | settings.list and settings.set |
 | `editor.configure-soft-wrap` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.hierarchy-view-options` | opens a list where a person chooses | settings.set for the order and the scope of the window Hierarchy |
+| `editor.configure-inlay-hints` | opens the window Settings for a person | settings.list and settings.set |
+| `editor.choose-encoding` | opens a list where a person chooses | editor.add-byte-order-mark or editor.remove-byte-order-mark |
 | `editor.choose-indentation` | opens a list where a person chooses | editor.convert-indents-to-spaces or editor.convert-indents-to-tabs |
 | `editor.override-file-type` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.highlighting-level` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `editor.associate-with-file-type` | opens a list where a person chooses | settings.set with `editor.file-types` |
 | `editor.show-hidden-tabs` | opens a list where a person chooses a tab | editor.open-file with the `path` of the file |
+| `editor.show-problem-fixes` | opens a list where a person chooses a fix | edit the file yourself |
+| `editor.inspect-code` | opens a menu where a person chooses what is inspected | editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or editor.inspect-scope |
+| `editor.problems-view-options` | opens a menu where a person chooses what the window Problems shows | settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll |
+| `editor.generate` | opens a list where a person chooses | edit the file yourself |
+| `project-tree.reformat-code` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
+| `project-tree.optimize-imports` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
+| `editor.reformat-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.reformat |
+| `editor.optimize-imports-in-files` | opens a list where a person chooses | editor.open-file with the `path` of a file, then editor.optimize-imports |
+| `editor.implement-members` | opens a list where a person chooses | edit the file yourself |
+| `editor.override-methods` | opens a list where a person chooses | edit the file yourself |
+| `editor.reformat-file` | opens a window where a person chooses what is formatted | editor.reformat formats the document in front, editor.optimize-imports puts its imports in order |
+| `ui.close-first-notification` | closes a card a person may not have read | ask the person to do it in WebCyclone |
+| `ui.close-all-notifications` | closes the cards a person may not have read | ask the person to do it in WebCyclone |
+| `ui.layouts` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `ui.save-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `ui.save-layout-as` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `ui.rename-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
+| `ui.delete-layout` | changes the layouts of the tool windows the person made | ask the person to do it in WebCyclone |
 
 ### While a document is not saved: `dialogs.not-asked`
 
@@ -169,6 +348,7 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | --- | --- |
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
+| `ui.quiet-notifications` | says which notifications are not shown: an agent must not silence what a person is told |
 
 And every setting whose description says it names a program that WebCyclone or a plugin starts — its path, its arguments or its environment —, such as `git.path`, `terminal.shell-path`, `terminal.shell-arguments` and `lsp.node`: WebCyclone would start what an agent named, and the Undo of the person would run it. `settings.list` says `closed` of each. A `changes.commit` of `settings.toml` that changes one of them, and a `changes.rollback` that would, are refused the same way; edit the file back.
 

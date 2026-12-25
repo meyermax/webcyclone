@@ -315,7 +315,7 @@ fn ag5_a_method_added_to_grant_trust_switch_on_answer_or_read_a_secret_is_caught
 /// know, fails here (docs/decisions/0097).
 #[test]
 fn ag5_every_command_only_a_person_runs_has_its_row_and_no_other_does() {
-    for command in PERSON_ONLY_COMMANDS {
+    for command in PERSON_ONLY_COMMANDS.iter().copied() {
         let row = CLOSED.iter().find(|row| row.command == command);
         let Some(row) = row else {
             panic!("{command} is only a person's in the core and has no row in policy::CLOSED")
@@ -372,6 +372,8 @@ fn ag5_ag6_a_closed_command_says_why_and_what_to_do_instead() {
         "editor.paste",
         "terminal.copy",
         "terminal.paste",
+        "terminal.copy-output",
+        "terminal.copy-command",
     ] {
         let row = CLOSED.iter().find(|row| row.command == command);
         assert_eq!(

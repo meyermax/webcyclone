@@ -5,9 +5,19 @@
 //! accessibility tree of Rune (the tabs, the lines of the screen, the line under it), the elements by their keys, the
 //! bytes the shell got.
 
+mod behavior;
+mod commands;
+mod dropped;
+mod editor_tab;
+mod find;
+mod frames;
 mod host;
+mod keeping;
+mod output;
 mod played;
 mod scroll_bar;
+mod sessions;
+mod split;
 
 use std::{
     sync::{Arc, Mutex, atomic::Ordering},
@@ -65,7 +75,7 @@ fn open_with(project: &TestProject, trusted: bool, dark: bool) -> Runtime<Host> 
 }
 
 /// What the accessibility tree says of the element with the key: its name, its value, its children.
-fn element(rt: &Runtime<Host>, key: &str) -> Option<Value> {
+fn element<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<Value> {
     fn find(value: &Value, key: &str) -> Option<Value> {
         if value.get("key").and_then(Value::as_str) == Some(key) {
             return Some(value.clone());
@@ -82,6 +92,11 @@ fn element(rt: &Runtime<Host>, key: &str) -> Option<Value> {
 /// The text of the screen as the accessibility of the system reads it: the lines of the terminal grid (its text runs,
 /// which the JSON of the tree leaves out), the spaces at their ends cut.
 fn screen(rt: &Runtime<Host>) -> String {
+    screen_of(rt, SCREEN)
+}
+
+/// The same of a screen by its key: a tab may have more than one (U5).
+fn screen_of<S: 'static>(rt: &Runtime<S>, key: &str) -> String {
     use rune::rune_a11y::{Node, NodeId, Role};
     let tree = rt.accessibility_tree();
     let find = |id: NodeId| {
@@ -105,7 +120,7 @@ fn screen(rt: &Runtime<Host>) -> String {
     let Some((_, screen)) = tree
         .nodes
         .iter()
-        .find(|(_, node)| node.author_id() == Some(SCREEN))
+        .find(|(_, node)| node.author_id() == Some(key))
     else {
         return String::new();
     };
@@ -116,7 +131,7 @@ fn screen(rt: &Runtime<Host>) -> String {
 }
 
 /// The titles of the tabs, `*` after the one in front.
-fn tabs(rt: &Runtime<Host>) -> Vec<String> {
+fn tabs<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
     let list = element(rt, "terminal-tabs").expect("the tabs");
     let children: Vec<Value> = list
         .get("children")
@@ -533,7 +548,8 @@ fn run1_rel1_ru7_tabs_and_a_shell_that_ended() {
         "a click selects"
     );
 
-    // The shell of the third tab ends with 3.
+    // The shell of the third tab ends with 3: once it runs, on its own thread.
+    wait(&mut rt, "three shells", |_| played().running().len() == 3);
     played().exit(Some(3));
     wait(&mut rt, "the end of the shell", |rt| {
         status(rt).as_deref() == Some("Process finished with exit code 3")
@@ -615,7 +631,8 @@ fn run1_rs11_the_buttons_of_the_tabs_are_pressed() {
 #[test]
 fn run1_rs11_the_program_hears_the_middle_and_the_right_button() {
     use rune::PointerButton::{Middle, Secondary};
-    let project = project();
+    // The middle button would paste (U30).
+    let project = project().settings("[terminal]\npaste-on-middle-click = false\n");
     let mut rt = open(&project);
     let press_and_release = |rt: &mut Runtime<Host>, button, (x, y): (f32, f32)| {
         rt.button_down(x, y, button);
@@ -782,6 +799,8 @@ fn sa_run1_rs11_a_program_hears_the_moves_and_the_release_of_the_button_that_is_
     wait(&mut rt, "the second tab", |rt| {
         tabs(rt) == ["Local", "Local (2)*"]
     });
+    // `played` is about it once it has started.
+    wait(&mut rt, "two shells", |_| played().running().len() == 2);
     played().say("\x1b[?1002hsecond\r\n");
     wait_for_screen(&mut rt, "second");
     to(&mut rt, by);
@@ -938,8 +957,8 @@ fn pl12_sec2_ru7_a_run_of_another_plugin_has_a_tab_of_its_own() {
 }
 
 /// RUN-3, RU-7: a path with its place in the output is underlined under the pointer with Cmd once the core said that its
-/// file is in the project, and Cmd+click opens it in the editor at the line and the column (`editor.open-file`, the seam
-/// of R3); a URL is underlined at once; a file outside of the project is no link.
+/// file is there, and Cmd+click opens it in the editor at the line and the column (`editor.open-file`, the seam of R3); a URL
+/// is underlined at once; a file out of the project is a link too (R19), one that is not there is none.
 #[test]
 fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     let project = project().file("src/main.ts", "let a;\nlet bb = 1;\nlet c;\n");
@@ -970,7 +989,7 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     });
     assert_eq!(rt.state.opened(), ["src/main.ts 1:4"]);
 
-    // A URL at once; a file outside the project is no link.
+    // A URL at once.
     let (x, y) = cell(&rt, 3, 8);
     rt.pointer_move(x, y);
     rt.frame(1. / 60.);
@@ -989,13 +1008,18 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     let (x, y) = cell(&rt, 2, 3);
     rt.pointer_move(x, y);
     rt.frame(1. / 60.);
+    wait(&mut rt, "a file out of the project", |rt| {
+        status(rt).as_deref() == Some("Opens /etc/hosts:1")
+    });
+    played().say("/etc/no-such-file.ts:1\r\n");
+    wait_for_screen(&mut rt, "no-such-file");
+    let (x, y) = cell(&rt, 5, 3);
+    rt.pointer_move(x, y);
+    rt.frame(1. / 60.);
     wait(&mut rt, "no link", |rt| rt.find(&link_key(0)).is_none());
     std::thread::sleep(Duration::from_millis(100));
     rt.frame(1. / 60.);
-    assert!(
-        rt.find(&link_key(0)).is_none(),
-        "/etc/hosts is not in the project"
-    );
+    assert!(rt.find(&link_key(0)).is_none(), "there is no such file");
     hold(&mut rt, Mods::NONE);
     rt.pointer_move(x + 1., y);
     rt.frame(1. / 60.);
@@ -1069,6 +1093,9 @@ fn run1_ru7_a_tab_with_a_running_program_asks_before_it_closes() {
     assert_eq!(played().typed(), "", "the answer is not typed");
     rt.state.execute(CLOSE_TAB, Vec::new());
     wait(&mut rt, "the question again", |rt| status(rt).is_some());
+    // The key of the command that asks for the same again goes to the window, and the question stays for it.
+    press(&mut rt, if MACOS { "cmd-w" } else { "ctrl-f4" });
+    assert!(status(&rt).is_some(), "the question stays");
     press(&mut rt, "enter");
     wait(&mut rt, "the tab is closed", |rt| tabs(rt).is_empty());
     played().set_foreground(None);

@@ -49,6 +49,12 @@ const OWN: &[(&str, &str)] = &[
     ),
     (PIN, include_str!("../assets/icons/pin.svg")),
     (EYE, include_str!("../assets/icons/eye.svg")),
+    (BULB, include_str!("../assets/icons/bulb.svg")),
+    (CLOCK, include_str!("../assets/icons/clock.svg")),
+    (FUNNEL, include_str!("../assets/icons/funnel.svg")),
+    (BOOKMARK, include_str!("../assets/icons/bookmark.svg")),
+    (BELL, include_str!("../assets/icons/bell.svg")),
+    (BELL_BIG, include_str!("../assets/icons/bell@20x20.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -71,6 +77,16 @@ const SCROLL_TO_END: &str = "webcyclone/icons/scroll-to-end.svg";
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
 const EYE: &str = "webcyclone/icons/eye.svg";
+// Something can be done at the caret (docs/decisions/0184).
+const BULB: &str = "webcyclone/icons/bulb.svg";
+// What was looked for before (docs/decisions/0182).
+const CLOCK: &str = "webcyclone/icons/clock.svg";
+// What of a text a search looks at (docs/decisions/0182).
+const FUNNEL: &str = "webcyclone/icons/funnel.svg";
+// A line that the person marked (docs/decisions/0185).
+const BOOKMARK: &str = "webcyclone/icons/bookmark.svg";
+const BELL: &str = "webcyclone/icons/bell.svg";
+const BELL_BIG: &str = "webcyclone/icons/bell@20x20.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -686,6 +702,31 @@ pub fn pin() -> Picture {
 /// The eye in the corner of an editor whose text is not analyzed yet (ED-109).
 pub fn eye() -> Picture {
     Picture::mask(EYE, Tone::Plain)
+}
+
+/// The bulb beside the line of the caret: something can be done there (NV-129).
+pub fn bulb() -> Picture {
+    Picture::mask(BULB, Tone::Plain)
+}
+
+/// The clock of a field that remembers its texts (N10).
+pub fn clock() -> Picture {
+    Picture::mask(CLOCK, Tone::Plain)
+}
+
+/// The funnel of what a search lets through (N35).
+pub fn funnel() -> Picture {
+    Picture::mask(FUNNEL, Tone::Plain)
+}
+
+/// The bookmark in the place of the number of its line (N39).
+pub fn bookmark() -> Picture {
+    Picture::mask(BOOKMARK, Tone::Plain)
+}
+
+/// The bell of the window Notifications (U12).
+pub fn bell() -> Picture {
+    Picture::tool_window(BELL, BELL_BIG)
 }
 
 /// The cross of a card, of a list: closes it.

@@ -10,6 +10,9 @@
 //! comments name each color the way the source does; five of them are the nearest step of the same scale that
 //! passes the contrast the tests require, marked "instead of". `ui12_the_dark_theme_has_the_colors_of_the_scheme`
 //! keeps the palette and the table of the decision together.
+//!
+//! The palette of high contrast is our own (U58, docs/decisions/0192): white and light colors on black, 7 to 1 for every
+//! text and 4.5 to 1 for the borders, the caret and what else is seen but not read (WCAG 2.2, AAA).
 
 use webcyclone_plugin_api::themes::{Color, ColorRole, ThemeColor};
 
@@ -305,6 +308,59 @@ pub(crate) const DARK: Palette = Palette {
         ansi: [
             0x000000, 0xf27481, 0x6bcc62, 0xe0ce70, 0x5594fa, 0xc092fa, 0x47ccbd, 0xced0d6,
             0x73767c, 0xff6b7a, 0x67ff59, 0xffec1a, 0x3399ff, 0xd970ff, 0x40ffe9, 0xffffff,
+        ],
+    },
+};
+
+pub(crate) const HIGH_CONTRAST: Palette = Palette {
+    background: 0x000000,
+    foreground: 0xffffff,
+    muted_foreground: 0xdadada,
+    border: 0x8c8c8c,
+    accent: 0x66ccff,
+    accent_foreground: 0x000000,
+    focus_border: 0xffd24d,
+    selection: 0x003566,
+    caret: 0xffffff,
+    link: 0x8fd3ff,
+    panel_background: 0x000000,
+    panel_foreground: 0xffffff,
+    title_bar_background: 0x1a1a1a,
+    status_bar_background: 0x1a1a1a,
+    tab_bar_background: 0x000000,
+    tab_active_background: 0x003566,
+    tab_active_foreground: 0xffffff,
+    row_hover_background: 0x2b2b2b,
+    row_selected_background: 0x003566,
+    popup_background: 0x0d0d0d,
+    popup_foreground: 0xffffff,
+    input_border: 0xbfbfbf,
+    scrollbar: 0x9a9a9a,
+    error: 0xffb0b0,
+    warning: 0xffd27a,
+    success: 0x8df09a,
+    info: 0x9fd8ff,
+    muted_background: 0x262626,
+    vcs: Vcs {
+        added: 0x8df09a,
+        modified: 0x9fd8ff,
+        deleted: 0xd2d2d2,
+        renamed: 0x8ff0ee,
+        untracked: 0xffb8a8,
+        ignored: 0xe8d68a,
+        conflicted: 0xffb0b0,
+    },
+    graph: [
+        0x7cc4ff, 0x7ee787, 0xffb27a, 0xd2a8ff, 0x76e8e0, 0xff9ec4, 0xf0dc6a, 0xd0d0d0,
+    ],
+    terminal: Terminal {
+        foreground: 0xffffff,
+        background: 0x000000,
+        cursor: 0xffffff,
+        selection: 0x003566,
+        ansi: [
+            0x000000, 0xff9a9a, 0x7ee787, 0xffe066, 0x8ab8ff, 0xe3b0ff, 0x76e8e0, 0xe6e6e6,
+            0xa6a6a6, 0xffb8b8, 0xa6f5ae, 0xfff099, 0xb0d0ff, 0xf0ccff, 0xa4f5f0, 0xffffff,
         ],
     },
 };

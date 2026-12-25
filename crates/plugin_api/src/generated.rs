@@ -153,6 +153,262 @@ pub mod clipboard {
     }
 }
 
+/// What a language provider knows about the code besides `languages`: the uses of a name as its server reads them, the
+/// places a completion leaves to fill in, the hints between the words, who calls what and what inherits from what, the
+/// members of a type, the code a package was built from.
+///
+/// Built-in plugins only, as the other features of `languages.language-provider`. So the interface is in the world
+/// `built-in` and not in `plugin`: a module of a third-party plugin has neither these types nor the handler, and one that
+/// was built before them is linked as it was.
+///
+/// The rules of `languages` hold: the core asks the providers of the language that have the feature, in their order, until
+/// one has something to say; the positions of an answer belong to the version of the document in the request.
+pub mod code_insight {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum HighlightKind {
+        /// The name is read, or the server does not say what is done with it.
+        Read,
+        /// It is declared there or gets a value.
+        Write,
+    }
+
+    /// A use of the name at a place, in the same document.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Highlight {
+        pub range: super::text::Range,
+        pub kind: HighlightKind,
+    }
+
+    /// A place in the text of a completion that a person fills in: Tab goes through them in the order of the numbers.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct TabStop {
+        /// The same number at several places: they have the same text and are typed at once. 0 is where the caret ends.
+        pub number: u32,
+        /// In the text that the item inserts (`languages.completion-edit.new-text`). What is there already is selected. The
+        /// places do not overlap.
+        pub place: super::text::Span,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum InlayHintKind {
+        /// The name of the parameter that an argument is for, where the argument says nothing itself: a number, a string,
+        /// `true`, `null`.
+        Parameter,
+        /// The same before any other argument: a name, a call, a function.
+        ParameterOfExpression,
+        /// The type of a variable, a property, a parameter or of what a function returns.
+        Type,
+        /// The value of a member of an enumeration that has none in the text.
+        EnumValue,
+        /// The provider does not say.
+        Other,
+    }
+
+    /// What the editor may show between the words though it is not in the text: `name:` before an argument, `: string` after
+    /// a variable.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct InlayHint {
+        /// The hint is before the character there.
+        pub position: super::text::Position,
+        pub label: String,
+        pub kind: InlayHintKind,
+        /// Whether there is a blank between the hint and what is before it, and after it.
+        pub padding_left: bool,
+        pub padding_right: bool,
+    }
+
+    /// What a tree is of: who calls what, or what inherits from what.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Hierarchy {
+        Calls,
+        Types,
+    }
+
+    /// A function or a type in a tree.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct HierarchyItem {
+        pub name: String,
+        pub kind: super::languages::SymbolKind,
+        /// What the provider says beside the name, such as the class of a method.
+        pub detail: Option<String>,
+        /// Its name where it is declared.
+        pub location: super::languages::Location,
+        /// Of the provider, for the next question about it.
+        pub data: String,
+    }
+
+    /// Who calls a function, or whom it calls.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct HierarchyCall {
+        pub item: HierarchyItem,
+        /// Where the calls are: of `incoming` in the file of `item`, of `outgoing` in the file that was asked about.
+        pub places: Vec<super::text::Range>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum CallDirection {
+        /// Who calls it.
+        Incoming,
+        /// Whom it calls.
+        Outgoing,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum TypeDirection {
+        /// What it extends and implements.
+        Supertypes,
+        /// What extends and implements it.
+        Subtypes,
+    }
+
+    /// What a type of a tree does with a method. Whether it inherits a body the tree says: a type above it has one.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TypeMethod {
+        /// The name of the method where the type itself declares it; absent if it does not.
+        pub location: Option<super::languages::Location>,
+        /// The declaration there has a body, or a value.
+        pub has_body: bool,
+        /// The type is a class that is not abstract: it needs a body of the method, its own or one from above.
+        pub is_concrete: bool,
+    }
+
+    /// Who may use a member.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Visibility {
+        Public,
+        Protected,
+        Private,
+    }
+
+    /// A member of a class or an interface: what `languages.document-symbol` does not say of it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Member {
+        pub name: String,
+        pub kind: super::languages::SymbolKind,
+        /// Its name where it is declared; in the document of the question the same as `document-symbol.selection`.
+        pub location: super::languages::Location,
+        /// The name of the type that declares it.
+        pub of_type: String,
+        pub visibility: Visibility,
+        pub is_static: bool,
+        pub is_abstract: bool,
+        /// The declaration in one line, without its decorators, its body and its value.
+        pub signature: String,
+    }
+}
+
+/// What a built-in plugin with a `languages.language-provider` implements for the features `document-highlights`,
+/// `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members` and
+/// `source-definitions`. `provider` is the id of the contribution.
+///
+/// The limit is 5 s for what is asked while the person types and moves the caret (`highlights`, `tab-stops`) and 30 s for
+/// the rest.
+pub mod code_insight_handler {
+    pub trait CodeInsightHandler: Send + Sync + 'static {
+        /// The uses of the name at the place in its document, with the declaration. Empty if there is no name.
+        fn highlights(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::Highlight>, super::errors::ApiError>,
+        >;
+        /// The places to fill in of an item of the last answer to `language-handler.complete`, in the order of its text; `data`
+        /// is the one of the item. Empty if there are none. An item that is chosen before the answer goes in without them.
+        fn tab_stops(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            data: String,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::TabStop>, super::errors::ApiError>>;
+        /// The hints whose places are in `lines`, in the order of the text. The core asks for the lines it shows and a few around
+        /// them, after the text has not changed for a while.
+        fn inlay_hints(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            lines: super::text::Range,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::InlayHint>, super::errors::ApiError>,
+        >;
+        /// What a tree starts with: the function or the type whose name is at the place. Empty if there is none. The core asks
+        /// for `calls` a provider with the feature `call-hierarchy`, for `types` one with `type-hierarchy`.
+        fn prepare_hierarchy(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+            hierarchy: super::code_insight::Hierarchy,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::HierarchyItem>, super::errors::ApiError>,
+        >;
+        /// The next level of a tree of calls; `data` is the one of an item that `prepare-hierarchy` or `calls` gave.
+        fn calls(
+            &self,
+            provider: String,
+            data: String,
+            direction: super::code_insight::CallDirection,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::HierarchyCall>, super::errors::ApiError>,
+        >;
+        /// The next level of a tree of types, only what is directly above or below; `data` is the one of an item that
+        /// `prepare-hierarchy` or `types` gave.
+        fn types(
+            &self,
+            provider: String,
+            data: String,
+            direction: super::code_insight::TypeDirection,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Vec<super::code_insight::HierarchyItem>, super::errors::ApiError>,
+        >;
+        /// What a type of a tree does with the method `name`, for a tree of the method; `data` is the one of an item that
+        /// `prepare-hierarchy` or `types` gave. Of the feature `type-hierarchy`.
+        fn method(
+            &self,
+            provider: String,
+            data: String,
+            name: String,
+        ) -> crate::BoxFuture<'_, Result<super::code_insight::TypeMethod, super::errors::ApiError>>;
+        /// What an action of the last answer to `language-handler.code-actions` would change; `data` is the one of the action.
+        /// Nothing is changed and no command runs, so the core may ask for an action that nobody chose. Absent if the edits are
+        /// not known before the action is done.
+        fn preview_code_action(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            data: String,
+        ) -> crate::BoxFuture<
+            '_,
+            Result<Option<Vec<super::documents::DocumentEdits>>, super::errors::ApiError>,
+        >;
+        /// The members of every class and interface of the document, in the order of the text. Of the feature `members`.
+        fn members(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::Member>, super::errors::ApiError>>;
+        /// The members that the type whose name is at the place has from the types above it: the nearest ones first, without the
+        /// ones it declares itself, the private ones and the constructors. Of the feature `members`.
+        fn inherited_members(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::code_insight::Member>, super::errors::ApiError>>;
+        /// Where the code of the name at the place is: of a name from a package the JavaScript or the TypeScript it was built
+        /// from, where `languages.locate` leads to its `.d.ts`. Empty if the provider finds none. Of the feature
+        /// `source-definitions`.
+        fn sources(
+            &self,
+            provider: String,
+            place: super::languages::Place,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::languages::Location>, super::errors::ApiError>>;
+    }
+}
+
 /// What a plugin with commands implements.
 pub mod command_handler {
     pub trait CommandHandler: Send + Sync + 'static {
@@ -1069,6 +1325,25 @@ pub mod languages {
         /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
         /// `locate` with `implementation`.
         LineMarks,
+        /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
+        /// asks every server that knows them.
+        DocumentHighlights,
+        /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+        CompletionStops,
+        /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+        /// `document-highlights`.
+        InlayHints,
+        /// Who calls a function and whom it calls. Built-in plugins only, as `document-highlights`.
+        CallHierarchy,
+        /// What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.
+        TypeHierarchy,
+        /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
+        /// `document-highlights`.
+        CodeActionPreviews,
+        /// The members of the types of a document, also the inherited ones. Built-in plugins only, as `document-highlights`.
+        Members,
+        /// The code behind a name whose declaration has none. Built-in plugins only, as `document-highlights`.
+        SourceDefinitions,
     }
 
     /// What a plugin knows about the code in some languages; the core asks it with the functions of
@@ -1509,13 +1784,30 @@ pub mod manifest {
     }
 }
 
-/// Extension point "menu items": commands in the menus that the right button opens.
+/// Extension point "menu items": commands in the menus that the right button opens, and in the one of the button "⋮" in the
+/// title of a tool window.
 pub mod menus {
+    /// An item of the menu in the title of a tool window.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TitleItem {
+        /// The id of the window.
+        pub window: String,
+        /// The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting
+        /// that does not exist gives no mark.
+        pub setting: Option<String>,
+        /// The item is one of several to choose from: it has the mark while the setting, which is a text, is this value, and
+        /// the command sets it.
+        pub value: Option<String>,
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum Menu {
         Editor,
         /// The payload is the id of the window.
         ToolWindow(String),
+        /// The menu of the button "⋮" in the title of a tool window: what is about the window and not about a row of it. The
+        /// core draws the button when the menu has an item. Added in 0.4.2.
+        ToolWindowTitle(TitleItem),
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2108,6 +2400,14 @@ pub mod project {
         pub symbolic_link: bool,
     }
 
+    /// When an entry of a directory was changed.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EntryTime {
+        pub name: String,
+        /// Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to.
+        pub modified: u64,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum ChangeKind {
         /// For a directory its contents are new too.
@@ -2151,6 +2451,13 @@ pub mod project {
             &self,
             path: String,
         ) -> crate::BoxFuture<'_, Result<Vec<DirectoryEntry>, super::errors::ApiError>>;
+        /// When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked
+        /// about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of
+        /// `read-directory`. Added in 0.4.2.
+        fn read_times(
+            &self,
+            path: String,
+        ) -> crate::BoxFuture<'_, Result<Vec<EntryTime>, super::errors::ApiError>>;
         /// Whether the user said that the project is trusted. A plugin runs nothing that the project
         /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
         /// all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
@@ -3368,6 +3675,58 @@ pub mod plugin {
     /// The handlers a plugin implements: only the ones its contributions need.
     #[derive(Clone, Default)]
     pub struct Exports {
+        pub command_handler: Option<Arc<dyn super::command_handler::CommandHandler>>,
+        pub settings_handler: Option<Arc<dyn super::settings_handler::SettingsHandler>>,
+        pub tool_window_handler: Option<Arc<dyn super::tool_window_handler::ToolWindowHandler>>,
+        pub document_handler: Option<Arc<dyn super::document_handler::DocumentHandler>>,
+        pub project_handler: Option<Arc<dyn super::project_handler::ProjectHandler>>,
+        pub language_handler: Option<Arc<dyn super::language_handler::LanguageHandler>>,
+        pub search_handler: Option<Arc<dyn super::search_handler::SearchHandler>>,
+        pub background_handler: Option<Arc<dyn super::background_handler::BackgroundHandler>>,
+        pub vcs_handler: Option<Arc<dyn super::vcs_handler::VcsHandler>>,
+        pub pick_list_handler: Option<Arc<dyn super::pick_list_handler::PickListHandler>>,
+        pub terminal_handler: Option<Arc<dyn super::terminal_handler::TerminalHandler>>,
+    }
+}
+
+/// What a built-in plugin calls and implements: the contract, and the handlers that only built-in plugins have. The engine
+/// module and the SDK are made from `plugin`, so what is added here changes nothing for a third-party plugin.
+pub mod built_in {
+    use std::sync::Arc;
+
+    /// The services of the host that a plugin calls.
+    #[derive(Clone)]
+    pub struct Imports {
+        pub documents: Arc<dyn super::documents::Documents>,
+        pub diagnostics: Arc<dyn super::diagnostics::Diagnostics>,
+        pub commands: Arc<dyn super::commands::Commands>,
+        pub settings: Arc<dyn super::settings::Settings>,
+        pub tool_windows: Arc<dyn super::tool_windows::ToolWindows>,
+        pub project: Arc<dyn super::project::Project>,
+        pub search: Arc<dyn super::search::Search>,
+        pub status_bar: Arc<dyn super::status_bar::StatusBar>,
+        pub notifications: Arc<dyn super::notifications::Notifications>,
+        pub background: Arc<dyn super::background::Background>,
+        pub processes: Arc<dyn super::processes::Processes>,
+        pub downloads: Arc<dyn super::downloads::Downloads>,
+        pub native_views: Arc<dyn super::native_views::NativeViews>,
+        pub vcs: Arc<dyn super::vcs::Vcs>,
+        pub pick_lists: Arc<dyn super::pick_lists::PickLists>,
+        pub dialogs: Arc<dyn super::dialogs::Dialogs>,
+        pub terminals: Arc<dyn super::terminals::Terminals>,
+        pub system: Arc<dyn super::system::System>,
+        pub storage: Arc<dyn super::storage::Storage>,
+        pub clipboard: Arc<dyn super::clipboard::Clipboard>,
+        pub secrets: Arc<dyn super::secrets::Secrets>,
+        pub leaving: Arc<dyn super::leaving::Leaving>,
+        pub decorations: Arc<dyn super::decorations::Decorations>,
+        pub plugins: Arc<dyn super::plugins::Plugins>,
+    }
+
+    /// The handlers a plugin implements: only the ones its contributions need.
+    #[derive(Clone, Default)]
+    pub struct Exports {
+        pub code_insight_handler: Option<Arc<dyn super::code_insight_handler::CodeInsightHandler>>,
         pub command_handler: Option<Arc<dyn super::command_handler::CommandHandler>>,
         pub settings_handler: Option<Arc<dyn super::settings_handler::SettingsHandler>>,
         pub tool_window_handler: Option<Arc<dyn super::tool_window_handler::ToolWindowHandler>>,

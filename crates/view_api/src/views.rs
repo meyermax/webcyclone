@@ -6,7 +6,7 @@
 //! `*_handler` forms) and keeps its own state, and the window asks it every frame whether it has to be built again
 //! ([`NativeView::poll`]).
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, path::PathBuf, rc::Rc};
 
 use rune::{El, TextEdit, Tx};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
@@ -23,6 +23,14 @@ pub const NOT_OPEN: &str = "native-views.not-open";
 /// The code of the error of a command whose view panicked: the panic stops in the view (REL-1,
 /// docs/decisions/0063).
 pub const FAILED: &str = "native-views.failed";
+
+/// A file or a directory that was dropped on a view: a plugin does not look at the disk itself (AR-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dropped {
+    /// On the disk.
+    pub path: PathBuf,
+    pub is_directory: bool,
+}
 
 /// A view a plugin draws itself: the content of a tool window whose content is `native`, or an editor tab of an
 /// `editor-view`. Everything is called on the main thread while the person waits for the frame (AR-4): what takes
@@ -70,6 +78,17 @@ pub trait NativeView {
     /// another thread runs or a text that was read (station S2, docs/decisions/0163).
     fn settle(&self, _tx: &mut Tx) {}
 
+    /// The project closes or the application quits: what the view keeps for the next run (`storage`) it gives now, right
+    /// before the stores of the plugins are written. Its programs still run. Nothing waits for it: only what is at hand
+    /// (U27, docs/decisions/0190).
+    fn closes(&self) {}
+
+    /// The person closes the tab of the view in the editors. `false`: the tab stays and the view says why, such as a
+    /// program that runs in it; it answers `true` when it is asked again (U28, docs/decisions/0190).
+    fn may_close(&self) -> bool {
+        true
+    }
+
     /// The tabs of the content the view has in the title of its tool window, and the one it shows (UI-25,
     /// docs/decisions/0150); `None` for a view without them.
     fn content_tabs(&self) -> Option<ContentTabs> {
@@ -100,6 +119,10 @@ pub trait NativeView {
 
     /// The person changed the text of a field of the view, which [`NativeView::field`] has now.
     fn typed(&self, _key: &str) {}
+
+    /// Files and directories were dropped on a place of the view (`ViewHost::takes_files`), by the key the view gave it, in
+    /// their order.
+    fn take_files(&self, _key: &str, _files: &[Dropped]) {}
 
     /// What the input method composes for a caret the view draws itself (`El::ime_cursor`): Rune gives it to the app
     /// (`App::on_ime`), the window to the native view that has the focus. Returns whether the view took it: the

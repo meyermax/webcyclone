@@ -34,6 +34,8 @@ use crate::{
     window::State,
 };
 
+mod options;
+
 const MAIN: &str = "src/main.ts";
 const OTHER: &str = "src/other.ts";
 
@@ -426,13 +428,33 @@ fn rs1_ui2_structure_selects_the_symbol_with_the_caret_in_sight() {
         click_at(&mut rt, line, 0);
         wait_for_selected(&mut rt, id);
     }
+    // The level may be read again before the window goes to the row: a loaded machine takes more frames.
+    let row = row_key(STRUCTURE, "Function:f119");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while rt.presented(&row).is_none() && Instant::now() < deadline {
+        rt.frame(1. / 60.);
+        std::thread::sleep(Duration::from_millis(3));
+    }
     settle(&mut rt, 30);
-    let row = rect(&rt, &row_key(STRUCTURE, "Function:f119"));
+    let row = rect(&rt, &row);
     let window = rect(&rt, &content_key(STRUCTURE));
     assert!(
         row[1] >= window[1] && row[1] + row[3] <= window[1] + window[3] + 0.5,
         "{row:?} is in sight of {window:?}"
     );
+
+    // The symbols are not read again now: the window follows the caret all the same, up and down.
+    for (line, id) in [(8, "Function:main"), (247, "Function:f119")] {
+        settle(&mut rt, 60);
+        click_at(&mut rt, line, 0);
+        wait_for_selected(&mut rt, id);
+        settle(&mut rt, 30);
+        let row = rect(&rt, &row_key(STRUCTURE, id));
+        assert!(
+            row[1] >= window[1] && row[1] + row[3] <= window[1] + window[3] + 0.5,
+            "{id}: {row:?} is in sight of {window:?}"
+        );
+    }
 
     // Inside a class that the person collapsed: it is expanded again.
     click_at(&mut rt, 2, 6);
@@ -617,4 +639,60 @@ fn rs1_ui2_structure_asks_again_after_a_pause_and_drops_the_question_before() {
     language.release();
     let expected = [&MENU_ROWS[..], &["abc"]].concat();
     wait_for_rows(&mut rt, &expected);
+}
+
+/// N27, NV-10, ED-67: the keys go to the name of the next and of the previous function, method or class; at the last one
+/// the caret stays. The first time the provider is asked, a change of the text asks again.
+#[test]
+fn n27_nv10_the_caret_goes_from_method_to_method() {
+    let (_project, mut rt, language) = window();
+    rt.update(crate::shell::focus_editors);
+    click_at(&mut rt, 0, 0);
+    let goes = |rt: &mut Runtime<State>, keys: &str, line: u32, character: u32| {
+        press_keys(rt, keys);
+        wait_until(rt, "the caret is at the name", |s| {
+            let store = s.project.as_ref().unwrap().documents.store();
+            store.active().unwrap().caret == Position::new(line, character)
+        });
+    };
+    goes(&mut rt, "ctrl-shift-down", 0, 6);
+    assert_eq!(asked(&language).len(), 1);
+    // The constant of the method is none; the methods and the function are.
+    for (line, character) in [(1, 2), (4, 2), (7, 9)] {
+        goes(&mut rt, "ctrl-shift-down", line, character);
+    }
+    press_keys(&mut rt, "ctrl-shift-down");
+    std::thread::sleep(Duration::from_millis(50));
+    settle(&mut rt, 3);
+    assert_eq!(caret(&rt), (MAIN.into(), 7, 9), "it is the last one");
+    goes(&mut rt, "ctrl-shift-up", 4, 2);
+    goes(&mut rt, "ctrl-shift-up", 1, 2);
+    click_at(&mut rt, 2, 8);
+    goes(&mut rt, "ctrl-shift-up", 1, 2);
+}
+
+/// N27, NV-10: the person moved the caret before the provider answered: it stays where they put it.
+#[test]
+fn n27_nv10_a_late_answer_does_not_move_the_caret() {
+    let (_project, mut rt, language) = window();
+    rt.update(crate::shell::focus_editors);
+    click_at(&mut rt, 0, 0);
+    let before = asked(&language).len();
+    rt.update(|s, tx| {
+        let command = super::NEXT_METHOD;
+        super::run(s, command, Vec::new(), tx);
+        let id = s.editor.front.unwrap();
+        let tab = s.editor.tab_mut(id).unwrap();
+        let at = positions::offset(&tab.edit.text, Position::new(5, 0));
+        tab.edit.set_caret(at);
+        s.editor.touched();
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while rt.state.navigation.method.is_some() {
+        assert!(Instant::now() < deadline, "the answer comes");
+        settle(&mut rt, 1);
+    }
+    settle(&mut rt, 2);
+    assert_eq!(asked(&language).len(), before + 1);
+    assert_eq!(caret(&rt), (MAIN.into(), 5, 0));
 }

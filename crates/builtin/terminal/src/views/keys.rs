@@ -5,7 +5,7 @@
 use alacritty_terminal::term::TermMode;
 use rune::{Key, KeyEvent, Mods};
 
-use crate::{KEPT_BY_THE_IDE, VIEW_KEYS};
+use crate::{COMPLETE_KEYS, EDITOR_TAB_KEYS, KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
 
 /// Whether this build is for macOS: Cmd is the IDE's there, and the commands of the view have keys with Cmd.
 const MACOS: bool = cfg!(target_os = "macos");
@@ -24,10 +24,10 @@ pub fn to_bytes(
     mode: TermMode,
     option_as_meta: bool,
 ) -> Option<Vec<u8>> {
-    let m = event.mods;
-    if m.logo || (MACOS && m.cmd) {
+    if has_cmd(event) {
         return None;
     }
+    let m = event.mods;
     let code = modifier_code(m);
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
     let csi = |final_byte: char| -> Vec<u8> {
@@ -61,6 +61,9 @@ pub fn to_bytes(
         out
     };
     let bytes = match &event.key {
+        // A new line in a text that Enter sends, as Claude Code and other programs of agents read it (U4, UI-153); xterm
+        // sends the same as for Enter, and nobody could tell the two.
+        Key::Enter if m.shift => b"\x1b\r".to_vec(),
         Key::Enter => escaped(b"\r"),
         Key::Backspace if m.ctrl => escaped(b"\x08"),
         Key::Backspace => escaped(b"\x7f"),
@@ -135,18 +138,56 @@ fn control_byte(c: char) -> Option<u8> {
     })
 }
 
+/// Whether the key is with Cmd of macOS, or with the Super key: the IDE's or the system's, never the program's.
+pub fn has_cmd(event: &KeyEvent) -> bool {
+    event.mods.logo || (MACOS && event.mods.cmd)
+}
+
 /// Whether the IDE keeps the key over the terminal: the bindings of [`KEPT_BY_THE_IDE`] in the context of the
-/// terminal, and off macOS the keys of the commands of the view ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd
-/// and never reach the shell. The terminal leaves them to the keymap of the window.
+/// terminal, the one that takes a tab into the editors and back, and off macOS the keys of the commands of the view
+/// ([`VIEW_KEYS`]: Ctrl+Shift+T…), which on macOS have Cmd ([`has_cmd`]). The terminal leaves them to the keymap of the
+/// window.
 pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
     let kept = KEPT_BY_THE_IDE.iter().map(|(_, keys)| *keys);
     let of_the_view = VIEW_KEYS
         .iter()
         .filter(|_| !MACOS)
         .map(|(_, _, others)| *others);
-    kept.chain(of_the_view)
+    kept.chain([EDITOR_TAB_KEYS])
+        .chain(of_the_view)
         .filter(|keys| !keys.is_empty())
         .any(|keys| matches(keys, event))
+}
+
+/// Whether a key goes over the terminals of a split tab ([`SPLIT_KEYS`]), which are keys of macOS.
+pub fn is_for_a_split(event: &KeyEvent) -> bool {
+    MACOS && SPLIT_KEYS.iter().any(|(_, keys)| matches(keys, event))
+}
+
+/// Whether a key asks for the completions of the shell ([`COMPLETE_KEYS`]).
+pub fn is_for_completions(event: &KeyEvent) -> bool {
+    let (macos, others) = COMPLETE_KEYS;
+    matches(if MACOS { macos } else { others }, event)
+}
+
+/// A key without modifiers.
+pub fn is_plain(event: &KeyEvent) -> bool {
+    event.mods == Mods::NONE
+}
+
+pub fn is_plain_or_shift(event: &KeyEvent) -> bool {
+    matches!(event.mods, Mods::NONE | Mods::SHIFT)
+}
+
+/// Alt+C, Match Case of the fields of a search. macOS makes `ç` of it: `key_base` is the key itself.
+pub fn is_match_case(event: &KeyEvent, key_base: Option<char>) -> bool {
+    let m = event.mods;
+    let is_alone = m.alt && !m.ctrl && !m.shift && !m.logo && !m.cmd;
+    let is_c = match &event.key {
+        Key::Text(text) => key_base == Some('c') || text.eq_ignore_ascii_case("c"),
+        _ => false,
+    };
+    is_alone && is_c
 }
 
 /// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
@@ -160,15 +201,17 @@ fn matches(keystroke: &str, event: &KeyEvent) -> bool {
     if has("shift") != m.shift || has("alt") != m.alt || has("ctrl") != m.ctrl {
         return false;
     }
-    if has("cmd") != (m.logo || (MACOS && m.cmd)) {
+    if has("cmd") != has_cmd(event) {
         return false;
     }
     let name = match &event.key {
         Key::Function(number) => format!("f{number}"),
         Key::Escape => "escape".into(),
+        Key::Enter => "enter".into(),
         Key::Tab => "tab".into(),
         Key::Right => "right".into(),
         Key::Left => "left".into(),
+        Key::Text(text) if text == " " => "space".into(),
         Key::Text(text) => text.to_lowercase(),
         Key::Command(c) => c.to_lowercase().collect(),
         _ => return false,
@@ -331,6 +374,41 @@ mod tests {
             }
         }
         assert_eq!(is_kept_by_the_ide(&key("ctrl-shift-t")), !MACOS);
+        assert!(is_kept_by_the_ide(&key(EDITOR_TAB_KEYS)));
+    }
+
+    /// U29, UI-150: the keys of the completions are with the space bar.
+    #[test]
+    fn u29_ui150_the_keys_of_the_completions() {
+        let (macos, others) = COMPLETE_KEYS;
+        let (own, other) = if MACOS {
+            (macos, others)
+        } else {
+            (others, macos)
+        };
+        assert!(is_for_completions(&key(own)));
+        assert!(!is_for_completions(&key(other)));
+        assert!(!is_for_completions(&key("space")));
+    }
+
+    /// U4, UI-144: Alt+C is Match Case, also where the keyboard makes another character of it; with one more modifier, or
+    /// without Alt, it is not.
+    #[test]
+    fn u4_ui144_the_key_of_match_case() {
+        let typed = |text: &str, mods| KeyEvent {
+            key: Key::Text(text.into()),
+            mods,
+        };
+        assert!(is_match_case(&typed("ç", Mods::ALT), Some('c')));
+        assert!(is_match_case(&typed("c", Mods::ALT), None));
+        assert!(is_match_case(&typed("C", Mods::ALT), None));
+        assert!(!is_match_case(&typed("ç", Mods::ALT), None));
+        assert!(!is_match_case(&typed("v", Mods::ALT), Some('v')));
+        for others in ["alt-shift-c", "ctrl-alt-c", "c"] {
+            let mods = key(others).mods;
+            assert!(!is_match_case(&typed("c", mods), Some('c')), "{others}");
+        }
+        assert!(!is_match_case(&key("alt-enter"), Some('c')));
     }
 
     #[test]

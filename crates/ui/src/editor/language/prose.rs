@@ -2,17 +2,18 @@
 //! rune-kit in the colors of the editor (docs/decisions/0171).
 //!
 //! The text is not the person's: a language server took it from a package. It opens nothing and loads nothing by itself
-//! (SEC-1): the view gets no handler for links, boxes and pictures, and without one rune-kit gives a link no press and no
-//! menu, a box no press, and has nothing to load a picture with: its words are shown. HTML is shown as it is written.
+//! (SEC-1): the view gets no handler for boxes and pictures, and without one rune-kit gives a box no press and has nothing
+//! to load a picture with: its words are shown. Links have a press in Quick Documentation only ([`with_links`]). HTML is shown as it is written.
 
 use std::borrow::Cow;
 
-use rune::{El, TextStyle};
+use rune::{El, TextStyle, Tx};
 use rune_kit::{Markdown, MarkdownStyle, MissingImage};
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
-use super::super::code;
+use super::{super::code, documentation};
+use crate::window::State;
 
 /// Between two paragraphs, as between the other parts of a popup.
 const GAP: f32 = 6.;
@@ -22,11 +23,26 @@ const SHOWN_AT_MOST: usize = 32 * 1024;
 
 /// The documentation as a column of its blocks; what does not fit in a line goes on the next one.
 pub fn view(markdown: &str, look: &Look) -> El {
+    of(markdown).render(&style(look, UI_TEXT_SIZE))
+}
+
+/// The same with links a person can press (N29, NV-24, docs/decisions/0186), in a size of the text. It opens nothing by
+/// itself either: the address of a link is shown while the pointer is over it, and a link has no menu.
+pub fn with_links(markdown: &str, size: f32, look: &Look) -> El {
+    of(markdown)
+        .link_menu(false)
+        .on_link_tx(|s: &mut State, address, tx| documentation::follow(s, address, tx))
+        .on_link_hover(|s: &mut State, address, place, _: &mut Tx| {
+            documentation::over_a_link(s, address, place);
+        })
+        .render(&style(look, size))
+}
+
+fn of(markdown: &str) -> Markdown {
     Markdown::new(shown_part(markdown))
         .html_as_text(true)
         .missing_image(MissingImage::AltText)
         .wrap_anywhere(true)
-        .render(&style(look))
 }
 
 /// The beginning that is shown, up to the end of a line where there is one; "…" says that there is more.
@@ -39,9 +55,10 @@ fn shown_part(markdown: &str) -> Cow<'_, str> {
     format!("{part}\n\n…").into()
 }
 
-fn style(look: &Look) -> MarkdownStyle {
-    let body = TextStyle::new(UI_TEXT_SIZE, 420.);
-    let mono = TextStyle::new(look.code_size.min(UI_TEXT_SIZE), 400.).mono();
+fn style(look: &Look, size: f32) -> MarkdownStyle {
+    let body = TextStyle::new(size, 420.);
+    let code_size = look.code_size.min(UI_TEXT_SIZE) + size - UI_TEXT_SIZE;
+    let mono = TextStyle::new(code_size, 400.).mono();
     let ground = look.color(ColorRole::MutedBackground);
     let border = look.color(ColorRole::Border);
     let mut style = MarkdownStyle::neutral(look.dark)
@@ -55,7 +72,7 @@ fn style(look: &Look) -> MarkdownStyle {
         .code_block_padding(8., 6.)
         .code_block_radius(4.)
         .code_block_text(look.text())
-        .syntax_theme(code::syntax_theme(look))
+        .syntax_theme(code::syntax_theme(look, ""))
         .heading_color(look.text())
         .quote(border, 2., 8., look.muted())
         .rule(border)
@@ -70,7 +87,7 @@ fn style(look: &Look) -> MarkdownStyle {
         .rule_margin(GAP, GAP);
     for level in 1..=6 {
         style = style
-            .heading_font(level, TextStyle::new(UI_TEXT_SIZE, 650.))
+            .heading_font(level, TextStyle::new(size, 650.))
             .heading_margin(level, GAP, GAP);
     }
     style

@@ -12,6 +12,11 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
+        code_insight::{
+            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, Member,
+            TabStop, TypeDirection, TypeMethod,
+        },
+        code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
         language_handler::LanguageHandler,
@@ -42,6 +47,7 @@ pub struct Answers {
     pub places: Vec<(Target, Vec<Location>)>,
     pub rename_check: Option<RenameCheck>,
     pub renamed: Vec<DocumentEdits>,
+    /// `{range}` in the `data` is the range they were asked for: `fix 0:4-0:4`.
     pub actions: Vec<CodeAction>,
     pub action_edits: Vec<DocumentEdits>,
     /// The quick fixes of a place, by its range: `3:0-3:5`. With any of them the ones of other places are none.
@@ -54,7 +60,35 @@ pub struct Answers {
     /// By the path of the document.
     pub symbols: BTreeMap<String, Vec<DocumentSymbol>>,
     pub marks: Vec<LineMark>,
+    pub highlights: Vec<Highlight>,
+    /// The places to fill in, by the `data` of the item.
+    pub stops: BTreeMap<String, Vec<TabStop>>,
+    /// Of every document; an answer has the ones of the lines that are asked for.
+    pub hints: Vec<InlayHint>,
+    /// What a tree of calls and one of types start with.
+    pub roots: Vec<(Hierarchy, HierarchyItem)>,
+    /// The levels of the trees, by the `data` of the item.
+    pub calls: BTreeMap<(String, CallDirection), Vec<HierarchyCall>>,
+    pub types: BTreeMap<(String, TypeDirection), Vec<HierarchyItem>>,
+    /// What the actions would change, by their `data`.
+    pub previews: BTreeMap<String, Vec<DocumentEdits>>,
+    /// What the types of a tree do with a method, by the `data` of the type and the name of the method.
+    pub methods: BTreeMap<(String, String), TypeMethod>,
+    /// Of every document, and of every type from above.
+    pub members: Vec<Member>,
+    pub inherited: Vec<Member>,
+    /// The code behind any name.
+    pub sources: Vec<Location>,
 }
+
+/// The questions that nobody asks by a word: the editor asks them while it shows a text.
+const UNASKED: [&str; 5] = [
+    "line-marks ",
+    "highlights ",
+    "stops of ",
+    "hints ",
+    "preview of ",
+];
 
 /// The provider: the test or the scene keeps it, and changes what it says.
 #[derive(Default)]
@@ -94,6 +128,14 @@ impl SampleLanguage {
                 Feature::Formatting,
                 Feature::DocumentSymbols,
                 Feature::LineMarks,
+                Feature::DocumentHighlights,
+                Feature::CompletionStops,
+                Feature::InlayHints,
+                Feature::CallHierarchy,
+                Feature::TypeHierarchy,
+                Feature::CodeActionPreviews,
+                Feature::Members,
+                Feature::SourceDefinitions,
             ],
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
@@ -118,6 +160,7 @@ impl SampleLanguage {
             },
             handlers: Handlers {
                 language_handler: Some(self.clone()),
+                code_insight_handler: Some(self.clone()),
                 ..Handlers::default()
             },
         };
@@ -133,18 +176,37 @@ impl SampleLanguage {
     /// the version of the document. One that was
     /// cancelled before its answer is followed by `cancelled` and its text.
     pub fn asked(&self) -> Vec<String> {
-        self.asked_of(false)
+        self.asked_that(|question| {
+            !UNASKED.iter().any(|unasked| question.contains(unasked))
+                && !is_for_all_actions(question)
+        })
     }
 
     /// The same about the marks of inheritance, `line-marks a.ts 0:0-49:0`: nobody asks for them by a word, so they are not
     /// among the others.
     pub fn asked_for_marks(&self) -> Vec<String> {
-        self.asked_of(true)
+        self.asked_that(|question| question.contains(UNASKED[0]))
     }
 
-    fn asked_of(&self, marks: bool) -> Vec<String> {
+    /// The same about the uses of the name at the caret, `highlights a.ts 0:3`.
+    pub fn asked_for_highlights(&self) -> Vec<String> {
+        self.asked_that(|question| question.contains(UNASKED[1]))
+    }
+
+    /// The same about the hints between the words, `hints a.ts 0:0-49:0`.
+    pub fn asked_for_hints(&self) -> Vec<String> {
+        self.asked_that(|question| question.contains(UNASKED[3]))
+    }
+
+    /// The same about the actions of any kind, `code-actions a.ts 0:0-0:0 None`: the bulb asks for them once the caret
+    /// rests (N14), so they are not among the others.
+    pub fn asked_for_actions(&self) -> Vec<String> {
+        self.asked_that(is_for_all_actions)
+    }
+
+    fn asked_that(&self, is_wanted: impl Fn(&str) -> bool) -> Vec<String> {
         let mut asked = lock(&self.asked).clone();
-        asked.retain(|question| question.contains("line-marks ") == marks);
+        asked.retain(|question| is_wanted(question));
         asked
     }
 
@@ -314,6 +376,12 @@ impl LanguageHandler for SampleLanguage {
                 false => Some(answers.actions.clone()),
             }
             .unwrap_or_default()
+            .into_iter()
+            .map(|action| CodeAction {
+                data: action.data.replace("{range}", &range.to_string()),
+                ..action
+            })
+            .collect()
         })
     }
 
@@ -376,6 +444,137 @@ impl LanguageHandler for SampleLanguage {
             answers.marks.clone()
         })
     }
+}
+
+impl CodeInsightHandler for SampleLanguage {
+    fn highlights(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Highlight>, ApiError>> {
+        self.answer(format!("highlights {}", at(&place)), |answers| {
+            answers.highlights.clone()
+        })
+    }
+
+    fn tab_stops(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<TabStop>, ApiError>> {
+        self.answer(format!("stops of {data}"), |answers| {
+            answers.stops.get(&data).cloned().unwrap_or_default()
+        })
+    }
+
+    fn inlay_hints(
+        &self,
+        _provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<InlayHint>, ApiError>> {
+        let is_in = move |hint: &&InlayHint| (lines.start..lines.end).contains(&hint.position);
+        self.answer(format!("hints {} {lines}", document.path), |answers| {
+            answers.hints.iter().filter(is_in).cloned().collect()
+        })
+    }
+
+    fn prepare_hierarchy(
+        &self,
+        _provider: String,
+        place: Place,
+        hierarchy: Hierarchy,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        self.answer(format!("tree of {hierarchy:?} {}", at(&place)), |answers| {
+            let roots = answers.roots.iter().filter(|(of, _)| *of == hierarchy);
+            roots.map(|(_, root)| root.clone()).collect()
+        })
+    }
+
+    fn calls(
+        &self,
+        _provider: String,
+        data: String,
+        direction: CallDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyCall>, ApiError>> {
+        self.answer(format!("{direction:?} calls of {data}"), |answers| {
+            let level = answers.calls.get(&(data, direction));
+            level.cloned().unwrap_or_default()
+        })
+    }
+
+    fn types(
+        &self,
+        _provider: String,
+        data: String,
+        direction: TypeDirection,
+    ) -> BoxFuture<'_, Result<Vec<HierarchyItem>, ApiError>> {
+        self.answer(format!("{direction:?} of {data}"), |answers| {
+            let level = answers.types.get(&(data, direction));
+            level.cloned().unwrap_or_default()
+        })
+    }
+
+    fn preview_code_action(
+        &self,
+        _provider: String,
+        _document: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
+        self.answer(format!("preview of {data}"), |answers| {
+            answers.previews.get(&data).cloned()
+        })
+    }
+
+    fn method(
+        &self,
+        _provider: String,
+        data: String,
+        name: String,
+    ) -> BoxFuture<'_, Result<TypeMethod, ApiError>> {
+        self.answer(format!("method {name} of {data}"), |answers| {
+            let method = answers.methods.get(&(data, name));
+            method.cloned().unwrap_or(TypeMethod {
+                location: None,
+                has_body: false,
+                is_concrete: false,
+            })
+        })
+    }
+
+    fn members(
+        &self,
+        _provider: String,
+        document: Document,
+    ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
+        let question = format!("members {}@{}", document.path, document.version);
+        self.answer(question, |answers| answers.members.clone())
+    }
+
+    fn inherited_members(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
+        self.answer(format!("inherited {}", at(&place)), |answers| {
+            answers.inherited.clone()
+        })
+    }
+
+    fn sources(
+        &self,
+        _provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        self.answer(format!("sources {}", at(&place)), |answers| {
+            answers.sources.clone()
+        })
+    }
+}
+
+fn is_for_all_actions(question: &str) -> bool {
+    question.contains("code-actions ") && question.ends_with(" None")
 }
 
 /// An item of a list with nothing but its name: its `data` is the name too.

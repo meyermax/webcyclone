@@ -740,7 +740,10 @@ fn ag5_ag2_reading_works_in_safe_mode() {
 /// selection and the focus, the active editor, the windows, the plugins, the notifications.
 #[test]
 fn ag2_ar4_reading_changes_nothing_a_person_sees() {
-    let (profile, running) = start();
+    let profile = Profile::new();
+    // The bulb comes when the providers answered, whenever that is: the editor asks them by itself.
+    std::fs::write(profile.settings(), "[editor]\nintention-bulb = false\n").unwrap();
+    let running = profile.start();
     let api = api(&profile, &running);
     running.open_file(OTHER_FILE);
     running.open_file(FILE);

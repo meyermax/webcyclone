@@ -14,6 +14,8 @@ use std::{
 use rune::{Key, Runtime};
 use webcyclone_plugin_api::BoxFuture;
 
+mod lines;
+
 use super::*;
 use crate::{
     commit::{Change as Changed, Kind},
@@ -52,6 +54,7 @@ struct Fake {
     /// Why a jump or a revert does not happen.
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
+    by_lines: AtomicBool,
     commit: Mutex<Option<Arc<Commit>>>,
     /// What happens at the end of the next reading.
     at_the_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -76,6 +79,7 @@ impl Fake {
             jumps: Mutex::default(),
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
+            by_lines: AtomicBool::new(false),
             commit: Mutex::default(),
             at_the_end: Mutex::default(),
         })
@@ -202,6 +206,14 @@ impl DiffSource for Fake {
 
     fn set_collapsed(&self, collapsed: bool) {
         self.collapsed.store(collapsed, Ordering::SeqCst);
+    }
+
+    fn by_lines(&self) -> bool {
+        self.by_lines.load(Ordering::SeqCst)
+    }
+
+    fn set_by_lines(&self, by_lines: bool) {
+        self.by_lines.store(by_lines, Ordering::SeqCst);
     }
 }
 
@@ -1586,4 +1598,19 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
         ["7 unchanged lines"],
         "only the ones at the end"
     );
+}
+
+/// U19, U48: Swap Sides is in the bar of two files or texts, never of the versions of one file; from a text that is in no
+/// file Jump to Source has nowhere to go.
+#[test]
+fn u19_the_bar_of_two_sides() {
+    let source = Fake::new("a\n", "b\n");
+    let shown = |key: &DiffKey| {
+        let (rt, ..) = open(&source, key);
+        (rt.find(SWAP_SIDES).is_some(), !is_off(&rt, JUMP_TO_SOURCE))
+    };
+    assert_eq!(shown(&DiffKey::working(PATH)), (false, true));
+    assert_eq!(shown(&DiffKey::files("b.ts", PATH)), (true, true));
+    assert_eq!(shown(&DiffKey::clipboard(PATH)), (true, true));
+    assert_eq!(shown(&DiffKey::selection(PATH)), (true, false));
 }

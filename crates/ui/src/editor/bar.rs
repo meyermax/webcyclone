@@ -24,6 +24,7 @@ use super::{
 use crate::{
     icons, look,
     plugin::HIDE_ALL_TOOL_WINDOWS,
+    scopes,
     shell::{self, title_bar::home_relative},
     surface::CONTROL_RADIUS,
     window::State,
@@ -69,8 +70,8 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
         pinned = 0;
     }
     let around = match room::layout(editor) {
-        Layout::Scroll | Layout::Squeeze if pinned == 0 => around.h(look::TAB_BAR_HEIGHT),
-        _ => around.min_h(look::TAB_BAR_HEIGHT),
+        Layout::Scroll | Layout::Squeeze if pinned == 0 => around.h(s.look.measures().title),
+        _ => around.min_h(s.look.measures().title),
     }
     .center_y()
     .fill(s.look.color(ColorRole::TabBarBackground))
@@ -106,10 +107,13 @@ pub fn view(s: &State, bar: Bar, order: &[u64], front: Option<u64>) -> El {
     let others = row().w_full().center_y();
     let others = match room::layout(editor) {
         Layout::Rows => others,
-        _ => others.h(look::TAB_BAR_HEIGHT),
+        _ => others.h(s.look.measures().title),
     }
     .children(room::view(s, bar, tabs.split_off(pinned), inset));
-    let rows = col().w_full().child(room::rows(tabs, inset)).child(others);
+    let rows = col()
+        .w_full()
+        .child(room::rows(tabs, inset, s.look.measures().title))
+        .child(others);
     drag::bar(bar, around.child(rows))
 }
 
@@ -173,7 +177,7 @@ fn tab_element(
         false => (Color::TRANSPARENT, Color::TRANSPARENT),
     };
     // The button has some room around it, the other end of the tab has its padding.
-    let padding = look::TAB_PADDING;
+    let padding = look.measures().tab_padding;
     let (left, right, before, after) = match looks.cross {
         // A pin says that the tab is pinned.
         Cross::Hidden if !is_pinned => (padding, padding, None, None),
@@ -264,14 +268,28 @@ fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool, is_preview: bool) 
     if tab.is_deleted() {
         name = name.strike(0, title.len(), None);
     }
+    // As in the tree (U37).
+    let has_errors = s.tool_windows.has_errors(&tab.name);
+    if has_errors {
+        name = crate::tool_windows::errors::marked(name, title.len(), look);
+    }
     let picture = icons::file_picture(tab.title());
     let element = tab_element(s, tab.id, picture, &whole, tab.name.clone(), name, in_front)
         .help(home_relative(&tab.file));
-    if tab.is_modified() {
-        return element.a11y_value(t!("editor.modified").into_owned());
+    // The color of its scope (U50); the tab in front has the ground of the text.
+    let ground = scopes::background(s, &tab.name, false).filter(|_| !in_front);
+    let element = match ground {
+        Some(color) => element.fill(color),
+        None => element,
+    };
+    let state = match tab.is_modified() {
+        true => Some(t!("editor.modified")),
+        false => is_preview.then(|| t!("editor.tab.preview")),
+    };
+    let errors = has_errors.then(|| t!("tool_windows.has_errors"));
+    let said: Vec<_> = state.into_iter().chain(errors).collect();
+    match said.is_empty() {
+        true => element,
+        false => element.a11y_value(said.join(", ")),
     }
-    if is_preview {
-        return element.a11y_value(t!("editor.tab.preview").into_owned());
-    }
-    element
 }

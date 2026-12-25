@@ -30,6 +30,61 @@ pub struct FileFormat {
     pub encoding: Encoding,
     /// What a save writes for every line break.
     pub line_break: LineBreak,
+    /// The encoding of the file on the disk: another one is a change to save (U57).
+    pub encoding_on_disk: Encoding,
+    /// The encoding of the bytes a write that runs writes: a person may choose another one before it ends.
+    pub encoding_of_the_write: Encoding,
+    /// The line breaks of the file on the disk, with the same meaning (U39).
+    pub line_break_on_disk: LineBreak,
+    pub line_break_of_the_write: LineBreak,
+    /// The file on the disk has several kinds of them: any choice of a person is a change.
+    pub has_mixed_line_breaks: bool,
+    /// The person chose one kind for such a file, which is not written yet.
+    is_chosen: bool,
+}
+
+impl FileFormat {
+    /// Whether a save with these line breaks changes the ones of the file.
+    pub fn is_broken_otherwise(&self, to: LineBreak) -> bool {
+        self.line_break != to || self.has_mixed_line_breaks
+    }
+
+    /// The person chose the line breaks; whether there is something to write.
+    pub fn break_lines_with(&mut self, to: LineBreak) -> bool {
+        let is_new = self.is_broken_otherwise(to);
+        self.line_break = to;
+        self.is_chosen |= is_new;
+        is_new
+    }
+
+    /// Whether the file on the disk is written otherwise than the person wants it.
+    fn is_changed(&self) -> bool {
+        self.encoding != self.encoding_on_disk
+            || self.line_break != self.line_break_on_disk
+            || self.has_mixed_line_breaks && self.is_chosen
+    }
+
+    /// A write takes the format as it is now.
+    pub(super) fn goes_to_the_disk(&mut self) {
+        self.encoding_of_the_write = self.encoding;
+        self.line_break_of_the_write = self.line_break;
+    }
+
+    fn is_on_the_disk(&mut self) {
+        self.encoding_on_disk = self.encoding_of_the_write;
+        self.line_break_on_disk = self.line_break_of_the_write;
+        self.has_mixed_line_breaks = false;
+        self.is_chosen = false;
+    }
+
+    /// The file was read again. One without line breaks, or with several kinds of them, keeps the ones it had here.
+    fn read_again(&mut self, file: &TextFile) {
+        self.encoding = file.encoding;
+        self.line_break = file.line_break_to_write(Some(self.line_break));
+        self.goes_to_the_disk();
+        self.is_on_the_disk();
+        self.has_mixed_line_breaks = file.mixed_line_breaks;
+    }
 }
 
 /// What the tab knows of its file.
@@ -134,9 +189,16 @@ impl Tab {
             stamp,
             hash,
         } = read;
+        let line_break = line_break_to_write(&text_file, end_of_line);
         let format = FileFormat {
             encoding: text_file.encoding,
-            line_break: line_break_to_write(&text_file, end_of_line),
+            line_break,
+            encoding_on_disk: text_file.encoding,
+            encoding_of_the_write: text_file.encoding,
+            line_break_on_disk: line_break,
+            line_break_of_the_write: line_break,
+            has_mixed_line_breaks: text_file.mixed_line_breaks,
+            is_chosen: false,
         };
         let snapshot: Arc<str> = Arc::from(text_file.text.as_str());
         let mut edit = TextEdit::new(text_file.text);
@@ -194,7 +256,7 @@ impl Tab {
 
     /// Whether the text has changes that are not on the disk, or its file is gone.
     pub fn is_modified(&self) -> bool {
-        self.is_deleted() || *self.snapshot != *self.saved
+        self.is_deleted() || self.format.is_changed() || *self.snapshot != *self.saved
     }
 
     pub fn is_deleted(&self) -> bool {
@@ -362,6 +424,7 @@ impl Tab {
     pub fn written(&mut self, text: Arc<str>, stamp: Stamp, hash: u64) {
         self.saving = false;
         self.saved = text;
+        self.format.is_on_the_disk();
         self.on_disk = OnDisk::File { stamp, hash };
         self.conflict = None;
         self.unwritten = None;
@@ -373,7 +436,7 @@ impl Tab {
         let new = read.file.text.clone();
         replace_by_lines(&mut self.edit, &new);
         self.saved = Arc::from(new.as_str());
-        self.format.encoding = read.file.encoding;
+        self.format.read_again(&read.file);
         self.on_disk = OnDisk::File {
             stamp: read.stamp,
             hash: read.hash,
@@ -410,6 +473,7 @@ impl Tab {
             line_breaks: self.format.line_break.name().into(),
             indentation: self.indentation,
             is_locked: false,
+            indents_from: self.parts.status.from,
         }
     }
 

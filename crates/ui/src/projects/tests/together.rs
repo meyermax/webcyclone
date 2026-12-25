@@ -27,14 +27,14 @@ use crate::{
 const PROCESS: &str = "programs.server";
 
 /// A plugin that may run a program.
-fn with_a_process(registry: &Registry, _host: &Host) -> Vec<ApiError> {
+pub(super) fn with_a_process(registry: &Registry, _host: &Host) -> Vec<ApiError> {
     let process = core_testing::process(PROCESS).into();
     let programs = core_testing::plugin("programs", vec![process]);
     let registered = registry.register(programs, TrustLevel::BuiltIn);
     registered.err().into_iter().collect()
 }
 
-fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
+pub(super) fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
     ProcessCommand {
         program: program.into(),
         arguments: arguments.iter().map(|&argument| argument.into()).collect(),
@@ -46,7 +46,7 @@ fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
 }
 
 /// Makes a program of the project itself, which runs only in a trusted project (SEC-2); its path in the project.
-fn program_of(root: &Path) -> String {
+pub(super) fn program_of(root: &Path) -> String {
     use std::os::unix::fs::PermissionsExt as _;
 
     let file = root.join("tools/server");
@@ -62,7 +62,7 @@ fn program_of(root: &Path) -> String {
 }
 
 /// Starts the program of the plugin in the project; the error says why it does not run.
-fn start(desk: &mut Desk, root: &Path, command: ProcessCommand) -> Result<(), ApiError> {
+pub(super) fn start(desk: &mut Desk, root: &Path, command: ProcessCommand) -> Result<(), ApiError> {
     let project = desk.project(root).rt.state.project.as_ref().unwrap();
     let starting = project.processes.start(PROCESS.into(), command);
     futures_lite::future::block_on(starting).map(drop)
@@ -466,8 +466,8 @@ fn rs3_rel3_sec2_a_project_of_the_set_that_is_not_trusted_runs_nothing() {
 }
 
 /// UI-8, REL-3: a directory the system opens with the program at its start (`open -a WebCyclone <directory>`) comes in front
-/// of the set of the last run, one of the set comes to the front and opens once; what is no directory is said, and the set
-/// is there all the same.
+/// of the set of the last run, one of the set comes to the front and opens once; what is not there is said, and the set is
+/// there all the same. A file opens in its project of the set (U20).
 #[test]
 fn rs3_ui8_rel3_the_directories_of_the_system_at_the_start_open_in_front_of_the_set() {
     let projects = three();
@@ -494,13 +494,20 @@ fn rs3_ui8_rel3_the_directories_of_the_system_at_the_start_open_in_front_of_the_
     desk.wait("it is put together", |desk| desk.built() == [true, true]);
     assert_eq!(desk.roots(), [a, b], "once");
 
-    let (_person, mut desk) = start(&b.join("f.ts"));
+    let (_person, mut desk) = start(&b.join("nothing"));
     desk.wait("it is said", |desk| !messages(&desk.front().rt).is_empty());
     let said = messages(&desk.front().rt);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
-        said[0].contains("opens a directory as a project"),
+        said[0].contains("there is no such file or directory"),
         "{said:?}"
     );
+    assert_eq!(desk.roots(), [a, b]);
+
+    let (_person, mut desk) = start(&a.join("f.ts"));
+    desk.wait("the file opens in its project", |desk| {
+        let tabs = tabs(&desk.front().rt).1;
+        desk.front_title() == "a" && tabs.as_deref() == Some("f.ts")
+    });
     assert_eq!(desk.roots(), [a, b]);
 }

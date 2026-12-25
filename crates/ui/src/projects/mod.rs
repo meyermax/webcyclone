@@ -27,6 +27,7 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use rune::Tx;
+use rust_i18n::t;
 use webcyclone_core::{
     Paths, Registry, Runtime,
     api::errors::ApiError,
@@ -35,24 +36,30 @@ use webcyclone_core::{
 
 use crate::{
     bell::Bell,
+    editor::visits::Visit,
     jobs::{self, Jobs, MainThread},
+    palettes::actions,
     program::{Program as Behind, Starting},
     project::{Project, Shared, Startup},
     shell::recent::RecentFile,
+    switcher::mark::Mark,
     window::{Opening, State},
 };
 
 #[cfg(any(test, feature = "testing"))]
 pub mod desk;
 pub mod directory;
+mod files;
 mod here;
+pub mod logs;
 pub mod menu;
 pub mod native;
 pub mod plugin;
 mod process;
 pub(crate) mod session;
+mod single;
 pub mod titles;
-mod trust;
+pub(crate) mod trust;
 mod waiting;
 pub(crate) mod welcome;
 
@@ -60,16 +67,18 @@ pub(crate) mod welcome;
 mod tests;
 
 pub use directory::Directory;
+pub use files::Outside;
 pub use here::{
-    Here, before_closing, closed, focused, on_key, opened_by_the_system, overlay, placed, poll,
-    put_together_behind, run, run_bound, without_project,
+    Here, before_closing, closed, dropped, dropped_on_an_editor, focused, on_key,
+    open_from_outside, opened_by_the_system, overlay, placed, poll, put_together_behind, run,
+    run_bound, without_project,
 };
 pub(crate) use here::{
     come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
 };
-pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_QUESTION_ID};
+pub use trust::{KEEP_UNTRUSTED_ID, TRUST_FOLDER_ID, TRUST_ID, TRUST_QUESTION_ID};
 pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
-pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID};
+pub use welcome::{WELCOME_ID, WELCOME_OPEN_ID};
 
 use process::Process;
 use session::{
@@ -262,6 +271,16 @@ enum News {
     Looked {
         path: PathBuf,
         found: Result<(Directory, Vec<PathBuf>), ApiError>,
+        /// Who waits until the project closes (U49).
+        visit: Option<Visit>,
+    },
+    /// A file to open, as it came from outside the windows (U20), and the directory of the terminal.
+    File {
+        file: files::File,
+        near: Option<files::File>,
+        outside: Outside,
+        /// The directory of the window of the files ([`single`]), when no window was open that the file could come into.
+        of_files: Option<Directory>,
     },
     /// The directory of a project that waits and is in front now.
     Reached {
@@ -280,6 +299,8 @@ enum News {
     },
     /// An error that nobody waits for, for the window in front.
     Told(ApiError),
+    /// What was asked for together, in its order.
+    Many(Vec<News>),
 }
 
 /// What the program tells a window.
@@ -296,6 +317,10 @@ pub(crate) enum Mail {
     NotUsed(Vec<ApiError>),
     /// Tabs of the same project that waited in another window under another name.
     Tabs(file::TabPlaces),
+    /// A file from outside the windows (U20).
+    Open(Outside),
+    /// Somebody waits until the project closes (U49).
+    Visit(Visit),
     /// The person chose this in the menu while no window was in front.
     Run(String),
     /// The program does not quit after all: somebody answered Cancel.
@@ -315,6 +340,10 @@ struct Open {
     title: String,
     /// The project is put together in its window; else it waits for the person to look at it.
     is_built: bool,
+    /// The window of the files that are opened without a project ([`single`]).
+    is_of_files: bool,
+    /// Its window is about to close.
+    is_leaving: bool,
     /// How it is, for the next run: as it was left until its window says more.
     state: ProjectState,
     /// Where the window is.
@@ -341,6 +370,10 @@ struct Set {
     /// The projects the person opened, the last one first.
     recent: Vec<PathBuf>,
     recent_problem: Option<String>,
+    /// The commands the person ran from the lists of actions, the last one first (U16).
+    actions: Vec<String>,
+    /// How the person marked the projects, open or not, the last marked first (U24).
+    marks: Vec<(PathBuf, Mark)>,
     /// How many times the file of the recent projects was asked and did not answer yet.
     recent_asked: usize,
     recent_was_told: bool,
@@ -385,7 +418,10 @@ impl Set {
     fn retitle(&mut self) {
         let roots: Vec<PathBuf> = self.open.iter().map(|open| open.root.clone()).collect();
         for (open, title) in self.open.iter_mut().zip(titles::titles(&roots)) {
-            open.title = title;
+            open.title = match open.is_of_files {
+                true => t!("open.files_title").into_owned(),
+                false => title,
+            };
         }
     }
 
@@ -398,13 +434,15 @@ impl Set {
     /// What is open now and how, and how the closed projects were left.
     fn saved(&self) -> Saved {
         let mut open: Vec<&ProjectState> = Vec::new();
-        for state in self.open.iter().map(|open| &open.state) {
+        let kept = self.open.iter().filter(|open| !open.is_of_files);
+        for state in kept.map(|open| &open.state) {
             if !open.iter().any(|known| known.root == state.root) {
                 open.push(state);
             }
         }
         let roots: Vec<PathBuf> = open.iter().map(|state| state.root.clone()).collect();
         let front = self.front.as_deref().and_then(|front| self.get(front));
+        let front = front.filter(|open| !open.is_of_files);
         let front = front.map(|open| open.state.root.clone());
         let closed = self
             .closed
@@ -419,6 +457,8 @@ impl Set {
                 .cloned()
                 .collect(),
             open: roots,
+            actions: self.actions.clone(),
+            marks: self.marks.clone(),
         }
     }
 
@@ -428,6 +468,15 @@ impl Set {
         known
             .cloned()
             .unwrap_or_else(|| ProjectState::new(root.to_owned()))
+    }
+}
+
+/// A mark takes the place of the one its project had; one that says nothing is not kept.
+fn put_mark(marks: &mut Vec<(PathBuf, Mark)>, root: &Path, mark: Mark) {
+    marks.retain(|(known, _)| known != root);
+    if !mark.is_empty() {
+        marks.insert(0, (root.to_owned(), mark));
+        marks.truncate(file::REMEMBERED);
     }
 }
 
@@ -629,7 +678,9 @@ impl Program {
             there,
             gone,
             mut untold,
+            opens: file_to_open,
         } = found;
+
         let mut saved = Saved::default();
         let mut keeps_file = set_late;
         let shown = file.as_deref().unwrap_or(Path::new(file::FILE));
@@ -652,6 +703,17 @@ impl Program {
             set.owner = owner;
             set.keeps_file = keeps_file;
             set.closed = saved.projects.clone();
+            // The person may have run one while the file was read.
+            let ran = std::mem::take(&mut set.actions);
+            set.actions = saved.actions;
+            for command in ran.iter().rev() {
+                actions::put_first(&mut set.actions, command);
+            }
+            // And have marked one.
+            let marked = std::mem::replace(&mut set.marks, saved.marks);
+            for (root, mark) in marked.into_iter().rev() {
+                put_mark(&mut set.marks, &root, mark);
+            }
             set.untold = untold;
         }
         let opens = session::to_open(
@@ -694,6 +756,9 @@ impl Program {
             windows.push(self.new_welcome());
         }
         self.tell_untold();
+        if let Some(file) = file_to_open {
+            self.open_single(file);
+        }
         windows
     }
 
@@ -729,6 +794,7 @@ impl Program {
             (format!("project-{}", set.opened), set.left(&directory.real))
         };
         let mut state = self.state(&key, WindowKind::Project);
+        let is_of_files = root == self.directory_of_files();
         if builds {
             state.open(self.startup(root.clone()));
             if let Some(error) = state.open_error.take() {
@@ -737,6 +803,9 @@ impl Program {
                 return None;
             }
             here::put_back(&mut state, left.clone());
+            if is_of_files {
+                single::prepare(&mut state);
+            }
         } else {
             state.projects.wait(&root);
             // Until the system says so: behind other programs, and as a tab behind another one, it never does, and nobody
@@ -744,6 +813,7 @@ impl Program {
             state.has_focus = false;
             here::follow_the_person(&mut state);
         }
+        logs::project(&directory.real, true);
         let place = left.window.clone();
         let mut set = self.0.set.borrow_mut();
         set.open.push(Open {
@@ -754,6 +824,8 @@ impl Program {
             directory,
             title: String::new(),
             is_built: builds,
+            is_of_files,
+            is_leaving: false,
             state: left,
             bounds: None,
         });
@@ -785,18 +857,130 @@ impl Program {
     /// Opens a directory as a project, in a window of its own; the window of the project comes to the front when the
     /// directory is open already (UI-8). The directory is looked at aside (AR-4).
     pub fn open_directory(&self, path: PathBuf) {
-        let roots: Vec<PathBuf> = {
-            let set = self.0.set.borrow();
-            let built = set.open.iter().filter(|open| open.is_built);
-            built.map(|open| open.root.clone()).collect()
-        };
+        let roots = self.built_roots();
         self.find_out(move || {
-            let found = directory::look(&path).map(|found| {
-                let gone = roots.into_iter().filter(|root| !root.exists());
-                (found, gone.collect())
-            });
-            News::Looked { path, found }
+            let found = directory::look(&path).map(|found| (found, gone_of(&roots)));
+            News::Looked {
+                path,
+                found,
+                visit: None,
+            }
         });
+    }
+
+    /// Opens what came from outside the windows ([`files`]), one after another: a directory as a project, a file in the
+    /// project that has it, with the caret at its place. The window of the last one is in front.
+    pub fn open_from_outside(&self, all: Vec<Outside>) {
+        self.open_those(all, |_| true);
+    }
+
+    /// Opens what `is_wanted` of them; it is asked on another thread and may look at the disk.
+    fn open_those(&self, all: Vec<Outside>, is_wanted: fn(&Outside) -> bool) {
+        let roots = self.built_roots();
+        let of_files = self.directory_of_files();
+        let has_window = self.front().is_some();
+        self.find_out(move || {
+            let home = std::env::home_dir().map(|home| directory::real_path(&home));
+            let home = home.as_deref();
+            let wanted = all.into_iter().filter(is_wanted);
+            let found = wanted.map(|outside| {
+                let found = match files::look(outside.looked_at(), home) {
+                    Ok(files::Found::File(file)) => {
+                        let near = outside.near.as_deref();
+                        return News::File {
+                            file,
+                            near: near.and_then(|near| files::near(near, home)),
+                            outside,
+                            of_files: (!has_window).then(|| single::directory(&of_files)),
+                        };
+                    }
+                    Ok(files::Found::Directory(directory)) => Ok((directory, gone_of(&roots))),
+                    Err(error) => {
+                        outside.failed(&error);
+                        Err(error)
+                    }
+                };
+                News::Looked {
+                    path: outside.path,
+                    found,
+                    visit: outside.visit,
+                }
+            });
+            News::Many(found.collect())
+        });
+    }
+
+    /// Opens the directories among the paths, each as a project.
+    fn open_directories_among(&self, paths: &[PathBuf]) {
+        let all = paths.iter().cloned().map(Outside::new).collect();
+        self.open_those(all, |outside| outside.path.is_dir());
+    }
+
+    /// The directories of the projects that are put together.
+    fn built_roots(&self) -> Vec<PathBuf> {
+        let set = self.0.set.borrow();
+        let built = set.open.iter().filter(|open| open.is_built);
+        built.map(|open| open.root.clone()).collect()
+    }
+
+    fn open_file(
+        &self,
+        file: files::File,
+        near: Option<files::File>,
+        outside: Outside,
+        of_files: Option<Directory>,
+    ) {
+        let known = {
+            let set = self.0.set.borrow();
+            if set.is_quitting {
+                return;
+            }
+            let projects = || {
+                let open = set.open.iter();
+                open.map(|open| (open.root.as_path(), open.directory.real.as_path()))
+            };
+            let near = || near.as_ref()?.place_in(projects());
+            match file.place_in(projects()) {
+                Some((at, path)) => Some((set.open[at].key.clone(), path)),
+                None => near()
+                    .map(|(at, _)| set.open[at].key.clone())
+                    .or_else(|| set.front().map(|it| it.key.clone()))
+                    .map(|key| (key, file.real.clone())),
+            }
+        };
+        // git compares copies in the directory for temporary files, which is no project.
+        let compared = near.filter(|_| outside.against.is_some());
+        let project = compared.and_then(|near| near.project).or(file.project);
+        let project = project.filter(|_| !outside.is_single);
+        let (key, path) = match (known, project) {
+            (Some((key, path)), _) => {
+                self.go_to(&key);
+                (key, path)
+            }
+            (None, Some(project)) => {
+                let directory = Directory::of(&project);
+                self.open_looked(project, directory, &[]);
+                let Some(key) = self.front() else {
+                    return;
+                };
+                (key, file.real)
+            }
+            (None, None) => {
+                let Some(directory) = of_files else {
+                    // The window closed meanwhile: looked at again, with a directory for the files.
+                    return self.open_from_outside(vec![outside]);
+                };
+                let Some(key) = self.open_window_of_files(directory) else {
+                    return;
+                };
+                (key, file.real)
+            }
+        };
+        let path = match outside.is_nothing() {
+            true => outside.path,
+            false => path,
+        };
+        self.post(&key, Mail::Open(Outside { path, ..outside }));
     }
 
     fn open_looked(&self, path: PathBuf, directory: Directory, gone: &[PathBuf]) {
@@ -893,10 +1077,10 @@ impl Program {
     }
 
     /// What the person chose in it: nothing when they closed it; why, when it could not be shown.
-    fn chosen(&self, directory: rune::FileDialogResult) {
+    fn chosen(&self, chosen: rune::FileDialogResult) {
         self.0.set.borrow_mut().is_choosing = false;
-        match directory {
-            Ok(Some(directory)) => self.open_directory(directory),
+        match chosen {
+            Ok(Some(chosen)) => self.open_single(chosen),
             Ok(None) => {}
             Err(error) => self.tell(Mail::Failed(directory::no_dialog(&error.to_string()))),
         }
@@ -1025,6 +1209,28 @@ impl Program {
         (set.recent.clone(), set.recent_problem.clone())
     }
 
+    /// The commands the person ran from the lists of actions, the last one first.
+    pub(crate) fn actions(&self) -> Vec<String> {
+        self.0.set.borrow().actions.clone()
+    }
+
+    /// The person ran a command from a list.
+    pub(crate) fn ran_action(&self, command: &str) {
+        actions::put_first(&mut self.0.set.borrow_mut().actions, command);
+    }
+
+    /// How the person marked the project with this real root (U24).
+    pub(crate) fn mark_of(&self, root: &Path) -> Mark {
+        let set = self.0.set.borrow();
+        let mark = set.marks.iter().find(|(known, _)| known == root);
+        mark.map(|(_, mark)| mark.clone()).unwrap_or_default()
+    }
+
+    /// The person marked a project.
+    pub(crate) fn mark(&self, root: &Path, mark: Mark) {
+        put_mark(&mut self.0.set.borrow_mut().marks, root, mark);
+    }
+
     /// The title of the window of a project.
     pub fn title_of(&self, key: &str) -> Option<String> {
         self.0.set.borrow().get(key).map(|open| open.title.clone())
@@ -1053,12 +1259,27 @@ impl Program {
 
     // Closing and quitting.
 
+    /// Close All Projects, and Close Other Projects with the window that stays (U41): each window closes as with Close
+    /// Project, so each asks about its own documents, and the ones that stay open are the ones where the person said so.
+    fn close_all(&self, but: Option<&str>) {
+        for open in self.open_projects() {
+            if but != Some(open.key.as_str()) {
+                self.post(&open.key, Mail::Run(plugin::CLOSE_PROJECT.to_owned()));
+            }
+        }
+    }
+
     /// The window of a project is about to close: the last one leaves the window without a project, opened first, so the
     /// program is never without a window (UI-8).
     fn closing(&self, key: &str) {
         let is_last = {
-            let set = self.0.set.borrow();
-            set.open.len() == 1 && set.get(key).is_some() && !set.is_quitting
+            let mut set = self.0.set.borrow_mut();
+            let Some(open) = set.get_mut(key) else {
+                return;
+            };
+            open.is_leaving = true;
+            // Several of them may close at once (Close All Projects).
+            set.open.iter().all(|open| open.is_leaving) && !set.is_quitting
         };
         if is_last {
             self.show_welcome();
@@ -1081,8 +1302,11 @@ impl Program {
             return;
         };
         let open = set.open.remove(at);
-        set.closed.retain(|known| known.root != open.state.root);
-        set.closed.insert(0, open.state);
+        logs::project(&open.directory.real, false);
+        if !open.is_of_files {
+            set.closed.retain(|known| known.root != open.state.root);
+            set.closed.insert(0, open.state);
+        }
         set.retitle();
         if set.front.as_deref() == Some(key) {
             set.front = None;
@@ -1270,6 +1494,21 @@ impl Program {
             set.recent.retain(|known| *known != root);
             set.recent.insert(0, root.clone());
         }
+        self.change_recent(move |file| file.add(&root));
+    }
+
+    /// The person wants the project out of the list of the recent ones (U21).
+    pub(crate) fn forget_project(&self, root: &Path) {
+        self.0.set.borrow_mut().recent.retain(|known| known != root);
+        let root = root.to_owned();
+        self.change_recent(move |file| file.remove(&root));
+    }
+
+    /// Changes the file of the recent projects; without the files of a person there is none.
+    fn change_recent(
+        &self,
+        change: impl Fn(&RecentFile) -> std::io::Result<Vec<PathBuf>> + Send + 'static,
+    ) {
         let file = RecentFile::of(self.0.setup.paths.as_ref());
         let Some(place) = file.path().map(Path::to_owned) else {
             return;
@@ -1277,14 +1516,14 @@ impl Program {
         self.ask_recent(move || {
             let read = file.read();
             // What the system refused is done again (docs/decisions/0114); the projects opened since wait for their turn.
-            let adding = file.clone();
+            let changed = file.clone();
             let written = webcyclone_core::writes::write(
                 &place,
                 webcyclone_core::writes::Place::Data,
                 webcyclone_core::writes::Kind::Change,
                 Patience::Again,
                 None,
-                move || adding.add(&root),
+                move || change(&changed),
             );
             match futures_lite::future::block_on(written) {
                 // Written anew, also when it could not be read.
@@ -1309,16 +1548,32 @@ impl Program {
     /// Does what the background found since the last time; a window calls it at the start of its frame.
     pub fn hear(&self) {
         while let Ok(news) = self.0.news.try_recv() {
-            match news {
-                News::Looked { path, found } => match found {
-                    Ok((directory, gone)) => self.open_looked(path, directory, &gone),
-                    Err(error) => self.tell(Mail::Refused(error)),
-                },
-                News::Reached { key, found } => self.reached(key, found),
-                News::Written { number, failed } => self.wrote(number, failed),
-                News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
-                News::Told(error) => self.tell(Mail::Failed(error)),
-            }
+            self.hears(news);
+        }
+    }
+
+    fn hears(&self, news: News) {
+        match news {
+            News::Looked { path, found, visit } => match found {
+                Ok((directory, gone)) => {
+                    self.open_looked(path, directory, &gone);
+                    if let (Some(visit), Some(key)) = (visit, self.front()) {
+                        self.post(&key, Mail::Visit(visit));
+                    }
+                }
+                Err(error) => self.tell(Mail::Refused(error)),
+            },
+            News::File {
+                file,
+                near,
+                outside,
+                of_files,
+            } => self.open_file(file, near, outside, of_files),
+            News::Reached { key, found } => self.reached(key, found),
+            News::Written { number, failed } => self.wrote(number, failed),
+            News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
+            News::Told(error) => self.tell(Mail::Failed(error)),
+            News::Many(all) => all.into_iter().for_each(|news| self.hears(news)),
         }
     }
 
@@ -1417,6 +1672,12 @@ fn written(
     // A newer write of the set took the place of this one.
     let is_news = !webcyclone_core::writes::is_replaced(&error);
     is_news.then(|| (error.to_string(), Failure::of(&error, file)))
+}
+
+/// The directories that are not there any more.
+fn gone_of(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let gone = roots.iter().filter(|root| !root.exists());
+    gone.cloned().collect()
 }
 
 /// The tabs of `more` that `tabs` does not have.

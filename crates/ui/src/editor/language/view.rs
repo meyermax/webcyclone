@@ -20,8 +20,9 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _, UI_TEXT_SIZE};
 
-use super::{super::view as editor_view, completion, prose};
+use super::{super::view as editor_view, completion, documentation, parameters, prose};
 use crate::{
+    editor::{code_view::definition, refactor::rename},
     icons, scroll_bars,
     surface::{self, CONTROL_RADIUS},
     window::State,
@@ -63,7 +64,7 @@ pub fn pick_key(row: usize) -> String {
 pub const GAP: f32 = 4.;
 /// The height of a row of the list.
 const ROW: f32 = 22.;
-/// The documentation is as high as the list of twelve rows; more scrolls.
+/// The documentation of an item is as high as the list of twelve rows; more scrolls.
 const DOCUMENTATION_HEIGHT: f32 = 280.;
 
 /// What lies over the window at the caret of the document in front.
@@ -98,21 +99,14 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     if let Some(hover) = &language.hover
         && let Some(name) = place_of(s, cx, hover.range.clone())
     {
-        let card = card(HOVER, look)
-            .role("tooltip")
-            .max_w(560.)
-            .max_h(DOCUMENTATION_HEIGHT)
-            .px(10.)
-            .py(8.)
-            .scroll(ScrollSpec::default())
-            .on_hover_change(|s: &mut State, over, tx: &mut Tx| {
-                super::over_the_hover(&mut s.editor, over, tx);
-            })
-            .gap(6.)
-            .children(hover.problems.iter().map(|problem| said(problem, look)))
-            .child(prose::view(&hover.markdown, look));
-        let card = scroll_bars::down(card, look);
-        popups.push(card.anchored_rect(name, Side::Top, Align::Start, GAP));
+        let drawn = cx.window_layout(HOVER);
+        popups.push(documentation::popup(s, hover, name, drawn));
+        popups.extend(documentation::address(s));
+    }
+    if let Some((name, hint)) = super::link::hint(s)
+        && let Some(name) = place_of(s, cx, name)
+    {
+        popups.push(hint.anchored_rect(name, Side::Top, Align::Start, GAP));
     }
     if let (Some(caret), Some(pick)) = (caret, language.tools.pick()) {
         // The titles of a third-party plugin that reads the secrets or the clipboard (SEC-1, docs/decisions/0165).
@@ -129,6 +123,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
             true => list.test_id(PRIVATE),
             false => list,
         };
+        let list = crate::editor::problems::intentions::beside(s, list);
         popups.push(list.anchored_rect(caret, Side::Bottom, Align::Start, GAP));
     }
     let renaming = language.tools.renaming();
@@ -152,7 +147,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
 }
 
 /// A sentence in a popup.
-fn said(what: &str, look: &Look) -> El {
+pub(super) fn said(what: &str, look: &Look) -> El {
     text(what)
         .font(TextStyle::new(UI_TEXT_SIZE, 420.))
         .color(look.popup_text())
@@ -255,16 +250,14 @@ fn rename_view(field: &rune::TextEdit, look: &Look) -> El {
                 .fill(look.field())
                 .border(1., look.color(ColorRole::InputBorder))
                 .focus_within_ring(2., 0., look.color(ColorRole::FocusBorder).alpha(0.5))
-                .child(input),
+                .child(input)
+                .child(rename::more_button(look)),
         )
+        .on_key_preview(rename::more_key)
 }
 
 /// Where a part of a line of the document in front is drawn in the window: `[x, y, w, h]`.
-pub(in crate::editor) fn place_of(
-    s: &State,
-    cx: &Cx<State>,
-    range: Offsets<usize>,
-) -> Option<[f32; 4]> {
+pub(crate) fn place_of(s: &State, cx: &Cx<State>, range: Offsets<usize>) -> Option<[f32; 4]> {
     let tab = s.editor.front()?;
     let [x, y, _, _] = cx.window_layout(&editor_view::text_key(tab.id))?;
     let [left, top, width, height] = tab.box_of(&range, s.code_font.style());
@@ -305,6 +298,17 @@ fn list_view(s: &State) -> Option<El> {
         ));
     }
     items = items.child(hint_view(list.options, look));
+    // The code of the chosen item stands where its documentation does (N4).
+    if let Some(code) = definition::beside_the_list(s) {
+        return Some(
+            row()
+                .key("completion")
+                .items_start()
+                .gap(4.)
+                .child(items)
+                .child(code),
+        );
+    }
     let details = language.chosen_details();
     let details = details.filter(|_| super::is_on(&s.editor, super::SHOW_DOCUMENTATION));
     let detail = details.and_then(|details| details.detail.clone());
@@ -475,10 +479,13 @@ fn item_view(
 fn signature_view(s: &State) -> Option<El> {
     let look = &s.look;
     let language = &s.editor.language;
-    let (label, active) = language.signature()?;
+    let (_, active) = language.signature()?;
     let help = language.signature.as_ref()?;
     let (count, chosen) = (help.signatures.len(), help.active_signature as usize);
-    let documentation = help.signatures.get(chosen)?.documentation.clone();
+    let signature = help.signatures.get(chosen)?;
+    let documentation = signature.documentation.clone();
+    let is_full = super::is_on(&s.editor, parameters::FULL);
+    let (label, active) = parameters::shown(signature, active, is_full);
     let style = TextStyle::new(UI_TEXT_SIZE, 420.);
     let spans = active
         .into_iter()

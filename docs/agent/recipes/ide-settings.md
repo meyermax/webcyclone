@@ -9,7 +9,7 @@ Every call below is a call of `webcyclone ctl`; through MCP it is the tool of th
 `settings.list` gives every setting of the core and of the plugins of the project — `prefix` narrows it — with its kind, its default, the value in force and where that comes from (`origin`: `default`, `user` or `project`). A setting with `closed` only the person changes: `settings.set` refuses it with that code — among them every setting that names a program WebCyclone starts, such as `git.path` or `terminal.shell-path`.
 
 ```sh
-webcyclone ctl settings.list --json '{"prefix": "terminal."}'
+webcyclone ctl settings.list --json '{"prefix": "terminal.s"}'
 ```
 
 ```json
@@ -18,50 +18,19 @@ webcyclone ctl settings.list --json '{"prefix": "terminal."}'
   "settings": [
     {
       "choices": [],
-      "default": "",
-      "description": "Terminal: the font. Empty: the monospace font of the editor",
-      "key": "terminal.font-family",
-      "kind": "text",
+      "default": 10000,
+      "description": "Terminal: how many lines a tab keeps above the screen, up to 100000. Ten thousand take about 50 MB",
+      "key": "terminal.scrollback",
+      "kind": "integer",
       "origin": "default",
       "plugin": "terminal",
-      "value": ""
-    },
-    {
-      "choices": [],
-      "default": 0.0,
-      "description": "Terminal: the size of the font, from 6 to 72. 0: the size of the font of the editor",
-      "key": "terminal.font-size",
-      "kind": "number",
-      "origin": "default",
-      "plugin": "terminal",
-      "value": 0.0
-    },
-    {
-      "choices": [],
-      "default": false,
-      "description": "Terminal: Option is Meta on macOS: Option+B and Option+F move by words in the shell, and Option types no characters of the keyboard layout",
-      "key": "terminal.option-as-meta",
-      "kind": "boolean",
-      "origin": "default",
-      "plugin": "terminal",
-      "value": false
-    },
-    {
-      "choices": [],
-      "closed": "control.person-only",
-      "default": false,
-      "description": "Terminal: programs may put text on the clipboard (OSC 52). Off: any output, such as a file shown with cat, could replace what you copied. Programs never read the clipboard",
-      "key": "terminal.programs-write-the-clipboard",
-      "kind": "boolean",
-      "origin": "default",
-      "plugin": "terminal",
-      "value": false
+      "value": 10000
     },
     {
       "choices": [],
       "closed": "control.person-only",
       "default": [],
-      "description": "Terminal: the arguments of the shell of a new tab, separated by commas. It starts as a login shell either way",
+      "description": "Terminal: the arguments of the shell of a new tab, one on each line. It starts as a login shell either way",
       "key": "terminal.shell-arguments",
       "kind": "texts",
       "origin": "default",
@@ -70,10 +39,30 @@ webcyclone ctl settings.list --json '{"prefix": "terminal."}'
     },
     {
       "choices": [],
+      "default": true,
+      "description": "Terminal: a line between the commands, whose output can be selected, copied and folded, and the list of completions. zsh and bash of a new tab get a script of the application for it, your own files stay as they are; other shells may mark their commands themselves",
+      "key": "terminal.shell-integration",
+      "kind": "boolean",
+      "origin": "default",
+      "plugin": "terminal",
+      "value": true
+    },
+    {
+      "choices": [],
       "closed": "control.person-only",
       "default": "",
       "description": "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)",
       "key": "terminal.shell-path",
+      "kind": "text",
+      "origin": "default",
+      "plugin": "terminal",
+      "value": ""
+    },
+    {
+      "choices": [],
+      "default": "",
+      "description": "Terminal: the directory a new tab starts in, from the root of the project; ~ is your home. Empty: the root of the project",
+      "key": "terminal.start-directory",
       "kind": "text",
       "origin": "default",
       "plugin": "terminal",
@@ -174,13 +163,7 @@ webcyclone ctl commands.list --json '{"plugin": "themes"}'
       "action": true,
       "available": true,
       "id": "themes.toggle",
-      "keys": [
-        {
-          "keys": "ctrl-`",
-          "layer": "plugin",
-          "plugin": "themes"
-        }
-      ],
+      "keys": [],
       "parameters": [],
       "plugin": "themes",
       "title": "Toggle Light and Dark Theme"
@@ -204,34 +187,23 @@ webcyclone ctl keymap.bind --json '{"command": "themes.toggle", "keys": "cmd-alt
       "keys": "alt-cmd-shift-t",
       "layer": "user",
       "line": 1
-    },
-    {
-      "keys": "ctrl-`",
-      "layer": "plugin",
-      "plugin": "themes"
     }
   ],
   "notes": []
 }
 ```
 
-`keymap.unbind` takes keys away; keys of the default keymap or of a plugin are turned off by a line in the keymap of the user:
+`keymap.unbind` takes keys away: a line of the keymap of the user goes; keys of the default keymap or of a plugin are turned off by a line there.
 
 ```sh
-webcyclone ctl keymap.unbind --json '{"command": "themes.toggle", "keys": "ctrl-`"}'
+webcyclone ctl keymap.unbind --json '{"command": "themes.toggle", "keys": "alt-cmd-shift-t"}'
 ```
 
 ```json
 {
   "change": "25abd781a150c231f73c88a5718ecff58b577498",
   "command": "themes.toggle",
-  "keys": [
-    {
-      "keys": "alt-cmd-shift-t",
-      "layer": "user",
-      "line": 1
-    }
-  ],
+  "keys": [],
   "notes": []
 }
 ```
@@ -247,13 +219,7 @@ webcyclone ctl commands.list --json '{"plugin": "themes"}'
       "action": true,
       "available": true,
       "id": "themes.toggle",
-      "keys": [
-        {
-          "keys": "alt-cmd-shift-t",
-          "layer": "user",
-          "line": 1
-        }
-      ],
+      "keys": [],
       "parameters": [],
       "plugin": "themes",
       "title": "Toggle Light and Dark Theme"
@@ -297,13 +263,7 @@ webcyclone ctl commands.list --json '{"plugin": "themes"}'
       "action": true,
       "available": true,
       "id": "themes.toggle",
-      "keys": [
-        {
-          "keys": "ctrl-`",
-          "layer": "plugin",
-          "plugin": "themes"
-        }
-      ],
+      "keys": [],
       "parameters": [],
       "plugin": "themes",
       "title": "Toggle Light and Dark Theme"

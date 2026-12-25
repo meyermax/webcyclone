@@ -4,6 +4,7 @@ use std::{error::Error, fmt};
 
 use crate::{
     background::BackgroundTask,
+    code_insight::Hierarchy,
     commands::{Argument, Command},
     decorations::DecorationSource,
     dialogs::{Confirmation, TextPrompt},
@@ -237,6 +238,16 @@ impl Location {
             arguments.push(Argument::new("end-character", i64::from(end.character)));
         }
         arguments
+    }
+}
+
+impl Hierarchy {
+    /// What a provider must have to be asked.
+    pub const fn feature(self) -> Feature {
+        match self {
+            Self::Calls => Feature::CallHierarchy,
+            Self::Types => Feature::TypeHierarchy,
+        }
     }
 }
 

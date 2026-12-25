@@ -8,7 +8,8 @@ Usage: webcyclone [OPTIONS] [PROJECT_DIR] [-- RUNE_FLAGS]
                              a directory named ctl opens as ./ctl
 
   PROJECT_DIR    project directory to open (default: the window without a
-                 project, which opens one)
+                 project, which opens one); a file opens on its own, without
+                 the project it is in
 
 Options:
   -h, --help            print this help
@@ -26,6 +27,57 @@ error = "error: %{reason}"
 unknown_option = "unknown option `%{option}`"
 unknown_to_rune = "unknown option of Rune `%{option}`, after `--`: a release build has none of its tools"
 too_many_arguments = "expected at most one argument, got %{count}"
+
+# The command `webcyclone` of a terminal (U20, docs/decisions/0190).
+[terminal_command]
+help = """
+Usage: webcyclone [--wait] [--line N] [--column N] [PATH[:LINE[:COLUMN]]]...
+       webcyclone diff OLD NEW
+       webcyclone merge OURS THEIRS [BASE] RESULT
+       webcyclone ctl ...    control the WebCyclone that runs (webcyclone ctl --help);
+                             a file named diff, merge or ctl opens as ./diff
+
+Opens the paths in the WebCyclone that runs, or starts it. A directory opens
+as a project; a file opens in the window of its project. Without a path
+WebCyclone comes to the front.
+
+diff shows how two files differ, merge opens the result of a merge. Both end
+when you close the tab; merge fails while a conflict is left in the result.
+
+Options:
+  -w, --wait         end when you close the files
+  -l, --line N       the line of the next path, from 1
+  -c, --column N     the column of the next path, from 1
+  -h, --help         print this help
+  -V, --version      print the version
+      --             what follows is a path, also when it starts with a dash
+
+To use WebCyclone in git:
+  git config --global core.editor "webcyclone --wait"
+  git config --global diff.tool webcyclone
+  git config --global difftool.webcyclone.cmd 'webcyclone diff "$LOCAL" "$REMOTE"'
+  git config --global merge.tool webcyclone
+  git config --global mergetool.webcyclone.cmd \\
+    'webcyclone merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
+  git config --global mergetool.webcyclone.trustExitCode true"""
+no_number = "`%{option}` needs a number from 1"
+no_path = "`%{option}` needs a path after it: write the option before the path"
+not_there = "there is no %{path}"
+not_utf8 = "the name of %{path} is not UTF-8, WebCyclone cannot open it"
+files_of_diff = "write `webcyclone diff OLD NEW`: diff takes two files"
+files_of_merge = "write `webcyclone merge OURS THEIRS [BASE] RESULT`: merge takes three files or four"
+not_a_file = "%{path} is a directory: only files are compared and merged"
+not_merged = "git cannot merge the files: %{reason}"
+conflicts_left = "a conflict is left in %{path}, line %{line}"
+without_the_line = "The file opens without the line: the control API is off, and only it can pass a line"
+place = "WebCyclone"
+expected = "a WebCyclone that runs"
+not_started = "WebCyclone did not start: %{reason}"
+start_it = "start it yourself and run the command again"
+silent = "WebCyclone does not answer for %{seconds} s"
+look_at_it = "look at its window and run the command again"
+api_is_off = "WebCyclone cannot be asked: its control API is off"
+turn_it_on = "remove `%{setting} = false` from your settings"
 
 [ctl]
 help = """
@@ -80,7 +132,14 @@ run_plugin_tests = "Run Plugin Tests"
 port_plugin = "Port Plugin to Rust"
 port_activate_plugin = "Turn On the Rust Version"
 
+# Puts the command `webcyclone` into a directory of `PATH` (U20, docs/decisions/0190).
+create_launcher = "Create Command-Line Launcher"
+
 [notifications]
+# The command `webcyclone` of a terminal (U20, docs/decisions/0190).
+launcher_created = "The command `webcyclone` is in %{file}. `webcyclone src/app.ts:12` in a terminal opens the file here at the line"
+launcher_not_in_path = "The command `webcyclone` is in %{file}, but the terminal does not look there. Add this line to the settings of your shell: %{line} — or, with the rights of an administrator, run once: %{command}"
+launcher_not_created = "The command `webcyclone` was not created: %{reason}"
 # A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
 plugins_ask = "Plugins ask for permissions: %{names}"
 review_permissions = "Review…"
@@ -119,6 +178,13 @@ port_turned_on_failed_before = "The version in Rust of %{name} is on again, thou
 port_not_turned_on = "The version in Rust of %{name} is not on, its TypeScript runs: %{message}. %{fix}"
 port_fell_back = "The version in Rust of %{name} failed and its frozen TypeScript runs again, from its start: %{message}"
 show_in_plugins = "Show in Plugins"
+
+[launcher]
+moved = "WebCyclone is not in %{program} any more. In WebCyclone choose Create Command-Line Launcher again"
+taken = "%{file} is another program or file. Remove it or give it another name, then try again"
+translocated = "macOS runs WebCyclone from a temporary place. Move WebCyclone to Applications, open it again and try once more"
+no_home = "the home directory is not known"
+not_written = "%{file}: %{reason}"
 
 [settings]
 control_api = "Let agents and other programs of this user control WebCyclone through its socket, `webcyclone ctl` and MCP. Only the settings of the user count; a change works at once. With --safe-mode they only read"

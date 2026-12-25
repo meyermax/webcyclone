@@ -1,0 +1,160 @@
+//! What the status bar shows, as the person chooses it (U57, docs/decisions/0192).
+
+use rune::Runtime;
+use webcyclone_core::api::{settings::Settings as _, values::Value};
+
+use super::{command, key, opened, with_t};
+use crate::{
+    editor::{
+        code_view::menu::{self, Line},
+        kinds::lists::CHOOSE_INDENTATION,
+        menu::view::MENU as TEXT_MENU,
+    },
+    shell::{
+        status_bar::{CARET_KEY, ENCODING_KEY, INDENTATION_KEY, item_key},
+        status_widgets::{BAR, HIDDEN_SETTING, SHOWN_SETTING, TOGGLE, WIDGETS},
+    },
+    testing::{TestProject, click, open_file, rect, settle, wait_until},
+    window::State,
+};
+
+fn started() -> (TestProject, Runtime<State>) {
+    let project = with_t().file("a.ts", "one\n");
+    let mut rt = opened(&project);
+    open_file(&mut rt, "a.ts");
+    settle(&mut rt, 2);
+    (project, rt)
+}
+
+/// The items of the open list with their checks.
+fn listed(rt: &Runtime<State>) -> Vec<(String, bool)> {
+    let menu = menu::opened(&rt.state).expect("the list");
+    let items = menu
+        .items()
+        .map(|item| (item.title.clone(), item.is_checked));
+    items.collect()
+}
+
+/// Chooses the item with this title.
+fn chooses(rt: &mut Runtime<State>, title: &str) {
+    let at = listed(rt).iter().position(|(item, _)| item == title);
+    click(rt, &menu::item_key(at.expect(title)));
+    settle(rt, 2);
+    assert!(menu::opened(&rt.state).is_none(), "it closes");
+}
+
+fn value(rt: &Runtime<State>, key: &str) -> Value {
+    let project = rt.state.project.as_ref().unwrap();
+    project.settings.get(key.into()).unwrap()
+}
+
+fn has(rt: &mut Runtime<State>, setting: &str, wanted: Value) {
+    wait_until(rt, "the setting", |s| {
+        let project = s.project.as_ref().unwrap();
+        project.settings.get(setting.into()).as_ref() == Ok(&wanted)
+    });
+    // The items move to their new places.
+    settle(rt, 40);
+}
+
+fn width(rt: &Runtime<State>, key: &str) -> f32 {
+    rect(rt, key)[2]
+}
+
+#[test]
+fn u57_ui90_the_right_button_chooses_what_the_bar_shows() {
+    let (_project, mut rt) = started();
+    let (x, y) = rt.find(CARET_KEY).unwrap();
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt, 2);
+    let all = listed(&rt);
+    assert!(all.iter().all(|(_, is_checked)| *is_checked), "{all:?}");
+    let titles: Vec<&str> = all.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(
+        titles[..5],
+        [
+            "Line and Column",
+            "Line Separator",
+            "File Encoding",
+            "Indentation",
+            "Read-Only Attribute"
+        ]
+    );
+    assert!(titles.iter().any(|title| title.ends_with(": server")));
+    assert_eq!(titles.last(), Some(&"Status Bar"));
+    let lines = &menu::opened(&rt.state).unwrap().lines;
+    assert!(matches!(&lines[0], Line::Title(title) if title == "Status Bar Widgets"));
+    assert!(width(&rt, ENCODING_KEY) > 20.);
+    chooses(&mut rt, "File Encoding");
+    has(
+        &mut rt,
+        HIDDEN_SETTING,
+        Value::Texts(vec!["encoding".into()]),
+    );
+    assert_eq!(width(&rt, ENCODING_KEY), 0.);
+    assert!(width(&rt, CARET_KEY) > 20., "the others stay");
+    // An item of a plugin is named by its id; the one before stays hidden.
+    command(&mut rt, WIDGETS);
+    let server = listed(&rt).into_iter().map(|(title, _)| title);
+    let server = server.into_iter().find(|title| title.ends_with(": server"));
+    chooses(&mut rt, &server.unwrap());
+    let both = vec!["encoding".into(), "t.server".into()];
+    has(&mut rt, HIDDEN_SETTING, Value::Texts(both));
+    assert_eq!(width(&rt, &item_key("t.server")), 0.);
+    // It comes back.
+    command(&mut rt, WIDGETS);
+    assert!(listed(&rt).contains(&("File Encoding".to_owned(), false)));
+    chooses(&mut rt, "File Encoding");
+    has(
+        &mut rt,
+        HIDDEN_SETTING,
+        Value::Texts(vec!["t.server".into()]),
+    );
+    assert!(width(&rt, ENCODING_KEY) > 20.);
+}
+
+/// The list takes the keys, and gives the focus back to the text.
+#[test]
+fn u57_ui90_the_list_is_done_with_the_keys() {
+    let (_project, mut rt) = started();
+    assert!(rt.state.editor.front().unwrap().edit.focused);
+    command(&mut rt, WIDGETS);
+    key(&mut rt, rune::Key::Escape);
+    assert!(menu::opened(&rt.state).is_none());
+    assert_eq!(value(&rt, HIDDEN_SETTING), Value::Texts(Vec::new()));
+    assert!(rt.state.editor.front().unwrap().edit.focused);
+    command(&mut rt, WIDGETS);
+    key(&mut rt, rune::Key::Down);
+    key(&mut rt, rune::Key::Enter);
+    has(&mut rt, HIDDEN_SETTING, Value::Texts(vec!["caret".into()]));
+    assert_eq!(width(&rt, CARET_KEY), 0.);
+    assert!(rt.state.editor.front().unwrap().edit.focused);
+}
+
+#[test]
+fn u57_ui90_the_bar_is_hidden_and_the_editors_take_its_room() {
+    let (_project, mut rt) = started();
+    let bottom = |rt: &Runtime<State>| {
+        let [_, y, _, height] = rect(rt, crate::shell::frame::EDITORS_KEY);
+        y + height
+    };
+    let before = bottom(&rt);
+    command(&mut rt, TOGGLE);
+    has(&mut rt, SHOWN_SETTING, Value::Boolean(false));
+    assert_eq!(rect(&rt, BAR)[3], 0.);
+    assert!(bottom(&rt) > before + 10., "{before} {}", bottom(&rt));
+    assert_eq!(width(&rt, ENCODING_KEY), 0.);
+    // A list that opens over an item is still seen, at the edge of the window.
+    command(&mut rt, CHOOSE_INDENTATION);
+    let [x, y, width, height] = rect(&rt, TEXT_MENU);
+    assert!(width > 50. && height > 50. && y + height <= bottom(&rt) + 10.);
+    assert!(x > rect(&rt, INDENTATION_KEY)[0] - width - 10., "{x}");
+    key(&mut rt, rune::Key::Escape);
+    command(&mut rt, WIDGETS);
+    assert!(listed(&rt).contains(&("Status Bar".to_owned(), false)));
+    chooses(&mut rt, "Status Bar");
+    has(&mut rt, SHOWN_SETTING, Value::Boolean(true));
+    assert!((bottom(&rt) - before).abs() < 0.6);
+    assert!(rect(&rt, BAR)[3] > 10.);
+}

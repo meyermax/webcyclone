@@ -45,6 +45,8 @@ use webcyclone_plugin_api::{
     processes::Process,
     project::ProjectEvent,
     project_handler::ProjectHandler,
+    search::{SearchKind, SearchQuery, SearchSource},
+    search_handler::SearchHandler,
     settings::Setting,
     settings_handler::SettingsHandler,
     texts::MessageArgument,
@@ -68,6 +70,10 @@ pub mod conflicts;
 pub mod console;
 pub mod diff;
 pub mod failure;
+/// What is done with files from their menus (G4, docs/decisions/0196).
+pub mod files;
+// The pages on GitLab and GitHub (G31, docs/decisions/0199).
+pub mod hosting;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -75,6 +81,8 @@ mod names;
 mod operations;
 pub mod program;
 pub mod progress;
+/// What a push sends and where, before it is sent (G24, docs/decisions/0199).
+pub mod push;
 pub mod repair;
 pub mod report;
 pub mod repository;
@@ -163,12 +171,17 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         changes: diff::Changes::new(),
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
+        pushing: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
+        by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
+        texts: diff::texts::Texts::default(),
+        pasted: diff::three::Pasted::default(),
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
+        search: Worker::new("git.search"),
     });
     let plugin = Plugin {
         manifest: Manifest {
@@ -193,6 +206,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
             pick_list_handler: Some(git.clone()),
             document_handler: Some(git.clone()),
             project_handler: Some(git.clone()),
+            search_handler: Some(git.clone()),
             settings_handler: Some(git.clone()),
             vcs_handler: Some(git.clone()),
             ..Handlers::default()
@@ -247,10 +261,21 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::compare::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
+    // Git ▸ of a file (G4, docs/decisions/0196).
+    contributions.extend(files::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
+    // The tab Git of Search Everywhere (N56, docs/decisions/0185).
+    contributions.push(
+        SearchSource {
+            id: log::search::SOURCE.into(),
+            kind: SearchKind::Actions,
+        }
+        .into(),
+    );
     // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
@@ -259,6 +284,13 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
     contributions.extend(branch_actions::contributions());
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    contributions.extend(hosting::contributions());
+    // The window Push Commits (G24, docs/decisions/0199).
+    contributions.extend(push::commands::contributions());
+    // Force Push, and the ways out of a refused push (G25).
+    contributions.extend(push::force::contributions());
+    contributions.extend(push::rejected::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -281,18 +313,28 @@ pub struct Git {
     commit: Arc<commit::Commit>,
     /// The lines that `git.show-diff` asked the tabs to show, by their keys.
     diff_lines: Mutex<HashMap<String, usize>>,
+    /// The push that the server refused, and the one the person is asked about (G25).
+    pushing: Mutex<push::rejected::Pushing>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
     collapsed: AtomicBool,
+    /// The lines of a tab of a commit have a flag each: what the last switch chose (G5).
+    by_lines: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
     diff_tabs: Arc<diff::DiffTabs>,
+    /// The texts that came to be compared (U48).
+    texts: diff::texts::Texts,
+    /// The texts that were pasted to be compared, three at a time (U19).
+    pasted: diff::three::Pasted,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
     log: Arc<log::LogState>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
+    /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
+    search: Worker,
 }
 
 /// What the handlers share. The lock is never held across an `await`.
@@ -686,6 +728,9 @@ impl Git {
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
         self.commit.set_changes(statuses.changes);
+        if let Some(paths) = self.commit.wish_come_true() {
+            self.nothing_to_commit(&paths);
+        }
     }
 
     /// The paths of the project of a status with the names of the disk, which the tree and the tabs have
@@ -831,6 +876,12 @@ impl BackgroundHandler for Git {
                 _ => Ok(()),
             }
         })
+    }
+}
+
+impl SearchHandler for Git {
+    fn search(&self, _source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(log::search::search(self, query))
     }
 }
 
@@ -1030,8 +1081,10 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26).
-        assert_eq!(bound, 64);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
+        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19).
+        assert_eq!(bound, 78);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

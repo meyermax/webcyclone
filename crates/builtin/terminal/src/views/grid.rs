@@ -22,7 +22,7 @@ use alacritty_terminal::{
 use rune::{GridRow, Span, TextDecoration, TextStyle};
 use webcyclone_view_api::CODE_FAMILY;
 
-use super::palette::{Palette, color};
+use super::palette::{Palette, color, readable};
 use crate::session::{Cell, GridSize, Snapshot};
 
 /// The size of a cell in points, for a font.
@@ -189,6 +189,7 @@ fn row_print(cells: &[Cell], extra: Extra) -> u64 {
         color_print(cell.bg, &mut hasher);
         cell.flags.bits().hash(&mut hasher);
         cell.selected.hash(&mut hasher);
+        cell.found.hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -205,6 +206,12 @@ fn is_in_the_line(c: char) -> bool {
     )
 }
 
+/// Whether a character is a part of a picture — a frame, a bar, a logo, an arrow of a prompt — and not of a text: its
+/// color is as the program gave it, next to the backgrounds it goes on from.
+fn is_a_picture(c: char) -> bool {
+    matches!(c, '\u{2500}'..='\u{259f}' | '\u{e0a0}'..='\u{e0d7}' | '\u{1fb00}'..='\u{1fbff}')
+}
+
 /// The colors of a cell: inverse swaps them, the selection has its own background.
 pub fn colors_of(cell: &Cell, palette: &Palette, colors: &Colors) -> (Rgb, Background) {
     let mut fg = palette.resolve(cell.fg, cell.flags, colors, true);
@@ -212,10 +219,17 @@ pub fn colors_of(cell: &Cell, palette: &Palette, colors: &Colors) -> (Rgb, Backg
     if cell.flags.contains(Flags::INVERSE) {
         std::mem::swap(&mut fg, &mut bg);
     }
-    let background = match (cell.selected, bg == palette.background) {
-        (true, _) => Background::Selection,
-        (false, true) => Background::Screen,
-        (false, false) => Background::Color(bg),
+    if palette.contrast > 1. && !is_a_picture(cell.c) {
+        // A dim text says that it matters less: it has half of the contrast.
+        let is_dim = cell.flags.contains(Flags::DIM);
+        let least = palette.contrast / if is_dim { 2. } else { 1. };
+        fg = readable(fg, bg, least);
+    }
+    let background = match bg == palette.background {
+        _ if cell.selected => Background::Selection,
+        _ if cell.found => Background::Found,
+        true => Background::Screen,
+        false => Background::Color(bg),
     };
     (fg, background)
 }
@@ -227,6 +241,8 @@ pub enum Background {
     Screen,
     Color(Rgb),
     Selection,
+    /// A match of the search, in place of the color the program gave the cell.
+    Found,
 }
 
 /// The style of a run of the line.
@@ -265,6 +281,7 @@ pub fn row(
             Background::Screen => None,
             Background::Color(rgb) => Some(color(rgb)),
             Background::Selection => Some(palette.selection),
+            Background::Found => Some(palette.found),
         };
         if block == Some(column) {
             fg = palette.background;
@@ -366,6 +383,7 @@ mod tests {
     use webcyclone_view_api::Look as ThemeLook;
 
     use super::*;
+    use crate::views::palette::hex;
 
     /// RUN-1, RU-7: the grid takes as many whole cells as fit, at least two columns and a line.
     #[test]
@@ -447,6 +465,47 @@ mod tests {
             ..cell('z')
         };
         assert!(row(&[wrapped], &palette, &colors, style, None).is_wrapped());
+    }
+
+    /// U30, UI-155: a text that is hard to read gets the contrast of the settings with its own background, a dim one half
+    /// of it; frames and bars keep their colors, and so does everything when the setting is 1.
+    #[test]
+    fn u30_ui155_the_contrast_of_a_text() {
+        let of = |palette: &Palette, cell: &Cell| colors_of(cell, palette, &Colors::default()).0;
+        let as_is = Palette::of(&ThemeLook::standard(true));
+        let palette = Palette {
+            contrast: 4.5,
+            ..as_is
+        };
+        let gray = hex(0x505050);
+        let text = Cell {
+            fg: CellColor::Spec(gray),
+            bg: CellColor::Spec(hex(0x303030)),
+            ..cell('a')
+        };
+        assert_eq!(of(&as_is, &text), gray);
+        assert_eq!(
+            of(&palette, &text),
+            readable(gray, hex(0x303030), 4.5),
+            "with its own background"
+        );
+        let dim = Cell {
+            flags: Flags::DIM,
+            ..text.clone()
+        };
+        assert_eq!(of(&palette, &dim), readable(gray, hex(0x303030), 2.25));
+        assert_ne!(of(&palette, &dim), of(&palette, &text));
+        for c in ['─', '█', '\u{e0b0}', '\u{1fb00}'] {
+            let picture = Cell { c, ..text.clone() };
+            assert_eq!(of(&palette, &picture), gray, "{c:?}");
+        }
+        let inverse = Cell {
+            flags: Flags::INVERSE,
+            ..text
+        };
+        let (ink, background) = colors_of(&inverse, &palette, &Colors::default());
+        assert_eq!(background, Background::Color(gray));
+        assert_eq!(ink, readable(hex(0x303030), gray, 4.5));
     }
 
     /// RU-7, AR-4: a screen handed again keeps its rows — the same `Rc`, so Rune draws them as it drew them — and a

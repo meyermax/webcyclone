@@ -36,12 +36,53 @@ pub(super) enum Edit {
         keys: Keys,
         lower: bool,
     },
+    /// Takes the entry `[[unbind]]` of `keys` out: a binding of a lower layer runs `command` again.
+    GiveBack {
+        command: String,
+        keys: Keys,
+    },
+    /// Takes every entry of the command out: only the lower layers bind it.
+    Reset {
+        command: String,
+    },
+    /// One after the other, written together or not at all.
+    All(Vec<Edit>),
 }
 
 /// The text of the file after `edit`; `name` is what the errors call the file.
 pub(super) fn edited(text: &str, name: &str, edit: &Edit) -> Result<String, ApiError> {
+    if let Edit::All(edits) = edit {
+        let first = text.to_owned();
+        return edits
+            .iter()
+            .try_fold(first, |text, edit| edited(&text, name, edit));
+    }
     let before = read_whole(text, name)?;
     let (edited, expected) = match edit {
+        Edit::All(_) => return Ok(text.to_owned()),
+        Edit::GiveBack { command, keys } => {
+            let is_gone = |entry: &Entry| match entry {
+                Entry::Binding(_) => false,
+                Entry::Unbind(unbind) => unbind.command == *command && unbind.keys == *keys,
+            };
+            let mut expected = before.clone();
+            expected
+                .unbind
+                .retain(|unbind| !is_gone(&Entry::Unbind(unbind)));
+            (without(text, name, is_gone).0, expected)
+        }
+        Edit::Reset { command } => {
+            let is_gone = |entry: &Entry| match entry {
+                Entry::Binding(binding) => binding.command == *command,
+                Entry::Unbind(unbind) => unbind.command == *command,
+            };
+            let mut expected = before.clone();
+            expected
+                .bindings
+                .retain(|binding| binding.command != *command);
+            expected.unbind.retain(|unbind| unbind.command != *command);
+            (without(text, name, is_gone).0, expected)
+        }
         Edit::Bind(binding) => {
             let mut expected = before.clone();
             expected.bindings.push(FileBinding {
@@ -63,7 +104,11 @@ pub(super) fn edited(text: &str, name: &str, edit: &Edit) -> Result<String, ApiE
             keys,
             lower,
         } => {
-            let (kept, removed) = without(text, name, command, keys)?;
+            let is_gone = |entry: &Entry| match entry {
+                Entry::Binding(binding) => binding.command == *command && binding.keys == *keys,
+                Entry::Unbind(_) => false,
+            };
+            let (kept, removed) = without(text, name, is_gone);
             if removed == 0 && !lower {
                 return Err(ErrorCode::KeymapInvalidKeys.error(
                     format!("file {name}"),
@@ -191,15 +236,15 @@ fn appended(text: &str, entry: &str) -> String {
     edited
 }
 
-/// The text without the entries `[[bindings]]` of `command` with `keys`, and how many were taken out. An entry is
-/// the comment right above its header, the header and the lines up to the next header, and one empty line after it;
+/// An entry of the file.
+enum Entry<'a> {
+    Binding(&'a FileBinding),
+    Unbind(&'a Unbind),
+}
+
+/// The text without the entries that go, and how many were taken out. An entry is the comment right above its header, the header and the lines up to the next header, and one empty line after it;
 /// the comments and empty lines right before the next header stay with that one.
-fn without(
-    text: &str,
-    name: &str,
-    command: &str,
-    keys: &Keys,
-) -> Result<(String, usize), ApiError> {
+fn without(text: &str, name: &str, is_gone: impl Fn(&Entry) -> bool) -> (String, usize) {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let is_header = |line: &str| line.trim_start().starts_with('[');
     let headers: Vec<usize> = (0..lines.len())
@@ -208,7 +253,7 @@ fn without(
     let mut removed = vec![false; lines.len()];
     let mut count = 0;
     for (position, &start) in headers.iter().enumerate() {
-        if lines[start].trim() != "[[bindings]]" {
+        if !matches!(lines[start].trim(), "[[bindings]]" | "[[unbind]]") {
             continue;
         }
         let next = headers.get(position + 1).copied().unwrap_or(lines.len());
@@ -236,8 +281,11 @@ fn without(
             continue;
         };
         let matches = parsed.errors.is_empty()
-            && file.unbind.is_empty()
-            && matches!(file.bindings.as_slice(), [binding] if binding.command == command && binding.keys == *keys);
+            && match (file.bindings.as_slice(), file.unbind.as_slice()) {
+                ([binding], []) => is_gone(&Entry::Binding(binding)),
+                ([], [unbind]) => is_gone(&Entry::Unbind(unbind)),
+                _ => false,
+            };
         if matches {
             count += 1;
             for flag in &mut removed[first..last] {
@@ -251,7 +299,7 @@ fn without(
         .filter(|(_, removed)| !**removed)
         .map(|(line, _)| *line)
         .collect();
-    Ok((kept, count))
+    (kept, count)
 }
 
 #[cfg(test)]
@@ -337,6 +385,40 @@ mod tests {
         assert_eq!(refused.code, "keymap.invalid-file", "{refused}");
         let bad_context = edited("", NAME, &bind("a.b", "f5", Some("editor &&")));
         assert_eq!(bad_context.unwrap_err().code, "conditions.syntax");
+    }
+
+    /// U15: a reset takes out what the file says of the command, both kinds of entries, and nothing else; keys that are
+    /// given back lose their entry `[[unbind]]` only; several edits are one text.
+    #[test]
+    fn u15_the_entries_of_a_command_are_taken_out() {
+        let command = || "project-tree.toggle".to_owned();
+        let bound = edited(FILE, NAME, &bind("project-tree.toggle", "cmd-7", None)).unwrap();
+        let find = "# My keys.\n\n# Find Action my way.\n[[bindings]]\ncommand = \"ui.find-action\"\n\
+                    keys = \"cmd-shift-p\"  # like elsewhere\n\n";
+        let reset = edited(&bound, NAME, &Edit::Reset { command: command() }).unwrap();
+        assert_eq!(reset, find);
+        assert_eq!(
+            edited(&reset, NAME, &Edit::Reset { command: command() }).unwrap(),
+            find,
+            "nothing is left to take out"
+        );
+        let keys = Keys::parse("cmd-1").unwrap();
+        let back = Edit::GiveBack {
+            command: command(),
+            keys,
+        };
+        let back = edited(&bound, NAME, &back).unwrap();
+        assert!(
+            back.contains("cmd-7") && !back.contains("[[unbind]]"),
+            "{back}"
+        );
+        let both = Edit::All(vec![
+            unbind("ui.find-action", "cmd-shift-p", false),
+            bind("a.b", "cmd-shift-p", None),
+        ]);
+        let both = edited(FILE, NAME, &both).unwrap();
+        assert!(!both.contains("ui.find-action"), "{both}");
+        assert!(both.ends_with("command = \"a.b\"\nkeys = \"cmd-shift-p\"\n"));
     }
 
     /// AG-3: keys of the user are taken out with their entry, the comments before the next entry stay; keys of a lower

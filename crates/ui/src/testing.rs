@@ -23,9 +23,10 @@ use std::{
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use tempfile::TempDir;
-use webcyclone_core::{Fetch, Keys, Paths, UserPath, testing::secrets_in_memory};
+use webcyclone_core::{Fetch, Keys, Paths, SystemService, UserPath, testing::secrets_in_memory};
 
 use crate::{
+    menus::Line,
     project::{RegisterPlugins, RegisterPluginsWithViews, Startup},
     window::{self, State},
 };
@@ -44,6 +45,7 @@ pub struct TestProject {
     revealed: Arc<Mutex<Vec<PathBuf>>>,
     /// What would open in the applications of the system.
     opened: Arc<Mutex<Vec<PathBuf>>>,
+    links: Arc<Mutex<Vec<String>>>,
 }
 
 impl Default for TestProject {
@@ -68,6 +70,7 @@ impl TestProject {
             register_plugins_with_views: |_, _| (Vec::new(), Vec::new()),
             revealed: Arc::default(),
             opened: Arc::default(),
+            links: Arc::default(),
         }
     }
 
@@ -81,6 +84,12 @@ impl TestProject {
     pub fn opened_outside(&self) -> Vec<PathBuf> {
         let opened = self.opened.lock();
         opened.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The links that the plugins opened in the browser so far; the tests open none.
+    pub fn links(&self) -> Vec<String> {
+        let links = self.links.lock();
+        links.unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// With the plugins of a build: `webcyclone_app::register_builtin_plugins` in the tests of the application.
@@ -123,6 +132,7 @@ impl TestProject {
     /// pool of the process.
     pub fn startup(&self) -> Startup {
         let (revealed, opened) = (self.revealed.clone(), self.opened.clone());
+        let links = self.links.clone();
         let reveal = move |file: &Path| {
             let mut revealed = revealed.lock().unwrap_or_else(PoisonError::into_inner);
             revealed.push(file.to_owned());
@@ -143,6 +153,11 @@ impl TestProject {
                 let mut opened = opened.lock().unwrap_or_else(PoisonError::into_inner);
                 opened.push(file.to_owned());
             }),
+            system: Some(SystemService::with_opener(move |link| {
+                let mut links = links.lock().unwrap_or_else(PoisonError::into_inner);
+                links.push(link.to_owned());
+                Ok(())
+            })),
             shared: None,
         }
     }
@@ -236,6 +251,43 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1. / 60.);
+}
+
+/// Before an item of an open menu is pressed: the pointer goes to the line of the submenu that has the item, when the menu
+/// itself has not. `submenu_key` is the key of the line of a submenu, by its name (U8, docs/decisions/0189).
+pub fn open_the_submenu_of(
+    rt: &mut Runtime<State>,
+    lines: &[Line],
+    command: &str,
+    submenu_key: impl Fn(&str) -> String,
+) {
+    let is_it = |line: &Line| matches!(line, Line::Item(item) if item.command == command);
+    let submenu = lines.iter().find_map(|line| match line {
+        Line::Submenu { name, lines, .. } if lines.iter().any(is_it) => Some(name),
+        _ => None,
+    });
+    let Some(name) = submenu else {
+        return;
+    };
+    let (x, y) = rt
+        .find(&submenu_key(name))
+        .expect("the line of the submenu");
+    rt.pointer_move(x, y);
+    settle(rt, 2);
+}
+
+/// The titles of a menu, `—` between the groups and `off` at what cannot be chosen; `Open In ▸ Finder, Terminal` is a
+/// submenu.
+pub fn shown_in_menu(lines: &[Line]) -> Vec<String> {
+    let lines = lines.iter().map(|line| match line {
+        Line::Separator => "—".to_owned(),
+        Line::Item(item) if item.is_available => item.title.clone(),
+        Line::Item(item) => format!("{} (off)", item.title),
+        Line::Submenu { title, lines, .. } => {
+            format!("{title} ▸ {}", shown_in_menu(lines).join(", "))
+        }
+    });
+    lines.collect()
 }
 
 /// Every text that is painted once the pointer has rested on the element `key`: its tooltip is among them.
@@ -458,6 +510,8 @@ pub fn key_event(keystroke: &webcyclone_core::Keystroke) -> KeyEvent {
         "delete" => Key::Delete,
         "pageup" => Key::PageUp,
         "pagedown" => Key::PageDown,
+        "home" => Key::Home,
+        "end" => Key::End,
         "space" => Key::Text(" ".into()),
         name if name.len() > 1 && name.starts_with('f') => {
             Key::Function(name[1..].parse().expect("a function key"))
@@ -525,6 +579,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         runtime: None,
         reveal: Some(Arc::new(|_: &Path| Ok(()))),
         open_file: Arc::new(|_, _| {}),
+        system: Some(SystemService::with_opener(|_| Ok(()))),
         shared: None,
     }
 }

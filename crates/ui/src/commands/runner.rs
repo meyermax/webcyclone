@@ -89,6 +89,25 @@ impl CommandRunner {
         Ok(())
     }
 
+    /// The same, and `then` hears of the error it ended with, or of none, on a thread of the core.
+    pub(crate) fn execute_by_person_then(
+        &self,
+        command: String,
+        args: Vec<Argument>,
+        then: impl FnOnce(Option<&ApiError>) + Send + 'static,
+    ) -> Result<(), ApiError> {
+        let call = self.calls.run_command_by_person(&command, args)?;
+        let messages = self.messages.clone();
+        self.runtime.spawn(Box::pin(async move {
+            let ended = call.await;
+            then(ended.as_ref().err());
+            if let Err(error) = ended {
+                messages.command_failed(error);
+            }
+        }));
+        Ok(())
+    }
+
     /// Runs the answer of a confirmation: a person pressed the button of the question of the core. The one way to
     /// run it (docs/decisions/0084).
     pub fn run_confirmed(&self, confirmation: &str, args: Vec<Argument>) {

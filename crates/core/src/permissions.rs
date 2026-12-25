@@ -79,11 +79,11 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 
 /// The commands that only a person runs: they give and take back permissions and the trust, switch plugins on and
 /// off, freeze, reload, show, record and port them, roll back the changes of agents as the person, start an agent,
-/// allow the download of the compiler of Rust, move or delete the files of the project, start another application with
+/// allow the download of the compiler of Rust, move, delete or bring in the files of the project, start another application with
 /// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 34] = [
+pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -107,9 +107,14 @@ pub const PERSON_ONLY_COMMANDS: [&str; 34] = [
     // Starts a program — Claude Code — in a tab of the terminal: an agent would start a second agent (decision 6 of
     // docs/decisions/0111).
     "agent.start-claude-code",
+    // Start a program that the caller names, and `ssh` with the keys of the person (U55, docs/decisions/0190).
+    "terminal.new-shell-session",
+    "terminal.new-ssh-session",
     // Shows the question whose answer downloads the compiler of Rust and installs it on the computer (AG-13,
     // docs/decisions/0127).
     "app.download-rust-compiler",
+    // Puts a program into a directory where the shell of the person looks for them (U20, docs/decisions/0190).
+    "app.create-launcher",
     // Begins the port of a plugin to Rust and starts Claude Code with its task: the button of the window Plugins and
     // the command of the application it runs (AG-12, docs/decisions/0130).
     "plugins.port",
@@ -121,22 +126,56 @@ pub const PERSON_ONLY_COMMANDS: [&str; 34] = [
     // Move and delete the files of the project, and the commands of the window Project that do (UI-23, decision 39 of
     // docs/plans/stage-6a.md, docs/decisions/0147): a file of the project that goes or moves is the person's to decide.
     "editor.move-file",
+    "editor.rename-symbol",
+    "editor.rename-file",
+    "editor.move",
+    "editor.do-refactor",
+    "editor.cancel-refactoring",
     "editor.delete-file",
+    "editor.safe-delete",
+    // The same from a row of Structure (N37).
+    "navigation.structure-safe-delete",
+    "editor.safe-delete-file",
+    "editor.delete-symbol",
+    "editor.change-export",
+    "editor.change-parameters",
+    "editor.change-function",
+    "editor.extract-class-interface",
+    "editor.move-declarations",
+    // The same for the scratch files of the person (docs/decisions/0193).
+    "scratches.rename-as",
+    "scratches.move-as",
+    "scratches.delete",
+    "file-templates.delete",
+    // Write over files, delete them, and take away what they were: the person decides (U18, docs/decisions/0193).
+    "local-history.revert",
+    "local-history.undo-change",
+    "local-history.do-revert",
+    "local-history.clear",
+    "local-history.do-clear",
     "project-tree.cut",
     "project-tree.paste",
     "project-tree.paste-as",
+    "editor.paste-files",
+    "editor.paste-file-as",
     "project-tree.rename",
-    "project-tree.rename-to",
+    "project-tree.move",
     "project-tree.delete",
+    "project-tree.safe-delete",
     // Start another application of the computer, and let the files be written that the person or a tool closed (E49, E57,
     // docs/decisions/0177).
     "editor.open-in-external-editor",
     "editor.toggle-read-only",
+    // The same for Open In (U35, docs/decisions/0189).
+    "editor.open-in-finder",
+    "editor.open-in-associated-application",
+    "editor.open-in-browser",
+    "editor.open-on-hosting",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 73] = [
+pub const RULES: [(&str, Need); 74] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -145,6 +184,7 @@ pub const RULES: [(&str, Need); 73] = [
     ("tool-windows.select", Need::Own),
     ("project.root", Need::Nothing),
     ("project.read-directory", Need::ReadFiles),
+    ("project.read-times", Need::ReadFiles),
     ("project.is-trusted", Need::Nothing),
     // The list and the events are about the files that the plugin may read.
     ("documents.open-documents", Need::ReadFiles),

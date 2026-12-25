@@ -68,6 +68,11 @@ impl NameQuery {
         self.pattern.is_empty()
     }
 
+    /// Whether it says a line of a file.
+    pub(crate) fn has_position(&self) -> bool {
+        self.position.is_some()
+    }
+
     /// How good a file is for the query; `None` if it does not match.
     pub(crate) fn rank(&self, matcher: &mut Matcher, path: &str) -> Option<i32> {
         let (text, _) = self.compared(path);

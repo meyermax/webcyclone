@@ -302,7 +302,13 @@ fn pressed(id: u64, does: impl Fn(&mut Editor) + 'static) -> TxHandler {
 }
 
 /// A button of the panel. A press of it leaves the focus in the field.
-fn button(key: &str, title: String, keys: Option<&Keys>, look: &Look, pressed: TxHandler) -> El {
+pub(crate) fn button(
+    key: &str,
+    title: String,
+    keys: Option<&Keys>,
+    look: &Look,
+    pressed: TxHandler,
+) -> El {
     row()
         .key(key.to_owned())
         .role("button")
@@ -318,7 +324,7 @@ fn button(key: &str, title: String, keys: Option<&Keys>, look: &Look, pressed: T
         .on_press(pressed)
 }
 
-fn picture_button(
+pub(crate) fn picture_button(
     key: &str,
     title: String,
     keys: Option<&Keys>,
@@ -331,7 +337,7 @@ fn picture_button(
 }
 
 /// The first keys of a command, as the tooltip of its button says them.
-fn keys_of(s: &State, command: &str) -> Option<Keys> {
+pub(crate) fn keys_of(s: &State, command: &str) -> Option<Keys> {
     let keymap = s.project.as_ref()?.keymap.keymap();
     keymap.shortcuts(command).first().cloned()
 }

@@ -78,6 +78,13 @@ pub trait ViewHost {
     /// whole, with its sizes and its key.
     fn scroll_bar(&self, viewport: El, sideways: bool, look: &Look) -> El;
 
+    /// The place takes files and directories (UI-152, docs/decisions/0189): the ones of the file manager, the rows of the
+    /// window Project and, in a tool window, the tabs of the editors. What is dropped goes into `NativeView::take_files`
+    /// of `key`, and the focus into the view. A host that knows no files leaves the place as it is.
+    fn takes_files(&self, _key: &str, place: El, _look: &Look) -> El {
+        place
+    }
+
     /// Opens a menu at a point of the window, as the right button opens the one of a tree of the core: drawn by the
     /// window over everything, with the keys of the commands; the arrows, Enter and Escape are its own. A chosen item
     /// runs its command in the tool window of the view, with the selected element of the view.
@@ -95,6 +102,13 @@ pub enum MenuLine {
         title: String,
         /// Gray and not pressed otherwise.
         available: bool,
+    },
+    /// A line that opens a menu of its own (U8, docs/decisions/0189).
+    Submenu {
+        /// Of the element, one in the menu, for the tests and the readers of the screen.
+        name: String,
+        title: String,
+        lines: Vec<MenuLine>,
     },
 }
 

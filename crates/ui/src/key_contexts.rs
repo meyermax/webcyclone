@@ -32,6 +32,10 @@ pub const ALL: [&str; 6] = [
 /// inactive on the root (UI-23, docs/decisions/0147); not one that `keymap.wit` lists for plugins.
 pub const PROJECT_ELEMENT: &str = "project-element";
 
+/// A person selected several nodes (U10, docs/decisions/0189): what is done with one of them, such as Rename, is not
+/// available then. A key of the core for its built-in plugins, as [`PROJECT_ELEMENT`].
+pub const SEVERAL_ELEMENTS: &str = "several-elements";
+
 /// What [`PROJECT_ELEMENT`] says of a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectElement {
@@ -58,6 +62,10 @@ impl ProjectElement {
         }
     }
 }
+
+/// The window Find has the preview of a refactoring (N17, docs/decisions/0187): Do Refactor and Cancel work. A key of the
+/// core for its own commands; not one that `keymap.wit` lists for plugins.
+pub const REFACTORING_PREVIEW: &str = "refactoring-preview";
 
 /// The tab of the content a tool window shows, when its view has tabs in the title of the window (UI-25,
 /// docs/decisions/0150): the id of the tab, such as `console` of the window Git. A key of the core for its built-in

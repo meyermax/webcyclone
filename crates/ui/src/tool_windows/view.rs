@@ -16,38 +16,50 @@ use rune::{
 use rust_i18n::t;
 use webcyclone_core::{
     CommandCatalog, Statuses,
-    api::{commands::Command, themes::ColorRole, tool_windows::ContentKind},
-    takes_element,
+    api::{
+        commands::Command,
+        menus::{Menu, MenuItem},
+        themes::ColorRole,
+        tool_windows::ContentKind,
+    },
+    takes_element, takes_elements,
 };
 use webcyclone_view_api::{Look, PRIVATE, Says as _};
 
 use super::{
     Panel, ToolWindows,
     elements::{Element, RowView},
-    form_view,
+    errors, form_view, options,
     panel::{Content, Native, Text},
+    speed_search,
     statuses::{self, Outside},
     table_view,
 };
 use crate::{
+    code_preview::beside,
+    editor::{
+        menu::marks::{Mark, Marks},
+        refactor::dragged,
+    },
     icons,
     look::{
-        CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, INDENT, PADDING, PLATE_MARGIN,
-        PLATE_RADIUS, ROW_HEIGHT, TITLE_BUTTON, WITHOUT_FOCUS,
+        CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, PADDING, PLATE_MARGIN, PLATE_RADIUS,
+        WITHOUT_FOCUS,
     },
+    navigation::signs::Signs,
     plugin::HIDE_ACTIVE_TOOL_WINDOW,
-    scroll_bars,
+    scopes, scroll_bars,
     surface::CONTROL_RADIUS,
     theme::TEXT_SIZE,
     window::State,
 };
 
-/// The height of the title of a tool window (UI-11, docs/decisions/0138).
-pub const TITLE_HEIGHT: f32 = 32.;
-
 /// How much faster than the tabs the name of a window gives up its width in a narrow place (UI-25): the name is cut
 /// first, the tabs after it, the buttons never.
 const NAME_SHRINKS_FIRST: f32 = 1000.;
+
+/// How much of its color the ground of what is searched by typing has.
+const FOUND: f32 = 0.35;
 
 /// How much a row that Cut took is muted (UI-23).
 const CUT_OPACITY: f32 = 0.5;
@@ -66,6 +78,8 @@ pub const PLATE_ID: &str = "plate";
 pub const ROW_ICON_ID: &str = "icon";
 pub const BUSY_ID: &str = "busy";
 pub const DETAIL_ID: &str = "detail";
+/// What a directory is: a library, or as the person marked it (U36).
+pub const KIND_ID: &str = "kind";
 pub const ACTIONS_ID: &str = "actions";
 pub const MINIMIZE_ID: &str = "hide";
 
@@ -98,6 +112,11 @@ pub fn rows_key(window: &str) -> String {
 pub fn row_key(window: &str, element: &str) -> String {
     let element = element.replace('%', "%25").replace('/', "%2F");
     format!("tool-window-row-{window}-{element}")
+}
+
+/// The key of the button "⋮" of the title.
+pub fn options_key(window: &str) -> String {
+    format!("tool-window-options-{window}")
 }
 
 /// The key of the button «—» of a window.
@@ -158,7 +177,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
     let mut frame = frame(id, look);
     // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
     // of overlays of the window, or in its root layer while the window declares none (`El::portal`).
-    if let Some(menu) = super::menu::overlay(s, id) {
+    for menu in super::menu::overlay(s, id) {
         frame = frame.portal(MENUS, menu);
     }
     frame
@@ -169,11 +188,17 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
             move |s: &mut State, event: &KeyEvent, tx: &mut Tx| on_key(s, &window, event, tx)
         })
         .child(title_bar(s, id, Some(panel), cx))
-        .child(body.grow(1.).min_h(0.))
+        .child(
+            beside::with_code(s, id, body.grow(1.).min_h(0.))
+                .grow(1.)
+                .min_h(0.),
+        )
+        .children(crate::find_window::view::below(s, id))
+        .children(speed_search::plate(panel, look))
 }
 
 /// The layer the menus of the tool windows go to (`El::overlay_target`).
-pub const MENUS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
+pub use webcyclone_view_api::OVERLAYS as MENUS;
 
 /// The region of a window: the whole place, its children in a column.
 fn frame(id: &str, look: &Look) -> El {
@@ -192,19 +217,20 @@ fn error_role() -> ColorRole {
 }
 
 /// The title of the window above it (UI-11): its name, cut when the place is narrow, the tabs of its content if its
-/// view has them (UI-25), the buttons of its actions and last the button that minimizes it.
+/// view has them (UI-25), the buttons of its actions, the one of its menu and last the button that minimizes it.
 fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> El {
     let look = &s.look;
     let title = panel.map_or_else(|| id.to_owned(), |panel| panel.title.clone());
-    let tabs = panel.and_then(|panel| panel.native_view()?.content_tabs());
+    let tabs = panel.and_then(Panel::content_tabs);
     // The name is not said twice: where the first tab has it, the tabs stand alone (UI-27, docs/decisions/0153).
     let repeated = tabs
         .as_ref()
         .is_some_and(|tabs| tabs.tabs.first().is_some_and(|first| first.label == title));
+    let searches = crate::find_window::view::tabs(s, id);
     let mut bar = row()
         .key(title_key(id))
         .w_full()
-        .h(TITLE_HEIGHT)
+        .h(look.measures().title)
         .pl(PADDING)
         .pr(4.)
         .gap(4.)
@@ -219,7 +245,7 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
             .font(TextStyle::new(TEXT_SIZE, 600.))
             .color(look.panel_text())
             .truncate();
-        bar = bar.child(if tabs.is_some() {
+        bar = bar.child(if tabs.is_some() || searches.is_some() {
             name.shrink_by(NAME_SHRINKS_FIRST)
         } else {
             name.grow(1.)
@@ -229,10 +255,16 @@ fn title_bar(s: &State, id: &str, panel: Option<&Panel>, cx: &mut Cx<State>) -> 
         bar = bar.child(content_tabs(id, tabs, &title, look));
         bar = bar.child(el().grow(1.).min_w(0.));
     }
+    if let Some(searches) = searches {
+        bar = bar.child(searches).child(el().grow(1.).min_w(0.));
+    }
     if let Some(panel) = panel {
         bar = bar.children(actions(s, panel, cx));
+        bar = bar.child(options(s, panel));
     }
-    bar.child(minimize(s, id))
+    bar = bar.children(crate::find_window::view::options_button(s, id));
+    bar = bar.children(beside::buttons(s, id));
+    crate::shell::moving::source(s, id, bar.child(minimize(s, id)))
 }
 
 /// The tabs of the content in the title (UI-25): a tab list with a tab for each, the shown one selected. A click shows
@@ -256,7 +288,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
             .role("tab")
             .label(tab.label.clone())
             .says_selected(shown)
-            .h(TITLE_BUTTON)
+            .h(look.measures().title_button)
             .px(8.)
             .center_y()
             .radius(PLATE_RADIUS)
@@ -268,7 +300,7 @@ fn content_tabs(id: &str, tabs: &webcyclone_view_api::ContentTabs, title: &str, 
                 if let Some(panel) = s.tool_windows.panels.get_mut(&window) {
                     panel.select_tab(&tab_id);
                 }
-                tx.focus(content_key(&window), false);
+                crate::shell::away::focus(s, &window, content_key(&window), tx);
             });
         item = match shown {
             true => item.fill(look.selected_row()),
@@ -301,6 +333,9 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         .gap(2.)
         .center_y();
     for action in actions {
+        if crate::find_window::hides(s, panel.id(), &action.command) {
+            continue;
+        }
         let Some(command) = registry.find::<Command>(&action.command) else {
             continue;
         };
@@ -309,13 +344,14 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         let available = catalog.check(&action.command, &context).is_ok() && !lacks_element;
         let window = panel.id().to_owned();
         let id = action.command.clone();
+        let size = s.look.measures().title_button;
         let mut button = row()
             .key(action_key(panel.id(), &action.command))
             .role("button")
             .label(title.clone())
             .help(tooltip(s, &title, &action.command))
             .disabled(!available)
-            .size(TITLE_BUTTON, TITLE_BUTTON)
+            .size(size, size)
             .center()
             .radius(CONTROL_RADIUS)
             .child(icons::element(&action.icon, s.look.dark, ICON_SIZE));
@@ -330,6 +366,31 @@ fn actions(s: &State, panel: &Panel, _cx: &mut Cx<State>) -> Option<El> {
         bar = bar.child(button);
     }
     Some(bar)
+}
+
+/// The button "⋮": the menu of what is about the window (docs/decisions/0194), and where it stands (U1).
+fn options(s: &State, panel: &Panel) -> El {
+    let look = &s.look;
+    let size = look.measures().title_button;
+    let window = panel.id().to_owned();
+    let label = t!("tool_windows.options").into_owned();
+    row()
+        .key(options_key(&window))
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .size(size, size)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .hover(look.button_hover())
+        .child(
+            text("⋮")
+                .font(TextStyle::new(TEXT_SIZE, 700.))
+                .color(look.panel_text()),
+        )
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            super::menu::open_of_title(s, &window, tx);
+        })
 }
 
 /// The tooltip of a button of the title: what it does and the keys of its command, as the buttons at the edges have it
@@ -353,6 +414,7 @@ pub(super) fn run_in(s: &mut State, window: &str, command: &str, tx: &mut Tx) {
 /// its keys would there (UI-4).
 fn minimize(s: &State, id: &str) -> El {
     let look = &s.look;
+    let size = look.measures().title_button;
     let label = t!("tool_windows.hide").into_owned();
     let tooltip = tooltip(s, &label, HIDE_ACTIVE_TOOL_WINDOW);
     let window = id.to_owned();
@@ -361,7 +423,7 @@ fn minimize(s: &State, id: &str) -> El {
         .role("button")
         .label(label)
         .help(tooltip)
-        .size(TITLE_BUTTON, TITLE_BUTTON)
+        .size(size, size)
         .center()
         .radius(CONTROL_RADIUS)
         .hover(look.button_hover())
@@ -420,7 +482,7 @@ fn elements(panel: &Panel, look: &Look) -> El {
         .growth(GrowthSpec::default())
         .virtual_rows(
             count,
-            ROW_HEIGHT,
+            look.measures().row,
             move |s: &State, index| row_key_at(s, &keys_of, index),
             move |s: &State, index| row_at(s, &rows_of, index),
         )
@@ -445,7 +507,7 @@ fn elements(panel: &Panel, look: &Look) -> El {
             }
         })
         .child(rows);
-    scroll_bars::down(viewport, look)
+    scroll_bars::down(dragged::below(&window, viewport), look)
 }
 
 /// The key of a row: of its element by its id, else of its place.
@@ -463,14 +525,16 @@ fn row_key_at<'a>(s: &'a State, window: &str, index: usize) -> Cow<'a, str> {
 
 /// What a row draws, by its place in the rows.
 fn row_at(s: &State, window: &str, index: usize) -> El {
+    let look = &s.look;
+    let measures = look.measures();
     let Some(panel) = s.tool_windows.panel(window) else {
-        return el().h(ROW_HEIGHT);
+        return el().h(measures.row);
     };
     let Content::Elements(elements) = &panel.content else {
-        return el().h(ROW_HEIGHT);
+        return el().h(measures.row);
     };
-    let look = &s.look;
-    let base = || row().w_full().h(ROW_HEIGHT).px(PLATE_MARGIN);
+    let levels = s.tool_windows.levels.within(measures);
+    let base = || row().w_full().h(measures.row).px(PLATE_MARGIN);
     let plate = |depth: usize| {
         row()
             .w_full()
@@ -478,7 +542,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             .min_w(0.)
             .center_y()
             .radius(PLATE_RADIUS)
-            .pl(PADDING + INDENT * depth as f32)
+            .pl(PADDING + levels.indent * depth as f32)
             .pr(PADDING)
     };
     match elements.row(index) {
@@ -494,7 +558,9 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 .map(|project| project.services.vcs.statuses());
             let has_focus = s.shell.places.has_focus(window);
             let cut = s.tool_windows.cut.as_deref();
-            element_row(
+            let is_excluded = crate::find_window::is_excluded(s, window, &element.id);
+            let signs = crate::navigation::signs::of_row(s, window, &element.id);
+            let row = element_row(
                 window,
                 panel.is_tree(),
                 element,
@@ -504,21 +570,49 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 has_focus,
                 statuses.as_deref(),
                 cut,
+                is_excluded,
+                signs.as_ref(),
+                panel.searched().unwrap_or_default(),
+                levels,
+                &s.tool_windows.marks,
+                window == options::PROJECT
+                    && element
+                        .path
+                        .as_deref()
+                        .is_some_and(|path| s.tool_windows.has_errors(path)),
                 look,
-            )
+            );
+            // A file is moved by dragging it (N17, docs/decisions/0187).
+            let path = element.path.as_deref();
+            // The color of its scope (U50), but not over what is outside of the project.
+            let outside = statuses::outside(statuses.as_deref(), path, element.is_directory());
+            let color = path.filter(|_| outside.is_none());
+            let color = color.and_then(|path| scopes::background(s, path, element.is_directory()));
+            let row = match color {
+                Some(color) => row.fill(color),
+                None => row,
+            };
+            let of = dragged::Row {
+                window,
+                id: &element.id,
+                path,
+                is_directory: element.is_directory(),
+                count: elements.count_with(index),
+            };
+            dragged::row(s, &of, row)
         }
         Some(RowView::Loading { depth }) => {
             let words = t!("tool_windows.loading").into_owned();
             base().role("status").label(words.clone()).child(
                 plate(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                    .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(text(words).color(look.muted())),
             )
         }
         Some(RowView::Failed { depth, reason }) => {
             base().role("alert").label(reason.to_string()).child(
                 plate(depth)
-                    .pl(PADDING + INDENT * depth as f32 + CHEVRON_PLACE)
+                    .pl(PADDING + levels.indent * depth as f32 + CHEVRON_PLACE)
                     .child(
                         text(reason.to_string())
                             .color(look.color(error_role()))
@@ -542,13 +636,24 @@ fn element_row(
     has_focus: bool,
     statuses: Option<&Statuses>,
     cut: Option<&str>,
+    is_excluded: bool,
+    signs: Option<&Signs>,
+    searched: &str,
+    levels: options::Levels,
+    marks: &Marks,
+    has_errors: bool,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
+    let measures = look.measures();
     let path = element.path.as_deref();
-    let state = statuses::state(statuses, path);
-    let outside = statuses::outside(statuses, path, element.expandable);
-    let is_cut = cut.is_some_and(|cut| path == Some(cut));
+    let state = statuses::state(statuses, path).or(signs.and_then(|signs| signs.change));
+    let outside = statuses::outside(statuses, path, element.is_directory());
+    let is_left_out = |path: &str| marks.is_excluded(path, element.is_directory());
+    let outside = outside.or_else(|| path.is_some_and(is_left_out).then_some(Outside::Excluded));
+    let mark = path.filter(|_| element.is_directory());
+    let mark = mark.and_then(|path| marks.of(path)).map(Mark::words);
+    let is_cut = cut.is_some_and(|cut| cut.lines().any(|cut| path == Some(cut)));
     let mut plate = row()
         .key(format!("{key}/{PLATE_ID}"))
         .w_full()
@@ -556,7 +661,7 @@ fn element_row(
         .min_w(0.)
         .center_y()
         .radius(PLATE_RADIUS)
-        .pl(PADDING + INDENT * depth as f32)
+        .pl(PADDING + levels.indent * depth as f32)
         .pr(PADDING);
     plate = match selected {
         true if has_focus => plate.fill(look.selected_row()),
@@ -564,6 +669,16 @@ fn element_row(
         false => plate.hover(look.hover()),
     };
     if is_tree {
+        // From under the arrow of each directory above it (U7).
+        let above = if levels.has_guides { depth } else { 0 };
+        let guides = (0..above).map(|level| {
+            let x = PADDING + levels.indent * level as f32 + CHEVRON_PLACE / 2.;
+            let guide = el().absolute(x, 0.).w(1.).h(measures.row);
+            guide
+                .fill(look.border())
+                .key(format!("{key}/guide-{level}"))
+        });
+        plate = plate.children(guides);
         let mut place = row().w(CHEVRON_PLACE).h_full().center_y();
         if element.expandable {
             let window = window.to_owned();
@@ -601,23 +716,38 @@ fn element_row(
                 .mr(ICON_GAP),
         );
     }
+    if let Some(signs) = signs {
+        let lock = signs.lock(look, format!("{key}/lock"));
+        plate = plate.children(lock.map(|lock| lock.mr(ICON_GAP)));
+    }
     // The label keeps its width up to the whole row, the gray text gets what is left.
-    let mut label = label_of(element, look)
+    let mut label = label_of(element, searched, look)
         .key(format!("{key}/label"))
         .truncate()
         .max_w_full();
     if let Some(state) = state {
         label = label.color(statuses::color(state, look));
     }
+    // Nothing is done with it (N33).
+    if is_excluded {
+        label = label.strike(0, element.label.len(), None);
+    }
+    if has_errors {
+        label = errors::marked(label, element.label.len(), look);
+    }
     // The node of the root of the project (UI-13): its path is the empty one.
     if path == Some("") {
         label = label.font(TextStyle::new(TEXT_SIZE, 700.));
     }
     plate = plate.child(label);
-    if outside == Some(Outside::LibraryRoot) {
-        let words = t!("tool_windows.library_root").into_owned();
+    let library = (outside == Some(Outside::LibraryRoot))
+        .then(|| t!("tool_windows.library_root").into_owned());
+    // What the directory is, after its name.
+    let kind = library.or(mark);
+    if let Some(words) = &kind {
         plate = plate.child(
-            text(words)
+            text(words.clone())
+                .key(format!("{key}/{KIND_ID}"))
                 .color(look.muted())
                 .ml(8.)
                 .truncate()
@@ -642,7 +772,7 @@ fn element_row(
         .label(element.label.to_string())
         .says_selected(selected)
         .w_full()
-        .h(ROW_HEIGHT)
+        .h(measures.row)
         .px(PLATE_MARGIN);
     if is_tree {
         row = row.level(depth as u32 + 1);
@@ -651,16 +781,21 @@ fn element_row(
         row = row.expanded(expanded);
     }
     // What the color and the mark say, for whoever does not see them (GIT-1).
-    if let Some(description) = description(state, element.busy, outside, is_cut) {
+    let excluded = is_excluded.then(|| t!("find_window.is_excluded").into_owned());
+    let description = description(state, has_errors, element.busy, kind, is_cut);
+    if let Some(description) = description.or(excluded) {
         row = row.description(description);
     }
     // Cut and not pasted yet (UI-23): muted until Paste moves it.
-    if is_cut {
+    if is_cut || is_excluded {
         row = row.opacity(CUT_OPACITY);
     }
     // Under the plate, across the row (UI-19).
     if outside.is_some() {
         row = row.fill(statuses::outside_background(look));
+    }
+    if let Some(signs) = signs {
+        row = signs.told(row);
     }
     let press_window = window.to_owned();
     let press_id = element.id.to_string();
@@ -675,7 +810,7 @@ fn element_row(
 }
 
 /// A check box of a row or of a cell of a table: a square with the mark when it is checked.
-pub(super) fn check_box(checked: bool, look: &Look) -> El {
+pub(crate) fn check_box(checked: bool, look: &Look) -> El {
     let mut square = row()
         .role("checkbox")
         .says_checked(checked)
@@ -711,36 +846,39 @@ fn busy_mark(look: &Look) -> El {
         .label(t!("tool_windows.busy").into_owned())
 }
 
-/// The label of an element with its matches in bold, in the color of links.
-fn label_of(element: &Element, look: &Look) -> El {
+/// The label of an element with its matches in bold, in the color of links, and with what is searched by typing on the
+/// ground of the matches of the editor (U6).
+fn label_of(element: &Element, searched: &str, look: &Look) -> El {
     let label = text(element.label.to_string()).color(look.panel_text());
-    if element.matches.is_empty() {
+    let found = speed_search::found(searched, &element.label).unwrap_or_default();
+    if element.matches.is_empty() && found.is_empty() {
         return label;
     }
     let link = look.color(ColorRole::Link);
-    let spans: Vec<Span> = element
-        .matches
-        .iter()
-        .map(|range| Span::new(range.start, range.end).bold().color(link))
-        .collect();
-    label.spans(spans)
+    let matches = element.matches.iter();
+    let matches = matches.map(|range| Span::new(range.start, range.end).bold().color(link));
+    let ground = look.color(ColorRole::Warning).alpha(FOUND);
+    let found = found.iter();
+    let found = found.map(|range| Span::new(range.start, range.end).bg(ground, 0.));
+    label.spans(matches.chain(found).collect::<Vec<Span>>())
 }
 
 /// What a screen reader says after the label of a row: its status in version control, that it is busy.
 fn description(
     state: Option<webcyclone_core::api::vcs::FileState>,
+    has_errors: bool,
     busy: bool,
-    outside: Option<Outside>,
+    kind: Option<String>,
     is_cut: bool,
 ) -> Option<String> {
     let status = state.map(statuses::name);
+    let errors = has_errors.then(|| t!("tool_windows.has_errors").into_owned());
     let busy = busy.then(|| t!("tool_windows.busy").into_owned());
-    let library = (outside == Some(Outside::LibraryRoot))
-        .then(|| t!("tool_windows.library_root").into_owned());
     let cut = is_cut.then(|| t!("tool_windows.cut").into_owned());
     let parts: Vec<String> = status
         .into_iter()
-        .chain(library)
+        .chain(errors)
+        .chain(kind)
         .chain(busy)
         .chain(cut)
         .collect();
@@ -768,7 +906,7 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
                 .growth(GrowthSpec::default())
                 .virtual_rows(
                     text_of.lines.len(),
-                    ROW_HEIGHT * 0.75,
+                    look.measures().row * 0.75,
                     move |_: &State, index| Cow::Owned(format!("{keys_of}-line-{index}")),
                     move |s: &State, index| {
                         let line = s
@@ -793,11 +931,34 @@ fn text_lines(panel: &Panel, text_of: &Text, look: &Look) -> El {
     scroll_bars::down(viewport, look)
 }
 
+/// Whether a person can select several rows of the window (U10): something in its menu is for all of them.
+fn selects_several(s: &State, window: &str) -> bool {
+    let Some(project) = &s.project else {
+        return false;
+    };
+    let registry = project.runner.catalog().registry();
+    let menu = Menu::ToolWindow(window.to_owned());
+    let mut items = registry.all::<MenuItem>().into_iter();
+    items.any(|item| {
+        let command = registry.find::<Command>(&item.value.command);
+        item.value.menu == menu && command.is_some_and(|command| takes_elements(&command.value))
+    })
+}
+
 /// A press on a row: the row is selected, the focus comes into the window; the second press of a double click activates
-/// it. The rows may have changed since they were drawn, so the element is found by its id.
+/// it. With ⌘ (Ctrl on Windows and Linux) the row joins the selected ones or leaves them, with ⇧ everything up to it is
+/// selected (U10). The rows may have changed since they were drawn, so the element is found by its id.
 fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     super::take_focus(s, window, tx);
     let clicks = tx.press_clicks();
+    let mods = tx.mods();
+    let is_also = match cfg!(target_os = "macos") {
+        true => mods.cmd,
+        false => mods.ctrl,
+    };
+    let is_several = (is_also || mods.shift) && selects_several(s, window);
+    let at_once = |is_directory| options::opens_on_click(s, window, is_directory);
+    let at_once = (at_once(true), at_once(false));
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return;
@@ -811,9 +972,21 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     let Some(row) = elements.row_of(id) else {
         return;
     };
-    panel.act(&requester, |elements| elements.select(row));
+    let is_directory = elements.element_at(row).is_some_and(|it| it.is_directory());
+    let opens_at = match is_directory {
+        true if at_once.0 => 1,
+        false if at_once.1 => 1,
+        _ => 2,
+    };
+    panel.close_search();
+    panel.act(&requester, |elements| match is_several {
+        true if mods.shift => elements.select_up_to(row),
+        true => elements.select_also(row),
+        false => elements.select(row),
+    });
     panel.reveal = false;
-    if clicks == 2 {
+    // The second press of a double click does not do again what the first one did (U7).
+    if clicks == opens_at && !is_several {
         panel.activate(row, &requester);
     }
 }
@@ -833,6 +1006,37 @@ fn on_chevron(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     }
 }
 
+/// Expands a directory that something is dragged over (U11); `false`: it is expanded already.
+pub(crate) fn expand(s: &mut State, window: &str, id: &str) -> bool {
+    let tool_windows = &mut s.tool_windows;
+    let Some(requester) = tool_windows.requester.clone() else {
+        return false;
+    };
+    let Some(panel) = tool_windows.panels.get_mut(window) else {
+        return false;
+    };
+    let Content::Elements(elements) = &panel.content else {
+        return false;
+    };
+    let row = elements.row_of(id).filter(|row| {
+        let shown = elements.row(*row);
+        matches!(
+            shown,
+            Some(RowView::Element {
+                expanded: false,
+                ..
+            })
+        )
+    });
+    let Some(row) = row else {
+        return false;
+    };
+    panel.act(&requester, |elements| elements.expand(row));
+    // The row under the pointer stays there.
+    panel.reveal = false;
+    true
+}
+
 /// A press on a check box selects its element, as a press on the element does, and checks or clears it.
 fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     super::take_focus(s, window, tx);
@@ -849,9 +1053,9 @@ fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
 }
 
 /// The keys of a window with the focus: the arrows move the selection, Left and Right collapse and expand, Enter
-/// activates, Page Up, Page Down, Home and End go by pages and to the ends, Space checks (UI-2). A native view and a
-/// form take their keys themselves; a key with a modifier goes on to the keymap (R4), Shift+Enter too: Open in Right Split
-/// of the window Project (E26).
+/// activates, Page Up, Page Down, Home and End go by pages and to the ends, Space checks (UI-2); ⇧↑ and ⇧↓ select several
+/// rows (U10); what is typed is looked for in the rows (U6). A native view and a form take their keys themselves; a key
+/// with a modifier goes on to the keymap (R4), Shift+Enter too: Open in Right Split of the window Project (E26).
 fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo {
         return false;
@@ -859,13 +1063,23 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if super::menu::on_key(s, window, event, tx) {
         return true;
     }
+    // Behind an open menu nothing is typed.
+    if s.tool_windows.menu.is_some() && matches!(event.key, Key::Text(_)) {
+        return true;
+    }
     if event.mods.shift && matches!(event.key, Key::Enter) {
         return false;
     }
+    // Not of what is inside the window, such as the code beside the list.
+    let is_here = tx.focused() == Some(content_key(window).as_str());
+    let is_several =
+        event.mods.shift && matches!(event.key, Key::Up | Key::Down) && selects_several(s, window);
     let in_sight = s
         .tool_windows
         .panel(window)
-        .map_or(PAGE_BEFORE_LAYOUT, rows_in_sight) as isize;
+        .map_or(PAGE_BEFORE_LAYOUT, |panel| {
+            rows_in_sight(panel, s.look.measures().row)
+        }) as isize;
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return false;
@@ -874,12 +1088,17 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let key = &event.key;
+    if is_here && !is_several && panel.search_key(key, &requester) {
+        return true;
+    }
     if matches!(key, Key::Text(text) if text == " ") {
         return panel.toggle_check(&requester);
     }
     match &panel.content {
         Content::Elements(_) => {
             let act: fn(&mut super::elements::Elements, isize) -> _ = match key {
+                Key::Up if is_several => |elements, _| elements.select_up_to_next(false),
+                Key::Down if is_several => |elements, _| elements.select_up_to_next(true),
                 Key::Up => |elements, _| elements.select_previous(),
                 Key::Down => |elements, _| elements.select_next(),
                 Key::Left => |elements, _| elements.collapse_selected(),
@@ -914,26 +1133,28 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// How many rows a page goes: the rows the list shows, less one, at least one.
-fn rows_in_sight(panel: &Panel) -> usize {
+fn rows_in_sight(panel: &Panel, row_height: f32) -> usize {
     let shown = panel
         .viewport
-        .map(|position| (position.viewport[1] / ROW_HEIGHT).floor() as usize);
+        .map(|position| (position.viewport[1] / row_height).floor() as usize);
     shown.unwrap_or(PAGE_BEFORE_LAYOUT).saturating_sub(1).max(1)
 }
 
 /// The selected row of a window that moved is scrolled into sight (a key, a selection of the plugin, a row that came).
-pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
+/// `shown` are the tool windows of the window of `tx`.
+pub(super) fn reveal(s: &mut State, shown: &[String], tx: &mut Tx) -> bool {
+    let row_height = s.look.measures().row;
     let tool_windows = &mut s.tool_windows;
     let mut changed = false;
     for (id, panel) in &mut tool_windows.panels {
-        if !panel.reveal || !panel.displayed {
+        if !panel.reveal || !panel.displayed || !shown.contains(id) {
             continue;
         }
         let row = match &mut panel.content {
             Content::Elements(elements) => elements.selected_row(),
             Content::Table(state) => {
                 let row = state.table.take_reveal().map(|row| row as usize);
-                table_view::show_rows_in_sight(state, panel.viewport);
+                table_view::show_rows_in_sight(state, panel.viewport, row_height);
                 row
             }
             _ => None,
@@ -941,20 +1162,26 @@ pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
         let Some(row) = row else {
             continue;
         };
+        // The row may move when the levels above come again, and a row that has just come is not laid out yet: the window
+        // goes on until the row is there and in sight. A window lower than a row shows what it can.
+        let is_fresh = match &panel.content {
+            Content::Elements(elements) => elements.is_selection_fresh(),
+            _ => true,
+        };
+        let mut is_in_sight = matches!(panel.content, Content::Table(_));
         if let Some(position) = panel.viewport {
-            let top = row as f32 * ROW_HEIGHT;
-            let bottom = top + ROW_HEIGHT;
+            let top = row as f32 * row_height;
+            let bottom = top + row_height;
             let (offset, height) = (position.offset[1], position.viewport[1]);
-            if top < offset {
+            if top < offset - 0.5 {
                 tx.scroll_to_y(rows_key(id), top);
-            } else if bottom > offset + height && height > 0. {
+            } else if bottom > offset + height + 0.5 && height >= row_height {
                 tx.scroll_to_y(rows_key(id), bottom - height);
+            } else {
+                is_in_sight = true;
             }
         }
-        // The row may move when the levels above come again (`Panel::changed`).
-        if matches!(panel.content, Content::Table(_)) {
-            panel.reveal = false;
-        }
+        panel.reveal = !(is_fresh && is_in_sight);
         changed = true;
     }
     changed
@@ -1000,6 +1227,28 @@ impl ToolWindows {
     #[cfg(any(test, feature = "testing"))]
     pub fn selected_element(&self, window: &str) -> Option<String> {
         self.panel(window)?.selected_element()
+    }
+
+    /// What is typed to find a row of a window, while it is (U6).
+    pub fn searched(&self, window: &str) -> Option<&str> {
+        self.panel(window)?.searched()
+    }
+
+    /// The paths of a row of a window, and of the others when it is one of several selected (U11).
+    pub(crate) fn dragged_with(&self, window: &str, id: &str) -> Vec<(String, bool)> {
+        let panel = self.panel(window);
+        let content = panel.map(|panel| &panel.content);
+        let Some(Content::Elements(elements)) = content else {
+            return Vec::new();
+        };
+        let row = elements.row_of(id);
+        row.map(|row| elements.paths_with(row)).unwrap_or_default()
+    }
+
+    /// The ids of the selected nodes of a window when there are several (U10).
+    pub fn several_selected(&self, window: &str) -> Vec<String> {
+        let panel = self.panel(window);
+        panel.map(Panel::several_selected).unwrap_or_default()
     }
 
     /// Whether a window has the content of its plugin, for the tests.

@@ -16,6 +16,7 @@ use super::{
     settings::{self, choice, is_among, with},
 };
 use crate::{
+    color_schemes,
     editor::{
         Editor, Tab, follow_the_front, sight,
         splits::view::enter_tab,
@@ -23,6 +24,7 @@ use crate::{
         take_focus,
     },
     icons, look,
+    settings_window::pages::Page,
     window::State,
 };
 
@@ -38,8 +40,8 @@ pub const CONFIGURE: &str = "editor.configure-breadcrumbs";
 
 /// The key of the line.
 pub const BAR: &str = "breadcrumbs";
-/// What the settings window looks for.
-const IN_THE_SETTINGS: &str = "breadcrumbs";
+/// The page of the settings window with its settings.
+const IN_THE_SETTINGS: Page = Page::Own("breadcrumbs");
 const HEIGHT: f32 = 24.;
 const SEPARATOR: f32 = 12.;
 /// How many characters a name has at most.
@@ -138,6 +140,45 @@ fn crumbs(structure: &Structure, content: &str, offset: usize) -> Vec<Crumb> {
         .collect()
 }
 
+/// A class or a function of the document in front, for the navigation bar (U38).
+pub(crate) struct Part {
+    pub tab: u64,
+    pub title: String,
+    /// Where its name begins.
+    pub at: usize,
+    /// How many of the others it is in.
+    pub depth: usize,
+}
+
+/// How many parts are shown of a file at most.
+const PARTS: usize = 2000;
+
+/// The parts of the document in front that have names, in the order of the text; `None` while it is not read.
+pub(crate) fn parts(editor: &Editor) -> Option<Vec<Part>> {
+    let tab = editor.front()?;
+    let structure = tab.structure()?;
+    let content: &str = &tab.snapshot;
+    let scopes = structure.scopes_in(content, 0..content.len() + 1);
+    let named = scopes.filter(|scope| {
+        let is_a_part = !matches!(scope.kind, ScopeKind::Object | ScopeKind::Element);
+        is_a_part && scope.is_named
+    });
+    // Where the parts end that the next one may be in.
+    let mut around: Vec<usize> = Vec::new();
+    let parts = named.take(PARTS).map(|scope| {
+        around.retain(|end| *end >= scope.range.end);
+        let depth = around.len();
+        around.push(scope.range.end);
+        Part {
+            tab: tab.id,
+            title: title(structure, content, &scope),
+            at: scope.name.start,
+            depth,
+        }
+    });
+    Some(parts.collect())
+}
+
 /// How a part is called: `Animal`, `speak()`, `each() callback`, `div#main.wide`.
 fn title(structure: &Structure, content: &str, scope: &Scope) -> String {
     let name = &content[scope.name.clone()];
@@ -206,7 +247,7 @@ pub(in crate::editor) fn view(s: &State, tab: &Tab, side: &str) -> Option<El> {
     if place(settings, &tab.language) != side {
         return None;
     }
-    let look = &s.look;
+    let look = &color_schemes::on_code(&s.look);
     let crumbs = &tab.parts.code_view.crumbs.shown;
     let last = crumbs.len().saturating_sub(1);
     let id = tab.id;
@@ -258,7 +299,7 @@ fn one(look: &Look, id: u64, at: usize, crumb: &Crumb, is_last: bool) -> El {
 }
 
 /// A click: the caret goes to the beginning of the part, which comes into sight.
-pub(super) fn go(editor: &mut Editor, id: u64, at: usize) {
+pub(crate) fn go(editor: &mut Editor, id: u64, at: usize) {
     enter_tab(editor, id);
     take_focus(editor);
     if editor.dirty {

@@ -10,7 +10,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Request, Runtime,
     api::{
-        documents::{Document as Record, Documents as _},
+        documents::{Document as Record, DocumentEdits, Documents as _},
         errors::ApiError,
         languages::{
             CodeAction, CodeActionKind, Location, RenameAnswer, RenameCheck, RenameTarget, Target,
@@ -20,18 +20,38 @@ use webcyclone_core::{
 };
 
 use super::{
-    super::{Editor, requests, tab, text},
+    super::{Editor, tab, text},
     Said,
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::plugin::OPEN_FILE;
+use crate::{
+    editor::{
+        plugin::OPEN_FILE,
+        problems::intentions::{self, Entry, FixAll, Preview},
+        refactor::{
+            intentions::list::{self, Row},
+            rename,
+        },
+        source::{
+            generate::{self, create::Create},
+            go_to_test,
+        },
+    },
+    find_window,
+};
 
+/// Quick Definition (N4).
+pub(in crate::editor) mod definition;
+/// What the window Hierarchy starts with (N28).
+pub(in crate::editor) mod hierarchy;
+/// Go to Related Symbol (N54).
+pub(in crate::editor) mod related;
+/// Go to Source Definition (N26).
+pub(in crate::editor) mod source;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 
-/// How long a save waits for the formatting before it writes what there is (AR-4).
-const FORMAT_ON_SAVE_LIMIT: Duration = Duration::from_secs(2);
 /// How long a question about places goes without a word: then the note says it waits (NAV-3).
 const WAITING_NOTE_AFTER: Duration = Duration::from_millis(500);
 /// How long a list of places waits for the lines of the files that are not open (AR-4).
@@ -42,12 +62,10 @@ const STALE: &str = "documents.stale";
 /// What the tools show at the caret, and the question of the last one.
 #[derive(Default)]
 pub struct Tools {
-    pub(super) pick: Option<Pick>,
+    pub(in crate::editor) pick: Option<Pick>,
     pub(super) renaming: Option<Renaming>,
     pub(super) note: Option<String>,
     pub(super) asking: Option<Question>,
-    /// The formatting before a save, by the tab: another tool does not drop it.
-    formatting: Vec<(u64, Question)>,
 }
 
 /// A list at the caret to choose from with the keyboard: places to go to, actions to make.
@@ -56,25 +74,39 @@ pub struct Pick {
     pub rows: Vec<(String, Option<String>)>,
     pub selected: usize,
     chosen: Chosen,
+    /// What the row that is chosen changes (N14).
+    pub(in crate::editor) preview: Option<Preview>,
 }
 
 impl Pick {
     /// The language providers whose words the rows are; the places are the program's.
     pub fn providers(&self) -> impl Iterator<Item = &str> {
-        let actions = match &self.chosen {
-            Chosen::Actions { actions, .. } => actions.as_slice(),
-            Chosen::Places(_) => &[],
+        let entries = match &self.chosen {
+            Chosen::Actions { entries, .. } => entries.as_slice(),
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => &[],
         };
-        actions.iter().map(|action| action.provider.as_str())
+        entries.iter().filter_map(Entry::provider)
+    }
+
+    /// The action of a row, with the document it is about.
+    pub(in crate::editor) fn entry(&self, row: usize) -> Option<(&Record, &Entry)> {
+        match &self.chosen {
+            Chosen::Actions { record, entries } => Some((record, entries.get(row)?)),
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => None,
+        }
     }
 }
 
 enum Chosen {
     Places(Vec<Location>),
-    /// Of all the providers, each with its own (PL-8).
+    /// Of Go to Test (N2).
+    Tests(Vec<go_to_test::Row>),
+    /// Of Generate (N51).
+    Generated(Vec<generate::Item>),
+    /// Of all the providers, each with its own (PL-8), and the ones of the editor (N14, N15).
     Actions {
         record: Record,
-        actions: Vec<Answer<CodeAction>>,
+        entries: Vec<Entry>,
     },
 }
 
@@ -104,6 +136,10 @@ pub(in crate::editor) enum Found {
         rows: Vec<(String, Option<String>)>,
     },
     Usages(Usages),
+    /// What a tree of the window Hierarchy is about.
+    Hierarchy(super::hierarchy::Opened),
+    /// Where a name is declared and what implements it, for Quick Definition.
+    Definitions(definition::Definitions),
     Rename {
         version: u32,
         record: Record,
@@ -113,21 +149,26 @@ pub(in crate::editor) enum Found {
     Actions {
         version: u32,
         record: Record,
+        range: Range,
         actions: Vec<Answer<CodeAction>>,
+        created: Vec<Create>,
+        /// What the editor changes itself (N45).
+        ours: Vec<Row>,
+        all: Option<FixAll>,
     },
+    /// What was made of an unknown name, for the text in front (N15).
+    Written(generate::create::Written),
     /// The edits of the tool were made.
     Made,
-    Formatted {
+    /// The edits of a rename came (N46).
+    Renamed(rename::After),
+    /// Of Go to Test (N2).
+    Tests {
         version: u32,
-        edits: Vec<Edit>,
+        tests: go_to_test::Tests,
     },
-    /// The formatting before a save ended, or its time did.
-    ToSave {
-        tab: u64,
-        version: u32,
-        formatted: Result<Vec<Edit>, String>,
-        answer: Option<requests::Answer<()>>,
-    },
+    /// The window of the members to generate (N20).
+    ToChoose(Box<generate::choose::Choosing>),
 }
 
 impl Tools {
@@ -148,7 +189,7 @@ impl Tools {
     }
 
     pub fn is_asking(&self) -> bool {
-        self.asking.is_some() || !self.formatting.is_empty()
+        self.asking.is_some()
     }
 
     /// The text is another one: what is shown was about the one before. What is on its way looks at the version itself.
@@ -159,12 +200,12 @@ impl Tools {
 }
 
 /// What a tool says at the caret.
-pub(in crate::editor) fn say(editor: &mut Editor, text: String) {
+pub(crate) fn say(editor: &mut Editor, text: String) {
     editor.language.tools.note = Some(text);
 }
 
 /// What a tool says when its question failed: which tool and why.
-fn failed(tool: &str, reason: &str) -> String {
+pub(in crate::editor) fn failed(tool: &str, reason: &str) -> String {
     format!("{tool}: {reason}")
 }
 
@@ -215,7 +256,7 @@ fn asked(editor: &Editor) -> Option<(Services, Asked)> {
 }
 
 /// Starts the task of a tool: the one before is dropped.
-fn ask<F>(editor: &mut Editor, task: impl FnOnce(Say<Said>) -> F)
+pub(in crate::editor) fn ask<F>(editor: &mut Editor, task: impl FnOnce(Say<Said>) -> F)
 where
     F: Future<Output = Found> + Send + 'static,
 {
@@ -229,7 +270,7 @@ where
     editor.language.tools.asking = Some(question);
 }
 
-type Places = Request<Option<Answer<Vec<Location>>>>;
+pub(in crate::editor) type Places = Request<Option<Answer<Vec<Location>>>>;
 
 // The places of a name (NAV-3).
 
@@ -312,21 +353,31 @@ async fn answered(
     title: &str,
     say: &Say<Said>,
 ) -> Result<Vec<Location>, ApiError> {
+    let answer = waited(services, request, title, say).await?;
+    Ok(answer.map(|answer| answer.value).unwrap_or_default())
+}
+
+/// The same for any question of a person.
+async fn waited<T>(
+    services: &Services,
+    request: Request<T>,
+    title: &str,
+    say: &Say<Said>,
+) -> Result<T, ApiError> {
     let mut request = std::pin::pin!(request);
     let early = futures_lite::future::or(async { Some(request.as_mut().await) }, async {
         services.runtime.timer(WAITING_NOTE_AFTER).await;
         None
     })
     .await;
-    let answer = match early {
+    match early {
         Some(answer) => answer,
         None => {
             let note = t!("editor.tools.waiting", what = title).into_owned();
             say.say(Said::Tool(Found::Waiting(note)));
             request.await
         }
-    };
-    Ok(answer?.map(|answer| answer.value).unwrap_or_default())
+    }
 }
 
 /// For the usages, the question of the declarations of the name: they are not among its usages (docs/decisions/0037),
@@ -340,7 +391,7 @@ fn declarations(calls: &Calls, asked: &Asked, target: Target) -> Option<Places> 
 
 /// The usages without the places of the declarations of the name. The server would leave out with the declaration the
 /// lines of `import` too, so the places are left out here. Without an answer all stay.
-async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
+pub(crate) async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
     let Some(declared) = declared else {
         return;
     };
@@ -443,19 +494,21 @@ pub(in crate::editor) fn find_usages(editor: &mut Editor) {
             Ok(request) => answered(&services, request, &title, &say).await,
             Err(error) => Err(error),
         };
+        let at = find_window::caret(&asked.record.path, asked.position);
         let name = asked.name;
         match found {
             Ok(mut locations) => {
                 without_declarations(&mut locations, declared).await;
-                match locations.is_empty() {
+                match name.is_empty() && locations.is_empty() {
                     true => Found::Note {
                         version: None,
                         text: nothing_found(Target::Usages, &title, &name),
                     },
+                    // Without usages the name may still be in the texts (`crate::find_window::options`).
                     false => Found::Usages(Usages {
                         name,
+                        at: Some(at),
                         locations,
-                        outdated: false,
                     }),
                 }
             }
@@ -535,13 +588,16 @@ fn finish_rename(editor: &mut Editor) {
         &renaming.field.text,
     );
     let provider = renaming.provider.clone();
+    let Some(in_place) = rename::InPlace::of(editor) else {
+        return;
+    };
     ask(editor, move |_| async move {
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
         };
         let applied = match answer {
-            Ok(RenameAnswer::Edits(edits)) => shared.documents.apply(edits).await,
+            Ok(RenameAnswer::Edits(edits)) => in_place.apply(&shared.documents, edits).await,
             Ok(RenameAnswer::Refused(refused)) => {
                 return Found::Note {
                     version: None,
@@ -551,7 +607,7 @@ fn finish_rename(editor: &mut Editor) {
             Err(error) => Err(error),
         };
         let text = match applied {
-            Ok(()) => return Found::Made,
+            Ok(after) => return Found::Renamed(after),
             // The person typed meanwhile: nothing was changed.
             Err(error) if error.code == STALE => t!("editor.tools.rename_stale").into_owned(),
             Err(error) => failed(&t!("editor.commands.rename"), &error.message),
@@ -574,44 +630,115 @@ pub(in crate::editor) fn close_rename(editor: &mut Editor) -> bool {
 
 // Code actions (NAV-4).
 
-/// Show Context Actions: what can be done at the caret, the fixes of what is wrong there first. With a `kind`
-/// (Optimize Imports) the action of that kind is made at once.
-pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActionKind>) {
+/// What the actions are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::editor) enum Wanted {
+    /// The list to choose from.
+    List,
+    /// The first quick fix is made at once (N13).
+    FirstFix,
+    /// The action of this kind is made at once.
+    Kind(CodeActionKind),
+}
+
+/// Show Context Actions: what can be done at the caret, the fixes of what is wrong there first.
+pub(in crate::editor) fn show_actions(editor: &mut Editor) {
+    let Some(tab) = editor.front() else {
+        return;
+    };
+    let (anchor, focus) = (tab.edit.anchor, tab.edit.focus);
+    let position = |offset| text::position(&tab.snapshot, offset);
+    let range = Range::new(position(anchor.min(focus)), position(anchor.max(focus)));
+    ask_actions(editor, Wanted::List, range);
+}
+
+/// Optimize Imports: of the whole file.
+pub(super) fn optimize_imports(editor: &mut Editor) {
+    let kind = Wanted::Kind(CodeActionKind::OrganizeImports);
+    ask_actions(editor, kind, Range::at(Position::new(0, 0)));
+}
+
+/// Asks what can be done about a range of the document in front.
+pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range: Range) {
     let Some((services, asked)) = asked(editor) else {
         return;
     };
-    let range = match (kind, editor.front()) {
-        (None, Some(tab)) => {
-            let (anchor, focus) = (tab.edit.anchor, tab.edit.focus);
-            let position = |offset| text::position(&tab.snapshot, offset);
-            Range::new(position(anchor.min(focus)), position(anchor.max(focus)))
-        }
-        _ => Range::at(Position::new(0, 0)),
+    let kind = match wanted {
+        Wanted::Kind(kind) => Some(kind),
+        Wanted::List | Wanted::FirstFix => None,
     };
     let request = services.calls.code_actions(&asked.record, range, kind);
+    // A name nothing declares is looked for at the caret, and the window Problems may ask about another place.
+    let caret = editor
+        .front()
+        .map(|tab| text::position(&tab.snapshot, tab.edit.focus));
+    let is_here = caret.is_some_and(|caret| range.start <= caret && caret <= range.end);
+    let unknown = (wanted == Wanted::List && is_here)
+        .then(|| generate::create::unknown(editor))
+        .flatten();
+    let ours = (wanted == Wanted::List && is_here)
+        .then(|| list::asked_at(editor))
+        .flatten();
+    let such = (wanted == Wanted::List)
+        .then(|| intentions::such_places(editor, range))
+        .flatten();
     ask(editor, move |_| async move {
         let version = asked.record.version;
+        let created = match unknown {
+            Some(unknown) => unknown.offers(&services).await,
+            None => Vec::new(),
+        };
+        let ours = ours.map_or_else(Vec::new, list::Asked::rows);
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
         };
+        let answer = answer.map(|mut actions| {
+            if wanted == Wanted::FirstFix {
+                actions.retain(|action| action.value.kind == CodeActionKind::QuickFix);
+            }
+            actions
+        });
         let text = match answer {
-            // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
-            Ok(mut actions) if !actions.is_empty() => {
-                if kind.is_some() {
-                    let nothing = t!("editor.tools.imports_in_order").into_owned();
-                    let action = actions.swap_remove(0);
-                    return made(&services, action, &asked.record, Some(nothing)).await;
-                }
+            // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`). The editor may have
+            // more to offer than none.
+            Ok(actions) if wanted == Wanted::List => {
+                let (calls, record) = (&services.calls, asked.record);
+                let all = match such {
+                    Some(places) => intentions::fix_all(calls, &record, &actions, places).await,
+                    None => None,
+                };
+                return Found::Actions {
+                    version,
+                    record,
+                    range,
+                    actions,
+                    created,
+                    ours,
+                    all,
+                };
+            }
+            Err(_) if !created.is_empty() || !ours.is_empty() => {
                 return Found::Actions {
                     version,
                     record: asked.record,
-                    actions,
+                    range,
+                    actions: Vec::new(),
+                    created,
+                    ours,
+                    all: None,
                 };
             }
-            Ok(_) => match kind {
-                Some(_) => t!("editor.tools.imports_in_order").into_owned(),
-                None => t!("editor.tools.no_actions").into_owned(),
+            Ok(mut actions) if !actions.is_empty() => {
+                let in_order = || t!("editor.tools.imports_in_order").into_owned();
+                let nothing = kind.map(|_| in_order());
+                let action = actions.swap_remove(0);
+                return made(&services, action, &asked.record, nothing).await;
+            }
+            Ok(_) => match wanted {
+                Wanted::Kind(_) => t!("editor.tools.imports_in_order").into_owned(),
+                Wanted::FirstFix => t!("editor.problems.no_fix").into_owned(),
+                Wanted::List => t!("editor.tools.no_actions").into_owned(),
             },
             Err(error) => {
                 let tool = match kind {
@@ -628,7 +755,6 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
     });
 }
 
-/// The edits of the action, of the provider that gave it, in one step of undo for all the files (PL-7).
 /// The action of the whole file with this name, made at once: the contract of the plugins has one kind for all of them but
 /// Optimize Imports (docs/decisions/0183).
 pub(in crate::editor) fn make_of_the_file(editor: &mut Editor, tool: String, title: &'static str) {
@@ -674,20 +800,25 @@ async fn made(
     let request = services
         .calls
         .resolve_code_action(&provider, record, &value.data);
-    let applied = match request {
-        Ok(request) => match request.await {
-            Ok(edits) => {
-                let is_nothing = edits.iter().all(|file| file.edits.is_empty());
-                if let (true, Some(text)) = (is_nothing, nothing) {
-                    return Found::Note {
-                        version: Some(record.version),
-                        text,
-                    };
-                }
-                services.shared.documents.apply(edits).await
-            }
-            Err(error) => Err(error),
-        },
+    let edits = match request {
+        Ok(request) => request.await,
+        Err(error) => Err(error),
+    };
+    if let (Ok(edits), Some(text)) = (&edits, nothing)
+        && edits.iter().all(|file| file.edits.is_empty())
+    {
+        return Found::Note {
+            version: Some(record.version),
+            text,
+        };
+    }
+    changed(services, edits).await
+}
+
+/// Makes the edits of an action, all of them or none.
+async fn changed(services: &Services, edits: Result<Vec<DocumentEdits>, ApiError>) -> Found {
+    let applied = match edits {
+        Ok(edits) => services.shared.documents.apply(edits).await,
         Err(error) => Err(error),
     };
     let text = match applied {
@@ -707,10 +838,39 @@ pub(in crate::editor) fn make_action(
     record: Record,
     action: Answer<CodeAction>,
 ) {
-    if let Some(services) = services(editor) {
-        ask(editor, move |_| async move {
+    make_entry(editor, record, Entry::Action(action));
+}
+
+/// Makes what a row of the list says.
+fn make_entry(editor: &mut Editor, record: Record, entry: Entry) {
+    let Some(services) = services(editor) else {
+        return;
+    };
+    match entry {
+        Entry::Action(action) => ask(editor, move |_| async move {
             made(&services, action, &record, None).await
-        });
+        }),
+        Entry::FixAll(all) => ask(editor, move |_| async move {
+            made_for_all(&services, all, &record).await
+        }),
+        Entry::Edits { edits, .. } => ask(editor, move |_| async move {
+            changed(&services, Ok(edits)).await
+        }),
+        Entry::Create(create) => generate::create::create(editor, create),
+        Entry::Refactoring(refactoring) => refactoring.run(editor),
+    }
+}
+
+/// One fix for all such problems of the file, in one step of undo; what it could not fix is said (N14).
+async fn made_for_all(services: &Services, all: FixAll, record: &Record) -> Found {
+    let (edits, fixed) = intentions::edits_of_all(&services.calls, record, &all).await;
+    let count = all.places.len();
+    match changed(services, Ok(edits)).await {
+        Found::Made if fixed < count => Found::Note {
+            version: None,
+            text: t!("editor.problems.fixed", fixed = fixed, count = count).into_owned(),
+        },
+        found => found,
     }
 }
 
@@ -728,8 +888,30 @@ pub(in crate::editor) fn list_actions(
         title,
         rows: rows.into_iter().map(|row| (row, None)).collect(),
         selected: 0,
-        chosen: Chosen::Actions { record, actions },
+        chosen: Chosen::Actions {
+            record,
+            entries: actions.into_iter().map(Entry::Action).collect(),
+        },
+        preview: None,
     });
+}
+
+/// The list of Generate.
+pub(in crate::editor) fn list_generated(
+    editor: &mut Editor,
+    title: String,
+    rows: Vec<String>,
+    items: Vec<generate::Item>,
+) {
+    editor.language.tools.note = None;
+    editor.language.tools.pick = Some(Pick {
+        title,
+        rows: rows.into_iter().map(|row| (row, None)).collect(),
+        selected: 0,
+        chosen: Chosen::Generated(items),
+        preview: None,
+    });
+    editor.touched();
 }
 
 pub(super) fn move_pick(editor: &mut Editor, step: isize) -> bool {
@@ -752,12 +934,23 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
                 jump(editor, place);
             }
         }
+        Chosen::Generated(items) => {
+            if let Some(item) = items.get(pick.selected) {
+                generate::choose(editor, *item);
+            }
+        }
+        Chosen::Tests(mut rows) => {
+            editor.language.tools.note = None;
+            if pick.selected < rows.len() {
+                go_to_test::choose(editor, rows.swap_remove(pick.selected));
+            }
+        }
         Chosen::Actions {
             record,
-            mut actions,
+            mut entries,
         } => {
-            if pick.selected < actions.len() {
-                make_action(editor, record, actions.swap_remove(pick.selected));
+            if pick.selected < entries.len() {
+                make_entry(editor, record, entries.swap_remove(pick.selected));
             }
         }
     }
@@ -779,74 +972,7 @@ pub(in crate::editor) fn close(editor: &mut Editor) -> bool {
     close_rename(editor) || had
 }
 
-// Formatting (ED-6).
-
-/// Reformat Code: the edits of the first provider that formats, in one step of undo; the caret and the view stay. An
-/// error of the provider is the answer.
-pub(in crate::editor) fn reformat(editor: &mut Editor) {
-    let Some((services, asked)) = asked(editor) else {
-        return;
-    };
-    let request = services.calls.format(&asked.record, None);
-    ask(editor, move |_| async move {
-        let version = asked.record.version;
-        match formatted(request).await {
-            Ok(edits) => Found::Formatted { version, edits },
-            Err(text) => Found::Note {
-                version: None,
-                text,
-            },
-        }
-    });
-}
-
-type Formatting = Result<Request<Option<Answer<Vec<Edit>>>>, ApiError>;
-
-async fn formatted(request: Formatting) -> Result<Vec<Edit>, String> {
-    let answer = match request {
-        Ok(request) => request.await,
-        Err(error) => Err(error),
-    };
-    match answer {
-        Ok(answer) => Ok(answer.map(|answer| answer.value).unwrap_or_default()),
-        Err(error) => Err(failed(&t!("editor.commands.reformat"), &error.message)),
-    }
-}
-
-/// Save and Save All with the setting `editor.format-on-save`: the document is formatted first, for at most
-/// [`FORMAT_ON_SAVE_LIMIT`]; then it is saved with what there is. Typing goes on meanwhile (AR-4).
-pub(in crate::editor) fn format_and_save(
-    editor: &mut Editor,
-    id: u64,
-    answer: Option<requests::Answer<()>>,
-) {
-    let (Some(link), Some(tab)) = (&editor.link, editor.tab(id)) else {
-        return super::super::save(editor, id, answer);
-    };
-    let (version, runtime) = (tab.version, link.runtime.clone());
-    let request = link.calls.format(&tab.record(), None);
-    if request.is_err() {
-        // Nobody formats the language: there is nothing to say about it on every save.
-        return super::super::save(editor, id, answer);
-    }
-    let Some(questions) = editor.language.questions.as_mut() else {
-        return super::super::save(editor, id, answer);
-    };
-    let question = questions.ask(|_| async move {
-        let limit = async {
-            runtime.timer(FORMAT_ON_SAVE_LIMIT).await;
-            Ok(Vec::new())
-        };
-        let formatted = futures_lite::future::or(formatted(request), limit).await;
-        Said::Tool(Found::ToSave {
-            tab: id,
-            version,
-            formatted,
-            answer,
-        })
-    });
-    editor.language.tools.formatting.push((id, question));
-}
+// Edits.
 
 /// The edits of a provider in a tab, if its text is still the one of `version`. `false`: it is another one, or an input
 /// method writes into it.
@@ -888,26 +1014,6 @@ pub(in crate::editor) fn make_edits(
 
 /// What the task `id` of a tool said, if it is still the one that waits. Whether what is shown changed.
 pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
-    if let Found::ToSave {
-        tab,
-        version,
-        formatted,
-        answer,
-    } = found
-    {
-        let formatting = &mut editor.language.tools.formatting;
-        formatting.retain(|(_, question)| !question.is(id));
-        // The person may have gone over to another tab of the document since.
-        let tab = editor.parts.splits.document_of(tab);
-        match formatted {
-            Ok(edits) => {
-                make_edits(editor, tab, version, &edits);
-            }
-            Err(said) => say(editor, said),
-        }
-        super::super::save(editor, tab, answer);
-        return true;
-    }
     let tools = &mut editor.language.tools;
     if !tools
         .asking
@@ -919,6 +1025,13 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
     if let Found::Waiting(note) = found {
         tools.note = Some(note);
         return true;
+    }
+    if let Found::Definitions(found) = found {
+        tools.note = None;
+        if found.is_last {
+            tools.asking = None;
+        }
+        return crate::editor::code_view::definition::heard(editor, found);
     }
     tools.asking = None;
     let now = editor.front().map(|tab| tab.version);
@@ -948,7 +1061,38 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 rows,
                 selected: 0,
                 chosen: Chosen::Places(places),
+                preview: None,
             });
+        }
+        Found::Tests { version, tests } => {
+            tools.note = None;
+            if is_current(version)
+                && let Some((title, rows, chosen)) = go_to_test::show(editor, tests)
+            {
+                editor.language.tools.pick = Some(Pick {
+                    title,
+                    rows,
+                    selected: 0,
+                    chosen: Chosen::Tests(chosen),
+                    preview: None,
+                });
+            }
+        }
+        Found::Hierarchy(opened) => {
+            tools.note = None;
+            super::hierarchy::heard(&mut editor.parts.code_view.hierarchy, opened);
+        }
+        Found::Written(written) => {
+            tools.note = None;
+            if is_current(written.version) {
+                generate::create::write(editor, written);
+            }
+        }
+        Found::ToChoose(choosing) => {
+            tools.note = None;
+            if is_current(choosing.version) {
+                generate::choose::open(editor, *choosing);
+            }
         }
         Found::Usages(usages) => {
             tools.note = None;
@@ -988,34 +1132,40 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         Found::Actions {
             version,
             record,
+            range,
             actions,
+            created,
+            ours,
+            all,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let rows = actions
-                .iter()
-                .map(|action| (action.value.title.clone(), None))
-                .collect();
-            tools.pick = Some(Pick {
+            let entries = intentions::entries(editor, actions, created, ours, all, range);
+            if entries.is_empty() {
+                say(editor, t!("editor.tools.no_actions").into_owned());
+                return true;
+            }
+            let rows = entries.iter().map(|entry| (entry.title(), None)).collect();
+            editor.language.tools.pick = Some(Pick {
                 title: t!("editor.tools.actions").into_owned(),
                 rows,
                 selected: 0,
-                chosen: Chosen::Actions { record, actions },
+                chosen: Chosen::Actions { record, entries },
+                preview: None,
             });
         }
         Found::Made => {
             tools.note = None;
             close_rename(editor);
         }
-        Found::Formatted { version, edits } => {
+        Found::Renamed(after) => {
             tools.note = None;
-            if let Some(id) = editor.front {
-                make_edits(editor, id, version, &edits);
-            }
+            close_rename(editor);
+            rename::after(editor, after);
         }
-        Found::Waiting(_) | Found::ToSave { .. } => {}
+        Found::Waiting(_) | Found::Definitions(_) => {}
     }
     true
 }

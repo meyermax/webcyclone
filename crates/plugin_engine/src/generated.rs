@@ -311,6 +311,14 @@ impl<'js> IntoJs<'js> for wit::languages::Feature {
             Self::Formatting => "formatting",
             Self::DocumentSymbols => "document-symbols",
             Self::LineMarks => "line-marks",
+            Self::DocumentHighlights => "document-highlights",
+            Self::CompletionStops => "completion-stops",
+            Self::InlayHints => "inlay-hints",
+            Self::CallHierarchy => "call-hierarchy",
+            Self::TypeHierarchy => "type-hierarchy",
+            Self::CodeActionPreviews => "code-action-previews",
+            Self::Members => "members",
+            Self::SourceDefinitions => "source-definitions",
         };
         case.into_js(ctx)
     }
@@ -1230,6 +1238,15 @@ impl<'js> IntoJs<'js> for wit::project::DirectoryEntry {
         object.set("name", self.name.into_js(ctx)?)?;
         object.set("kind", self.kind.into_js(ctx)?)?;
         object.set("symbolicLink", self.symbolic_link.into_js(ctx)?)?;
+        Ok(object.into_value())
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::project::EntryTime {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("name", self.name.into_js(ctx)?)?;
+        object.set("modified", cv::from_u64(ctx, self.modified)?)?;
         Ok(object.into_value())
     }
 }
@@ -2621,6 +2638,14 @@ pub mod from_js {
             "formatting" => Ok(wit::languages::Feature::Formatting),
             "document-symbols" => Ok(wit::languages::Feature::DocumentSymbols),
             "line-marks" => Ok(wit::languages::Feature::LineMarks),
+            "document-highlights" => Ok(wit::languages::Feature::DocumentHighlights),
+            "completion-stops" => Ok(wit::languages::Feature::CompletionStops),
+            "inlay-hints" => Ok(wit::languages::Feature::InlayHints),
+            "call-hierarchy" => Ok(wit::languages::Feature::CallHierarchy),
+            "type-hierarchy" => Ok(wit::languages::Feature::TypeHierarchy),
+            "code-action-previews" => Ok(wit::languages::Feature::CodeActionPreviews),
+            "members" => Ok(wit::languages::Feature::Members),
+            "source-definitions" => Ok(wit::languages::Feature::SourceDefinitions),
             other => Err(cv::unknown_case(
                 "",
                 other,
@@ -2637,6 +2662,14 @@ pub mod from_js {
                     "formatting",
                     "document-symbols",
                     "line-marks",
+                    "document-highlights",
+                    "completion-stops",
+                    "inlay-hints",
+                    "call-hierarchy",
+                    "type-hierarchy",
+                    "code-action-previews",
+                    "members",
+                    "source-definitions",
                 ],
             )),
         }
@@ -3959,6 +3992,20 @@ pub mod from_js {
             })?,
             symbolic_link: cv::field(ctx, &object, "symbolicLink", |ctx, value| {
                 cv::to_bool(ctx, value)
+            })?,
+        })
+    }
+
+    /// When an entry of a directory was changed.
+    pub fn project_entry_time<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::project::EntryTime> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::project::EntryTime {
+            name: cv::field(ctx, &object, "name", |ctx, value| cv::to_string(ctx, value))?,
+            modified: cv::field(ctx, &object, "modified", |ctx, value| {
+                cv::to_u64(ctx, value)
             })?,
         })
     }
@@ -5719,6 +5766,31 @@ pub fn services<'js>(
                 },
             )?
             .with_name("readDirectory")?,
+        )?;
+        object.set(
+            "readTimes",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_path =
+                        cv::arg(ctx, &args, "project.readTimes", 0, "path", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::project::read_times(a_path).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(value) => Ok(Ok(cv::from_list(ctx, value, |ctx, value| {
+                                value.into_js(ctx)
+                            })?)),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("readTimes")?,
         )?;
         object.set(
             "isTrusted",

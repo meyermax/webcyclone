@@ -5,6 +5,7 @@
 copy_paste_special = "Copy / Paste Special"
 go_to = "Go To"
 folding = "Folding"
+refactor = "Refactor"
 
 [editor.menu.commands]
 copy_path_or_reference = "Copy Path/Reference…"
@@ -14,6 +15,36 @@ copy_path_from_content_root = "Copy Path From Content Root"
 copy_path_from_repository_root = "Copy Path From Repository Root"
 copy_reference = "Copy Reference"
 copy_hosting_link = "Copy GitHub or GitLab Link"
+open_in_finder = "Open in Finder"
+open_in_associated = "Open in Associated Application"
+open_in_browser = "Open in Browser"
+open_in_terminal = "Open in Terminal"
+open_file_path = "File Path…"
+open_on_hosting = "Open in GitHub or GitLab"
+# In the rows of a tree or of a list of a tool window (docs/decisions/0189).
+speed_search = "Find in Tool Window"
+new_in_project = "New…"
+tree_folders_first = "Folders Always on Top"
+tree_sort_by_type = "Sort by Type"
+tree_excluded = "Excluded Files"
+tree_guides = "Show Tree Indent Guides"
+tree_compact = "Use Smaller Indents in Trees"
+tree_files_on_click = "Open Files with Single Click"
+tree_directories_on_click = "Open Folders with Single Click"
+tree_follows_editor = "Always Select Opened File"
+mark_excluded = "Mark Directory as Excluded"
+mark_tests = "Mark Directory as Test Sources Root"
+mark_resources = "Mark Directory as Resource Root"
+file_nesting = "File Nesting…"
+
+# Git ▸ of a file, a folder or several files (docs/decisions/0196).
+[editor.menu.git]
+commit_file = "Commit File…"
+commit_files = "Commit Files…"
+commit_directory = "Commit Directory…"
+add = "Add"
+rollback = "Rollback…"
+show_diff = "Show Diff"
 
 [editor.menu.references]
 absolute_path = "Absolute Path"
@@ -24,3 +55,22 @@ reference = "Path With Line Number"
 link = "%{hosting} Link"
 not_there = "The file is not in a repository"
 no_hosting = "No page for this file: its repository has no commit, or no remote on GitHub or GitLab"
+
+[editor.menu.settings]
+tree_guides = "Whether the trees of the tool windows have lines from a folder down to what is in it"
+tree_compact = "Whether the levels of the trees of the tool windows stand closer to each other"
+test_directories = "The folders whose files are tests whatever their names are, a path from the folder of the project on each line: the searches in tests and in the rest go by them"
+resource_directories = "The folders with resources, a path from the folder of the project on each line: the tree says so after their names"
+
+# Mark Directory As ▸ of the window Project: the items, what they say for a folder that has the mark, and the words after
+# the name of the folder in the tree.
+[editor.menu.marks]
+excluded = "Excluded"
+cancel_exclusion = "Cancel Exclusion"
+tests = "Test Sources Root"
+not_tests = "Unmark as Test Sources Root"
+resources = "Resource Root"
+not_resources = "Unmark as Resource Root"
+is_excluded = "excluded"
+is_of_tests = "test sources root"
+is_of_resources = "resource root"

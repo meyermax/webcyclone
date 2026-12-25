@@ -4,9 +4,9 @@
 use rune::{Key, Mods, Runtime, clipboard::MemoryClipboard};
 
 use super::{
-    copy,
+    copy, git,
     items::{THEMES, title_of},
-    model::{Line, Place},
+    open_in,
     view::{MENU, SUBMENU, item_key, submenu_key},
 };
 use crate::{
@@ -16,6 +16,7 @@ use crate::{
         tests::{done, front_text, open, press, typed, until_text, window},
         view::{PAD_X, PAD_Y, text_key},
     },
+    menus::{Line, Place},
     testing::{TestProject, click, press_keys, rect, select, settle, wait_until},
     window::State,
 };
@@ -61,9 +62,12 @@ fn lines(rt: &Runtime<State>) -> Vec<String> {
     let lines = open.lines().iter().map(|line| match line {
         Line::Separator => "—".to_owned(),
         Line::Item(item) => item.title.clone(),
-        Line::Submenu { theme, items } => {
-            let items: Vec<_> = items.iter().map(|item| item.title.as_str()).collect();
-            format!("{}: {}", theme.name, items.join(", "))
+        Line::Submenu { name, lines, .. } => {
+            let items = lines.iter().filter_map(|line| match line {
+                Line::Item(item) => Some(item.title.as_str()),
+                _ => None,
+            });
+            format!("{name}: {}", items.collect::<Vec<_>>().join(", "))
         }
     });
     lines.collect()
@@ -74,7 +78,8 @@ fn is_open(rt: &Runtime<State>) -> bool {
 }
 
 fn here(rt: &Runtime<State>) -> Place {
-    rt.state.editor.parts.menu.open.as_ref().unwrap().place()
+    let open = rt.state.editor.parts.menu.open.as_ref();
+    open.unwrap().place().clone()
 }
 
 fn plain(rt: &mut Runtime<State>, key: Key) {
@@ -94,11 +99,12 @@ fn e19_the_right_button_opens_the_menu_of_the_text() {
         "Paste",
         "—",
         "Find Usages",
-        "go-to: Go to Declaration, Go to Implementation, Go to Type Declaration, Go to Super Method",
+        "go-to: Declaration, Implementation, Type Declaration, Super Method",
         "—",
         "Rename…",
         "—",
         "Open in Right Split",
+        "open-in: Finder, Associated Application, File Path…, GitHub or GitLab",
     ];
     // The other parts of the editor add theirs between them.
     let mut left = shown.iter();
@@ -134,7 +140,13 @@ fn e19_the_menu_names_what_there_is() {
     for theme in &THEMES {
         let title = title_of(theme);
         assert!(title != theme.name && !title.contains('.'), "{title}");
-        assert!(theme.commands.iter().all(|id| id.starts_with("editor.")));
+        // Git ▸ has the commands of the plugin of git (G4), Local History ▸ its own (U18).
+        let own = match theme.name {
+            name if name == git::NAME => "git.",
+            "local-history" => "local-history.",
+            _ => "editor.",
+        };
+        assert!(theme.commands.iter().all(|id| id.starts_with(own)));
     }
     right_click(&mut rt, 0, 0);
     let mut shown = lines(&rt);
@@ -168,26 +180,27 @@ fn e19_the_keys_go_through_the_menu_and_its_submenu() {
     right_click(&mut rt, 1, 1);
     let caret = rt.state.editor.front().unwrap().edit.focus;
     plain(&mut rt, Key::Down);
-    assert_eq!(here(&rt).line, Some(0));
+    assert_eq!(here(&rt), Place::line(0));
     let lines_there = lines(&rt);
     let go_to = lines_there
         .iter()
         .position(|line| line.starts_with("go-to"));
-    while here(&rt).line != go_to {
+    while here(&rt).at != go_to {
         plain(&mut rt, Key::Down);
     }
     assert!(rt.find(SUBMENU).is_none());
     plain(&mut rt, Key::Right);
     settle(&mut rt, 1);
     assert!(rt.find(SUBMENU).is_some());
-    assert_eq!(here(&rt).inside, Some(Some(0)));
+    assert_eq!(here(&rt).open, [go_to.unwrap()]);
+    assert_eq!(here(&rt).at, Some(0));
     // The submenu stands at the right of its line.
     let (menu, submenu) = (rect(&rt, MENU), rect(&rt, SUBMENU));
     let line = rect(&rt, &submenu_key("go-to"));
     assert!(submenu[0] >= line[0] + line[2], "{menu:?} {submenu:?}");
     assert!((submenu[1] - line[1]).abs() < 2., "{line:?} {submenu:?}");
     plain(&mut rt, Key::Left);
-    assert!(is_open(&rt) && here(&rt).inside.is_none());
+    assert!(is_open(&rt) && here(&rt).open.is_empty());
     // A letter is not for the text while the menu is open.
     plain(&mut rt, Key::Text("x".into()));
     assert!(is_open(&rt));
@@ -304,6 +317,58 @@ fn e9_the_keys_copy_the_path_and_the_place() {
     until_copied(&mut rt, &clipboard, "a.txt:2");
     runs(&mut rt, copy::COPY_FILE_NAME);
     assert_eq!(copied(&clipboard).as_deref(), Some("a.txt"));
+}
+
+/// U35: Open In of the text: the file in the file manager, in the application of the system and on the page of its
+/// repository with the lines of the selection; the keys show the directories above it, the nearest one chosen.
+#[test]
+fn u35_the_file_in_front_opens_outside() {
+    let (project, mut rt, _) = started();
+    runs(&mut rt, open_in::HOSTING);
+    wait_until(&mut rt, "why there is no page", |s| {
+        let note = s.editor.language.tools.note();
+        note.is_some_and(|note| note.contains("repository"))
+    });
+    assert!(rt.take_url_requests().is_empty());
+
+    runs(&mut rt, open_in::FINDER);
+    wait_until(&mut rt, "the file manager", |_| {
+        !project.revealed().is_empty()
+    });
+    assert!(project.revealed()[0].ends_with("a.txt"));
+    runs(&mut rt, open_in::ASSOCIATED);
+    wait_until(&mut rt, "the application", |_| {
+        !project.opened_outside().is_empty()
+    });
+    assert!(project.opened_outside()[0].ends_with("a.txt"));
+
+    press_keys(&mut rt, "alt-cmd-f12");
+    wait_until(&mut rt, "the directories", |s| {
+        s.editor.parts.menu.open.is_some()
+    });
+    let shown = lines(&rt);
+    let root = project.root().file_name().unwrap().to_string_lossy();
+    assert_eq!(shown[..2], ["a.txt".to_owned(), root.into_owned()]);
+    assert_eq!(here(&rt).at, Some(1));
+    plain(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the directory", |_| {
+        project.opened_outside().len() == 2
+    });
+    assert!(project.opened_outside()[1].is_dir());
+    assert!(!is_open(&rt));
+
+    repository(&project);
+    select(&mut rt, 4..12);
+    runs(&mut rt, open_in::HOSTING);
+    let link = format!("https://github.com/owner/project/blob/{COMMIT}/a.txt#L2-L3");
+    let mut asked = Vec::new();
+    let deadline = std::time::Instant::now() + crate::testing::WAIT;
+    while asked.is_empty() {
+        assert!(std::time::Instant::now() < deadline, "no page");
+        settle(&mut rt, 1);
+        asked = rt.take_url_requests();
+    }
+    assert_eq!(asked, [link]);
 }
 
 /// The list has a row for each way there is for the file, with what it copies; Enter copies the first one.

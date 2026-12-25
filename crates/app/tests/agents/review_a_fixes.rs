@@ -840,7 +840,11 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 9] = [
+const NOT_PROGRAMS: &[(&str, &str)] = &[
+    (
+        "editor.color-scheme",
+        "the name of a scheme of colors (U43)",
+    ),
     ("editor.soft-wrap-files", "the masks of the files (E40)"),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
@@ -853,15 +857,68 @@ const NOT_PROGRAMS: [(&str, &str); 9] = [
     ),
     ("editor.font-family", "the font of the editor (UI-15)"),
     (
+        "editor.inlay-hints-except",
+        "the functions whose arguments have no names (N30)",
+    ),
+    (
         "editor.sticky-lines-except",
         "the languages without them (E37)",
+    ),
+    (
+        "editor.format-on-save-files",
+        "the masks of the files a save formats (N22)",
+    ),
+    (
+        "editor.resource-directories",
+        "the directories that the tree marks as resources (U36)",
+    ),
+    (
+        "editor.test-directories",
+        "the directories whose files are tests (U36)",
     ),
     (
         "lsp.import-not-from",
         "the modules nothing is imported from by itself (N25)",
     ),
+    (
+        "local-history.exclude",
+        "the masks of the files without a history (U18)",
+    ),
+    (
+        "project-tree.nesting-rules",
+        "the ends of the names of the files that stand under another one (U31)",
+    ),
+    (
+        "search.excluded",
+        "the masks of what the search leaves out (U36)",
+    ),
     ("terminal.font-family", "the font of the terminal"),
+    (
+        "terminal.start-directory",
+        "the directory a shell starts in (U30)",
+    ),
+    ("terminal.tab-name", "the name of a tab (U30)"),
+    (
+        "todo.filters",
+        "names with parts of the patterns they show (N40)",
+    ),
+    (
+        "todo.patterns",
+        "the regular expressions of the notes in comments (N40)",
+    ),
+    (
+        "ui.hidden-status-widgets",
+        "the items that the status bar does not show (U57)",
+    ),
+    (
+        "ui.quiet-notifications",
+        "the kinds of notifications that have no card (U40)",
+    ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
+    (
+        "git.protected-branches",
+        "patterns of the names of branches (G25)",
+    ),
 ];
 
 /// AG-5, SEC-1 (review A, findings 2, 3 and O1, docs/decisions/0102), the guard of the class: a setting whose value is
@@ -898,10 +955,14 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             "agent.claude-path",
             "git.path",
             "lsp.node",
+            // Whether that program checks the whole project (docs/decisions/0184).
+            "lsp.project-errors",
             // Whether the program of the server runs at all (docs/decisions/0120).
             "lsp.typescript-server",
             // The python that server is started under (docs/decisions/0122).
             "lsp.typescript-server-python",
+            // The variables of the shell of a tab (U30, docs/decisions/0190).
+            "terminal.environment",
             "terminal.shell-arguments",
             "terminal.shell-path"
         ]

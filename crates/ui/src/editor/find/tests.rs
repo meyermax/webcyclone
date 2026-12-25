@@ -526,7 +526,7 @@ fn e13_the_keys_of_editing_are_the_ones_of_the_field() {
 fn e13_ui1_the_commands_have_titles() {
     let (_project, mut rt) = opened("ab\n");
     let of_buttons = COMMANDS.into_iter().filter(|(command, _, condition)| {
-        *condition == CONTEXT || [FIND_NEXT, FIND_PREVIOUS].contains(command)
+        condition.contains(CONTEXT) || [FIND_NEXT, FIND_PREVIOUS].contains(command)
     });
     for (command, title, _) in of_buttons {
         let said = super::title(command);

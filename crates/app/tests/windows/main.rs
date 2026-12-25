@@ -2,6 +2,14 @@
 //! build, without a screen: their pages, their settings, their keys. What the window does with a plugin of its own is
 //! tested beside it (`crates/ui/src/settings_window/tests.rs`).
 
+#[cfg(all(
+    feature = "builtin-git",
+    feature = "builtin-terminal",
+    feature = "builtin-agent",
+    feature = "builtin-plugins",
+    feature = "builtin-lsp"
+))]
+mod menu;
 #[cfg(all(feature = "builtin-project-tree", feature = "builtin-git"))]
 mod restored;
 #[cfg(feature = "builtin-terminal")]
@@ -14,7 +22,7 @@ use rune::Runtime;
 use webcyclone_ui::settings_window::SETTINGS_SEARCH_ID;
 use webcyclone_ui::{
     State,
-    settings_window::{KEYMAP_SEARCH_ID, PROBLEMS_ONLY_ID, SettingsWindow, page_key},
+    settings_window::{self, KEYMAP_SEARCH_ID, PROBLEMS_ONLY_ID, SettingsWindow},
     testing::{TestProject, click, headless, press_keys, settle, type_text, wait_until},
 };
 
@@ -36,12 +44,10 @@ fn window(project: &TestProject) -> Runtime<State> {
 
 fn page(rt: &mut Runtime<State>, name: &str) {
     let pages = rt.state.settings_window.pages();
-    let at = pages.iter().position(|page| page == name);
-    let at = at.unwrap_or_else(|| panic!("no page {name}: {pages:?}"));
-    // An entry that is not in sight cannot be pressed.
-    rt.update(move |_, tx| tx.scroll_into_view(page_key(at)));
-    settle(rt, 20);
-    click(rt, &page_key(at));
+    let found = pages.iter().find(|(_, page)| page == name);
+    let (page, _) = found.unwrap_or_else(|| panic!("no page {name}: {pages:?}"));
+    let page = page.clone();
+    rt.update(move |s, _| settings_window::show_page(s, page));
     settle(rt, 2);
 }
 
@@ -56,7 +62,7 @@ fn settings(rt: &Runtime<State>) -> &SettingsWindow {
     &rt.state.settings_window
 }
 
-/// UI-6: a page for every plugin of the build with settings, the keymap first.
+/// UI-6, U45: the settings of the plugins of the build have their pages in the tree.
 #[cfg(all(
     feature = "builtin-lsp",
     feature = "builtin-git",
@@ -67,16 +73,23 @@ fn rs3_ui6_the_plugins_of_the_build_have_their_pages() {
     let project = support::project();
     let rt = window(&project);
     let pages = settings(&rt).pages();
-    assert_eq!(pages[0], "Keymap");
+    // A setting that came to a plugin and has no place yet is on the page of its plugin among the others.
+    let of_the_tree =
+        |page: &&(settings_window::Page, String)| matches!(page.0, settings_window::Page::Own(_));
+    let pages = pages.iter().filter(of_the_tree);
+    let pages: Vec<&str> = pages.map(|(_, name)| name.as_str()).collect();
+    assert_eq!(pages[0], "Appearance & Behavior");
     for page in [
-        "Interface",
-        "Application",
+        "Keymap",
+        "System Settings",
+        "Trusted Locations",
+        "Backup",
         "Editor",
-        "TypeScript Language Server",
+        "Languages & Frameworks",
         "Git",
         "Terminal",
     ] {
-        let times = pages.iter().filter(|found| *found == page).count();
+        let times = pages.iter().filter(|found| **found == page).count();
         assert_eq!(times, 1, "{page}: {pages:?}");
     }
 }
@@ -92,24 +105,32 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     let terminal = [
         "terminal.shell-path",
         "terminal.shell-arguments",
-        "terminal.font-family",
-        "terminal.font-size",
         "terminal.option-as-meta",
         // Finding 3 of the review B of stage 3 (docs/decisions/0063).
         "terminal.programs-write-the-clipboard",
+        "terminal.font-family",
+        "terminal.font-size",
     ];
     assert_eq!(settings(&rt).shown(), terminal);
     page(&mut rt, "Git");
     assert_eq!(settings(&rt).shown(), ["git.path"]);
     for (query, found) in [
-        ("shell of a new tab", &terminal[..2]),
-        ("font terminal", &terminal[2..4]),
-        ("meta", &terminal[4..5]),
-        ("osc 52", &terminal[5..]),
+        (
+            "shell of a new tab",
+            &[
+                terminal[0],
+                terminal[1],
+                "terminal.environment",
+                "terminal.shell-integration",
+            ][..],
+        ),
+        ("font terminal", &terminal[4..]),
+        ("as meta key", &terminal[2..3]),
+        ("osc 52", &terminal[3..4]),
         ("git.path", &["git.path"][..]),
     ] {
         search(&mut rt, SETTINGS_SEARCH_ID, query);
-        assert_eq!(settings(&rt).shown(), found, "{query}");
+        assert_eq!(settings(&rt).found(), found, "{query}");
     }
 }
 

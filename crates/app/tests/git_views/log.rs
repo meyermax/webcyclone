@@ -21,10 +21,11 @@ use webcyclone_builtin_git::{
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
+    menus::Line,
     palettes::Kind,
     plugin::{NEXT_TOOL_WINDOW_TAB, PREVIOUS_TOOL_WINDOW_TAB},
     testing::{TestProject, click, element, open_file, press_keys, rect, settle, wait_until},
-    tool_windows::{MenuLine, content_tab_key, menu_item_key},
+    tool_windows::{content_tab_key, menu_item_key},
 };
 
 use crate::{
@@ -151,8 +152,9 @@ fn right_click(rt: &mut Runtime<State>, key: &str) {
 fn menu(rt: &Runtime<State>) -> Vec<String> {
     let lines = rt.state.tool_windows.menu(WINDOW).unwrap_or_default();
     let lines = lines.iter().map(|line| match line {
-        MenuLine::Separator => "—".to_owned(),
-        MenuLine::Item(item) => match (&item.keys, item.is_available) {
+        Line::Separator => "—".to_owned(),
+        Line::Submenu { title, .. } => format!("{title} ▸"),
+        Line::Item(item) => match (&item.keys, item.is_available) {
             (Some(keys), true) => format!("{} {keys}", item.title),
             (None, true) => item.title.clone(),
             (_, false) => format!("{} (gray)", item.title),
@@ -210,7 +212,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Merge 'topic' into 'main'",
         "—",
         "Update",
-        "Push",
+        "Push…",
         "—",
         "Rename…",
         "Delete",
@@ -225,7 +227,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Show Diff with Working Tree",
         "—",
         "Update",
-        "Push",
+        "Push…",
         "—",
         "Rename…",
         "Delete (gray)",
@@ -413,8 +415,7 @@ fn rs5_ui26_the_filters_from_find_action_the_keys_and_the_buttons() {
     command_key(&mut rt, 'f', false, false);
     #[cfg(not(target_os = "macos"))]
     find_action(&mut rt, "Search Git Log by Text or Hash");
-    settle(&mut rt, 3);
-    assert!(is_focused(&rt, SEARCH));
+    wait_for(&mut rt, "the field", |rt| is_focused(rt, SEARCH));
     type_text(&mut rt, "login");
     let with_login = ["login", "Three files", "Fix the login"];
     wait_for(&mut rt, "the commits of the text", |rt| {
@@ -586,7 +587,11 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
     right_click(&mut rt, &commit_key(row));
     assert_eq!(
         without_keys(&menu(&rt), &["Copy Revision Number"]),
-        ["Copy Revision Number"]
+        [
+            "Copy Revision Number",
+            "Copy Link to Commit",
+            "View Commit in Browser"
+        ]
     );
     click(&mut rt, &menu_item_key(WINDOW, COPY_REVISION));
     assert_eq!(wait_for_copy(&mut rt), id.trim());

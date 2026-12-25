@@ -1,8 +1,9 @@
 //! The buttons of the tool windows at the edges of the window (UI-2, UI-11, UI-19, docs/decisions/0138, 0142): on the
-//! left the windows of the left side at the top and the ones of the bottom below them, on the right the ones of the
-//! right side; a side without windows has no column at the right.
+//! left the windows of the left side at the top and the ones of the left half of the bottom below them, on the right the
+//! ones of the right side and of the right half of the bottom; without windows there is no column at the right. A line is
+//! between the two halves of a side (U1, U2).
 //!
-//! In each group the windows of the built-in plugins come first, a thin line, then the windows of third-party plugins;
+//! In each half the windows of the built-in plugins come first, a thin line, then the windows of third-party plugins;
 //! without third-party ones there is no line. The top group of the left column ends with "…", which runs
 //! `ui.more-tool-windows`: the list of every tool window of the project (the palettes of R4). Buttons the column has no
 //! height for are not drawn — the last ones of the bottom group first, then of the top group — and are reached from
@@ -13,14 +14,21 @@
 //! accent of the theme, the one that is shown without the focus the color of a selected row, a hidden one none; a
 //! reader of the screen hears "checked" for a shown window either way.
 
-use rune::{Color, El, TextStyle, Tx, col, el, row, text};
+use rune::{
+    Color, Cursor, Drag, El, Phase, PointerPress, TextStyle, Transition, Tx, col, el, row, text,
+};
+use rust_i18n::t;
 use webcyclone_core::{
     Keys,
     api::tool_windows::{Dock, ToolWindow},
 };
 
-use webcyclone_view_api::Says as _;
+use webcyclone_view_api::{Measures, Says as _};
 
+use super::{
+    history, moving,
+    places::{Half, Places, Slot},
+};
 use crate::{
     icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS,
     window::State,
@@ -68,6 +76,11 @@ pub fn separator_key(group: &str) -> String {
     format!("{group}-separator")
 }
 
+/// The key of the line between the windows of the two halves of a side.
+pub fn halves_key(group: &str) -> String {
+    format!("{group}-halves")
+}
+
 /// The key of "…".
 pub const MORE_KEY: &str = "more-tool-windows";
 
@@ -77,6 +90,57 @@ pub const MORE_DOTS_KEY: &str = "more-tool-windows-dots";
 /// The keys of the columns.
 pub const LEFT_KEY: &str = "stripe-left";
 pub const RIGHT_KEY: &str = "stripe-right";
+
+/// The key of the edge of a column that has the names, which is dragged.
+pub fn edge_key(side: Dock) -> &'static str {
+    match side {
+        Dock::Left => "stripe-left-edge",
+        _ => "stripe-right-edge",
+    }
+}
+
+/// The key of the name under the icon of a button.
+pub fn name_key(id: &str) -> String {
+    format!("stripe-name-{id}")
+}
+
+/// The size of the names, and how much higher a button with one is.
+const NAME_SIZE: f32 = 10.;
+const NAME_HEIGHT: f32 = 13.;
+/// How wide the edge of a column that is dragged is.
+const EDGE: f32 = 4.;
+
+/// Whether the columns are there: the person may hide them (UI-34), and some of the view modes do.
+pub(super) fn are_there(s: &State) -> bool {
+    s.shell.places.options.has_bars && !s.view_modes.is_quiet()
+}
+
+/// How much of the window the column at the left takes.
+pub(super) fn width(s: &State) -> f32 {
+    if are_there(s) { measures(s).stripe } else { 0. }
+}
+
+/// The measures of the columns: with the names of the windows under their icons (UI-33) a column is as wide as the person
+/// made it, and a button is higher.
+pub(super) fn measures(s: &State) -> Measures {
+    let m = *s.look.measures();
+    let places = &s.shell.places;
+    match places.options.has_names {
+        true => Measures {
+            stripe: places.names_width(),
+            stripe_button: m.stripe_button + NAME_HEIGHT,
+            ..m
+        },
+        false => m,
+    }
+}
+
+/// How wide a button is: as high as it is, or as the column lets it with a name.
+pub(super) fn button_width(s: &State) -> f32 {
+    let m = s.look.measures();
+    let beside = m.stripe - m.stripe_button;
+    measures(s).stripe - beside
+}
 
 /// The look of the button of a tool window now.
 pub fn look_of(s: &State, id: &str) -> Look {
@@ -140,12 +204,22 @@ struct Button {
     icon: Option<webcyclone_core::api::icons::Icon>,
     command: String,
     shortcut: Option<Keys>,
-    third_party: bool,
+    /// Between the buttons of two sections is a line: the half of the side, then whether its plugin is a third-party one.
+    section: u8,
 }
 
+/// The buttons of a side: the ones of its first half, then the ones of the second.
 fn buttons(s: &State, project: &Project, dock: Dock) -> Vec<Button> {
+    let halves = [Slot::first(dock), Slot::second(dock)];
+    let halves = halves.into_iter();
+    halves
+        .flat_map(|slot| buttons_of(s, project, slot))
+        .collect()
+}
+
+fn buttons_of(s: &State, project: &Project, slot: Slot) -> Vec<Button> {
     let keymap = project.keymap.keymap();
-    let windows = s.shell.places.windows(dock).iter().filter_map(|window| {
+    let windows = s.shell.places.windows(slot).iter().filter_map(|window| {
         let entry = project.registry.find::<ToolWindow>(&window.id)?;
         let title = project
             .registry
@@ -157,45 +231,46 @@ fn buttons(s: &State, project: &Project, dock: Dock) -> Vec<Button> {
             icon: entry.value.icon.clone(),
             shortcut: keymap.shortcuts(&command).first().cloned(),
             command,
-            third_party: window.third_party,
+            section: u8::from(slot.half == Half::Second) * 2 + u8::from(window.third_party),
         })
     });
     let mut buttons: Vec<Button> = windows.collect();
-    buttons.sort_by_key(|button| button.third_party);
+    buttons.sort_by_key(|button| button.section);
     buttons
 }
 
-/// The height of a group of buttons with the line after `built_in` of them when there are both kinds, and "…".
-fn group_height(buttons: usize, built_in: usize, more: bool) -> f32 {
-    let line = buttons > built_in && built_in > 0;
-    let items = buttons + usize::from(line) + usize::from(more);
-    if items == 0 {
+/// The height of the first `buttons` of a group with the lines between its sections, and "…".
+fn group_height(m: &Measures, sections: &[u8], buttons: usize, more: bool) -> f32 {
+    let shown = &sections[..buttons];
+    let lines = shown.windows(2).filter(|two| two[0] != two[1]).count();
+    let squares = buttons + usize::from(more);
+    if squares == 0 {
         return 0.;
     }
-    let lines = if line { look::STRIPE_SEPARATOR } else { 0. };
-    look::STRIPE_BUTTON * (buttons + usize::from(more)) as f32
-        + lines
-        + look::STRIPE_GAP * (items - 1) as f32
+    m.stripe_button * squares as f32
+        + look::STRIPE_SEPARATOR * lines as f32
+        + m.stripe_gap * (squares + lines - 1) as f32
 }
 
-/// How many buttons of each group a column of `height` has room for, `top` and `bottom` as (buttons, of them
-/// built-in): the last ones of the bottom group go first, then the ones of the top group; "…" stays. Without a height,
-/// all of them.
+/// How many buttons of each group a column of `height` has room for, `top` and `bottom` as the sections of their
+/// buttons, a line between two of them: the last ones of the bottom group go first, then the ones of the top group; "…"
+/// stays. Without a height, all of them.
 pub fn fitting(
+    m: &Measures,
     height: Option<f32>,
-    top: (usize, usize),
-    bottom: (usize, usize),
+    top: &[u8],
+    bottom: &[u8],
     more: bool,
 ) -> (usize, usize) {
-    let (mut shown_top, mut shown_bottom) = (top.0, bottom.0);
+    let (mut shown_top, mut shown_bottom) = (top.len(), bottom.len());
     let Some(height) = height else {
         return (shown_top, shown_bottom);
     };
     let needed = |shown_top: usize, shown_bottom: usize| {
         // The ends of the column, and at least a gap between the groups.
-        look::STRIPE_GAP * 3.
-            + group_height(shown_top, top.1.min(shown_top), more)
-            + group_height(shown_bottom, bottom.1.min(shown_bottom), false)
+        m.stripe_gap * 3.
+            + group_height(m, top, shown_top, more)
+            + group_height(m, bottom, shown_bottom, false)
     };
     while needed(shown_top, shown_bottom) > height {
         if shown_bottom > 0 {
@@ -210,13 +285,29 @@ pub fn fitting(
 }
 
 /// The height of a column in a window of `size`: between the title bar and the status bar.
-pub fn column_height(size: (f32, f32)) -> f32 {
-    size.1 - look::TITLE_BAR_HEIGHT - look::STATUS_BAR_HEIGHT
+pub fn column_height(size: (f32, f32), m: &Measures) -> f32 {
+    size.1 - look::TITLE_BAR_HEIGHT - m.status_bar
 }
 
-fn kinds(buttons: &[Button]) -> (usize, usize) {
-    let built_in = buttons.iter().filter(|button| !button.third_party).count();
-    (buttons.len(), built_in)
+fn sections(buttons: &[Button]) -> Vec<u8> {
+    buttons.iter().map(|button| button.section).collect()
+}
+
+/// The groups of a column: the one at its top, with both halves of the side, the one at its bottom, and whether "…" is
+/// after the first.
+fn groups(s: &State, project: &Project, side: Dock) -> (Vec<Button>, Vec<Button>, bool) {
+    let is_left = side == Dock::Left;
+    let bottom = match is_left {
+        true => Slot::first(Dock::Bottom),
+        false => Slot::second(Dock::Bottom),
+    };
+    let top = buttons(s, project, side);
+    (top, buttons_of(s, project, bottom), is_left)
+}
+
+/// Whether the column at the right has a button.
+pub(super) fn has_right(places: &Places) -> bool {
+    places.has_windows(Dock::Right) || !places.windows(Slot::second(Dock::Bottom)).is_empty()
 }
 
 /// The ids of the tool windows whose buttons a column of `height` has no room for (UI-19): they are reached from More
@@ -225,52 +316,204 @@ pub fn hidden(s: &State, height: f32) -> Vec<String> {
     let Some(project) = &s.project else {
         return Vec::new();
     };
+    let m = &measures(s);
     let mut hidden = Vec::new();
-    for (top, bottom, more) in [
-        (Dock::Left, Some(Dock::Bottom), true),
-        (Dock::Right, None, false),
-    ] {
-        let top = buttons(s, project, top);
-        let bottom = bottom
-            .map(|dock| buttons(s, project, dock))
-            .unwrap_or_default();
-        let (shown_top, shown_bottom) = fitting(Some(height), kinds(&top), kinds(&bottom), more);
+    for side in [Dock::Left, Dock::Right] {
+        let (top, bottom, more) = groups(s, project, side);
+        let (shown_top, shown_bottom) =
+            fitting(m, Some(height), &sections(&top), &sections(&bottom), more);
         hidden.extend(top.into_iter().skip(shown_top).map(|button| button.id));
-        hidden.extend(
-            bottom
-                .into_iter()
-                .skip(shown_bottom)
-                .map(|button| button.id),
-        );
+        let rest = bottom.into_iter().skip(shown_bottom);
+        hidden.extend(rest.map(|button| button.id));
     }
     hidden
 }
 
-/// The column at the left: the windows of the left side, "…", and the ones of the bottom at its bottom.
+/// The buttons of a column as they are drawn, for a window that is dragged over it.
+#[derive(Clone, Debug)]
+pub(super) struct Drawn {
+    /// The ids and the sections.
+    top: Vec<(String, u8)>,
+    bottom: Vec<(String, u8)>,
+    side: Dock,
+    height: f32,
+    m: Measures,
+}
+
+/// The place in a column a window that is dragged goes to.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Gap {
+    pub slot: Slot,
+    /// The window it goes before; `None`: after the last one.
+    pub before: Option<String>,
+    /// Where the mark of the gap is, from the top of the column.
+    pub mark: f32,
+}
+
+impl Drawn {
+    /// Where each button of a group begins.
+    fn tops(&self, group: &[(String, u8)], start: f32) -> Vec<f32> {
+        let m = &self.m;
+        let mut at = start;
+        let mut before = None;
+        let tops = group.iter().map(|(_, section)| {
+            if before.replace(*section).is_some_and(|it| it != *section) {
+                at += look::STRIPE_SEPARATOR + m.stripe_gap;
+            }
+            let top = at;
+            at += m.stripe_button + m.stripe_gap;
+            top
+        });
+        tops.collect()
+    }
+
+    /// The gap at `y`: beside the nearer edge of a button. The lower part of the column is of the bottom side; what is
+    /// under the buttons of the first half of the other side is of its second half.
+    pub(super) fn gap_at(&self, y: f32) -> Gap {
+        let m = &self.m;
+        let tops = self.tops(&self.top, m.stripe_gap);
+        let bottoms: Vec<u8> = self.bottom.iter().map(|(_, section)| *section).collect();
+        let height = group_height(m, &bottoms, bottoms.len(), false);
+        let bottom_starts = self.height - m.stripe_gap - height;
+        let after = |top: f32| top + m.stripe_button + m.stripe_gap;
+        let top_ends = tops.last().map_or(m.stripe_gap, |top| after(*top));
+        let middle = (top_ends + bottom_starts) / 2.;
+        if y >= middle {
+            let half = match self.side {
+                Dock::Left => Slot::first(Dock::Bottom),
+                _ => Slot::second(Dock::Bottom),
+            };
+            let tops = self.tops(&self.bottom, bottom_starts);
+            return gap_of(m, half, &self.bottom, &tops, bottom_starts, y);
+        }
+        let firsts = self.top.iter().filter(|(_, section)| *section < 2).count();
+        let second_starts = match (firsts, tops.get(firsts)) {
+            (0, None) => (m.stripe_gap + middle) / 2.,
+            (0, Some(top)) => top + m.stripe_button / 2.,
+            (_, Some(top)) => top - m.stripe_gap - look::STRIPE_SEPARATOR / 2.,
+            (_, None) => top_ends - m.stripe_gap,
+        };
+        match y < second_starts {
+            true => {
+                let start = m.stripe_gap;
+                let slot = Slot::first(self.side);
+                gap_of(m, slot, &self.top[..firsts], &tops[..firsts], start, y)
+            }
+            false => {
+                let slot = Slot::second(self.side);
+                gap_of(m, slot, &self.top[firsts..], &tops[firsts..], top_ends, y)
+            }
+        }
+    }
+}
+
+fn gap_of(
+    m: &Measures,
+    slot: Slot,
+    group: &[(String, u8)],
+    tops: &[f32],
+    start: f32,
+    y: f32,
+) -> Gap {
+    let is_after = |top: &f32| top + m.stripe_button / 2. > y;
+    let at = tops.iter().position(is_after);
+    let mark = match (at, tops.last()) {
+        (Some(at), _) => tops[at] - m.stripe_gap / 2.,
+        (None, Some(last)) => last + m.stripe_button + m.stripe_gap / 2.,
+        (None, None) => start,
+    };
+    Gap {
+        slot,
+        before: at.map(|at| group[at].0.clone()),
+        mark,
+    }
+}
+
+/// The column at the left: the windows of the left side, "…", and the ones of the left half of the bottom at its bottom.
 pub fn left(s: &State, project: &Project, height: f32) -> El {
-    let top = buttons(s, project, Dock::Left);
-    let bottom = buttons(s, project, Dock::Bottom);
-    let (shown_top, shown_bottom) = fitting(Some(height), kinds(&top), kinds(&bottom), true);
-    column(LEFT_KEY)
-        .child(group(s, "stripe-top", top, shown_top, true))
-        .child(el().grow(1.).min_h(look::STRIPE_GAP))
-        .child(group(s, "stripe-bottom", bottom, shown_bottom, false))
+    side(s, project, height, Dock::Left)
 }
 
-/// The column at the right: the windows of the right side.
+/// The column at the right: the windows of the right side, and the ones of the right half of the bottom.
 pub fn right(s: &State, project: &Project, height: f32) -> El {
-    let top = buttons(s, project, Dock::Right);
-    let (shown, _) = fitting(Some(height), kinds(&top), (0, 0), false);
-    column(RIGHT_KEY).child(group(s, "stripe-right-top", top, shown, false))
+    side(s, project, height, Dock::Right)
 }
 
-fn column(key: &str) -> El {
+fn side(s: &State, project: &Project, height: f32, side: Dock) -> El {
+    let m = &measures(s);
+    let (top, bottom, more) = groups(s, project, side);
+    let (shown_top, shown_bottom) =
+        fitting(m, Some(height), &sections(&top), &sections(&bottom), more);
+    let drawn = |buttons: &[Button]| -> Vec<(String, u8)> {
+        let buttons = buttons.iter();
+        buttons.map(|it| (it.id.clone(), it.section)).collect()
+    };
+    let drawn = Drawn {
+        top: drawn(&top[..shown_top]),
+        bottom: drawn(&bottom[..shown_bottom]),
+        side,
+        height,
+        m: *m,
+    };
+    let (key, top_key, bottom_key) = match side {
+        Dock::Left => (LEFT_KEY, "stripe-top", "stripe-bottom"),
+        _ => (RIGHT_KEY, "stripe-right-top", "stripe-right-bottom"),
+    };
+    let mut column = column(key, m).child(group(s, top_key, top, shown_top, more));
+    if side == Dock::Left || !bottom.is_empty() {
+        column = column.child(el().grow(1.).min_h(m.stripe_gap)).child(group(
+            s,
+            bottom_key,
+            bottom,
+            shown_bottom,
+            false,
+        ));
+    }
+    if s.shell.places.options.has_names {
+        column = column.child(edge(side));
+    }
+    moving::over_a_stripe(s, side, drawn, column)
+}
+
+/// The edge of a column with names, toward the cards: dragged, it makes both columns wider or narrower.
+fn edge(side: Dock) -> El {
+    let edge = el()
+        .key(edge_key(side))
+        .role("separator")
+        .label(t!("shell.resize").into_owned())
+        .cursor(Cursor::ResizeColumn)
+        .w(EDGE)
+        .paint_order(1)
+        .transition(Transition::none())
+        .on_drag(move |s: &mut State, drag: &mut Drag, tx: &mut Tx| {
+            let places = &mut s.shell.places;
+            let travel = match side {
+                Dock::Left => drag.dx,
+                _ => -drag.dx,
+            };
+            match drag.phase {
+                Phase::Down => drag.data = places.names_width(),
+                Phase::Move => {
+                    places.names_width_to(drag.data + travel);
+                    tx.instant();
+                }
+                Phase::Up if drag.escaped => places.names_width_to(drag.data),
+                Phase::Up => {}
+            }
+        });
+    match side {
+        Dock::Left => edge.pin(None, Some(0.), Some(0.), Some(0.)),
+        _ => edge.pin(Some(0.), Some(0.), None, Some(0.)),
+    }
+}
+
+fn column(key: &str, m: &Measures) -> El {
     col()
         .key(key.to_owned())
         .role("toolbar")
-        .w(look::STRIPE_WIDTH)
+        .w(m.stripe)
         .h_full()
-        .py(look::STRIPE_GAP)
+        .py(m.stripe_gap)
         .items_center()
         .clip_soft(0.)
         // A button runs the command of its window without taking the focus from where it is: the command toggles by
@@ -279,16 +522,19 @@ fn column(key: &str) -> El {
 }
 
 fn group(s: &State, key: &str, buttons: Vec<Button>, shown: usize, more: bool) -> El {
-    let built_in = buttons.iter().filter(|button| !button.third_party).count();
-    let mut group = col()
-        .key(key.to_owned())
-        .gap(look::STRIPE_GAP)
-        .items_center();
+    let (m, sections) = (&measures(s), sections(&buttons));
+    let mut group = col().key(key.to_owned()).gap(m.stripe_gap).items_center();
     for (index, button) in buttons.into_iter().take(shown).enumerate() {
-        if index == built_in && built_in > 0 {
+        if index > 0 && sections[index - 1] != sections[index] {
+            // The line between the halves of a side, and the one before the windows of third-party plugins of each.
+            let line = match sections[index - 1] / 2 == sections[index] / 2 {
+                true if sections[index] < 2 => separator_key(key),
+                true => separator_key(&format!("{key}-second")),
+                false => halves_key(key),
+            };
             group = group.child(
-                el().key(separator_key(key))
-                    .w(look::STRIPE_BUTTON - look::STRIPE_GAP * 2.)
+                el().key(line)
+                    .w(button_width(s) - m.stripe_gap * 2.)
                     .h(look::STRIPE_SEPARATOR)
                     .fill(s.look.border()),
             );
@@ -302,14 +548,36 @@ fn group(s: &State, key: &str, buttons: Vec<Button>, shown: usize, more: bool) -
 }
 
 /// A square with rounded corners and the icon of the window in its middle; without an icon, the first letter of its
-/// title.
+/// title. The person may want its name under it (UI-33).
 fn button_view(s: &State, button: Button) -> El {
+    let (m, width) = (&measures(s), button_width(s));
     let look = look_of(s, &button.id);
     let (background, foreground) = look.colors(&s.look);
     let tooltip = tooltip_text(&button.title, button.shortcut.as_ref());
-    let content = match &button.icon {
-        Some(icon) => icons::picture(icon)
-            .element(s.look.dark, look::STRIPE_ICON, foreground)
+    let is_history = button.id == history::WINDOW;
+    let picture = match is_history {
+        true => Some(icons::bell()),
+        false => button.icon.as_ref().map(icons::picture),
+    };
+    let unread = is_history
+        .then(|| s.shell.history.borrow().unread())
+        .flatten();
+    let title = match unread {
+        Some(_) => t!("notifications.unread", window = button.title).into_owned(),
+        None => button.title.clone(),
+    };
+    let beside_the_icon = (width - s.look.measures().stripe_button) / 2.;
+    let dot = unread.map(|severity| {
+        el().key(history::UNREAD_KEY)
+            .pin(None, Some(5.), Some(5. + beside_the_icon), None)
+            .size(6., 6.)
+            .radius(3.)
+            .fill(history::dot(severity, &s.look))
+            .a11y_hidden()
+    });
+    let content = match picture {
+        Some(picture) => picture
+            .element(s.look.dark, m.stripe_icon, foreground)
             .key(format!("stripe-icon-{}", button.id)),
         None => {
             let letter = button.title.chars().next().unwrap_or('?');
@@ -318,25 +586,48 @@ fn button_view(s: &State, button: Button) -> El {
                 .color(foreground.unwrap_or_else(|| s.look.muted()))
         }
     };
+    let name = s.shell.places.options.has_names.then(|| {
+        text(button.title)
+            .key(name_key(&button.id))
+            .font(TextStyle::new(NAME_SIZE, 400.))
+            .color(foreground.unwrap_or_else(|| s.look.text()))
+            .truncate()
+            .max_w(width - m.stripe_gap)
+            .a11y_hidden()
+    });
     let command = button.command;
-    el().key(button_key(&button.id))
-        .size(look::STRIPE_BUTTON, look::STRIPE_BUTTON)
+    let window = button.id.clone();
+    let view = el()
+        .key(button_key(&button.id))
+        .size(width, m.stripe_button)
         .radius(CONTROL_RADIUS)
         .center()
         .fill(background)
         .hover(s.look.button_hover())
         .role("button")
-        .label(button.title)
+        .label(title)
         .says_checked(look != Look::Hidden)
         .help(tooltip)
         .keyboard_focus_only()
         .on_press(move |s: &mut State, _tx: &mut Tx| super::run_command(s, &command))
-        .child(content)
+        .on_secondary_press({
+            let window = window.clone();
+            move |s: &mut State, at: PointerPress, tx: &mut Tx| {
+                moving::open_menu(s, &window, at, tx);
+            }
+        })
+        .child(match name {
+            Some(name) => col().items_center().gap(1.).child(content).child(name),
+            None => content,
+        })
+        .children(dot);
+    moving::source(s, &window, view)
 }
 
 /// "…": More Tool Windows.
 fn more_view(s: &State) -> El {
-    let title = rust_i18n::t!("commands.more_tool_windows").into_owned();
+    let m = measures(s);
+    let title = t!("commands.more_tool_windows").into_owned();
     let shortcut = s.project.as_ref().and_then(|project| {
         project
             .keymap
@@ -346,7 +637,7 @@ fn more_view(s: &State) -> El {
             .cloned()
     });
     el().key(MORE_KEY)
-        .size(look::STRIPE_BUTTON, look::STRIPE_BUTTON)
+        .size(button_width(s), m.stripe_button)
         .radius(CONTROL_RADIUS)
         .center()
         .hover(s.look.button_hover())

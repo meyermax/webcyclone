@@ -13,7 +13,7 @@ use rune::{Color, EditLens, El, Tx, TxHandler};
 use webcyclone_core::{KeymapStore, api::icons::Icon};
 use webcyclone_view_api::{CodeColors, Glyph, Look, MenuLine, ViewHost};
 
-use super::{native, shown_keys};
+use super::{dropped, native, shown_keys};
 use crate::{bell::Bell, editor::code, icons, project::Project, scroll_bars, window::State};
 
 /// The host of the views of a window.
@@ -23,6 +23,8 @@ pub(crate) struct Host {
     wanted: RefCell<Vec<WantedCommand>>,
     /// The menus the views asked for since the last frame.
     menus: RefCell<Vec<WantedMenu>>,
+    /// The place of a view that the pointer is over with files.
+    aim: dropped::Aim,
     bell: Bell,
 }
 
@@ -38,8 +40,9 @@ pub(crate) struct WantedCommand {
 
 /// A menu that a view asked for.
 pub(crate) struct WantedMenu {
-    /// The tool window of the view.
+    /// The tool window of the view, or the `editor-view` with what its tab was opened with.
     pub(crate) window: String,
+    pub(crate) key: String,
     pub(crate) at: (f32, f32),
     pub(crate) lines: Vec<MenuLine>,
     /// The frames it waited for the focus to come into the view.
@@ -52,13 +55,17 @@ impl Host {
             keymap: project.keymap.clone(),
             wanted: RefCell::default(),
             menus: RefCell::default(),
+            aim: dropped::Aim::default(),
             bell: bell.clone(),
         })
     }
 
     /// The commands the views asked for, once: the window runs each in its view.
-    pub(crate) fn take_commands(&self) -> Vec<WantedCommand> {
-        self.wanted.take()
+    pub(crate) fn take_commands(&self, is_here: impl Fn(&str) -> bool) -> Vec<WantedCommand> {
+        let wanted = self.wanted.take().into_iter();
+        let (here, elsewhere) = wanted.partition(|wanted| is_here(&wanted.view));
+        *self.wanted.borrow_mut() = elsewhere;
+        here
     }
 
     /// The command waits for the next frame: the focus is not in its view yet.
@@ -71,8 +78,11 @@ impl Host {
     }
 
     /// The menus the views asked for, once.
-    pub(crate) fn take_menus(&self) -> Vec<WantedMenu> {
-        self.menus.take()
+    pub(crate) fn take_menus(&self, is_here: impl Fn(&str) -> bool) -> Vec<WantedMenu> {
+        let wanted = self.menus.take().into_iter();
+        let (here, elsewhere) = wanted.partition(|wanted| is_here(&wanted.window));
+        *self.menus.borrow_mut() = elsewhere;
+        here
     }
 
     /// The menu waits for the next frame: the focus is not in its view yet.
@@ -154,10 +164,19 @@ impl ViewHost for OfView {
         }
     }
 
+    fn takes_files(&self, key: &str, place: El, look: &Look) -> El {
+        let of = dropped::Place {
+            view: self.view.clone(),
+            key: self.key.clone(),
+            name: key.to_owned(),
+        };
+        dropped::takes_files(&self.host.aim, of, place, look)
+    }
+
     fn open_menu(&self, at: (f32, f32), lines: Vec<MenuLine>) {
-        let window = self.view.clone();
         let menu = WantedMenu {
-            window,
+            window: self.view.clone(),
+            key: self.key.clone(),
             at,
             lines,
             waited: 0,

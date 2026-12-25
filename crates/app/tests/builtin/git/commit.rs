@@ -24,7 +24,7 @@ use super::{
 };
 
 /// The plugin with the documents of the core on the disk.
-fn start_on(fixture: &Fixture, root: &Path) -> Running {
+pub(super) fn start_on(fixture: &Fixture, root: &Path) -> Running {
     start_with(fixture, root, Start::default())
 }
 
@@ -52,7 +52,7 @@ fn changes(running: &Running) -> Vec<String> {
 }
 
 /// Waits until the window shows these changes.
-fn changes_become(running: &Running, expected: &[&str]) {
+pub(super) fn changes_become(running: &Running, expected: &[&str]) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while changes(running) != expected {
         assert!(
@@ -82,13 +82,13 @@ fn leave_out(running: &Running, path: &str, groups: &[usize]) {
 }
 
 /// Types the message and runs the command; what the window says then.
-fn commit(running: &Running, message: &str, command: &str) -> Option<Said> {
+pub(super) fn commit(running: &Running, message: &str, command: &str) -> Option<Said> {
     running.git.commit().set_message(message.into());
     running.command(command, Vec::new()).unwrap();
     running.git.commit().lock().said.clone()
 }
 
-fn refused(said: Option<Said>) -> webcyclone_builtin_git::failure::Failure {
+pub(super) fn refused(said: Option<Said>) -> webcyclone_builtin_git::failure::Failure {
     match said {
         Some(Said::Refused(failure)) => failure,
         other => panic!("refused, not {other:?}"),
@@ -100,7 +100,7 @@ fn head(fixture: &Fixture, root: &Path) -> String {
 }
 
 /// `git status --porcelain`, one line a file.
-fn status(fixture: &Fixture, root: &Path) -> Vec<String> {
+pub(super) fn status(fixture: &Fixture, root: &Path) -> Vec<String> {
     let status = fixture.git_raw(
         root,
         &[
@@ -756,7 +756,7 @@ fn git2_commit_and_push_to_a_bare_repository_and_a_refused_push_keeps_the_commit
     let told = running.told();
     assert_eq!(told.len(), 2, "{told:?}");
     assert!(told[0].starts_with("git.committed-pushing: "), "{told:?}");
-    assert!(told[1].starts_with("git.failed.fetch-first: "), "{told:?}");
+    assert!(told[1].starts_with("git.push-rejected: "), "{told:?}");
     assert_eq!(
         fixture.git(&work, &["log", "-1", "--format=%s"]),
         "Kept",
@@ -970,7 +970,7 @@ fn ui27_a_push_of_an_amended_commit_is_refused_in_words_and_not_forced() {
     assert!(
         told[1].starts_with(
             "git.failed.amended-push-rejected: The push of the amended commit was rejected: the remote branch has the \
-             commit as it was before the amend. WebCyclone does not force a push"
+             commit as it was before the amend. Force Push replaces it there"
         ),
         "{told:?}"
     );

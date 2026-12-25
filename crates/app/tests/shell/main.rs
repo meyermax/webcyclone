@@ -14,7 +14,10 @@ use webcyclone_core::api::{
 };
 use webcyclone_ui::{
     State,
-    shell::{places::SIDES, stripes},
+    shell::{
+        places::{SIDES, Slot},
+        stripes,
+    },
     testing::{headless, settle, wait_until},
     theme::Look,
 };
@@ -44,7 +47,7 @@ fn ru3_ui11_ui14_the_buttons_of_the_stripes_stand_out_in_both_themes() {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
-    for id in ["themes.light", "themes.dark"] {
+    for id in ["themes.light", "themes.dark", "themes.high-contrast"] {
         let theme = registry.find::<Theme>(id).expect("a built-in theme");
         let look = Look::of(&theme.value);
         let underlay = look.underlay();
@@ -107,7 +110,12 @@ fn ru3_ui2_ui18_every_built_in_window_has_its_button_with_its_icon() {
             .map(|entry| entry.value.id.clone())
     };
     for dock in SIDES {
-        let shown = rt.state.shell.places.shown(dock).map(str::to_owned);
+        let shown = rt
+            .state
+            .shell
+            .places
+            .shown(Slot::first(dock))
+            .map(str::to_owned);
         assert_eq!(shown, first_open(dock), "{dock:?}");
     }
 }

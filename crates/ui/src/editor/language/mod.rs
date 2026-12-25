@@ -9,7 +9,11 @@
 
 pub mod ask;
 pub mod completion;
+pub mod documentation;
+pub mod hierarchy;
 pub mod link;
+mod package;
+pub mod parameters;
 pub mod problems;
 pub mod prose;
 pub mod sample;
@@ -22,16 +26,17 @@ pub mod windows;
 
 use std::{ops::Range as Offsets, sync::Arc, time::Duration};
 
-use rune::{InputPress, Key, KeyEvent, Tx, WakeKey};
+use rune::{Key, KeyEvent, Tx, WakeKey};
 use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Runtime, SettingsLayer,
     api::{
+        code_insight::TabStop,
         documents::Document as Record,
         errors::ApiError,
         languages::{
-            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, Location,
-            SignatureHelp, SignatureReason, Target,
+            CompletionDetails, CompletionList, Feature, HoverText, SignatureHelp, SignatureReason,
+            Target,
         },
         positions,
         settings::Settings as _,
@@ -113,7 +118,8 @@ pub(super) fn is_command(command: &str) -> bool {
     COMMANDS.iter().any(|(id, _)| *id == command)
 }
 
-/// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`].
+/// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`], or Show Usages, which has
+/// a list of its own (`crate::show_usages`, the part `find`).
 pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
     if !is_command(command) {
         return false;
@@ -127,17 +133,18 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         COMPLETE => ask_completion(editor, None, true),
         PARAMETER_INFO => ask_signature(editor, SignatureReason::Asked),
         QUICK_DOCUMENTATION => ask_hover(editor, None),
-        GO_TO_DECLARATION => tools::go_to(editor, Target::Declaration),
+        GO_TO_DECLARATION => link::go(editor),
         GO_TO_IMPLEMENTATION => tools::go_to(editor, Target::Implementation),
         GO_TO_TYPE_DECLARATION => tools::go_to(editor, Target::TypeDefinition),
         FIND_USAGES => tools::find_usages(editor),
-        SHOW_USAGES => tools::go_to(editor, Target::Usages),
+        // The part `find` does it, after this (`crate::show_usages`).
+        SHOW_USAGES => return false,
         RENAME => tools::start_rename(editor),
         // The hint over an unknown name has the same keys (N24).
         SHOW_INTENTIONS if source::imports::take(editor) => {}
-        SHOW_INTENTIONS => tools::ask_actions(editor, None),
-        OPTIMIZE_IMPORTS => tools::ask_actions(editor, Some(CodeActionKind::OrganizeImports)),
-        REFORMAT => tools::reformat(editor),
+        SHOW_INTENTIONS => tools::show_actions(editor),
+        OPTIMIZE_IMPORTS => tools::optimize_imports(editor),
+        REFORMAT => super::source::reformat_file::reformat(editor),
         NEXT_ERROR => problems::next(editor, true),
         PREVIOUS_ERROR => problems::next(editor, false),
         _ => problems::describe(editor),
@@ -154,22 +161,16 @@ fn put_caret(editor: &mut Editor, at: usize) {
     editor.touched();
 }
 
-/// Cmd+click is Go to Declaration and Cmd+Alt+click Go to Implementation (docs/decisions/0016, 0033): the caret goes
-/// where the pointer is, then the command runs as from its keys. Whether the press was one of them.
-pub(super) fn click(editor: &mut Editor, press: &InputPress) -> bool {
-    let mods = press.mods();
-    if !link::is_a_jump(mods) || press.clicks() != 1 {
-        return false;
-    }
-    let Some(at) = press.offset() else {
-        return false;
-    };
+/// The person clicked at a byte of the text in front to do something there.
+pub(super) fn enter_at(editor: &mut Editor, at: usize) {
     super::take_focus(editor);
     put_caret(editor, at);
-    let command = match mods.alt {
-        true => GO_TO_IMPLEMENTATION,
-        false => GO_TO_DECLARATION,
-    };
+}
+
+/// A click that is Go to Declaration or Go to Implementation (docs/decisions/0016, 0033): the caret goes where the pointer
+/// is, then the command runs as from its keys.
+pub(super) fn go_from(editor: &mut Editor, at: usize, command: &str) -> bool {
+    enter_at(editor, at);
     run(editor, command)
 }
 
@@ -185,6 +186,11 @@ pub(super) enum Said {
         item: usize,
         version: u32,
         details: Result<CompletionDetails, ApiError>,
+    },
+    /// The places to fill in of an item.
+    Stops {
+        item: usize,
+        stops: Vec<TabStop>,
     },
     Matching {
         version: u32,
@@ -204,10 +210,11 @@ pub(super) enum Said {
     Hover {
         version: u32,
         at: usize,
-        answer: Result<Option<Answer<HoverText>>, ApiError>,
+        is_asked: bool,
+        answer: Option<HoverText>,
     },
-    /// Whether the name under the pointer has a declaration ([`link`]).
-    Declared(Result<Option<Answer<Vec<Location>>>, ApiError>),
+    /// Where what is under the pointer or at the caret leads ([`link`]).
+    Link(link::Found),
     Tool(tools::Found),
 }
 
@@ -219,6 +226,8 @@ pub struct Hover {
     /// What is wrong there (NAV-5), over the documentation.
     pub problems: Vec<String>,
     pub markdown: String,
+    /// The person asked for it with the keys: it stays while the pointer goes elsewhere (N29).
+    pub is_asked: bool,
 }
 
 /// What is shown at the caret of the document in front, and the questions on their way.
@@ -230,9 +239,15 @@ pub struct Language {
     asking: Option<(u32, Question)>,
     /// The details of the chosen item: which one, for which version.
     resolving: Option<(usize, u32, Question)>,
+    /// The places to fill in of the chosen item: which one.
+    asking_stops: Option<(usize, Question)>,
     /// The parents of the class at the caret are read, for the word that starts at the byte (E46).
     reading: Option<(usize, Question)>,
     signature: Option<SignatureHelp>,
+    /// What the popup of the documentation keeps ([`documentation`]).
+    documentation: documentation::Documentation,
+    /// The overload the person chose, and what waits ([`parameters`]).
+    parameters: parameters::Parameters,
     asking_signature: Option<(u32, Question)>,
     /// The version with the parentheses that the list put and nothing in them yet: without parameters the caret leaves
     /// them (E21).
@@ -271,6 +286,17 @@ impl Language {
             .map_or_else(Vec::new, Questions::drain)
     }
 
+    /// The hint of what is wrong at a place, as the pointer that rests there shows it.
+    #[cfg(test)]
+    pub(in crate::editor) fn show_hover(&mut self, range: Offsets<usize>, problems: Vec<String>) {
+        self.hover = Some(Hover {
+            range,
+            problems,
+            markdown: String::new(),
+            is_asked: false,
+        });
+    }
+
     pub fn hover(&self) -> Option<&Hover> {
         self.hover.as_ref()
     }
@@ -293,6 +319,7 @@ impl Language {
     pub fn is_asking(&self) -> bool {
         self.asking.is_some()
             || self.resolving.is_some()
+            || self.asking_stops.is_some()
             || self.reading.is_some()
             || self.asking_signature.is_some()
             || self.asking_hover.is_some()
@@ -317,6 +344,11 @@ impl Language {
 
     pub fn chosen_label(&self) -> Option<String> {
         Some(self.list.as_ref()?.chosen()?.item.label.clone())
+    }
+
+    /// The chosen item of the list, by its place among the ones of the provider.
+    pub(in crate::editor) fn chosen_row(&self) -> Option<usize> {
+        self.list.as_ref()?.chosen_index()
     }
 
     /// What the provider said about the chosen item: the import that comes with it, its documentation.
@@ -346,6 +378,7 @@ impl Language {
             self.list.take().is_some() | self.signature.take().is_some() | self.close_hover();
         self.asking = None;
         self.resolving = None;
+        self.asking_stops = None;
         self.reading = None;
         self.asking_signature = None;
         self.link.forget();
@@ -361,14 +394,16 @@ impl Language {
         self.list = None;
         self.asking = None;
         self.resolving = None;
+        self.asking_stops = None;
         self.reading = None;
     }
 
-    pub(super) fn close_hover(&mut self) -> bool {
+    pub(in crate::editor) fn close_hover(&mut self) -> bool {
         self.asking_hover = None;
         self.rests = None;
         self.leaves = None;
         self.on_the_hover = false;
+        self.documentation.forget();
         self.hover.take().is_some()
     }
 }
@@ -523,7 +558,7 @@ fn completes_while_typing(editor: &Editor) -> bool {
 }
 
 /// Whether a setting of the editor that is yes or no is on.
-pub(super) fn is_on(editor: &Editor, setting: &str) -> bool {
+pub(in crate::editor) fn is_on(editor: &Editor, setting: &str) -> bool {
     let link = editor.link.as_ref();
     let value = link.map(|link| link.settings.get(setting.into()));
     matches!(value, Some(Ok(Value::Boolean(true))))
@@ -671,6 +706,7 @@ fn show_methods(
     let chosen = list.chosen().filter(|_| list.is_moved);
     let chosen = chosen.map(|item| item.item.label.clone());
     editor.language.resolving = None;
+    editor.language.asking_stops = None;
     list.take_methods(methods);
     let is_shown = show_as_it_is(editor, here, list);
     if let (Some(label), Some(list)) = (chosen, editor.language.list.as_mut()) {
@@ -764,9 +800,46 @@ fn refine(editor: &mut Editor, here: &Here) -> bool {
     stays
 }
 
+/// Asks for the places to fill in of the chosen item (E21), apart from its details: a provider has them at once.
+fn ask_the_stops(editor: &mut Editor, here: &Here) {
+    let language = &mut editor.language;
+    let chosen = language
+        .list
+        .as_ref()
+        .and_then(|list| Some((list, list.chosen_index()?)));
+    let Some((list, index)) = chosen else {
+        return;
+    };
+    let item = &list.items[index];
+    let asks = language.asking_stops.as_ref();
+    if item.own.is_some()
+        || item.stops.is_some()
+        || asks.is_some_and(|(asked, _)| *asked == index)
+        || !here
+            .calls
+            .has_feature(&here.record.language, Feature::CompletionStops)
+    {
+        return;
+    }
+    let request = here
+        .calls
+        .tab_stops(&list.provider, &here.record, &item.item.data);
+    let (Ok(request), Some(questions)) = (request, language.questions.as_mut()) else {
+        return;
+    };
+    let question = questions.ask(|_| async move {
+        Said::Stops {
+            item: index,
+            stops: request.await.unwrap_or_default(),
+        }
+    });
+    language.asking_stops = Some((index, question));
+}
+
 /// Asks for the details of the chosen item: its documentation and the imports it adds. One question at a time; another
 /// item cancels it.
 fn resolve_chosen(editor: &mut Editor, here: &Here) {
+    ask_the_stops(editor, here);
     let language = &mut editor.language;
     let version = here.record.version;
     let Some((list, index)) = language
@@ -811,12 +884,21 @@ pub(super) fn ask_signature(editor: &mut Editor, reason: SignatureReason) {
     let Some(here) = here(editor) else {
         return;
     };
+    let Some(runtime) = editor.link.as_ref().map(|link| link.runtime.clone()) else {
+        return;
+    };
+    let Some(wait) = parameters::wait(editor, &reason, runtime.now()) else {
+        return;
+    };
     let version = here.record.version;
     let request = here.calls.signatures(&here.record, here.position(), reason);
     let (Ok(request), Some(questions)) = (request, editor.language.questions.as_mut()) else {
         return;
     };
     let question = questions.ask(|_| async move {
+        if !wait.is_zero() {
+            runtime.timer(wait).await;
+        }
         Said::Signature {
             version,
             answer: request.await,
@@ -830,29 +912,41 @@ pub(super) fn ask_hover(editor: &mut Editor, at: Option<usize>) {
     let Some(here) = here(editor) else {
         return;
     };
+    let is_asked = at.is_none();
     let at = here
         .text
         .floor_char_boundary(at.unwrap_or(here.caret).min(here.text.len()));
     let version = here.record.version;
+    let package = package::at(editor, &here, at);
     let request = here
         .calls
-        .hover(&here.record, text::position(&here.text, at));
-    let (Ok(request), Some(questions)) = (request, editor.language.questions.as_mut()) else {
+        .hover(&here.record, text::position(&here.text, at))
+        .ok();
+    if request.is_none() && package.is_none() {
+        return;
+    }
+    let Some(questions) = editor.language.questions.as_mut() else {
         return;
     };
     let question = questions.ask(|_| async move {
+        // What a package says of itself is more than the language says of its name.
+        let mut answer = package.and_then(package::Package::read);
+        if answer.is_none()
+            && let Some(request) = request
+        {
+            answer = request.await.ok().flatten().map(|answer| answer.value);
+        }
         Said::Hover {
             version,
             at,
-            answer: request.await,
+            is_asked,
+            answer,
         }
     });
     editor.language.asking_hover = Some(question);
 }
 
-/// How long the pointer rests on a name before the provider is asked about it, and how long the hover stays when the
-/// pointer left the name: the way to the popup.
-const RESTS: f64 = 0.5;
+/// How long the hover stays when the pointer left the name: the way to the popup.
 const LEAVES: f64 = 0.3;
 const REST_WAKE: WakeKey = WakeKey::new(0x5331_0001);
 const LEAVE_WAKE: WakeKey = WakeKey::new(0x5331_0002);
@@ -860,8 +954,10 @@ const LEAVE_WAKE: WakeKey = WakeKey::new(0x5331_0002);
 /// The pointer is over another byte of the text, or over none.
 pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
     link::pointer_at(editor, at);
+    let rests = documentation::delay(editor);
     let language = &mut editor.language;
-    if language.on_the_hover {
+    let is_asked = language.hover.as_ref().is_some_and(|hover| hover.is_asked);
+    if language.on_the_hover || is_asked || language.documentation.is_resized() {
         return;
     }
     let on_the_name = at.is_some_and(|at| {
@@ -873,9 +969,9 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
         language.rests = None;
         return;
     }
-    language.rests = at.map(|at| (at, tx.clock() + RESTS));
+    language.rests = at.map(|at| (at, tx.clock() + rests.as_secs_f64()));
     if language.rests.is_some() {
-        tx.wake_after_key(REST_WAKE, Duration::from_secs_f64(RESTS));
+        tx.wake_after_key(REST_WAKE, rests);
     }
     if language.hover.is_some() && language.leaves.is_none() {
         language.leaves = Some(tx.clock() + LEAVES);
@@ -885,10 +981,15 @@ pub(super) fn pointer_at(editor: &mut Editor, at: Option<usize>, tx: &mut Tx) {
 
 /// The pointer came to the popup of the hover, or left it.
 pub(super) fn over_the_hover(editor: &mut Editor, over: bool, tx: &mut Tx) {
-    editor.language.on_the_hover = over;
-    editor.language.rests = None;
-    editor.language.leaves = (!over).then(|| tx.clock() + LEAVES);
-    if !over {
+    let has_a_menu = editor.parts.code_view.menu.is_some();
+    let language = &mut editor.language;
+    language.on_the_hover = over;
+    language.rests = None;
+    // The menu of the documentation is beside it, and the pointer goes before an edge it drags.
+    let is_asked = language.hover.as_ref().is_some_and(|hover| hover.is_asked);
+    let stays = over || is_asked || has_a_menu || language.documentation.is_resized();
+    language.leaves = (!stays).then(|| tx.clock() + LEAVES);
+    if !stays {
         tx.wake_after_key(LEAVE_WAKE, Duration::from_secs_f64(LEAVES));
     }
 }
@@ -901,7 +1002,13 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
         && is_due(due)
     {
         editor.language.rests = None;
-        ask_hover(editor, Some(at));
+        // What the name leads to is shown there while the key is held.
+        if editor.language.link.is_held() {
+            return false;
+        }
+        if is_on(editor, documentation::ON_MOUSE_MOVE) {
+            ask_hover(editor, Some(at));
+        }
         // What is wrong there is known already: it does not wait for the provider.
         let problems = editor.language.problems.at(at);
         if let Some(range) = editor.language.problems.place_at(at) {
@@ -909,12 +1016,14 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
                 range,
                 problems,
                 markdown: String::new(),
+                is_asked: false,
             });
             return true;
         }
     }
     if editor.language.leaves.is_some_and(is_due) {
         editor.language.leaves = None;
+        editor.language.documentation.forget();
         return editor.language.hover.take().is_some();
     }
     false
@@ -925,7 +1034,7 @@ pub(super) fn tick(editor: &mut Editor, now: f64) -> bool {
 pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
     let said = match said {
         Said::Tool(found) => return tools::heard(editor, id, found),
-        Said::Declared(answer) => return link::heard(editor, id, &answer),
+        Said::Link(found) => return link::heard(editor, id, found),
         said => said,
     };
     let Some(here) = here(editor) else {
@@ -985,6 +1094,17 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 _ => false,
             }
         }
+        Said::Stops { item, stops } => {
+            if !waits(language.asking_stops.as_ref().map(|(_, question)| question)) {
+                return false;
+            }
+            language.asking_stops = None;
+            let items = language.list.as_mut().map(|list| &mut list.items);
+            if let Some(item) = items.and_then(|items| items.get_mut(item)) {
+                item.stops = Some(stops);
+            }
+            false
+        }
         Said::Matching {
             version,
             word_start,
@@ -1041,7 +1161,8 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             if version != now {
                 return false;
             }
-            let help = answer.ok().flatten().map(|answer| answer.value);
+            let mut help = answer.ok().flatten().map(|answer| answer.value);
+            parameters::keep_the_choice(language, &mut help);
             let takes_nothing = help.as_ref().is_some_and(|help| {
                 let mut signatures = help.signatures.iter();
                 signatures.all(|signature| signature.parameters.is_empty())
@@ -1062,19 +1183,20 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
         Said::Hover {
             version,
             at,
+            is_asked,
             answer,
         } => {
             if !waits(language.asking_hover.as_ref()) {
                 return false;
             }
             language.asking_hover = None;
-            let Ok(Some(answer)) = answer else {
+            let Some(answer) = answer else {
                 return false;
             };
             if version != now {
                 return false;
             }
-            let range = match answer.value.range {
+            let range = match answer.range {
                 Some(range) => {
                     text::offset(&here.text, range.start)..text::offset(&here.text, range.end)
                 }
@@ -1083,11 +1205,12 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
             language.hover = Some(Hover {
                 range,
                 problems: language.problems.at(at),
-                markdown: answer.value.contents,
+                markdown: answer.contents,
+                is_asked,
             });
             true
         }
-        Said::Tool(_) | Said::Declared(_) => false,
+        Said::Tool(_) | Said::Link(_) => false,
     }
 }
 
@@ -1106,12 +1229,16 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
     let mods = event.mods;
     if let Key::Text(typed) = &event.key
         && !(mods.ctrl || mods.cmd)
+        // Alt+Space is Quick Definition, also of the chosen item (N4).
+        && !(mods.alt && typed == " ")
     {
         return accept_by(editor, typed);
     }
     let plain = !(mods.shift || mods.ctrl || mods.alt || mods.cmd);
     if !plain {
-        return false;
+        let is_alt = mods.alt && !(mods.shift || mods.ctrl || mods.cmd);
+        let turns = is_alt && matches!(event.key, Key::Up | Key::Down);
+        return turns && parameters::turn(&mut editor.language, event.key == Key::Down);
     }
     match event.key {
         Key::Escape => {
@@ -1120,8 +1247,13 @@ pub(super) fn key(editor: &mut Editor, event: &KeyEvent) -> bool {
                 list.options = false;
                 return true;
             }
+            // So does the code of the chosen item, which is beside it.
+            if super::code_view::definition::close_of_a_row(editor) {
+                return true;
+            }
             editor.language.close() | tools::close(editor)
         }
+        Key::Function(4) => documentation::edit_source(editor),
         Key::Up if tools::move_pick(editor, -1) => true,
         Key::Down if tools::move_pick(editor, 1) => true,
         Key::Up | Key::Down if editor.language.list.is_some() => {
@@ -1248,7 +1380,13 @@ pub(super) fn accept(editor: &mut Editor, replace: bool, call: Call) -> bool {
         super::completion::with_parentheses(&here.text, language, &range, &new_text, kind)
     });
     let is_a_call = parentheses.is_some();
-    let put = parentheses.unwrap_or(Put::Text(new_text));
+    // The person who goes on with a character does not go through the places.
+    let stops = list.chosen().and_then(|item| item.stops.as_deref());
+    let places = stops.filter(|_| call == Call::Inside && !is_a_call);
+    let places = places.zip(editor.front()).and_then(|(stops, tab)| {
+        super::completion::with_places(tab, range.start, &new_text, stops)
+    });
+    let put = parentheses.or(places).unwrap_or(Put::Text(new_text));
     let others = others.collect();
     let Some(id) = editor.front else {
         return true;
@@ -1276,7 +1414,7 @@ fn here_version(editor: &Editor) -> Option<u32> {
 }
 
 /// The bytes where the word at the caret starts and ends.
-pub(super) fn word_start(text: &str, caret: usize) -> usize {
+pub(crate) fn word_start(text: &str, caret: usize) -> usize {
     let before = text[..caret].chars().rev();
     let length: usize = before
         .take_while(|character| is_part_of_a_name(*character))
@@ -1285,7 +1423,7 @@ pub(super) fn word_start(text: &str, caret: usize) -> usize {
     caret - length
 }
 
-pub(super) fn word_end(text: &str, caret: usize) -> usize {
+pub(crate) fn word_end(text: &str, caret: usize) -> usize {
     let after = text[caret..].chars();
     let length: usize = after
         .take_while(|character| is_part_of_a_name(*character))

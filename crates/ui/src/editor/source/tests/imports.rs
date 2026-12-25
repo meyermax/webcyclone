@@ -280,7 +280,7 @@ fn n24_the_hint_has_a_switch_and_gives_way() {
             data: "extract".into(),
         }];
     });
-    rt.update(|s, _| crate::editor::language::tools::ask_actions(&mut s.editor, None));
+    rt.update(|s, _| crate::editor::language::tools::show_actions(&mut s.editor));
     answered(&mut rt);
     assert!(rt.find(view::PICK).is_some());
     assert_eq!(hint(&rt), None, "the list is there");

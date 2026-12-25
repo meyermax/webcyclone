@@ -1,0 +1,350 @@
+//! The menus of the title bar (U24, docs/decisions/0191): the one of the gear at its right, with what the program is set
+//! up with, and the one of the right button, about how the person marks the project. An item with a command is there only
+//! while the command is, with its keys from the keymap.
+
+use std::path::{Path, PathBuf};
+
+use rune::{Align, El, FileDialogOptions, FileDialogResult, Key, KeyEvent, Side, Tx};
+use rust_i18n::t;
+use webcyclone_core::api::{
+    commands::Command,
+    manifest::Contribution,
+    settings::Setting,
+    values::{Value, ValueKind},
+};
+
+use crate::{
+    editor::{code_view::settings, kinds::picture},
+    menus::{
+        model::{Item, Line, Place},
+        view::{self, Names, Whose},
+    },
+    palettes,
+    settings_window::{self, Page},
+    switcher::mark::{Mark, NAMES},
+    tool_windows::shown_keys,
+    window::{Scene, State},
+};
+
+/// Whether the bar takes the color of the project.
+pub const GRADIENT_SETTING: &str = "ui.project-gradient";
+
+/// The buttons at the right of the bar.
+pub const SEARCH_ID: &str = "title-bar-search";
+pub const GEAR_ID: &str = "title-bar-settings";
+/// The open menu and the submenu in it.
+pub const MENU: &str = "title-menu";
+pub const SUBMENU: &str = "title-menu-more";
+
+/// The key of an item by its name: the command, or one of the names below.
+pub fn item_key(name: &str) -> String {
+    format!("title-menu-item-{name}")
+}
+
+/// The key of the line that opens a submenu.
+pub fn submenu_key(name: &str) -> String {
+    format!("title-menu-theme-{name}")
+}
+
+const WIDTH: f32 = 240.;
+
+/// The names of the items that are no commands.
+pub const KEYMAP: &str = "keymap";
+pub const SET_ICON: &str = "set-icon";
+pub const REMOVE_ICON: &str = "remove-icon";
+pub const GRADIENT: &str = "gradient";
+/// The submenu of the colors, and what stands before the name of one; without a name it is the color of the name.
+pub const COLORS: &str = "colors";
+const COLOR: &str = "color-";
+
+/// The name of the item of a color; `None`: of the one the name of the project gives.
+pub fn color_item(color: Option<&str>) -> String {
+    format!("{COLOR}{}", color.unwrap_or_default())
+}
+
+/// A menu while it is open.
+pub(crate) struct Opened {
+    menu: view::Open,
+    spot: Spot,
+    /// What had the focus: it gets it back.
+    return_to: Option<String>,
+}
+
+/// Where it hangs.
+#[derive(Clone, Copy)]
+enum Spot {
+    /// Where the pointer was, in the points of the window.
+    At(f32, f32),
+    UnderTheGear,
+}
+
+const WHOSE: Whose = Whose {
+    open: |s| s.shell.title_menu.as_mut().map(|open| &mut open.menu),
+    choose,
+    close,
+    is_modal: true,
+};
+
+/// The setting, for the plugin `ui`.
+pub fn contributions() -> impl Iterator<Item = Contribution> {
+    let setting = Setting {
+        key: GRADIENT_SETTING.into(),
+        kind: ValueKind::Boolean,
+        default: Value::Boolean(false),
+        description_key: "settings.project_gradient".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    [setting.into()].into_iter()
+}
+
+/// The item of a command; `None`: nobody has it.
+fn command(s: &State, id: &str, title: Option<String>) -> Option<Line> {
+    let project = s.project.as_ref()?;
+    let entry = project.registry.find::<Command>(id)?;
+    let title = title.unwrap_or_else(|| {
+        let (plugin, key) = (entry.plugin.as_str(), &entry.value.title_key);
+        project.registry.text(plugin, key, &rust_i18n::locale())
+    });
+    let keymap = project.keymap.keymap();
+    Some(Line::Item(Item {
+        keys: keymap.shortcuts(id).first().map(shown_keys),
+        ..Item::new(id, title)
+    }))
+}
+
+/// What the gear shows.
+fn of_the_gear(s: &State) -> Vec<Line> {
+    let of_the_program = [
+        command(
+            s,
+            crate::plugin::OPEN_SETTINGS,
+            Some(t!("menu.settings").into_owned()),
+        ),
+        command(s, "plugins.toggle", None),
+    ];
+    let of_the_person = [
+        command(s, crate::schemes::QUICK_SWITCH, None),
+        Page::KEYMAP
+            .title()
+            .map(|title| Line::Item(Item::new(KEYMAP, title))),
+    ];
+    let mut lines: Vec<Line> = of_the_program.into_iter().flatten().collect();
+    lines.push(Line::Separator);
+    lines.extend(of_the_person.into_iter().flatten());
+    lines
+}
+
+/// What the right button shows.
+fn of_the_project(s: &State) -> Option<Vec<Line>> {
+    let mark = s.projects.program.as_ref()?.mark_of(&root(s)?);
+    let color = |color: Option<&'static str>, title: String| {
+        Line::Item(Item {
+            is_checked: Some(mark.color == color),
+            ..Item::new(color_item(color), title)
+        })
+    };
+    let mut colors = vec![
+        color(None, t!("title_menu.color_of_the_name").into_owned()),
+        Line::Separator,
+    ];
+    colors.extend(NAMES.map(|name| color(Some(name), title_of(name))));
+    let mut lines = vec![
+        Line::Submenu {
+            name: COLORS.into(),
+            title: t!("title_menu.colors").into_owned(),
+            lines: colors,
+        },
+        Line::Item(Item::new(SET_ICON, t!("title_menu.set_icon"))),
+    ];
+    if mark.picture.is_some() {
+        let remove = Item::new(REMOVE_ICON, t!("title_menu.remove_icon"));
+        lines.push(Line::Item(remove));
+    }
+    lines.extend([
+        Line::Separator,
+        Line::Item(Item {
+            is_checked: Some(has_gradient(s)),
+            ..Item::new(GRADIENT, t!("title_menu.gradient"))
+        }),
+    ]);
+    Some(lines)
+}
+
+fn title_of(color: &str) -> String {
+    let title = match color {
+        "red" => t!("title_menu.color.red"),
+        "orange" => t!("title_menu.color.orange"),
+        "ochre" => t!("title_menu.color.ochre"),
+        "green" => t!("title_menu.color.green"),
+        "sea-green" => t!("title_menu.color.sea_green"),
+        "teal" => t!("title_menu.color.teal"),
+        "blue" => t!("title_menu.color.blue"),
+        "indigo" => t!("title_menu.color.indigo"),
+        "purple" => t!("title_menu.color.purple"),
+        "magenta" => t!("title_menu.color.magenta"),
+        other => other.into(),
+    };
+    title.into_owned()
+}
+
+/// Whether the person wants the color of the project in the bar.
+pub(super) fn has_gradient(s: &State) -> bool {
+    let project = s.project.as_ref();
+    project.is_some_and(|project| settings::is_on(&project.settings, GRADIENT_SETTING))
+}
+
+/// The root the marks of the project of the window are kept by.
+fn root(s: &State) -> Option<PathBuf> {
+    let paths = &s.project.as_ref()?.paths;
+    Some(paths.real_root().unwrap_or(paths.root()).to_owned())
+}
+
+fn open(s: &mut State, lines: Vec<Line>, spot: Spot, tx: &mut Tx) {
+    // One that is open gives its place, and what had the focus before it.
+    let before = s.shell.title_menu.take();
+    let return_to = match before {
+        Some(open) => open.return_to,
+        None => tx.focused().map(str::to_owned),
+    };
+    let menu = view::Open::new(lines, Place::default());
+    s.shell.title_menu = menu.map(|menu| Opened {
+        menu,
+        spot,
+        return_to,
+    });
+}
+
+/// A press on the gear.
+pub(super) fn gear(s: &mut State, tx: &mut Tx) {
+    let lines = of_the_gear(s);
+    open(s, lines, Spot::UnderTheGear, tx);
+}
+
+/// The right button on the bar or on the button of the project.
+pub(super) fn about_the_project(s: &mut State, (x, y): (f32, f32), tx: &mut Tx) {
+    if let Some(lines) = of_the_project(s) {
+        open(s, lines, Spot::At(x, y), tx);
+    }
+}
+
+fn close(s: &mut State, tx: &mut Tx) {
+    let closed = s.shell.title_menu.take();
+    if let Some(key) = closed.and_then(|open| open.return_to) {
+        tx.return_focus(key, false);
+    }
+}
+
+/// An item was chosen: the menu closes, then what the item says is done.
+fn choose(s: &mut State, name: &str, tx: &mut Tx) {
+    close(s, tx);
+    match name {
+        KEYMAP => settings_window::open_at(s, Page::KEYMAP, tx),
+        SET_ICON => ask_for_a_picture(tx),
+        REMOVE_ICON => mark(s, |mark| mark.picture = None),
+        GRADIENT => settings::set(s, GRADIENT_SETTING, Value::Boolean(!has_gradient(s))),
+        name => match name.strip_prefix(COLOR) {
+            Some(color) => mark(s, |mark| mark.color = Mark::color_named(color)),
+            None => {
+                crate::editor::take_focus(&mut s.editor);
+                let context = palettes::place_keys(s, tx);
+                palettes::run_bound(s, name, &context, tx);
+            }
+        },
+    }
+}
+
+/// Changes how the project of the window is marked.
+fn mark(s: &mut State, change: impl FnOnce(&mut Mark)) {
+    let Some((program, root)) = s.projects.program.clone().zip(root(s)) else {
+        return;
+    };
+    let mut mark = program.mark_of(&root);
+    change(&mut mark);
+    program.mark(&root, mark);
+}
+
+/// Asks the system for the file of the picture.
+fn ask_for_a_picture(tx: &mut Tx) {
+    let title = t!("title_menu.set_icon").into_owned();
+    let options = FileDialogOptions {
+        title: title.clone(),
+        filters: vec![(title, picture::EXTENSIONS.map(str::to_owned).into())],
+        ..FileDialogOptions::default()
+    };
+    tx.open_file(options, |s: &mut State, chosen: FileDialogResult, _| {
+        if let Ok(Some(file)) = chosen {
+            chose(s, &file);
+        }
+    });
+}
+
+fn chose(s: &mut State, file: &Path) {
+    // The same file may have another picture by now.
+    s.switcher.pictures.forget(file);
+    mark(s, |mark| mark.picture = Some(file.to_owned()));
+}
+
+/// The open menu, over the window.
+pub(super) fn overlay(s: &State) -> Option<El> {
+    let open = s.shell.title_menu.as_ref()?;
+    let names = Names {
+        menu: MENU.into(),
+        submenu: SUBMENU.into(),
+        item: item_key(""),
+        theme: submenu_key(""),
+    };
+    let label = match open.spot {
+        Spot::At(..) => t!("title_menu.project"),
+        Spot::UnderTheGear => t!("title_menu.gear"),
+    };
+    let placed = |menu: El| {
+        let menu = menu
+            .label(label.into_owned())
+            .focusable(true)
+            .autofocus()
+            .no_focus_ring()
+            .modal_tx(true, close)
+            .on_key(key);
+        match open.spot {
+            Spot::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
+            Spot::UnderTheGear => menu.anchored(GEAR_ID, Side::Bottom, Align::End, 4.),
+        }
+    };
+    let mut menus = view::overlay(&open.menu, &names, WIDTH, WHOSE, &s.look, placed).into_iter();
+    // A press in a submenu is one in the menu, which takes every other one: the submenus are inside it.
+    Some(menus.next()?.children(menus))
+}
+
+/// The keys of the menu; what is typed is not for the text behind it either.
+fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    let is_typed = matches!(event.key, Key::Text(_)) && !event.mods.cmd && !event.mods.ctrl;
+    view::key(s, event, WHOSE, tx) || is_typed
+}
+
+/// The lines of the open menu, for the tests.
+#[cfg(test)]
+pub(crate) fn lines(s: &State) -> Option<&[Line]> {
+    Some(s.shell.title_menu.as_ref()?.menu.lines())
+}
+
+/// The scenes of the menus.
+pub const SCENES: &[Scene] = &[
+    ("u24-title-bar-gear", |s| {
+        let lines = of_the_gear(s);
+        scene(s, lines, Spot::UnderTheGear);
+    }),
+    ("u24-title-bar-project", |s| {
+        let lines = of_the_project(s).unwrap_or_default();
+        scene(s, lines, Spot::At(120., 20.));
+    }),
+];
+
+fn scene(s: &mut State, lines: Vec<Line>, spot: Spot) {
+    let menu = view::Open::new(lines, Place::default());
+    s.shell.title_menu = menu.map(|menu| Opened {
+        menu,
+        spot,
+        return_to: None,
+    });
+}

@@ -110,6 +110,25 @@ interface languages {
     /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
     /// `locate` with `implementation`.
     line-marks,
+    /// The uses of a name in its document. Built-in plugins only, in a `language-server` too: the client of the servers
+    /// asks every server that knows them.
+    document-highlights,
+    /// The places that a completion leaves to fill in. Built-in plugins only, as `document-highlights`.
+    completion-stops,
+    /// The names of parameters and the types that the editor may show between the words. Built-in plugins only, as
+    /// `document-highlights`.
+    inlay-hints,
+    /// Who calls a function and whom it calls. Built-in plugins only, as `document-highlights`.
+    call-hierarchy,
+    /// What a type inherits from and what inherits from it. Built-in plugins only, as `document-highlights`.
+    type-hierarchy,
+    /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
+    /// `document-highlights`.
+    code-action-previews,
+    /// The members of the types of a document, also the inherited ones. Built-in plugins only, as `document-highlights`.
+    members,
+    /// The code behind a name whose declaration has none. Built-in plugins only, as `document-highlights`.
+    source-definitions,
   }
 
   /// What the user asks about.

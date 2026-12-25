@@ -26,12 +26,19 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 
-use crate::{Lsp, conversation::range, sync};
+use crate::{
+    Lsp, State,
+    conversation::{Told, range, settings, wake},
+    imports::Imports,
+    sync,
+};
 
 /// How many directories are looked through for `tsconfig.json`: the cost of a big project is bounded.
 const MOST_DIRECTORIES: usize = 5_000;
 /// What a search adds at once (at most 1000, `search.add`).
 const PORTION: usize = 200;
+/// The directory in the options of a search that stands for the libraries, wherever they are.
+const LIBRARIES: &str = "node_modules";
 
 /// The reserved words of JavaScript and TypeScript: not a name of a binding.
 const KEYWORDS: [&str; 46] = [
@@ -82,6 +89,12 @@ const KEYWORDS: [&str; 46] = [
     "public",
     "await",
 ];
+
+/// Whether an action is its edits and nothing more.
+fn is_only_edits(action: &Value) -> bool {
+    let has = |part: &str| action.get(part).is_some_and(|part| !part.is_null());
+    has("edit") && !has("command")
+}
 
 /// How many answers to `code-actions` are remembered: the editor asks by itself about the unknown names while a person
 /// looks at a list (N24, docs/decisions/0183).
@@ -185,15 +198,7 @@ impl Lsp {
             self.server(true).await?;
             return Ok(None);
         }
-        let cached = self.state().projects.clone();
-        let projects = match cached {
-            Some(projects) => projects,
-            None => {
-                let projects = self.walk().await;
-                self.state().projects = Some(projects.clone());
-                projects
-            }
-        };
+        let projects = self.projects().await;
         let is_open = !self
             .host
             .documents
@@ -250,6 +255,33 @@ impl Lsp {
             held.paths.push(path.clone());
         }
         Ok(Some(held))
+    }
+
+    /// Whether the server has every project of TypeScript there is here, without a question that loads them
+    /// ([`Self::load_projects`]): only then the usages it names are all of them. Without a configuration it knows the
+    /// open files only.
+    pub(crate) async fn knows_every_project(&self) -> bool {
+        let configs = self.projects().await.configs;
+        let owner = |path: &str| {
+            let above = configs.iter().filter(|config| is_inside(path, config));
+            above.max_by_key(|config| config.len())
+        };
+        let state = self.state();
+        let is_loaded = |config| state.sent.keys().any(|path| owner(path) == Some(config));
+        !configs.is_empty() && configs.iter().all(is_loaded)
+    }
+
+    /// The configurations of the project, looked for once.
+    pub(crate) async fn projects(&self) -> Projects {
+        let cached = self.state().projects.clone();
+        match cached {
+            Some(projects) => projects,
+            None => {
+                let projects = self.walk().await;
+                self.state().projects = Some(projects.clone());
+                projects
+            }
+        }
     }
 
     /// A configuration came or went: the projects are looked for again.
@@ -340,10 +372,15 @@ impl Lsp {
                 params
             })
             .await?;
+        Ok(self.locations(&answer))
+    }
+
+    /// The places of an answer.
+    pub(crate) fn locations(&self, answer: &Value) -> Vec<Location> {
         let state = self.state();
-        let found = match &answer {
+        let found = match answer {
             Value::Array(found) => found.iter().collect(),
-            Value::Object(_) => vec![&answer],
+            Value::Object(_) => vec![answer],
             _ => Vec::new(),
         };
         let locations = found.into_iter().filter_map(|found| {
@@ -357,7 +394,7 @@ impl Lsp {
                 range: range(range_of)?,
             })
         });
-        Ok(locations.collect())
+        locations.collect()
     }
 
     pub(crate) async fn prepare_rename_at(
@@ -497,15 +534,20 @@ impl Lsp {
                 })
             })
             .await?;
-        let found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        let mut found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        if kind.is_none_or(|kind| kind == CodeActionKind::QuickFix) {
+            found.extend(self.own_fixes(&document, at));
+        }
         Ok(self.state().actions.keep(found, versions))
     }
 
-    pub(crate) async fn resolve_action(
+    /// An action of the last answers by its `data`, with its edits if the server can tell them, and the versions of the
+    /// documents they are of. Nothing is done.
+    async fn known_action(
         &self,
-        document: Document,
-        data: String,
-    ) -> Result<Vec<DocumentEdits>, ApiError> {
+        document: &Document,
+        data: &str,
+    ) -> Result<(Value, BTreeMap<String, u32>), ApiError> {
         let data = data
             .split_once(':')
             .and_then(|(number, index)| {
@@ -523,14 +565,45 @@ impl Lsp {
             && action.get("data").is_some()
         {
             action = self
-                .ask(Some(&document), "codeAction/resolve", |_| action.clone())
+                .ask(Some(document), "codeAction/resolve", |_| action.clone())
                 .await?;
         }
+        Ok((action, versions))
+    }
+
+    fn edits_of_action(
+        &self,
+        action: &Value,
+        versions: &BTreeMap<String, u32>,
+    ) -> Result<Vec<DocumentEdits>, ApiError> {
         let edits = match action.get("edit") {
-            Some(edit) => self.document_edits(edit, Some(&versions)),
+            Some(edit) => self.document_edits(edit, Some(versions)),
             None => Ok(Vec::new()),
         };
-        let edits = edits.map_err(|reason| answer_error("code action", &reason))?;
+        edits.map_err(|reason| answer_error("code action", &reason))
+    }
+
+    /// What an action would change (docs/decisions/0194). A command of the server says its edits only when it runs, so an
+    /// action with one has no preview.
+    pub(crate) async fn preview_of_action(
+        &self,
+        document: Document,
+        data: String,
+    ) -> Result<Option<Vec<DocumentEdits>>, ApiError> {
+        let (action, versions) = self.known_action(&document, &data).await?;
+        if !is_only_edits(&action) {
+            return Ok(None);
+        }
+        self.edits_of_action(&action, &versions).map(Some)
+    }
+
+    pub(crate) async fn resolve_action(
+        &self,
+        document: Document,
+        data: String,
+    ) -> Result<Vec<DocumentEdits>, ApiError> {
+        let (action, versions) = self.known_action(&document, &data).await?;
+        let edits = self.edits_of_action(&action, &versions)?;
         // A command runs at the server, which applies its edits with `workspace/applyEdit`.
         let command = match &action["command"] {
             Value::String(command) => {
@@ -547,23 +620,32 @@ impl Lsp {
         Ok(edits)
     }
 
-    /// The formatting of the server, of the whole document only (ED-6): a range is not this stage's.
+    /// The formatting of the server, of the whole document or of a part of it (ED-6, N21).
     pub(crate) async fn format_of(
         &self,
         document: Document,
         part: Option<Range>,
     ) -> Result<Option<Vec<TextEdit>>, ApiError> {
-        if part.is_some() {
+        // Somebody else may be able to: the answer is not that there is nothing to change.
+        if part.is_some() && !self.can("documentRangeFormattingProvider") {
             return Ok(None);
         }
+        let method = match part {
+            Some(_) => "textDocument/rangeFormatting",
+            None => "textDocument/formatting",
+        };
         let path = document.path.clone();
         let indentation = document.indentation;
         let answer = self
-            .ask(Some(&document), "textDocument/formatting", |state| {
-                json!({
+            .ask(Some(&document), method, |state| {
+                let mut params = json!({
                     "textDocument": {"uri": state.uri(&path)},
                     "options": {"tabSize": indentation.size, "insertSpaces": !indentation.tabs},
-                })
+                });
+                if let Some(part) = part {
+                    params["range"] = sync::range(part);
+                }
+                params
             })
             .await?;
         let edits = answer.as_array().map(Vec::as_slice).unwrap_or_default();
@@ -594,12 +676,44 @@ impl Lsp {
         Ok(symbols)
     }
 
-    /// The symbols of the project for Search Everywhere: in portions, as long as more are needed.
+    /// Waits until no other search for symbols goes on. The server takes the setting for the libraries when it answers,
+    /// not when it is asked, and the files held for one search would be closed under another.
+    async fn turn_of_symbols(&self) -> Turn<'_> {
+        poll_fn(|cx| {
+            let mut state = self.state();
+            if state.looks_for_symbols {
+                state.symbol_wakers.push(cx.waker().clone());
+                return Poll::Pending;
+            }
+            state.looks_for_symbols = true;
+            Poll::Ready(Turn(self))
+        })
+        .await
+    }
+
+    /// Tells the server whether the symbols of the libraries are looked for too.
+    fn look_in_libraries(&self, with_libraries: bool) {
+        let told = Told {
+            indentation: self.current_indentation(),
+            imports: Imports::of(&self.host),
+            with_libraries,
+        };
+        let mut state = self.state();
+        if state.ready.is_some() && state.looks_in_libraries() != with_libraries {
+            state.tell(told);
+        }
+    }
+
+    /// The symbols of the project for Search Everywhere: in portions, as long as more are needed. With the directory
+    /// `node_modules` in the options they are the ones of the libraries instead, as with the files (NV-59).
     async fn search_symbols(&self, query: SearchQuery) -> Result<(), ApiError> {
+        let _turn = self.turn_of_symbols().await;
         // Not a project of the server, or no server to start: nothing to find, nothing to tell.
         let Ok(Some(_held)) = self.load_projects().await else {
             return Ok(());
         };
+        let of_libraries = query.options.directory.as_deref() == Some(LIBRARIES);
+        self.look_in_libraries(of_libraries);
         let text = query.text.trim().to_owned();
         let answer = self
             .ask(None, "workspace/symbol", |_| json!({"query": text}))
@@ -608,34 +722,34 @@ impl Lsp {
         let results: Vec<SearchResult> = {
             let state = self.state();
             let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
-            let results = found
-                .iter()
-                .take(limit)
-                .enumerate()
-                .filter_map(|(index, symbol)| {
-                    let name = symbol["name"].as_str()?.to_owned();
-                    let location = &symbol["location"];
-                    let path = state.api_path(location["uri"].as_str()?)?;
-                    let range = range(&location["range"])?;
-                    let container = symbol["containerName"]
-                        .as_str()
-                        .filter(|name| !name.is_empty());
-                    let detail = match container {
-                        Some(container) => format!("{container} · {path}"),
-                        None => path.clone(),
-                    };
-                    let kind = symbol_kind(symbol["kind"].as_u64().unwrap_or(0));
-                    Some(SearchResult {
-                        matches: matches(&name, &text),
-                        label: name,
-                        detail: Some(detail),
-                        icon: Some(Icon::Symbol(kind)),
-                        // The order of the server.
-                        rank: -i32::try_from(index).unwrap_or(i32::MAX),
-                        target: SearchTarget::Location(Location { path, range }),
-                    })
-                });
-            results.collect()
+            let results = found.iter().enumerate().filter_map(|(index, symbol)| {
+                let name = symbol["name"].as_str()?.to_owned();
+                let location = &symbol["location"];
+                let path = state.api_path(location["uri"].as_str()?)?;
+                // The server gives the ones of the project with them.
+                if of_libraries && !is_of_a_library(&path) {
+                    return None;
+                }
+                let range = range(&location["range"])?;
+                let container = symbol["containerName"]
+                    .as_str()
+                    .filter(|name| !name.is_empty());
+                let detail = match container {
+                    Some(container) => format!("{container} · {path}"),
+                    None => path.clone(),
+                };
+                let kind = symbol_kind(symbol["kind"].as_u64().unwrap_or(0));
+                Some(SearchResult {
+                    matches: matches(&name, &text),
+                    label: name,
+                    detail: Some(detail),
+                    icon: Some(Icon::Symbol(kind)),
+                    // The order of the server.
+                    rank: -i32::try_from(index).unwrap_or(i32::MAX),
+                    target: SearchTarget::Location(Location { path, range }),
+                })
+            });
+            results.take(limit).collect()
         };
         for portion in results.chunks(PORTION) {
             if !self.host.search.add(query.run, portion.to_vec())? {
@@ -646,10 +760,47 @@ impl Lsp {
     }
 }
 
+/// Whether a file is of a library: in a directory `node_modules`, or outside of the project, as the types of the
+/// language are when TypeScript is not in it.
+fn is_of_a_library(path: &str) -> bool {
+    std::path::Path::new(path).is_absolute() || path.split('/').any(|part| part == LIBRARIES)
+}
+
+/// The turn of a search for symbols.
+struct Turn<'a>(&'a Lsp);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.looks_for_symbols = false;
+        let wakers = std::mem::take(&mut state.symbol_wakers);
+        drop(state);
+        wake(wakers);
+    }
+}
+
+impl State {
+    /// Whether the server was told to look for symbols in the libraries.
+    pub(crate) fn looks_in_libraries(&self) -> bool {
+        self.told.as_ref().is_some_and(|told| told.with_libraries)
+    }
+
+    /// Gives the server its settings, unless it has them.
+    pub(crate) fn tell(&mut self, told: Told) {
+        if self.told.as_ref() == Some(&told) {
+            return;
+        }
+        let settings = settings(&told);
+        self.told = Some(told);
+        let settings = json!({"settings": settings});
+        self.notify("workspace/didChangeConfiguration", settings);
+    }
+}
+
 /// The configurations of the project and the source files, nearer to the root first.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Projects {
-    configs: Vec<String>,
+    pub(crate) configs: Vec<String>,
     sources: Vec<String>,
 }
 
@@ -828,7 +979,7 @@ fn matches(name: &str, query: &str) -> Vec<Span> {
 }
 
 /// Whether a path of the project is in a directory of it; the root is the empty path.
-fn is_inside(path: &str, directory: &str) -> bool {
+pub(crate) fn is_inside(path: &str, directory: &str) -> bool {
     directory.is_empty()
         || path
             .strip_prefix(directory)

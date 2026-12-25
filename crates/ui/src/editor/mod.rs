@@ -39,9 +39,11 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+mod autosave;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
+pub mod clicks;
 pub mod code;
 pub mod find;
 mod flash;
@@ -51,6 +53,7 @@ pub mod guides;
 pub mod history;
 pub mod language;
 mod on_disk;
+pub(crate) mod own_files;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
@@ -61,7 +64,8 @@ pub mod text;
 pub mod typing;
 pub(crate) mod view;
 pub mod views;
-mod words;
+pub mod visits;
+pub(crate) mod words;
 
 // What the editors are put together from, and the parts that add to them (docs/decisions/0175).
 mod bar;
@@ -93,20 +97,35 @@ pub mod structure;
 // --- The part `kinds`.
 
 pub mod kinds;
+pub mod refactor;
+pub mod syntax;
 
 // --- The part `menu`.
 
 pub mod menu;
 
+// --- The part `problems`.
+
+pub mod problems;
+
 // --- The part `splits`.
 
 pub mod splits;
+pub mod status;
 
 // --- The part `tabs`.
 
 // --- The part `source`.
 
 pub mod source;
+
+// --- The part `bookmarks`.
+
+pub mod bookmarks;
+
+// --- The part `todo`.
+
+pub mod todo;
 
 #[cfg(test)]
 mod tests;
@@ -136,6 +155,10 @@ pub struct Editor {
     pub tabs: Vec<Tab>,
     /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
     pub views: Vec<views::ViewTab>,
+    /// How many tabs of views the plugins asked for.
+    asked_for_views: u64,
+    /// Who waits for tabs that have just opened (U49).
+    visits: Vec<(visits::Visited, visits::Visit)>,
     /// The id of the tab in front: of a document or of a view.
     pub front: Option<u64>,
     /// What the parts of the editors keep for the window ([`parts`]).
@@ -178,7 +201,7 @@ pub struct Editor {
     /// The changes of several files that Undo in one of them takes back in all (RS-13).
     groups: groups::Groups,
     /// What the person is asked about before it goes to the Trash (`files::question`).
-    deleting: Option<files::Found>,
+    deleting: Vec<files::Found>,
     link: Option<Link>,
 }
 
@@ -244,6 +267,10 @@ enum News {
         name: String,
         trashed: Result<(), Option<ApiError>>,
     },
+    /// What went to the Trash together, for the undo (U34).
+    Deleted(Vec<files::deleted::Deleted>),
+    /// What was copied into the project from other places (U33).
+    Made(Vec<String>),
     /// A closed document of the history did not open again.
     NotOpened {
         target: history::places::Place,
@@ -252,12 +279,33 @@ enum News {
     },
     /// Closed files of Recent Files that are not on the disk any more.
     Gone(Vec<String>),
+    /// Whether the disk lets the files of a dialog go to `to` (N17); the error is what the dialog says.
+    MayGo {
+        to: String,
+        result: Result<(), String>,
+    },
+    /// The directories that go on from what is typed in the dialog Move (N17).
+    Directories { typed: String, found: Vec<String> },
+    /// What the disk says of the answer of a dialog of the refactorings (N50).
+    Looked {
+        question: u64,
+        result: Result<(), String>,
+    },
+    /// The types that a refactoring asked for (N47).
+    Types {
+        question: u64,
+        types: refactor::server_types::Types,
+    },
+    /// An undo took a move of a file back: what was `from` is `to` again (N17).
+    MovedBack { from: String, to: String },
     /// The base of a document, the answer to a question of the tab ([`changes`]).
     Base {
         tab: u64,
         question: u64,
         base: Option<Arc<webcyclone_core::line_changes::Base>>,
     },
+    /// What somebody waits for is open (U49).
+    Visited(visits::Visited, visits::Visit),
     /// The time of a pause in the typing passed.
     Paused { tab: u64, question: u64 },
     /// The groups of changed lines of a version of the text.
@@ -278,9 +326,18 @@ impl News {
             | Self::Base { tab, .. }
             | Self::Paused { tab, .. }
             | Self::Compared { tab, .. } => Some(tab),
-            Self::Locked { .. } | Self::Trashed { .. } | Self::NotOpened { .. } | Self::Gone(_) => {
-                None
-            }
+            Self::Locked { .. }
+            | Self::Trashed { .. }
+            | Self::Deleted(_)
+            | Self::Made(_)
+            | Self::NotOpened { .. }
+            | Self::Gone(_)
+            | Self::MayGo { .. }
+            | Self::Directories { .. }
+            | Self::Looked { .. }
+            | Self::Types { .. }
+            | Self::Visited(..)
+            | Self::MovedBack { .. } => None,
         }
     }
 }
@@ -289,7 +346,8 @@ impl Editor {
     pub fn of(project: &Project, view_tabs: views::ViewRequests, bell: &Bell) -> Self {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
-        let history = Rc::<RefCell<history::History>>::default();
+        let bookmarks = project.bookmarks.bookmarks.clone();
+        let history = Rc::new(RefCell::new(history::History::with(bookmarks)));
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),
@@ -341,6 +399,8 @@ impl Editor {
             ..Self::default()
         };
         editor.parts.kinds.open_outside = project.open_file.clone();
+        crate::scratches::are_own(&mut editor, project.user.as_ref());
+        crate::file_templates::are_own(&mut editor, project.user.as_ref());
         editor
     }
 
@@ -441,6 +501,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= language::tick(&mut s.editor, now);
     changed |= views::poll(s, now, tx);
+    visits::settle(&mut s.editor);
     changed |= parts::poll(s, now, tx);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
@@ -449,6 +510,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= was_shown || s.editor.language.is_shown();
     }
     changed |= changes::poll(&mut s.editor, vcs_news);
+    autosave::tick(&mut s.editor, now, tx);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     changed |= splits::view::tick(&mut s.editor, tx);
@@ -484,7 +546,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
     if bar.is_some_and(|bar| bar.field.focused) && language::is_command(command) {
         return Done::Did(Ok(()));
     }
-    if s.editor.front().is_some() && language::run(&mut s.editor, command) {
+    if language::link::run(s, command, tx)
+        || language::documentation::window::run(s, command)
+        || s.editor.front().is_some() && language::run(&mut s.editor, command)
+    {
         return Done::Did(Ok(()));
     }
     let editor = &mut s.editor;
@@ -576,8 +641,31 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             files::tabs::follow_the_move(editor, &from, &to);
             let _ = answer.try_send(Ok(()));
         }
+        Request::Refactor { asked, answer } => {
+            refactor::asked::open(editor, asked);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Refactored {
+            change,
+            done,
+            joins,
+            answer,
+        } => {
+            let refactor::plan::Done {
+                on_disk,
+                in_editors,
+            } = done;
+            let groups = &mut editor.groups;
+            groups.moved(&change.from, &change.to, on_disk, in_editors, joins);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Made { name, answer } => {
+            editor.groups.made(vec![name]);
+            let _ = answer.try_send(Ok(()));
+        }
         Request::AskToDelete { found, answer } => {
-            editor.deleting = Some(found);
+            editor.deleting = found;
+            editor.groups.keeps_what_was_made();
             let _ = answer.try_send(Ok(()));
         }
         Request::Command {
@@ -589,7 +677,7 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
 }
 
 /// A tab for a file read in the background; the one it has if it has one already.
-pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
+pub fn open(editor: &mut Editor, mut opened: requests::Opened) -> u64 {
     if let Some(tab) = editor.named(&opened.name) {
         return tab.id;
     }
@@ -598,8 +686,10 @@ pub fn open(editor: &mut Editor, opened: requests::Opened) -> u64 {
     let language = kinds::types::language_of(editor, &opened.name);
     let link = editor.link.as_ref();
     let version = link.map_or(1, |link| link.store.next_version());
+    let properties = source::saving::opened(editor, &mut opened);
     let indentation = kinds::settings::indentation_of(editor, opened.indents);
-    let tab = Tab::new(id, opened, language, indentation, version);
+    let mut tab = Tab::new(id, opened, language, indentation, version);
+    source::saving::remember(&mut tab, properties);
     if let Some(link) = &editor.link {
         tab.publish(&link.store);
         link.told
@@ -656,6 +746,11 @@ fn follow_the_front(editor: &mut Editor) -> bool {
             typed = tab.typed(change);
         }
         told.document_event(&tab.language, event);
+        // A text that is as the disk has it was read again, not changed by the person.
+        if tab.is_modified() {
+            let place = history::places::Place::new(tab.name.as_str(), caret_of(tab));
+            told.history.borrow_mut().changed(place);
+        }
     }
     if let Some(active) = tab.selection(&store) {
         told.document_event(&tab.language, DocumentEvent::SelectionChanged(active));
@@ -734,6 +829,7 @@ fn autosaves(editor: &Editor) -> bool {
 
 /// Writes the text of a tab in the background, if it has changes; `answer` hears when it is on the disk.
 pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
+    source::saving::clean(editor, id);
     let Some(tab) = editor.tabs.iter_mut().find(|tab| tab.id == id) else {
         if let Some(answer) = answer {
             let _ = answer.try_send(Ok(()));
@@ -771,6 +867,7 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     tab.saving = true;
     let text = tab.snapshot.clone();
     let bytes = tab.bytes();
+    tab.format.goes_to_the_disk();
     let hash = disk::hash(&bytes);
     tab.writing = Some(hash);
     let known = tab.on_disk.known();
@@ -917,6 +1014,14 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             }
             true
         }
+        News::Made(names) => {
+            editor.groups.made(names);
+            false
+        }
+        News::Deleted(all) => {
+            editor.groups.deleted(all);
+            false
+        }
         News::NotOpened {
             target,
             before,
@@ -930,6 +1035,30 @@ fn take_news(s: &mut State, mut news: News) -> bool {
                 editor.history.borrow_mut().forget(path);
             }
             crate::palettes::forget_files(s, &paths)
+        }
+        News::MayGo { to, result } => {
+            refactor::asked::heard(editor, &to, result);
+            true
+        }
+        News::Directories { typed, found } => {
+            refactor::asked::offer(editor, &typed, found);
+            true
+        }
+        News::Looked { question, result } => {
+            refactor::form::looked(editor, question, result);
+            true
+        }
+        News::Types { question, types } => {
+            refactor::server_types::heard(editor, question, &types);
+            true
+        }
+        News::Visited(visited, visit) => {
+            editor.visits.push((visited, visit));
+            false
+        }
+        News::MovedBack { from, to } => {
+            files::tabs::follow_the_move(editor, &from, &to);
+            true
         }
         News::Base {
             tab,
@@ -996,8 +1125,10 @@ fn written_tab(
 /// What a tab learns of its file from a look at the disk.
 fn learn(tab: &mut Tab, now: Now) {
     match now {
-        Now::Same => {}
+        // The disk has again what the tab knew: there is nothing to choose any more.
+        Now::Same => tab.conflict = None,
         Now::SameBytes(stamp) => {
+            tab.conflict = None;
             if let OnDisk::File { hash, .. } = tab.on_disk {
                 tab.on_disk = OnDisk::File { stamp, hash };
             }
@@ -1074,6 +1205,7 @@ fn disk_news(editor: &mut Editor, id: u64, known: Option<(Stamp, u64)>, now: Now
     }
     match now {
         Now::Changed(read) if !tab.is_modified() && tab.conflict.is_none() => {
+            told.history.borrow().from_the_disk(&tab.name);
             tab.take_from_disk(read);
             if let Some(event) = tab.follow(&store) {
                 told.document_event(&tab.language, event);
@@ -1103,7 +1235,7 @@ fn command_of_the_plugin(
     let front = editor.front;
     let result = match command {
         plugin::SAVE => match front {
-            Some(id) => return save_as_asked(editor, id, Some(answer)),
+            Some(id) => return source::saving::save_as_asked(editor, id, Some(answer)),
             None => Err(no_editor(command)),
         },
         plugin::SAVE_ALL => {
@@ -1111,7 +1243,7 @@ fn command_of_the_plugin(
             let mut answers = Vec::new();
             for id in ids {
                 let (one, answered) = async_channel::bounded(1);
-                save_as_asked(editor, id, Some(one));
+                source::saving::save_as_asked(editor, id, Some(one));
                 answers.push(answered);
             }
             return all_answers(editor, answers, answer);
@@ -1162,19 +1294,6 @@ fn command_of_the_plugin(
         },
     };
     let _ = answer.try_send(result);
-}
-
-/// Save and Save All: with the setting `editor.format-on-save` the document is formatted first (ED-6).
-fn save_as_asked(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
-    let formats = editor.link.as_ref().is_some_and(|link| {
-        let value = link.settings.get(language::FORMAT_ON_SAVE.into());
-        matches!(value, Ok(Value::Boolean(true)))
-    });
-    let has_changes = editor.tab(id).is_some_and(Tab::is_modified);
-    match formats && has_changes {
-        true => language::tools::format_and_save(editor, id, answer),
-        false => save(editor, id, answer),
-    }
 }
 
 /// Undo, Redo, Select All and the clipboard on the field of a tab, as its keys do them.
@@ -1231,10 +1350,15 @@ fn keep_changes(editor: &mut Editor, id: u64) {
                 stamp: read.stamp,
                 hash: read.hash,
             };
+            // Whether the text has to be saved is about what is on the disk now: it may be what the tab saved before.
+            tab.saved = Arc::from(read.file.text);
         }
         // The file cannot be read: the save writes the text over whatever it is.
         Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted { was: None },
         None => {}
+    }
+    if let Some((tab, link)) = editor.tab_and_link(id) {
+        tab.publish(&link.store);
     }
     editor.dirty = true;
 }
@@ -1266,9 +1390,9 @@ fn reload(editor: &mut Editor, id: u64) {
     tab.publish(&store);
 }
 
-/// Saves the documents with changes, if the person wants it: the window lost the focus (ED-5).
+/// Saves the documents with changes, if the person wants it: the window lost the focus, or the terminal got it (ED-5).
 pub fn save_all_by_itself(editor: &mut Editor) {
-    if autosaves(editor) {
+    if autosaves(editor) && autosave::on_switch(editor) {
         let ids: Vec<u64> = editor.tabs.iter().map(|tab| tab.id).collect();
         for id in ids {
             save(editor, id, None);

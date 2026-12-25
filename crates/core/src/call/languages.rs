@@ -6,6 +6,11 @@ use super::{Calls, Request, Started, running::Handle};
 use crate::{
     api::{
         BoxFuture, Handlers,
+        code_insight::{
+            CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, InlayHint, Member,
+            TabStop, TypeDirection, TypeMethod,
+        },
+        code_insight_handler::CodeInsightHandler,
         documents::{Document, DocumentEdits},
         errors::ApiError,
         language_handler::LanguageHandler,
@@ -60,17 +65,42 @@ impl Reply for CompletionList {
     }
 }
 
+/// A handler that the questions about a language go to.
+trait Answers: Send + Sync + 'static {
+    fn of(handlers: &Handlers) -> Option<&Self>;
+}
+
+impl Answers for dyn LanguageHandler {
+    fn of(handlers: &Handlers) -> Option<&Self> {
+        handlers.language_handler.as_deref()
+    }
+}
+
+impl Answers for dyn CodeInsightHandler {
+    fn of(handlers: &Handlers) -> Option<&Self> {
+        handlers.code_insight_handler.as_deref()
+    }
+}
+
 /// Asks a handler, possibly several times: one provider after another.
-type Ask<T> = Arc<
-    dyn for<'a> Fn(&'a dyn LanguageHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
-        + Send
-        + Sync,
->;
+type Ask<T, H = dyn LanguageHandler> =
+    Arc<dyn for<'a> Fn(&'a H, String) -> BoxFuture<'a, Result<T, ApiError>> + Send + Sync>;
 
 /// Makes a closure one that answers for any lifetime of the handler.
 fn ask<T, F>(ask: F) -> Ask<T>
 where
     F: for<'a> Fn(&'a dyn LanguageHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
+        + Send
+        + Sync
+        + 'static,
+{
+    Arc::new(ask)
+}
+
+/// The same for what only built-in plugins answer.
+fn ask_insight<T, F>(ask: F) -> Ask<T, dyn CodeInsightHandler>
+where
+    F: for<'a> Fn(&'a dyn CodeInsightHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
         + Send
         + Sync
         + 'static,
@@ -148,6 +178,23 @@ impl Calls {
             self.limits.suggestion,
             ask(move |handler, provider| {
                 handler.resolve_completion(provider, document.clone(), data.clone())
+            }),
+        )
+    }
+
+    /// The places to fill in of an item of the last answer of the provider.
+    pub fn tab_stops(
+        &self,
+        provider: &str,
+        document: &Document,
+        data: &str,
+    ) -> Result<Request<Vec<TabStop>>, ApiError> {
+        let (document, data) = (document.clone(), data.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.suggestion,
+            ask_insight(move |handler, provider| {
+                handler.tab_stops(provider, document.clone(), data.clone())
             }),
         )
     }
@@ -274,9 +321,9 @@ impl Calls {
         range: Range,
         kind: Option<CodeActionKind>,
     ) -> Result<Request<Vec<Answer<CodeAction>>>, ApiError> {
-        let providers = self.providers(&document.language, Feature::CodeActions);
+        let providers = self.providers_of(document, Feature::CodeActions);
         if providers.is_empty() {
-            return Err(no_provider(document, Feature::CodeActions));
+            return Err(self.no_provider(document, Feature::CodeActions));
         }
         let asked = document.clone();
         let ask = ask(move |handler, provider| {
@@ -304,6 +351,29 @@ impl Calls {
             self.limits.answer,
             ask(move |handler, provider| {
                 handler.resolve_code_action(provider, document.clone(), data.clone())
+            }),
+        )
+    }
+
+    /// What an action of the last answer of the provider would change: nothing is done. `None`: the provider cannot say it
+    /// of this action, or of any.
+    pub fn preview_code_action(
+        &self,
+        provider: &str,
+        document: &Document,
+        data: &str,
+    ) -> Result<Request<Option<Vec<DocumentEdits>>>, ApiError> {
+        let found = self.registry.find::<LanguageProvider>(provider);
+        let features = found.map(|entry| entry.value.features.clone());
+        if features.is_some_and(|it| !it.contains(&Feature::CodeActionPreviews)) {
+            return Ok(Request(Box::pin(std::future::ready(Ok(None)))));
+        }
+        let (document, data) = (document.clone(), data.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.preview_code_action(provider, document.clone(), data.clone())
             }),
         )
     }
@@ -386,6 +456,151 @@ impl Calls {
         })))
     }
 
+    /// The uses of the name at a position in its document.
+    pub fn highlights(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<Vec<Highlight>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::DocumentHighlights,
+            self.limits.suggestion,
+            ask_insight(move |handler, provider| handler.highlights(provider, place.clone())),
+        )
+    }
+
+    /// The names of parameters and the types that may be shown between the words of `lines`.
+    pub fn inlay_hints(
+        &self,
+        document: &Document,
+        lines: Range,
+    ) -> Result<Request<Option<Answer<Vec<InlayHint>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::InlayHints,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.inlay_hints(provider, asked.clone(), lines)
+            }),
+        )
+    }
+
+    /// What a tree of calls or of types starts with: the function or the type whose name is at a position. The provider that
+    /// answers is the one to ask for the levels.
+    pub fn prepare_hierarchy(
+        &self,
+        document: &Document,
+        position: Position,
+        hierarchy: Hierarchy,
+    ) -> Result<Request<Option<Answer<Vec<HierarchyItem>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            hierarchy.feature(),
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.prepare_hierarchy(provider, place.clone(), hierarchy)
+            }),
+        )
+    }
+
+    /// The next level of a tree of calls; `data` is the one of an item of the tree.
+    pub fn hierarchy_calls(
+        &self,
+        provider: &str,
+        data: &str,
+        direction: CallDirection,
+    ) -> Result<Request<Vec<HierarchyCall>>, ApiError> {
+        let data = data.to_owned();
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.calls(provider, data.clone(), direction)),
+        )
+    }
+
+    /// The next level of a tree of types; `data` is the one of an item of the tree.
+    pub fn hierarchy_types(
+        &self,
+        provider: &str,
+        data: &str,
+        direction: TypeDirection,
+    ) -> Result<Request<Vec<HierarchyItem>>, ApiError> {
+        let data = data.to_owned();
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.types(provider, data.clone(), direction)),
+        )
+    }
+
+    /// What a type of a tree of types does with a method; `data` is the one of an item of the tree.
+    pub fn hierarchy_method(
+        &self,
+        provider: &str,
+        data: &str,
+        name: &str,
+    ) -> Result<Request<TypeMethod>, ApiError> {
+        let (data, name) = (data.to_owned(), name.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.method(provider, data.clone(), name.clone())
+            }),
+        )
+    }
+
+    /// The members of the types of a document, with who may use them.
+    pub fn members(
+        &self,
+        document: &Document,
+    ) -> Result<Request<Option<Answer<Vec<Member>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::Members,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.members(provider, asked.clone())),
+        )
+    }
+
+    /// The members that the type whose name is at a position has from the types above it.
+    pub fn inherited_members(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<Vec<Member>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::Members,
+            self.limits.answer,
+            ask_insight(move |handler, provider| {
+                handler.inherited_members(provider, place.clone())
+            }),
+        )
+    }
+
+    /// Where the code of the name at a position is, when its declaration has none. No answer, and no provider with the
+    /// feature: [`Calls::locate`] with the declaration is what there is.
+    pub fn sources(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<Vec<Location>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::SourceDefinitions,
+            self.limits.answer,
+            ask_insight(move |handler, provider| handler.sources(provider, place.clone())),
+        )
+    }
+
     /// What the user reads of a provider: the text of its plugin in a language.
     pub fn provider_text(&self, provider: &str, message: &Message, locale: &str) -> String {
         self.refusal(provider, message, locale)
@@ -404,28 +619,48 @@ impl Calls {
         providers
     }
 
+    /// The same for a document: nobody is asked about one that is opened on its own ([`Calls::keep_alone`]).
+    fn providers_of(&self, document: &Document, feature: Feature) -> Vec<Found<LanguageProvider>> {
+        match self.is_alone(&document.path) {
+            true => Vec::new(),
+            false => self.providers(&document.language, feature),
+        }
+    }
+
+    fn no_provider(&self, document: &Document, feature: Feature) -> ApiError {
+        if self.is_alone(&document.path) {
+            return ErrorCode::LanguagesNoProvider.error(
+                format!("document {}", document.path),
+                "the file is opened on its own, without its project: no plugin works on it",
+                "a file of an open project",
+                "open the directory of its project",
+            );
+        }
+        no_provider(document, feature)
+    }
+
     /// Asks the providers until one has something to say. An error of one does not hide the next one.
-    fn ask_in_turn<T: Reply>(
+    fn ask_in_turn<T: Reply, H: Answers + ?Sized>(
         &self,
         document: &Document,
         feature: Feature,
         limit: Duration,
-        ask: Ask<T>,
+        ask: Ask<T, H>,
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
         self.ask_until(document, feature, limit, ask, AfterError::AskTheNext)
     }
 
-    fn ask_until<T: Reply>(
+    fn ask_until<T: Reply, H: Answers + ?Sized>(
         &self,
         document: &Document,
         feature: Feature,
         limit: Duration,
-        ask: Ask<T>,
+        ask: Ask<T, H>,
         after_error: AfterError,
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
-        let mut providers = self.providers(&document.language, feature).into_iter();
+        let mut providers = self.providers_of(document, feature).into_iter();
         let Some(first) = providers.next() else {
-            return Err(no_provider(document, feature));
+            return Err(self.no_provider(document, feature));
         };
         // Now, not when the request is polled: it has its place among the events.
         let mut started = self.question(first, limit, &ask);
@@ -451,11 +686,11 @@ impl Calls {
         })))
     }
 
-    fn ask_one<T: Send + 'static>(
+    fn ask_one<T: Send + 'static, H: Answers + ?Sized>(
         &self,
         provider: &str,
         limit: Duration,
-        ask: Ask<T>,
+        ask: Ask<T, H>,
     ) -> Result<Request<T>, ApiError> {
         let found = self.registry.look_up::<LanguageProvider>(provider);
         let found = found.ok_or_else(|| unknown_provider(provider))?;
@@ -463,19 +698,19 @@ impl Calls {
         Ok(question.request())
     }
 
-    fn question<T: Send + 'static>(
+    fn question<T: Send + 'static, H: Answers + ?Sized>(
         &self,
         provider: Found<LanguageProvider>,
         limit: Duration,
-        ask: &Ask<T>,
+        ask: &Ask<T, H>,
     ) -> (String, Started<T>) {
         let Found { entry, record } = provider;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, language provider {id}", entry.plugin);
         let (ask, provider) = (ask.clone(), id.clone());
         let handle: Handle<T> = Box::new(move |handlers: &Handlers| {
-            let handler = handlers.language_handler.as_ref()?;
-            Some(ask(&**handler, provider))
+            let handler = H::of(handlers)?;
+            Some(ask(handler, provider))
         });
         (id, self.started_after_events(record, place, limit, handle))
     }

@@ -19,17 +19,19 @@ use webcyclone_core::{
         tool_windows::{CellKind, ContentKind, FormContent, ToolWindow, ToolWindowEvent},
     },
 };
-use webcyclone_view_api::NativeView;
+use webcyclone_view_api::{ContentTabs, NativeView};
 
 use super::{
-    elements::{Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
+    elements::{Element, Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
     form::{Form, Input},
     load::Load,
+    options::{self, PROJECT},
     service::Refresh,
+    speed_search::Search,
     table::{Column, PAGE, Page, PageRequest, Table},
     text::SharedString,
 };
-use crate::bell::Bell;
+use crate::{bell::Bell, editor::menu::marks::Marks};
 
 pub mod reading;
 
@@ -117,6 +119,8 @@ pub(crate) enum Answer {
 pub(crate) struct Requester {
     pub(crate) calls: Calls,
     pub(crate) runtime: Arc<dyn Runtime>,
+    /// The marks of what the window Project does not show, while it hides what is excluded (U7).
+    pub(super) hidden: Option<Arc<Marks>>,
     answers: async_channel::Sender<Answer>,
     bell: Bell,
 }
@@ -131,10 +135,16 @@ impl Requester {
         let requester = Self {
             calls,
             runtime,
+            hidden: None,
             answers,
             bell,
         };
         (requester, receiver)
+    }
+
+    /// The marks of what a window does not show.
+    pub(super) fn hidden_in(&self, window: &str) -> Option<Arc<Marks>> {
+        self.hidden.clone().filter(|_| window == PROJECT)
     }
 
     pub(crate) fn registry(&self) -> &Registry {
@@ -237,6 +247,13 @@ pub(crate) fn texts_of(registry: &Registry, plugin: &str) -> Box<Texts> {
     })
 }
 
+/// The tabs in the title of a tool window whose content is a tree (N40): a plugin of the core has them, as the contract
+/// has tabs for native views only. What the tree shows with another tab the plugin says itself.
+pub trait TabsOfTree: Send + Sync {
+    fn tabs(&self) -> ContentTabs;
+    fn select(&self, id: &str);
+}
+
 /// One tool window of a plugin and its content.
 pub(crate) struct Panel {
     pub(crate) entry: Arc<Entry<ToolWindow>>,
@@ -255,6 +272,10 @@ pub(crate) struct Panel {
     pub(crate) viewport: Option<rune::ScrollPos>,
     /// The tab of the content to show once the view is made (UI-25).
     kept_tab: Option<String>,
+    /// The tabs of a tree.
+    pub(super) tabs: Option<Arc<dyn TabsOfTree>>,
+    /// What a person types to find a row, while they do (U6).
+    pub(super) search: Option<Search>,
 }
 
 impl Panel {
@@ -291,6 +312,8 @@ impl Panel {
             unfold_stopped: false,
             viewport: None,
             kept_tab: None,
+            tabs: None,
+            search: None,
         }
     }
 
@@ -386,13 +409,10 @@ impl Panel {
     /// Asks for what has to be shown and is not there; the rows that follow from it are new.
     pub(crate) fn changed(&mut self, requester: &Requester) {
         self.version = self.version.wrapping_add(1);
+        self.look_for_rows();
         let window = self.entry.value.id.clone();
         match &mut self.content {
             Content::Elements(elements) => {
-                if self.reveal && elements.selected_row().is_some() {
-                    // The row may move when the levels above come again.
-                    self.reveal = !elements.is_selection_fresh();
-                }
                 self.unfold_stopped |= elements.take_unfold_stopped();
                 let garbage = elements.take_garbage();
                 if !garbage.is_empty() {
@@ -509,6 +529,12 @@ impl Panel {
         self.changed(requester);
     }
 
+    /// Whether Enter and a double click expand and collapse an element. A file of the window Project that has others under
+    /// it only opens (U31).
+    fn is_toggled(&self, element: &Element) -> bool {
+        element.expandable && (self.entry.value.id != PROJECT || element.is_directory())
+    }
+
     /// Enter or a double click: the plugin decides what it means, an expandable element is expanded or collapsed too.
     pub(crate) fn activate(&mut self, row: usize, requester: &Requester) {
         let Content::Elements(elements) = &self.content else {
@@ -517,19 +543,31 @@ impl Panel {
         let Some(element) = elements.element_at(row) else {
             return;
         };
-        let expandable = element.expandable;
+        let is_toggled = self.is_toggled(element);
         requester.send(
             &self.entry.value.id,
             ToolWindowEvent::Activated(element.id.to_string()),
         );
-        if expandable {
+        if is_toggled {
             self.act(requester, |elements| elements.toggle(row));
         }
     }
 
-    /// Enter on the selected element or row.
+    /// Enter on the selected element or row; when several are selected, on each that does not expand (U10).
     pub(crate) fn confirm(&mut self, requester: &Requester) -> bool {
         match &self.content {
+            Content::Elements(elements) if !elements.several_selected().is_empty() => {
+                let rows = (0..elements.row_count()).filter(|row| elements.is_selected(*row));
+                let is_leaf = |row: &usize| {
+                    let element = elements.element_at(*row);
+                    element.is_some_and(|it| !self.is_toggled(it))
+                };
+                let rows: Vec<usize> = rows.filter(is_leaf).collect();
+                for row in rows {
+                    self.activate(row, requester);
+                }
+                true
+            }
             Content::Elements(elements) => match elements.selected_row() {
                 Some(row) => {
                     self.activate(row, requester);
@@ -574,6 +612,11 @@ impl Panel {
         self.act(requester, Elements::collapse_all);
     }
 
+    /// Expand All of a tree whose nodes start expanded, such as Structure (NV-84).
+    pub(crate) fn expand_all(&mut self, requester: &Requester) {
+        self.act(requester, Elements::expand_all);
+    }
+
     /// How the tree of the window is now, for the next run (REL-3); `None` for a window that is not a tree or a tree
     /// as it starts.
     pub(crate) fn kept_tree(&self) -> Option<KeptTree> {
@@ -611,24 +654,55 @@ impl Panel {
         }
     }
 
-    /// What the selected node is in the project, when it has a path (UI-23).
-    pub(crate) fn selected_kind(&self) -> Option<crate::key_contexts::ProjectElement> {
+    /// The ids of all the selected nodes when a person selected several (U10).
+    pub(crate) fn several_selected(&self) -> Vec<String> {
         match &self.content {
-            Content::Elements(elements) => elements.selected_kind(),
+            Content::Elements(elements) => elements.several_selected(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The paths of the selected nodes of a tree of files, and whether each is a directory (G4).
+    pub(crate) fn selected_paths(&self) -> Vec<(String, bool)> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_paths(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the selected nodes that have a path are in the project (UI-23, U10).
+    pub(crate) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_kinds(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The path of the selected directory, when the window is a tree of files (UI-68).
+    pub(crate) fn selected_directory(&self) -> Option<String> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_directory(),
             _ => None,
+        }
+    }
+
+    /// The tabs of the content: the ones of the native view, or of the tree.
+    pub(super) fn content_tabs(&self) -> Option<ContentTabs> {
+        match &self.tabs {
+            Some(tabs) => Some(tabs.tabs()),
+            None => self.native_view()?.content_tabs(),
         }
     }
 
     /// The id of the tab of the content that is shown: what the conditions of commands see as `tool-window-tab`.
     pub(crate) fn shown_tab(&self) -> Option<String> {
-        let tabs = self.native_view()?.content_tabs()?;
-        Some(tabs.selected)
+        Some(self.content_tabs()?.selected)
     }
 
     /// The tab of the content to keep for the next run (UI-25): `None` when it is the first one, which the window shows by
     /// itself.
     pub(crate) fn tab_to_keep(&self) -> Option<String> {
-        let Some(tabs) = self.native_view().and_then(|view| view.content_tabs()) else {
+        let Some(tabs) = self.content_tabs() else {
             return self.kept_tab.clone();
         };
         let is_first = tabs.tabs.first().is_some_and(|tab| tab.id == tabs.selected);
@@ -643,14 +717,18 @@ impl Panel {
                 let _ = view.select_tab(id);
             }
             Content::Native(Native::NotShown) => self.kept_tab = Some(id.to_owned()),
-            _ => {}
+            _ => {
+                if let Some(tabs) = &self.tabs {
+                    tabs.select(id);
+                }
+            }
         }
         self.version = self.version.wrapping_add(1);
     }
 
     /// Shows the next tab of the content, or the previous one, round from the last to the first (UI-25).
     pub(crate) fn step_tab(&mut self, by: isize) -> bool {
-        let Some(tabs) = self.native_view().and_then(|view| view.content_tabs()) else {
+        let Some(tabs) = self.content_tabs() else {
             return false;
         };
         let Some(now) = tabs.selected_index() else {
@@ -747,10 +825,14 @@ fn request_level(entry: &Entry<ToolWindow>, request: Request, requester: &Reques
             let call = requester
                 .calls
                 .tree_children(&window, request.parent.as_deref());
+            let hidden = requester.hidden_in(&window);
             requester.receive(
                 call,
                 None,
-                move |nodes| Level::of_nodes(nodes, &texts),
+                move |nodes| {
+                    let nodes = options::without_excluded(hidden.as_deref(), nodes);
+                    Level::of_nodes(nodes, &texts)
+                },
                 move |level| Answer::Level {
                     window,
                     request,

@@ -3,9 +3,16 @@
 //! soon the list follows the last key. The tests of `main` they carry over: `crates/app/tests/application/search.rs`,
 //! `crates/app/tests/application/keymap.rs`, `crates/app/tests/builtin/search.rs`.
 
+mod bookmarks;
+mod everywhere;
 mod places;
+mod recent_first;
+mod recent_places;
+mod select_in;
 #[path = "../support/mod.rs"]
 mod support;
+mod tabs;
+mod todo;
 
 use std::time::{Duration, Instant};
 
@@ -57,6 +64,24 @@ fn window(project: &TestProject) -> Runtime<State> {
 fn open(rt: &mut Runtime<State>, kind: Kind) {
     rt.update(move |s, tx| palettes::open_palette(s, kind, tx));
     settle(rt, 2);
+}
+
+/// Waits for these rows of a tool window; a test that waits in vain says which ones are there.
+fn until_rows_are(
+    rt: &mut Runtime<State>,
+    rows: impl Fn(&State) -> Vec<String>,
+    expected: &[&str],
+) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        settle(rt, 1);
+        let there = rows(&rt.state);
+        if there == *expected {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{expected:?}: {there:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// Types into the field of the palette, all keys at once: what a fast person types comes in one frame.
@@ -237,7 +262,7 @@ fn ru6_nav6_the_list_follows_the_last_key_within_100_ms() {
 }
 
 /// UI-1 (`main`: `ui1_gpui_reads_the_default_keymaps_as_the_core_does`): every binding of the default keymap and of the
-/// built-in plugins in force is a chord Rune matches, or a double tap.
+/// built-in plugins in force is a chord Rune matches, a double tap or what the mouse does.
 #[test]
 fn ru6_ui1_rune_reads_every_binding_of_the_built_in_plugins() {
     let project = project();
@@ -256,6 +281,10 @@ fn ru6_ui1_rune_reads_every_binding_of_the_built_in_plugins() {
             continue;
         }
         for keystroke in binding.keys.keystrokes() {
+            // The window hears the mouse itself.
+            if keystroke.is_of_the_mouse() {
+                continue;
+            }
             assert!(
                 palettes::keys::chord(keystroke).is_some(),
                 "{} of {}",

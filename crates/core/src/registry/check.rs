@@ -17,7 +17,7 @@ use crate::{
         manifest::{
             ActivationEvent, Contribution, FileScope, Implementation, Manifest, Permissions,
         },
-        menus::{Menu, MenuItem},
+        menus::{Menu, MenuItem, TitleItem},
         settings::Setting,
         tool_windows::{ContentKind, NativeContent, TableContent, ToolWindow, WindowAction},
         values::ValueKind,
@@ -243,7 +243,7 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             Err(invalid_id(plugin, contribution, &item.command))
         }
         Contribution::MenuItem(MenuItem {
-            menu: Menu::ToolWindow(window),
+            menu: Menu::ToolWindow(window) | Menu::ToolWindowTitle(TitleItem { window, .. }),
             ..
         }) if !id::is_valid(window) => Err(invalid_id(plugin, contribution, window)),
         Contribution::LanguageProvider(provider) => {
@@ -346,6 +346,21 @@ fn ignored(place: &str, provider: &VcsProvider) -> Result<(), ApiError> {
     }
 }
 
+/// The name of a feature whose questions go to `code-insight-handler`, which only built-in plugins have.
+fn of_code_insight(feature: &Feature) -> Option<&'static str> {
+    match feature {
+        Feature::DocumentHighlights => Some("document-highlights"),
+        Feature::CompletionStops => Some("completion-stops"),
+        Feature::InlayHints => Some("inlay-hints"),
+        Feature::CallHierarchy => Some("call-hierarchy"),
+        Feature::TypeHierarchy => Some("type-hierarchy"),
+        Feature::CodeActionPreviews => Some("code-action-previews"),
+        Feature::Members => Some("members"),
+        Feature::SourceDefinitions => Some("source-definitions"),
+        _ => None,
+    }
+}
+
 /// Whether the plugin has the handler that the contribution needs, and the name of it.
 fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'static str)> {
     Some(match contribution {
@@ -370,7 +385,14 @@ fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'
         Contribution::ProjectListener(_) => (handlers.project_handler.is_some(), "project-handler"),
         // Without features it only publishes diagnostics.
         Contribution::LanguageProvider(provider) if !provider.features.is_empty() => {
-            (handlers.language_handler.is_some(), "language-handler")
+            let needs_insight = provider.features.iter().find_map(of_code_insight);
+            match needs_insight.is_some() && handlers.language_handler.is_some() {
+                true => (
+                    handlers.code_insight_handler.is_some(),
+                    "code-insight-handler",
+                ),
+                false => (handlers.language_handler.is_some(), "language-handler"),
+            }
         }
         Contribution::SearchSource(_) => (handlers.search_handler.is_some(), "search-handler"),
         Contribution::BackgroundTask(_) => {
@@ -1087,6 +1109,12 @@ fn language_server(place: &str, server: &LanguageServer) -> Result<(), ApiError>
             "at least one language",
         );
     }
+    if let Some(feature) = server.features.iter().find_map(of_code_insight) {
+        return invalid(
+            format!("the feature `{feature}` is not one of a language server"),
+            "the features without it: a server that can answer is asked anyway",
+        );
+    }
     let mut triggers = server
         .completion_triggers
         .iter()
@@ -1566,6 +1594,11 @@ pub(super) fn refused_bindings(
                 meets && both.is_none_or(|both| can_hold(&both))
             });
         let problem = match taken {
+            // `keymap.wit` promises a plugin keys only.
+            _ if keys.is_of_the_mouse() => Some(format!(
+                "`{}` is of the mouse, whose clicks and buttons only a person binds",
+                binding.keys
+            )),
             Some((_, _, command)) => Some(format!(
                 "`{}` is taken on {here} by `{command}` of WebCyclone where the binding works too",
                 binding.keys

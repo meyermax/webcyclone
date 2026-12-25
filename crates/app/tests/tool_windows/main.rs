@@ -15,6 +15,9 @@ mod files;
 #[allow(dead_code)]
 #[path = "../terminal/played.rs"]
 mod played;
+// The compiler of the test is a script of the shell.
+#[cfg(all(unix, feature = "builtin-lsp"))]
+mod problems;
 #[path = "../support/mod.rs"]
 mod support;
 mod tabs;
@@ -28,8 +31,9 @@ use webcyclone_core::{
 };
 use webcyclone_ui::{
     State,
+    menus::Line,
     testing::{TestProject, click, element_text, headless, settle, wait_until},
-    tool_windows::{MenuLine, content_key, menu_item_key, row_key},
+    tool_windows::{content_key, menu_item_key, row_key, submenu_key},
 };
 
 use support::project;
@@ -56,6 +60,16 @@ fn open(project: &TestProject) -> Runtime<State> {
 
 fn rows(rt: &Runtime<State>) -> Vec<String> {
     rt.state.tool_windows.rows(TREE)
+}
+
+/// The person said before that the project is trusted.
+#[cfg(all(unix, feature = "builtin-lsp"))]
+fn trusted(project: &TestProject) {
+    let root = project.root().canonicalize().expect("the root");
+    let file = project.paths().settings();
+    let directory = file.parent().expect("the directory of the settings");
+    let text = format!("projects = [{:?}]\n", root.to_str().expect("UTF-8"));
+    std::fs::write(directory.join("trusted-projects.toml"), text).expect("written");
 }
 
 fn double_click(rt: &mut Runtime<State>, key: &str) {
@@ -184,22 +198,23 @@ fn ru4_ui23_the_right_button_opens_the_menu_of_the_window_project() {
     let shown: Vec<String> = lines
         .iter()
         .map(|line| match line {
-            MenuLine::Separator => "—".to_owned(),
-            MenuLine::Item(item) => match (&item.keys, item.is_available) {
+            Line::Separator => "—".to_owned(),
+            Line::Item(item) => match (&item.keys, item.is_available) {
                 (Some(keys), true) => format!("{} {keys}", item.title),
                 (None, true) => item.title.clone(),
                 (_, false) => format!("{} (off)", item.title),
             },
+            Line::Submenu { title, .. } => format!("{title} ▸"),
         })
         .collect();
     // The items of `project-tree` and of the other built-in plugins of the branch; the ones of the editor and of the
     // terminal, which are not in the branch yet, are not (R3, R5).
     for expected in [
-        "New File or Directory… ⌘N",
+        "New ▸",
         "Cut File ⌘X",
         "Copy File ⌘C",
-        "Copy Path ⇧⌘C",
-        "Rename File… ⇧F6",
+        "Copy Path/Reference ▸",
+        "Refactor ▸",
         "Delete… ⌫",
     ] {
         assert!(
@@ -216,12 +231,27 @@ fn ru4_ui23_the_right_button_opens_the_menu_of_the_window_project() {
         menu.contains("\"menu\"") && menu.contains("Copy Path"),
         "{menu}"
     );
+    // U8: a submenu opens under the pointer, with the keys of its commands; Escape closes it before the menu.
+    let refactor = submenu_key(TREE, "refactor");
+    let (x, y) = rt.find(&refactor).expect("the line of the submenu");
+    rt.pointer_move(x, y);
+    settle(&mut rt, 2);
+    let rename = menu_item_key(TREE, "project-tree.rename");
+    let rename = element_text(&rt, &rename).expect("Rename is drawn");
+    assert!(rename.contains("⇧F6"), "{rename}");
+    let escape = |rt: &mut Runtime<State>| {
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Mods::default(),
+        });
+        settle(rt, 1);
+    };
+    escape(&mut rt);
+    assert!(rt.state.tool_windows.menu(TREE).is_some(), "still open");
+    let rename = menu_item_key(TREE, "project-tree.rename");
+    assert!(rt.find(&rename).is_none(), "the submenu closed");
     // Escape closes it, the focus stays in the window.
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
-    settle(&mut rt, 1);
+    escape(&mut rt);
     assert!(rt.state.tool_windows.menu(TREE).is_none(), "closed");
 }
 

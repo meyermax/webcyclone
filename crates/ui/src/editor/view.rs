@@ -12,7 +12,7 @@ pub use super::bar::{close_key, tab_icon_key, tab_key};
 pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
 pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{
-    Conflict, Editor, Tab, bar, body, parts,
+    Conflict, Editor, Tab, bar, body, on_disk, parts,
     splits::{self, layout::Group},
     tabs,
 };
@@ -39,7 +39,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
             .key(key)
             .w_full()
             .h_full()
-            .child(bar::view(s, group.id, group.tabs(), group.front()))
+            .children(tabs_of(s, group))
             .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
     let Some(front) = group.front().and_then(|front| editor.tab(front)) else {
@@ -52,12 +52,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
             .h_full()
             .fill(look.color(ColorRole::TabBarBackground));
     };
-    let mut editors =
-        col()
-            .key(key)
-            .w_full()
-            .h_full()
-            .child(bar::view(s, group.id, group.tabs(), group.front()));
+    let mut editors = col().key(key).w_full().h_full().children(tabs_of(s, group));
     if let Some(bar) = question(s, editor, front) {
         editors = editors.child(bar);
     }
@@ -68,6 +63,12 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
         .children(parts::bars(s, front))
         .child(body::view(s, front))
         .children(parts::footers(s, front))
+}
+
+/// The bar of the tabs, unless only the text is wanted (U58).
+fn tabs_of(s: &State, group: &Group) -> Option<El> {
+    let has_tabs = !s.view_modes.is_quiet();
+    has_tabs.then(|| bar::view(s, group.id, group.tabs(), group.front()))
 }
 
 /// The bar of the tab in front when its file needs a word: the question before it closes, a conflict with the disk, a
@@ -120,6 +121,7 @@ fn question(s: &State, editor: &Editor, tab: &Tab) -> Option<El> {
                             super::reload(&mut s.editor, id);
                         }
                     }),
+                    difference_button(s, tab.id),
                 ],
             ),
             Some(Conflict::NotText { reason }) => (
@@ -168,6 +170,17 @@ fn keep_button(s: &State, id: u64) -> El {
             super::keep_changes(&mut s.editor, id);
         },
     )
+}
+
+/// Show Difference (U48).
+fn difference_button(s: &State, id: u64) -> El {
+    let label = t!("editor.autosave.show_difference").into_owned();
+    button(s, "editor-difference", label, move |s, _| {
+        splits::view::enter_tab(&mut s.editor, id);
+        if let (Err(error), Some(project)) = (on_disk::show_difference(s, id), &s.project) {
+            project.messages.command_failed(error);
+        }
+    })
 }
 
 fn button(

@@ -170,6 +170,16 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const SENDS: &str = "sends commits to the server, where other people see them";
+const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
+const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
+const RUN_IT_YOURSELF: &str =
+    "run the program yourself, or ask the person for what needs a terminal";
+const BROWSER: &str = "opens a page in the browser of the person";
+const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
+const MARKS: &str = "changes the bookmarks of the person";
+const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
+const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
@@ -277,6 +287,11 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
     ),
     person(
+        "app.create-launcher",
+        "puts the command `webcyclone` into a directory where the shell of the person looks for programs",
+        "ask the person to choose Create Command-Line Launcher in WebCyclone",
+    ),
+    person(
         "plugins.port",
         "is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port",
         "call the method plugins.port: you get the task, and its change rolls back",
@@ -303,9 +318,124 @@ pub const CLOSED: &[Closed] = &[
         "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.rename-symbol",
+        "gives what the code declares another name in all the project, as the dialog Rename of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.rename-file",
+        "asks the person for a new name of a file or a directory of the project",
+        "ask the person to rename it in the window Project",
+    ),
+    person(
+        "editor.move",
+        "asks the person where a file or a directory of the project goes",
+        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
+    ),
+    person(
+        "editor.do-refactor",
+        "is the button of the preview of a refactoring that a person looks at",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.cancel-refactoring",
+        "is the button of the preview of a refactoring that a person looks at",
+        "leave the preview to the person",
+    ),
+    person(
         "editor.delete-file",
         "asks the person whether to move a file or a directory of the project to the Trash",
         "ask the person to delete it in the window Project",
+    ),
+    person(
+        "scratches.rename-as",
+        "gives a scratch file of the person another name",
+        ASK,
+    ),
+    person(
+        "scratches.move-as",
+        "makes a scratch file of the person a file of the project",
+        ASK,
+    ),
+    person(
+        "scratches.delete",
+        "asks the person whether to move a scratch file to the Trash",
+        ASK,
+    ),
+    person(
+        "file-templates.delete",
+        "asks the person whether to move a template of theirs to the Trash",
+        ASK,
+    ),
+    person(
+        "local-history.revert",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.undo-change",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.do-revert",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
+        "local-history.clear",
+        "asks the person whether to delete what the files were",
+        ASK,
+    ),
+    person(
+        "local-history.do-clear",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
+        "editor.safe-delete",
+        "asks the person whether to delete what the code declares at the caret",
+        "edit the files yourself",
+    ),
+    person(
+        "navigation.structure-safe-delete",
+        "asks the person whether to delete the symbol of a row",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.safe-delete-file",
+        "asks the person whether to delete a file or a directory of the project that nothing uses",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "editor.delete-symbol",
+        "deletes what the code declares, as the dialog Safe Delete of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-export",
+        "makes a default export a named one or back in all the project, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-parameters",
+        "makes one object of the parameters of a function in all of its calls, as Refactor This of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.change-function",
+        "gives a function another signature and its calls other arguments, as the dialog Change Signature of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.extract-class-interface",
+        "extracts an interface of a class and puts it where the class stood in all the project, as the dialog Extract Interface of a person says",
+        "edit the files yourself",
+    ),
+    person(
+        "editor.move-declarations",
+        "moves what a file declares to another file and corrects the imports of the project, as the dialog Move of a person says",
+        "edit the files yourself",
     ),
     person(
         "project-tree.cut",
@@ -323,18 +453,33 @@ pub const CLOSED: &[Closed] = &[
         "editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.paste-files",
+        "copies the files that the person has on the clipboard into the project, from any place of the disk",
+        "editor.copy-file copies a file of the project to a new path",
+    ),
+    person(
+        "editor.paste-file-as",
+        "is the answer of the field of a name of Paste, for a file of any place of the disk",
+        "editor.copy-file copies a file of the project to a new path",
+    ),
+    person(
         "project-tree.rename",
         "asks the person for a new name of a file or a directory of the project",
         "ask the person to rename it in the window Project",
     ),
     person(
-        "project-tree.rename-to",
-        "is the answer of the field of Rename…: it renames a file or a directory of the project",
-        "ask the person to rename it in the window Project",
+        "project-tree.move",
+        "asks the person where a file or a directory of the project goes",
+        "ask the person to move it in the window Project; editor.copy-file copies a file to a new path",
     ),
     person(
         "project-tree.delete",
         "is Delete… of the window Project: it asks the person whether to delete",
+        "ask the person to delete it in the window Project",
+    ),
+    person(
+        "project-tree.safe-delete",
+        "is Safe Delete… of the window Project: it asks the person whether to delete",
         "ask the person to delete it in the window Project",
     ),
     // The clipboard.
@@ -346,11 +491,46 @@ pub const CLOSED: &[Closed] = &[
     clipboard("editor.paste"),
     clipboard("terminal.copy"),
     clipboard("terminal.paste"),
+    clipboard("terminal.copy-output"),
+    clipboard("terminal.copy-command"),
+    clipboard("terminal.analyze-stack-trace"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // What is compared with the clipboard (U19, docs/decisions/0193).
+    clipboard("git.compare-with-clipboard"),
+    clipboard("git.diff-paste"),
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    clipboard("git.copy-hosting-link"),
+    clipboard("git.log-copy-link"),
+    asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
+    // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
+    asks("terminal.find", TYPE, IN_THE_TERMINAL),
+    asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
+    asks("terminal.find-previous", TYPE, IN_THE_TERMINAL),
+    asks(
+        "terminal.rename-tab",
+        TYPE,
+        "terminal.rename-tab-to with `text`, the name",
+    ),
+    // The list at the cursor of the shell (U29).
+    asks("terminal.complete", CHOOSE, RUN_IT_YOURSELF),
+    // A new tab with another shell or with `ssh` (U55): the list, the field for a server, and what they start.
+    asks("terminal.new-predefined-session", CHOOSE, RUN_IT_YOURSELF),
+    asks("terminal.start-ssh-session", TYPE, RUN_IT_YOURSELF),
+    person(
+        "terminal.new-shell-session",
+        "starts the program it is given in a tab of the terminal",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "terminal.new-ssh-session",
+        "connects to a server with the keys of the person",
+        RUN_IT_YOURSELF,
+    ),
     // A window for a person.
     asks(
         "ui.find-action",
@@ -369,7 +549,17 @@ pub const CLOSED: &[Closed] = &[
         "editor.open-file with `path` opens a file",
     ),
     asks(
+        "ui.go-to-class",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "ui.go-to-symbol",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
+        "ui.go-to-text",
         TYPE,
         "read the files of the project yourself; editor.open-file with `line` opens one at a place",
     ),
@@ -385,6 +575,16 @@ pub const CLOSED: &[Closed] = &[
         "documents.list names the open documents; editor.open-file opens one",
     ),
     asks(
+        "navigation.recently-changed-files",
+        CHOOSE,
+        "documents.list names the open documents; editor.open-file opens one",
+    ),
+    asks(
+        "navigation.recent-locations",
+        CHOOSE,
+        "read the files yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
         "navigation.switcher",
         CHOOSE,
         "documents.list names the open documents; editor.open-file opens one",
@@ -393,6 +593,113 @@ pub const CLOSED: &[Closed] = &[
         "navigation.file-structure",
         CHOOSE,
         "read the file yourself; editor.open-file with `line` opens it at a place",
+    ),
+    asks(
+        "navigation.structure-view-options",
+        CHOOSE,
+        "read the file yourself: the menu sorts what a person sees in the window Structure",
+    ),
+    asks(
+        "navigation.structure-rename",
+        "opens a field where a person types the new name",
+        "edit the files yourself",
+    ),
+    asks(
+        "navigation.structure-refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks("navigation.structure-toggle-bookmark", MARKS, ASK),
+    asks(
+        "navigation.select-in",
+        CHOOSE,
+        "project-tree.select-path with `path` shows a file in the tree",
+    ),
+    // The bookmarks of the person (docs/decisions/0185).
+    asks(
+        "bookmarks.show",
+        CHOOSE,
+        "editor.open-file with `line` opens a file at a place",
+    ),
+    asks("bookmarks.toggle-with-mnemonic", CHOOSE, ASK),
+    asks("bookmarks.move-to", CHOOSE, ASK),
+    asks("bookmarks.edit-description", TYPE, ASK),
+    asks("bookmarks.new-list", TYPE, ASK),
+    asks("bookmarks.toggle", MARKS, ASK),
+    asks("bookmarks.toggle-row", MARKS, ASK),
+    asks("bookmarks.open-tabs", TYPE, ASK),
+    asks("bookmarks.open-tabs-as", MARKS, ASK),
+    asks("bookmarks.toggle-0", MARKS, ASK),
+    asks("bookmarks.toggle-1", MARKS, ASK),
+    asks("bookmarks.toggle-2", MARKS, ASK),
+    asks("bookmarks.toggle-3", MARKS, ASK),
+    asks("bookmarks.toggle-4", MARKS, ASK),
+    asks("bookmarks.toggle-5", MARKS, ASK),
+    asks("bookmarks.toggle-6", MARKS, ASK),
+    asks("bookmarks.toggle-7", MARKS, ASK),
+    asks("bookmarks.toggle-8", MARKS, ASK),
+    asks("bookmarks.toggle-9", MARKS, ASK),
+    asks("bookmarks.delete", MARKS, ASK),
+    asks("bookmarks.make-default", MARKS, ASK),
+    asks("bookmarks.move-up", MARKS, ASK),
+    asks("bookmarks.move-down", MARKS, ASK),
+    asks("bookmarks.sort", MARKS, ASK),
+    asks("bookmarks.group-by-file", MARKS, ASK),
+    asks("bookmarks.describe-as", MARKS, ASK),
+    asks("bookmarks.add-list-as", MARKS, ASK),
+    asks("bookmarks.rename-list-as", MARKS, ASK),
+    asks("bookmarks.move-to-list", MARKS, ASK),
+    // The scratch files of the person (docs/decisions/0193).
+    asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "scratches.make",
+        "makes a scratch file of the person",
+        A_FILE_OF_YOUR_OWN,
+    ),
+    asks(
+        "scratches.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("scratches.rename", TYPE, ASK),
+    asks("scratches.move-to-project", TYPE, ASK),
+    // The templates of files (docs/decisions/0193).
+    asks("file-templates.new-file", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.ask-name", TYPE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.make", TYPE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "file-templates.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("file-templates.new-template", TYPE, ASK),
+    asks("file-templates.save-file", TYPE, ASK),
+    asks(
+        "file-templates.save-as",
+        "makes a template of the person",
+        ASK,
+    ),
+    // The local history (docs/decisions/0193).
+    asks(
+        "local-history.put-label",
+        TYPE,
+        "local-history.put-label-as takes the name of the moment",
+    ),
+    // The notes of the project (docs/decisions/0185).
+    asks(
+        "todo.filter",
+        CHOOSE,
+        "look for the notes with a search in the files",
+    ),
+    asks(
+        "todo.choose-scope",
+        CHOOSE,
+        "look for the notes with a search in the files",
+    ),
+    asks(
+        "app.open",
+        "opens the window of the system where a person chooses a file or a directory",
+        ASK,
     ),
     asks(
         "app.open-project",
@@ -411,9 +718,49 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks(
+        "app.close-all-projects",
+        "closes every project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-other-projects",
+        "closes the other projects, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "ui.status-bar-widgets",
+        CHOOSE,
+        "settings.set of `ui.hidden-status-widgets`",
+    ),
+    asks(
+        "ui.quick-switch-scheme",
+        CHOOSE,
+        "ui.select-theme for the theme, settings.set of `ui.zoom` for the size of the window",
+    ),
+    asks(
         "ui.open-settings",
         "opens the window Settings for a person",
         "settings.list and settings.set",
+    ),
+    asks(
+        "ui.export-settings",
+        "asks the person where the file with their settings goes",
+        "settings.list",
+    ),
+    asks(
+        "ui.import-settings",
+        "asks the person for a file with settings, which take the place of theirs",
+        "settings.set",
+    ),
+    asks(
+        "ui.import-vscode-settings",
+        "asks the person which settings of VS Code they want here",
+        "settings.set",
+    ),
+    asks(
+        "ui.restore-default-settings",
+        "asks the person before their settings go back to the standard",
+        "settings.reset",
     ),
     asks(
         "ui.open-settings-file",
@@ -432,10 +779,156 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("editor.find", TYPE, "read the file yourself"),
     asks("editor.replace", TYPE, "edit the file yourself"),
+    person(
+        "editor.open-in-finder",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-in-associated-application",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-in-browser",
+        "starts another application on the computer of the person",
+        ASK,
+    ),
+    person(
+        "editor.open-on-hosting",
+        "opens a page in the browser of the person",
+        ASK,
+    ),
+    asks("editor.open-file-path", CHOOSE, ASK),
+    asks(
+        "editor.new-in-project",
+        CHOOSE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-directory",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-typescript",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-tsx",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-javascript",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-html",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-stylesheet",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-json",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "editor.file-nesting",
+        "opens the window Settings for a person",
+        "settings.set of `project-tree.file-nesting` and `project-tree.nesting-rules`",
+    ),
+    asks(
+        "editor.speed-search",
+        TYPE,
+        "tool-windows.content reads the rows of a tool window",
+    ),
     asks(
         "editor.rename",
         "opens a field where a person types the new name",
         "edit the files yourself",
+    ),
+    asks(
+        "editor.refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.introduce-variable",
+        "asks which expression gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-constant",
+        "asks which expression becomes a constant, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-field",
+        "asks which expression becomes a field, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.introduce-parameter",
+        "asks which expression becomes a parameter, whose name a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-method",
+        "asks where the selected code goes, and a person types the name of the function",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-type-alias",
+        "asks which type gets a name, which a person types",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.extract-interface",
+        "asks which members an interface has, and a person types its name",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.copy-to",
+        "asks the person for the name and the directory of a copy",
+        "editor.copy-file with `path` and `to`",
+    ),
+    asks(
+        "project-tree.copy-to",
+        "asks the person for the name and the directory of a copy",
+        "editor.copy-file with `path` and `to`",
+    ),
+    asks(
+        "editor.inline",
+        "asks which of the usages get the value of the name at the caret",
+        "edit the file yourself",
+    ),
+    asks(
+        "editor.change-signature",
+        "asks for the name, the type and the parameters of the function at the caret",
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.update-usages",
+        "asks what the calls give for the parameters that were written into a function",
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.move-symbol",
+        "asks where what the file declares at the caret goes, or the file itself",
+        "edit the files yourself; editor.copy-file copies a file to a new path",
     ),
     asks(
         "editor.show-intentions",
@@ -478,6 +971,17 @@ pub const CLOSED: &[Closed] = &[
         "git.branch-diff",
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
+    ),
+    // One file of the window Project is compared with another one (U19, docs/decisions/0193).
+    asks(
+        "git.compare-selected",
+        CHOOSE,
+        "git.compare-files with `old` and `new`",
+    ),
+    asks(
+        "git.compare-with",
+        TYPE,
+        "git.compare-files with `old` and `new`",
     ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
@@ -527,6 +1031,12 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the changes of files go back to the last commit",
         ASK,
     ),
+    // The same for the files of a menu (G4, docs/decisions/0196).
+    asks(
+        "git.rollback-file",
+        "asks the person to confirm that the changes of files go back to the last commit",
+        ASK,
+    ),
     asks(
         "git.drop-shelved",
         "asks the person to confirm that shelved changes are dropped for good",
@@ -547,6 +1057,20 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // What is pushed other people see (G24, docs/decisions/0199): the person looks at the commits in the window Push Commits
+    // and sends them; an agent shows it with git.push.
+    asks("git.push-now", SENDS, SHOW_THE_PUSH),
+    asks("git.push-commits", SENDS, SHOW_THE_PUSH),
+    asks(
+        "git.commit-and-push",
+        SENDS,
+        "git.commit, then git.push, which shows the window where the person sends the commits",
+    ),
+    asks("git.push-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-rebase", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(
@@ -574,6 +1098,17 @@ pub const CLOSED: &[Closed] = &[
         "opens the file of the templates of the user in the editor for a person, making it if there is none",
         ASK,
     ),
+    // --- The part `scopes`.
+    asks(
+        "editor.edit-scopes",
+        "opens the file of the scopes of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
+    asks(
+        "editor.edit-scopes-of-the-project",
+        "opens the file of the scopes of the project in the editor for a person, making it if there is none",
+        "write the file `.webcyclone/scopes.toml` of the project yourself",
+    ),
     // --- The part `find`.
     asks("editor.find-history", CHOOSE, "read the file yourself"),
     asks(
@@ -582,6 +1117,20 @@ pub const CLOSED: &[Closed] = &[
         "edit the file yourself",
     ),
     asks("editor.replace-all", BY_THE_PANEL, "edit the file yourself"),
+    asks("editor.replace-in-files", TYPE, "edit the files yourself"),
+    asks(
+        "editor.find-replace-all",
+        BY_THE_PANEL,
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.find-replace-selected",
+        BY_THE_PANEL,
+        "edit the files yourself",
+    ),
+    asks("editor.find-show-tabs", CHOOSE, "search yourself"),
+    asks("editor.recent-find-usages", CHOOSE, "search yourself"),
+    asks("editor.find-usages-settings", CHOOSE, "search yourself"),
     // --- The part `carets`.
     // --- The part `typing`.
     clipboard("editor.paste-from-history"),
@@ -616,6 +1165,21 @@ pub const CLOSED: &[Closed] = &[
         "opens the window Settings for a person",
         "settings.list and settings.set",
     ),
+    asks(
+        "editor.hierarchy-view-options",
+        CHOOSE,
+        "settings.set for the order and the scope of the window Hierarchy",
+    ),
+    asks(
+        "editor.configure-inlay-hints",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "editor.choose-encoding",
+        CHOOSE,
+        "editor.add-byte-order-mark or editor.remove-byte-order-mark",
+    ),
     // --- The part `kinds`.
     person(
         "editor.open-in-external-editor",
@@ -640,6 +1204,7 @@ pub const CLOSED: &[Closed] = &[
         "settings.set with `editor.file-types`",
     ),
     // --- The part `menu`.
+    clipboard("editor.copy-files"),
     clipboard("editor.copy-path"),
     clipboard("editor.copy-file-name"),
     clipboard("editor.copy-path-from-content-root"),
@@ -654,6 +1219,70 @@ pub const CLOSED: &[Closed] = &[
         "opens a list where a person chooses a tab",
         "editor.open-file with the `path` of the file",
     ),
+    // --- The part `problems`.
+    asks(
+        "editor.show-problem-fixes",
+        "opens a list where a person chooses a fix",
+        "edit the file yourself",
+    ),
+    clipboard("editor.copy-problems"),
+    asks(
+        "editor.inspect-code",
+        "opens a menu where a person chooses what is inspected",
+        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory, editor.inspect-file or \
+         editor.inspect-scope",
+    ),
+    asks(
+        "editor.problems-view-options",
+        "opens a menu where a person chooses what the window Problems shows",
+        "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \
+         editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
+    ),
+    // --- The part `source`.
+    asks("editor.generate", CHOOSE, "edit the file yourself"),
+    asks(
+        "project-tree.reformat-code",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "project-tree.optimize-imports",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.optimize-imports",
+    ),
+    asks(
+        "editor.reformat-files",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.reformat",
+    ),
+    asks(
+        "editor.optimize-imports-in-files",
+        CHOOSE,
+        "editor.open-file with the `path` of a file, then editor.optimize-imports",
+    ),
+    asks("editor.implement-members", CHOOSE, "edit the file yourself"),
+    asks("editor.override-methods", CHOOSE, "edit the file yourself"),
+    asks(
+        "editor.reformat-file",
+        "opens a window where a person chooses what is formatted",
+        "editor.reformat formats the document in front, editor.optimize-imports puts its imports in order",
+    ),
+    // --- The tool windows and the notifications (docs/decisions/0188).
+    asks(
+        "ui.close-first-notification",
+        "closes a card a person may not have read",
+        ASK,
+    ),
+    asks(
+        "ui.close-all-notifications",
+        "closes the cards a person may not have read",
+        ASK,
+    ),
+    asks("ui.layouts", CHOOSE, ASK),
+    asks("ui.save-layout", LAYOUTS, ASK),
+    asks("ui.save-layout-as", LAYOUTS, ASK),
+    asks("ui.rename-layout", LAYOUTS, ASK),
+    asks("ui.delete-layout", LAYOUTS, ASK),
 ];
 
 /// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
@@ -728,7 +1357,7 @@ pub struct ClosedSetting {
     pub why: &'static str,
 }
 
-pub const CLOSED_SETTINGS: [ClosedSetting; 2] = [
+pub const CLOSED_SETTINGS: [ClosedSetting; 3] = [
     ClosedSetting {
         key: "app.control-api",
         why: "turns the control API on and off: what agents may do at all is the person's to say",
@@ -736,6 +1365,10 @@ pub const CLOSED_SETTINGS: [ClosedSetting; 2] = [
     ClosedSetting {
         key: "terminal.programs-write-the-clipboard",
         why: "lets the programs in the terminal write the clipboard of the system",
+    },
+    ClosedSetting {
+        key: "ui.quiet-notifications",
+        why: "says which notifications are not shown: an agent must not silence what a person is told",
     },
 ];
 

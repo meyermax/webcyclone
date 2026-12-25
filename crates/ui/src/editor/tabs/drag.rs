@@ -5,11 +5,13 @@
 //! The windows of the program share a drag (`rune::App`), and the numbers of the tabs are of a window, so a tab says which
 //! one it is of and no other takes it.
 
+use std::path::PathBuf;
+
 use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, el};
 
 use super::room::{Bar, Rect};
 use crate::{
-    editor::{Editor, splits},
+    editor::{Editor, files::outside, refactor::dragged as files, splits},
     window::State,
 };
 
@@ -49,6 +51,12 @@ fn dragged(s: &State, payload: &DragPayload) -> Option<u64> {
     (is_here && layout.group_of(dragged.tab).is_some()).then_some(dragged.tab)
 }
 
+/// The file of the tab that is dragged, for the places that take its path (U33).
+pub(in crate::editor) fn file(s: &State, payload: &DragPayload) -> Option<PathBuf> {
+    let tab = dragged(s, payload)?;
+    s.editor.tab(tab).map(|tab| tab.file.clone())
+}
+
 /// The bar takes the tabs that are dropped between its own.
 pub fn bar(bar: Bar, view: El) -> El {
     view.accepts_payload(|s: &State, payload| dragged(s, payload).is_some())
@@ -76,14 +84,17 @@ pub fn bar(bar: Bar, view: El) -> El {
         )
 }
 
-/// A split takes the tabs of the others that are dropped on what it shows.
+/// A split takes the tabs of the others that are dropped on what it shows, the files of the window Project (U11) and the
+/// ones of the file manager (U33).
 pub fn split(s: &State, bar: Bar, view: El) -> El {
     let from_another = move |s: &State, payload: &DragPayload| {
         let tab = dragged(s, payload)?;
         (s.editor.parts.splits.layout().group_of(tab) != Some(bar)).then_some(tab)
     };
     let view = view
-        .accepts_payload(move |s: &State, payload| from_another(s, payload).is_some())
+        .accepts_payload(move |s: &State, payload| {
+            from_another(s, payload).is_some() || files::files(s, payload).is_some()
+        })
         .on_payload_hover(move |s: &mut State, hover: &PayloadHover, tx: &mut Tx| {
             let target = hover.over().then_some(Target { bar, gap: None });
             aim(s, target, hover, tx);
@@ -92,9 +103,24 @@ pub fn split(s: &State, bar: Bar, view: El) -> El {
             move |s: &mut State, payload: &DragPayload, _at: PointerEvent, _tx: &mut Tx| {
                 if let Some(tab) = from_another(s, payload) {
                     splits::commands::drop_into(&mut s.editor, tab, bar, None);
+                } else if let Some(files) = files::files(s, payload) {
+                    files::open_in(&mut s.editor, files, bar);
                 }
             },
-        );
+        )
+        .on_drop_files(move |s: &mut State, files: &[PathBuf], _tx: &mut Tx| {
+            s.editor.parts.tabs.target = None;
+            outside::open_dropped(&mut s.editor, files, bar);
+            crate::projects::dropped_on_an_editor(s, files);
+        })
+        .on_drop_hover(move |s: &mut State, is_over, _tx: &mut Tx| {
+            let target = Some(Target { bar, gap: None });
+            if is_over {
+                s.editor.parts.tabs.target = target;
+            } else if s.editor.parts.tabs.target == target {
+                s.editor.parts.tabs.target = None;
+            }
+        });
     let target = Target { bar, gap: None };
     if s.editor.parts.tabs.target != Some(target) {
         return view;

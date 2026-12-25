@@ -17,6 +17,7 @@ use webcyclone_core::{
 use super::{
     files::Found,
     kinds::{indents, viewer},
+    refactor,
 };
 
 /// A file read for a tab, on a thread of the core.
@@ -55,8 +56,26 @@ pub enum Request {
         to: String,
         answer: Answer<()>,
     },
-    /// `editor.delete-file`: the question before a file or a directory goes to the Trash.
-    AskToDelete { found: Found, answer: Answer<()> },
+    /// `editor.delete-file`: the question before files and directories go to the Trash.
+    AskToDelete {
+        found: Vec<Found>,
+        answer: Answer<()>,
+    },
+    /// A dialog of the refactorings (N17).
+    Refactor {
+        asked: refactor::asked::Asked,
+        answer: Answer<()>,
+    },
+    /// A file or a directory moved and the names of it were changed: one step of undo (N17).
+    Refactored {
+        change: refactor::paths::Move,
+        done: refactor::plan::Done,
+        /// In the step of the one before: several went together (U34).
+        joins: bool,
+        answer: Answer<()>,
+    },
+    /// A file or a directory was made: Undo in the window Project asks whether to delete it (U34).
+    Made { name: String, answer: Answer<()> },
     /// `editor.open-file`, first step: the tab of the document comes to the front with the place selected, if there is
     /// one. The answer says whether there was.
     Select {

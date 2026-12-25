@@ -14,7 +14,7 @@ use webcyclone_core::{
         errors::ApiError,
         icons::{ActionIcon, Icon},
         manifest::{Contribution, Manifest, StringResource},
-        menus::{Menu, MenuItem},
+        menus::{Menu, MenuItem, TitleItem},
         text::Span,
         texts::Label,
         tool_window_handler::ToolWindowHandler,
@@ -277,6 +277,29 @@ fn manifest(vcs: bool) -> Manifest {
                 menu: Menu::ToolWindow(TREE.into()),
                 group,
                 order,
+            }
+            .into(),
+        );
+    }
+    // The menu in the title of the list: a command of the plugin and a setting of the core.
+    for (command, setting, group) in [
+        (REFRESH, None, 10),
+        (
+            "editor.toggle-tabs-preview",
+            Some("editor.tabs-preview"),
+            20,
+        ),
+    ] {
+        contributions.push(
+            MenuItem {
+                command: command.into(),
+                menu: Menu::ToolWindowTitle(TitleItem {
+                    window: LIST.into(),
+                    setting: setting.map(str::to_owned),
+                    value: None,
+                }),
+                group,
+                order: 0,
             }
             .into(),
         );

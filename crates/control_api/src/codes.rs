@@ -340,6 +340,18 @@ pub const OTHER: &[OtherCode] = &[
         fix: "read the message of the server; correct the file it is about or call again",
     },
     OtherCode {
+        code: "lsp.project-not-checked",
+        from: From::BuiltIn,
+        meaning: "TypeScript did not check the whole project for errors: it is turned off, absent, has no configuration, or its check failed",
+        fix: "do what the message names, then run lsp.check-project",
+    },
+    OtherCode {
+        code: "lsp.not-inspected",
+        from: From::BuiltIn,
+        meaning: "ESLint of the project did not look at the files: the project has none or is not trusted, or ESLint failed",
+        fix: "do what the message names, then run lsp.inspect-code",
+    },
+    OtherCode {
         code: "lsp.unknown-folder",
         from: From::BuiltIn,
         meaning: "the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start",
@@ -350,6 +362,12 @@ pub const OTHER: &[OtherCode] = &[
         from: From::BuiltIn,
         meaning: "the language server answered a rename with edits WebCyclone cannot apply to the files of the project",
         fix: "rename by editing the files yourself",
+    },
+    OtherCode {
+        code: "git.search-failed",
+        from: From::BuiltIn,
+        meaning: "the branches, the tags or the commits could not be read for the search",
+        fix: "check the repository of the project with git yourself, then search again",
     },
     OtherCode {
         code: "git.unexpected-call",
@@ -418,10 +436,34 @@ pub const OTHER: &[OtherCode] = &[
         fix: "call again; a large repository may need the command run by git itself",
     },
     OtherCode {
+        code: "editor.not-renamed",
+        from: From::BuiltIn,
+        meaning: "Rename did nothing: the place says no name that the project declares, or the language server refused the new one",
+        fix: "put the caret on the name of something the project declares, or give another new name",
+    },
+    OtherCode {
+        code: "editor.usages-not-known",
+        from: From::BuiltIn,
+        meaning: "a refactoring needs everybody who uses the name, and no language server says it: nothing was changed",
+        fix: "wait until the language server is ready, then run the refactoring again; without a server edit the files yourself",
+    },
+    OtherCode {
         code: "editor.undo-incomplete",
         from: From::BuiltIn,
         meaning: "an undo could not take back every edit of the step",
         fix: "read the document with documents.text and correct what is left",
+    },
+    OtherCode {
+        code: "editor.nothing-to-undo",
+        from: From::BuiltIn,
+        meaning: "no Replace in Files of this window is left to take back",
+        fix: "replace something first; an edit of an agent goes back with edits of its own",
+    },
+    OtherCode {
+        code: "editor.preview-not-written",
+        from: From::BuiltIn,
+        meaning: "a file that a person edits beside a list was changed by something else meanwhile, so what was typed is not in it",
+        fix: "nothing to do for an agent: the person sees the file as it is now and types again",
     },
     OtherCode {
         code: "editor.no-window",
@@ -436,6 +478,36 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "bookmarks.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the bookmarks were called for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "bookmarks.newer",
+        from: From::BuiltIn,
+        meaning: "a newer WebCyclone wrote the bookmarks of the project, so this one neither shows nor changes them",
+        fix: "ask the person to open the project with the newer WebCyclone",
+    },
+    OtherCode {
+        code: "file-templates.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the templates of files were called for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "scratches.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the scratch files were called for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
+        code: "todo.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the list of the TODO items was called for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "navigation.unexpected-call",
         from: From::BuiltIn,
         meaning: "navigation was called for something it does not contribute",
@@ -446,6 +518,12 @@ pub const OTHER: &[OtherCode] = &[
         from: From::BuiltIn,
         meaning: "the window was asked to run a command it does not know",
         fix: "take the id of the command from commands.list",
+    },
+    OtherCode {
+        code: "ui.window-not-opened",
+        from: From::BuiltIn,
+        meaning: "the system opened no window for a tool window that is shown in one of its own, so it is in its place again",
+        fix: "leave the tool window in its place, or ask the person to choose View Mode again",
     },
     OtherCode {
         code: "ui.invalid-arguments",

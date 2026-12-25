@@ -6,15 +6,22 @@
 //! The parts are asked in the order of [`PARTS`]; what one of them takes the next ones do not hear of. A part leaves out
 //! what it does not need: [`Part::NONE`] has it.
 
+pub mod autosave;
+pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
 pub mod find;
 pub mod kinds;
 pub mod menu;
+pub mod problems;
+pub mod refactor;
+pub mod scopes;
 pub mod source;
 pub mod splits;
+pub mod status;
 pub mod tabs;
+pub mod todo;
 pub mod typing;
 
 #[cfg(test)]
@@ -115,7 +122,9 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 10] = [
+pub const PARTS: [Part; 17] = [
+    // Before the places of the templates, whose keys the new name of a refactoring has too.
+    refactor::PART,
     completion::PART,
     find::PART,
     carets::PART,
@@ -125,37 +134,58 @@ pub const PARTS: [Part; 10] = [
     menu::PART,
     splits::PART,
     tabs::PART,
+    problems::PART,
     source::PART,
+    status::PART,
+    bookmarks::PART,
+    todo::PART,
+    autosave::PART,
+    scopes::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
 #[derive(Default)]
 pub struct OfWindow {
+    pub autosave: autosave::InWindow,
+    pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
     pub completion: completion::InWindow,
     pub find: find::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
+    pub problems: problems::InWindow,
+    pub refactor: refactor::InWindow,
+    pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub splits: splits::InWindow,
+    pub status: status::InWindow,
     pub tabs: tabs::InWindow,
+    pub todo: todo::InWindow,
     pub typing: typing::InWindow,
 }
 
 /// What the parts keep for the tab of a document: `tab.parts`.
 #[derive(Default)]
 pub struct OfTab {
+    pub autosave: autosave::InTab,
+    pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,
     pub completion: completion::InTab,
     pub find: find::InTab,
     pub kinds: kinds::InTab,
     pub menu: menu::InTab,
+    pub problems: problems::InTab,
+    pub refactor: refactor::InTab,
     pub source: source::InTab,
     pub splits: splits::InTab,
+    pub status: status::InTab,
     pub tabs: tabs::InTab,
+    pub todo: todo::InTab,
     pub typing: typing::InTab,
+    /// Who waits until the tab closes (U49).
+    pub visits: Vec<super::visits::Visit>,
 }
 
 /// The commands and the settings of every part, for the manifest.

@@ -38,6 +38,8 @@ use crate::support::{Profile, Running};
 
 /// The binary of the application: `ctl` and its bridge of MCP.
 const BINARY: &str = env!("CARGO_BIN_EXE_webcyclone");
+/// How long the faces may give answers that differ because the program still works on something.
+const AT_REST: Duration = Duration::from_secs(20);
 
 /// How long a face may take to answer, at most: a limit that turns a hang into a failure that says so. The server
 /// answers before it with `call.timeout` (the longest time of a method is 300 s).
@@ -185,24 +187,29 @@ impl Api<'_> {
 
     /// The answer of a method that reads, by each face: the socket, `ctl` and the bridge of MCP give the same, which
     /// is the answer. Not for a method that acts: it would act three times.
+    ///
+    /// The program works on between the calls: after a file is opened the parts of the editor ask the language server one
+    /// after another, and `plugins.list` counts it. So answers that differ are a fault only when the socket still says
+    /// what it said before them; otherwise all are asked again, until the program is at rest or [`AT_REST`] is over.
     pub fn faces(&self, method: &str, params: Value) -> Answered {
-        let socket = self.by(Face::Socket, method, params.clone());
-        let ctl = self.by(Face::Ctl, method, params.clone());
-        assert_eq!(ctl, socket, "{method} {params}: ctl and the socket");
-        let by_mcp = self.mcp(method, params.clone(), || {}, || {});
-        match &socket {
-            Ok(answer) => assert_eq!(
-                by_mcp,
-                Ok(answer.clone()),
-                "{method} {params}: MCP and the socket"
-            ),
-            Err(error) => assert_eq!(
-                by_mcp,
-                Err(mcp::error_text(&error.clone().into())),
-                "{method} {params}: MCP and the socket"
-            ),
+        let until = Instant::now() + AT_REST;
+        let mut socket = self.by(Face::Socket, method, params.clone());
+        loop {
+            let ctl = self.by(Face::Ctl, method, params.clone());
+            let by_mcp = self.mcp(method, params.clone(), || {}, || {});
+            let for_mcp = socket
+                .clone()
+                .map_err(|error| mcp::error_text(&error.into()));
+            if ctl == socket && by_mcp == for_mcp {
+                return socket;
+            }
+            let after = self.by(Face::Socket, method, params.clone());
+            if after == socket || Instant::now() > until {
+                assert_eq!(ctl, socket, "{method} {params}: ctl and the socket");
+                assert_eq!(by_mcp, for_mcp, "{method} {params}: MCP and the socket");
+            }
+            socket = after;
         }
-        socket
     }
 
     /// The refusal of a method by each face: the same error — code, place and words, by MCP its text — from the socket,

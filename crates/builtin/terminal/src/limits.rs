@@ -19,6 +19,25 @@ pub const OSC_LIMIT: usize = 1024 * 1024;
 /// (CSI 22 t): with this limit, 4 MiB at most.
 pub const TITLE_LIMIT: usize = 1024;
 
+/// The longest mark of a command (OSC 133) and answer of the shell ([`OWN_MARK`]), in bytes: a command that a person
+/// typed, or five hundred completions with what the shell says of each. A longer one says nothing.
+pub const MARK_LIMIT: usize = 256 * 1024;
+
+/// The OSC that the terminals and the shells mark the commands with, and the one of the script that the terminal gives
+/// its own shell (U29, docs/decisions/0190).
+const COMMAND_MARK: u32 = 133;
+const OWN_MARK: u32 = 7747;
+
+/// A mark of the shell in a part of the output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RawMark {
+    /// How many bytes of the part, as the parser gets it, come before what the mark is about.
+    pub at: usize,
+    /// It is of the script of the terminal and not one that every shell may write.
+    pub is_own: bool,
+    pub text: Vec<u8>,
+}
+
 /// The combining marks of one cell that a frame copies and draws. The Stream-Safe Text Format of Unicode
 /// (UAX #15) allows 30 non-starters in a row; no script needs more, and more only make a frame slow.
 pub const MARKS_LIMIT: usize = 30;
@@ -54,6 +73,10 @@ enum State {
 enum Number {
     Reading(u32),
     Title,
+    /// A mark of the shell: the filter keeps its text, and the parser gets the number alone.
+    Mark {
+        is_own: bool,
+    },
     Other,
 }
 
@@ -69,6 +92,12 @@ pub struct OutputFilter {
     state: State,
     osc_limit: usize,
     title_limit: usize,
+    /// The text of the mark that is being read, and whether it is over its limit.
+    mark: Vec<u8>,
+    is_too_long: bool,
+    /// The mark that the last byte ended.
+    ended: Option<bool>,
+    marks: Vec<RawMark>,
 }
 
 impl Default for OutputFilter {
@@ -77,6 +106,10 @@ impl Default for OutputFilter {
             state: State::default(),
             osc_limit: OSC_LIMIT,
             title_limit: TITLE_LIMIT,
+            mark: Vec::new(),
+            is_too_long: false,
+            ended: None,
+            marks: Vec::new(),
         }
     }
 }
@@ -86,9 +119,9 @@ impl OutputFilter {
     #[cfg(test)]
     fn with_limits(osc_limit: usize, title_limit: usize) -> Self {
         Self {
-            state: State::default(),
             osc_limit,
             title_limit,
+            ..Self::default()
         }
     }
 
@@ -103,11 +136,23 @@ impl OutputFilter {
                 (None, true) => {}
                 (None, false) => cut = Some(bytes[..at].to_vec()),
             }
+            if let Some(is_own) = self.ended.take() {
+                self.marks.push(RawMark {
+                    at: cut.as_ref().map_or(at + 1, Vec::len),
+                    is_own,
+                    text: std::mem::take(&mut self.mark),
+                });
+            }
         }
         match cut {
             Some(cut) => Cow::Owned(cut),
             None => Cow::Borrowed(bytes),
         }
+    }
+
+    /// The marks of the shell in the last part, in their order.
+    pub fn take_marks(&mut self) -> Vec<RawMark> {
+        std::mem::take(&mut self.marks)
     }
 
     /// One byte: whether the parser gets it.
@@ -140,17 +185,33 @@ impl OutputFilter {
                 dropping,
             } => {
                 match byte {
-                    0x07 | 0x18 | 0x1a => {
-                        self.state = State::Outside;
-                        return true;
-                    }
-                    0x1b => {
-                        self.state = State::Escape;
+                    0x07 | 0x18 | 0x1a | 0x1b => {
+                        self.state = match byte {
+                            0x1b => State::Escape,
+                            _ => State::Outside,
+                        };
+                        // CAN and SUB take back what they end.
+                        if let Number::Mark { is_own } = number
+                            && matches!(byte, 0x07 | 0x1b)
+                            && !self.is_too_long
+                        {
+                            self.ended = Some(is_own);
+                        }
                         return true;
                     }
                     _ => {}
                 }
                 if dropping {
+                    return false;
+                }
+                if let Number::Mark { .. } = number {
+                    // The parser passes over the controls in a sequence too.
+                    if byte >= 0x20 {
+                        self.is_too_long |= self.mark.len() == MARK_LIMIT;
+                        if !self.is_too_long {
+                            self.mark.push(byte);
+                        }
+                    }
                     return false;
                 }
                 let number = match number {
@@ -159,13 +220,20 @@ impl OutputFilter {
                             Number::Reading(value.saturating_mul(10) + u32::from(byte - b'0'))
                         }
                         b';' if value <= 2 => Number::Title,
+                        b';' if value == COMMAND_MARK || value == OWN_MARK => {
+                            self.mark.clear();
+                            self.is_too_long = false;
+                            Number::Mark {
+                                is_own: value == OWN_MARK,
+                            }
+                        }
                         _ => Number::Other,
                     },
                     known => known,
                 };
                 let limit = match number {
                     Number::Title => self.title_limit,
-                    Number::Reading(_) | Number::Other => self.osc_limit,
+                    Number::Reading(_) | Number::Mark { .. } | Number::Other => self.osc_limit,
                 };
                 // A character is not cut in two: the cut comes before the first byte of one that may not fit.
                 let starts_a_character = !(0x80..0xc0).contains(&byte);
@@ -244,6 +312,66 @@ mod tests {
             "a whole number of characters"
         );
         assert!(out.ends_with(b"\x1b\\\x1b]1337;whole\x07"));
+    }
+
+    /// U29, UI-151: the marks of the shell come out with their places, whatever the parts; the parser gets the numbers alone,
+    /// and what is not such a mark, was taken back or is too long is none.
+    #[test]
+    fn u29_the_marks_of_the_shell_come_out_with_their_places() {
+        let stream =
+            b"one\x1b]133;A\x07two\x1b]133;C;cmdline_url=ls %0A\n\x1b\\three\x1b]7747;t;B\x07\
+            \x1b]133;D\x18\x1b]1337;A\x07\x1b]133\x07end";
+        let mark = |at, is_own, text: &str| RawMark {
+            at,
+            is_own,
+            text: text.into(),
+        };
+        let mut whole = OutputFilter::default();
+        let out = whole.filter(stream).into_owned();
+        let shown = b"one\x1b]133;\x07two\x1b]133;\x1b\\three\x1b]7747;\x07\x1b]133;\x18\x1b]1337;A\x07\x1b]133\x07end";
+        assert_eq!(
+            out.escape_ascii().to_string(),
+            shown.escape_ascii().to_string()
+        );
+        assert_eq!(
+            whole.take_marks(),
+            [
+                mark(10, false, "A"),
+                mark(20, false, "C;cmdline_url=ls %0A"),
+                mark(34, true, "t;B"),
+            ]
+        );
+        assert_eq!(whole.take_marks(), []);
+
+        // One that was taken back leaves nothing to the next one.
+        let mut again = OutputFilter::default();
+        again.filter(b"\x1b]133;C;cmdline_url=ls\x18\x1b]133;A\x07");
+        let texts = again.take_marks().into_iter().map(|mark| mark.text);
+        assert_eq!(texts.collect::<Vec<_>>(), [b"A".to_vec()]);
+
+        // Byte by byte: a mark ends in the part of its last byte.
+        let mut cut = OutputFilter::default();
+        let mut found = Vec::new();
+        for byte in stream.chunks(1) {
+            cut.filter(byte);
+            found.extend(cut.take_marks());
+        }
+        let texts = ["A", "C;cmdline_url=ls %0A", "t;B"];
+        assert_eq!(found, texts.map(|text| mark(1, text == "t;B", text)));
+
+        let of = |length: usize| {
+            let mut filter = OutputFilter::default();
+            let long = [b"\x1b]133;", &vec![b'a'; length][..], b"\x07"].concat();
+            let out = filter.filter(&long).len();
+            (out, filter.take_marks().len(), filter.mark.capacity())
+        };
+        assert_eq!(of(MARK_LIMIT).1, 1);
+        let (out, marks, kept) = of(MARK_LIMIT * 4);
+        assert_eq!((out, marks), (7, 0));
+        assert!(
+            kept <= MARK_LIMIT * 2,
+            "{kept} bytes of a mark that says nothing"
+        );
     }
 
     /// The parser's rule for the start: ESC ] after C0 controls between them starts a sequence too; ESC ( ]

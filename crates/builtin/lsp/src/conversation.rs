@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     documents::{DocumentEdits, Indentation},
     errors::ApiError,
-    processes::{ProcessCommand, ProcessOutput},
+    processes::ProcessOutput,
     status_bar::ProgressReport,
     text::{Position, Range, TextEdit},
     texts::{Label, Message},
@@ -152,15 +152,7 @@ impl Lsp {
                 .to_owned(),
             path: root,
         };
-        let mut command = match self.python() {
-            // The server is the child of the python the person named and talks through the same pipes.
-            Some(python) => {
-                let code = ["-c".to_owned(), crate::UNDER_PYTHON.to_owned()];
-                let server = std::iter::once(program.path.clone()).chain(program.arguments.clone());
-                ProcessCommand::new(python, code.into_iter().chain(server))
-            }
-            None => ProcessCommand::new(program.path.clone(), program.arguments.clone()),
-        };
+        let mut command = self.under_python(&program.path, program.arguments.clone());
         if let Some(server) = self.described() {
             command.environment = server.environment.clone();
         }
@@ -525,6 +517,7 @@ impl Lsp {
         let told = Told {
             indentation: self.current_indentation(),
             imports: Imports::of(&self.host),
+            with_libraries: self.state().looks_in_libraries(),
         };
         let settings = settings(&told);
         self.state().told = Some(told);
@@ -536,7 +529,7 @@ impl Lsp {
     }
 
     /// What the server was told, or the one of the editor the user is in.
-    fn current_indentation(&self) -> Indentation {
+    pub(crate) fn current_indentation(&self) -> Indentation {
         if let Some(told) = &self.state().told {
             return told.indentation;
         }
@@ -760,6 +753,7 @@ impl Lsp {
         match self.host.downloads.fetch(self.ids.package.clone()).await {
             Ok(_) => {
                 self.state().failures = 0;
+                self.count_a_change();
                 // The person pressed Download: they wait for it.
                 self.restart()?;
                 self.wanted();
@@ -822,7 +816,7 @@ fn forget(state: &mut State) -> Vec<Waker> {
     wakers
 }
 
-fn wake(wakers: Vec<Waker>) {
+pub(crate) fn wake(wakers: Vec<Waker>) {
     for waker in wakers {
         waker.wake();
     }
@@ -914,6 +908,8 @@ pub(crate) fn text_edit(value: &Value) -> Option<TextEdit> {
 pub(crate) struct Told {
     pub(crate) indentation: Indentation,
     pub(crate) imports: Imports,
+    /// The symbols of the libraries are among the ones of the project (N34, NV-59).
+    pub(crate) with_libraries: bool,
 }
 
 /// The settings of the sections the server asks for (probes of step 6: `js/ts`, `typescript`,
@@ -932,13 +928,32 @@ pub(crate) fn settings(told: &Told) -> Value {
         "quotePreference": "auto",
         // Step 7: with aliases a rename from a usage gives `greet as salute`.
         "useAliasesForRenames": false,
+        // `name=""` or `name={}` with a place inside (docs/decisions/0194): without a word the name goes in alone.
+        "jsxAttributeCompletionStyle": "auto",
     });
     if let (Some(all), Value::Object(imports)) =
         (preferences.as_object_mut(), told.imports.preferences())
     {
         all.extend(imports);
     }
-    let language = json!({"format": format, "preferences": preferences});
+    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. Which names of
+    // parameters are before a literal and which before anything else the client says (`insight.rs`).
+    let hints = json!({
+        "parameterNames": {"enabled": "all", "suppressWhenArgumentMatchesName": true},
+        "parameterTypes": {"enabled": true},
+        "variableTypes": {"enabled": true, "suppressWhenTypeMatchesName": true},
+        "propertyDeclarationTypes": {"enabled": true},
+        "functionLikeReturnTypes": {"enabled": true},
+        "enumMemberValues": {"enabled": true},
+    });
+    // Only `workspace/symbol` looks at it.
+    let symbols = json!({"excludeLibrarySymbols": !told.with_libraries});
+    let language = json!({
+        "format": format,
+        "preferences": preferences,
+        "inlayHints": hints,
+        "workspaceSymbols": symbols,
+    });
     json!({
         "js/ts": language,
         "typescript": language,
@@ -984,7 +999,8 @@ fn initialize(root: &Root) -> Value {
                 "completion": {
                     "contextSupport": true,
                     "completionItem": {
-                        "snippetSupport": false,
+                        // Some servers complete only for clients that take them (vscode-json-languageserver 1.3.4).
+                        "snippetSupport": true,
                         "commitCharactersSupport": false,
                         "documentationFormat": markup,
                         "deprecatedSupport": true,
@@ -1010,6 +1026,10 @@ fn initialize(root: &Root) -> Value {
                 "implementation": {"linkSupport": true},
                 "typeDefinition": {"linkSupport": true},
                 "references": {},
+                "documentHighlight": {},
+                "inlayHint": {},
+                "callHierarchy": {},
+                "typeHierarchy": {},
                 "rename": {"prepareSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {

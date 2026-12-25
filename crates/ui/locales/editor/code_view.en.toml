@@ -11,6 +11,25 @@ no_usages = "No usages found"
 stripe = "Marks of the file: problems, notes, usages and changes"
 
 [editor.code_view.commands]
+documentation = "Documentation"
+toggle_code_vision = "Show Code Vision"
+toggle_inlay_hints = "Show Inlay Hints"
+call_hierarchy = "Call Hierarchy"
+type_hierarchy = "Type Hierarchy"
+method_hierarchy = "Method Hierarchy"
+import_hierarchy = "Import Hierarchy"
+hierarchy_view_options = "Hierarchy: View Options"
+hierarchy_expand_all = "Hierarchy: Expand All"
+hierarchy_refresh = "Hierarchy: Refresh"
+hierarchy_jump_to_source = "Jump to Source"
+hierarchy_base_on_this = "Base on This Element"
+hierarchy_show_in_editor = "Hierarchy: Show in Editor"
+configure_inlay_hints = "Configure Inlay Hints…"
+quick_definition = "Quick Definition"
+quick_definition_of_file = "Quick Definition of File"
+go_to_related = "Go to Related Symbol"
+go_to_source = "Go to Source Definition"
+quick_type_definition = "Quick Type Definition"
 fold = "Collapse"
 unfold = "Expand"
 fold_all = "Collapse All"
@@ -35,6 +54,15 @@ configure_soft_wrap = "Configure Soft Wraps…"
 increase_font_size = "Increase Font Size in All Editors"
 decrease_font_size = "Decrease Font Size in All Editors"
 reset_font_size = "Reset Font Size in All Editors"
+choose_encoding = "File Encoding…"
+add_byte_order_mark = "Add BOM"
+remove_byte_order_mark = "Remove BOM"
+
+# The list over the encoding of the file in the status bar; %{encoding}: such as UTF-16 LE. `now` stands beside the
+# encoding the file has.
+[editor.code_view.encoding]
+convert = "Convert to %{encoding}"
+now = "current"
 
 # The menu of the right button over a line that stays at the top; %{language}: as in the settings, such as typescript.
 [editor.code_view.sticky]
@@ -73,6 +101,10 @@ most_severe = "The Most Severe Problems"
 all_of_them = "All Problems"
 
 [editor.code_view.choices]
+normal = "Normal"
+small = "Small"
+large = "Large"
+largest = "Largest"
 on_hover = "On hover"
 always = "Always"
 most_severe = "The most severe problems"
@@ -84,8 +116,36 @@ hidden = "Hidden"
 bottom = "Bottom"
 top = "Top"
 not_shown = "Do Not Show"
+hierarchy_all = "All Places"
+hierarchy_project = "Project Files"
+hierarchy_tests = "Tests"
+hierarchy_file = "This File"
+hierarchy_class = "This Class"
+hints_always = "Always"
+while_held = "While Control and Option are held down"
+never = "Never"
 
 [editor.code_view.settings]
+color_scheme = "The colors of the code: a color scheme of your own, or the colors of the theme"
+code_vision = "Code vision: how often a function or a class is used, after the end of its line. The language server is asked for each one in sight"
+code_vision_usages = "Code vision counts the usages"
+code_vision_implementations = "Code vision counts the implementations"
+inlay_hints = "Inlay hints: what the language server knows about the code, in grey between its words"
+hierarchy_scope = "The window Hierarchy has the functions and the types of these files"
+hierarchy_by_name = "The window Hierarchy has the names of a level in the order of the alphabet"
+hierarchy_to_source = "The editor shows the row that is selected in the window Hierarchy"
+inlay_hints_parameters = "Inlay hints have the name of the parameter before a number, a string and another value that does not say what it is"
+inlay_hints_every_parameter = "The names of the parameters stand before a variable, a call and a function too, where they are shown before a number or a string"
+inlay_hints_values = "Inlay hints have the values of the members of an enumeration that are not written"
+inlay_hints_types = "Inlay hints have the types that are not written: of variables, of properties, of parameters and of what a function returns"
+inlay_hints_except = "The functions whose arguments have no inlay hints: `send`, `console.log`, `log*`"
+documentation_on_mouse_move = "Quick Documentation opens for a name under the pointer"
+documentation_delay = "How many milliseconds the pointer rests on a name before its documentation opens"
+documentation_toolbar = "Quick Documentation has its buttons under the text"
+documentation_font_size = "The size of the text of Quick Documentation"
+parameter_info_full = "Parameter Info shows the whole signature: the name of the function and its result too"
+parameter_info_while_typing = "Parameter Info opens by itself when a call is typed"
+parameter_info_delay = "How many milliseconds Parameter Info waits before it opens by itself"
 folding_arrows = "Show code folding arrows in the gutter: while the pointer is over the line numbers, or always"
 folding_bottom_arrows = "Show an arrow at the end of a block that can be collapsed too"
 fold_file_header = "Collapse the comment a file begins with when the file is opened"
@@ -124,3 +184,105 @@ ligatures = "Enable ligatures: signs such as => and !== are drawn as one if the 
 sticky_lines_except = "Languages without sticky lines, such as json"
 compact_problems_widget = "Show one icon in the corner of the editor instead of the number of the problems and the arrows"
 next_problem = "What Next Highlighted Error and the previous one go through: all errors and warnings, or only the errors while there are some"
+
+# What is said over a name, an address or a path while Cmd is held.
+[editor.code_view.link]
+page = "Open in Browser"
+not_opened = "The page was not opened: %{error}"
+
+# In Parameter Info, for a function that takes nothing.
+[editor.code_view.parameters]
+none = "<no parameters>"
+
+# The popup of Quick Documentation.
+[editor.code_view.documentation]
+more = "Options of the documentation"
+font_size = "Font Size"
+toolbar = "Show Toolbar"
+on_mouse_move = "Show on Mouse Move"
+edit_source = "Edit Source"
+no_place = "This link leads to no page and no file: %{link}"
+in_window = "Open in Documentation Tool Window"
+nothing = "Quick Documentation of a name is shown here"
+back = "Previous Documentation"
+forward = "Next Documentation"
+
+# The popup of Quick Definition.
+[editor.code_view.definition]
+title = "Definition of %{name}"
+previous = "Previous Place"
+next = "Next Place"
+in_find = "Open in Find Window"
+
+# The window Hierarchy.
+[editor.code_view.hierarchy]
+title = "Hierarchy"
+callers = "Caller Functions"
+callees = "Callee Functions"
+class = "Class Hierarchy"
+method = "Method Hierarchy"
+supertypes = "Supertypes"
+subtypes = "Subtypes"
+callers_of = "Callers of %{name}"
+callees_of = "Callees of %{name}"
+class_of = "Hierarchy of %{name}"
+method_of = "Method Hierarchy of %{name}"
+# What a type does with the method of the tree, beside its name.
+declares = "declares it"
+inherits = "inherits it"
+lacks = "has to have it"
+says_nothing = "says nothing of it"
+supertypes_of = "Supertypes of %{name}"
+subtypes_of = "Subtypes of %{name}"
+imports = "Imported Files"
+importers = "Files That Import It"
+imports_of = "Imports of %{name}"
+importers_of = "Importers of %{name}"
+# Beside the name of a module that is no file of the project.
+package = "package"
+not_found = "not found"
+# Beside a file that stands above itself in the tree.
+circle = "(circular import)"
+reading = "Reading the files of the project…"
+not_read = "The files of the project were not read: %{reason}"
+outside = "%{name} is not in the project"
+calls = "%{count} calls"
+asking = "The language server is looking…"
+failed = "The language server did not answer: %{reason}"
+nothing = "Put the caret on a function or a type and choose Call Hierarchy or Type Hierarchy"
+no_provider = "%{what}: no language server knows it for this file"
+no_function = "There is no function at the caret"
+no_type = "There is no class or interface at the caret"
+no_method = "There is no method of a class or an interface at the caret"
+scope = "Scope"
+by_name = "Sort Alphabetically"
+to_source = "Navigate with Single Click"
+pin = "Pin Tab"
+close = "Close Tab"
+export = "Export to Text File…"
+
+# The menu of an inlay hint.
+[editor.code_view.hints]
+not_for = "Do Not Show Hints for `%{name}`"
+parameters = "Parameter Names"
+every_parameter = "Parameter Names Before Every Argument"
+types = "Types"
+values = "Values of Enum Members"
+
+# The counts after the end of the line of a declaration.
+[editor.code_view.vision]
+no_usages = "no usages"
+usages_one = "1 usage"
+usages = "%{count} usages"
+implementations_one = "1 implementation"
+implementations = "%{count} implementations"
+
+# The code a package was built from.
+[editor.code_view.source]
+title = "Source Definition"
+none = "No source definition of %{name} found"
+
+# The files that belong together by their names.
+[editor.code_view.related]
+title = "Related to %{name}"
+none = "No file belongs together with %{name}"

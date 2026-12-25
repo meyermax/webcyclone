@@ -12,7 +12,8 @@ use webcyclone_core::{
 use super::{
     drag::{GAP_KEY, SPLIT_KEY},
     looks,
-    overlay::{MENU, TYPED, item_key},
+    menu::Shown,
+    overlay::{MENU, SUBMENU, TYPED, item_key, submenu_key},
     pins,
     popup::Line,
     preview, room,
@@ -31,11 +32,12 @@ use crate::{
         tests::{done, front_text, id_of, open, press, run, typed, window},
         view::{close_key, tab_icon_key, tab_key},
     },
+    menus,
     projects::run_bound,
     shell::{places::SIDES, title_bar::home_relative},
     testing::{
-        TestProject, click, element, element_text, register_sample, sample_views, settle,
-        wait_until, words_under_pointer,
+        TestProject, click, element, element_text, open_the_submenu_of, rect, register_sample,
+        sample_views, settle, wait_until, words_under_pointer,
     },
     window::State,
 };
@@ -137,21 +139,54 @@ fn menu_of(rt: &mut Runtime<State>, name: &str) -> Vec<String> {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt, 2);
+    titles(&menu_lines(rt))
+}
+
+/// The lines of the menu that is open.
+fn menu_lines(rt: &Runtime<State>) -> Vec<menus::Line> {
+    match rt
+        .state
+        .editor
+        .parts
+        .tabs
+        .open
+        .as_ref()
+        .map(|open| &open.shown)
+    {
+        Some(Shown::Menu(menu)) => menu.lines().to_vec(),
+        _ => panic!("no menu"),
+    }
+}
+
+/// Where the keys are in the menu that is open.
+fn menu_place(rt: &Runtime<State>) -> menus::Place {
     let open = rt.state.editor.parts.tabs.open.as_ref();
-    let lines = open.expect("the menu is open").popup.shown();
-    let lines = lines.map(|(_, line)| match line {
-        Line::Separator => "—".to_owned(),
-        Line::Item(item) => match (&item.keys, item.is_available) {
+    match open.map(|open| &open.shown) {
+        Some(Shown::Menu(menu)) => menu.place().clone(),
+        _ => panic!("no menu"),
+    }
+}
+
+/// The titles with the keys at their right; a submenu has its items after `▸`.
+fn titles(lines: &[menus::Line]) -> Vec<String> {
+    let lines = lines.iter().map(|line| match line {
+        menus::Line::Separator => "—".to_owned(),
+        menus::Line::Item(item) => match (&item.keys, item.is_available) {
             (_, false) => format!("{} (off)", item.title),
             (Some(keys), true) => format!("{} {keys}", item.title),
             (None, true) => item.title.clone(),
         },
+        menus::Line::Submenu { title, lines, .. } => {
+            format!("{title} ▸ {}", titles(lines).join(", "))
+        }
     });
     lines.collect()
 }
 
 fn choose(rt: &mut Runtime<State>, name: &str, item: &str) {
     menu_of(rt, name);
+    let lines = menu_lines(rt);
+    open_the_submenu_of(rt, &lines, item, submenu_key);
     click(rt, &item_key(item));
     settle(rt, 2);
 }
@@ -169,8 +204,7 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "Close Unmodified Tabs",
         "Close Tabs to the Right",
         "—",
-        "Copy Path",
-        "Copy Path From Project Root",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
         "—",
         "Split Right",
         "Split and Move Right ⌘\\",
@@ -181,7 +215,7 @@ fn e2_the_right_button_opens_the_menu_of_the_tab_under_the_pointer() {
         "—",
         "Reopen Closed Tab",
         "—",
-        "Reveal in Finder",
+        "Open In ▸ Reveal in Finder, Associated Application, File Path… ⌥⌘F12, GitHub or GitLab",
     ];
     assert_eq!(menu_of(&mut rt, "src/a.ts"), of_the_first);
     assert_eq!(front(&rt), "c.ts");
@@ -235,6 +269,57 @@ fn e2_the_keys_of_the_menu_do_not_reach_the_text() {
     assert!(rt.find(MENU).is_none());
 }
 
+/// U8 (docs/decisions/0189): the submenu of the menu of a tab stands beside its line and has the same keys. A press in it is
+/// not one beside the menu, which closes both and does not reach what is under it.
+#[test]
+fn u8_the_menu_of_a_tab_has_a_submenu() {
+    let project = files(&["src/a.ts", "b.ts"]);
+    let mut rt = with_tabs(&project, &["src/a.ts", "b.ts"]);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    menu_of(&mut rt, "src/a.ts");
+    let line = submenu_key("copy-path");
+    let at = menu_lines(&rt)
+        .iter()
+        .position(|line| matches!(line, menus::Line::Submenu { name, .. } if name == "copy-path"));
+    let at = at.expect("the submenu");
+    while menu_place(&rt).at != Some(at) {
+        press(&mut rt, Key::Down, Mods::NONE);
+    }
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(menu_place(&rt).open, [at]);
+    settle(&mut rt, 2);
+    assert!(rt.find(SUBMENU).is_some(), "the submenu is drawn");
+    let (beside, submenu) = (rect(&rt, &line), rect(&rt, SUBMENU));
+    assert!(
+        submenu[0] >= beside[0] + beside[2],
+        "{submenu:?} {beside:?}"
+    );
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt, 2);
+    assert!(rt.find(SUBMENU).is_none() && rt.find(MENU).is_some());
+    press(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt, 2);
+    let copied = clipboard.text().map(|text| text.to_string());
+    assert_eq!(copied.as_deref(), Some("src/a.ts"));
+    assert!(rt.find(MENU).is_none());
+    typed(&mut rt, "1");
+    assert_eq!(front_text(&rt), "1text\n", "the text has the focus again");
+
+    menu_of(&mut rt, "b.ts");
+    let lines = menu_lines(&rt);
+    open_the_submenu_of(&mut rt, &lines, "copy-path", submenu_key);
+    assert!(rt.find(SUBMENU).is_some());
+    let (x, y) = rt.find(&tab_key(id_of(&rt, "src/a.ts"))).expect("the tab");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    assert!(rt.find(MENU).is_none() && rt.find(SUBMENU).is_none());
+    assert_eq!(front(&rt), "b.ts", "the press was the menu's");
+}
+
 /// ED-02: the paths of the file go to the clipboard, the absolute one and the one from the root of the project.
 #[test]
 fn e2_the_menu_copies_the_paths_of_the_file() {
@@ -274,7 +359,10 @@ fn e2_the_menu_shows_the_file_in_the_finder_while_it_is_there() {
         s.editor.named("b.ts").is_some_and(|tab| tab.is_deleted())
     });
     let menu = menu_of(&mut rt, "b.ts");
-    assert_eq!(menu.last().unwrap(), "Reveal in Finder (off)");
+    assert!(
+        menu.last().unwrap().contains("▸ Reveal in Finder (off),"),
+        "{menu:?}"
+    );
 }
 
 /// ED-02: Reopen Closed Tab opens the one that closed last.
@@ -285,6 +373,7 @@ fn e2_the_menu_opens_the_closed_tab_again() {
     choose(&mut rt, "a.ts", "close");
     assert_eq!(names(&rt), ["b.ts"]);
     choose(&mut rt, "b.ts", "reopen");
+    assert!(rt.find(MENU).is_none(), "the item was chosen");
     wait_until(&mut rt, "the tab is open again", |s| {
         s.editor.named("a.ts").is_some()
     });
@@ -473,8 +562,10 @@ fn is_the_front_in_sight(rt: &Runtime<State>, bar: room::Bar) -> bool {
 /// The titles in the open list.
 fn listed(rt: &Runtime<State>) -> Vec<String> {
     let open = rt.state.editor.parts.tabs.open.as_ref();
-    let lines = open.expect("the list is open").popup.shown();
-    let titles = lines.filter_map(|(_, line)| match line {
+    let Some(Shown::List(list)) = open.map(|open| &open.shown) else {
+        panic!("no list");
+    };
+    let titles = list.shown().filter_map(|(_, line)| match line {
         Line::Separator => None,
         Line::Item(item) => Some(item.title.clone()),
     });
@@ -808,7 +899,7 @@ fn e25_a_double_click_on_a_tab_hides_the_tool_windows() {
         let places = &rt.state.shell.places;
         SIDES
             .into_iter()
-            .filter(|side| places.is_open(*side))
+            .filter(|side| places.is_side_open(*side))
             .count()
     };
     let double_click = |rt: &mut Runtime<State>| {
@@ -1157,7 +1248,7 @@ fn e23_a_double_click_on_a_preview_only_keeps_it() {
     let mut rt = with_tabs(&project, &["a.ts"]);
     let is_open = |rt: &Runtime<State>| {
         let places = &rt.state.shell.places;
-        SIDES.into_iter().any(|side| places.is_open(side))
+        SIDES.into_iter().any(|side| places.is_side_open(side))
     };
     assert!(is_open(&rt));
     preview(&mut rt, "b.ts");
@@ -1298,6 +1389,10 @@ fn n0_the_file_that_was_chosen_last_is_shown_whatever_comes_first() {
         for asked in asked {
             crate::editor::take(s, asked, tx);
         }
+    });
+    // The file is read in a task of the project.
+    wait_until(&mut rt, "the file is shown", |s| {
+        s.editor.named("c.ts").is_some()
     });
     settle(&mut rt, 10);
     assert_eq!(

@@ -36,7 +36,7 @@ use alacritty_terminal::{
         color::Colors,
         viewport_to_point,
     },
-    vte::ansi::{self, CursorShape, Rgb, StdSyncHandler},
+    vte::ansi::{self, CursorShape, CursorStyle, Rgb, StdSyncHandler},
 };
 use webcyclone_plugin_api::{
     errors::ApiError,
@@ -46,12 +46,14 @@ use webcyclone_plugin_api::{
 
 use crate::{
     PROVIDER, Signal,
-    limits::{MARKS_LIMIT, OutputFilter},
+    blocks::{self, Blocks, Which},
+    frames, kept,
+    limits::{MARKS_LIMIT, OutputFilter, RawMark},
     links::{self, Found, Target},
+    marks::{Completions, Mark, Own},
+    search::{Count, Query, Search},
+    settings::Settings,
 };
-
-/// The lines a tab keeps above the screen: about 50 MiB for 200 columns (report of the probe, item 4).
-pub const SCROLLBACK: usize = 10_000;
 
 /// How often a stream wakes the view at most: about a frame of 120 Hz. The last part of a stream wakes it at
 /// once, when there is nothing more to read.
@@ -110,6 +112,14 @@ pub enum Told {
     Clipboard(String),
     /// The text of the selection that [`Change::Copy`] asked for.
     Copied(String),
+    /// The end of the output that [`Change::Keep`] asked for ([`kept::output_of`]).
+    Output(String),
+    /// The program rang the bell (BEL).
+    Bell,
+    /// The frame of a stack trace that [`Change::GoToFrame`] went to: it opens in the editor.
+    Frame(Link),
+    /// The shell answered [`crate::marks::ASK`].
+    Completions(Completions),
     /// The program ended: its code, none when it was killed or could not start.
     Ended(Option<i32>),
     /// The program could not start: why.
@@ -138,10 +148,72 @@ pub enum Change {
     Resize(GridSize),
     /// The text of the selection, as [`Told::Copied`].
     Copy,
+    /// The end of the output, as [`Told::Output`].
+    Keep,
     /// Clear (Cmd+K, as the terminals of macOS do): the scrollback goes and the line of the cursor becomes the
     /// first one of the screen, the lines below it are emptied; the program gets nothing. On the second screen
     /// of a program such as `vim` only the scrollback of the main screen goes (review C of stage 3, finding 3).
     Clear,
+    /// Looks for a text in the whole output and, if `goes`, goes to the nearest match; without a text the search ends
+    /// (U4).
+    Find {
+        query: Option<Query>,
+        goes: bool,
+    },
+    /// Goes to the next match, or to the previous one.
+    FindNext(bool),
+    /// What the settings say of the model (U30).
+    Behave(Behavior),
+    /// To the beginning of the command above what is in sight, or of the next one (U29, [`crate::blocks`]).
+    Go {
+        is_up: bool,
+    },
+    /// To the frame of a stack trace above or below (R19, [`crate::frames`]), as [`Told::Frame`].
+    GoToFrame {
+        is_up: bool,
+    },
+    SelectOutput(Which),
+    /// The output of a command, as [`Told::Copied`].
+    CopyOutput(Which),
+    /// The command itself, as [`Told::Copied`].
+    CopyCommand(Which),
+    /// Folds the output of a command into the line `title`, or puts it back ([`Blocks::fold`]).
+    Fold {
+        which: Which,
+        title: String,
+    },
+}
+
+/// What the settings say of the model: the lines it keeps above the screen, the cursor of the programs that do not
+/// choose one, and whether the marks of the shell say where its commands are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Behavior {
+    pub scrollback: usize,
+    pub cursor_shape: CursorShape,
+    pub follows_commands: bool,
+}
+
+impl From<&Settings> for Behavior {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            scrollback: settings.scrollback,
+            cursor_shape: settings.cursor_shape,
+            follows_commands: settings.shell_integration,
+        }
+    }
+}
+
+impl Behavior {
+    fn config(self) -> Config {
+        Config {
+            scrolling_history: self.scrollback,
+            default_cursor_style: CursorStyle {
+                shape: self.cursor_shape,
+                blinking: false,
+            },
+            ..Config::default()
+        }
+    }
 }
 
 /// A cell as the frame draws it.
@@ -154,6 +226,8 @@ pub struct Cell {
     pub bg: ansi::Color,
     pub flags: Flags,
     pub selected: bool,
+    /// It is in a match of the search.
+    pub found: bool,
 }
 
 impl Cell {
@@ -166,6 +240,7 @@ impl Cell {
             bg: ansi::Color::Named(ansi::NamedColor::Background),
             flags: Flags::empty(),
             selected: false,
+            found: false,
         }
     }
 }
@@ -184,6 +259,10 @@ pub struct Snapshot {
     /// How far the screen is scrolled back.
     pub display_offset: usize,
     pub history: usize,
+    /// What the search found, while there is one.
+    pub found: Option<Count>,
+    /// The rows of the screen where a prompt begins (U29).
+    pub borders: Vec<usize>,
     pub made: Instant,
 }
 
@@ -197,6 +276,8 @@ impl Snapshot {
             colors: Colors::default(),
             display_offset: 0,
             history: 0,
+            found: None,
+            borders: Vec::new(),
             made: Instant::now(),
         }
     }
@@ -243,6 +324,8 @@ pub struct SessionShared {
     early: Mutex<Vec<u8>>,
     /// The program is to end, also when it has not started yet (`terminals.stop` of a run that just began).
     stop_asked: AtomicBool,
+    /// A person gave the program something ([`Session::is_used`]).
+    used: AtomicBool,
     told: Mutex<VecDeque<Told>>,
     /// Wakes the view: there is something to draw or to read.
     pub signal: Signal,
@@ -259,6 +342,20 @@ pub struct SessionShared {
     palette: Mutex<Vec<Rgb>>,
     window: Mutex<WindowSize>,
     places: Mutex<Places>,
+    /// The search in the output. It is taken with the model in hand only, so a frame never waits for it.
+    search: Mutex<Option<Search>>,
+    /// A thread waits until the output is to be looked through again.
+    looks_later: AtomicBool,
+    /// The commands in the output, with the model in hand only as [`Self::search`].
+    blocks: Mutex<Blocks>,
+    /// The person stopped the output (R6): what the program writes waits.
+    paused: AtomicBool,
+    /// The setting has the marks of the shell heard.
+    follows_commands: AtomicBool,
+    /// What the script of the terminal in its own shell says with its marks ([`Own`]).
+    token: OnceLock<String>,
+    /// That shell reads a line now.
+    reads: AtomicBool,
 }
 
 /// Where the lines of the output were written (RUN-3): the directory of the group in the foreground at the
@@ -301,12 +398,24 @@ impl EventListener for Listener {
             // The program does not read the clipboard of the user (OSC 52): a program of the project could take
             // what the user copied elsewhere.
             Event::ClipboardLoad(..) => {}
+            // The view hears of it with the part of the output it is in, and once of many.
+            Event::Bell => {
+                let mut told = lock(&shared.told);
+                if told.back() != Some(&Told::Bell) {
+                    told.push_back(Told::Bell);
+                }
+            }
             _ => {}
         }
     }
 }
 
 impl SessionShared {
+    /// The shell of the tab runs with the script of the terminal, whose marks have this token.
+    pub fn expects(&self, token: String) {
+        let _ = self.token.set(token);
+    }
+
     fn write(&self, bytes: Vec<u8>) {
         let process = {
             let mut early = lock(&self.early);
@@ -405,6 +514,7 @@ impl Session {
             process: OnceLock::new(),
             early: Mutex::default(),
             stop_asked: AtomicBool::new(false),
+            used: AtomicBool::new(false),
             told: Mutex::default(),
             signal: Signal::default(),
             snapshot_wanted: AtomicBool::new(false),
@@ -420,11 +530,15 @@ impl Session {
                 cell_height: 16,
             }),
             places: Mutex::default(),
+            search: Mutex::default(),
+            looks_later: AtomicBool::new(false),
+            blocks: Mutex::default(),
+            paused: AtomicBool::new(false),
+            follows_commands: AtomicBool::new(true),
+            token: OnceLock::new(),
+            reads: AtomicBool::new(false),
         });
-        let config = Config {
-            scrolling_history: SCROLLBACK,
-            ..Config::default()
-        };
+        let config = Behavior::from(&Settings::default()).config();
         let term = Term::new(config, &size, Listener(shared.clone()));
         Self {
             model: Arc::new(FairMutex::new(term)),
@@ -441,6 +555,36 @@ impl Session {
         self.shared.process.get().copied()
     }
 
+    /// Whether the shell reads a line and may be asked for the completions ([`crate::marks::ASK`]).
+    pub fn reads_a_line(&self) -> bool {
+        self.shared.reads.load(Ordering::Acquire)
+    }
+
+    /// The line goes to the shell: until its next prompt whatever is typed may be for a program.
+    pub fn line_is_done(&self) {
+        self.shared.reads.store(false, Ordering::Release);
+    }
+
+    /// The number of the command that a row of the screen is of, when the model is free.
+    pub fn command_at(&self, line: usize) -> Option<u32> {
+        let term = self.model.try_lock_unfair()?;
+        let point = Self::within_the_model(&term, line, 0)?;
+        let number = || lock(&self.shared.blocks).number_at(&term, point.line);
+        self.shared.contained(number).flatten()
+    }
+
+    /// The number of the command whose output is folded into the line at a cell of the screen, when the model is free.
+    pub fn folded_at(&self, line: usize, column: usize) -> Option<u32> {
+        let term = self.model.try_lock_unfair()?;
+        blocks::folded_at(&term, Self::within_the_model(&term, line, column)?)
+    }
+
+    /// The view may already have a size that the model gets later (finding 1 of the review B).
+    fn within_the_model<T>(term: &Term<T>, line: usize, column: usize) -> Option<Point> {
+        let is_there = line < term.screen_lines() && column < term.columns();
+        is_there.then(|| point_at(term.grid().display_offset(), line, column))
+    }
+
     /// Ends the program of the tab, also one that is still starting (`terminals.stop`).
     pub fn stop(&self) {
         self.shared.stop();
@@ -452,7 +596,59 @@ impl Session {
         if bytes.is_empty() {
             return Ok(());
         }
+        self.shared.used.store(true, Ordering::Release);
         self.shared.write_checked(bytes)
+    }
+
+    /// Stops the output, or lets it go on (R6): the screen stays as it is, and the program waits once what it writes has no
+    /// more room, as after Ctrl+S.
+    pub fn pause(&self, is_paused: bool) {
+        self.shared.paused.store(is_paused, Ordering::Release);
+        self.shared.changed.notify();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.paused.load(Ordering::Acquire)
+    }
+
+    /// Whether a person gave the program something: a key, a paste, the mouse.
+    pub fn is_used(&self) -> bool {
+        self.shared.used.load(Ordering::Acquire)
+    }
+
+    /// Where the shell is: now, when it has the terminal, else where it was the last time.
+    pub fn directory(&self) -> Option<PathBuf> {
+        let foreground = self
+            .process()
+            .map(|it| self.shared.processes.foreground(it));
+        let foreground = foreground.and_then(Result::ok).flatten();
+        let now = foreground
+            .filter(|it| it.leader)
+            .and_then(|it| it.directory);
+        now.map(PathBuf::from)
+            .or_else(|| lock(&self.shared.places).shell.clone())
+    }
+
+    /// The end of the output for the next run, off the main thread: [`Told::Output`].
+    pub fn keep_output(&self) {
+        let mut changes = lock(&self.shared.changes);
+        changes.retain(|change| *change != Change::Keep);
+        changes.push(Change::Keep);
+        drop(changes);
+        self.shared.changed.notify();
+    }
+
+    /// The same at once, when the model is free, for a terminal that closes: the output is taken from behind the second
+    /// screen too, which is gone then.
+    pub fn last_output(&self) -> Option<String> {
+        let mut term = self.model.try_lock_unfair()?;
+        let output = self.shared.contained(|| {
+            if term.mode().contains(TermMode::ALT_SCREEN) {
+                term.swap_alt();
+            }
+            kept::output_of(&term, &lock(&self.shared.blocks))
+        });
+        output.flatten()
     }
 
     /// The tab is closed: the task that parses reads the end of its program (so that the core forgets it) and
@@ -470,11 +666,14 @@ impl Session {
     /// has no program. Waits for the model.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser: ansi::Processor<StdSyncHandler> = ansi::Processor::new();
-        let bytes = OutputFilter::default().filter(bytes).into_owned();
+        let mut filter = OutputFilter::default();
+        let bytes = filter.filter(bytes).into_owned();
+        let marks = filter.take_marks();
         let model = &self.model;
         self.shared.contained(|| {
             let mut term = model.lock();
-            parser.advance(&mut *term, &bytes);
+            let mut blocks = lock(&self.shared.blocks);
+            blocks.advance(&mut parser, &mut *term, &bytes, &marks);
         });
         self.shared.signal.notify();
     }
@@ -526,6 +725,36 @@ impl Session {
         self.shared.changed.notify();
     }
 
+    /// The search in the output, off the main thread always: the whole scrollback is looked through. Of the texts that
+    /// come before the task gets to them the last one counts.
+    pub fn find(&self, query: Option<Query>, goes: bool) {
+        let mut changes = lock(&self.shared.changes);
+        changes.retain(|change| !matches!(change, Change::Find { .. }));
+        changes.push(Change::Find { query, goes });
+        drop(changes);
+        self.shared.changed.notify();
+    }
+
+    /// Goes to the next match or to the previous one, off the main thread as [`Session::find`].
+    pub fn find_next(&self, is_forward: bool) {
+        lock(&self.shared.changes).push(Change::FindNext(is_forward));
+        self.shared.changed.notify();
+    }
+
+    /// The settings changed, off the main thread: a scrollback of fewer lines throws the oldest ones away.
+    pub fn behave(&self, behavior: Behavior) {
+        lock(&self.shared.changes).push(Change::Behave(behavior));
+        self.shared.changed.notify();
+    }
+
+    /// The text that is selected, when the model is free.
+    pub fn selected(&self) -> Option<String> {
+        let term = self.model.try_lock_unfair()?;
+        self.shared
+            .contained(|| term.selection_to_string())
+            .flatten()
+    }
+
     /// The copy of the screen for a frame: a new one when the model is free, else the last one the task made,
     /// with a new one asked for. `None` when there is no new copy: draw the last one.
     pub fn snapshot(&self) -> Option<Snapshot> {
@@ -533,7 +762,7 @@ impl Session {
             return None;
         }
         match self.model.try_lock_unfair() {
-            Some(term) => self.shared.contained(|| snapshot(&term)),
+            Some(term) => self.shared.contained(|| picture(&term, &self.shared)),
             None => {
                 self.shared.snapshot_wanted.store(true, Ordering::Release);
                 lock(&self.shared.snapshot).take()
@@ -553,25 +782,15 @@ impl Session {
             return None;
         }
         let term = self.model.try_lock_unfair()?;
-        // The view may already have a size the model gets later (finding 1 of the review B): a cell the model
-        // does not have is no link.
-        if line >= term.screen_lines() || column >= term.columns() {
-            return None;
-        }
+        // A cell the model does not have is no link.
+        Self::within_the_model(&term, line, column)?;
         let found = self
             .shared
             .contained(|| link_in(&term, line, column))
             .flatten()?;
-        let places = lock(&self.shared.places);
-        let row = term.grid().history_size() + line;
-        let row = row.saturating_sub(term.grid().display_offset());
-        let mut directories: Vec<PathBuf> = Vec::new();
-        let printed = places.rows.iter().find(|(after, _)| *after >= row);
-        directories.extend(printed.map(|(_, directory)| directory.clone()));
-        directories.extend(places.shell.clone());
-        directories.dedup();
+        let line = point_at(term.grid().display_offset(), line, column).line;
         Some(Link {
-            directories,
+            directories: directories_of(&term, &self.shared, line),
             ..found
         })
     }
@@ -611,8 +830,13 @@ impl Session {
             // The core forgets a run of a provider that is gone: nothing to tell then.
             let _ = terminals.ended(PROVIDER.into(), run, code);
         }
-        // The screen of an ended program stays: its size, scrolling and selection still change, off the main
-        // thread, until the tab is closed.
+        // The screen of an ended program stays.
+        Self::stay(shared, model).await;
+    }
+
+    /// The size, the scrolling and the selection of a screen without a program still change, off the main thread, until the
+    /// tab is closed.
+    pub async fn stay(shared: Arc<SessionShared>, model: Arc<FairMutex<Term<Listener>>>) {
         while shared.changed.wait().await {
             serve(&shared, &model);
         }
@@ -621,7 +845,7 @@ impl Session {
 
 /// Reads the output of the process and parses it into the model until the process ends: its code.
 async fn parse(
-    shared: &SessionShared,
+    shared: &Arc<SessionShared>,
     model: &FairMutex<Term<Listener>>,
     process: u32,
 ) -> Option<i32> {
@@ -652,8 +876,17 @@ async fn parse(
             Ok(ProcessOutput::Exited(code)) => return code,
             Err(_) => return None,
         };
+        // The part that came while the output was stopped waits here, with all that is after it. A tab that closes goes on
+        // to the end of its program.
+        while shared.paused.load(Ordering::Acquire) && shared.changed.wait().await {
+            serve(shared, model);
+        }
         // A broken model reads to the end of its program, which the core then forgets, and parses nothing.
         let bytes = filter.filter(&bytes);
+        let mut marks = filter.take_marks();
+        if !shared.follows_commands.load(Ordering::Acquire) {
+            marks.clear();
+        }
         let parsed = shared.contained(|| {
             let mut term = model.lock();
             if parser
@@ -663,7 +896,12 @@ async fn parse(
             {
                 parser.stop_sync(&mut *term);
             }
-            parser.advance(&mut *term, &bytes);
+            lock(&shared.blocks).advance(&mut parser, &mut *term, &bytes, &marks);
+            // With the model in hand: whoever sees the prompt on the screen may ask the shell already.
+            hear_the_shell(shared, &marks);
+            if let Some(search) = lock(&shared.search).as_mut() {
+                search.outdate();
+            }
             apply_queued(&mut term, shared);
             term.grid().history_size()
                 + usize::try_from(term.grid().cursor.point.line.0).unwrap_or(0)
@@ -685,22 +923,63 @@ async fn parse(
     }
 }
 
-/// The changes the view queued, and the copy of the screen it asked for, under the lock of the model.
-fn apply_queued(term: &mut Term<Listener>, shared: &SessionShared) {
+/// What the marks say of the shell itself: whether it reads a line, and its completions.
+fn hear_the_shell(shared: &SessionShared, marks: &[RawMark]) {
+    for mark in marks {
+        if matches!(Mark::read(mark), Some(Mark::Output(_))) {
+            shared.reads.store(false, Ordering::Release);
+        }
+        let token = shared.token.get();
+        match token.and_then(|token| Own::read(mark, token)) {
+            Some(Own::Reads) => shared.reads.store(true, Ordering::Release),
+            Some(Own::Completions(found)) => shared.tell(Told::Completions(found)),
+            None => {}
+        }
+    }
+}
+
+/// The changes the view queued, the search in what is new and the copy of the screen the view asked for, under the lock
+/// of the model.
+fn apply_queued(term: &mut Term<Listener>, shared: &Arc<SessionShared>) {
     let changes: Vec<Change> = lock(&shared.changes).drain(..).collect();
     for change in changes {
         if let Some(copied) = apply(term, shared, change) {
             shared.tell(Told::Copied(copied));
         }
     }
+    if let Some(search) = lock(&shared.search).as_mut() {
+        match search.is_due_in() {
+            None => {}
+            Some(wait) if wait.is_zero() => search.look(term),
+            Some(wait) => look_later(shared, wait),
+        }
+    }
     if shared.snapshot_wanted.swap(false, Ordering::AcqRel) {
-        *lock(&shared.snapshot) = Some(snapshot(term));
+        *lock(&shared.snapshot) = Some(picture(term, shared));
+    }
+}
+
+/// Wakes the task that parses when the output is to be looked through again.
+fn look_later(shared: &Arc<SessionShared>, wait: Duration) {
+    if shared.looks_later.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let of_the_tab = shared.clone();
+    let waits = std::thread::Builder::new()
+        .name("terminal search".to_owned())
+        .spawn(move || {
+            std::thread::sleep(wait);
+            of_the_tab.looks_later.store(false, Ordering::Release);
+            of_the_tab.changed.notify();
+        });
+    if waits.is_err() {
+        shared.looks_later.store(false, Ordering::Release);
     }
 }
 
 /// Makes what the view queued while the model was busy, between two parts of the output or while there is
 /// none, and wakes the view to draw it.
-fn serve(shared: &SessionShared, model: &FairMutex<Term<Listener>>) {
+fn serve(shared: &Arc<SessionShared>, model: &FairMutex<Term<Listener>>) {
     let served = shared.contained(|| {
         let mut term = model.lock();
         apply_queued(&mut term, shared);
@@ -775,11 +1054,81 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             let mut window = lock(&shared.window);
             window.num_cols = size.terminal().columns;
             window.num_lines = size.terminal().rows;
+            drop(window);
+            look_again(shared);
         }
         Change::Copy => return term.selection_to_string(),
-        Change::Clear => clear(term),
+        Change::Keep => {
+            if let Some(output) = kept::output_of(term, &lock(&shared.blocks)) {
+                shared.tell(Told::Output(output));
+            }
+        }
+        Change::Clear => {
+            clear(term);
+            if !term.mode().contains(TermMode::ALT_SCREEN) {
+                lock(&shared.blocks).clear();
+            }
+            look_again(shared);
+        }
+        Change::Find { query, goes } => {
+            // The text is looked for in the folded outputs too.
+            if query.is_some() {
+                lock(&shared.blocks).unfold_all(term);
+            }
+            let mut search = lock(&shared.search);
+            *search = query.as_ref().and_then(Search::new);
+            match search.as_mut() {
+                Some(search) if goes => search.select_the_nearest(term),
+                Some(search) => search.look(term),
+                None => {}
+            }
+        }
+        Change::FindNext(is_forward) => {
+            if let Some(search) = lock(&shared.search).as_mut() {
+                search.step(term, is_forward);
+            }
+        }
+        Change::Behave(behavior) => {
+            term.set_options(behavior.config());
+            let mut blocks = lock(&shared.blocks);
+            blocks.scrollback = behavior.scrollback;
+            if !behavior.follows_commands {
+                blocks.unfold_all(term);
+                blocks.stop(term);
+                shared.reads.store(false, Ordering::Release);
+            }
+            drop(blocks);
+            let follows = behavior.follows_commands;
+            (shared.follows_commands).store(follows, Ordering::Release);
+            look_again(shared);
+        }
+        Change::Go { is_up } => lock(&shared.blocks).go(term, is_up),
+        Change::GoToFrame { is_up } => {
+            if let Some((line, target)) = frames::go(term, is_up) {
+                shared.tell(Told::Frame(Link {
+                    cells: Vec::new(),
+                    target,
+                    directories: directories_of(term, shared, line),
+                }));
+            }
+        }
+        Change::SelectOutput(which) => lock(&shared.blocks).select(term, which),
+        Change::CopyOutput(which) => return lock(&shared.blocks).output(term, which),
+        Change::CopyCommand(which) => return lock(&shared.blocks).command(term, which),
+        Change::Fold { which, title } => {
+            lock(&shared.blocks).fold(term, which, &title);
+            look_again(shared);
+        }
     }
     None
+}
+
+/// The lines went elsewhere: the task that parses looks through them again.
+fn look_again(shared: &SessionShared) {
+    if let Some(search) = lock(&shared.search).as_mut() {
+        search.outdate();
+        shared.changed.notify();
+    }
 }
 
 /// [`Change::Clear`].
@@ -820,6 +1169,26 @@ pub fn point_at(display_offset: usize, line: usize, column: usize) -> Point {
     viewport_to_point(display_offset, Point::new(line, Column(column)))
 }
 
+/// A copy of the screen with what the search found on it.
+fn picture(term: &Term<Listener>, shared: &SessionShared) -> Snapshot {
+    let mut snapshot = snapshot(term);
+    if let Some(search) = lock(&shared.search).as_mut() {
+        for (row, from, to) in search.on_the_screen(term) {
+            let row = snapshot.rows.get_mut(row);
+            for cell in row
+                .and_then(|row| row.get_mut(from..to))
+                .into_iter()
+                .flatten()
+            {
+                cell.found = true;
+            }
+        }
+        snapshot.found = Some(search.count());
+    }
+    snapshot.borders = lock(&shared.blocks).borders(term);
+    snapshot
+}
+
 /// A copy of the screen with the selection resolved.
 pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
     let lines = term.screen_lines();
@@ -844,6 +1213,7 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
             bg: cell.bg,
             flags: cell.flags,
             selected: selection.is_some_and(|range| range.contains(indexed.point)),
+            found: false,
         });
     }
     let cursor = content.cursor;
@@ -855,14 +1225,28 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
         colors: *content.colors,
         display_offset: offset,
         history: term.grid().history_size(),
+        found: None,
+        borders: Vec::new(),
         made: Instant::now(),
     }
+}
+
+/// Where a relative path in a line of the grid is looked for: the directory it was written in, then the one of the shell.
+fn directories_of<T>(term: &Term<T>, shared: &SessionShared, line: Line) -> Vec<PathBuf> {
+    let places = lock(&shared.places);
+    let row = usize::try_from(term.grid().history_size() as i32 + line.0).unwrap_or(0);
+    let printed = places.rows.iter().find(|(after, _)| *after >= row);
+    let printed = printed.map(|(_, directory)| directory.clone());
+    let mut directories: Vec<PathBuf> = printed.into_iter().chain(places.shell.clone()).collect();
+    directories.dedup();
+    directories
 }
 
 fn link_in<T>(term: &Term<T>, line: usize, column: usize) -> Option<Link> {
     let offset = term.grid().display_offset();
     let point = point_at(offset, line, column);
-    if let Some(hyperlink) = term.grid()[point].hyperlink() {
+    let hyperlink = term.grid()[point].hyperlink();
+    if let Some(hyperlink) = hyperlink.filter(|link| !blocks::is_a_number(link)) {
         return Some(osc8(term, &hyperlink, line, column));
     }
     let logical = Logical::of(term, point.line);
@@ -922,15 +1306,20 @@ fn osc8<T>(term: &Term<T>, hyperlink: &Hyperlink, line: usize, column: usize) ->
 }
 
 /// A logical line: the rows a long line was wrapped into, as one text, and the cell of each byte.
-struct Logical {
-    first: Line,
-    text: String,
-    map: Vec<(Line, usize)>,
+pub(crate) struct Logical {
+    pub(crate) first: Line,
+    pub(crate) text: String,
+    pub(crate) map: Vec<(Line, usize)>,
 }
 
 impl Logical {
+    /// The last row of the line.
+    pub(crate) fn last(&self) -> Line {
+        self.map.last().map_or(self.first, |(line, _)| *line)
+    }
+
     /// At most 50 rows: a longer line is searched in that part only.
-    fn of<T>(term: &Term<T>, line: Line) -> Self {
+    pub(crate) fn of<T>(term: &Term<T>, line: Line) -> Self {
         let grid = term.grid();
         let columns = term.columns();
         let wraps = |l: Line| grid[l][Column(columns - 1)].flags.contains(Flags::WRAPLINE);

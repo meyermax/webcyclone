@@ -4,6 +4,27 @@
 
 **Модули Rust (этап 6, `docs/decisions/0124`, `0125`).** Версия плагина на Rust — компонент, собранный под одну версию контракта; хост связывает его по правилу совместимости wasmtime (`0.x.y` с `0.x`) и требует каждый экспорт мира. Поэтому для модулей Rust несовместимо, кроме того, что ломает и TypeScript, ещё и **новый обработчик в экспортируемом интерфейсе** (даже в младшей версии), и изменённая подпись функции, которую модуль импортирует. Такая правка повышает младшую версию, как ломающая; Rust-версии прежней версии не включаются (`port.other-contract` до загрузки, `plugin.module-refused` при связывании), работает TypeScript-версия, фиксацию повторяют. Новая функция службы модулю прежней версии не мешает: он её не импортирует. Правка записи службы `plugins` (только встроенным) без смены версии модулей не задевает, пока SDK на Rust её не объявляет.
 
+## 0.4.2 — дополнено 2026-12-25: больше языкового сервера (только встроенным)
+
+Встроенный поставщик языка отвечает на новые вопросы (этап E, `docs/decisions/0194`). Версия контракта не менялась: вопросы только встроенным, они в отдельном мире `built-in`. В мире `plugin`, из которого собираются движок, SDK и модули сторонних плагинов, прибавилась одна функция службы, `project.read-times`: модуль, собранный раньше, её не импортирует и работает без пересборки.
+
+| Что | Как перейти |
+| --- | --- |
+| Мир `built-in`: мир `plugin` и обработчики только встроенных. `Handlers` и `Host` крейта `webcyclone-plugin-api` — из него | Стороннему плагину ничего. Встроенному — `..Handlers::default()` или поле `code_insight_handler: None` |
+| `code-insight-handler.highlights(provider, place)` и записи `code-insight`: использования имени в документе с видом `read` или `write` | Ничего. Кто отвечает, называет возможность `document-highlights` и даёт `code_insight_handler` |
+| `code-insight-handler.tab-stops(provider, document, data)` и запись `code-insight.tab-stop`: места, по которым Tab ходит во вставленном пункте автодополнения | То же с возможностью `completion-stops` |
+| `code-insight-handler.inlay-hints(provider, document, lines)` и запись `code-insight.inlay-hint`: имена параметров и типы, которые редактор может показать между словами | То же с возможностью `inlay-hints` |
+| `code-insight-handler.prepare-hierarchy(provider, place, hierarchy)`, `calls(provider, data, direction)`, `types(provider, data, direction)` и записи `code-insight.hierarchy-item`, `hierarchy-call`: дерево вызовов и дерево типов по уровням | То же с возможностями `call-hierarchy`, `type-hierarchy` |
+| `code-insight-handler.preview-code-action(provider, document, data)`: что изменит действие из `code-actions`, без самого действия | То же с возможностью `code-action-previews` |
+| `code-insight-handler.method(provider, data, name)` и запись `code-insight.type-method`: что тип из дерева типов делает с методом (`api-2`) | То же с возможностью `type-hierarchy` |
+| `code-insight-handler.members(provider, document)`, `inherited-members(provider, place)` и записи `code-insight.member`, `visibility`: члены типов документа и те, что тип получил сверху (`api-2`) | То же с возможностью `members` |
+| `code-insight-handler.sources(provider, place)`: код имени, у которого в объявлении его нет (`api-2`) | То же с возможностью `source-definitions` |
+| `code-insight.inlay-hint-kind`: случаи `parameter-of-expression`, `enum-value` (`api-2`) | Встроенному: `match` по виду добавляет случаи |
+| `project.read-times(path)` и запись `project.entry-time`: когда меняли файлы и папки каталога, в миллисекундах с начала 1970 года (`api-2`). Права те же, что у `read-directory` | Ничего. Своя реализация `Project` в Rust добавляет функцию |
+| `menus.title-item`: поле `value` — пункт один из нескольких на выбор, отметка стоит, пока у настройки это значение (`api-2`) | В литерале — `value: None` (`tool-window-title` появился в этом же дополнении) |
+| `menus.menu`: случай `tool-window-title` с записью `title-item` (окно и настройка, чьё значение — отметка пункта): меню кнопки «⋮» в заголовке окна инструментов | Плагину ничего. `match` по меню в Rust добавляет случай или `_`; в `plugin.toml` — `menu = { tool-window-title = { window = "…" } }` |
+| `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members`, `source-definitions` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
+
 ## 0.4.2 — 2026-12-15
 
 Значки эталона в интерфейсе (шаг 6а, UI-18, `docs/decisions/0143`): у кнопок заголовка окна Project — свои значки вместо значка файла и лупы. Совместимо для TypeScript: ядро 0.4.2 принимает плагины для 0.4.0 и 0.4.1 (правило Cargo `^`), им не меняется ничего; плагин, который называет новый значок, пишет `api-version = "0.4.2"` — приложение 0.4.1 отказывает ему `plugin.incompatible-api`, сказав, что плагин новее. Rust-версию плагина, собранную для 0.4.1, хост 0.4.2 не берёт (`port.other-contract`, точное сравнение версии модуля, `docs/decisions/0125`): плагин работает на TypeScript, пока его не перенесут снова. Набор, привязки SDK на Rust, модуль-движок и модули Rust тестов пересобраны.

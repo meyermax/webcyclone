@@ -5,6 +5,7 @@ use crate::{
     ACTIONS_PATIENCE,
     api::{
         Handlers,
+        code_insight::{CallDirection, Hierarchy, HighlightKind, TypeDirection},
         documents::{Document, DocumentEdits, Indentation},
         language_handler::LanguageHandler,
         languages::{
@@ -125,6 +126,36 @@ fn nav2_every_feature_asks_its_function() {
     let lines = Range::new(Position::new(2, 0), Position::new(5, 0));
     let marks = calls.line_marks(&document, lines).unwrap();
     assert_eq!(wait(marks).unwrap().unwrap().value.len(), 2);
+    let highlights = calls.highlights(&document, AT).unwrap();
+    let highlights = wait(highlights).unwrap().unwrap();
+    assert_eq!(highlights.provider, "a.ts");
+    assert_eq!(highlights.value[0].kind, HighlightKind::Write);
+    let stops = calls.tab_stops("a.ts", &document, "item").unwrap();
+    assert_eq!(wait(stops).unwrap()[0].number, 1);
+    let hints = calls.inlay_hints(&document, lines).unwrap();
+    assert_eq!(wait(hints).unwrap().unwrap().value[0].label, "name:");
+    for hierarchy in [Hierarchy::Calls, Hierarchy::Types] {
+        let start = calls.prepare_hierarchy(&document, AT, hierarchy).unwrap();
+        assert_eq!(wait(start).unwrap().unwrap().value[0].name, "a.ts");
+    }
+    for direction in [CallDirection::Incoming, CallDirection::Outgoing] {
+        let level = calls.hierarchy_calls("a.ts", "item", direction).unwrap();
+        assert_eq!(wait(level).unwrap()[0].item.name, "caller");
+    }
+    for direction in [TypeDirection::Supertypes, TypeDirection::Subtypes] {
+        let level = calls.hierarchy_types("a.ts", "item", direction).unwrap();
+        assert_eq!(wait(level).unwrap()[0].name, "base");
+    }
+    let preview = calls.preview_code_action("a.ts", &document, "item");
+    assert_eq!(wait(preview.unwrap()), Ok(Some(Vec::new())));
+    let method = calls.hierarchy_method("a.ts", "item", "run").unwrap();
+    assert_eq!(wait(method).unwrap().location.unwrap().path, "run");
+    let members = calls.members(&document).unwrap();
+    assert_eq!(wait(members).unwrap().unwrap().value[0].name, "own");
+    let inherited = calls.inherited_members(&document, AT).unwrap();
+    assert_eq!(wait(inherited).unwrap().unwrap().value[0].name, "inherited");
+    let sources = calls.sources(&document, AT).unwrap();
+    assert_eq!(wait(sources).unwrap().unwrap().value[0].path, "a.js");
 
     assert_eq!(
         take(&log),
@@ -147,6 +178,20 @@ fn nav2_every_feature_asks_its_function() {
             "format a.ts a.ts by 2 1:2-1:2",
             "document-symbols a.ts a.ts",
             "line-marks a.ts a.ts 2:0-5:0",
+            "highlights a.ts a.ts 7 1:2",
+            "tab-stops a.ts item",
+            "inlay-hints a.ts a.ts 2:0-5:0",
+            "prepare-hierarchy a.ts a.ts 7 1:2 Calls",
+            "prepare-hierarchy a.ts a.ts 7 1:2 Types",
+            "calls a.ts item Incoming",
+            "calls a.ts item Outgoing",
+            "types a.ts item Supertypes",
+            "types a.ts item Subtypes",
+            "preview-code-action a.ts a.ts item",
+            "method a.ts item run",
+            "members a.ts a.ts",
+            "inherited-members a.ts a.ts 7 1:2",
+            "sources a.ts a.ts 7 1:2",
         ]
     );
 }
@@ -183,6 +228,33 @@ fn nav2_the_provider_has_the_language_and_the_feature() {
         assert_eq!(error.code, "languages.unknown-provider");
     }
     assert_eq!(take(&log), ["hover b.ts a.ts 7 1:2"]);
+}
+
+/// U23: nobody is asked about a file that is opened on its own, whatever its language, and the answer says why; the
+/// other files are as before.
+#[test]
+fn u23_no_provider_is_asked_about_a_file_opened_on_its_own() {
+    let (calls, log) = providers(vec![language_provider("a.ts")], |_| ready(Ok(())));
+    let alone = Document {
+        path: "/elsewhere/a.ts".into(),
+        ..document()
+    };
+    calls.keep_alone(&alone.path);
+    let refused = [
+        calls.hover(&alone, AT).map(drop).unwrap_err(),
+        calls
+            .code_actions(&alone, Range::at(AT), None)
+            .map(drop)
+            .unwrap_err(),
+    ];
+    for error in refused {
+        assert_eq!(error.code, "languages.no-provider");
+        assert!(error.message.contains("opened on its own"), "{error:?}");
+    }
+    assert!(take(&log).is_empty());
+    let hover = calls.hover(&document(), AT).unwrap();
+    futures_lite::future::block_on(hover).unwrap();
+    assert_eq!(take(&log).len(), 1, "a file of the project");
 }
 
 #[test]

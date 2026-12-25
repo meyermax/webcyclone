@@ -13,11 +13,10 @@ use super::{indents, types};
 use crate::{
     editor::{
         Editor, edits,
-        menu::{
-            model::{Item, Line},
-            view::{List, open_list},
-        },
+        menu::view::{List, open_list},
+        status,
     },
+    menus::{Item, Line},
     shell::status_bar::{self, INDENTATION_KEY},
     window::State,
 };
@@ -46,11 +45,8 @@ pub fn type_row(language: &str) -> String {
 
 pub(super) fn row(id: String, title: String, is_now: bool) -> Line {
     Line::Item(Item {
-        command: id,
-        title,
         detail: is_now.then(|| t!("editor.kinds.lists.now").into_owned()),
-        keys: None,
-        is_available: true,
+        ..Item::new(id, title)
     })
 }
 
@@ -70,7 +66,8 @@ fn indentation_row(indentation: Indentation) -> String {
 
 /// The list of the indentations; `false`: there is no text in front.
 pub(super) fn choose_indentation(s: &mut State) -> bool {
-    let Some(now) = s.editor.front().map(|tab| tab.indentation) else {
+    let front = s.editor.front();
+    let Some((now, from)) = front.map(|tab| (tab.indentation, tab.parts.status.from)) else {
         return false;
     };
     let mut sizes = SIZES.to_vec();
@@ -85,11 +82,10 @@ pub(super) fn choose_indentation(s: &mut State) -> bool {
     let mut lines: Vec<Line> = spaces
         .chain([tabs])
         .map(|one| {
-            row(
-                indentation_row(one),
-                status_bar::indentation_text(one),
-                one == now,
-            )
+            Line::Item(Item {
+                detail: (one == now).then(|| from.name()),
+                ..Item::new(indentation_row(one), status_bar::indentation_text(one))
+            })
         })
         .collect();
     lines.push(Line::Separator);
@@ -101,6 +97,7 @@ pub(super) fn choose_indentation(s: &mut State) -> bool {
         (CONVERT_TO_TABS, t!("editor.kinds.commands.convert_to_tabs")),
     ];
     lines.extend(converts.map(|(id, title)| row(id.to_owned(), title.into_owned(), false)));
+    lines.extend(status::indents::rows(s));
     let line = line_of(&lines, &indentation_row(now));
     open_list(
         s,
@@ -132,6 +129,7 @@ pub(super) fn choose_indentation(s: &mut State) -> bool {
 fn indent_by(editor: &mut Editor, id: u64, indentation: Indentation) {
     if let Some(tab) = editor.tab_mut(id) {
         tab.indentation = indentation;
+        tab.parts.status.from = status::indents::From::Person;
     }
     if let Some((tab, link)) = editor.tab_and_link(id) {
         tab.publish(&link.store);

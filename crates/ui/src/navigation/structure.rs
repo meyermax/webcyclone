@@ -14,18 +14,24 @@ use std::{
 
 use rust_i18n::t;
 use webcyclone_core::{
-    Answer, Calls, ErrorCode, Runtime,
+    Answer, Calls, ErrorCode, Runtime, SettingsStore,
     api::{
+        code_insight::Member,
         documents::Document,
         errors::ApiError,
-        languages::DocumentSymbol,
+        languages::{DocumentSymbol, Feature},
         positions,
         text::{Position, Span},
         tool_windows::{ToolWindows, TreeNode},
     },
+    documents::DocumentStore,
 };
 
-use super::{STRUCTURE, UserPlace, icon_of, symbols::SymbolTree};
+use super::{
+    STRUCTURE, UserPlace, icon_of,
+    options::Options,
+    symbols::{Above, SymbolTree},
+};
 use crate::{
     bell::{Bell, Inbox},
     editor::language::ask::{Question, Questions},
@@ -34,6 +40,9 @@ use crate::{
 
 /// How long the text has to stay as it is before the symbols are asked for again.
 pub const PAUSE: Duration = Duration::from_millis(300);
+
+/// How many types of a document are asked what they have from above: a question for each one.
+const MOST_TYPES: usize = 50;
 
 /// The id of the node that says why there are no symbols.
 const NOTE: &str = "note";
@@ -49,9 +58,20 @@ pub(super) struct Shown {
     is_wanted: bool,
     /// A newer text than the one of the symbols is known, and nobody asked for its symbols.
     is_stale: bool,
+    /// The order of the symbols and what follows what (N37).
+    pub(super) options: Options,
+    /// The symbol that a person selected in the window, for the caret to go to.
+    to_source: Option<String>,
 }
 
 impl Shown {
+    /// A person selected a symbol in the window. Whether the caret goes there.
+    pub fn selected(&mut self, id: String) -> bool {
+        let goes = self.options.to_source;
+        self.to_source = goes.then_some(id);
+        goes
+    }
+
     /// The window asks for its content. Whether the symbols have to be asked for now.
     pub fn asked(&mut self) -> bool {
         self.is_wanted = true;
@@ -93,16 +113,30 @@ impl Symbols {
         }
     }
 
+    /// Whether nothing more comes for a question that wanted this.
+    pub fn is_whole(&self, above: Above) -> bool {
+        self.tree().is_none_or(|tree| tree.above() == above)
+    }
+
     /// What a provider answered.
     fn of_answer(
         document: &Document,
+        documents: &DocumentStore,
         answer: Result<Option<Answer<Vec<DocumentSymbol>>>, ApiError>,
     ) -> Self {
         match answer {
-            Ok(Some(answer)) => Self::Found {
-                version: document.version,
-                tree: Arc::new(SymbolTree::new(answer.value)),
-            },
+            Ok(Some(answer)) => {
+                let open = documents.get(&document.path);
+                let open = open.filter(|open| open.document.version == document.version);
+                let tree = match open {
+                    Some(open) => SymbolTree::of_text(answer.value, &open.text.text()),
+                    None => SymbolTree::new(answer.value),
+                };
+                Self::Found {
+                    version: document.version,
+                    tree: Arc::new(tree),
+                }
+            }
             Ok(None) => Self::Note(t!("structure.no_symbols").into_owned()),
             Err(error) => Self::Note(note_of(&error, &document.language)),
         }
@@ -123,6 +157,8 @@ fn note_of(error: &ApiError, language: &str) -> String {
 /// Follows where the person is and keeps what the window shows.
 pub struct Structure {
     calls: Calls,
+    documents: DocumentStore,
+    settings: SettingsStore,
     runtime: Arc<dyn Runtime>,
     tool_windows: Arc<dyn ToolWindows>,
     shown: Arc<Mutex<Shown>>,
@@ -146,6 +182,8 @@ impl Structure {
         Self {
             questions: Questions::new(project.runtime.clone(), bell),
             calls: project.calls.clone(),
+            documents: project.documents.store().clone(),
+            settings: project.settings.clone(),
             runtime: project.runtime.clone(),
             tool_windows: project.host.tool_windows.clone(),
             shown,
@@ -168,19 +206,25 @@ impl Structure {
         }
     }
 
-    /// Asks for the symbols of a document for somebody else than the window: they are among the [`Self::answers`].
-    pub(super) fn ask_once(&mut self, document: &Document) -> Question {
-        self.question(document.clone(), None)
+    /// Asks for the symbols of a document for somebody else than the window: they are among the [`Self::answers`], and once
+    /// more with what the types have from above when that is wanted.
+    pub(super) fn ask_once(&mut self, document: &Document, above: Above) -> Question {
+        self.question(document.clone(), None, above)
     }
 
     /// The symbols that came and are not the window's.
     pub(super) fn answers(&mut self) -> Vec<(u64, Symbols)> {
         let mut others = Vec::new();
         for (id, symbols) in self.questions.drain() {
-            match self.asking.take_if(|(asking, _)| asking.is(id)) {
-                Some((_, document)) => self.answered(&document, symbols),
-                None => others.push((id, symbols)),
+            let asked = self.asking.as_ref().filter(|(asking, _)| asking.is(id));
+            let Some(document) = asked.map(|(_, document)| document.clone()) else {
+                others.push((id, symbols));
+                continue;
+            };
+            if symbols.is_whole(lock(&self.shown).options.above) {
+                self.asking = None;
             }
+            self.answered(&document, symbols);
         }
         others
     }
@@ -188,6 +232,7 @@ impl Structure {
     /// Where the person is now, or that no document is open. Cheap when nothing changed.
     pub(super) fn follow(&mut self, place: Option<UserPlace>) {
         let is_demanded = !self.demands.drain().is_empty();
+        self.follow_the_options();
         if place != self.place {
             self.moved(place);
         }
@@ -198,6 +243,39 @@ impl Structure {
         {
             self.ask(place.document.clone(), None);
         }
+    }
+
+    /// Another order of the symbols is seen at once.
+    fn follow_the_options(&mut self) {
+        let options = Options::read(&self.settings);
+        let before = std::mem::replace(&mut lock(&self.shown).options, options);
+        if before.above != options.above
+            && lock(&self.shown).is_wanted
+            && let Some(place) = &self.place
+        {
+            self.ask(place.document.clone(), None);
+        }
+        if before != options {
+            self.refresh();
+        }
+    }
+
+    /// Where the caret has to go: a person selected a symbol in the window (NV-85).
+    pub(super) fn take_the_place_to_show(&self) -> Option<(String, Position)> {
+        let mut shown = lock(&self.shown);
+        let id = shown.to_source.take()?;
+        place_of(&shown, &id)
+    }
+
+    /// The document and the symbols that the window shows.
+    pub(super) fn shown_symbols(&self) -> Option<(String, Arc<SymbolTree>)> {
+        let shown = lock(&self.shown);
+        shown.path.clone().zip(shown.symbols.tree().cloned())
+    }
+
+    /// Where a symbol of the window is.
+    pub(super) fn place_of(&self, id: &str) -> Option<(String, Position)> {
+        place_of(&lock(&self.shown), id)
     }
 
     fn is_asked(&self, document: &Document) -> bool {
@@ -211,7 +289,12 @@ impl Structure {
             self.asking = None;
             self.asked = None;
             // A window that is shown asks for its content again, and follows the person from then on.
-            *lock(&self.shown) = Shown::default();
+            let mut shown = lock(&self.shown);
+            *shown = Shown {
+                options: shown.options,
+                ..Shown::default()
+            };
+            drop(shown);
             return self.refresh();
         };
         let document = &place.document;
@@ -241,13 +324,15 @@ impl Structure {
     /// Asks for the symbols, after a pause if there is one. The question that was waiting is dropped.
     fn ask(&mut self, document: Document, pause: Option<Duration>) {
         self.asked = Some((document.path.clone(), document.version));
-        let question = self.question(document.clone(), pause);
+        let above = lock(&self.shown).options.above;
+        let question = self.question(document.clone(), pause, above);
         self.asking = Some((question, document));
     }
 
-    fn question(&mut self, document: Document, pause: Option<Duration>) -> Question {
+    fn question(&mut self, document: Document, pause: Option<Duration>, above: Above) -> Question {
         let (calls, runtime) = (self.calls.clone(), self.runtime.clone());
-        self.questions.ask(move |_| async move {
+        let documents = self.documents.clone();
+        self.questions.ask(move |say| async move {
             if let Some(pause) = pause {
                 runtime.timer(pause).await;
             }
@@ -256,7 +341,19 @@ impl Structure {
                 Ok(request) => request.await,
                 Err(error) => Err(error),
             };
-            Symbols::of_answer(&document, answer)
+            let symbols = Symbols::of_answer(&document, &documents, answer);
+            match symbols.tree() {
+                Some(tree) if above != Above::Hidden => {
+                    // Its own symbols are there at once.
+                    say.say(symbols.clone());
+                    let found = from_above(&calls, &document, tree).await;
+                    Symbols::Found {
+                        version: document.version,
+                        tree: Arc::new(tree.with_members(found, above)),
+                    }
+                }
+                _ => symbols,
+            }
         })
     }
 
@@ -266,7 +363,17 @@ impl Structure {
             if shown.path.as_deref() != Some(&document.path) {
                 return; // the person is elsewhere already
             }
-            shown.symbols = symbols;
+            let wanted = shown.options.above;
+            let before = shown.symbols.tree();
+            let before = before.filter(|before| before.above() == wanted).cloned();
+            shown.symbols = match (symbols, before) {
+                // What the types had from above stays until it is known again.
+                (Symbols::Found { version, tree }, Some(before)) if tree.above() != wanted => {
+                    let tree = Arc::new(tree.as_before(&before));
+                    Symbols::Found { version, tree }
+                }
+                (symbols, _) => symbols,
+            };
         }
         self.find_caret();
         self.refresh();
@@ -285,15 +392,16 @@ impl Structure {
         is_other
     }
 
-    /// Asks the window for its content again; the row of the symbol with the caret is selected and in sight.
+    /// Asks the window for its content again; the row of the symbol with the caret is selected and in sight, unless the
+    /// person does not want it to follow the caret (NV-85).
     fn refresh(&self) {
         // Without the window, which may be gone with its plugin, nobody is to be told.
         let _ = self.tool_windows.refresh(STRUCTURE.into(), None);
         let with_caret = {
             let shown = lock(&self.shown);
             let tree = shown.symbols.tree();
-            shown
-                .with_caret
+            let with_caret = shown.with_caret.filter(|_| shown.options.from_source);
+            with_caret
                 .zip(tree)
                 .map(|(index, tree)| tree.id(index).to_owned())
         };
@@ -301,6 +409,30 @@ impl Structure {
             let _ = self.tool_windows.select(STRUCTURE.into(), id);
         }
     }
+}
+
+/// What the types of a document have from the types above them. A type whose question fails has nothing from there.
+async fn from_above(
+    calls: &Calls,
+    document: &Document,
+    tree: &SymbolTree,
+) -> Vec<(usize, Vec<Member>)> {
+    let mut found = Vec::new();
+    if !calls.has_feature(&document.language, Feature::Members) {
+        return found;
+    }
+    for index in tree.types().take(MOST_TYPES) {
+        let name = tree.symbol(index).selection.start;
+        let Ok(request) = calls.inherited_members(document, name) else {
+            continue;
+        };
+        if let Ok(Some(answer)) = request.await
+            && !answer.value.is_empty()
+        {
+            found.push((index, answer.value));
+        }
+    }
+    found
 }
 
 /// The nodes of a level of the window.
@@ -319,9 +451,10 @@ pub(super) fn nodes(shown: &Shown, parent: Option<&str>) -> Vec<TreeNode> {
             None => &[],
         },
     };
-    let nodes = level.iter().map(|&index| {
+    let order = shown.options.order;
+    let nodes = order.of(tree, level).into_iter().map(|index| {
         let symbol = tree.symbol(index);
-        let has_children = !tree.children(index).is_empty();
+        let has_children = !order.of(tree, tree.children(index)).is_empty();
         let matches = match shown.with_caret == Some(index) {
             true => vec![Span {
                 start: 0,
@@ -331,7 +464,10 @@ pub(super) fn nodes(shown: &Shown, parent: Option<&str>) -> Vec<TreeNode> {
         };
         TreeNode {
             matches,
-            detail: symbol.detail.clone(),
+            detail: match shown.options.above {
+                Above::Grouped => symbol.detail.clone(),
+                _ => detail_of(tree, index),
+            },
             icon: Some(icon_of(symbol.kind)),
             expandable: has_children,
             expanded: has_children,
@@ -345,11 +481,16 @@ pub(super) fn lock(shown: &Mutex<Shown>) -> MutexGuard<'_, Shown> {
     shown.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What stands after the name: the type that declares it, for a member from above.
+pub(super) fn detail_of(tree: &SymbolTree, index: usize) -> Option<String> {
+    let of_type = tree.declared_by(index).map(str::to_owned);
+    of_type.or_else(|| tree.symbol(index).detail.clone())
+}
+
 /// Where a node of the window goes: the document and the start of the name of the symbol.
 pub(super) fn place_of(shown: &Shown, id: &str) -> Option<(String, Position)> {
     let tree = shown.symbols.tree()?;
-    let symbol = tree.symbol(tree.find(id)?);
-    Some((shown.path.clone()?, symbol.selection.start))
+    tree.place(tree.find(id)?, shown.path.as_deref()?)
 }
 
 #[cfg(test)]

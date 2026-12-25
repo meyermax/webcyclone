@@ -17,6 +17,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    ops,
     sync::Arc,
 };
 
@@ -34,9 +35,10 @@ use crate::{Lsp, conversation::range, sync};
 
 /// `SymbolKind` of the protocol.
 const CLASS: u64 = 5;
-const INTERFACE: u64 = 11;
+pub(crate) const INTERFACE: u64 = 11;
 /// Method, property, field.
-const MEMBERS: [u64; 3] = [6, 7, 8];
+pub(crate) const MEMBERS: [u64; 3] = [6, 7, 8];
+pub(crate) const CONSTRUCTOR: u64 = 9;
 /// Property, field, variable, constant: whose value may be a class, `const Mixed = class extends Base {}`.
 const VALUES: [u64; 4] = [7, 8, 13, 14];
 /// How many levels of bases are looked through.
@@ -62,6 +64,11 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
+    /// Another one: a document or a file of the project changed.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// A document or a file changed: what depends on all of them goes, and what is known about this one.
     /// `None`: everything.
     pub(crate) fn forget(&mut self, paths: Option<&[String]>) {
@@ -91,7 +98,7 @@ pub(crate) struct Symbols {
 }
 
 #[derive(Debug)]
-struct Symbol {
+pub(crate) struct Symbol {
     name: String,
     kind: u64,
     /// The whole declaration, from its first modifier or decorator.
@@ -100,8 +107,35 @@ struct Symbol {
     children: Vec<usize>,
 }
 
+impl Symbol {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn kind(&self) -> u64 {
+        self.kind
+    }
+
+    pub(crate) fn range(&self) -> Range {
+        self.range
+    }
+
+    /// The place of the name.
+    pub(crate) fn selection(&self) -> Range {
+        self.selection
+    }
+
+    pub(crate) fn children(&self) -> &[usize] {
+        &self.children
+    }
+}
+
 impl Symbols {
-    fn of(answer: &Value) -> Self {
+    pub(crate) fn all(&self) -> &[Symbol] {
+        &self.all
+    }
+
+    pub(crate) fn of(answer: &Value) -> Self {
         let mut symbols = Self::default();
         for symbol in answer.as_array().map(Vec::as_slice).unwrap_or_default() {
             symbols.push_symbol(symbol);
@@ -134,7 +168,7 @@ impl Symbols {
 
     /// A class or an interface; or a variable or a property whose value is a class expression: the server
     /// says it is a variable, its members are the ones of the class.
-    fn is_type(&self, index: usize, text: &Text) -> bool {
+    pub(crate) fn is_type(&self, index: usize, text: &Text) -> bool {
         let symbol = &self.all[index];
         [CLASS, INTERFACE].contains(&symbol.kind)
             || (VALUES.contains(&symbol.kind) && text.is_class_after(symbol.selection.end))
@@ -157,7 +191,17 @@ impl Symbols {
         around.max_by_key(|index| self.all[*index].range.start)
     }
 
-    fn members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+    /// The same, and the class of a constructor: the server leads there from `new Name()`.
+    fn type_or_its_constructor_at(&self, at: Position, text: &Text) -> Option<usize> {
+        self.type_at(at, text).or_else(|| {
+            let constructor = *self.by_place.get(&at)?;
+            let is_one = self.all[constructor].kind == CONSTRUCTOR;
+            let mut types = (0..self.all.len()).filter(|_| is_one);
+            types.find(|index| self.all[*index].children.contains(&constructor))
+        })
+    }
+
+    pub(crate) fn members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let children = self.all[index].children.iter().copied();
         children.filter(|child| MEMBERS.contains(&self.all[*child].kind))
     }
@@ -185,12 +229,14 @@ impl Symbols {
     }
 }
 
-/// The words before the name of a declaration that the marks look at.
+/// The words before the name of a declaration that the marks and the members look at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Modifiers {
-    is_abstract: bool,
-    is_static: bool,
-    is_private: bool,
+pub(crate) struct Modifiers {
+    pub(crate) is_abstract: bool,
+    pub(crate) is_static: bool,
+    pub(crate) is_private: bool,
+    pub(crate) is_protected: bool,
+    pub(crate) is_override: bool,
 }
 
 /// A text and where its lines start.
@@ -200,18 +246,57 @@ pub(crate) struct Text {
 }
 
 impl Text {
-    fn new(text: String) -> Self {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn new(text: String) -> Self {
         let lines = Lines::new(&text);
         Self { text, lines }
     }
 
-    /// The modifiers of a declaration: the words from its start to its name, also on the lines before
-    /// the name (`static` alone on its line). The words of decorators and comments are not.
-    fn modifiers(&self, symbol: &Symbol) -> Modifiers {
+    /// The bytes of the name of a declaration. The server selects a constructor as a whole: it has no name of its own.
+    fn name(&self, symbol: &Symbol) -> ops::Range<usize> {
+        let selected = self.lines.offsets(&self.text, symbol.selection);
+        match self.text[selected.clone()].find(&symbol.name) {
+            Some(at) if symbol.kind == CONSTRUCTOR => {
+                let start = selected.start + at;
+                start..start + symbol.name.len()
+            }
+            _ => selected,
+        }
+    }
+
+    /// What is after the name of a declaration, up to its end.
+    pub(crate) fn after_name(&self, symbol: &Symbol) -> &str {
+        let start = self.name(symbol).end;
+        let end = self.lines.offset(&self.text, symbol.range.end);
+        &self.text[start..end.max(start)]
+    }
+
+    /// The modifiers of a declaration.
+    pub(crate) fn modifiers(&self, symbol: &Symbol) -> Modifiers {
+        let mut modifiers = Modifiers::default();
+        for word in self.words_before(symbol) {
+            match word {
+                "abstract" => modifiers.is_abstract = true,
+                "static" => modifiers.is_static = true,
+                "private" => modifiers.is_private = true,
+                "protected" => modifiers.is_protected = true,
+                "override" => modifiers.is_override = true,
+                _ => {}
+            }
+        }
+        modifiers
+    }
+
+    /// The words from the start of a declaration to its name, also on the lines before the name (`static` alone on its
+    /// line). The words of decorators and comments are not.
+    pub(crate) fn words_before(&self, symbol: &Symbol) -> Vec<&str> {
         let text = &self.text;
         let start = self.lines.offset(text, symbol.range.start);
-        let end = self.lines.offset(text, symbol.selection.start).max(start);
-        let mut modifiers = Modifiers::default();
+        let end = self.name(symbol).start.max(start);
+        let mut words = Vec::new();
         let (mut depth, mut before) = (0_i32, ' ');
         let mut characters = text[start..end].char_indices().peekable();
         while let Some((at, character)) = characters.next() {
@@ -239,12 +324,7 @@ impl Text {
                     }
                     // A decorator and its arguments, `@a.b(c)`, say nothing of the declaration.
                     if depth == 0 && before != '@' && before != '.' {
-                        match &text[start + at..start + word_end] {
-                            "abstract" => modifiers.is_abstract = true,
-                            "static" => modifiers.is_static = true,
-                            "private" => modifiers.is_private = true,
-                            _ => {}
-                        }
+                        words.push(&text[start + at..start + word_end]);
                     }
                 }
                 _ => {}
@@ -253,7 +333,7 @@ impl Text {
                 before = character;
             }
         }
-        modifiers
+        words
     }
 
     /// Whether the value after the name of a variable or a property that ends at `name_end` is a class:
@@ -390,13 +470,13 @@ impl Text {
     }
 }
 
-fn is_word(character: char) -> bool {
+pub(crate) fn is_word(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '$'
 }
 
 /// A type found in a file, with the text of the file: its modifiers and class expressions are read there.
 #[derive(Clone)]
-struct Found {
+pub(crate) struct Found {
     path: String,
     symbols: Arc<Symbols>,
     text: Arc<Text>,
@@ -404,25 +484,53 @@ struct Found {
 }
 
 impl Found {
+    /// Its name, its kind of the protocol, its file and the place of the name there.
+    pub(crate) fn named(&self) -> (&str, u64, &str, Range) {
+        let symbol = self.symbol();
+        (&symbol.name, symbol.kind, &self.path, symbol.selection)
+    }
+
     fn symbol(&self) -> &Symbol {
         &self.symbols.all[self.index]
     }
 
+    #[cfg(test)]
+    pub(crate) fn new(path: String, symbols: Arc<Symbols>, text: Arc<Text>, index: usize) -> Self {
+        Self {
+            path,
+            symbols,
+            text,
+            index,
+        }
+    }
+
+    /// The symbols of its file, and which one of them it is.
+    pub(crate) fn symbols(&self) -> &Symbols {
+        &self.symbols
+    }
+
+    pub(crate) fn index(&self) -> usize {
+        self.index
+    }
+
+    pub(crate) fn text(&self) -> &Text {
+        &self.text
+    }
+
     /// Its member that stands for `name` in the marks ([`Symbols::member`]).
-    fn member(&self, name: &str, is_static: bool) -> Option<usize> {
+    pub(crate) fn member(&self, name: &str, is_static: bool) -> Option<usize> {
         self.symbols.member(self.index, name, is_static, &self.text)
     }
 
-    fn is_same(&self, other: &Found) -> bool {
+    pub(crate) fn is_same(&self, other: &Found) -> bool {
         self.path == other.path && self.index == other.index
     }
 }
 
-/// The question about the lines of a document, and its text of that version.
-struct Asked<'a> {
-    document: &'a Document,
-    text: Arc<Text>,
-    generation: u64,
+/// What the server is asked for: about a document, whose text of that version is here, or about files.
+pub(crate) struct Asked<'a> {
+    pub(crate) document: Option<(&'a Document, Arc<Text>)>,
+    pub(crate) generation: u64,
 }
 
 impl Lsp {
@@ -434,16 +542,9 @@ impl Lsp {
     ) -> Result<Vec<LineMark>, ApiError> {
         // A server that is starting answers when it is there.
         self.server(false).await?;
-        let generation = self.state().marks.generation;
         let path = document.path.clone();
-        let text = self.host.documents.text(path.clone());
-        let text = text.filter(|text| text.version == document.version);
-        let text = Arc::new(Text::new(text.ok_or_else(|| self.stale(&path))?.text));
-        let asked = Asked {
-            document: &document,
-            text: text.clone(),
-            generation,
-        };
+        let asked = self.asked(Some(&document))?;
+        let text = self.text_of(&asked, &path).await?;
         let symbols = self.symbols_in(&asked, &path).await?;
         let is_in = |name: &Range| lines.start <= name.start && name.start < lines.end;
         let mut marks = Vec::new();
@@ -516,8 +617,27 @@ impl Lsp {
         Ok(marks)
     }
 
+    /// A question about a document as it is now, or about files.
+    pub(crate) fn asked<'a>(&self, document: Option<&'a Document>) -> Result<Asked<'a>, ApiError> {
+        let generation = self.state().marks.generation;
+        let document = document.map(|document| {
+            let text = self.host.documents.text(document.path.clone());
+            let text = text.filter(|text| text.version == document.version);
+            let text = text.ok_or_else(|| self.stale(&document.path))?;
+            Ok((document, Arc::new(Text::new(text.text))))
+        });
+        Ok(Asked {
+            document: document.transpose()?,
+            generation,
+        })
+    }
+
     /// The symbols of a file, of the version the server has.
-    async fn symbols_in(&self, asked: &Asked<'_>, path: &str) -> Result<Arc<Symbols>, ApiError> {
+    pub(crate) async fn symbols_in(
+        &self,
+        asked: &Asked<'_>,
+        path: &str,
+    ) -> Result<Arc<Symbols>, ApiError> {
         {
             let state = self.state();
             let known = state.sent.get(path).copied();
@@ -549,13 +669,16 @@ impl Lsp {
 
     /// The document of the question if the path is its: then the version is compared.
     fn about<'a>(&self, asked: &Asked<'a>, path: &str) -> Option<&'a Document> {
-        (asked.document.path == path).then_some(asked.document)
+        let (document, _) = asked.document.as_ref()?;
+        (document.path == path).then_some(*document)
     }
 
     /// The text of a file: of the document of the question, the version it is about.
     async fn text_of(&self, asked: &Asked<'_>, path: &str) -> Result<Arc<Text>, ApiError> {
-        if asked.document.path == path {
-            return Ok(asked.text.clone());
+        if let Some((document, text)) = &asked.document
+            && document.path == path
+        {
+            return Ok(text.clone());
         }
         if let Some(text) = self.state().marks.texts.get(path) {
             return Ok(text.clone());
@@ -569,7 +692,7 @@ impl Lsp {
     }
 
     /// The places of an answer with locations: of a `LocationLink` the name, not the whole declaration.
-    fn places(&self, answer: &Value) -> Vec<(String, Position)> {
+    pub(crate) fn places(&self, answer: &Value) -> Vec<(String, Position)> {
         let found = match answer {
             Value::Array(found) => found.iter().collect(),
             Value::Object(_) => vec![answer],
@@ -586,8 +709,8 @@ impl Lsp {
         places.collect()
     }
 
-    /// The type at a place the server names ([`Symbols::type_at`]), with the text of its file.
-    async fn type_at(
+    /// The type at a place the server names ([`Symbols::type_or_its_constructor_at`]), with the text of its file.
+    pub(crate) async fn type_at(
         &self,
         asked: &Asked<'_>,
         path: String,
@@ -595,7 +718,7 @@ impl Lsp {
     ) -> Result<Option<Found>, ApiError> {
         let symbols = self.symbols_in(asked, &path).await?;
         let text = self.text_of(asked, &path).await?;
-        let index = symbols.type_at(at, &text);
+        let index = symbols.type_or_its_constructor_at(at, &text);
         Ok(index.map(|index| Found {
             path,
             symbols,
@@ -604,9 +727,31 @@ impl Lsp {
         }))
     }
 
+    /// The classes and the interfaces of a file, in the order of its symbols.
+    pub(crate) async fn types_in(
+        &self,
+        asked: &Asked<'_>,
+        path: &str,
+    ) -> Result<Vec<Found>, ApiError> {
+        let symbols = self.symbols_in(asked, path).await?;
+        let text = self.text_of(asked, path).await?;
+        let types = (0..symbols.all.len()).filter(|index| symbols.is_type(*index, &text));
+        let types = types.map(|index| Found {
+            path: path.to_owned(),
+            symbols: symbols.clone(),
+            text: text.clone(),
+            index,
+        });
+        Ok(types.collect())
+    }
+
     /// The types under a type of the document: classes that extend or implement it, interfaces that
     /// extend it, at any depth.
-    async fn below(&self, asked: &Asked<'_>, of: &Found) -> Result<Arc<Vec<Found>>, ApiError> {
+    pub(crate) async fn below(
+        &self,
+        asked: &Asked<'_>,
+        of: &Found,
+    ) -> Result<Arc<Vec<Found>>, ApiError> {
         let name = of.symbol().selection.start;
         let key = (of.path.clone(), name);
         if let Some(found) = self.state().marks.below.get(&key) {
@@ -636,9 +781,37 @@ impl Lsp {
         Ok(below)
     }
 
+    /// The types named after `extends` and `implements` of a type, but the ones that were seen.
+    pub(crate) async fn bases(
+        &self,
+        asked: &Asked<'_>,
+        of: &Found,
+        seen: &mut HashSet<(String, Position)>,
+    ) -> Result<Vec<Found>, ApiError> {
+        let mut bases = Vec::new();
+        let path = of.path.as_str();
+        for name in of.text.heritage(of.symbol().selection.end) {
+            let answer = self
+                .ask(self.about(asked, path), "textDocument/definition", |state| {
+                    json!({"textDocument": {"uri": state.uri(path)}, "position": sync::position(name)})
+                })
+                .await?;
+            for (other, at) in self.places(&answer) {
+                if seen.insert((other.clone(), at)) {
+                    bases.extend(self.type_at(asked, other, at).await?);
+                }
+            }
+        }
+        Ok(bases)
+    }
+
     /// The bases of a type of the document, level after level: the types named after `extends` and
     /// `implements`, then theirs. Each type once.
-    async fn above(&self, asked: &Asked<'_>, of: &Found) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
+    pub(crate) async fn above(
+        &self,
+        asked: &Asked<'_>,
+        of: &Found,
+    ) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
         let key = (of.path.clone(), of.symbol().selection.start);
         if let Some(levels) = self.state().marks.above.get(&key) {
             return Ok(levels.clone());
@@ -649,23 +822,7 @@ impl Lsp {
         while !current.is_empty() && levels.len() < MOST_LEVELS {
             let mut next = Vec::new();
             for found in &current {
-                for name in found.text.heritage(found.symbol().selection.end) {
-                    let path = found.path.as_str();
-                    let answer = self
-                        .ask(self.about(asked, path), "textDocument/definition", |state| {
-                            json!({"textDocument": {"uri": state.uri(path)}, "position": sync::position(name)})
-                        })
-                        .await?;
-                    for (other, at) in self.places(&answer) {
-                        if !seen.insert((other.clone(), at)) {
-                            continue;
-                        }
-                        let Some(base) = self.type_at(asked, other, at).await? else {
-                            continue;
-                        };
-                        next.push(base);
-                    }
-                }
+                next.extend(self.bases(asked, found, &mut seen).await?);
             }
             if !next.is_empty() {
                 levels.push(next.clone());
@@ -816,9 +973,14 @@ mod tests {
             is_abstract,
             is_static,
             is_private,
+            ..Modifiers::default()
         };
         assert_eq!(of((0, 0), (0, 22)), only(true, false, false));
-        assert_eq!(of((1, 2), (1, 21)), only(true, false, false));
+        let run = Modifiers {
+            is_protected: true,
+            ..only(true, false, false)
+        };
+        assert_eq!(of((1, 2), (1, 21)), run);
         assert_eq!(of((2, 2), (2, 2)), Modifiers::default());
         // A decorator is no modifier, also with the name of one.
         assert_eq!(of((3, 2), (3, 12)), Modifiers::default());
@@ -937,6 +1099,29 @@ mod tests {
         assert_eq!(name_of((4, 30)), None, "the object");
         assert_eq!(name_of((4, 13)), None, "the variable of the object");
         assert_eq!(name_of((2, 2)), None, "a member");
+    }
+
+    /// The contract (docs/decisions/0194): from `new Name()` the server leads to the constructor, which is of its class; a
+    /// method is of no type.
+    #[test]
+    fn api_a_constructor_leads_to_its_class() {
+        let text = Text::new("class A {}\nclass B {\n  constructor() {}\n  go() {}\n}\n".into());
+        let members = json!([
+            symbol("constructor", CONSTRUCTOR, [2, 2, 2, 18], (2, 2), json!([])),
+            symbol("go", 6, [3, 2, 3, 9], (3, 2), json!([])),
+        ]);
+        let symbols = Symbols::of(&json!([
+            symbol("A", CLASS, [0, 0, 0, 10], (0, 6), json!([])),
+            symbol("B", CLASS, [1, 0, 4, 1], (1, 6), members),
+        ]));
+        let name_at = |line, character| {
+            let found = symbols.type_or_its_constructor_at(Position::new(line, character), &text);
+            found.map(|index| symbols.all[index].name.as_str())
+        };
+        assert_eq!(name_at(2, 2), Some("B"));
+        assert_eq!(name_at(0, 6), Some("A"));
+        assert_eq!(name_at(3, 2), None);
+        assert_eq!(name_at(3, 9), None);
     }
 
     #[test]

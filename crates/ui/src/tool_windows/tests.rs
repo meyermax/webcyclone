@@ -3,17 +3,22 @@
 //! what it draws and what it tells the plugin when a person clicks, presses keys and types.
 
 use rune::{Key, KeyEvent, Mods, Runtime};
+use webcyclone_core::{
+    SettingsLayer,
+    api::{settings::Settings as _, values::Value},
+};
 
 use super::{
-    action_key, content_key, form_view, menu, row_key,
+    action_key, content_key, form_view, menu, options, row_key,
     sample::{self, FORM, LIST, SampleLog, Size, TABLE, TEXT, TREE},
-    table_view, title_key,
+    speed_search::search_key,
+    table_view, title_key, view,
 };
 use crate::testing::{
-    SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, register_sample,
-    sample_views, settle, wait_until,
+    SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, press_keys,
+    register_sample, sample_views, settle, shown_in_menu, wait_until,
 };
-use crate::window::State;
+use crate::{menus::Line, window::State};
 
 /// RU-4: a tool window a plugin opens at the start is in its place with its title, and the native views of the plugin
 /// reach the tool windows of the window.
@@ -31,7 +36,8 @@ fn ru4_a_tool_window_of_a_plugin_is_in_its_place_with_its_title() {
         title.contains(SAMPLE_TITLE),
         "a screen reader reads the title: {title}"
     );
-    assert_eq!(rt.state.tool_windows.native_views.len(), 1);
+    // The ones of the plugin, and the window Notifications of the core.
+    assert_eq!(rt.state.tool_windows.native_views.len(), 2);
     // The host made the view of the window and draws it in its place (docs/decisions/0052).
     assert!(rt.find("sample-view").is_some(), "the native view is drawn");
 }
@@ -236,14 +242,8 @@ fn ru4_ui23_the_menu_of_the_right_button_runs_a_command_on_the_row() {
         Some("dir-2")
     );
     let lines = rt.state.tool_windows.menu(TREE).expect("the menu is open");
-    let shown: Vec<String> = lines
-        .iter()
-        .map(|line| match line {
-            super::MenuLine::Separator => "—".to_owned(),
-            super::MenuLine::Item(item) => format!("{} {}", item.title, item.is_available),
-        })
-        .collect();
-    assert_eq!(shown, ["Open true", "—", "Rename… true", "Delete true"]);
+    let shown = shown_in_menu(&lines);
+    assert_eq!(shown, ["Open", "—", "Rename…", "Delete"]);
     let drawn = element_text(&rt, &menu::menu_key(TREE)).expect("the menu is drawn");
     assert!(
         drawn.contains("\"menu\"") && drawn.contains("Rename…"),
@@ -255,6 +255,128 @@ fn ru4_ui23_the_menu_of_the_right_button_runs_a_command_on_the_row() {
         rt.state.tool_windows.menu(TREE).is_none(),
         "the menu closes"
     );
+}
+
+/// The contract (docs/decisions/0194), UI-11, U1: the menu of the title has the items of the plugins, then what every
+/// window has. It hangs under its button "⋮", an item of a setting has a mark while the setting is on, and its command
+/// turns it.
+#[test]
+fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
+    let shown = |rt: &Runtime<State>| -> Vec<String> {
+        let lines = rt.state.tool_windows.menu(LIST).expect("the menu is open");
+        let lines = lines.iter().map(|line| match line {
+            Line::Separator => "—".to_owned(),
+            Line::Item(item) => format!("{} {:?}", item.title, item.is_checked),
+            Line::Submenu { title, .. } => format!("{title} ▸"),
+        });
+        lines.collect()
+    };
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, LIST);
+    wait_until(&mut rt, "the list", |s| s.tool_windows.has_content(LIST));
+    settle(&mut rt, 2);
+    let button = view::options_key(LIST);
+    click(&mut rt, &button);
+    settle(&mut rt, 2);
+    assert_eq!(
+        shown(&rt),
+        [
+            "Refresh None",
+            "—",
+            "Enable Preview Tab Some(false)",
+            "—",
+            "Move To ▸",
+            "View Mode ▸",
+            "Resize ▸",
+            "—",
+            "Hide None"
+        ]
+    );
+    let under = crate::testing::rect(&rt, &button);
+    let menu = crate::testing::rect(&rt, &menu::menu_key(LIST));
+    assert!(menu[1] >= under[1] + under[3], "{menu:?} under {under:?}");
+
+    let item = menu::menu_item_key(LIST, "editor.toggle-tabs-preview");
+    click(&mut rt, &item);
+    assert!(rt.state.tool_windows.menu(LIST).is_none(), "it closes");
+    wait_until(&mut rt, "the setting is on", |s| {
+        let settings = &s.project.as_ref().expect("the project").settings;
+        matches!(
+            settings.get("editor.tabs-preview".into()),
+            Ok(Value::Boolean(true))
+        )
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, &button);
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt)[2], "Enable Preview Tab Some(true)");
+    let drawn = element_text(&rt, &item).expect("the item is drawn");
+    assert!(drawn.contains("checked"), "{drawn}");
+    key(&mut rt, Key::Escape);
+    settle(&mut rt, 2);
+    assert!(rt.state.tool_windows.menu(LIST).is_none());
+}
+
+/// Whether the whole row is in sight in the tree.
+fn is_in_sight(rt: &Runtime<State>, row: &str) -> bool {
+    let window = crate::testing::rect(rt, &view::rows_key(TREE));
+    rt.presented(&row_key(TREE, row)).is_some_and(|(row, _)| {
+        row[1] >= window[1] - 0.5 && row[1] + row[3] <= window[1] + window[3] + 0.5
+    })
+}
+
+/// RU-4, UI-2: the window goes to the row that a key or the plugin selects, also when the rows are fresh, and when they
+/// come again in the same frame; then the person scrolls as they like.
+#[test]
+fn ru4_ui2_the_selected_row_is_scrolled_into_sight() {
+    let size = Size {
+        top: 90,
+        ..Size::default()
+    };
+    let (_project, mut rt, _log) = open(size);
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 90
+    });
+    click(&mut rt, &row_key(TREE, "dir-0"));
+    settle(&mut rt, 2);
+    assert!(is_in_sight(&rt, "dir-0") && !is_in_sight(&rt, "dir-89"));
+    for (press, row) in [
+        (Key::End, "dir-89"),
+        (Key::Up, "dir-88"),
+        (Key::Home, "dir-0"),
+    ] {
+        key(&mut rt, press.clone());
+        settle(&mut rt, 2);
+        assert_eq!(selected(&rt).as_deref(), Some(row), "{press:?}");
+        assert!(is_in_sight(&rt, row), "{press:?}");
+    }
+    for _ in 0..45 {
+        key(&mut rt, Key::Down);
+    }
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt).as_deref(), Some("dir-45"));
+    assert!(is_in_sight(&rt, "dir-45"), "one row after another");
+
+    let windows = rt.state.project.as_ref().unwrap().host.tool_windows.clone();
+    windows.select(TREE.into(), "dir-80".into()).unwrap();
+    wait_until(&mut rt, "the row of the plugin", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("dir-80")
+    });
+    settle(&mut rt, 2);
+    assert!(is_in_sight(&rt, "dir-80"), "the rows are fresh");
+    windows.refresh(TREE.into(), None).unwrap();
+    windows.select(TREE.into(), "dir-2".into()).unwrap();
+    wait_until(&mut rt, "the other row of the plugin", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("dir-2")
+    });
+    settle(&mut rt, 30);
+    assert!(is_in_sight(&rt, "dir-2"), "the rows came again");
+
+    // The wish is over: the window stays where the person scrolls it.
+    rt.update(|_, tx| tx.scroll_to_y(view::rows_key(TREE), 1_000.));
+    settle(&mut rt, 5);
+    assert!(!is_in_sight(&rt, "dir-2"));
 }
 
 /// RU-4, PL-9: a table asks for the pages around the rows in sight and draws them, a click on a sortable title sorts
@@ -615,8 +737,8 @@ thread_local! {
 
 /// A native view with a list that takes the focus and opens a menu, a field for a text and a button (RS-2).
 fn fielded_views(
-    _registry: &webcyclone_core::Registry,
-    _host: &webcyclone_core::api::Host,
+    registry: &webcyclone_core::Registry,
+    host: &webcyclone_core::api::Host,
 ) -> (
     Vec<webcyclone_view_api::NativeViews>,
     Vec<webcyclone_core::api::errors::ApiError>,
@@ -624,6 +746,7 @@ fn fielded_views(
     use std::{cell::RefCell, rc::Rc};
 
     use rune::{PointerHandler, TextEdit, TextStyle, Tx, TxHandler};
+    use webcyclone_core::api::storage::{Storage, Store};
     use webcyclone_view_api::{Look, MenuLine, NativeView, NativeViews, ViewHost};
 
     use crate::testing::SAMPLE_TOGGLE;
@@ -631,6 +754,7 @@ fn fielded_views(
     struct Fielded {
         edit: TextEdit,
         host: RefCell<Option<Rc<dyn ViewHost>>>,
+        storage: std::sync::Arc<dyn Storage>,
     }
 
     impl NativeView for Fielded {
@@ -653,6 +777,11 @@ fn fielded_views(
                 item("sample.other", false),
                 MenuLine::Separator,
                 item(SAMPLE_TOGGLE, true),
+                MenuLine::Submenu {
+                    name: "more".into(),
+                    title: "More".into(),
+                    lines: vec![item("sample.deep", false), item(SAMPLE_TOGGLE, true)],
+                },
             ];
             rune::col()
                 .child(
@@ -695,13 +824,22 @@ fn fielded_views(
             let told = format!("{key}: {}", self.edit.text);
             TYPED.with_borrow_mut(|typed| typed.push(told));
         }
+
+        fn closes(&self) {
+            let text = Some(self.edit.text.clone());
+            let kept = self.storage.set(Store::Project, "typed".into(), text);
+            kept.expect("the store");
+        }
     }
 
     let mut views = NativeViews::new();
-    views.add(SAMPLE_WINDOW, |_key: &str| {
-        let host = RefCell::default();
-        let edit = TextEdit::new(String::new());
-        Box::new(Fielded { edit, host }) as Box<dyn NativeView>
+    let storage = registry.host_of(host, "sample").storage;
+    views.add(SAMPLE_WINDOW, move |_key: &str| {
+        Box::new(Fielded {
+            edit: TextEdit::new(String::new()),
+            host: RefCell::default(),
+            storage: storage.clone(),
+        }) as Box<dyn NativeView>
     });
     (vec![views], Vec::new())
 }
@@ -738,6 +876,30 @@ fn rs2_ui27_a_native_view_has_a_field_and_the_focus_where_it_wants_it() {
     assert_eq!(shown.as_deref(), Some("ab"));
 }
 
+/// U27, PL-13: a native view gives what it keeps when the program quits and when its window closes, and the store of its
+/// plugin is written with it.
+#[test]
+fn u27_pl13_a_native_view_keeps_what_it_has_at_the_close() {
+    let ends: [fn(&mut State); 2] = [crate::testing::quit, crate::projects::closed];
+    for end in ends {
+        let (project, mut rt) = open_fielded();
+        click(&mut rt, FIELD_OF_THE_VIEW);
+        key(&mut rt, Key::Text("a".into()));
+        end(&mut rt.state);
+        let stores = project.paths().plugin_data().join("sample/projects");
+        let kept = || {
+            let files = std::fs::read_dir(&stores).into_iter().flatten().flatten();
+            let texts = files.filter_map(|file| std::fs::read_to_string(file.path()).ok());
+            texts.collect::<String>().contains("typed = \"a\"")
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !kept() {
+            assert!(std::time::Instant::now() < deadline, "it is not written");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
 /// RS-2, UI-23, UI-27: a native view opens a menu at the pointer with lines of its own: it is drawn as the menu of a tree,
 /// has the keys while it is open, Escape gives the focus back to the view, Enter runs the command of the item.
 #[test]
@@ -752,17 +914,12 @@ fn rs2_ui27_a_native_view_opens_a_menu() {
     };
     let (x, y) = open_menu(&mut rt);
     let lines = rt.state.tool_windows.menu(SAMPLE_WINDOW).expect("the menu");
-    let shown: Vec<String> = lines
-        .iter()
-        .map(|line| match line {
-            super::MenuLine::Separator => "—".to_owned(),
-            super::MenuLine::Item(item) => format!("{} {}", item.title, item.is_available),
-        })
-        .collect();
+    let shown = shown_in_menu(&lines);
     let expected = [
-        "Title of sample.other false",
+        "Title of sample.other (off)",
         "—",
-        "Title of sample.toggle true",
+        "Title of sample.toggle",
+        "More ▸ Title of sample.deep (off), Title of sample.toggle",
     ];
     assert_eq!(shown, expected);
     let menu = crate::testing::rect(&rt, &menu::menu_key(SAMPLE_WINDOW));
@@ -782,6 +939,75 @@ fn rs2_ui27_a_native_view_opens_a_menu() {
     assert_eq!(rt.state.shell.shown, [SAMPLE_WINDOW]);
     open_menu(&mut rt);
     key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the command hides the window", |s| {
+        s.shell.shown.is_empty()
+    });
+}
+
+/// U8 (docs/decisions/0189): a native view gives a menu with a submenu. The arrows go into it and back, the pointer opens
+/// it and closes it, a press beside both closes the menu, and an item in it runs its command.
+#[test]
+fn u8_the_menu_of_a_native_view_has_a_submenu() {
+    let (_project, mut rt) = open_fielded();
+    let more = menu::submenu_key(SAMPLE_WINDOW, "more");
+    let deep = menu::menu_item_key(SAMPLE_WINDOW, "sample.deep");
+    let other = menu::menu_item_key(SAMPLE_WINDOW, "sample.other");
+    let open_menu = |rt: &mut Runtime<State>| {
+        let (x, y) = rt.find(LIST_OF_THE_VIEW).expect("the list");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 3);
+    };
+    let is_open = |rt: &Runtime<State>| rt.state.tool_windows.menu(SAMPLE_WINDOW).is_some();
+    open_menu(&mut rt);
+    let line = crate::testing::element(&rt, &more);
+    assert_eq!(line.label.as_deref(), Some("More"));
+    assert!(rt.find(&deep).is_none(), "closed at first");
+    // Past the gray item to the first one, and to the submenu.
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Right);
+    settle(&mut rt, 2);
+    let (line, inside) = (
+        crate::testing::rect(&rt, &more),
+        crate::testing::rect(&rt, &deep),
+    );
+    assert!(inside[0] >= line[0] + line[2], "{inside:?} beside {line:?}");
+    key(&mut rt, Key::Left);
+    settle(&mut rt, 2);
+    assert!(rt.find(&deep).is_none() && is_open(&rt), "only the submenu");
+    key(&mut rt, Key::Escape);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt));
+
+    let to = |rt: &mut Runtime<State>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        rt.pointer_move(x, y);
+        settle(rt, 2);
+        (x, y)
+    };
+    open_menu(&mut rt);
+    to(&mut rt, &more);
+    let (x, y) = to(&mut rt, &deep);
+    // A gray item takes the press and does nothing.
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    assert!(is_open(&rt) && rt.find(&deep).is_some());
+    to(&mut rt, &other);
+    assert!(rt.find(&deep).is_none(), "the pointer went to another line");
+    to(&mut rt, &more);
+    let [x, y, width, height] = crate::testing::rect(&rt, "tool-window-submenu-sample.window");
+    let (x, y) = (x + width / 2., y + height + 20.);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt), "a press beside both");
+
+    open_menu(&mut rt);
+    key(&mut rt, Key::Up);
+    key(&mut rt, Key::Enter);
     key(&mut rt, Key::Enter);
     wait_until(&mut rt, "the command hides the window", |s| {
         s.shell.shown.is_empty()
@@ -975,4 +1201,175 @@ fn rs12_a_screen_reader_selects_a_row_of_a_tree() {
     settle(&mut rt, 2);
     let selected = rt.state.tool_windows.selected_element(TREE);
     assert_eq!(selected.as_deref(), Some("dir-1"));
+}
+
+/// U14: in Compact Mode the rows are lower and still one under another, while the tree is shown.
+#[test]
+fn u14_the_rows_are_lower_in_compact_mode() {
+    let (_project, mut rt, _log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    settle(&mut rt, 2);
+    let assert_rows = |rt: &Runtime<State>, height: f32| {
+        let of = |row: &str| crate::testing::rect(rt, &row_key(TREE, row));
+        let (first, last) = (of("dir-0"), of("dir-2"));
+        assert_eq!((first[3], last[1] - first[1]), (height, 2. * height));
+    };
+    assert_rows(&rt, crate::look::ROW_HEIGHT);
+    let settings = rt.state.project.as_ref().unwrap().settings.clone();
+    let on = Value::Boolean(true);
+    let call = settings.set(SettingsLayer::User, crate::shell::compact::SETTING, on);
+    call.unwrap().detach();
+    wait_until(&mut rt, "the mode", |s| s.look.is_compact);
+    settle(&mut rt, 40);
+    assert_rows(&rt, webcyclone_view_api::Measures::COMPACT.row);
+}
+
+fn typed(rt: &mut Runtime<State>, text: &str) {
+    key(rt, Key::Text(text.to_owned()));
+}
+
+/// The tree with the first directory open and selected, and the focus in it: `dir-0`, `file-0.ts`, `file-1.ts`, `dir-1`,
+/// `dir-2`.
+fn with_a_tree() -> (TestProject, Runtime<State>, SampleLog) {
+    let (project, mut rt, log) = open(Size::default());
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 3
+    });
+    click(&mut rt, &row_key(TREE, "dir-0"));
+    key(&mut rt, Key::Right);
+    wait_until(&mut rt, "the children of dir-0", |s| {
+        s.tool_windows.rows(TREE).len() == 5
+    });
+    (project, rt, log)
+}
+
+fn searched(rt: &Runtime<State>) -> Option<&str> {
+    rt.state.tool_windows.searched(TREE)
+}
+
+fn selected(rt: &Runtime<State>) -> Option<String> {
+    rt.state.tool_windows.selected_element(TREE)
+}
+
+/// U6: what is typed selects the nearest row that has it, the arrows, Home and End go over such rows round, and the plate
+/// says what was typed and whether a row has it. Without a match the selection stays.
+#[test]
+fn u6_what_is_typed_selects_the_rows_that_have_it() {
+    let (_project, mut rt, log) = with_a_tree();
+    assert_eq!(searched(&rt), None);
+    typed(&mut rt, "1");
+    assert_eq!(searched(&rt), Some("1"));
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-1.ts"));
+    wait_for_log(&mut rt, &log, "event tw.tree selected dir-0/file-1.ts");
+    let over = |rt: &Runtime<State>| element_text(rt, &search_key(TREE)).expect("the plate");
+    assert!(!over(&rt).contains("nothing matches"), "{}", over(&rt));
+    for (press, row) in [
+        (Key::Down, "dir-1"),
+        (Key::Down, "dir-0/file-1.ts"),
+        (Key::Up, "dir-1"),
+        (Key::Up, "dir-0/file-1.ts"),
+        (Key::End, "dir-1"),
+        (Key::Home, "dir-0/file-1.ts"),
+    ] {
+        key(&mut rt, press.clone());
+        assert_eq!(selected(&rt).as_deref(), Some(row), "{press:?}");
+    }
+    // The selected row stays while it has what is typed.
+    typed(&mut rt, ".");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-1.ts"));
+    typed(&mut rt, "x");
+    assert!(over(&rt).contains("1.x: nothing matches"), "{}", over(&rt));
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-1.ts"));
+}
+
+/// U6: Backspace takes back a letter and never goes on to the window, Escape closes the search and only it, Enter opens
+/// the row that was found. With nothing typed the arrows go over all the rows.
+#[test]
+fn u6_the_keys_of_the_search() {
+    let (_project, mut rt, log) = with_a_tree();
+    typed(&mut rt, "1");
+    key(&mut rt, Key::Backspace);
+    key(&mut rt, Key::Backspace);
+    assert_eq!(searched(&rt), Some(""));
+    key(&mut rt, Key::Down);
+    assert_eq!(selected(&rt).as_deref(), Some("dir-1"));
+    typed(&mut rt, "FILE");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-0.ts"), "round");
+    key(&mut rt, Key::Escape);
+    assert_eq!(searched(&rt), None);
+    assert!(rt.state.shell.places.has_focus(TREE), "the focus stays");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-0/file-0.ts"));
+    typed(&mut rt, "-1");
+    key(&mut rt, Key::Enter);
+    wait_for_log(&mut rt, &log, "event tw.tree activated dir-0/file-1.ts");
+    assert_eq!(searched(&rt), None);
+    // Space begins no search: it is the key of the check boxes.
+    typed(&mut rt, " ");
+    assert_eq!(searched(&rt), None);
+}
+
+/// U6: ⌘F opens the search with nothing typed; a press on a row and the focus that goes to another window close it.
+#[test]
+fn u6_the_search_opens_with_its_keys_and_closes_when_the_person_goes_on() {
+    let (_project, mut rt, _log) = with_a_tree();
+    press_keys(&mut rt, "cmd-f");
+    wait_until(&mut rt, "the search is open", |s| {
+        s.tool_windows.searched(TREE) == Some("")
+    });
+    let hint = element_text(&rt, &search_key(TREE)).expect("the plate");
+    assert!(hint.contains("Type to find"), "{hint}");
+    typed(&mut rt, "2");
+    assert_eq!(selected(&rt).as_deref(), Some("dir-2"));
+    click(&mut rt, &row_key(TREE, "dir-1"));
+    assert_eq!(searched(&rt), None);
+    assert_eq!(selected(&rt).as_deref(), Some("dir-1"));
+
+    typed(&mut rt, "2");
+    assert_eq!(searched(&rt), Some("2"));
+    show(&mut rt, LIST);
+    wait_until(&mut rt, "the list has rows", |s| {
+        s.tool_windows.rows(LIST).len() > 1
+    });
+    settle(&mut rt, 2);
+    click(&mut rt, &row_key(LIST, "item-0"));
+    settle(&mut rt, 2);
+    assert!(rt.state.shell.places.has_focus(LIST));
+    assert_eq!(searched(&rt), None);
+}
+
+/// U7: the settings of the trees draw a line down from each directory above a row, and put the levels closer.
+#[test]
+fn u7_the_levels_of_a_tree_have_lines_and_stand_closer() {
+    let (_project, mut rt, _log) = with_a_tree();
+    let child = row_key(TREE, "dir-0/file-1.ts");
+    let guide = format!("{child}/guide-0");
+    let turn = |rt: &mut Runtime<State>, setting: &str| {
+        let project = rt.state.project.clone().expect("the project");
+        let set = project
+            .settings
+            .set(SettingsLayer::User, setting, Value::Boolean(true));
+        set.expect("the setting is known").detach();
+        let is_on = |s: &State| {
+            let settings = &s.project.as_ref().expect("the project").settings;
+            matches!(settings.get(setting.into()), Ok(Value::Boolean(true)))
+        };
+        wait_until(rt, "the setting is on", is_on);
+        settle(rt, 2);
+    };
+    assert!(rt.find(&guide).is_none());
+    turn(&mut rt, options::GUIDES);
+    let x = |rt: &Runtime<State>, key: &str| crate::testing::rect(rt, key)[0];
+    assert!(rt.find(&guide).is_some());
+    let of_the_parent = format!("{}/guide-0", row_key(TREE, "dir-0"));
+    assert!(rt.find(&of_the_parent).is_none(), "nothing is above it");
+    let label = format!("{child}/label");
+    let before = x(&rt, &label);
+    assert!(x(&rt, &guide) < before);
+    turn(&mut rt, options::COMPACT);
+    settle(&mut rt, 30);
+    assert_eq!(before - x(&rt, &label), 8.);
 }

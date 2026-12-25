@@ -77,6 +77,12 @@ command = "ui.open-in-find-window"
 keys = "alt-f7"
 context = "find-in-files && !editor"
 
+# The window of the reference shows it beside its button Open in Find Window.
+[[bindings]]
+command = "ui.open-in-find-window"
+keys = "cmd-enter"
+context = "find-in-files && !editor"
+
 # OpenIDEA, code.completion (see NOTICE), has Ctrl+Space, which macOS takes to switch the input source
 # (crates/core/src/keymap/reserved.rs). Ctrl+Shift+Space is free here: the other completions of the source
 # that it means are not in WebCyclone (docs/decisions/0025). Who does not switch layouts binds Ctrl+Space.
@@ -344,7 +350,7 @@ keys = "ctrl-m"
 command = "navigation.recent-files"
 keys = "cmd-e"
 
-# OpenIDEA, navigate.back (see NOTICE); the mouse buttons and gestures of the source are left out.
+# OpenIDEA, navigate.back (see NOTICE); the gestures of the source are left out, its mouse buttons are at the end of this file.
 [[bindings]]
 command = "navigation.back"
 keys = "cmd-["
@@ -588,23 +594,160 @@ context = "editor"
 [[bindings]]
 command = "editor.find-match-case"
 keys = "alt-c"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 [[bindings]]
 command = "editor.find-whole-words"
 keys = "alt-w"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 [[bindings]]
 command = "editor.find-regex"
 keys = "alt-x"
-context = "find-in-file"
+context = "find-in-file || find-in-files"
 
 # Search in Selection Only (ED-72).
 [[bindings]]
 command = "editor.find-in-selection"
 keys = "ctrl-alt-e"
 context = "find-in-file"
+
+# Replace in Files of the reference (docs/decisions/0182), and the buttons of its window.
+[[bindings]]
+command = "editor.replace-in-files"
+keys = "cmd-shift-r"
+
+[[bindings]]
+command = "editor.replace-match"
+keys = "alt-enter"
+context = "find-in-files && !editor"
+
+[[bindings]]
+command = "editor.replace-all"
+keys = "alt-shift-enter"
+context = "find-in-files && !editor"
+
+# The tool window Find (docs/decisions/0182): Rerun, and Close Active Tab of the reference.
+[[bindings]]
+command = "editor.find-rerun"
+keys = "cmd-r"
+context = "tool-window == editor.find-results && !editor"
+
+[[bindings]]
+command = "editor.find-close-tab"
+keys = "ctrl-shift-f4"
+context = "tool-window == editor.find-results && !editor"
+
+# Exclude, Include and Remove of the lists of the reference, Edit Source and Open in Right Split (N33): not while the
+# person types in the code beside the list.
+[[bindings]]
+command = "editor.find-exclude"
+keys = "backspace"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-exclude"
+keys = "delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-include"
+keys = "shift-backspace"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-include"
+keys = "shift-delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-remove"
+keys = "alt-backspace"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-remove"
+keys = "alt-delete"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-source"
+keys = "f4"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-source"
+keys = "cmd-down"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-open-at-right"
+keys = "shift-enter"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+# Group By and the filters of the lists of the reference (N32).
+[[bindings]]
+command = "editor.find-group-by-usage-type"
+keys = "ctrl-t"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-module"
+keys = "ctrl-m"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-directory"
+keys = "ctrl-p"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-directory-structure"
+keys = "ctrl-d"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-group-by-file-structure"
+keys = "ctrl-s"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-reads"
+keys = "ctrl-r"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-writes"
+keys = "ctrl-w"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+[[bindings]]
+command = "editor.find-show-imports"
+keys = "ctrl-i"
+context = "tool-window == editor.find-results && !editor && !code-preview"
+
+# OpenIDEA, FindUsagesInFile and ShowSettingsAndFindUsages (see NOTICE).
+[[bindings]]
+command = "editor.find-usages-in-file"
+keys = "cmd-f7"
+context = "editor"
+
+[[bindings]]
+command = "editor.find-usages-settings"
+keys = "alt-cmd-shift-f7"
+context = "editor"
+
+# OpenIDEA, NextOccurence and PreviousOccurence (see NOTICE). On Windows and Linux the reference has Ctrl+Alt+Down and
+# Ctrl+Alt+Up for them, which are the ones of the highlighted usages here.
+[[bindings]]
+command = "editor.next-occurrence"
+keys = "alt-cmd-down"
+context = "main-window"
+
+[[bindings]]
+command = "editor.previous-occurrence"
+keys = "alt-cmd-up"
+context = "main-window"
 
 # --- The part `carets`.
 
@@ -671,6 +814,57 @@ command = "editor.unwrap"
 keys = "cmd-shift-delete"
 
 # --- The part `code_view`.
+
+# The keys of the reference (N4, docs/decisions/0186).
+[[bindings]]
+command = "editor.quick-definition"
+keys = "alt-space"
+context = "editor"
+
+[[bindings]]
+command = "editor.quick-definition"
+keys = "cmd-y"
+context = "editor"
+
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "alt-space"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "cmd-y"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.call-hierarchy"
+keys = "ctrl-alt-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.type-hierarchy"
+keys = "ctrl-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.method-hierarchy"
+keys = "cmd-shift-h"
+context = "editor"
+
+[[bindings]]
+command = "editor.hierarchy-jump-to-source"
+keys = "f4"
+context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.go-to-related-symbol"
+keys = "ctrl-cmd-up"
+context = "editor"
+
+[[bindings]]
+command = "editor.go-to-source-definition"
+keys = "f4"
+context = "editor"
 
 # The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
 [[bindings]]
@@ -752,6 +946,74 @@ command = "editor.copy-reference"
 keys = "alt-shift-cmd-c"
 context = "editor"
 
+# --- The part `refactor`.
+
+# OpenIDEA, refactor.move (see NOTICE).
+[[bindings]]
+command = "editor.move-symbol"
+keys = "f6"
+context = "editor"
+
+# The key of the reference (N46, docs/decisions/0187).
+[[bindings]]
+command = "editor.refactor-this"
+keys = "ctrl-t"
+context = "editor"
+
+# The key of the reference (N18, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-variable"
+keys = "alt-cmd-v"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-constant"
+keys = "alt-cmd-c"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-field"
+keys = "alt-cmd-f"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.introduce-parameter"
+keys = "alt-cmd-p"
+context = "editor"
+
+# The key of the reference (N47, docs/decisions/0187).
+[[bindings]]
+command = "editor.extract-method"
+keys = "alt-cmd-m"
+context = "editor"
+
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.copy-to"
+keys = "f5"
+context = "editor"
+
+# The key of the reference (N50, docs/decisions/0187).
+[[bindings]]
+command = "editor.safe-delete"
+keys = "cmd-delete"
+context = "editor"
+
+# The key of the reference (N48, docs/decisions/0187).
+[[bindings]]
+command = "editor.inline"
+keys = "alt-cmd-n"
+context = "editor"
+
+# The key of the reference (N49, docs/decisions/0187).
+[[bindings]]
+command = "editor.change-signature"
+keys = "cmd-f6"
+context = "editor"
+
 # --- The part `splits`.
 
 # OpenIDEA, NextSplitter and PrevSplitter (see NOTICE). Windows and Linux take Alt+Tab themselves: no keys there.
@@ -767,4 +1029,309 @@ context = "editor"
 
 # --- The part `tabs`.
 
+# --- The part `problems`.
+
+# OpenIDEA, ShowIntentionActions and $Copy in the tree of the problems, and the first fix of a hint (see NOTICE).
+[[bindings]]
+command = "editor.show-problem-fixes"
+keys = "alt-enter"
+context = "tool-window == editor.problems && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.copy-problems"
+keys = "cmd-c"
+context = "tool-window == editor.problems && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.apply-first-fix"
+keys = "alt-shift-enter"
+context = "editor"
+
 # --- The part `source`.
+
+# OpenIDEA, ShowReformatFileDialog (see NOTICE).
+[[bindings]]
+command = "editor.reformat-file"
+keys = "alt-shift-cmd-l"
+context = "editor"
+
+# OpenIDEA, GotoTest (see NOTICE).
+[[bindings]]
+command = "editor.go-to-test"
+keys = "shift-cmd-t"
+context = "editor"
+
+# OpenIDEA, Generate (see NOTICE). In the window Project the keys make a file (docs/decisions/0140).
+[[bindings]]
+command = "editor.generate"
+keys = "cmd-n"
+context = "editor && !tool-window"
+
+# OpenIDEA, ImplementMethods (see NOTICE).
+[[bindings]]
+command = "editor.implement-members"
+keys = "ctrl-i"
+context = "editor"
+
+# OpenIDEA, OverrideMethods (see NOTICE).
+[[bindings]]
+command = "editor.override-methods"
+keys = "ctrl-o"
+context = "editor"
+
+# --- Recent places and the search (docs/decisions/0185).
+
+# OpenIDEA, GotoClass (see NOTICE).
+[[bindings]]
+command = "ui.go-to-class"
+keys = "cmd-o"
+
+# OpenIDEA, TextSearchAction (see NOTICE).
+[[bindings]]
+command = "ui.go-to-text"
+keys = "alt-cmd-shift-e"
+
+# The switches of the text of Search Everywhere, as the ones of the search in a file. Without the other two: the
+# check of the keymap does not know that only one of the three has the focus.
+[[bindings]]
+command = "ui.search-match-case"
+keys = "alt-c"
+context = "search-text && !find-in-file && !find-in-files"
+
+[[bindings]]
+command = "ui.search-words"
+keys = "alt-w"
+context = "search-text && !find-in-file && !find-in-files"
+
+[[bindings]]
+command = "ui.search-regex"
+keys = "alt-x"
+context = "search-text && !find-in-file && !find-in-files"
+
+# OpenIDEA, RecentLocations (see NOTICE).
+[[bindings]]
+command = "navigation.recent-locations"
+keys = "cmd-shift-e"
+
+# OpenIDEA, SelectIn (see NOTICE).
+[[bindings]]
+command = "navigation.select-in"
+keys = "alt-f1"
+
+# OpenIDEA, MethodDown (see NOTICE).
+[[bindings]]
+command = "navigation.next-method"
+keys = "ctrl-shift-down"
+
+# OpenIDEA, MethodUp (see NOTICE).
+[[bindings]]
+command = "navigation.previous-method"
+keys = "ctrl-shift-up"
+
+# OpenIDEA, JumpToLastChange (see NOTICE).
+[[bindings]]
+command = "navigation.last-edit-location"
+keys = "cmd-shift-backspace"
+
+# --- Bookmarks (docs/decisions/0185).
+
+# OpenIDEA, ToggleBookmark (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle"
+keys = "f3"
+
+# OpenIDEA, ToggleBookmarkWithMnemonic (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle-with-mnemonic"
+keys = "alt-f3"
+
+# OpenIDEA, ShowBookmarks (see NOTICE).
+[[bindings]]
+command = "bookmarks.show"
+keys = "cmd-f3"
+
+# OpenIDEA, toolwindow.bookmarks (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle-window"
+keys = "cmd-2"
+
+# OpenIDEA, ToggleBookmark0 to ToggleBookmark9 and GotoBookmark0 to GotoBookmark9 (see NOTICE).
+[[bindings]]
+command = "bookmarks.toggle-0"
+keys = "ctrl-shift-0"
+
+[[bindings]]
+command = "bookmarks.go-to-0"
+keys = "ctrl-0"
+
+[[bindings]]
+command = "bookmarks.toggle-1"
+keys = "ctrl-shift-1"
+
+[[bindings]]
+command = "bookmarks.go-to-1"
+keys = "ctrl-1"
+
+[[bindings]]
+command = "bookmarks.toggle-2"
+keys = "ctrl-shift-2"
+
+[[bindings]]
+command = "bookmarks.go-to-2"
+keys = "ctrl-2"
+
+[[bindings]]
+command = "bookmarks.toggle-3"
+keys = "ctrl-shift-3"
+
+[[bindings]]
+command = "bookmarks.go-to-3"
+keys = "ctrl-3"
+
+[[bindings]]
+command = "bookmarks.toggle-4"
+keys = "ctrl-shift-4"
+
+[[bindings]]
+command = "bookmarks.go-to-4"
+keys = "ctrl-4"
+
+[[bindings]]
+command = "bookmarks.toggle-5"
+keys = "ctrl-shift-5"
+
+[[bindings]]
+command = "bookmarks.go-to-5"
+keys = "ctrl-5"
+
+[[bindings]]
+command = "bookmarks.toggle-6"
+keys = "ctrl-shift-6"
+
+[[bindings]]
+command = "bookmarks.go-to-6"
+keys = "ctrl-6"
+
+[[bindings]]
+command = "bookmarks.toggle-7"
+keys = "ctrl-shift-7"
+
+[[bindings]]
+command = "bookmarks.go-to-7"
+keys = "ctrl-7"
+
+[[bindings]]
+command = "bookmarks.toggle-8"
+keys = "ctrl-shift-8"
+
+[[bindings]]
+command = "bookmarks.go-to-8"
+keys = "ctrl-8"
+
+[[bindings]]
+command = "bookmarks.toggle-9"
+keys = "ctrl-shift-9"
+
+[[bindings]]
+command = "bookmarks.go-to-9"
+keys = "ctrl-9"
+
+# --- The schemes and the zoom of the window (docs/decisions/0192).
+
+# OpenIDEA, QuickChangeScheme (see NOTICE).
+[[bindings]]
+command = "ui.quick-switch-scheme"
+keys = "ctrl-`"
+
+# OpenIDEA, ZoomInIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-in"
+keys = "ctrl-alt-="
+
+# OpenIDEA, ZoomOutIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-out"
+keys = "ctrl-alt--"
+
+# OpenIDEA, ResetIdeScaleAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-reset"
+keys = "ctrl-alt-0"
+
+# --- The scratch files (docs/decisions/0193).
+
+# OpenIDEA, NewScratchFile (see NOTICE).
+[[bindings]]
+command = "scratches.new"
+keys = "cmd-shift-n"
+
+# --- The local history (docs/decisions/0193).
+
+# OpenIDEA, RecentChanges (see NOTICE).
+[[bindings]]
+command = "local-history.show-project"
+keys = "alt-shift-c"
+
+# --- The tool windows (docs/decisions/0188).
+
+# OpenIDEA, MaximizeToolWindow (see NOTICE).
+[[bindings]]
+command = "ui.maximize-tool-window"
+keys = "cmd-shift-'"
+
+# OpenIDEA, RestoreDefaultLayout (see NOTICE).
+[[bindings]]
+command = "ui.restore-layout"
+keys = "shift-f12"
+
+# --- The trees and the lists of the tool windows (docs/decisions/0189).
+
+# The key of the reference (U35): the directories above a file.
+[[bindings]]
+command = "editor.open-file-path"
+keys = "alt-cmd-f12"
+context = "editor || tool-window == project-tree.project"
+
+# OpenIDEA, project.newFile (see NOTICE): in the window Project (UI-13, docs/decisions/0140).
+[[bindings]]
+command = "editor.new-in-project"
+keys = "cmd-n"
+context = "tool-window == project-tree.project"
+
+# The key of the reference (U6): where the rows are, it finds a row, not a text of the editor.
+[[bindings]]
+command = "editor.speed-search"
+keys = "cmd-f"
+context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+
+# --- The mouse (docs/decisions/0191): a click with modifiers in a text of the editor, and the buttons at the side.
+
+# OpenIDEA, navigate.declaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "cmd-click"
+context = "editor"
+
+# OpenIDEA, navigate.implementation (see NOTICE).
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "alt-cmd-click"
+context = "editor"
+
+# OpenIDEA, navigate.back (see NOTICE).
+[[bindings]]
+command = "navigation.back"
+keys = "button4"
+
+# OpenIDEA, navigate.forward (see NOTICE).
+[[bindings]]
+command = "navigation.forward"
+keys = "button5"
+
+# --- The navigation bar (docs/decisions/0191): not in a field, where the keys move the caret.
+
+# OpenIDEA, ShowNavBar (see NOTICE).
+[[bindings]]
+command = "ui.navigation-bar"
+keys = "cmd-up"
+context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"

@@ -1,7 +1,8 @@
 //! When the file of the set is written (REL-3, docs/decisions/0041, 0044, 0047): plain decisions with the time given to
 //! them, so the tests need no clock. The set is looked at every [`INTERVAL`] while something happens; what changed is
-//! written at the next look, the carets and the scroll of the tabs alone at most every [`CARETS_INTERVAL`]; after a
-//! write that failed the next try waits a pause that doubles from one look to [`LONGEST_PAUSE`] looks.
+//! written at the next look, the carets and the scroll of the tabs and the places of the history alone at most every
+//! [`CARETS_INTERVAL`]; after a write that failed the next try waits a pause that doubles from one look to
+//! [`LONGEST_PAUSE`] looks.
 
 use std::time::Duration;
 
@@ -155,6 +156,15 @@ fn without_carets(mut saved: Saved) -> Saved {
         if let Some(splits) = &mut project.tabs.splits {
             splits.each(&mut without);
         }
+        // The caret of the file in front goes with the person, and the others with the edits (N3).
+        let history = &mut project.history;
+        let recent = history.recent.iter_mut().map(|file| &mut file.caret);
+        let ways = history.back.iter_mut().chain(&mut history.forward);
+        let ways = ways.chain(&mut history.here).map(|at| &mut at.position);
+        let spots = history.spots.iter_mut().map(|it| &mut it.place.position);
+        for position in recent.chain(ways).chain(spots) {
+            *position = Position::new(0, 0);
+        }
     }
     saved
 }
@@ -163,6 +173,7 @@ fn without_carets(mut saved: Saved) -> Saved {
 mod tests {
     use super::super::file::ProjectState;
     use super::*;
+    use crate::editor::history::{KeptHistory, places::Place, recent::RecentFile, spots::Spot};
 
     fn saved(line: u32, tabs: usize) -> Saved {
         let mut state = ProjectState::new("/work/a".into());
@@ -178,6 +189,7 @@ mod tests {
             open: vec!["/work/a".into()],
             active: None,
             projects: vec![state],
+            ..Saved::default()
         }
     }
 
@@ -213,6 +225,47 @@ mod tests {
         assert_eq!(number(&next), Some((4, false)));
         let next = writer.look(saved(4, 2), at(66), false, true);
         assert_eq!(number(&next), Some((5, true)), "once at the end");
+    }
+
+    /// N3 (docs/decisions/0185): the places of Recent Files, of Back and Forward wait as the carets do; a new one is
+    /// written at the next look.
+    #[test]
+    fn n3_rel3_the_places_of_the_history_are_written_with_the_carets() {
+        let at = |line| Place::new("a.ts", Position::new(line, 0));
+        let recent = |line| RecentFile {
+            path: "a.ts".into(),
+            caret: Position::new(line, 0),
+            is_edited: false,
+        };
+        let spot = |line| Spot {
+            place: at(line),
+            is_edited: false,
+        };
+        let with = |history: KeptHistory| {
+            let mut saved = saved(0, 1);
+            saved.projects[0].history = history;
+            saved
+        };
+        let history = |[file, back, forward, spots, here]: [u32; 5]| KeptHistory {
+            recent: vec![recent(file)],
+            back: vec![at(back)],
+            forward: vec![at(forward)],
+            spots: vec![spot(spots)],
+            here: Some(at(here)),
+        };
+        let second = Duration::from_secs(1);
+        for moved in 0..5 {
+            let mut writer = Writer::default();
+            writer.look(with(history([1; 5])), second, false, false);
+            let mut lines = [1; 5];
+            lines[moved] = 2;
+            let next = writer.look(with(history(lines)), second * 3, false, false);
+            assert_eq!(next, Next::Later(second + CARETS_INTERVAL), "{moved}");
+            let mut one_more = history(lines);
+            one_more.back.push(at(9));
+            let next = writer.look(with(one_more), second * 5, false, false);
+            assert_eq!(number(&next), Some((2, false)), "{moved}");
+        }
     }
 
     /// REL-3 (docs/decisions/0044, 0047): after a write that failed the next one waits for a pause that doubles up to a

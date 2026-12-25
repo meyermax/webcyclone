@@ -9,7 +9,6 @@ use crate::{
     projects::{
         desk::{Desk, Making, Person, Window},
         plugin::{CLOSE_PROJECT, RECENT_PROJECTS},
-        welcome::WELCOME_RECENT_ID,
     },
     testing::{click, element, focused, press_keys, type_text},
 };
@@ -253,6 +252,143 @@ fn rs3_ui8_without_a_directory_of_data_the_recent_projects_are_of_this_run() {
     );
 }
 
+/// U21, UI-01: the window without a project has the recent projects with their paths and a field with the focus: what is
+/// typed looks for one, Escape shows all of them, Enter and a click open one.
+#[test]
+fn u21_ui1_the_window_without_a_project_has_the_recent_ones() {
+    let (work, person) = (Work::new(), Person::new());
+    let [a, b, c] = ["alpha", "beta", "gamma"].map(|name| work.project(name));
+    let file = crate::shell::recent::RecentFile::of(Some(&person.paths()));
+    for root in [&c, &b, &a] {
+        file.add(root).unwrap();
+    }
+    let mut desk = Desk::start(&person, None);
+    let all = [
+        "# Recent Projects",
+        "alpha — …/alpha",
+        "beta — …/beta",
+        "gamma — …/gamma",
+    ];
+    work.wait(&mut desk, &all);
+    assert_eq!(focused(&mut desk.front().rt).as_deref(), Some(QUERY_ID));
+    assert_eq!(work.chosen(&mut desk).as_deref(), Some("alpha — …/alpha"));
+    write(&mut desk, "gam");
+    // The path of the temporary directory may have the letters too: the names come first.
+    assert_eq!(work.list(&mut desk)[0], "gamma — …/gamma");
+    keys(&mut desk, "escape");
+    assert_eq!(work.list(&mut desk), all);
+    assert_eq!(focused(&mut desk.front().rt).as_deref(), Some(QUERY_ID));
+    // The command has nothing to open here: the list is there.
+    desk.run(RECENT_PROJECTS);
+    assert_eq!(work.list(&mut desk), all);
+    assert!(desk.front().rt.find("project-list-layer").is_none());
+    keys(&mut desk, "down");
+    keys(&mut desk, "enter");
+    desk.wait("beta opens", |desk| desk.roots().iter().eq([&b]));
+    assert!(!desk.has_welcome());
+    desk.run(CLOSE_PROJECT);
+    desk.wait("the window without a project", |desk| desk.has_welcome());
+    let line = "beta — …/beta";
+    desk.wait("beta is the last one", |desk| {
+        work.list(desk).get(1).is_some_and(|first| first == line)
+    });
+    click(&mut desk.front().rt, &line_key(1));
+    desk.wait("alpha opens", |desk| desk.roots().iter().eq([&a]));
+}
+
+/// U21, UI-09: a project goes out of the list by the button of its line, also one whose directory is gone, and by the key
+/// Delete; the others keep their places and what the disk said of them. The directory stays as it is.
+#[test]
+fn u21_ui9_a_project_is_taken_out_of_the_recent_ones() {
+    let (work, person) = (Work::new(), Person::new());
+    let [a, b, c, d] = ["alpha", "beta", "gamma", "delta"].map(|name| work.project(name));
+    head(&c, "ref: refs/heads/main\n");
+    let file = crate::shell::recent::RecentFile::of(Some(&person.paths()));
+    for root in [&d, &c, &b, &a] {
+        file.add(root).unwrap();
+    }
+    std::fs::remove_dir_all(&d).unwrap();
+    let mut desk = Desk::start(&person, None);
+    let gamma = "gamma — …/gamma — main";
+    let all = [
+        "# Recent Projects",
+        "alpha — …/alpha",
+        "beta — …/beta",
+        gamma,
+        "delta — …/delta (not on the disk)",
+    ];
+    work.wait(&mut desk, &all);
+    let has_button = |desk: &mut Desk, line| desk.front().rt.find(&remove_key(line)).is_some();
+    desk.settle(2);
+    assert!(has_button(&mut desk, 0), "the highlighted one");
+    assert!(!has_button(&mut desk, 1));
+    click(&mut desk.front().rt, &remove_key(3));
+    desk.settle(2);
+    assert_eq!(work.list(&mut desk), all[..4]);
+    keys(&mut desk, "down");
+    // With something to delete in the field the key is the field's.
+    write(&mut desk, "bet");
+    press_keys(&mut desk.front().rt, "left delete");
+    desk.settle(2);
+    assert_eq!(work.list(&mut desk)[0], all[2]);
+    keys(&mut desk, "escape");
+    keys(&mut desk, "down");
+    assert_eq!(work.chosen(&mut desk).as_deref(), Some(all[2]));
+    keys(&mut desk, "delete");
+    assert_eq!(work.list(&mut desk), [all[0], all[1], gamma]);
+    assert_eq!(work.chosen(&mut desk).as_deref(), Some(gamma));
+    desk.wait("the file is written", |_| {
+        person.recent() == [a.clone(), c.clone()]
+    });
+    assert!(b.join("a.ts").exists(), "nothing happens to its files");
+    // Over a project too; an open one has no button.
+    desk.open(&a);
+    desk.run(RECENT_PROJECTS);
+    let list = work.list(&mut desk);
+    let line = list.iter().position(|line| line.starts_with("gamma"));
+    // The headings are no lines.
+    let line = line.expect("gamma is a recent one") - 2;
+    desk.front().rt.update(move |s, _| pointed_at(s, line));
+    desk.settle(2);
+    assert!(!has_button(&mut desk, 1), "alpha is open");
+    click(&mut desk.front().rt, &remove_key(line));
+    desk.wait("the file is written", |_| person.recent() == [a.clone()]);
+    assert!(is_open(&mut desk), "the list stays");
+}
+
+/// U21: a directory dropped on a window opens as a project, on the window without one too; a file opens in the window it
+/// was dropped on.
+#[test]
+fn u21_what_is_dropped_on_a_window_opens() {
+    let (work, person) = (Work::new(), Person::new());
+    let [a, b, c] = ["alpha", "beta", "gamma"].map(|name| work.project(name));
+    let mut desk = Desk::start(&person, None);
+    desk.settle(2);
+    let drop_on = |desk: &mut Desk, key: &str, path: &Path| {
+        let rt = &mut desk.front().rt;
+        let [x, y, w, h] = crate::testing::rect(rt, key);
+        let place = Some((x + w / 2., y + h / 2.));
+        rt.drop_files(vec![path.to_owned()], place);
+    };
+    let drop = |desk: &mut Desk, path: &Path| drop_on(desk, "title-bar", path);
+    drop_on(&mut desk, LIST_ID, &a);
+    desk.wait("alpha opens", |desk| desk.roots().iter().eq([&a]));
+    assert!(!desk.has_welcome());
+    drop(&mut desk, &b);
+    desk.wait("beta opens", |desk| desk.roots().iter().eq([&a, &b]));
+    desk.wait("beta is in front", |desk| desk.front_title() == "beta");
+    drop(&mut desk, &b.join("a.ts"));
+    desk.wait("its file opens", |desk| {
+        let front = desk.front().rt.state.editor.front();
+        front.is_some_and(|tab| tab.name == "a.ts")
+    });
+    // An editor takes the files that are dropped on it, and no directories.
+    let tab = desk.front().rt.state.editor.front.unwrap();
+    drop_on(&mut desk, &crate::editor::view::text_key(tab), &c);
+    desk.wait("gamma opens", |desk| desk.roots().len() == 3);
+    assert_eq!(desk.roots()[2], c);
+}
+
 /// UI-8: a list of recent projects that cannot be read stops nothing: the list says why it is empty, and the next project
 /// writes the file anew.
 #[test]
@@ -265,7 +401,6 @@ fn rs3_ui8_a_broken_list_of_recent_projects_stops_nothing() {
     std::fs::write(file, "projects = [1, 2\n").unwrap();
     let mut desk = Desk::start(&person, None);
     desk.wait("the file is read", |desk| desk.program.recent().1.is_some());
-    click(&mut desk.front().rt, WELCOME_RECENT_ID);
     desk.settle(3);
     let note = crate::testing::element_text(&desk.front().rt, NOTE_ID).unwrap_or_default();
     assert!(

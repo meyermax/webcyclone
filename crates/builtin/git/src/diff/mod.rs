@@ -17,14 +17,19 @@ use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
 
 pub mod changes;
 pub mod commands;
+pub mod compare;
 pub(crate) mod files;
 pub mod key;
+mod lines;
 mod patch;
 pub(crate) mod sides;
 pub mod tabs;
+pub mod texts;
+pub mod three;
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
+pub use lines::{Lines, Takes};
 pub use tabs::DiffTabs;
 
 /// Question 5 of docs/decisions/0050, by its recommendation, and the only place of it: a file of up to this
@@ -191,12 +196,35 @@ pub trait DiffSource: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Swap Sides (U19): the key of the same comparison with its sides in the places of each other, whose texts are kept
+    /// for it. `None`: nothing to swap.
+    fn swap(&self, _key: &DiffKey) -> Option<DiffKey> {
+        None
+    }
+
+    /// Puts the text of the clipboard into a side of a tab of pasted texts (U19).
+    fn paste(&self, _key: &DiffKey, _old: bool) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Goes on with three sides in a tab of its own (U19): the pasted texts of `key` are the outer ones.
+    fn three_sides(&self, _key: &DiffKey) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
     /// Whether the unchanged lines far from a change are folded: what the last switch chose (UI-28).
     fn collapsed(&self) -> bool {
         true
     }
 
     fn set_collapsed(&self, _collapsed: bool) {}
+
+    /// Whether the lines of a tab of a commit have a flag each: what the last switch chose (G5).
+    fn by_lines(&self) -> bool {
+        false
+    }
+
+    fn set_by_lines(&self, _by_lines: bool) {}
 }
 
 /// The source of the differences of the plugin: its repository and the documents of the core. For the next
@@ -227,8 +255,25 @@ pub enum Problem {
     OutsideOfTheRepository,
     /// A revision that the repository does not have, such as a commit of a key of another repository.
     UnknownRevision,
+    /// The text that came with the command is not kept any more ([`texts`]).
+    GoneText,
     /// Something went wrong: the words of the error, as they are.
     Unreadable(String),
+}
+
+impl Problem {
+    /// What the tab says.
+    pub fn message(&self) -> Message {
+        match self {
+            Self::NoRepository => Message::new("diff.problem.no-repository"),
+            Self::OutsideOfTheRepository => Message::new("diff.problem.outside"),
+            Self::UnknownRevision => Message::new("diff.problem.unknown-revision"),
+            Self::GoneText => Message::new("diff.problem.gone-text"),
+            Self::Unreadable(reason) => {
+                Message::new("diff.problem.unreadable").with("reason", reason.as_str())
+            }
+        }
+    }
 }
 
 /// Two sides and the groups of changed lines between them. Made in the background: the comparison of a file
@@ -344,27 +389,6 @@ impl Difference {
             text: text.into_owned(),
             on,
         })
-    }
-
-    /// The new side with the chosen groups only, the others as the old side has them: what a commit of the
-    /// chosen groups puts into the index (step 6), or the new side after the others are reverted.
-    pub fn partial(&self, chosen: &[bool]) -> Vec<u8> {
-        let mut text = Vec::with_capacity(self.new.text().len());
-        let mut at = 0;
-        for (group, chosen) in self
-            .groups
-            .iter()
-            .zip(chosen.iter().chain(std::iter::repeat(&false)))
-        {
-            text.extend_from_slice(self.bytes_of(true, at..group.old.start));
-            match chosen {
-                true => text.extend_from_slice(self.bytes_of(false, group.new.clone())),
-                false => text.extend_from_slice(self.bytes_of(true, group.old.clone())),
-            }
-            at = group.old.end;
-        }
-        text.extend_from_slice(self.bytes_of(true, at..self.line_count(true)));
-        text
     }
 
     /// The group whose new lines have `line`, else the first one after it, else the last one: where "Show
@@ -555,14 +579,16 @@ mod tests {
     /// GIT-2 (step 6): the new side with the chosen groups only.
     #[test]
     fn git2_the_chosen_groups_only() {
+        use Takes::{All, Nothing};
+
         let old = "a\nb\nc\nd\n";
         let new = "A\nb\nc\nD\ne\n";
         let difference = difference(old, new);
         assert_eq!(ranges(&difference), [(0..1, 0..1), (3..4, 3..5)]);
-        assert_eq!(difference.partial(&[true, false]), b"A\nb\nc\nd\n");
-        assert_eq!(difference.partial(&[false, true]), b"a\nb\nc\nD\ne\n");
+        assert_eq!(difference.partial(&[All, Nothing]), b"A\nb\nc\nd\n");
+        assert_eq!(difference.partial(&[Nothing, All]), b"a\nb\nc\nD\ne\n");
         assert_eq!(difference.partial(&[]), old.as_bytes());
-        assert_eq!(difference.partial(&[true, true]), new.as_bytes());
+        assert_eq!(difference.partial(&[All, All]), new.as_bytes());
     }
 
     /// GIT-3: "Show Diff" at a line goes to the group there, else to the next one, else to the last one.

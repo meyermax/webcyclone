@@ -19,8 +19,10 @@ use crate::{
 };
 
 mod disk;
+mod files;
 mod history;
 mod leaving;
+mod marks;
 mod opening;
 mod restoring;
 mod together;

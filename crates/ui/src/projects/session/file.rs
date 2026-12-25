@@ -5,6 +5,8 @@
 //! version = 1
 //! open = ["/work/a", "/work/b"]
 //! active = "/work/b"
+//! actions = ["editor.reload-from-disk"]
+//! mark = [{ root = "/work/a", color = "teal", picture = "/pictures/a.svg" }]
 //!
 //! [[project]]
 //! root = "/work/a"
@@ -14,12 +16,15 @@
 //! splits = { axis = "row", share = 0.5, first = { tab = [{ … }], front = 0, current = true }, second = { … } }
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
+//! layout = { version = 1, … }  # where the person moved the tool windows: `shell::places::kept`
+//! documentation = { width = 640.0, height = 320.0 }  # the size the person gave the popup
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
 //! file-type = [{ path = "src/a.foo", language = "typescript" }]
-//! recent-file = [{ path = "src/main.ts", line = 3, character = 4 }]
+//! recent-file = [{ path = "src/main.ts", line = 3, character = 4, edited = true }]
 //! back = [{ path = "src/a.ts", line = 40, character = 0 }]
 //! forward = []
+//! spot = [{ path = "src/a.ts", line = 40, character = 0 }]
 //! here = { path = "src/main.ts", line = 3, character = 4 }
 //! ```
 //!
@@ -41,7 +46,7 @@ use std::{
 
 use toml::{Table, Value};
 use webcyclone_core::{
-    api::{text::Position, tool_windows::Dock},
+    api::text::Position,
     writes::{self, Kind, Patience, Place, Written},
 };
 
@@ -50,11 +55,14 @@ use crate::{
         history::{
             KeptHistory, is_of_the_project,
             places::{self, BACK_LIMIT},
-            recent::RECENT_LIMIT,
+            recent::{RECENT_LIMIT, RecentFile},
+            spots::{SPOTS_LIMIT, Spot},
         },
         splits::layout::{Axis, Kept},
     },
-    shell::places::{KNOWN_WINDOWS, PlaceState},
+    palettes::actions::KEPT,
+    shell::places::{Arrangement, KNOWN_WINDOWS, PlaceState, kept},
+    switcher::mark::Mark,
     tool_windows::{KEPT_NODES, KeptTree},
 };
 
@@ -83,6 +91,9 @@ pub(crate) const FILE_TYPES: usize = 200;
 /// How deep the splits in splits are that are remembered: deeper ones are read and written as if there were none.
 pub(crate) const DEPTH: usize = 16;
 
+/// A longer one is no id of a command.
+const LONGEST_COMMAND: usize = 200;
+
 const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
 itself; it holds no text of the documents.\n";
 
@@ -95,6 +106,10 @@ pub(crate) struct Saved {
     pub active: Option<PathBuf>,
     /// How the projects were left, the open ones and the closed ones, the most recent first; one for a root.
     pub projects: Vec<ProjectState>,
+    /// The commands the person ran from the lists of actions, the last one first (U16, docs/decisions/0191).
+    pub actions: Vec<String>,
+    /// How the person marked the projects, open or not, the last marked first (U24).
+    pub marks: Vec<(PathBuf, Mark)>,
 }
 
 /// How a project was left.
@@ -104,6 +119,10 @@ pub(crate) struct ProjectState {
     pub root: PathBuf,
     pub tabs: TabPlaces,
     pub places: Vec<PlaceState>,
+    /// Where the person moved the tool windows (U1, docs/decisions/0188).
+    pub arrangement: Arrangement,
+    /// The width and the height the person gave the popup of the documentation (N29, docs/decisions/0186).
+    pub documentation: Option<[f32; 2]>,
     /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
     /// not count any more (docs/decisions/0090).
     pub windows: Vec<String>,
@@ -127,6 +146,8 @@ impl ProjectState {
             root,
             tabs: TabPlaces::default(),
             places: Vec::new(),
+            arrangement: Arrangement::default(),
+            documentation: None,
             windows: Vec::new(),
             window: None,
             trees: Vec::new(),
@@ -285,7 +306,43 @@ pub(crate) fn parse(text: &str) -> Read {
         open,
         active: table.get("active").and_then(absolute),
         projects,
+        actions: actions(table.get("actions")),
+        marks: marks(table.get("mark")),
     })
+}
+
+/// The marks of the projects, one for a root.
+fn marks(value: Option<&Value>) -> Vec<(PathBuf, Mark)> {
+    let list = value.and_then(Value::as_array).map(Vec::as_slice);
+    let mut marks: Vec<(PathBuf, Mark)> = Vec::new();
+    for table in list.unwrap_or_default().iter().filter_map(Value::as_table) {
+        let Some(root) = table.get("root").and_then(absolute) else {
+            continue;
+        };
+        let color = table.get("color").and_then(Value::as_str);
+        let mark = Mark {
+            color: color.and_then(Mark::color_named),
+            picture: table.get("picture").and_then(absolute),
+        };
+        let is_known = marks.iter().any(|(known, _)| *known == root);
+        if marks.len() < REMEMBERED && !is_known && !mark.is_empty() {
+            marks.push((root, mark));
+        }
+    }
+    marks
+}
+
+/// The commands of a list, each of them once.
+fn actions(value: Option<&Value>) -> Vec<String> {
+    let list = value.and_then(Value::as_array).map(Vec::as_slice);
+    let mut actions: Vec<String> = Vec::new();
+    for command in list.unwrap_or_default().iter().filter_map(Value::as_str) {
+        let is_known = actions.iter().any(|known| known == command);
+        if actions.len() < KEPT && !is_known && command.len() <= LONGEST_COMMAND {
+            actions.push(command.to_owned());
+        }
+    }
+    actions
 }
 
 /// Whether this process keeps the set (docs/decisions/0044).
@@ -331,9 +388,12 @@ pub(crate) fn text(saved: &Saved) -> String {
     let is_open = |state: &ProjectState| saved.open.contains(&state.root);
     let mut has_places = false;
     for state in smaller.projects.iter_mut().filter(|state| !is_open(state)) {
-        has_places |= !(state.history.back.is_empty() && state.history.forward.is_empty());
-        state.history.back.clear();
-        state.history.forward.clear();
+        let history = &mut state.history;
+        let is_empty = history.back.is_empty() && history.forward.is_empty();
+        has_places |= !(is_empty && history.spots.is_empty());
+        history.back.clear();
+        history.forward.clear();
+        history.spots.clear();
     }
     if has_places {
         let text = whole_text(&smaller);
@@ -362,6 +422,7 @@ pub(crate) fn text(saved: &Saved) -> String {
             state.file_types.truncate(state.file_types.len() * 3 / 4);
             state.history.back.clear();
             state.history.forward.clear();
+            state.history.spots.clear();
             let kept = state.history.recent.len() * 3 / 4;
             state.history.recent.truncate(kept);
         }
@@ -383,6 +444,29 @@ fn whole_text(saved: &Saved) -> String {
     table.insert("open".into(), Value::Array(open.collect()));
     if let Some(active) = saved.active.as_deref().and_then(path_value) {
         table.insert("active".into(), active);
+    }
+    if !saved.actions.is_empty() {
+        let actions = saved.actions.iter().cloned().map(Value::String);
+        table.insert("actions".into(), Value::Array(actions.collect()));
+    }
+    let marks = saved
+        .marks
+        .iter()
+        .take(REMEMBERED)
+        .filter_map(|(root, mark)| {
+            let mut table = Table::new();
+            table.insert("root".into(), path_value(root)?);
+            if let Some(color) = mark.color {
+                table.insert("color".into(), Value::String(color.into()));
+            }
+            if let Some(picture) = mark.picture.as_deref().and_then(path_value) {
+                table.insert("picture".into(), picture);
+            }
+            Some(Value::Table(table))
+        });
+    let marks: Vec<Value> = marks.collect();
+    if !marks.is_empty() {
+        table.insert("mark".into(), Value::Array(marks));
     }
     let projects = saved.projects.iter().take(REMEMBERED);
     let projects = projects.filter_map(|state| project_table(state).map(Value::Table));
@@ -432,7 +516,7 @@ fn project(table: &Table) -> Option<ProjectState> {
     };
     let tabs = list("tab").filter_map(tab).take(TABS).collect();
     let active = table.get("active-tab").and_then(Value::as_str);
-    let places = list("place").filter_map(place).collect();
+    let places = list("place").filter_map(kept::place).collect();
     let windows = table.get("tool-windows").and_then(Value::as_array);
     let windows = windows.map(Vec::as_slice).unwrap_or_default().iter();
     let windows: Vec<String> = windows
@@ -452,7 +536,23 @@ fn project(table: &Table) -> Option<ProjectState> {
     let content_tabs = content_tabs.take(KNOWN_WINDOWS).collect();
     let file_types = list("file-type").filter_map(file_type);
     let file_types = file_types.take(FILE_TYPES).collect();
-    let recent = list("recent-file").filter_map(place_in_file);
+    let is_edited = |table: &Table| table.get("edited").and_then(Value::as_bool) == Some(true);
+    let recent = list("recent-file").filter_map(|table| {
+        let place = place_in_file(table)?;
+        Some(RecentFile {
+            path: place.path,
+            caret: place.position,
+            is_edited: is_edited(table),
+        })
+    });
+    let spots = list("spot").filter_map(|table| {
+        Some(Spot {
+            place: place_in_file(table)?,
+            is_edited: is_edited(table),
+        })
+    });
+    let mut spots: Vec<_> = spots.collect();
+    spots.drain(..spots.len().saturating_sub(SPOTS_LIMIT));
     let ways = |key: &str| {
         let mut places: Vec<_> = list(key).filter_map(place_in_file).collect();
         // The next place is the last one.
@@ -463,6 +563,7 @@ fn project(table: &Table) -> Option<ProjectState> {
         recent: recent.take(RECENT_LIMIT).collect(),
         back: ways("back"),
         forward: ways("forward"),
+        spots,
         here: table
             .get("here")
             .and_then(Value::as_table)
@@ -476,6 +577,8 @@ fn project(table: &Table) -> Option<ProjectState> {
             splits: splits(table.get("splits")),
         },
         places,
+        arrangement: kept::read(table.get("layout")),
+        documentation: table.get("documentation").and_then(size),
         windows,
         window,
         trees,
@@ -500,11 +603,19 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
         table.insert("splits".into(), Value::Table(splits));
     }
-    let places = state.places.iter().map(place_table);
+    let places = state.places.iter().map(kept::place_table);
     table.insert(
         "place".into(),
         Value::Array(places.map(Value::Table).collect()),
     );
+    if let Some(layout) = kept::written(&state.arrangement) {
+        table.insert("layout".into(), layout);
+    }
+    if let Some([width, height]) = state.documentation {
+        let size = [("width", width), ("height", height)];
+        let size = size.map(|(side, size)| (side.to_owned(), Value::Float(size.into())));
+        table.insert("documentation".into(), Value::Table(Table::from_iter(size)));
+    }
     let windows = state.windows.iter().map(|id| Value::String(id.clone()));
     table.insert("tool-windows".into(), Value::Array(windows.collect()));
     let trees = state.trees.iter().take(KNOWN_WINDOWS).map(tree_table);
@@ -521,18 +632,36 @@ fn project_table(state: &ProjectState) -> Option<Table> {
         table.insert("file-type".into(), Value::Array(types.collect()));
     }
     let history = &state.history;
+    let place = |path: &str, position, is_edited| {
+        let mut table = place_in_file_table(path, position);
+        if is_edited {
+            table.insert("edited".into(), Value::Boolean(true));
+        }
+        Value::Table(table)
+    };
+    let recent = history.recent.iter();
+    let recent = recent.map(|file| place(&file.path, file.caret, file.is_edited));
+    let spots = history.spots.iter();
+    let spots = spots.map(|spot| place(&spot.place.path, spot.place.position, spot.is_edited));
+    let way = |places: &[places::Place]| -> Vec<Value> {
+        let places = places.iter();
+        places
+            .map(|at| place(&at.path, at.position, false))
+            .collect()
+    };
     for (key, places) in [
-        ("recent-file", &history.recent),
-        ("back", &history.back),
-        ("forward", &history.forward),
+        ("recent-file", recent.collect()),
+        ("back", way(&history.back)),
+        ("forward", way(&history.forward)),
+        ("spot", spots.collect()),
     ] {
         if !places.is_empty() {
-            let places = places.iter().map(place_in_file_table).map(Value::Table);
-            table.insert(key.into(), Value::Array(places.collect()));
+            table.insert(key.into(), Value::Array(places));
         }
     }
     if let Some(here) = &history.here {
-        table.insert("here".into(), Value::Table(place_in_file_table(here)));
+        let here = place_in_file_table(&here.path, here.position);
+        table.insert("here".into(), Value::Table(here));
     }
     Some(table)
 }
@@ -543,10 +672,10 @@ fn place_in_file(table: &Table) -> Option<places::Place> {
     is_of_the_project(path).then(|| places::Place::new(path, position(table)))
 }
 
-fn place_in_file_table(place: &places::Place) -> Table {
+fn place_in_file_table(path: &str, position: Position) -> Table {
     let mut table = Table::new();
-    table.insert("path".into(), Value::String(place.path.clone()));
-    insert_position(&mut table, place.position);
+    table.insert("path".into(), Value::String(path.to_owned()));
+    insert_position(&mut table, position);
     table
 }
 
@@ -758,40 +887,6 @@ fn scroll(value: Option<&Value>) -> f32 {
     if number <= 0. { 0. - number } else { 0. }
 }
 
-fn place(table: &Table) -> Option<PlaceState> {
-    let location = match table.get("location")?.as_str()? {
-        "left" => Dock::Left,
-        "right" => Dock::Right,
-        "bottom" => Dock::Bottom,
-        _ => return None,
-    };
-    Some(PlaceState {
-        location,
-        is_open: table.get("open")?.as_bool()?,
-        size: table.get("size").and_then(number).unwrap_or(0.),
-        front: table
-            .get("front")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-    })
-}
-
-fn place_table(place: &PlaceState) -> Table {
-    let location = match place.location {
-        Dock::Left => "left",
-        Dock::Right => "right",
-        Dock::Bottom => "bottom",
-    };
-    let mut table = Table::new();
-    table.insert("location".into(), Value::String(location.into()));
-    table.insert("open".into(), Value::Boolean(place.is_open));
-    table.insert("size".into(), Value::Float(place.size.into()));
-    if let Some(front) = &place.front {
-        table.insert("front".into(), Value::String(front.clone()));
-    }
-    table
-}
-
 fn window(table: &Table) -> Option<WindowPlace> {
     let number = |key| table.get(key).and_then(number);
     let (width, height) = (number("width")?, number("height")?);
@@ -825,6 +920,12 @@ fn window_table(window: &WindowPlace) -> Table {
 }
 
 /// A finite number, written as an integer or not; not beyond what a window could measure.
+fn size(value: &Value) -> Option<[f32; 2]> {
+    let table = value.as_table()?;
+    let side = |side| table.get(side).and_then(number);
+    Some([side("width")?, side("height")?])
+}
+
 fn number(value: &Value) -> Option<f32> {
     let number = match value {
         Value::Float(number) => *number,
@@ -853,7 +954,10 @@ mod tests {
         assert!(webcyclone_core::MOVED_DATA.contains(&super::FILE));
     }
 
+    use webcyclone_core::api::tool_windows::Dock;
+
     use super::*;
+    use crate::shell::places::{HalfState, Shown, Slot, ViewMode};
 
     fn state(root: &str) -> ProjectState {
         ProjectState {
@@ -874,6 +978,24 @@ mod tests {
                 size: 210.,
                 front: Some("lsp.problems".into()),
             }],
+            arrangement: Arrangement {
+                orders: vec![(Slot::second(Dock::Left), vec!["acme.todo.list".into()])],
+                seconds: vec![HalfState {
+                    slot: Slot::second(Dock::Left),
+                    is_open: true,
+                    front: Some("acme.todo.list".into()),
+                }],
+                shares: vec![(Dock::Left, 0.625)],
+                modes: vec![Shown {
+                    id: "terminal.terminal".into(),
+                    mode: ViewMode::Window,
+                    is_open: true,
+                    bounds: Some([100., 80., 700., 400.]),
+                }],
+                sizes: vec![("git.log".into(), 320.5)],
+                names_width: Some(72.),
+            },
+            documentation: Some([640., 320.5]),
             windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {
                 bounds: Rect::new(10., 20., 1200., 800.),
@@ -898,9 +1020,16 @@ mod tests {
                 language: "typescript".into(),
             }],
             history: KeptHistory {
-                recent: vec![at("src/main.ts", 3, 4), at("src/a.ts", 41, 0)],
+                recent: vec![
+                    recent_at("src/main.ts", 3, 4, true),
+                    recent_at("src/a.ts", 41, 0, false),
+                ],
                 back: vec![at("src/b.ts", 7, 1), at("src/a.ts", 41, 0)],
                 forward: vec![at("src/c.ts", 0, 9)],
+                spots: vec![
+                    spot_at("src/c.ts", 0, false),
+                    spot_at("src/main.ts", 3, true),
+                ],
                 here: Some(at("src/main.ts", 3, 4)),
             },
         }
@@ -908,6 +1037,21 @@ mod tests {
 
     fn at(path: &str, line: u32, character: u32) -> places::Place {
         places::Place::new(path, Position::new(line, character))
+    }
+
+    fn recent_at(path: &str, line: u32, character: u32, is_edited: bool) -> RecentFile {
+        RecentFile {
+            path: path.to_owned(),
+            caret: Position::new(line, character),
+            is_edited,
+        }
+    }
+
+    fn spot_at(path: &str, line: u32, is_edited: bool) -> Spot {
+        Spot {
+            place: at(path, line, 0),
+            is_edited,
+        }
     }
 
     /// N3, REL-3: the history is read as it was written, an entry that is no place of a file of the project is left out,
@@ -918,16 +1062,20 @@ mod tests {
         let read = project(&text_of_project(&left).parse().unwrap());
         assert_eq!(read.map(|read| read.history), Some(left.history));
         let nothing = text_of_project(&ProjectState::new("/work/a".into()));
-        assert!(!nothing.contains("recent-file") && !nothing.contains("back"));
+        for key in ["recent-file", "back", "spot"] {
+            assert!(!nothing.contains(key), "{key}");
+        }
 
         let broken = "root = \"/work/a\"\nhere = { path = \"../out.ts\" }\nforward = 3\n\
              recent-file = [{ path = \"/etc/hosts\" }, { line = 1 }, 3, { path = \"\" }, { path = \"a/../../b\" }, \
              { path = \"b.ts\", line = -1, character = \"x\" }]\n\
-             back = [{ path = \"a.ts\", line = 2 }, { path = 7 }]\n";
+             back = [{ path = \"a.ts\", line = 2 }, { path = 7 }]\n\
+             spot = [{ path = \"/a.ts\" }, { path = \"a.ts\", line = 3, edited = 1 }]\n";
         let read = project(&broken.parse().unwrap()).unwrap().history;
         let expected = KeptHistory {
-            recent: vec![at("b.ts", 0, 0)],
+            recent: vec![recent_at("b.ts", 0, 0, false)],
             back: vec![at("a.ts", 2, 0)],
+            spots: vec![spot_at("a.ts", 3, false)],
             ..KeptHistory::default()
         };
         assert_eq!(read, expected);
@@ -940,11 +1088,43 @@ mod tests {
         assert_eq!(read.recent, left.history.recent[..RECENT_LIMIT]);
         assert_eq!(read.back, left.history.back[5..], "the next ones");
         assert_eq!(read.forward, left.history.forward[7..]);
+        assert_eq!(read.spots, left.history.spots[5..], "the last ones");
+    }
+
+    /// N29, REL-3: the size of the documentation is read as it was written; something that is no size is left out.
+    #[test]
+    fn n29_rel3_the_size_of_the_documentation_is_kept() {
+        let left = state("/work/a");
+        let text = text_of_project(&left);
+        let read = project(&text.parse().unwrap()).unwrap();
+        assert_eq!(read.documentation, Some([640., 320.5]));
+        let nothing = text_of_project(&ProjectState::new("/work/a".into()));
+        assert!(!nothing.contains("documentation"));
+        for wrong in [
+            "3",
+            "{ width = 640 }",
+            "{ width = nan, height = 2 }",
+            "[640, 320]",
+        ] {
+            let text = format!("root = \"/work/a\"\ndocumentation = {wrong}\n");
+            let read = project(&text.parse().unwrap()).unwrap();
+            assert_eq!(read.documentation, None, "{wrong}");
+        }
     }
 
     fn left_with(recent: Vec<places::Place>, back: Vec<places::Place>) -> ProjectState {
+        let recent = recent.into_iter().map(|place| RecentFile {
+            path: place.path,
+            caret: place.position,
+            is_edited: true,
+        });
+        let spots = back.iter().map(|place| Spot {
+            place: place.clone(),
+            is_edited: true,
+        });
         let history = KeptHistory {
-            recent,
+            recent: recent.collect(),
+            spots: spots.collect(),
             back,
             ..KeptHistory::default()
         };
@@ -976,6 +1156,7 @@ mod tests {
             open: vec![with(0).root, with(1).root],
             active: None,
             projects: (0..REMEMBERED).map(with).collect(),
+            ..Saved::default()
         };
         assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
         let Read::Saved(read) = parse(&text(&saved)) else {
@@ -986,6 +1167,7 @@ mod tests {
             let back = if at < 2 { BACK_LIMIT } else { 0 };
             let history = &state.history;
             assert_eq!((history.recent.len(), history.back.len()), (50, back));
+            assert_eq!(history.spots.len(), back);
         }
 
         saved.open = saved.projects.iter().map(|one| one.root.clone()).collect();
@@ -1031,6 +1213,7 @@ mod tests {
             open: projects.iter().map(|state| state.root.clone()).collect(),
             active: None,
             projects,
+            ..Saved::default()
         };
         assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
         assert!(text(&saved).len() as u64 <= LARGEST);
@@ -1199,6 +1382,7 @@ mod tests {
             open: vec!["/work/a".into(), "/work/b".into()],
             active: Some("/work/b".into()),
             projects: vec![state("/work/a"), ProjectState::new("/work/b".into())],
+            ..Saved::default()
         };
         let text = text(&saved);
         assert_eq!(parse(&text), Read::Saved(saved), "{text}");
@@ -1272,6 +1456,7 @@ mod tests {
                     open: Vec::new(),
                     active: None,
                     projects: projects.collect(),
+                    ..Saved::default()
                 })
             })
             .collect();
@@ -1321,6 +1506,7 @@ mod tests {
             open: many.iter().map(|state| state.root.clone()).collect(),
             active: None,
             projects: many,
+            ..Saved::default()
         };
         let Read::Saved(read) = parse(&text(&saved)) else {
             panic!("read");
@@ -1354,6 +1540,7 @@ mod tests {
             open: (0..3).map(|n| project(n).root).collect(),
             active: Some(project(0).root),
             projects: (0..REMEMBERED).map(project).collect(),
+            ..Saved::default()
         };
         let text = text(&saved);
         assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
@@ -1383,6 +1570,7 @@ mod tests {
             open: (0..REMEMBERED).map(|n| project(n).root).collect(),
             active: Some(project(0).root),
             projects: (0..REMEMBERED).map(project).collect(),
+            ..Saved::default()
         };
         let text = super::text(&open);
         assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
@@ -1411,5 +1599,61 @@ mod tests {
             matches!(own(&file), Owner::Mine(Some(_))),
             "a lock that is let go does not count"
         );
+    }
+
+    /// U24: the marks of the projects are read as they were written, one for a root; a color nobody knows and a mark
+    /// that says nothing are left out.
+    #[test]
+    fn u24_rel3_the_marks_of_the_projects_are_read() {
+        let mark = |color: Option<&str>, picture: Option<&str>| Mark {
+            color: color.and_then(Mark::color_named),
+            picture: picture.map(PathBuf::from),
+        };
+        let marks = vec![
+            (
+                "/work/a".into(),
+                mark(Some("teal"), Some("/pictures/a.svg")),
+            ),
+            ("/work/b".into(), mark(None, Some("/pictures/b.png"))),
+        ];
+        let saved = Saved {
+            marks: marks.clone(),
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&saved)), Read::Saved(saved));
+        let of = |marks: &str| match parse(&format!("version = 1\nmark = {marks}")) {
+            Read::Saved(saved) => saved.marks,
+            other => panic!("{other:?}"),
+        };
+        let forgiven = r#"[
+            { root = "/work/a", color = "teal", picture = "/pictures/a.svg" },
+            { root = "/work/a", color = "red" },
+            { root = "/work/b", color = "beige", picture = "/pictures/b.png" },
+            { root = "/work/c", color = "beige", picture = "c.png" },
+            { root = "work/d", color = "red" },
+            { color = "red" },
+            "red",
+        ]"#;
+        assert_eq!(of(forgiven), marks);
+        assert!(of("3").is_empty());
+    }
+
+    /// U16: the last actions are read as they were written, without the same one twice, and not more than are kept.
+    #[test]
+    fn u16_rel3_the_last_actions_are_read() {
+        let saved = Saved {
+            actions: vec!["editor.reload-from-disk".into(), "git.commit".into()],
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&saved)), Read::Saved(saved));
+        let of = |actions: &str| match parse(&format!("version = 1\nactions = {actions}")) {
+            Read::Saved(saved) => saved.actions,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(of("[\"a.b\", 3, \"a.b\", \"c.d\"]"), ["a.b", "c.d"]);
+        assert!(of("\"a.b\"").is_empty());
+        assert!(of(&format!("[\"{}\"]", "a".repeat(LONGEST_COMMAND + 1))).is_empty());
+        let many: Vec<String> = (0..KEPT + 5).map(|at| format!("\"a.b{at}\"")).collect();
+        assert_eq!(of(&format!("[{}]", many.join(", "))).len(), KEPT);
     }
 }

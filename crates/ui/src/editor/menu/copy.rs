@@ -2,15 +2,18 @@
 //! clipboard, written in one of the ways of [`references`], or as the page of the lines on the hosting of the
 //! repository. What the repository says is read on a thread of the core, and the command ends when it is there.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rune::Tx;
 use rust_i18n::t;
-use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contribution};
+use webcyclone_core::api::{
+    commands::{Argument, Command},
+    errors::ApiError,
+    hosting::Hosting,
+    manifest::Contribution,
+};
 
 use super::{
-    hosting::Hosting,
-    model::{Item, Line},
     references::{self, Kind, Place},
     repository::{self, Repository},
     view,
@@ -18,6 +21,7 @@ use super::{
 use crate::{
     bell::{Inbox, forward},
     editor::{Tab, language, no_editor, text},
+    menus::{Item, Line},
     tool_windows::shown_keys,
     window::State,
 };
@@ -29,6 +33,8 @@ pub const COPY_PATH_FROM_CONTENT_ROOT: &str = "editor.copy-path-from-content-roo
 pub const COPY_PATH_FROM_REPOSITORY_ROOT: &str = "editor.copy-path-from-repository-root";
 pub const COPY_REFERENCE: &str = "editor.copy-reference";
 pub const COPY_HOSTING_LINK: &str = "editor.copy-hosting-link";
+/// The command of the plugin git that opens the page of a place.
+const PAGE_OF_GIT: &str = "git.open-on-hosting";
 
 /// What a command copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +43,8 @@ enum What {
     List,
     Written(Kind),
     Link,
+    /// The page opens in the browser, nothing is copied (U35).
+    Page,
 }
 
 /// The commands in the order of the list, with their titles for Find Action.
@@ -97,7 +105,8 @@ struct Here {
     name: String,
     /// The line of the caret, and the first and the last line of the selection, from one.
     line: usize,
-    lines: (usize, usize),
+    /// `None`: it is about the whole file.
+    lines: Option<(usize, usize)>,
 }
 
 impl Here {
@@ -113,7 +122,7 @@ impl Here {
             file: tab.file.clone(),
             name: tab.name.clone(),
             line: line(edit.focus),
-            lines: (first, last.max(first)),
+            lines: Some((first, last.max(first))),
         }
     }
 
@@ -130,12 +139,24 @@ impl Here {
     /// The name of the hosting and the page of the lines there.
     fn link(&self, repository: Option<&Repository>) -> Option<(&'static str, String)> {
         let repository = repository?;
-        let hosting = Hosting::of(repository.remote.as_deref()?)?;
+        let hosting = Hosting::guessed(repository.remote.as_deref()?).ok()?;
         let revision = repository.revision.as_deref()?;
         let path = self.written(Kind::RepositoryRoot, Some(repository))?;
-        let (first, last) = self.lines;
-        let link = hosting.link(revision, &path, first, last);
+        let link = match self.lines {
+            Some((first, last)) => hosting.link(revision, &path, first, last),
+            None => hosting.file(revision, &path),
+        };
         Some((hosting.kind.name(), link))
+    }
+
+    /// What the command [`PAGE_OF_GIT`] takes.
+    fn arguments(&self) -> Vec<Argument> {
+        let mut arguments = vec![Argument::new("element", self.name.as_str())];
+        if let Some((first, last)) = self.lines {
+            arguments.push(Argument::new("first-line", first as i64));
+            arguments.push(Argument::new("last-line", last as i64));
+        }
+        arguments
     }
 
     /// What goes on the clipboard, when there is such a way for this file.
@@ -143,7 +164,7 @@ impl Here {
         match what {
             What::List => None,
             What::Written(kind) => self.written(kind, repository),
-            What::Link => self.link(repository).map(|(_, link)| link),
+            What::Link | What::Page => self.link(repository).map(|(_, link)| link),
         }
     }
 }
@@ -167,6 +188,45 @@ pub(in crate::editor) fn run(
         return Some(Err(no_editor(command)));
     };
     let here = Here::of(tab);
+    starts(s, what, here, tx);
+    Some(Ok(()))
+}
+
+/// Opens the page of a file on the hosting of its repository, of the lines of the caret when the text is in front.
+pub(super) fn open_the_page(
+    s: &mut State,
+    file: PathBuf,
+    name: String,
+    of_the_text: bool,
+    tx: &mut Tx,
+) {
+    let front = s.editor.front().filter(|_| of_the_text);
+    let here = front.map(Here::of).unwrap_or(Here {
+        file,
+        name,
+        line: 1,
+        lines: None,
+    });
+    if !asks_the_plugin(s, &here) {
+        starts(s, What::Page, here, tx);
+    }
+}
+
+/// The plugin git knows more of the repository: the pages of directories, and what is not on the server yet (G31,
+/// docs/decisions/0199). `false`: the build is without it, or the file is of no project.
+fn asks_the_plugin(s: &State, here: &Here) -> bool {
+    let Some(project) = &s.project else {
+        return false;
+    };
+    let registry = project.runner.catalog().registry();
+    if Path::new(&here.name).is_absolute() || registry.find::<Command>(PAGE_OF_GIT).is_none() {
+        return false;
+    }
+    project.runner.run_with(PAGE_OF_GIT, here.arguments());
+    true
+}
+
+fn starts(s: &mut State, what: What, here: Here, tx: &mut Tx) {
     let needs_the_repository = !matches!(
         what,
         What::Written(Kind::AbsolutePath | Kind::FileName | Kind::ContentRoot | Kind::Reference)
@@ -185,7 +245,6 @@ pub(in crate::editor) fn run(
         }
         _ => ends(s, what, &here, None, tx),
     }
-    Some(Ok(()))
 }
 
 /// What was read of the repository ends the command that waits for it. Whether the window looks another way.
@@ -211,10 +270,11 @@ fn ends(s: &mut State, what: What, here: &Here, repository: Option<&Repository>,
         return;
     }
     match here.text(what, repository) {
+        Some(page) if what == What::Page => language::link::open_address(s, &page, tx),
         Some(text) => tx.copy(text),
         None => {
             let why = match what {
-                What::Link => t!("editor.menu.references.no_hosting"),
+                What::Link | What::Page => t!("editor.menu.references.no_hosting"),
                 _ => t!("editor.menu.references.not_there"),
             };
             language::tools::say(&mut s.editor, why.into_owned());
@@ -227,7 +287,7 @@ fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
     let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
     let ways = COMMANDS.iter().filter_map(|(command, _, what)| {
         let title = match what {
-            What::List => return None,
+            What::List | What::Page => return None,
             What::Written(kind) => kind.title(),
             What::Link => {
                 let (name, _) = here.link(repository)?;
@@ -236,12 +296,32 @@ fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
         };
         let shortcuts = keymap.as_ref().map(|keymap| keymap.shortcuts(command));
         Some(Line::Item(Item {
-            command: (*command).to_owned(),
-            title,
             detail: Some(here.text(*what, repository)?),
             keys: shortcuts.and_then(|keys| keys.first().map(shown_keys)),
-            is_available: true,
+            ..Item::new(*command, title)
         }))
     });
     ways.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// G31, U35: the page is of the lines of the text, and of the whole file from the window Project.
+    #[test]
+    fn g31_u35_git_is_told_the_file_and_its_lines() {
+        let mut here = Here {
+            file: "/project/src/a.ts".into(),
+            name: "src/a.ts".into(),
+            line: 7,
+            lines: Some((7, 9)),
+        };
+        let element = Argument::new("element", "src/a.ts");
+        let first = Argument::new("first-line", 7);
+        let last = Argument::new("last-line", 9);
+        assert_eq!(here.arguments(), [element.clone(), first, last]);
+        here.lines = None;
+        assert_eq!(here.arguments(), [element]);
+    }
 }

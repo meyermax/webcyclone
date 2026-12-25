@@ -4,9 +4,9 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 332 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 345 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -32,6 +32,11 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 ## `background` — Background work
 
 - `background.unknown`: no background task with this id is registered; background tasks are for built-in plugins only. Fix: report it: it is a mistake of WebCyclone.
+
+## `bookmarks` — Bookmarks
+
+- `bookmarks.newer`: a newer WebCyclone wrote the bookmarks of the project, so this one neither shows nor changes them. Fix: ask the person to open the project with the newer WebCyclone.
+- `bookmarks.unexpected-call`: the bookmarks were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `call` — Calls of plugins and their limits
 
@@ -168,11 +173,19 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `editor.exists`: `editor.create-file`, `editor.create-directory` or `editor.copy-file` was given the path of a file or a directory the project has: nothing is written over. Fix: choose another path; project.readDirectory lists what a directory has.
 - `editor.into-itself`: a directory is not copied or moved into itself or into a directory it has. Fix: choose a place outside of the directory.
 - `editor.no-window`: the editor command needs a window of the project, and there is none. Fix: call again when the project is open in a window; app.info lists the open projects.
+- `editor.not-renamed`: Rename did nothing: the place says no name that the project declares, or the language server refused the new one. Fix: put the caret on the name of something the project declares, or give another new name.
 - `editor.not-trashed`: the file or the directory did not go to the Trash of the system, so it is where it was: the system has no Trash there or refused. Fix: delete it in the Finder, or with the shell when the disk has no Trash.
+- `editor.nothing-to-undo`: no Replace in Files of this window is left to take back. Fix: replace something first; an edit of an agent goes back with edits of its own.
 - `editor.partly-done`: a directory was copied in part: the message says how much is there and why the rest is not; what is there stays. Fix: look at the copy, delete what is not needed and copy again when the reason is gone.
+- `editor.preview-not-written`: a file that a person edits beside a list was changed by something else meanwhile, so what was typed is not in it. Fix: nothing to do for an agent: the person sees the file as it is now and types again.
 - `editor.project-root`: the root of the project is not moved, renamed, deleted or copied: the command was given the empty path. Fix: pass the path of a file or a directory inside the project.
 - `editor.undo-incomplete`: an undo could not take back every edit of the step. Fix: read the document with documents.text and correct what is left.
 - `editor.unexpected-call`: the editor was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+- `editor.usages-not-known`: a refactoring needs everybody who uses the name, and no language server says it: nothing was changed. Fix: wait until the language server is ready, then run the refactoring again; without a server edit the files yourself.
+
+## `file-templates` — Templates of files
+
+- `file-templates.unexpected-call`: the templates of files were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `git` — The built-in git
 
@@ -184,6 +197,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `git.no-working-file`: Jump to Source of a difference found no file of the project in the working tree for its side. Fix: the file was deleted or is outside of the project: open the revision with git yourself.
 - `git.not-committed`: the file is not in the last commit, so it has no history yet. Fix: commit the file first.
 - `git.outside`: the file is not in the working tree of the repository. Fix: name a file of the repository of the project.
+- `git.search-failed`: the branches, the tags or the commits could not be read for the search. Fix: check the repository of the project with git yourself, then search again.
 - `git.timeout`: git took longer than its time limit. Fix: call again; a large repository may need the command run by git itself.
 - `git.unexpected-call`: the built-in plugin git was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
 - `git.unreadable`: git could not read what the command needs: the branches, the stashes, a file of the last commit or its history. Fix: check the repository of the project with git yourself, then run the command again.
@@ -230,8 +244,10 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 ## `lsp` — The built-in language servers and Prettier
 
+- `lsp.not-inspected`: ESLint of the project did not look at the files: the project has none or is not trusted, or ESLint failed. Fix: do what the message names, then run lsp.inspect-code.
 - `lsp.not-running`: the language server needed for the command is not running. Fix: open a file of its language and call again in a moment; diagnostics.list shows when it works.
 - `lsp.prettier-failed`: Prettier did not format the file: it ended with an error or was stopped. Fix: read the message for the line Prettier stopped at; correct the syntax of the file and format again.
+- `lsp.project-not-checked`: TypeScript did not check the whole project for errors: it is turned off, absent, has no configuration, or its check failed. Fix: do what the message names, then run lsp.check-project.
 - `lsp.server-error`: the language server answered the request with an error. Fix: read the message of the server; correct the file it is about or call again.
 - `lsp.unexpected-call`: the built-in plugin of language servers was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `lsp.unknown-folder`: the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start. Fix: unfreeze the plugin or reload it with plugins.reload.
@@ -403,6 +419,10 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 - `replay.not-recorded`: in a replay the plugin called a service that the recording has no call of at this point; a replay runs nothing real. Fix: add the call with its answer to the recording, or record the scenario again with recording.start and recording.stop.
 
+## `scratches` — Scratch files
+
+- `scratches.unexpected-call`: the scratch files were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `search` — Search
 
 - `search.invalid-expression`: the text of a search is not a valid regular expression. Fix: correct the regular expression, or search for the text as it is.
@@ -469,6 +489,10 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 
 - `themes.unexpected-call`: the built-in plugin of themes was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
 
+## `todo` — TODO items
+
+- `todo.unexpected-call`: the list of the TODO items was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `tool-windows` — Tool windows
 
 - `tool-windows.hidden`: the tool window is registered but not open: its place is closed or another window of its side is in front of it, so the person does not see it and WebCyclone asks its plugin for nothing. Where: tool-windows.content: `window`. Fix: show it with the command its `fix` names (commands.execute), then read it again.
@@ -494,6 +518,7 @@ Areas: `agent`, `app`, `background`, `call`, `changes`, `clipboard`, `commands`,
 - `ui.no-window`: the command needs a window of the project, and there is none. Fix: call again when the project is open in a window.
 - `ui.unknown-command`: the window was asked to run a command it does not know. Fix: take the id of the command from commands.list.
 - `ui.unknown-theme`: no registered theme has the id given to `ui.select-theme`. Fix: pass the id of a theme a plugin contributes; an empty id selects the default theme.
+- `ui.window-not-opened`: the system opened no window for a tool window that is shown in one of its own, so it is in its place again. Fix: leave the tool window in its place, or ask the person to choose View Mode again.
 
 ## `vcs` — Version control
 

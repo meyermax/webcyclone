@@ -1,0 +1,68 @@
+# The texts of the part `bookmarks` of the editors, and of the plugin `bookmarks` (docs/decisions/0175, 0185): only the table below and the ones in it.
+[editor.bookmarks]
+title = "Bookmarks"
+# After the name of the list that new bookmarks go to.
+default = "default"
+to_which_list = "Move to List"
+description = "Description of the Bookmark"
+name_of_new = "New List"
+new_name = "Name of the List"
+name_of_tabs = "List for the Open Tabs"
+# The setting.
+by_branch = "Keep the bookmarks of each branch of git: they come back when the branch does"
+no_name = "Type a name"
+name_is_taken = "There is a list with this name"
+# What a pointer over a mark before the text says, and a screen reader.
+bookmark = "Bookmark"
+bookmark_of = "Bookmark %{sign}"
+
+[editor.bookmarks.commands]
+toggle = "Toggle Bookmark"
+toggle_with_mnemonic = "Toggle Bookmark with Mnemonic…"
+next = "Next Line Bookmark"
+previous = "Previous Line Bookmark"
+show = "Show Bookmarks"
+toggle_window = "Bookmarks"
+edit_description = "Edit Bookmark Description…"
+delete = "Delete Bookmark"
+new_list = "New Bookmark List…"
+open_tabs = "Bookmark Open Tabs…"
+rename_list = "Rename Bookmark List"
+make_default = "Make List the Default One"
+move_to = "Move Bookmark to List…"
+move_up = "Move Bookmark Up"
+move_down = "Move Bookmark Down"
+sort = "Sort Bookmarks by File and Line"
+group_by_file = "Group Bookmarks by File"
+toggle_0 = "Toggle Bookmark 0"
+toggle_1 = "Toggle Bookmark 1"
+toggle_2 = "Toggle Bookmark 2"
+toggle_3 = "Toggle Bookmark 3"
+toggle_4 = "Toggle Bookmark 4"
+toggle_5 = "Toggle Bookmark 5"
+toggle_6 = "Toggle Bookmark 6"
+toggle_7 = "Toggle Bookmark 7"
+toggle_8 = "Toggle Bookmark 8"
+toggle_9 = "Toggle Bookmark 9"
+go_to_0 = "Go to Bookmark 0"
+go_to_1 = "Go to Bookmark 1"
+go_to_2 = "Go to Bookmark 2"
+go_to_3 = "Go to Bookmark 3"
+go_to_4 = "Go to Bookmark 4"
+go_to_5 = "Go to Bookmark 5"
+go_to_6 = "Go to Bookmark 6"
+go_to_7 = "Go to Bookmark 7"
+go_to_8 = "Go to Bookmark 8"
+go_to_9 = "Go to Bookmark 9"
+
+# The question before a list with bookmarks goes.
+[editor.bookmarks.delete_list]
+title = "Delete Bookmark List"
+text = "Delete the list %{name}? Its bookmarks go with it: %{count}."
+confirm = "Delete"
+
+# The card where a digit or a letter is chosen.
+[editor.bookmarks.signs]
+title = "Bookmark Mnemonic"
+hint = "Press a digit or a letter"
+taken = "%{sign}, now of %{place}"

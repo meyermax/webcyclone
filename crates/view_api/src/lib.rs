@@ -23,9 +23,13 @@ mod says;
 /// them.
 pub const PRIVATE: &str = "webcyclone-private";
 
+/// The layer over the whole window (`El::portal`): what a view hangs over its own edges, such as a list at the cursor.
+pub const OVERLAYS: rune::OverlayTarget = rune::OverlayTarget::new("tool-window-menus");
+
 pub use says::{CHECKED, SELECTED, Says, UNCHECKED};
 
 mod main_thread;
+mod measures;
 pub mod theme;
 mod views;
 
@@ -33,7 +37,9 @@ pub use host::{CodeColors, CodeKinds, Glyph, MenuLine, ViewHost};
 pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };
+pub use measures::Measures;
 pub use theme::{CODE_FAMILY, CODE_SIZE, Look, UI_TEXT_SIZE};
 pub use views::{
-    ContentTab, ContentTabs, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, Texts, not_open,
+    ContentTab, ContentTabs, Dropped, FAILED, Factory, NOT_OPEN, NativeView, NativeViews, Texts,
+    not_open,
 };

@@ -7,33 +7,47 @@
 
 #![forbid(unsafe_code)]
 
+pub mod assign_keys;
 pub mod bell;
+pub mod code_preview;
+pub mod color_schemes;
 pub mod commands;
 mod dialog;
 pub mod editor;
+pub mod file_templates;
+pub mod find_in_files;
+pub mod find_window;
 pub mod fonts;
 pub mod icons;
 pub mod jobs;
 pub mod key_contexts;
 pub mod leaving;
+pub mod local_history;
 pub mod look;
+pub mod menus;
 pub mod messages;
 pub mod navigation;
+pub mod navigation_bar;
 pub mod palettes;
 pub mod plugin;
 pub mod program;
 pub mod project;
 pub mod projects;
 pub mod runtime;
+pub mod schemes;
+pub mod scopes;
+pub mod scratches;
 pub mod scroll_bars;
 pub mod seen;
 pub mod settings_window;
 pub mod shell;
+pub mod show_usages;
 pub mod surface;
 pub mod switcher;
 pub mod terminal;
 pub mod theme;
 pub mod tool_windows;
+pub mod view_modes;
 pub mod window;
 
 #[cfg(any(test, feature = "testing"))]

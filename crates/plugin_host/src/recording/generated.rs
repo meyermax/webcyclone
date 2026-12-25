@@ -718,6 +718,14 @@ impl ToJson for api::languages::Feature {
                 Self::Formatting => "formatting",
                 Self::DocumentSymbols => "document-symbols",
                 Self::LineMarks => "line-marks",
+                Self::DocumentHighlights => "document-highlights",
+                Self::CompletionStops => "completion-stops",
+                Self::InlayHints => "inlay-hints",
+                Self::CallHierarchy => "call-hierarchy",
+                Self::TypeHierarchy => "type-hierarchy",
+                Self::CodeActionPreviews => "code-action-previews",
+                Self::Members => "members",
+                Self::SourceDefinitions => "source-definitions",
             }
             .to_owned(),
         )
@@ -739,8 +747,16 @@ impl FromJson for api::languages::Feature {
             Some("formatting") => Ok(Self::Formatting),
             Some("document-symbols") => Ok(Self::DocumentSymbols),
             Some("line-marks") => Ok(Self::LineMarks),
+            Some("document-highlights") => Ok(Self::DocumentHighlights),
+            Some("completion-stops") => Ok(Self::CompletionStops),
+            Some("inlay-hints") => Ok(Self::InlayHints),
+            Some("call-hierarchy") => Ok(Self::CallHierarchy),
+            Some("type-hierarchy") => Ok(Self::TypeHierarchy),
+            Some("code-action-previews") => Ok(Self::CodeActionPreviews),
+            Some("members") => Ok(Self::Members),
+            Some("source-definitions") => Ok(Self::SourceDefinitions),
             _ => Err(format!(
-                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks"
+                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights, completion-stops, inlay-hints, call-hierarchy, type-hierarchy, code-action-previews, members, source-definitions"
             )),
         }
     }
@@ -2801,6 +2817,34 @@ impl super::json::Zero for api::project::DirectoryEntry {
             name: super::json::Zero::zero(),
             kind: super::json::Zero::zero(),
             symbolic_link: super::json::Zero::zero(),
+        }
+    }
+}
+
+impl ToJson for api::project::EntryTime {
+    fn to_json(&self) -> Json {
+        let mut map = Map::new();
+        put(&mut map, "name", self.name.to_json());
+        put(&mut map, "modified", self.modified.to_json());
+        Json::Object(map)
+    }
+}
+
+impl FromJson for api::project::EntryTime {
+    fn from_json(value: &Json, at: &str) -> Result<Self, String> {
+        let map = object(value, at)?;
+        Ok(Self {
+            name: field(map, "name", at)?,
+            modified: field(map, "modified", at)?,
+        })
+    }
+}
+
+impl super::json::Zero for api::project::EntryTime {
+    fn zero() -> Self {
+        Self {
+            name: super::json::Zero::zero(),
+            modified: super::json::Zero::zero(),
         }
     }
 }
@@ -5043,6 +5087,15 @@ pub(crate) const FUNCTIONS: &[Function] = &[
         parts: &[],
     },
     Function {
+        name: "project.read-times",
+        handler: false,
+        is_async: true,
+        params: &["path"],
+        class: Class::Whole,
+        kind: None,
+        parts: &[],
+    },
+    Function {
         name: "project.is-trusted",
         handler: false,
         is_async: false,
@@ -5961,6 +6014,14 @@ pub(crate) fn read_back(
                 FromJson::from_json(answer, "answer")?;
             Ok((Json::Object(args), answer.to_json()))
         }
+        "project.read-times" => {
+            let mut args = Map::new();
+            let value: String = field(map, "path", "args")?;
+            put(&mut args, "path", value.to_json());
+            let answer: Result<Vec<api::project::EntryTime>, api::errors::ApiError> =
+                FromJson::from_json(answer, "answer")?;
+            Ok((Json::Object(args), answer.to_json()))
+        }
         "project.is-trusted" => {
             let args = Map::new();
             let answer: bool = FromJson::from_json(answer, "answer")?;
@@ -6876,6 +6937,14 @@ pub(crate) fn check_values(
             let _: String = field(map, "path", "args")?;
             if let Some(answer) = answer {
                 let _: Result<Vec<api::project::DirectoryEntry>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project.read-times" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::project::EntryTime>, api::errors::ApiError> =
                     FromJson::from_json(answer, "answer")?;
             }
             Ok(())
@@ -8082,6 +8151,7 @@ const calls = [
   () => toolWindows.select("", ""),
   () => project.root(),
   () => project.readDirectory(""),
+  () => project.readTimes(""),
   () => project.isTrusted(),
   () => search.add(0, []),
   () => statusBar.update("", undefined),

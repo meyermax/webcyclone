@@ -20,7 +20,7 @@ use crate::{
         languages::{Feature, Language, LanguageProvider},
         listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
-        menus::{Menu, MenuItem},
+        menus::{Menu, MenuItem, TitleItem},
         native_views::EditorView,
         notifications::Notification,
         pick_lists::PickList,
@@ -537,6 +537,29 @@ fn ag6_a_language_provider_says_which_languages_and_characters() {
     assert!(error.expected.contains("typescriptreact"), "{error}");
 }
 
+/// The questions of the contract that only built-in plugins have need a handler of their own: a provider that names such a
+/// feature has it, one without the feature needs none.
+#[test]
+fn api_a_provider_of_highlights_has_their_handler() {
+    let registered = |features: Vec<Feature>, has_the_handler: bool| {
+        let provider = LanguageProvider {
+            features,
+            ..language_provider("a.language")
+        };
+        let mut plugin = full_plugin("a", vec![provider.into()]);
+        if !has_the_handler {
+            plugin.handlers.code_insight_handler = None;
+        }
+        register(&Registry::new(), plugin)
+    };
+    registered(vec![Feature::DocumentHighlights], true).unwrap();
+    registered(vec![Feature::Hover], false).unwrap();
+    let error = registered(vec![Feature::Hover, Feature::DocumentHighlights], false).unwrap_err();
+    assert_eq!(error.code, "plugin.missing-handler");
+    assert_eq!(error.message, "the plugin has no code-insight-handler");
+    assert_complete(&error);
+}
+
 /// NAV-8: a click on a mark of what is below asks for the implementations, so a provider of marks has
 /// them; without the marks it needs none.
 #[test]
@@ -736,6 +759,14 @@ fn pl5_a_menu_item_names_a_command_and_a_menu() {
     for item in [
         menu_item("Open", Menu::Editor),
         menu_item("b.command", Menu::ToolWindow("Window".into())),
+        menu_item(
+            "b.command",
+            Menu::ToolWindowTitle(TitleItem {
+                window: "Window".into(),
+                setting: None,
+                value: None,
+            }),
+        ),
     ] {
         let error = registry.contribute("a", item).unwrap_err();
         assert_eq!(error.code, "contribution.invalid-id");
@@ -1291,7 +1322,7 @@ fn ar3_a_subscriber_gets_every_change_however_late_it_reads() {
 }
 
 /// How many handlers a plugin may have.
-const HANDLERS: usize = 11;
+const HANDLERS: usize = 12;
 
 /// Handlers whose `drop` does what the test says. One value per handler, as in a plugin with a type for
 /// each of them.
@@ -1324,6 +1355,7 @@ fn with_drop(plugin: Plugin, on_drop: impl Fn() + Clone + Send + Sync + 'static)
             vcs_handler: handlers().vcs_handler,
             pick_list_handler: handlers().pick_list_handler,
             terminal_handler: handlers().terminal_handler,
+            code_insight_handler: handlers().code_insight_handler,
         },
         ..plugin
     }
