@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::commit::{
+    Said,
     form::{Limits, REFORMAT},
     message::{HISTORY, TOGGLE_HOOKS},
     start::Start,
@@ -51,6 +52,46 @@ fn g7_gt46_the_button_says_what_the_commit_ends() {
         let said = label(&window.rt, COMMIT_BUTTON);
         assert_eq!(said.as_deref(), Some(expected), "{operation:?}");
     }
+}
+
+/// GT-40: whatever comes and goes in the tab while a commit is made and after it, the focus stays in the message.
+#[test]
+fn g7_gt40_the_focus_stays_in_the_message() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    let mut window = open(&commit, TestShelf::default());
+    focus(&mut window.rt, MESSAGE);
+    let mut lost = Vec::new();
+    let mut after = |window: &mut Opened, what: &str| {
+        window.settle();
+        if !element(&window.rt, MESSAGE).focused {
+            lost.push(what.to_owned());
+            focus(&mut window.rt, MESSAGE);
+        }
+    };
+    commit.set_message("Fix it and say so in a line that is longer than the first one of a message may be, as this".into());
+    after(&mut window, "a remark");
+    commit.set_busy(true);
+    after(&mut window, "the commit");
+    commit.lock().said = Some(Said::Committed {
+        commit: "abc".into(),
+        subject: "Fix".into(),
+    });
+    commit.replace_message(String::new());
+    commit.set_busy(false);
+    after(&mut window, "what the commit said");
+    commit.set_changes(Vec::new());
+    after(&mut window, "no changes");
+    commit.set_changes(changes());
+    after(&mut window, "changes again");
+    commit.toggle_the_steps();
+    after(&mut window, "the flags of the checks");
+    commit.set_operation(Some(Operation::Merge));
+    after(&mut window, "an operation that waits");
+    commit.set_operation(None);
+    commit.toggle_the_steps();
+    after(&mut window, "neither of them");
+    assert!(lost.is_empty(), "the focus went with: {lost:?}");
 }
 
 /// GT-40: the command brings the focus into the message, from the list and from the shelf.

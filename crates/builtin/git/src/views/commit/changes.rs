@@ -700,7 +700,10 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
     }
     whole
         .child(
+            // What comes and goes around the message has a key each: an element without one is known by its place among the
+            // others, and the message would lose its focus with its place.
             row()
+                .key("commit-count-line")
                 .w_full()
                 .h(COUNT)
                 .px(8.)
@@ -967,7 +970,8 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
                 .child(checks.in_low_bar(given, look, core.command(checks::SHOW)))
                 .child(history.in_low_bar(given, look, core.command(HISTORY))),
         );
-    col().w_full().px(8.).pt(4.).children(joins).child(flags)
+    let area = col().key("commit-flags").w_full().px(8.).pt(4.);
+    area.children(joins).child(flags)
 }
 
 /// The flags of what is done with the files before a commit, under the button that shows them (G40).
@@ -1078,7 +1082,8 @@ fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El 
         .on_focus_within_change_any(move |inside, _tx: &mut Tx| focus.message_focused.set(inside))
         .child(input);
     let place = given.scroll_bar(place, false, look);
-    col().w_full().px(8.).pt(4.).child(place)
+    let area = col().key("commit-message-area");
+    area.w_full().px(8.).pt(4.).child(place)
 }
 
 /// What is not right in the form of the message, under its field: nothing keeps the person from a commit (G39, GT-43).
@@ -1146,6 +1151,7 @@ fn buttons(
         controls::small(button).help(tooltip)
     };
     row()
+        .key("commit-buttons")
         .w_full()
         .padding(8.)
         .gap(8.)

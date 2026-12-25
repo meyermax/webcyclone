@@ -661,10 +661,27 @@ fn g7_gt40_the_keys_of_commit_go_to_the_message_first() {
     let said = |rt: &Runtime<State>, subject: &str| {
         words(rt, SAID).is_some_and(|said| said.contains(&format!(": {subject}")))
     };
-    wait_for(&mut rt, "the commit", |rt| said(rt, "By the keys"));
-
+    // Where the focus was with what was in sight, each time one of them changed.
+    let seen = std::cell::RefCell::new(Vec::<String>::new());
+    let note = |rt: &Runtime<State>, when: &str| {
+        let focused = rt.elements().into_iter().find(|element| element.focused);
+        let focused = focused.map(|element| element.path);
+        let (count, empty) = (words(rt, "commit-count"), has(rt, "commit-changes-empty"));
+        let now = format!(
+            "{when}: {focused:?}, {count:?}, empty {empty}, {:?}",
+            words(rt, SAID)
+        );
+        if seen.borrow().last() != Some(&now) {
+            seen.borrow_mut().push(now);
+        }
+    };
+    wait_for(&mut rt, "the commit", |rt| {
+        note(rt, "the commit");
+        said(rt, "By the keys")
+    });
     write(&project, FILE, "let other;\n");
     wait_for(&mut rt, "the next change", |rt| {
+        note(rt, "the next change");
         has(rt, &change_key(&format!("file:{FILE}")))
     });
     let control = Mods {
@@ -672,7 +689,8 @@ fn g7_gt40_the_keys_of_commit_go_to_the_message_first() {
         ..Mods::NONE
     };
     let focus = webcyclone_ui::testing::focused(&mut rt);
-    assert_eq!(focus.as_deref(), Some(MESSAGE), "a commit leaves it there");
+    let seen = seen.into_inner();
+    assert_eq!(focus.as_deref(), Some(MESSAGE), "it went: {seen:#?}");
     press(&mut rt, Key::Command('m'), control);
     let messages = dialog(&mut rt, Kind::PickList, "Commit Message History");
     assert_eq!(messages[0], "By the keys");
