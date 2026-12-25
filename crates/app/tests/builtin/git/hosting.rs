@@ -4,7 +4,10 @@
 
 use std::path::Path;
 
-use webcyclone_builtin_git::hosting::{COPY, COPY_COMMIT, OPEN, OPEN_COMMIT};
+use webcyclone_builtin_git::{
+    blame::options::PAGE as OF_A_LINE,
+    hosting::{COPY, COPY_COMMIT, OPEN, OPEN_COMMIT},
+};
 use webcyclone_core::{api::commands::Argument, testing::take};
 
 use super::{
@@ -151,6 +154,26 @@ fn g31_gt102_the_page_of_a_commit() {
     let not_there = format!("git.page-not-pushed commit={} remote=origin", &own[..8]);
     assert_eq!(done(&running, OPEN_COMMIT, Some(&own)), [not_there]);
     assert_eq!(done(&running, OPEN_COMMIT, None), [""; 0]);
+}
+
+/// G31, G51: the commit of an annotation is opened on the server of the repository its file is in, whichever the window
+/// works with; what is not a commit opens nothing.
+#[test]
+fn g31_g51_the_page_of_the_commit_of_a_line() {
+    let fixture = Fixture::new();
+    let (root, own) = hosted(&fixture, "around", REMOTE);
+    let (_, inner) = hosted(&fixture, "around/ui", "git@github.com:owner/ui.git");
+    let running = start_in(&fixture, &root, Start::default());
+    let page = |path: &str, revision: &str| {
+        let arguments = [("path", path), ("revision", revision)];
+        let arguments = arguments.map(|(name, value)| Argument::new(name, value));
+        done_with(&running, OF_A_LINE, arguments.into())
+    };
+    let address = format!("open-url {PAGE}/commit/{own}");
+    assert_eq!(page("src/shop.ts", &own), [address]);
+    let address = format!("open-url https://github.com/owner/ui/commit/{inner}");
+    assert_eq!(page("ui/src/shop.ts", &inner), [address]);
+    assert_eq!(page("src/shop.ts", "--output=x"), [""; 0]);
 }
 
 /// G31: where there is no page the person is told why.

@@ -521,6 +521,7 @@ pub const CLOSED: &[Closed] = &[
     clipboard("git.log-copy-link"),
     asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.open-revision-on-hosting", BROWSER, GIVE_THE_ADDRESS),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),

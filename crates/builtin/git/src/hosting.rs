@@ -185,6 +185,12 @@ impl Git {
         Some(self.page(path, lines, commit, is_copied).await)
     }
 
+    /// Opens the page of the commit that changed a line of a file, in the repository the file is in.
+    pub(crate) async fn page_of_a_line(&self, path: &str, commit: &str) -> Result<(), ApiError> {
+        let commit = Some(commit.to_owned());
+        self.page(path.to_owned(), None, commit, false).await
+    }
+
     async fn page(
         &self,
         path: String,
@@ -192,7 +198,8 @@ impl Git {
         commit: Option<String>,
         is_copied: bool,
     ) -> Result<(), ApiError> {
-        let known = match commit.is_some() {
+        // A commit of the log is of the repository the window works with.
+        let known = match commit.is_some() && path.is_empty() {
             true => self.known_repository().await,
             false => self.known_repository_of(&path).await,
         };
