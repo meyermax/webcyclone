@@ -245,18 +245,18 @@ mod tests {
     /// U40, SEC-2: a project cannot turn them off: its settings come with somebody's repository.
     #[test]
     fn u40_a_project_cannot_turn_the_notifications_of_the_system_off() {
-        let project = TestProject::new().file(
-            ".webcyclone/settings.toml",
-            "ui.system-notifications = false\n",
-        );
+        let project = TestProject::new();
         let mut rt = headless(State::opening(project.startup(), None), false);
-        wait_until(&mut rt, "the setting of the project", |s| {
-            let settings = s.project.as_ref().map(|project| &project.settings);
-            settings.is_some_and(|settings| {
-                matches!(settings.get(SETTING.into()), Ok(Value::Boolean(false)))
-            })
+        wait_until(&mut rt, "the project", |s| s.project.is_some());
+        let settings = rt.state.project.as_ref().unwrap().settings.clone();
+        let off = Value::Boolean(false);
+        let call = settings.set(SettingsLayer::Project, SETTING, off.clone());
+        call.unwrap().detach();
+        wait_until(&mut rt, "the setting of the project", |_| {
+            settings.origin(SETTING) == Ok(Some(SettingsLayer::Project))
         });
-        assert!(is_wanted(&rt.state.project.as_ref().unwrap().settings));
+        assert_eq!(settings.get(SETTING.into()), Ok(off));
+        assert!(is_wanted(&settings));
     }
 
     /// U40, U25: the window tells whether it is in front; one of its tool windows in a window of its own counts too.
