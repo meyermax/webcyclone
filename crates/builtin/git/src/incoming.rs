@@ -19,9 +19,10 @@ use std::{
 use webcyclone_plugin_api::{
     background::BackgroundTask,
     commands::Command,
+    diagnostics::Severity,
     errors::ApiError,
     manifest::Contribution,
-    notifications::{Notification, NotificationAction, Severity},
+    notifications::{Notification, NotificationAction},
     settings::{Setting, SettingChoice},
     values::{Value, ValueKind},
 };
