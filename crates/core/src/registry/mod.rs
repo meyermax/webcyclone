@@ -14,6 +14,7 @@ use crate::{
         texts::Message,
     },
     error::ErrorCode,
+    file_types::Associations,
     guard::guarded,
     id::{ContributionId, PluginId},
     lock,

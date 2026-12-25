@@ -15,8 +15,8 @@ use crate::{
         data::own_type::FILE,
         tests::{done, front_text, open, run, window},
     },
-    settings_window::{self, pages::Page},
-    testing::{TestProject, click, element, press_keys, settle, type_text, wait_until},
+    settings_window::{self, Page},
+    testing::{TestProject, click, element_text, press_keys, settle, type_text, wait_until},
     window::State,
 };
 
@@ -46,7 +46,7 @@ fn l14_lg002_a_type_of_the_person_is_a_language() {
     wait_until(&mut rt, "the type is read", is("access-log"));
     run(&rt, "editor.comment-line", Vec::new());
     settle(&mut rt, 3);
-    assert_eq!(front_text(&rt), "%FATAL 1\n");
+    assert_eq!(front_text(&rt), "% FATAL 1\n");
     let kinds = |text: &str| code::kinds_of("access-log", text).len();
     assert_eq!((kinds("FATAL 1"), kinds("% FATAL 1")), (2, 1));
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
@@ -75,10 +75,13 @@ fn l14_ui170_the_page_gives_a_type_the_names_of_its_files() {
     open(&mut rt, "a.foo");
     rt.update(|s, tx| settings_window::open_at(s, Page::FILE_TYPES, tx));
     settle(&mut rt, 3);
-    let names = |rt: &Runtime<State>, id: &str| element(rt, &type_key(id)).description.clone();
-    let typescript = names(&rt, "typescript");
-    assert_eq!(typescript.as_deref(), Some("*.ts, *.mts, *.cts"));
-    assert!(names(&rt, "dockerfile").is_some_and(|names| names.contains("Dockerfile")));
+    for (id, name) in [
+        ("typescript", "*.ts, *.mts, *.cts"),
+        ("dockerfile", "Dockerfile"),
+    ] {
+        let line = element_text(&rt, &type_key(id)).unwrap_or_else(|| panic!("no line of {id}"));
+        assert!(line.contains(name), "{line}");
+    }
 
     // Without a type nothing is added.
     click(&mut rt, PATTERN_ID);

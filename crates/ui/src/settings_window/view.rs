@@ -32,7 +32,9 @@ use super::{
     reset_key, setting_key, show_page, tested, toggle,
 };
 use crate::{
-    color_schemes, icons,
+    color_schemes,
+    editor::kinds::types_page,
+    icons,
     palettes::{self, keys::label},
     plugin::{OPEN_KEYMAP_FILE, OPEN_SETTINGS_FILE},
     projects::{trust, welcome},
