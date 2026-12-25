@@ -115,6 +115,7 @@ fn rs3_ui8_rel1_a_hundred_projects_opened_and_closed_leave_no_memory_and_no_thre
         },
         control: None,
         runtime: None,
+        secrets: None,
     };
     let making = Making {
         behind: Some(Box::new(move |main| Program::start(main, behind))),

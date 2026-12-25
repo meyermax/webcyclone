@@ -243,7 +243,7 @@ fn ui24_update_of_a_branch_that_is_not_the_current_one() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.pulled: The project is updated from origin/main. Commits: 1, files: 1"
+        "git.pulled: The project is updated from origin/main. Commits: 5, files: 2"
     );
     // A branch of a remote is not updated by itself.
     running

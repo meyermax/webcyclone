@@ -51,11 +51,14 @@ fn desk(person: &Person, project: &Directory, branch: &str) -> Desk {
         },
         control: None,
         runtime: None,
+        secrets: None,
     };
     let making = Making {
         behind: Some(Box::new(move |main| Program::start(main, behind))),
         plugins: register_builtin_plugins,
         with_views: register_builtin_views,
+        // The checkout is made by another program.
+        watches: true,
         ..Making::default()
     };
     let mut desk = Desk::start_as(person, Some(project.root()), making);
