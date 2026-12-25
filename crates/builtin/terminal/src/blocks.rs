@@ -530,7 +530,7 @@ fn put_in<T: EventListener>(term: &mut Term<T>, line: Line, rows: Vec<Row<Cell>>
     grid.cursor.template = written;
     let (top, bottom) = (grid.topmost_line(), grid.bottommost_line());
     let first = line - count;
-    for line in lines((first + 1).max(top), bottom - count).rev() {
+    for line in lines(top.max(first + 1), bottom - count).rev() {
         grid[line + count] = take(grid, line);
     }
     for (line, row) in lines(first, bottom).zip(rows) {
