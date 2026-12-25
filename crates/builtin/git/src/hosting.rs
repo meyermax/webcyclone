@@ -21,7 +21,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git, actions,
-    log::commands::IN_THE_LOG,
+    log::commands::ON_COMMITS,
     operations::Told,
     repository::{Read, ReadError},
 };
@@ -81,17 +81,18 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             parameters,
         })
     };
-    let in_the_log = Some(IN_THE_LOG);
+    // The history of a file has them too (G15).
+    let on_commits = Some(ON_COMMITS);
     let commands = [
         (OPEN, "commands.open-on-hosting", None, true),
         (COPY, "commands.copy-hosting-link", Some(ON_A_ROW), true),
         (
             OPEN_COMMIT,
             "commands.log-view-in-browser",
-            in_the_log,
+            on_commits,
             false,
         ),
-        (COPY_COMMIT, "commands.log-copy-link", in_the_log, false),
+        (COPY_COMMIT, "commands.log-copy-link", on_commits, false),
     ];
     // By the copies of a path (crates/builtin/project_tree/src/menu.rs); the text has Copy Link in its Copy
     // Path/Reference… (docs/decisions/0177).
@@ -317,7 +318,7 @@ fn page(repository: &gix::Repository, subject: Subject) -> Read<Result<Page, NoP
 }
 
 /// The name of a remote and its address: the one the branch is updated from, `origin`, or the first one.
-fn remote_of(repository: &gix::Repository) -> Option<(String, String)> {
+pub(crate) fn remote_of(repository: &gix::Repository) -> Option<(String, String)> {
     let head = repository.head_name().ok().flatten();
     let own = head.and_then(|head| {
         let name = repository.branch_remote_name(head.shorten(), Direction::Fetch)?;

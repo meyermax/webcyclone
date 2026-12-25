@@ -29,6 +29,7 @@ use super::{
 };
 use crate::{
     history::{file, part, show::ALL_FILES},
+    hosting::{COPY_COMMIT, OPEN_COMMIT},
     log::{
         ChangeKind, Details, ObjectId, Zone,
         about::{Containing, Signature, Verdict},
@@ -397,6 +398,10 @@ pub(super) fn menu_of_the_history(log: &Log) -> Vec<MenuLine> {
         MenuLine::Separator,
         item(ALL_FILES, "commands.history-all-files", !several),
         item(COPY_REVISION, numbers, true),
+        MenuLine::Separator,
+        // The page of the commit on the server (G31).
+        item(COPY_COMMIT, "commands.log-copy-link", !several),
+        item(OPEN_COMMIT, "commands.log-view-in-browser", !several),
     ]
 }
 

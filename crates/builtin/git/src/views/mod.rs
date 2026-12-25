@@ -23,15 +23,18 @@ pub mod conflicts;
 mod console;
 pub mod diff;
 mod history;
+pub mod jira;
 pub mod lines;
 mod log;
 pub mod merge;
 mod parts;
 pub mod push;
 mod repository;
+pub mod review;
 mod rewrite;
 mod rows;
 mod shared;
+pub mod task;
 #[cfg(test)]
 mod testing;
 pub mod three;
@@ -52,6 +55,10 @@ pub use log::{
 pub use merge::add_merge_with;
 pub use push::{PushWindow, add_push_with};
 pub use repository::{REPOSITORY, repository_key};
+pub use review::{
+    NewReviewPage, ReviewPage, ReviewsWindow, add_new_review_with, add_review_with,
+    add_reviews_with,
+};
 pub use rewrite::{PLAN, PLAN_COMMANDS, PLAN_MESSAGE, PLAN_PUSHED, plan_key};
 pub use window::{GitWindow, Tab};
 
@@ -67,6 +74,11 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     three::add_three_with(views, crate::diff::three::source(&git));
     add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
     add_push_with(views, crate::push::source(&git));
+    add_reviews_with(views, crate::review::source(&git));
+    add_review_with(views, crate::review::source(&git));
+    add_new_review_with(views, crate::review::source(&git));
+    jira::add_jira_with(views, crate::jira::source(&git));
+    task::add_task_with(views, crate::tasks::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

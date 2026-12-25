@@ -28,6 +28,7 @@ use super::{
 use crate::{
     Git, base,
     repository::{Opened, Read, ReadError},
+    review::{Place, said},
     worker,
 };
 
@@ -337,6 +338,7 @@ impl Git {
             Ok(Err(error)) => return Err(Problem::Unreadable(error.0)),
             Err(worker::Gone) => return Err(Problem::Unreadable("reading git panicked".into())),
         };
+        let read = self.with_the_server(key, read).await?;
         let mut old = side(&read.old_path, read.old_label, read.old)?;
         old.about = read.old_about;
         let (new, version, language) = match (working, read.new, read.new_label) {
@@ -359,6 +361,41 @@ impl Git {
             language,
             untracked: read.untracked,
         })
+    }
+
+    /// The sides whose commits the repository does not have, from the server of the merge request (G28,
+    /// docs/decisions/0200): it is read without a fetch. Where the person is not logged in, they stay unknown.
+    async fn with_the_server(&self, key: &DiffKey, mut read: Read2) -> Result<Read2, Problem> {
+        let (Revision::Commit(old), Revision::Commit(new)) = (&key.old, &key.new) else {
+            return Ok(read);
+        };
+        let is_unknown = |found: &Found| matches!(found, Found::Unknown);
+        if !is_unknown(&read.old) && !read.new.as_ref().is_some_and(is_unknown) {
+            return Ok(read);
+        }
+        let Ok(Place::LoggedIn(project)) = self.place_of_the_reviews().await else {
+            return Ok(read);
+        };
+        let old_path = read.old_path.clone();
+        let sides = [
+            (old, old_path.as_str(), Some(&mut read.old)),
+            (new, key.path.as_str(), read.new.as_mut()),
+        ];
+        for (commit, path, found) in sides {
+            let Some(found) = found.filter(|found| is_unknown(found)) else {
+                continue;
+            };
+            let text = self.file_of_the_server(&project, commit, path).await;
+            *found = match text.map_err(|trouble| Problem::OfTheServer(said(&trouble)))? {
+                Some(bytes) => Found::Bytes(bytes),
+                None => Found::Absent,
+            };
+        }
+        // A changed file is on one side at least. On none: the server does not have the commits either.
+        match (&read.old, &read.new) {
+            (Found::Absent, Some(Found::Absent)) => Err(Problem::UnknownRevision),
+            _ => Ok(read),
+        }
     }
 
     /// Two files of the disk or of the editor, or texts that came with a command (U49, U48, U19): no repository is asked.

@@ -309,6 +309,12 @@ fn git3_the_index_and_a_commit_against_its_parent() {
     );
     let unknown = DiffKey::in_commit("0123456789abcdef0123456789abcdef01234567", "a.txt", None);
     assert_eq!(read(&running, &unknown), Err(Problem::UnknownRevision));
+    let unknown = DiffKey::between(&id, &"1".repeat(40), "a.txt", None);
+    assert_eq!(
+        read(&running, &unknown),
+        Err(Problem::UnknownRevision),
+        "no server is asked where the person is not logged in"
+    );
 }
 
 /// GIT-3: a project without a repository says so, after the plugin looked for one; a file outside of the

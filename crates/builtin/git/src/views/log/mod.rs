@@ -57,7 +57,7 @@ mod model;
 mod panel;
 #[cfg(test)]
 mod tests;
-mod tree;
+pub(super) mod tree;
 
 pub use bar::{OPTIONS_BUTTON, REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};
@@ -796,7 +796,7 @@ fn count_of_files(given: &Given, count: usize) -> String {
 
 /// The date as the resources of the plugin write it, in the time zone of the person. In the list (`today` given) the
 /// dates of today and of yesterday are words, "Today 14:30" (UI-26); in the panel the whole date.
-fn write_date(
+pub(super) fn write_date(
     seconds: i64,
     zone: Option<&Zone>,
     given: &Given,
