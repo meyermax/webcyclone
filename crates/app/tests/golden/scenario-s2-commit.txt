@@ -180,7 +180,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
