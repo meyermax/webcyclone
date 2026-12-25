@@ -8,7 +8,7 @@ use crate::api::{
     background_handler::BackgroundHandler,
     code_insight::{
         CallDirection, Hierarchy, HierarchyCall, HierarchyItem, Highlight, HighlightKind,
-        InlayHint, InlayHintKind, TabStop, TypeDirection,
+        InlayHint, InlayHintKind, Member, TabStop, TypeDirection, TypeMethod, Visibility,
     },
     code_insight_handler::CodeInsightHandler,
     command_handler::CommandHandler,
@@ -156,6 +156,8 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::CallHierarchy,
             Feature::TypeHierarchy,
             Feature::CodeActionPreviews,
+            Feature::Members,
+            Feature::SourceDefinitions,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -352,6 +354,19 @@ fn hierarchy_item(name: &str) -> HierarchyItem {
     }
 }
 
+fn member(name: &str) -> Member {
+    Member {
+        name: name.into(),
+        kind: SymbolKind::Method,
+        location: location("a.ts".into()),
+        of_type: "Type".into(),
+        visibility: Visibility::Public,
+        is_static: false,
+        is_abstract: false,
+        signature: format!("{name}()"),
+    }
+}
+
 impl<F, R> CodeInsightHandler for Handler<F>
 where
     F: Fn(String) -> R + Send + Sync + 'static,
@@ -453,6 +468,46 @@ where
     ) -> BoxFuture<'_, Result<Option<Vec<DocumentEdits>>, ApiError>> {
         let call = format!("preview-code-action {provider} {} {data}", document.path);
         self.answer(call, || Some(Vec::new()))
+    }
+
+    fn method(
+        &self,
+        provider: String,
+        data: String,
+        name: String,
+    ) -> BoxFuture<'_, Result<TypeMethod, ApiError>> {
+        self.answer(format!("method {provider} {data} {name}"), || TypeMethod {
+            location: Some(location(name)),
+            has_body: true,
+            is_concrete: true,
+        })
+    }
+
+    fn members(
+        &self,
+        provider: String,
+        document: Document,
+    ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
+        let call = format!("members {provider} {}", document.path);
+        self.answer(call, || vec![member("own")])
+    }
+
+    fn inherited_members(
+        &self,
+        provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Member>, ApiError>> {
+        let call = format!("inherited-members {provider} {}", described(&place));
+        self.answer(call, || vec![member("inherited")])
+    }
+
+    fn sources(
+        &self,
+        provider: String,
+        place: Place,
+    ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        let call = format!("sources {provider} {}", described(&place));
+        self.answer(call, || vec![location("a.js".into())])
     }
 }
 

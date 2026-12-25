@@ -724,6 +724,8 @@ impl ToJson for api::languages::Feature {
                 Self::CallHierarchy => "call-hierarchy",
                 Self::TypeHierarchy => "type-hierarchy",
                 Self::CodeActionPreviews => "code-action-previews",
+                Self::Members => "members",
+                Self::SourceDefinitions => "source-definitions",
             }
             .to_owned(),
         )
@@ -751,8 +753,10 @@ impl FromJson for api::languages::Feature {
             Some("call-hierarchy") => Ok(Self::CallHierarchy),
             Some("type-hierarchy") => Ok(Self::TypeHierarchy),
             Some("code-action-previews") => Ok(Self::CodeActionPreviews),
+            Some("members") => Ok(Self::Members),
+            Some("source-definitions") => Ok(Self::SourceDefinitions),
             _ => Err(format!(
-                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights, completion-stops, inlay-hints, call-hierarchy, type-hierarchy, code-action-previews"
+                "{at}: expected one of completion, hover, signatures, declaration, implementation, type-definition, usages, rename, code-actions, formatting, document-symbols, line-marks, document-highlights, completion-stops, inlay-hints, call-hierarchy, type-hierarchy, code-action-previews, members, source-definitions"
             )),
         }
     }

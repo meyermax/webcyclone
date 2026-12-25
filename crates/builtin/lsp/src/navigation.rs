@@ -372,10 +372,15 @@ impl Lsp {
                 params
             })
             .await?;
+        Ok(self.locations(&answer))
+    }
+
+    /// The places of an answer.
+    pub(crate) fn locations(&self, answer: &Value) -> Vec<Location> {
         let state = self.state();
-        let found = match &answer {
+        let found = match answer {
             Value::Array(found) => found.iter().collect(),
-            Value::Object(_) => vec![&answer],
+            Value::Object(_) => vec![answer],
             _ => Vec::new(),
         };
         let locations = found.into_iter().filter_map(|found| {
@@ -389,7 +394,7 @@ impl Lsp {
                 range: range(range_of)?,
             })
         });
-        Ok(locations.collect())
+        locations.collect()
     }
 
     pub(crate) async fn prepare_rename_at(
