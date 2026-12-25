@@ -43,7 +43,7 @@ use std::{
 
 use toml::{Table, Value};
 use webcyclone_core::{
-    api::{text::Position, tool_windows::Dock},
+    api::text::Position,
     writes::{self, Kind, Patience, Place, Written},
 };
 
@@ -891,6 +891,8 @@ mod tests {
     fn rs3_sec2_the_set_is_among_the_files_that_move() {
         assert!(webcyclone_core::MOVED_DATA.contains(&super::FILE));
     }
+
+    use webcyclone_core::api::tool_windows::Dock;
 
     use super::*;
     use crate::shell::places::{HalfState, Slot};

@@ -24,7 +24,7 @@ use webcyclone_core::{
         errors::ApiError,
         icons::Icon,
         manifest::Contribution,
-        theme::ColorRole,
+        themes::ColorRole,
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     },
 };
