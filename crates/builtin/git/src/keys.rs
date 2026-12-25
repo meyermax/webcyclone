@@ -27,9 +27,9 @@ use crate::{
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
 /// line, and in the window Commit the same keys show the difference of the selected change, as the data
-/// says (`keyWhen` of `vcs.showDiff`: not in a text editor, a difference or the changes of the log).
-const SHOW_DIFF_WHERE: &str =
-    "!editor && !view && tool-window != git.commit-window && tool-window != git.log";
+/// says (`keyWhen` of `vcs.showDiff`: not in a text editor, a difference or the changes of the log). In the window Tests
+/// they show what a test wanted and what it got (R14, docs/decisions/0204).
+const SHOW_DIFF_WHERE: &str = "!editor && !view && tool-window != git.commit-window && tool-window != git.log && tool-window != tests.window";
 
 /// The tab Commit of the window Commit, where Cmd+D shows the difference of its selected change.
 const IN_THE_COMMIT_WINDOW: &str =
