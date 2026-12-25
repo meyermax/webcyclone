@@ -1337,7 +1337,7 @@ impl Terminal {
                 continue;
             };
             if editor.take_to_the_run(run, text.as_deref()) {
-                if let Some(key) = editor.editor_tab.clone() {
+                if let Home::Editor(key) = editor.home.clone() {
                     let _ = (self.host.native_views).open(EDITOR_TAB.into(), key, true);
                 }
                 return;
