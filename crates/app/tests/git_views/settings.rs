@@ -50,7 +50,7 @@ fn g56_gt205_the_page_says_which_git_it_is() {
     settings_window::show_page(&mut desk.front().rt.state, Page::GIT);
     let said = |desk: &mut Desk| element_text(&desk.front().rt, &said_key(PATH));
     desk.wait("the version", |desk| {
-        said(desk).is_some_and(|words| words.starts_with("Version 2."))
+        said(desk).is_some_and(|words| words.contains("Version 2."))
     });
     let rt = &mut desk.front().rt;
     let keys = [

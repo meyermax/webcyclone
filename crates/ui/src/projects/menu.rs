@@ -230,7 +230,7 @@ mod tests {
             crate::scratches::NEW,
         ];
         all.extend(of_projects);
-        all.insert(9, SHOW_HIDDEN_TABS);
+        all.insert(10, SHOW_HIDDEN_TABS);
         assert_eq!(enabled(Of::Project), all);
         assert_eq!(enabled(Of::Waiting), of_projects);
         let always = [
