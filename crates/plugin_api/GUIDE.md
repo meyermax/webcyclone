@@ -1611,7 +1611,7 @@ title-key = "commands.greet"
 
 [[key-binding]]
 command = "acme.hello.greet"
-keys = "ctrl-alt-h"
+keys = "ctrl-alt-g"
 
 [[notification]]
 id = "acme.hello.greeting"

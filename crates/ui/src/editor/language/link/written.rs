@@ -258,6 +258,7 @@ mod tests {
             path("typescript", "read('./da|ta.json')"),
             same("./data.json")
         );
+        assert_eq!(path("typescript", "read('da|ta.json')"), same("data.json"));
         assert_eq!(
             path("json", "{\"main\": \"dist/|index.js\"}"),
             same("dist/index.js")
