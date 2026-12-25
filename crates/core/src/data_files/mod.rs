@@ -3,6 +3,7 @@
 //! the path of a key, the schemas — is about the tree and does not know which of the two it is.
 
 pub mod complete;
+pub mod fixes;
 pub mod json;
 pub mod known;
 pub mod schema;

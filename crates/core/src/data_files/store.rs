@@ -162,9 +162,10 @@ impl Schemas {
         self.network() == ALWAYS && self.0.host.project.is_trusted()
     }
 
-    /// The address of the schema of a file: the one it names, the one its name is known by, the one of the list.
-    pub fn address_of(&self, path: &str, tree: &Tree) -> Option<String> {
-        if let Some(own) = known::named_in(tree) {
+    /// The address of the schema of a document of a file: the one it names itself, the one its name is known by, the one of
+    /// the list. `named`: the one that a comment of YAML has.
+    pub fn address_of(&self, path: &str, tree: &Tree, named: Option<&str>) -> Option<String> {
+        if let Some(own) = named.or_else(|| known::named_in(tree)) {
             let file = self.0.root.join(path);
             return Some(as_https(&join(&file.to_string_lossy(), own)));
         }
@@ -175,32 +176,54 @@ impl Schemas {
         catalog.of_file(path).map(as_https)
     }
 
-    /// The schema of a file. `None`: it has none, or it is not here yet; the documents are looked at again once it is.
-    pub fn for_file(&self, path: &str, tree: &Tree) -> Option<(String, Arc<Library>)> {
-        let address = self.address_of(path, tree);
+    /// The schemas of the documents of a file. `None`: a document has none, or it is not here yet; the documents are looked
+    /// at again once it is.
+    pub fn for_file<'a>(
+        &self,
+        path: &str,
+        documents: impl IntoIterator<Item = &'a Tree>,
+        named: Option<&str>,
+    ) -> Vec<Option<(String, Arc<Library>)>> {
+        let documents = documents.into_iter();
+        let addresses: Vec<Option<String>> = documents
+            .map(|tree| self.address_of(path, tree, named))
+            .collect();
         let mut known = self.lock();
-        let kept = address
-            .as_ref()
-            .map(|address| known.libraries.get(address).cloned());
-        let is_missing = matches!(kept, Some(Some(Kept::Absent | Kept::Failed(_))));
-        // A file of the project that is not there comes from nowhere.
-        let is_wanted = is_missing && address.as_ref().is_some_and(|of| of.contains("://"));
-        let before = known.wanted.remove(path);
-        if let Some(address) = address.as_ref().filter(|_| is_wanted) {
-            known.wanted.insert(path.to_owned(), address.clone());
+        let mut found = Vec::with_capacity(addresses.len());
+        let mut unread = BTreeSet::new();
+        let mut wanted = None;
+        for address in addresses {
+            let Some(address) = address else {
+                found.push(None);
+                continue;
+            };
+            match known.libraries.get(&address) {
+                Some(Kept::Read(library)) => {
+                    let library = library.clone();
+                    found.push(Some((address, library)));
+                    continue;
+                }
+                // A file of the project that is not there comes from nowhere.
+                Some(Kept::Absent | Kept::Failed(_)) if address.contains("://") => {
+                    wanted.get_or_insert(address);
+                }
+                None => drop(unread.insert(address)),
+                Some(_) => {}
+            }
+            found.push(None);
         }
-        if before != known.wanted.get(path).cloned() {
+        if known.wanted.get(path) != wanted.as_ref() {
             known.version += 1;
+            match wanted {
+                Some(address) => known.wanted.insert(path.to_owned(), address),
+                None => known.wanted.remove(path),
+            };
         }
         drop(known);
-        match (address, kept?) {
-            (Some(address), Some(Kept::Read(library))) => Some((address, library)),
-            (Some(address), None) => {
-                self.start(address, self.asks_by_itself());
-                None
-            }
-            _ => None,
+        for address in unread {
+            self.start(address, self.asks_by_itself());
         }
+        found
     }
 
     /// The file is closed: nobody asks about it.

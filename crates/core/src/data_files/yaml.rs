@@ -155,7 +155,10 @@ impl Reader<'_> {
     }
 
     fn column(&self, at: usize) -> usize {
-        at - self.line_start(at)
+        let start = self.line_start(at);
+        // The mark of UTF-8 that some editors write takes no column.
+        let mark = start == 0 && self.text.starts_with('\u{feff}');
+        at - start - if mark { '\u{feff}'.len_utf8() } else { 0 }
     }
 
     /// `---` or `...` at the beginning of a line.
@@ -1002,7 +1005,10 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
     };
     if let Some(dash) = dash {
         // The value behind a dash that has none.
-        let (id, _) = nodes().find(|(_, node)| node.range == (dash + 1..dash + 1))?;
+        let (id, _) = nodes().find(|(_, node)| {
+            let is_empty = node.range.is_empty() && node.range.start > dash;
+            is_empty && node.range.start <= line_end
+        })?;
         return Some(empty(Some((id, None)), Some(id), at - line_start));
     }
     let column = at - line_start;

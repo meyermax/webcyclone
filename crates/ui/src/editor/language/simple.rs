@@ -11,7 +11,8 @@ use webcyclone_core::{
         languages::{
             CodeAction, CodeActionKind, CompletionDetails, CompletionEdit, CompletionItem,
             CompletionList, DocumentSymbol, Feature, HoverText, LanguageProvider, LineMark,
-            Location, Place, RenameAnswer, RenameCheck, SignatureHelp, SignatureReason, Target,
+            Location, Place, RenameAnswer, RenameCheck, RenameTarget, SignatureHelp,
+            SignatureReason, Target,
         },
         manifest::Contribution,
         positions,
@@ -52,11 +53,52 @@ pub trait Rules: Send + Sync + 'static {
     fn hover(&self, _path: &str, _text: &str, _at: usize) -> Option<HoverText> {
         None
     }
+    /// The places in the same file that a name leads to.
+    fn places(&self, _text: &str, _at: usize, _target: Target) -> Vec<Bytes> {
+        Vec::new()
+    }
+    /// The name at a byte that may have another one, with every place it stands at; the first is the one at the byte.
+    fn name_at(&self, _text: &str, _at: usize) -> Option<Vec<Bytes>> {
+        None
+    }
+    /// What may be done about a part of the text.
+    fn fixes(&self, _path: &str, _text: &str, _part: Bytes) -> Vec<Fix> {
+        Vec::new()
+    }
     /// What Structure and File Structure show, in the order of the text.
-    fn symbols(&self, text: &str) -> Vec<DocumentSymbol>;
+    fn symbols(&self, path: &str, text: &str) -> Vec<DocumentSymbol>;
+}
+
+type Bytes = std::ops::Range<usize>;
+
+/// A quick fix: what the person reads, and the edits of the file.
+pub struct Fix {
+    pub title: String,
+    pub edits: Vec<(Bytes, String)>,
 }
 
 pub struct Simple<R>(pub R);
+
+impl<R: Rules> Simple<R> {
+    /// What of the text a question is about, and the text.
+    fn text_and_part(&self, document: &Document, range: Range) -> Option<(String, Bytes)> {
+        let text = self.0.text_of(&document.path)?;
+        let start = positions::offset(&text, range.start);
+        let end = positions::offset(&text, range.end);
+        Some((text, start..end))
+    }
+}
+
+/// A fix as the answers name it: the place it was asked for and its number.
+fn data_of(part: &Bytes, number: usize) -> String {
+    format!("{}:{}:{number}", part.start, part.end)
+}
+
+fn read_data(data: &str) -> Option<(Bytes, usize)> {
+    let mut numbers = data.split(':').map(|number| number.parse().ok());
+    let mut next = || numbers.next().flatten();
+    Some((next()?..next()?, next()?))
+}
 
 /// The contribution of such a provider. After any of `triggers` a name goes on that is more than a word of an editor.
 pub fn provider(id: &str, language: &str, triggers: &[&str]) -> Contribution {
@@ -136,7 +178,9 @@ impl<R: Rules> LanguageHandler for Simple<R> {
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
         Box::pin(async move {
             let text = self.0.text_of(&document.path);
-            Ok(text.map(|text| self.0.symbols(&text)).unwrap_or_default())
+            Ok(text
+                .map(|text| self.0.symbols(&document.path, &text))
+                .unwrap_or_default())
         })
     }
 
@@ -182,46 +226,129 @@ impl<R: Rules> LanguageHandler for Simple<R> {
     fn locate(
         &self,
         _provider: String,
-        _place: Place,
-        _target: Target,
+        place: Place,
+        target: Target,
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
-        nothing()
+        Box::pin(async move {
+            let path = &place.document.path;
+            let text = self.0.text_of(path).unwrap_or_default();
+            let at = positions::offset(&text, place.position);
+            let places = self.0.places(&text, at, target).into_iter();
+            let places = places.map(|found| Location {
+                path: path.clone(),
+                range: range_of(&text, &found),
+            });
+            Ok(places.collect())
+        })
     }
 
     fn prepare_rename(
         &self,
         _provider: String,
-        _place: Place,
+        place: Place,
     ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
-        nothing()
+        Box::pin(async move {
+            let Some(text) = self.0.text_of(&place.document.path) else {
+                return Ok(None);
+            };
+            let at = positions::offset(&text, place.position);
+            let own = self
+                .0
+                .name_at(&text, at)
+                .unwrap_or_default()
+                .into_iter()
+                .next();
+            Ok(own.map(|own| {
+                RenameCheck::Possible(RenameTarget {
+                    range: range_of(&text, &own),
+                    placeholder: text[own].to_owned(),
+                })
+            }))
+        })
     }
 
     fn rename(
         &self,
         _provider: String,
-        _place: Place,
-        _new_name: String,
+        place: Place,
+        new_name: String,
     ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
-        Box::pin(async { Ok(RenameAnswer::Edits(Vec::new())) })
+        Box::pin(async move {
+            let text = self.0.text_of(&place.document.path).unwrap_or_default();
+            let at = positions::offset(&text, place.position);
+            let places = self.0.name_at(&text, at).unwrap_or_default().into_iter();
+            let edits: Vec<TextEdit> = places
+                .map(|own| TextEdit {
+                    range: range_of(&text, &own),
+                    new_text: new_name.trim().to_owned(),
+                })
+                .collect();
+            Ok(RenameAnswer::Edits(match edits.is_empty() {
+                true => Vec::new(),
+                false => vec![DocumentEdits {
+                    path: place.document.path.clone(),
+                    version: Some(place.document.version),
+                    edits,
+                }],
+            }))
+        })
     }
 
     fn code_actions(
         &self,
         _provider: String,
-        _document: Document,
-        _range: Range,
-        _kind: Option<CodeActionKind>,
+        document: Document,
+        range: Range,
+        kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
-        nothing()
+        Box::pin(async move {
+            let is_asked = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
+            let found = self.text_and_part(&document, range).filter(|_| is_asked);
+            let Some((text, part)) = found else {
+                return Ok(Vec::new());
+            };
+            let fixes = self.0.fixes(&document.path, &text, part.clone());
+            let actions = fixes.into_iter().enumerate();
+            let actions = actions.map(|(number, fix)| CodeAction {
+                title: fix.title,
+                kind: CodeActionKind::QuickFix,
+                preferred: true,
+                data: data_of(&part, number),
+            });
+            Ok(actions.collect())
+        })
     }
 
     fn resolve_code_action(
         &self,
         _provider: String,
-        _document: Document,
-        _data: String,
+        document: Document,
+        data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
-        nothing()
+        Box::pin(async move {
+            let text = self.0.text_of(&document.path);
+            let Some((text, (part, number))) = text.zip(read_data(&data)) else {
+                return Ok(Vec::new());
+            };
+            // The text is the one the actions were asked for: the version of the document says it.
+            let is_there = part.end <= text.len() && text.is_char_boundary(part.start);
+            let fixes = match is_there {
+                true => self.0.fixes(&document.path, &text, part),
+                false => Vec::new(),
+            };
+            let Some(fix) = fixes.into_iter().nth(number) else {
+                return Ok(Vec::new());
+            };
+            let edits = fix.edits.into_iter().map(|(range, new_text)| TextEdit {
+                range: range_of(&text, &range),
+                new_text,
+            });
+            Ok(vec![DocumentEdits {
+                path: document.path.clone(),
+                version: Some(document.version),
+                edits: edits.collect(),
+            }])
+        })
     }
 
     fn format(
