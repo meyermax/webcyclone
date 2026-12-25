@@ -302,6 +302,7 @@ impl View {
             .center_y()
             .child(buttons)
             .child(el().grow(1.).min_w(0.).child(status))
+            .child(button(plugin::CLOSE_TAB, ActionIcon::Close, true).shrink_by(0.))
     }
 
     /// The title of a command with its keys.
@@ -573,6 +574,7 @@ fn title(command: &str) -> String {
         plugin::UPDATE_SNAPSHOTS => t!("editor.tests.commands.update_snapshots"),
         plugin::OPEN_SOURCE => t!("editor.tests.commands.open_source"),
         plugin::OPEN_FAILURE => t!("editor.tests.commands.open_failure"),
+        plugin::CLOSE_TAB => t!("editor.tests.commands.close_tab"),
         _ => t!("editor.tests.commands.show_difference"),
     }
     .into_owned()
