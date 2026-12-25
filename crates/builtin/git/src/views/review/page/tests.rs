@@ -733,6 +733,7 @@ fn g29_gt185_a_comment_an_answer_and_a_draft() {
     assert!(element(&window.rt, COMMENT).focused);
     click(&mut window.rt, SAY);
     assert!(window.acts().is_empty(), "nothing is written");
+    assert!(element(&window.rt, COMMENT).focused, "it waits for words");
     window.type_text("Good");
     click(&mut window.rt, SAY);
     settle(&mut window.rt, 3);

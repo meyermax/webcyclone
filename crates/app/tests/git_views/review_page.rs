@@ -193,7 +193,8 @@ fn g28_gt183_from_the_list_to_a_difference() {
     assert!(has(&rt, FILES));
     let asked = told.server.asked();
     assert!(asked.iter().all(|asked| asked.token == SECRET));
-    let reads = |what: &str| what.starts_with("GET ");
+    // The reactions come by a question of GraphQL, which changes nothing.
+    let reads = |what: &str| what.starts_with("GET ") || what == "POST /api/graphql";
     assert!(asked.iter().all(|asked| reads(&asked.what)), "{asked:?}");
 
     // The page is one tab, however often it is opened; without a number there is nothing to open.
@@ -240,6 +241,8 @@ fn g28_gt183_the_viewed_files_are_remembered() {
     wait_for(&mut rt, "the mark", is_viewed);
     crate::kit::quit(rt);
     let mut rt = window(&told.project);
+    // The keychain of a test is gone with its window.
+    log_in(&mut rt);
     execute(&mut rt, OPEN, vec![Argument::new("number", "12")]);
     wait_for(&mut rt, "the mark in the next window", is_viewed);
 }

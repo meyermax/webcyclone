@@ -54,7 +54,10 @@ pub(super) fn review(number: u64, title: &str) -> Review {
     Review {
         number,
         title: title.into(),
-        author: person("petrov", "Пётр Петров"),
+        author: Person {
+            id: 8,
+            ..person("petrov", "Пётр Петров")
+        },
         source: format!("feature-{number}"),
         target: "main".into(),
         updated: 1_700_000_000,

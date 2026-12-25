@@ -96,6 +96,8 @@ struct Core {
     /// The news of the plugin the page took last, and the ones after which the alarm is asked to ring.
     seen: Cell<u64>,
     asked: Cell<Option<u64>>,
+    /// The review has just come: what stood in its place had the focus.
+    has_come: Cell<bool>,
 }
 
 /// The view of the page of a merge request.
@@ -123,6 +125,7 @@ impl ReviewPage {
             focus: Cell::new(None),
             again: Cell::new(None),
             asked: Cell::new(None),
+            has_come: Cell::new(false),
         };
         Self {
             core: Rc::new(core),
@@ -142,6 +145,9 @@ impl ReviewPage {
             }
             Some(Wants::Say { is_draft }) => {
                 let text = &self.comment.borrow().text;
+                if text.trim().is_empty() {
+                    core.focus.set(Some(COMMENT));
+                }
                 let mut model = core.model.borrow_mut();
                 model.say_what_is_written(&*core.source, text, is_draft);
                 core.alarm.ring();
@@ -344,7 +350,11 @@ impl NativeView for ReviewPage {
         let number = core.model.borrow().number();
         core.take_news(number);
         let mut model = core.model.borrow_mut();
+        let was_there = model.detail.get().is_some();
         model.look(&*core.source, &core.alarm);
+        if !was_there && model.detail.get().is_some() {
+            core.has_come.set(true);
+        }
         if let Some(pause) = model.again_after() {
             core.again.set(Some(now + pause));
         }
@@ -361,6 +371,10 @@ impl NativeView for ReviewPage {
     /// Only the tab in front is settled, so a page that nobody looks at does not ask the server again.
     fn settle(&self, tx: &mut Tx) {
         let core = &self.core;
+        // The list of the review takes the focus of the words that stood there; not the one of another place.
+        if core.has_come.take() && tx.focus_within(draw::ROOT) {
+            tx.focus_when_shown(core.model.borrow().half.list(), false);
+        }
         if let Some(key) = core.focus.take() {
             tx.focus_when_shown(key, false);
         }
