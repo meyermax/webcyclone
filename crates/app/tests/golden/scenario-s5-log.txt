@@ -803,6 +803,19 @@
                                             "focus",
                                             "scroll-into-view"
                                           ],
+                                          "states": [
+                                            "unchecked"
+                                          ],
+                                          "key": "git-log-strip:git.branches-show-mine",
+                                          "name": "Show Only My Branches",
+                                          "role": "button"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus",
+                                            "scroll-into-view"
+                                          ],
                                           "role": "button",
                                           "key": "git-log-strip:git.branches-expand-all",
                                           "name": "Expand All"

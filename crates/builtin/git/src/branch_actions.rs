@@ -1003,7 +1003,7 @@ mod tests {
                 "copy-name git.branch-copy-name",
             ]
         );
-        let Line::Item { message, .. } = &menu(MenuOf::Local, "feature", "main")[9] else {
+        let Line::Item { message, .. } = &menu(MenuOf::Local, "feature", "main")[10] else {
             panic!("an item");
         };
         let names: Vec<(&str, &str)> = message

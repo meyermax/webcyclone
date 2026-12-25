@@ -77,7 +77,7 @@ fn g8_the_menu_of_a_commit_in_the_window() {
     let third = id(&project, "main");
     let lines = menu_of(&mut rt, "third");
     let shown = shown_in_menu(&lines);
-    let of_main = "Branch 'main' ▸ New Branch from 'main'…, —, Show Diff with Working Tree, —, Update, Push…, \
+    let of_main = "Branch 'main' ▸ New Branch from 'main'…, New Worktree…, —, Show Diff with Working Tree, —, Update, Push…, \
                    Tracked Branch…, Reset to the Tracked Branch…, —, Rename…, Delete (off), —, Mark as Favorite, Copy Name";
     let expected = [
         "Copy Revision Number".to_owned(),

@@ -288,7 +288,11 @@ impl BranchState {
             if !self.others.remove(&id) {
                 // The leading one goes: another one leads, if there is one.
                 match self.others.pop_last() {
-                    Some(next) => self.selected = Some(next),
+                    Some(next) => {
+                        // A range goes on from the one that leads now.
+                        self.anchor = Some(next.clone());
+                        self.selected = Some(next);
+                    }
                     None => return self.deselect(),
                 }
             }

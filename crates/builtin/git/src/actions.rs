@@ -1072,6 +1072,7 @@ mod tests {
                 "branches.checkout() -> git.checkout",
                 "branches.new-from(branch=a,current=main) -> git.new-branch",
                 "branches.new-only(branch=a,current=main) -> git.new-branch-only",
+                "worktrees.new-from() -> git.new-worktree",
                 "branches.merge(branch=a,current=main) -> git.merge",
                 "branches.rebase(branch=a,current=main) -> git.rebase",
                 "branches.delete() -> git.delete-branch",
@@ -1083,6 +1084,7 @@ mod tests {
             [
                 "branches.new-from(branch=main,current=main) -> git.new-branch",
                 "branches.new-only(branch=main,current=main) -> git.new-branch-only",
+                "worktrees.new-from() -> git.new-worktree",
                 "branches-panel.menu.no-favorite() -> git.toggle-favorite-branch",
             ]
         );
