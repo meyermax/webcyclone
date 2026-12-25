@@ -93,6 +93,8 @@ const PROJECT: &str = "project-tree.project";
 
 /// The entries that the tree of the project does not show either: its setting.
 const IGNORED: &str = "project-tree.ignored";
+/// What the setting has at first: a program without the tree of the project has no setting.
+const USUALLY_IGNORED: [&str; 4] = [".git", ".hg", ".svn", ".DS_Store"];
 
 /// A step of the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -377,7 +379,7 @@ fn open_list(s: &mut State) {
     let (files, bell) = (project.host.project.clone(), s.bell.clone());
     let ignored = match project.host.settings.get(IGNORED.into()) {
         Ok(Value::Texts(names)) => names,
-        _ => Vec::new(),
+        _ => USUALLY_IGNORED.map(str::to_owned).into(),
     };
     let send = s.navigation_bar.came.0.clone();
     project.runtime.spawn(Box::pin(async move {

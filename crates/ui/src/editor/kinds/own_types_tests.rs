@@ -89,11 +89,11 @@ fn l14_ui170_the_page_gives_a_type_the_names_of_its_files() {
     click(&mut rt, ADD_ID);
     settle(&mut rt, 2);
     assert_eq!(language(&rt), "plaintext");
-    rt.update(|s, _| s.editor.parts.kinds.types_page.choose("yaml"));
+    rt.update(|s, _| s.editor.parts.kinds.types_page.choose("dotenv"));
     click(&mut rt, PATTERN_ID);
     press_keys(&mut rt, "enter");
-    wait_until(&mut rt, "the file is YAML", |s| {
-        s.editor.front().is_some_and(|tab| tab.language == "yaml")
+    wait_until(&mut rt, "the file has the type", |s| {
+        s.editor.front().is_some_and(|tab| tab.language == "dotenv")
     });
     settle(&mut rt, 2);
     click(&mut rt, &remove_key("*.foo"));
