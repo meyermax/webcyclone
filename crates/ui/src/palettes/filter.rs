@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use rune::{Color, El, Tx, TxHandler, row};
 
 use super::{Tab, extras, refresh};
-use crate::{editor::kinds::types, window::State};
+use crate::{editor::kinds::types, project::Project, window::State};
 
 /// The button.
 pub const FILTER_ID: &str = "search-everywhere-filter";
