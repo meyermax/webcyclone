@@ -14,8 +14,8 @@
 //!      commit);
 //!    - `git add -A` of the chosen files in it: the filters, the line breaks and the bit of a program as git
 //!      has them, a deletion and the old name of a rename too;
-//!    - a file with some of its groups: its text in HEAD and on the disk in the form of git, the same groups
-//!      there as in the tab, or the commit is refused for it; HEAD with the chosen groups is written as an
+//!    - a file with some of its groups, or of their lines: its text in HEAD and on the disk in the form of git, the same
+//!      groups there as in the tab, or the commit is refused for it; HEAD with what is chosen is written as an
 //!      object (`hash-object --no-filters`) and put into the temporary index (`update-index --index-info`);
 //!    - `git commit -F -` with the temporary index: the hooks run as in a terminal;
 //!    - `git reset -q` of the committed paths in the real index: it gets what the new HEAD has there, so
@@ -29,10 +29,10 @@ use std::{collections::BTreeSet, ops::Range};
 
 use webcyclone_plugin_api::texts::Message;
 
-use super::{Change, GroupKey, Kind, Plan, Planned, Resolved, after_commit, group_keys, resolve};
+use super::{Change, GroupKey, Kind, Plan, Planned, Resolved, group_keys, resolve};
 use crate::{
     Git,
-    diff::{DiffKey, Difference, Side},
+    diff::{DiffKey, Difference, Side, Takes},
     failure::{Failure, Reason},
     run::{Access, GitRun, Output, Target, WriteTurn},
 };
@@ -53,19 +53,19 @@ pub(crate) struct Committed {
     /// The short id of a commit that came between the last check of HEAD and the commit, which is its parent
     /// then instead of the HEAD the commit was prepared on (review A, finding 8).
     pub over_another: Option<String>,
-    /// For a file committed in part, by its path in the project: the keys of its groups that were left out, in
-    /// the difference against the new HEAD (review C, finding 2).
+    /// For a file committed in part, by its path in the project: the keys of the groups of its difference against the new
+    /// HEAD, which are what was left out (review C, finding 2).
     pub left: std::collections::BTreeMap<String, Vec<GroupKey>>,
 }
 
-/// A chosen file with some of its groups, and which, in the order of its groups as the tab read them.
+/// A chosen file with some of its groups or of their lines, in the order of its groups as the tab read them.
 struct Partly {
     change: Change,
     /// The groups of the difference in the form of the document: the lines on each side.
     groups: Vec<(Range<usize>, Range<usize>)>,
-    chosen: Vec<bool>,
-    /// Their keys, for the choice of the groups left after the commit (`after_commit`).
-    keys: Vec<GroupKey>,
+    takes: Vec<Takes>,
+    /// The groups there will be against the new HEAD.
+    left: Vec<GroupKey>,
 }
 
 fn other(text: impl Into<String>) -> Failure {
@@ -203,19 +203,14 @@ impl Git {
             _ => None,
         };
         drop(turn);
-        let left = partly
-            .iter()
-            .map(|partly| {
-                let left = after_commit(&partly.keys, &partly.groups, &partly.chosen);
-                (partly.change.in_project.clone(), left)
-            })
-            .collect();
+        let left = partly.into_iter();
+        let left = left.map(|partly| (partly.change.in_project, partly.left));
         Ok(Committed {
             commit,
             subject: subject(&plan.message),
             index_not_updated,
             over_another,
-            left,
+            left: left.collect(),
         })
     }
 
@@ -377,21 +372,27 @@ impl Git {
                 undecided.push(planned.change.in_project.clone());
                 continue;
             }
-            let chosen: Vec<bool> = resolved
-                .iter()
-                .map(|state| *state == Resolved::In)
-                .collect();
-            if chosen.iter().all(|chosen| *chosen) {
+            let takes = resolved.into_iter().map(|state| match state {
+                Resolved::In => Takes::All,
+                Resolved::Part(left_out) => Takes::Without(left_out),
+                Resolved::Out | Resolved::Undecided => Takes::Nothing,
+            });
+            let takes: Vec<Takes> = takes.collect();
+            if takes.iter().all(|takes| *takes == Takes::All) {
                 whole.push(planned.clone());
-            } else if chosen.iter().any(|chosen| *chosen) {
+            } else if takes.iter().any(|takes| *takes != Takes::Nothing) {
+                let (old, new) = (difference.old(), difference.new_side());
+                let committed = difference.partial(&takes);
+                let committed = Side::bytes(old.path.clone(), old.label.clone(), &committed);
+                let left = group_keys(&Difference::new(committed, new.clone()));
                 let groups = difference.groups().iter();
                 partly.push(Partly {
                     change: planned.change.clone(),
                     groups: groups
                         .map(|group| (group.old.clone(), group.new.clone()))
                         .collect(),
-                    chosen,
-                    keys,
+                    takes,
+                    left,
                 });
             }
         }
@@ -562,7 +563,7 @@ impl Git {
                 not_alone.push(partly.change.in_project.clone());
                 continue;
             }
-            let bytes = in_git.partial(&partly.chosen);
+            let bytes = in_git.partial(&partly.takes);
             let hash = GitRun::new(
                 Access::Write,
                 ["hash-object", "-w", "--no-filters", "--stdin"],
