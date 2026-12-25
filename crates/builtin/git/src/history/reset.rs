@@ -348,7 +348,7 @@ impl Git {
         Ok(self.queue.run(&target, run).await?.stdout)
     }
 
-    pub(super) async fn reset(
+    pub(crate) async fn reset(
         &self,
         operation: &Operation,
         commit: &str,

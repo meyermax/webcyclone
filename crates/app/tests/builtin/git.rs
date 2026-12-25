@@ -46,3 +46,4 @@ mod stash;
 mod status;
 mod support;
 mod trust;
+mod ways;

@@ -66,6 +66,9 @@ pub enum Operation {
         name: String,
         from: Option<String>,
     },
+    /// A merge, a rebase or a pull in a way of its own, and the commits of a remote instead of the local ones (G33,
+    /// `crate::ways`).
+    Join(Box<crate::ways::Step>),
     /// The merged branches that Clean Up Branches… takes, by their full names (G32, `crate::clean_up`).
     CleanUp {
         branches: Vec<String>,
@@ -185,6 +188,7 @@ impl Operation {
             | Self::Review(_)
             | Self::CreateReview(_) => true,
             Self::History(step) => step.is_of_the_network(),
+            Self::Join(step) => step.is_of_the_network(),
             _ => false,
         }
     }
@@ -204,6 +208,7 @@ impl Operation {
             | Self::CreateReview(_)
             | Self::Pull => false,
             Self::History(step) => !step.is_of_the_network(),
+            Self::Join(step) => !step.is_of_the_network(),
             _ => true,
         }
     }
@@ -215,6 +220,7 @@ impl Operation {
         match self {
             Self::Checkout { .. }
             | Self::Merge { .. }
+            | Self::Join(_)
             | Self::Rebase { .. }
             | Self::CheckoutAndRebase { .. }
             | Self::CheckoutAndUpdate { .. }
@@ -260,6 +266,7 @@ impl Operation {
                 with_branch("progress.create", name)
             }
             Self::CleanUp { .. } => Message::new("progress.clean-up"),
+            Self::Join(step) => step.message(),
             Self::Checkout { branch } if is_commit(branch) => {
                 with_branch("progress.checkout", &branch[..8])
             }
@@ -315,6 +322,7 @@ impl Operation {
             | Self::CreateReview(_) => "progress.push-phase",
             Self::Changes(step) => return step.operation()?.with_progress(progress),
             Self::History(step) if step.is_of_the_network() => "progress.push-phase",
+            Self::Join(step) if step.is_of_the_network() => "progress.pull-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -793,6 +801,7 @@ impl Git {
                     },
                 )
             }
+            Operation::Join(step) => self.join_operate(operation, step).await,
             Operation::CleanUp { branches } => Some(self.clean_up(operation, branches).await),
             Operation::Rename { branch, name } => {
                 Some(self.rename_branch(operation, branch, name).await)
@@ -1118,7 +1127,7 @@ impl Git {
 
     /// Why a branch without an upstream is not updated: one that is not on its remote yet is pushed first, and
     /// then has one; for one that is, the user may set it (review C of stage 3, finding 11).
-    async fn no_upstream(&self, branch: String) -> Told {
+    pub(crate) async fn no_upstream(&self, branch: String) -> Told {
         let opened = self.state().repository.clone();
         let reading = branch.clone();
         let target = match opened {

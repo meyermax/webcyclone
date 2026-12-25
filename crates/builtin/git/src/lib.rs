@@ -112,6 +112,8 @@ mod status;
 pub mod tasks;
 mod untracked;
 pub mod views;
+// Merge…, Rebase… and Pull… with options, branches that went apart (G33, docs/decisions/0195).
+pub mod ways;
 mod worker;
 
 use repository::{Location, Opened, Snapshot};
@@ -295,6 +297,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(delete::contributions());
     contributions.extend(branch_options::contributions());
     contributions.extend(clean_up::contributions());
+    contributions.extend(ways::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());

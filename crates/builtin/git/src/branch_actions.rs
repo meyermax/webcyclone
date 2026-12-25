@@ -31,6 +31,7 @@ use crate::{
     log::{TreeRequest, commands::WINDOW},
     operations::Operation,
     run::{Access, GitRun},
+    ways::Way,
 };
 
 /// The actions of a selected branch: commands with the parameter `element`.
@@ -49,6 +50,10 @@ pub const DELETE: &str = "git.branch-delete";
 pub const COPY_NAME: &str = "git.branch-copy-name";
 pub const TRACKED: &str = "git.branch-tracked";
 pub const FAVORITE: &str = "git.branch-favorite";
+/// A branch of a remote is fetched and comes into the current one (G33); the local one becomes what it tracks.
+pub const PULL_REBASE: &str = "git.branch-pull-rebase";
+pub const PULL_MERGE: &str = "git.branch-pull-merge";
+pub const RESET_TO_TRACKED: &str = "git.branch-reset-to-tracked";
 
 /// The actions of the tree itself.
 pub const EXPAND_ALL: &str = "git.branches-expand-all";
@@ -63,7 +68,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 15] = [
+pub const BRANCH_ACTIONS: [&str; 18] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -79,6 +84,9 @@ pub const BRANCH_ACTIONS: [&str; 15] = [
     DELETE,
     COPY_NAME,
     FAVORITE,
+    PULL_REBASE,
+    PULL_MERGE,
+    RESET_TO_TRACKED,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -168,6 +176,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 item(UPDATE, "branches-panel.menu.update"),
                 item(PUSH, "branches-panel.menu.push"),
                 item(TRACKED, "branches-panel.menu.tracked"),
+                item(RESET_TO_TRACKED, "branches-panel.menu.reset-to-tracked"),
             ],
             vec![
                 item(RENAME, "branches-panel.menu.rename"),
@@ -181,6 +190,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 item(UPDATE, "branches-panel.menu.update"),
                 item(PUSH, "branches-panel.menu.push"),
                 item(TRACKED, "branches-panel.menu.tracked"),
+                item(RESET_TO_TRACKED, "branches-panel.menu.reset-to-tracked"),
             ],
             vec![
                 item(RENAME, "branches-panel.menu.rename"),
@@ -211,6 +221,13 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
                 true => vec![
                     item(REBASE, "branches-panel.menu.rebase"),
                     item(MERGE, "branches-panel.menu.merge"),
+                ],
+                false => Vec::new(),
+            },
+            match has_current && of == MenuOf::Remote {
+                true => vec![
+                    item(PULL_REBASE, "branches-panel.menu.pull-rebase"),
+                    item(PULL_MERGE, "branches-panel.menu.pull-merge"),
                 ],
                 false => Vec::new(),
             },
@@ -273,6 +290,9 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (COPY_NAME, "commands.branch-copy-name"),
         (TRACKED, "commands.branch-tracked"),
         (FAVORITE, "commands.branch-favorite"),
+        (PULL_REBASE, "commands.branch-pull-rebase"),
+        (PULL_MERGE, "commands.branch-pull-merge"),
+        (RESET_TO_TRACKED, "commands.branch-reset-to-tracked"),
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
@@ -329,7 +349,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the actions of the tree.
-pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 10] = [
+pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 11] = [
     (
         "git.no-branch-selected",
         "outcomes.no-branch-selected",
@@ -348,6 +368,11 @@ pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 10] = [
     (
         "git.same-as-current",
         "outcomes.same-as-current",
+        Severity::Warning,
+    ),
+    (
+        "git.not-a-remote-branch",
+        "outcomes.not-a-remote-branch",
         Severity::Warning,
     ),
     ("git.renamed", "outcomes.renamed", Severity::Information),
@@ -500,9 +525,7 @@ impl Git {
         match command {
             CHECKOUT => match &chosen {
                 Chosen::Local { current: true, .. } => self.say("git.same-as-current"),
-                Chosen::Local { .. } | Chosen::Remote(_) => {
-                    self.enqueue(Operation::Checkout { branch: full })
-                }
+                Chosen::Local { .. } | Chosen::Remote(_) => self.checkout_or_ask(full).await,
                 Chosen::Tag(_) | Chosen::Detached => self.say("git.not-a-local-branch"),
             },
             NEW => {
@@ -570,6 +593,21 @@ impl Git {
                 Some((name, _)) => self.ask_new_name(name, name.to_owned(), None),
             },
             COPY_NAME => self.copy_the_name(&full).await,
+            PULL_REBASE | PULL_MERGE => match (&chosen, &current) {
+                (Chosen::Remote(_), Some(_)) => {
+                    let way = match command {
+                        PULL_REBASE => Way::Rebase,
+                        _ => Way::Merge,
+                    };
+                    self.join(full, way, true)
+                }
+                (_, None) => self.say("git.no-current-branch"),
+                _ => self.say("git.not-a-remote-branch"),
+            },
+            RESET_TO_TRACKED => match chosen.local() {
+                None => self.say("git.not-a-local-branch"),
+                Some((name, _)) => self.reset_to_tracked(name).await,
+            },
             FAVORITE if matches!(chosen, Chosen::Detached) => self.say("git.no-branch-selected"),
             FAVORITE => self.toggle_favorite(&full),
             TRACKED => match chosen.local() {
@@ -859,6 +897,7 @@ mod tests {
                 "update git.branch-update",
                 "push git.branch-push",
                 "tracked git.branch-tracked",
+                "reset-to-tracked git.branch-reset-to-tracked",
                 "—",
                 "rename git.branch-rename",
                 "delete git.branch-delete",
@@ -877,6 +916,7 @@ mod tests {
                 "update git.branch-update",
                 "push git.branch-push",
                 "tracked git.branch-tracked",
+                "reset-to-tracked git.branch-reset-to-tracked",
                 "—",
                 "rename git.branch-rename",
                 "delete git.branch-delete (gray)",
@@ -911,6 +951,9 @@ mod tests {
                 "—",
                 "rebase git.branch-rebase",
                 "merge git.branch-merge",
+                "—",
+                "pull-rebase git.branch-pull-rebase",
+                "pull-merge git.branch-pull-merge",
                 "—",
                 "delete-on-server git.branch-delete",
                 "—",

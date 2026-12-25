@@ -394,7 +394,11 @@ const GIT: &[Entry] = &[
     Do("git.pull"),
     Do("git.fetch"),
     Line,
-    // Merge and Rebase ask for a branch: they are in the list of the branches.
+    // They ask for a branch and for the way; a merge and a rebase without options are in the list of the branches.
+    Do("git.pull-with-options"),
+    Do("git.merge-with-options"),
+    Do("git.rebase-with-options"),
+    Line,
     Do("git.continue"),
     Do("git.abort"),
     Do("git.skip-commit"),
