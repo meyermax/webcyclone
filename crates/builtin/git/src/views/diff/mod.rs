@@ -106,6 +106,9 @@ enum Shown {
     Difference(Box<Compared>),
 }
 
+/// So many rows are above what the tab goes to.
+const ABOVE: usize = 2;
+
 /// Where the tab scrolls to in the next frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Go {
@@ -1091,9 +1094,17 @@ impl Core {
 }
 
 impl Inner {
-    /// Makes a group the current one and shows it with a little of what is above it.
+    /// Shows a line of the new side with a little of what is above it.
+    fn go_to_the_line(&mut self, line: usize) {
+        self.version += 1;
+        self.go = Some(Go {
+            row: self.rows.find(Anchor::New(line)).saturating_sub(ABOVE),
+            shift: 0.,
+        });
+    }
+
+    /// Makes a group the current one and shows it the same way.
     fn go_to(&mut self, group: usize) {
-        const ABOVE: usize = 2;
         self.current = Some(group);
         self.line = None;
         self.version += 1;

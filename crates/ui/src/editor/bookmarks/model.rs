@@ -646,7 +646,7 @@ impl Bookmarks {
 }
 
 /// Where a line is after an edit; `None`: it was deleted whole.
-fn moved(line: u32, edit: &TextEdit) -> Option<u32> {
+pub(in crate::editor) fn moved(line: u32, edit: &TextEdit) -> Option<u32> {
     let (mut start, mut end) = (edit.range.start, edit.range.end);
     let added = positions::position(&edit.new_text, edit.new_text.len()).line;
     // Whole lines go: the edit is told from the end of what both the first of them and the one after the last begin with.

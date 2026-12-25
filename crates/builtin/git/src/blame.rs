@@ -30,7 +30,7 @@ pub mod options;
 /// not give up first without telling the plugin, and `git` does not run on after nobody waits.
 pub const LIMIT_MILLISECONDS: u32 = 29_000;
 
-/// What the file is in HEAD, before `git` is asked.
+/// What the file is in HEAD, or in the commit of Review Mode, before `git` is asked.
 #[derive(Debug, PartialEq, Eq)]
 enum InHead {
     Text,
@@ -51,7 +51,7 @@ fn problem(path: &str, code: &str, message: &str, fix: &str) -> ApiError {
 }
 
 impl Git {
-    /// The annotations of the lines of a file of the project, as HEAD has it.
+    /// The annotations of the lines of a file of the project, as HEAD has it, or the commit that Review Mode compares with.
     pub(crate) async fn blame(&self, path: &str) -> Result<Vec<Annotation>, ApiError> {
         let Some((opened, root)) = self.known_repository().await else {
             return Err(problem(
@@ -69,6 +69,8 @@ impl Git {
                 "annotate a file of the repository",
             ));
         };
+        // The lines that the editor compares with, which are of another commit in Review Mode (G52).
+        let of_the_review = self.reviews.base_of(&in_repository);
         let looking = in_repository.clone();
         let read = self
             .read
@@ -76,12 +78,20 @@ impl Git {
                 let repository = opened.repository.to_thread_local();
                 // The name of the disk may not be the one git keeps (review A, findings 15 and 18).
                 let name = crate::names::in_index(&repository, &looking);
-                in_head(&repository, &name).map(|found| (found, name))
+                let before = of_the_review.and_then(|(id, name)| {
+                    let commit = crate::base::commit_of(&repository, &id)?;
+                    let found = in_commit(commit, &name);
+                    Some(found.map(|found| (found, name, id)))
+                });
+                before.unwrap_or_else(|| {
+                    in_head(&repository, &name).map(|found| (found, name, "HEAD".to_owned()))
+                })
             })
             .await;
+        let mut revision = String::new();
         let read = match read {
-            Ok(Ok((found, name))) => {
-                in_repository = name;
+            Ok(Ok((found, name, commit))) => {
+                (in_repository, revision) = (name, commit);
                 Ok(Ok(found))
             }
             Ok(Err(error)) => Ok(Err(error)),
@@ -131,7 +141,7 @@ impl Git {
                 "try again",
             ));
         };
-        self.blame_at(&target, "HEAD", &in_repository).await
+        self.blame_at(&target, &revision, &in_repository).await
     }
 
     /// The annotations of the lines of a file as a revision has it, both as git names them.
@@ -229,6 +239,10 @@ fn in_head(repository: &gix::Repository, path: &str) -> Read<InHead> {
         }
         Err(error) => return Err(ReadError::of(error)),
     };
+    in_commit(commit, path)
+}
+
+fn in_commit(commit: gix::Commit<'_>, path: &str) -> Read<InHead> {
     let tree = commit.tree().map_err(ReadError::of)?;
     let Some(entry) = tree.lookup_entry_by_path(path).map_err(ReadError::of)? else {
         return Ok(InHead::Absent);

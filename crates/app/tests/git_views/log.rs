@@ -223,6 +223,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Rename…",
         "Delete",
         "—",
+        "Mark as Favorite",
         "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
@@ -241,6 +242,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Rename…",
         "Delete (gray)",
         "—",
+        "Unmark as Favorite",
         "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
@@ -258,6 +260,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "—",
         "Delete on the Server…",
         "—",
+        "Unmark as Favorite",
         "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
@@ -757,7 +760,7 @@ fn rs5_ui26_ui24_for_a_reader_of_the_screen() {
     assert!(row.starts_with("third, main, Tester, "), "{row}");
     let (role, row) = heard(&rt, &branch_key(MAIN));
     assert_eq!(role, "treeitem");
-    let words = "main, the current branch, 1 commits behind and 1 ahead of origin/main";
+    let words = "main, the current branch, 1 commits behind and 1 ahead of origin/main, favorite";
     assert_eq!(row, words);
     set_branch(&mut rt, TOPIC);
     wait_for_commits(&mut rt, 1);

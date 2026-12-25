@@ -1,0 +1,19 @@
+# The texts of the part `endpoints` of the editors, and of the plugin `endpoints` (docs/decisions/0175, 0205): only the table below and the ones in it.
+[editor.endpoints]
+title = "Endpoints"
+# The row above the others.
+looking = "Looking for endpoints…"
+nothing = "No endpoints found"
+found_one = "Found 1 endpoint in 1 file"
+found_in_one = "Found %{count} endpoints in 1 file"
+found = "Found %{count} endpoints in %{files} files"
+# The first row of the list of the servers, and what stands after the chosen one.
+every_server = "All Frameworks"
+chosen = "chosen"
+
+[editor.endpoints.commands]
+toggle_window = "Endpoints"
+new_request = "Generate Request in HTTP Client"
+copy_path = "Copy Endpoint Path"
+filter = "Filter Endpoints by Framework…"
+refresh = "Look for Endpoints Again"

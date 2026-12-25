@@ -15,12 +15,23 @@ const BINARY_PROBE: usize = 8000;
 /// of the working tree, as `git cat-file --filters HEAD:<path>` gives them, and the short id of HEAD.
 /// Empty bytes for a file that is new in the index: every line is added. `None` when there are no marks:
 /// the file is not in the repository (untracked or ignored), it is binary, a link or a submodule.
-pub(crate) fn base(opened: &Opened, path: &str) -> Read<Option<FileBase>> {
+/// `of_the_review`: the commit and the name there that Review Mode compares with (G52), when the repository has the commit.
+pub(crate) fn base(
+    opened: &Opened,
+    path: &str,
+    of_the_review: Option<&(String, String)>,
+) -> Read<Option<FileBase>> {
     let repository = opened.repository.to_thread_local();
     // The name of the disk may not be the one git keeps (review A, findings 15 and 18).
     let path = crate::names::in_index(&repository, path);
     let path = path.as_str();
-    let head = match repository.head_commit() {
+    let of_the_review = of_the_review.and_then(|(commit, name)| {
+        let commit = commit_of(&repository, commit)?;
+        Some((commit, name.as_str()))
+    });
+    let (of_the_review, old_path) = of_the_review.unzip();
+    let old_path = old_path.unwrap_or(path);
+    let head = match of_the_review.map_or_else(|| repository.head_commit(), Ok) {
         Ok(commit) => Some(commit),
         // Before the first commit.
         Err(_) if repository.head().is_ok_and(|head| head.is_unborn()) => None,
@@ -33,7 +44,7 @@ pub(crate) fn base(opened: &Opened, path: &str) -> Read<Option<FileBase>> {
     let entry = match &head {
         Some(commit) => {
             let tree = commit.tree().map_err(ReadError::of)?;
-            tree.lookup_entry_by_path(path).map_err(ReadError::of)?
+            tree.lookup_entry_by_path(old_path).map_err(ReadError::of)?
         }
         None => None,
     };
@@ -55,6 +66,12 @@ pub(crate) fn base(opened: &Opened, path: &str) -> Read<Option<FileBase>> {
     }
     let content = to_worktree(&repository, &blob, path)?;
     Ok(Some(FileBase { content, revision }))
+}
+
+/// `None`: the repository does not have it, such as in a shallow clone.
+pub(crate) fn commit_of<'a>(repository: &'a gix::Repository, id: &str) -> Option<gix::Commit<'a>> {
+    let id = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
+    repository.find_commit(id).ok()
 }
 
 fn is_binary(bytes: &[u8]) -> bool {

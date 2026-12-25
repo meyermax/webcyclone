@@ -170,6 +170,8 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
+const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
@@ -189,6 +191,10 @@ const CHECKS: &str = "changes what is looked at before the commits of a person";
 const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
+
+/// What the commands of the debugger do.
+const BREAKPOINTS: &str = "changes the breakpoints of the person";
+const DEBUGS: &str = "works with the program that the person debugs";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
 ///
@@ -665,6 +671,25 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The breakpoints of the person and the program that they debug (docs/decisions/0203).
+    asks("debugger.toggle-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-temporary-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
+    asks("debugger.add-conditional-breakpoint", TYPE, ASK),
+    asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),
+    asks("debugger.set-condition", BREAKPOINTS, ASK),
+    asks("debugger.set-expression", BREAKPOINTS, ASK),
+    asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),
+    asks("debugger.stop", DEBUGS, ASK),
+    asks("debugger.resume", DEBUGS, ASK),
+    asks("debugger.pause", DEBUGS, ASK),
+    asks("debugger.step-over", DEBUGS, ASK),
+    asks("debugger.step-into", DEBUGS, ASK),
+    asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(
@@ -712,6 +737,64 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "look for the notes with a search in the files",
     ),
+    // The routes of the servers (R29, docs/decisions/0205).
+    asks(
+        "endpoints.filter",
+        CHOOSE,
+        "look for the routes with a search in the files",
+    ),
+    asks(
+        "endpoints.new-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    asks(
+        "endpoints.open-request",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
+    ),
+    clipboard("endpoints.copy-path"),
+    // Docker (R31, docs/decisions/0205).
+    person(
+        "docker.build-image",
+        "runs the instructions of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.compose-up",
+        "runs the services of a file on this computer",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.start", "starts a container", RUN_IT_YOURSELF),
+    person("docker.stop", "stops a container", RUN_IT_YOURSELF),
+    person(
+        "docker.restart",
+        "starts a container again",
+        RUN_IT_YOURSELF,
+    ),
+    person(
+        "docker.open-terminal",
+        "opens a terminal in a container",
+        RUN_IT_YOURSELF,
+    ),
+    person("docker.delete", "deletes from Docker", RUN_IT_YOURSELF),
+    person("docker.delete-now", "deletes from Docker", RUN_IT_YOURSELF),
+    asks(
+        "docker.show-log",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.inspect",
+        "opens a tab of the terminal for the person",
+        RUN_IT_YOURSELF,
+    ),
+    asks(
+        "docker.open-in-browser",
+        "opens the browser of the person",
+        ASK,
+    ),
+    clipboard("docker.copy-name"),
     asks(
         "app.open",
         "opens the window of the system where a person chooses a file or a directory",
@@ -817,6 +900,11 @@ pub const CLOSED: &[Closed] = &[
     ),
     person(
         "packages.install",
+        "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
+        "run the package manager yourself",
+    ),
+    person(
+        "packages.install-types",
         "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
         "run the package manager yourself",
     ),
@@ -993,6 +1081,21 @@ pub const CLOSED: &[Closed] = &[
         "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
     ),
     clipboard("git.branch-copy-name"),
+    asks(
+        "git.new-branch-only",
+        TYPE,
+        "git.create-branch with `text`, the name, and `stay`, any text",
+    ),
+    asks(
+        "git.clean-up-branches",
+        CHOOSE,
+        "git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones",
+    ),
+    asks(
+        "git.delete-merged-branches",
+        "asks the person to confirm that the merged branches are deleted",
+        "git.delete-branch with `branch`, one after another",
+    ),
     asks(
         "git.branch-tracked",
         CHOOSE,
@@ -1459,6 +1562,7 @@ pub const CLOSED: &[Closed] = &[
     // What the person says there (G29).
     asks("git.review-comment", TYPE, ASK),
     asks("git.review-comment-line", TYPE, ASK),
+    asks("git.review-comment-here", TYPE, ASK),
     asks("git.review-send-drafts", OTHERS_SEE, ASK),
     asks("git.review-ask-for-changes", TYPE, ASK),
     asks("git.review-attach", TYPE, ASK),
@@ -1604,6 +1708,27 @@ pub const CLOSED: &[Closed] = &[
         "editor.associate-with-file-type",
         CHOOSE,
         "settings.set with `editor.file-types`",
+    ),
+    // --- The part `http` (R27).
+    person("editor.http-send", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    person("editor.http-send-all", SENDS_A_REQUEST, SEND_IT_YOURSELF),
+    asks("editor.http-cancel", "ends the requests of the person", ASK),
+    asks("editor.http-environment", CHOOSE, ASK),
+    asks(
+        "editor.http-open-body",
+        "opens what a server answered the person",
+        ASK,
+    ),
+    clipboard("editor.http-copy-as-curl"),
+    asks(
+        "editor.http-import-postman",
+        "makes files for the person out of the ones of Postman",
+        ASK,
+    ),
+    asks(
+        "editor.http-new-file",
+        "makes a file for the person to write requests in",
+        "write a file `.http` in the project and open it with editor.open-file",
     ),
     // --- The part `menu`.
     clipboard("editor.copy-files"),
