@@ -19,14 +19,19 @@ use super::{
     texts,
 };
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, FIND, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, PASTE, SPLIT_DOWN, SPLIT_RIGHT,
-    UNSPLIT, WINDOW, shell,
+    CLEAR, CLOSE_TAB, COPY, FIND, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, PASTE, RENAME_TAB, SPLIT_DOWN,
+    SPLIT_RIGHT, UNSPLIT, WINDOW, kept, shell,
 };
 
 /// The room of a divider between two terminals: the pointer takes it by all of it.
 const DIVIDER: f32 = 5.;
 /// The least size of a part of a tab, in points.
 const LEAST: f32 = 60.;
+
+/// The words of a split in what is kept of a tab, and how many splits in one another are read.
+const ROW: &str = "row";
+const COLUMN: &str = "column";
+const DEPTH: usize = 64;
 
 /// The key of a divider, by its number in the tab.
 pub fn divider_key(number: usize) -> String {
@@ -122,6 +127,42 @@ impl Place {
         }
     }
 
+    /// The place in one line for [`crate::kept`]: `row 0.5 3 column 0.4 4 5`, the two parts after what splits them.
+    pub(super) fn written(&self) -> String {
+        match self {
+            Self::Pane(id) => id.to_string(),
+            Self::Split(split) => {
+                let along = match split.is_row {
+                    true => ROW,
+                    false => COLUMN,
+                };
+                let [first, second] = split.parts.each_ref().map(Self::written);
+                format!("{along} {} {first} {second}", split.share)
+            }
+        }
+    }
+
+    /// The place that [`Place::written`] wrote.
+    pub(super) fn read(text: &str) -> Option<Self> {
+        fn next<'a>(words: &mut impl Iterator<Item = &'a str>, depth: usize) -> Option<Place> {
+            let word = words.next()?;
+            if word != ROW && word != COLUMN {
+                return Some(Place::Pane(word.parse().ok()?));
+            }
+            let share = words.next()?.parse().ok()?;
+            let depth = depth.checked_sub(1)?;
+            let is_there = (0.0..=1.0).contains(&share);
+            is_there.then_some(Place::Split(Box::new(Split {
+                is_row: word == ROW,
+                share,
+                parts: [next(words, depth)?, next(words, depth)?],
+            })))
+        }
+        let mut words = text.split(' ');
+        let place = next(&mut words, DEPTH)?;
+        words.next().is_none().then_some(place)
+    }
+
     /// A split by its number: the one of the whole tab is 0, then the ones of its first part.
     fn split(&mut self, number: usize) -> Option<&mut Split> {
         fn find<'a>(place: &'a mut Place, left: &mut usize) -> Option<&'a mut Split> {
@@ -147,6 +188,8 @@ impl Place {
 pub(super) struct Group {
     /// The id of its first terminal, for the keys of the tab. It stays when that terminal is closed.
     pub(super) id: usize,
+    /// The name a person gave it (U27, UI-145): it is the title whatever the programs say.
+    pub(super) name: Option<String>,
     pub(super) place: Place,
     /// The terminal that has the keys while the tab is in front.
     pub(super) last: usize,
@@ -156,6 +199,7 @@ impl Group {
     pub(super) fn new(pane: usize) -> Self {
         Self {
             id: pane,
+            name: None,
             place: Place::Pane(pane),
             last: pane,
         }
@@ -222,6 +266,7 @@ impl Terminal {
         self.cursor_on = true;
         self.seen(id);
         self.changed = true;
+        self.unkept();
     }
 
     /// The terminals of the tab in front show what they have now.
@@ -279,10 +324,18 @@ impl Terminal {
     pub(super) fn unsplit(&mut self) {
         let shown = self.shown();
         if let Some(front) = self.front().filter(|_| shown.len() > 1) {
-            let alone = shown.into_iter().map(Group::new);
+            let Group { name, last, .. } = &mut self.groups[front];
+            let (mut name, last) = (name.take(), *last);
+            // The name stays with the terminal that has the keys.
+            let alone = shown.into_iter().map(|pane| Group {
+                name: name.take_if(|_| pane == last),
+                ..Group::new(pane)
+            });
+            let alone: Vec<Group> = alone.collect();
             self.groups.splice(front..=front, alone);
             self.draw_the_shown_again();
             self.changed = true;
+            self.unkept();
         }
     }
 
@@ -296,8 +349,10 @@ impl Terminal {
         let place = std::mem::replace(&mut into.place, Place::Pane(moved.last));
         into.place = Place::of(place, moved.place, is_row);
         into.last = moved.last;
+        into.name = into.name.take().or(moved.name);
         self.draw_the_shown_again();
         self.changed = true;
+        self.unkept();
     }
 
     /// Ends the programs of terminals and closes them; a tab without terminals goes. The last tab hides the window: the
@@ -327,6 +382,7 @@ impl Terminal {
             let _ = self.host.tool_windows.toggle(WINDOW.into());
         }
         self.changed = true;
+        self.unkept();
     }
 
     /// The keys of the one that is closed go to the terminal after it in its tab, else to the one before it; without
@@ -335,6 +391,7 @@ impl Terminal {
         let front = self.active_tab().map(|tab| tab.id);
         if let Some(index) = self.index_of(id) {
             super::close(&self.host, self.tabs.remove(index));
+            kept::keep_output(&*self.host.storage, id, None);
         }
         let mut groups = self.groups.iter();
         let at = groups.position(|group| group.place.panes().contains(&id));
@@ -381,6 +438,7 @@ impl Terminal {
         ];
         let of_the_tab = [
             Some((NEW_TAB, "commands.new_tab", true)),
+            Some((RENAME_TAB, "commands.rename_tab", true)),
             Some((CLOSE_TAB, "commands.close_tab", true)),
             None,
         ];
@@ -636,5 +694,32 @@ mod tests {
     fn u5_ui146_round() {
         assert_eq!([round(0, 1, 3), round(2, 1, 3), round(0, -1, 3)], [1, 0, 2]);
         assert_eq!([round(0, 1, 1), round(0, -1, 0)], [0, 0]);
+    }
+
+    /// U27: the place of the terminals is read as it was written, and nothing else is read.
+    #[test]
+    fn u27_ui147_a_place_is_written_in_a_line() {
+        let place = Place::Pane(3)
+            .put_beside(3, Place::Pane(4), true)
+            .put_beside(4, Place::Pane(12), false);
+        assert_eq!(place.written(), "row 0.5 3 column 0.5 4 12");
+        assert_eq!(Place::read(&place.written()), Some(place));
+        assert_eq!(Place::read("7"), Some(Place::Pane(7)));
+        for other in [
+            "",
+            "x",
+            "row",
+            "row 0.5 3",
+            "row 1.5 3 4",
+            "row -0.1 3 4",
+            "row NaN 3 4",
+            "3 4",
+            "box 0.5 3 4",
+        ] {
+            assert_eq!(Place::read(other), None, "{other:?}");
+        }
+        let deep = |splits: usize| format!("{}1", "row 0.5 1 ".repeat(splits));
+        assert!(Place::read(&deep(DEPTH)).is_some());
+        assert_eq!(Place::read(&deep(DEPTH + 1)), None);
     }
 }

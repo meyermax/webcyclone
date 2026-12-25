@@ -36,6 +36,8 @@ struct Shells {
     foreground: Option<String>,
     /// The directory of every shell, when the system says it.
     directory: Option<String>,
+    /// A shell that is to start here is not started, as when the directory is gone.
+    missing: Option<String>,
     /// A write longer than this is refused, as the core refuses one to a program that does not read.
     refuse_over: Option<usize>,
 }
@@ -140,6 +142,11 @@ impl PlayedShells {
         self.0.lock().unwrap().directory = directory.map(str::to_owned);
     }
 
+    /// A directory that is not there any more.
+    pub fn set_missing(&self, directory: &str) {
+        self.0.lock().unwrap().missing = Some(directory.to_owned());
+    }
+
     /// Writes longer than `limit` are refused with `processes.queue-full`.
     pub fn refuse_writes_over(&self, limit: usize) {
         self.0.lock().unwrap().refuse_over = Some(limit);
@@ -170,6 +177,16 @@ impl Processes for PlayedShells {
     fn start(&self, _: String, command: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
         Box::pin(async move {
             let mut shells = self.0.lock().unwrap();
+            if command.directory.is_some() && command.directory == shells.missing {
+                return Err(ApiError {
+                    code: "processes.cannot-start".into(),
+                    place: format!("directory {:?}", command.directory),
+                    message: "the directory is not there".into(),
+                    expected: "a directory".into(),
+                    fix: "make it".into(),
+                    source: None,
+                });
+            }
             shells.last += 1;
             let number = shells.last;
             let mut shell = Shell {

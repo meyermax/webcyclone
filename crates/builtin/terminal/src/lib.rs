@@ -20,6 +20,7 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+pub mod kept;
 pub mod limits;
 pub mod links;
 pub mod search;
@@ -38,12 +39,14 @@ use webcyclone_plugin_api::{
     BoxFuture, Handlers, Host, Plugin, VERSION,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     processes::{Process, ProcessCommand},
     settings_handler::SettingsHandler,
+    storage::Store,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
@@ -84,6 +87,13 @@ pub const MOVE_DOWN: &str = "terminal.split-and-move-down";
 pub const UNSPLIT: &str = "terminal.unsplit";
 pub const NEXT_PANE: &str = "terminal.next-split";
 pub const PREVIOUS_PANE: &str = "terminal.previous-split";
+/// The name of a tab, which a person gives (U27, UI-145): the command asks for it, and the answer goes to the second one —
+/// `text`, the name, empty for the one of the program, and `tab`, which one; without it the tab in front.
+pub const RENAME_TAB: &str = "terminal.rename-tab";
+pub const RENAME_TAB_TO: &str = "terminal.rename-tab-to";
+pub const NAME_PROMPT: &str = "terminal.rename-tab-name";
+pub const NAME: &str = "text";
+pub const TAB: &str = "tab";
 /// A new tab with the shell of the user in a directory of the project (`directory`, from the root), the window shown
 /// with the focus: Open in Terminal of the window Project (UI-23, docs/decisions/0147). With its required parameter it
 /// is not in Find Action; the window Project runs it with the directory of its row.
@@ -279,9 +289,8 @@ impl CommandHandler for Handler {
                 // What the view does, when another plugin runs it: the window of the view does it.
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
                 | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE | SPLIT_RIGHT | SPLIT_DOWN
-                | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE => {
-                    self.main_thread.run(command, args).await
-                }
+                | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
+                | RENAME_TAB_TO => self.main_thread.run(command, args).await,
                 _ => Err(unexpected(&command)),
             }
         })
@@ -293,6 +302,10 @@ impl SettingsHandler for Handler {
     fn changed(&self, _key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             self.shared.read_settings(&self.host);
+            // What is not to be kept any more goes now, also when the window was not shown in this run.
+            let storage = &self.host.storage;
+            let _ = storage.flush(Store::Project).await;
+            kept::forget(&**storage, self.shared.settings().restore);
             Ok(())
         })
     }
@@ -408,6 +421,31 @@ fn contributions() -> Vec<Contribution> {
             }],
         }
         .into(),
+        Command {
+            id: RENAME_TAB_TO.into(),
+            title_key: "commands.rename_tab_to".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: NAME.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                },
+                Parameter {
+                    name: TAB.into(),
+                    kind: ValueKind::Integer,
+                    required: false,
+                },
+            ],
+        }
+        .into(),
+        TextPrompt {
+            id: NAME_PROMPT.into(),
+            title_key: "rename.title".into(),
+            placeholder_key: Some("rename.placeholder".into()),
+            command: RENAME_TAB_TO.into(),
+        }
+        .into(),
         // OpenIDEA, toolwindow.terminal (see NOTICE): Alt+F12 shows the window everywhere and hides it from
         // inside (KEPT_BY_THE_IDE).
         KeyBinding {
@@ -438,6 +476,7 @@ fn contributions() -> Vec<Contribution> {
         (UNSPLIT, "commands.unsplit"),
         (NEXT_PANE, "commands.next_split"),
         (PREVIOUS_PANE, "commands.previous_split"),
+        (RENAME_TAB, "commands.rename_tab"),
     ] {
         contributions.push(command(id, title, condition));
     }

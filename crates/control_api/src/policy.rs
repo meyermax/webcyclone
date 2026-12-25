@@ -417,6 +417,11 @@ pub const CLOSED: &[Closed] = &[
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-previous", TYPE, IN_THE_TERMINAL),
+    asks(
+        "terminal.rename-tab",
+        TYPE,
+        "terminal.rename-tab-to with `text`, the name",
+    ),
     // A window for a person.
     asks(
         "ui.find-action",

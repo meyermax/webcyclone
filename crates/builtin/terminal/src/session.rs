@@ -45,7 +45,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    PROVIDER, Signal,
+    PROVIDER, Signal, kept,
     limits::{MARKS_LIMIT, OutputFilter},
     links::{self, Found, Target},
     search::{Count, Query, Search},
@@ -109,6 +109,8 @@ pub enum Told {
     Clipboard(String),
     /// The text of the selection that [`Change::Copy`] asked for.
     Copied(String),
+    /// The end of the output that [`Change::Keep`] asked for ([`kept::output_of`]).
+    Output(String),
     /// The program rang the bell (BEL).
     Bell,
     /// The program ended: its code, none when it was killed or could not start.
@@ -139,6 +141,8 @@ pub enum Change {
     Resize(GridSize),
     /// The text of the selection, as [`Told::Copied`].
     Copy,
+    /// The end of the output, as [`Told::Output`].
+    Keep,
     /// Clear (Cmd+K, as the terminals of macOS do): the scrollback goes and the line of the cursor becomes the
     /// first one of the screen, the lines below it are emptied; the program gets nothing. On the second screen
     /// of a program such as `vim` only the scrollback of the main screen goes (review C of stage 3, finding 3).
@@ -290,6 +294,8 @@ pub struct SessionShared {
     early: Mutex<Vec<u8>>,
     /// The program is to end, also when it has not started yet (`terminals.stop` of a run that just began).
     stop_asked: AtomicBool,
+    /// A person gave the program something ([`Session::is_used`]).
+    used: AtomicBool,
     told: Mutex<VecDeque<Told>>,
     /// Wakes the view: there is something to draw or to read.
     pub signal: Signal,
@@ -463,6 +469,7 @@ impl Session {
             process: OnceLock::new(),
             early: Mutex::default(),
             stop_asked: AtomicBool::new(false),
+            used: AtomicBool::new(false),
             told: Mutex::default(),
             signal: Signal::default(),
             snapshot_wanted: AtomicBool::new(false),
@@ -509,7 +516,48 @@ impl Session {
         if bytes.is_empty() {
             return Ok(());
         }
+        self.shared.used.store(true, Ordering::Release);
         self.shared.write_checked(bytes)
+    }
+
+    /// Whether a person gave the program something: a key, a paste, the mouse.
+    pub fn is_used(&self) -> bool {
+        self.shared.used.load(Ordering::Acquire)
+    }
+
+    /// Where the shell is: now, when it has the terminal, else where it was the last time.
+    pub fn directory(&self) -> Option<PathBuf> {
+        let foreground = self
+            .process()
+            .map(|it| self.shared.processes.foreground(it));
+        let foreground = foreground.and_then(Result::ok).flatten();
+        let now = foreground
+            .filter(|it| it.leader)
+            .and_then(|it| it.directory);
+        now.map(PathBuf::from)
+            .or_else(|| lock(&self.shared.places).shell.clone())
+    }
+
+    /// The end of the output for the next run, off the main thread: [`Told::Output`].
+    pub fn keep_output(&self) {
+        let mut changes = lock(&self.shared.changes);
+        changes.retain(|change| *change != Change::Keep);
+        changes.push(Change::Keep);
+        drop(changes);
+        self.shared.changed.notify();
+    }
+
+    /// The same at once, when the model is free, for a terminal that closes: the output is taken from behind the second
+    /// screen too, which is gone then.
+    pub fn last_output(&self) -> Option<String> {
+        let mut term = self.model.try_lock_unfair()?;
+        let output = self.shared.contained(|| {
+            if term.mode().contains(TermMode::ALT_SCREEN) {
+                term.swap_alt();
+            }
+            kept::output_of(&term)
+        });
+        output.flatten()
     }
 
     /// The tab is closed: the task that parses reads the end of its program (so that the core forgets it) and
@@ -895,6 +943,11 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             look_again(shared);
         }
         Change::Copy => return term.selection_to_string(),
+        Change::Keep => {
+            if let Some(output) = kept::output_of(term) {
+                shared.tell(Told::Output(output));
+            }
+        }
         Change::Clear => {
             clear(term);
             look_again(shared);

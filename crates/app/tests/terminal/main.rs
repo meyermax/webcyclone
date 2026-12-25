@@ -8,6 +8,7 @@
 mod behavior;
 mod find;
 mod host;
+mod keeping;
 mod played;
 mod scroll_bar;
 mod split;

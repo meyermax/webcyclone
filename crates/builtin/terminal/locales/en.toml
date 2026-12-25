@@ -25,6 +25,8 @@ move_down = "Split and Move Tab Down"
 unsplit = "Unsplit Terminal"
 next_split = "Next Terminal of the Tab"
 previous_split = "Previous Terminal of the Tab"
+rename_tab = "Rename Terminal Tab…"
+rename_tab_to = "Rename Terminal Tab"
 
 # The bar of the search in the output (docs/decisions/0190).
 [find]
@@ -82,8 +84,16 @@ bell = "Terminal: mark the tab whose program rang the bell until you look at it.
 cursor-shape = "Terminal: the shape of the cursor in the programs that do not choose one"
 scrollback = "Terminal: how many lines a tab keeps above the screen, up to 100000. Ten thousand take about 50 MB"
 minimum-contrast = "Terminal: the least contrast of the text with its background, from 1 to 21. Text that is harder to read gets a darker or a lighter color; 1 leaves the colors as they are"
+restore = "Terminal: what of the tabs comes back when the project is opened again. The output is on the disk of this computer in the folder of the application, which only you can read: the last 1000 lines of a tab. With \"Nothing\" nothing is kept"
 
 [choices]
+restore-output = "The tabs, their directories and output"
+restore-tabs = "The tabs and their directories"
+restore-nothing = "Nothing"
 cursor-block = "Block"
 cursor-underline = "Underline"
 cursor-beam = "Vertical line"
+
+[rename]
+title = "Rename Terminal Tab"
+placeholder = "The name of the program"

@@ -17,6 +17,7 @@
 mod find;
 mod grid;
 mod history;
+mod keeping;
 pub mod keys;
 mod palette;
 mod panes;
@@ -62,8 +63,9 @@ use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
     CLEAR, CLOSE_TAB, COPY, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, MOVE_DOWN, MOVE_RIGHT,
-    NEW_TAB, NEXT_PANE, NEXT_TAB, PASTE, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, Request, SHELL,
-    SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
+    NEW_TAB, NEXT_PANE, NEXT_TAB, PASTE, PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, RENAME_TAB,
+    RENAME_TAB_TO, Request, SHELL, SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
+    kept::{self, Kept},
     links::{self, Target},
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
     settings::Settings,
@@ -175,9 +177,39 @@ struct Tab {
     /// The grid of the terminal, and the size of its screen in points, as it was laid out last.
     size: GridSize,
     screen: Option<(f32, f32)>,
+    /// It was kept in the last run (U27): its shell starts by itself once the tab is in front.
+    came_back: bool,
+    /// The directory of the shell when the one of a new tab is not meant: the one it was in.
+    directory: Option<String>,
+    /// Its program wrote something since its output was kept.
+    unkept: bool,
 }
 
 impl Tab {
+    /// A terminal of the shell, before its program is started.
+    fn new(id: usize, session: Arc<Session>, name: String, size: GridSize) -> Self {
+        Self {
+            id,
+            session,
+            name,
+            title: None,
+            run: None,
+            ended: None,
+            last: grid::empty(size),
+            fresh: true,
+            hovered: None,
+            pointed: None,
+            target: None,
+            waiting: false,
+            rang: false,
+            size,
+            screen: None,
+            came_back: false,
+            directory: None,
+            unkept: false,
+        }
+    }
+
     /// The title of the tab: the one of the program, else its name.
     fn title(&self) -> String {
         match &self.title {
@@ -208,6 +240,10 @@ enum Event {
     Blink,
     /// The text of the clipboard, for a paste.
     Pasted(Option<String>),
+    /// What was kept of the tabs, once the store of the plugin was read.
+    Kept(Option<Kept>),
+    /// What changed since the last time is to be kept.
+    Keep,
 }
 
 /// What the main thread and the threads of the view share.
@@ -217,6 +253,8 @@ struct Background {
     look: Gate,
     /// Opened when the focus comes: the cursor blinks again.
     focus: Gate,
+    /// Opened when something changes that comes back in the next run.
+    unkept: Gate,
     /// Never opened, closed with the view: the pauses of the threads end with it.
     quiet: Gate,
     focused: AtomicBool,
@@ -226,10 +264,24 @@ struct Background {
 }
 
 impl Background {
+    fn new() -> Self {
+        Self {
+            inbox: Inbox::new(),
+            look: Gate::default(),
+            focus: Gate::default(),
+            unkept: Gate::default(),
+            quiet: Gate::default(),
+            focused: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            watched: Mutex::default(),
+        }
+    }
+
     fn close(&self) {
         self.closed.store(true, Ordering::Release);
         self.look.close();
         self.focus.close();
+        self.unkept.close();
         self.quiet.close();
     }
 }
@@ -296,6 +348,8 @@ struct Terminal {
     confirming: Option<Vec<usize>>,
     /// What the window tells the user until the next key, such as a paste the program did not take.
     notice: Option<String>,
+    /// The store of the plugin is not read yet: the first tabs come with [`Event::Kept`].
+    reading: bool,
     /// The code of the view panicked: its programs were ended and it shows why (REL-1).
     failed: bool,
     /// The view has to be built again: the window hears it when it polls.
@@ -308,19 +362,12 @@ impl TerminalView {
     fn new(shared: Arc<Shared>, host: Host) -> Self {
         // The settings as they are now, before the first tab.
         shared.read_settings(&host);
-        let background = Arc::new(Background {
-            inbox: Inbox::new(),
-            look: Gate::default(),
-            focus: Gate::default(),
-            quiet: Gate::default(),
-            focused: AtomicBool::new(false),
-            closed: AtomicBool::new(false),
-            watched: Mutex::default(),
-        });
+        let background = Arc::new(Background::new());
         listen_to_requests(&shared, &background);
         find_the_root(&host, &background);
         blink(&background);
         follow_what_runs(&host, &background);
+        keeping::keep_later(&background, keeping::KEEP_INTERVAL);
         // The first view says which font the window has.
         let font = font_of(&shared.settings(), &Look::default());
         let mut terminal = Terminal {
@@ -351,20 +398,12 @@ impl TerminalView {
             marked: None,
             confirming: None,
             notice: None,
+            reading: false,
             failed: false,
             changed: true,
             builds: Vec::new(),
         };
-        // The runs that other plugins asked for before the window was shown, then the shell. The user shows the window
-        // (its command, its button: `Request::Shown`); a window that came back by itself at the start of a project that
-        // is not trusted waits for the user before it runs anything (finding 14).
-        let asked = terminal.take_requests();
-        if terminal.tabs.is_empty() {
-            match asked || terminal.host.project.is_trusted() {
-                true => terminal.new_tab(),
-                false => terminal.waiting_tab(),
-            }
-        }
+        terminal.begin();
         Self {
             state: Rc::new(RefCell::new(terminal)),
             query: RefCell::default(),
@@ -458,7 +497,11 @@ impl NativeView for TerminalView {
         self.guarded((), |terminal| terminal.window = Some(window));
     }
 
-    fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
+    fn closes(&self) {
+        self.guarded((), |terminal| terminal.keep(true));
+    }
+
+    fn run(&self, command: &str, args: Vec<Argument>) -> Result<(), ApiError> {
         let known = [
             NEW_TAB,
             CLOSE_TAB,
@@ -478,12 +521,14 @@ impl NativeView for TerminalView {
             UNSPLIT,
             NEXT_PANE,
             PREVIOUS_PANE,
+            RENAME_TAB,
+            RENAME_TAB_TO,
         ];
         if !known.contains(&command) {
             return Err(not_open(command));
         }
         let mut query = self.query.borrow_mut();
-        self.guarded((), |terminal| {
+        let done = self.guarded(Ok(()), |terminal| {
             match command {
                 NEW_TAB => terminal.new_tab(),
                 CLOSE_TAB => {
@@ -505,15 +550,18 @@ impl NativeView for TerminalView {
                 FIND_NEXT => terminal.find_next(true, &mut query),
                 FIND_PREVIOUS => terminal.find_next(false, &mut query),
                 FIND_MATCH_CASE => terminal.toggle_match_case(),
+                RENAME_TAB => return terminal.ask_name(),
+                RENAME_TAB_TO => terminal.rename(&args),
                 _ => terminal.clear(),
             }
             terminal.changed = true;
+            Ok(())
         });
         // The window builds the view again at its next poll.
         if let Ok(terminal) = self.state.try_borrow() {
             terminal.background.inbox.ring();
         }
-        Ok(())
+        done
     }
 
     /// The window gave the view its waker: the threads of the view wake the window with it.
@@ -691,39 +739,24 @@ impl Terminal {
         let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
         let id = self.next_id;
         self.next_id += 1;
-        self.tabs.push(Tab {
-            id,
-            session,
-            name,
-            title: None,
-            run: None,
-            ended: None,
-            last: grid::empty(self.size),
-            fresh: false,
-            hovered: None,
-            pointed: None,
-            target: None,
-            waiting: true,
-            rang: false,
-            size: self.size,
-            screen: None,
-        });
+        let mut tab = Tab::new(id, session, name, self.size);
+        tab.waiting = true;
+        self.tabs.push(tab);
         self.groups.push(Group::new(id));
         self.active = self.tabs.len() - 1;
         self.changed = true;
     }
 
-    /// The user acted in a waiting tab: its shell starts now.
+    /// The user acted in a waiting tab, or one that came back is in front: its shell starts now, after the output the tab
+    /// has.
     fn start_waiting(&mut self, index: usize) {
         let Some(tab) = self.tabs.get(index).filter(|tab| tab.waiting) else {
             return;
         };
-        let id = tab.id;
-        let command = shell::command(&self.shared.settings(), self.size.terminal());
-        let session = self.start_session(id, command, None);
-        let tab = &mut self.tabs[index];
-        tab.session = session;
-        tab.waiting = false;
+        let mut command = shell::command(&self.shared.settings(), tab.size.terminal());
+        command.directory = tab.directory.clone().or(command.directory);
+        self.start_session(tab.id, &tab.session, command, None);
+        self.tabs[index].waiting = false;
         self.find_again();
         self.look_again();
         self.changed = true;
@@ -741,39 +774,26 @@ impl Terminal {
     fn start(&mut self, name: String, command: ProcessCommand, run: Option<u32>) -> usize {
         let id = self.next_id;
         self.next_id += 1;
-        let session = self.start_session(id, command, run);
-        self.tabs.push(Tab {
-            id,
-            session,
-            name,
-            title: None,
-            run,
-            ended: None,
-            last: grid::empty(self.size),
-            fresh: true,
-            hovered: None,
-            pointed: None,
-            target: None,
-            waiting: false,
-            rang: false,
-            size: self.size,
-            screen: None,
-        });
+        let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
+        self.start_session(id, &session, command, run);
+        let mut tab = Tab::new(id, session, name, self.size);
+        tab.run = run;
+        self.tabs.push(tab);
         self.cursor_on = true;
         self.changed = true;
         id
     }
 
-    /// The session of a tab and its two threads: the program and its parsing, and the one that wakes the view when
+    /// Starts the session of a tab with its two threads: the program and its parsing, and the one that wakes the view when
     /// the session has something. Closing the tab lets the first one read the end of the program, so that the core
     /// forgets it (finding 4 of the review B); the second one ends with the tab.
     fn start_session(
-        &mut self,
+        &self,
         id: usize,
+        session: &Arc<Session>,
         command: ProcessCommand,
         run: Option<u32>,
-    ) -> Arc<Session> {
-        let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
+    ) {
         if let Some(palette) = &self.palette {
             session.set_palette(palette.table());
         }
@@ -795,7 +815,6 @@ impl Terminal {
                 background.inbox.tell(Event::Heard(id));
             }
         });
-        session
     }
 
     /// The question of a close is answered no.
@@ -842,7 +861,12 @@ impl Terminal {
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.session.change(Change::Clear);
             tab.fresh = true;
+            // What a person cleared does not come back, and it goes from the disk now.
+            tab.came_back = false;
+            tab.unkept = true;
+            kept::keep_output(&*self.host.storage, tab.id, None);
             self.changed = true;
+            self.unkept();
         }
     }
 
@@ -900,6 +924,10 @@ impl Terminal {
     /// (`Request::Shown`) or another plugin ran something.
     fn take_requests(&mut self) -> bool {
         let mut asked = false;
+        // The first tabs come before what is asked for.
+        if self.reading {
+            return asked;
+        }
         for request in self.shared.take_requests() {
             asked |= matches!(
                 request,
@@ -948,6 +976,7 @@ impl Terminal {
                         tab.session.behave(behavior);
                     }
                     self.changed = true;
+                    self.unkept();
                 }
                 // Open in Terminal of the window Project (UI-23): the shell of a tab, in the directory; the root is the
                 // empty one.
@@ -989,6 +1018,8 @@ impl Terminal {
                         self.pasted(text);
                     }
                 }
+                Event::Kept(kept) => self.first_tabs(kept),
+                Event::Keep => self.keep(false),
             }
         }
         // The person sees what the bell was about.
@@ -997,6 +1028,7 @@ impl Terminal {
         {
             self.seen(id);
         }
+        self.start_the_shown();
         self.follow_the_tab();
         let shown = self.shown();
         for tab in &mut self.tabs {
@@ -1046,8 +1078,14 @@ impl Terminal {
         // The output of a program, its end: what runs may have changed.
         self.look_again();
         let told = self.tabs[index].session.take_told();
+        // The answer to what the view asked for: nothing new, and nothing more to keep.
+        let is_answer = |told: &Told| matches!(told, Told::Output(_));
+        if told.is_empty() || !told.iter().all(is_answer) {
+            self.tabs[index].unkept = true;
+            self.unkept();
+        }
         // A tab behind the one in front draws nothing: only what it told shows (its title, its end).
-        if !told.is_empty() {
+        if !told.iter().all(is_answer) {
             self.changed = true;
         }
         self.tabs[index].fresh = true;
@@ -1065,7 +1103,13 @@ impl Terminal {
                 }
                 Told::Copied(text) => self.write_clipboard(text),
                 Told::Bell => self.tabs[index].rang |= settings.bell,
-                Told::Failed(reason) => self.tabs[index].ended = Some(Ended::Failed(reason)),
+                Told::Output(output) => self.keep_output(id, output),
+                Told::Failed(reason) => {
+                    if self.start_elsewhere(index) {
+                        return;
+                    }
+                    self.tabs[index].ended = Some(Ended::Failed(reason));
+                }
                 Told::Broken(reason) => self.tabs[index].ended = Some(Ended::Broken(reason)),
                 Told::Ended(code) => {
                     let tab = &mut self.tabs[index];
@@ -1791,11 +1835,10 @@ impl Terminal {
         let tabs = self.groups.iter().enumerate().filter_map(|(at, group)| {
             let is_active = Some(at) == front;
             let (id, last, panes) = (group.id, group.last, group.place.panes());
-            let tab = &self.tabs[self.index_of(last)?];
             let of_the_tab = || self.tabs.iter().filter(|tab| panes.contains(&tab.id));
             let has_rung = of_the_tab().any(|tab| tab.rang);
             let has_ended = of_the_tab().all(|tab| tab.ended.is_some());
-            let title = tab.title();
+            let title = self.title_of(group);
             let label = match has_rung {
                 true => texts::message(&Message::new("tab.rang").with("title", title.clone())),
                 false => title.clone(),

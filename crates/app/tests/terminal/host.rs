@@ -22,7 +22,7 @@ use rune::{
 };
 use webcyclone_builtin_terminal::WINDOW;
 use webcyclone_core::{
-    ClipboardRequest,
+    ClipboardRequest, PickRequest, PickRequests,
     api::{commands::Argument, icons::Icon},
 };
 use webcyclone_ui::{
@@ -67,7 +67,12 @@ pub struct Host {
     mail: Arc<Mutex<Mail>>,
     waker: Arc<Mutex<Option<rune::Waker>>>,
     menu: Rc<RefCell<Vec<MenuLine>>>,
+    questions: PickRequests,
+    asked: Option<Asked>,
 }
+
+/// A field for a text that a plugin asked for: its command, what is in it, and what goes to the command with the text.
+pub type Asked = (String, String, Vec<Argument>);
 
 /// The window as the terminal sees it: of all that the window does for views it takes the bars, a field and the menus,
 /// whose last one is kept.
@@ -165,6 +170,7 @@ impl Host {
             clipboard,
             native_views,
             mut tool_windows,
+            pick_lists: questions,
             ..
         } = requests;
         let views = native_views
@@ -240,6 +246,8 @@ impl Host {
             mail,
             waker,
             menu,
+            questions,
+            asked: None,
         }
     }
 
@@ -270,6 +278,28 @@ impl Host {
     /// The menu that the view opened since the last time.
     pub fn menu(&self) -> Vec<MenuLine> {
         self.menu.take()
+    }
+
+    /// The last field for a text that a plugin asked for, until a test takes it.
+    pub fn asked(&mut self) -> &mut Option<Asked> {
+        for question in self.questions.take() {
+            if let PickRequest::Ask {
+                prompt,
+                initial,
+                arguments,
+                ..
+            } = question
+            {
+                self.asked = Some((prompt.command, initial, arguments));
+            }
+        }
+        &mut self.asked
+    }
+
+    /// The project closes, as the window has it closed: the views first, then the data of the plugins and the programs.
+    pub fn close(&self) {
+        self.view.closes();
+        block_on(self.project.close());
     }
 
     /// What the editor was asked to open, in the order it was asked.

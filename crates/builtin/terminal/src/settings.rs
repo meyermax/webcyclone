@@ -49,6 +49,29 @@ pub const SCROLLBACK: &str = "terminal.scrollback";
 /// The least contrast of the text with its background, as WCAG counts it; 1: the colors as they are.
 pub const MINIMUM_CONTRAST: &str = "terminal.minimum-contrast";
 
+/// What of the tabs comes back with the project (U27, UI-147): [`Restore`].
+pub const RESTORE: &str = "terminal.restore";
+
+/// What of the tabs comes back with the project, and what is on the disk for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restore {
+    TabsAndOutput,
+    /// The names and the directories.
+    Tabs,
+    Nothing,
+}
+
+/// The values of [`RESTORE`] and their titles, the default one first.
+const RESTORES: [(&str, Restore, &str); 3] = [
+    (
+        "tabs-and-output",
+        Restore::TabsAndOutput,
+        "choices.restore-output",
+    ),
+    ("tabs", Restore::Tabs, "choices.restore-tabs"),
+    ("nothing", Restore::Nothing, "choices.restore-nothing"),
+];
+
 /// The sizes of the font that are used; another one is the size of the editor.
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 6.0..=72.0;
 
@@ -95,6 +118,7 @@ pub struct Settings {
     pub cursor_shape: CursorShape,
     pub scrollback: usize,
     pub minimum_contrast: f32,
+    pub restore: Restore,
 }
 
 impl Default for Settings {
@@ -117,6 +141,7 @@ impl Default for Settings {
             cursor_shape: CursorShape::Block,
             scrollback: SCROLLBACK_LINES,
             minimum_contrast: READABLE,
+            restore: Restore::TabsAndOutput,
         }
     }
 }
@@ -142,6 +167,11 @@ impl Settings {
         let shape = CURSOR_SHAPES
             .iter()
             .find(|(value, ..)| shape.as_deref() == Some(*value));
+        // Without a value that is known nothing is kept: the person wanted another one than the default.
+        let restore = text(RESTORE).map_or(default.restore, |chosen| {
+            let known = RESTORES.iter().find(|(value, ..)| *value == chosen);
+            known.map_or(Restore::Nothing, |(_, restore, _)| *restore)
+        });
         let scrollback = match get(SCROLLBACK) {
             Some(Value::Integer(lines)) if SCROLLBACK_LIMITS.contains(&lines) => lines as usize,
             _ => default.scrollback,
@@ -177,6 +207,7 @@ impl Settings {
             cursor_shape: shape.map_or(default.cursor_shape, |(_, shape, _)| *shape),
             scrollback,
             minimum_contrast,
+            restore,
         }
     }
 
@@ -202,18 +233,25 @@ impl Settings {
             }
             .into()
         };
-        let shapes = CURSOR_SHAPES.iter().map(|(value, _, title)| SettingChoice {
-            value: Value::Text((*value).into()),
-            title_key: (*title).into(),
-        });
-        let cursor = Setting {
-            key: CURSOR_SHAPE.into(),
-            kind: ValueKind::Text,
-            default: Value::Text(CURSOR_SHAPES[0].0.into()),
-            description_key: "settings.cursor-shape".into(),
-            choices: shapes.collect(),
-            program: false,
+        // The first one is the default.
+        let choice = |key: &str, choices: &[(&str, &str)], description: &str| -> Contribution {
+            let choices = choices.iter().map(|(value, title)| SettingChoice {
+                value: Value::Text((*value).into()),
+                title_key: (*title).into(),
+            });
+            let choices: Vec<_> = choices.collect();
+            Setting {
+                key: key.into(),
+                kind: ValueKind::Text,
+                default: choices[0].value.clone(),
+                description_key: description.into(),
+                choices,
+                program: false,
+            }
+            .into()
         };
+        let shapes = CURSOR_SHAPES.map(|(value, _, title)| (value, title));
+        let restores = RESTORES.map(|(value, _, title)| (value, title));
         let default = Self::default();
         vec![
             setting(
@@ -300,7 +338,7 @@ impl Settings {
                 Value::Boolean(default.bell),
                 "settings.bell",
             ),
-            cursor.into(),
+            choice(CURSOR_SHAPE, &shapes, "settings.cursor-shape"),
             setting(
                 SCROLLBACK,
                 ValueKind::Integer,
@@ -313,6 +351,7 @@ impl Settings {
                 Value::Number(f64::from(READABLE)),
                 "settings.minimum-contrast",
             ),
+            choice(RESTORE, &restores, "settings.restore"),
         ]
     }
 }
@@ -426,7 +465,8 @@ mod tests {
                 BELL,
                 CURSOR_SHAPE,
                 SCROLLBACK,
-                MINIMUM_CONTRAST
+                MINIMUM_CONTRAST,
+                RESTORE
             ]
         );
     }
@@ -456,6 +496,7 @@ mod tests {
             (CURSOR_SHAPE, Value::Text("beam".into())),
             (SCROLLBACK, Value::Integer(0)),
             (MINIMUM_CONTRAST, Value::Integer(7)),
+            (RESTORE, Value::Text("tabs".into())),
         ]));
         assert_eq!(
             Settings::read(&given),
@@ -476,6 +517,7 @@ mod tests {
                 cursor_shape: CursorShape::Beam,
                 scrollback: 0,
                 minimum_contrast: 7.,
+                restore: Restore::Tabs,
                 ..Settings::default()
             }
         );
@@ -492,6 +534,20 @@ mod tests {
             Value::Text("circle".into()),
         )]));
         assert_eq!(Settings::read(&given).cursor_shape, CursorShape::Block);
+    }
+
+    /// U27: a value that nobody knows keeps nothing: the output may have a secret in it.
+    #[test]
+    fn u27_an_unknown_value_keeps_nothing() {
+        for (value, restore) in [
+            ("tabs-and-output", Restore::TabsAndOutput),
+            ("nothing", Restore::Nothing),
+            ("never", Restore::Nothing),
+            ("", Restore::TabsAndOutput),
+        ] {
+            let given = Given(BTreeMap::from([(RESTORE, Value::Text(value.into()))]));
+            assert_eq!(Settings::read(&given).restore, restore, "{value}");
+        }
     }
 
     /// U30, AG-5: the environment of the shell is the person's to change, as its program and its arguments are.

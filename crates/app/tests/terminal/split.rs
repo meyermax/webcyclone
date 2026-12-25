@@ -330,7 +330,12 @@ fn u5_ui146_the_menus() {
     let menu = press_right(&mut rt, SCREEN);
     assert_eq!(given(&menu), [&of_the_screen[..], &split_of_one].concat());
     let menu = press_right(&mut rt, &tab_key(0));
-    let of_the_tab = ["terminal.new-tab", "terminal.close-tab", "-"];
+    let of_the_tab = [
+        "terminal.new-tab",
+        "terminal.rename-tab",
+        "terminal.close-tab",
+        "-",
+    ];
     assert_eq!(given(&menu), [&of_the_tab[..], &split_of_one].concat());
 
     split(&mut rt, SPLIT_RIGHT);
