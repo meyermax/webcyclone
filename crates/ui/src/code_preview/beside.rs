@@ -17,7 +17,8 @@ use crate::{
     editor::{
         bookmarks::{self, plugin::WINDOW as BOOKMARKS},
         find::view::{keys_of, picture_button},
-        language::windows::FIND_WINDOW,
+        language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
+        problems,
         todo::{self, plugin::WINDOW as TODO},
     },
     find_window, icons,
@@ -51,13 +52,21 @@ pub struct List {
 }
 
 /// The lists that have the code beside them. Another one is a line here, and its window in the condition of [`SHOW`].
-pub static LISTS: [List; 3] = [
+pub static LISTS: [List; 4] = [
     List {
         window: FIND_WINDOW,
         key: "find-window-preview",
         mine: |s| s.beside.preview(FIND_WINDOW),
         place: find_window::selected_place,
         scrolls: true,
+    },
+    List {
+        window: PROBLEMS_WINDOW,
+        key: "problems-preview",
+        mine: |s| s.beside.preview(PROBLEMS_WINDOW),
+        place: problems::selected_place,
+        // The same as of TODO: a setting, and the tab of the preview.
+        scrolls: false,
     },
     List {
         window: BOOKMARKS,

@@ -129,21 +129,27 @@ impl Lsp {
             return;
         };
         let items = answer["items"].as_array().cloned().unwrap_or_default();
-        let diagnostics: Vec<Diagnostic> = {
+        let mut diagnostics: Vec<Diagnostic> = {
             let mut state = self.state();
-            let converted = items.iter().filter_map(|item| diagnostic(&state, item));
-            let converted = converted.collect();
+            let converted = self.converted(&state, &items);
             state
                 .diagnostics
                 .insert(path.clone(), (document.version, items));
             converted
         };
+        diagnostics.extend(self.own_of(&path, document.version));
         let _ = self.host.diagnostics.publish(
             self.ids.provider.clone(),
             path,
             Some(document.version),
             diagnostics,
         );
+    }
+
+    /// What the server said, as the editor hears it.
+    pub(crate) fn converted(&self, state: &crate::State, items: &[Value]) -> Vec<Diagnostic> {
+        let found = items.iter().filter_map(|item| diagnostic(state, item));
+        found.collect()
     }
 
     /// What a server that says them itself says about a document (`textDocument/publishDiagnostics`, a
@@ -182,10 +188,22 @@ impl Lsp {
             .publish(provider, path, Some(version), diagnostics);
     }
 
-    /// A closed document has no diagnostics of the plugin.
+    /// A closed document has no diagnostics of the plugin but the errors of the project, once it was checked.
     pub(crate) fn forget_diagnostics(&self, path: &str) {
-        let had = self.state().diagnostics.remove(path).is_some();
-        if had {
+        self.forget_own(path);
+        let had = {
+            let mut state = self.state();
+            let said = state.diagnostics.remove(path);
+            said.map(|(_, items)| {
+                let found = items.iter().filter_map(|item| diagnostic(&state, item));
+                found.collect::<Vec<_>>()
+            })
+        };
+        let Some(said) = had else {
+            self.text_saved(path);
+            return;
+        };
+        if !self.keep_errors(path, said) {
             let _ = self.host.diagnostics.publish(
                 self.ids.provider.clone(),
                 path.to_owned(),
@@ -243,7 +261,10 @@ fn diagnostic(state: &crate::State, item: &Value) -> Option<Diagnostic> {
 }
 
 /// Waits for the first of two futures; `None` when the second one ended first.
-async fn first<T>(wanted: impl Future<Output = T>, other: impl Future<Output = ()>) -> Option<T> {
+pub(crate) async fn first<T>(
+    wanted: impl Future<Output = T>,
+    other: impl Future<Output = ()>,
+) -> Option<T> {
     let mut wanted = pin!(wanted);
     let mut other = pin!(other);
     poll_fn(|cx| {

@@ -7,7 +7,7 @@
 | Точка расширения | Где |
 | --- | --- |
 | Команда в Find Action | `[[command]]` в `plugin.toml`, `commandHandler.run` в `src/main.ts` |
-| Сочетание клавиш Ctrl+Alt+H | `[[key-binding]]` |
+| Сочетание клавиш Ctrl+Alt+G | `[[key-binding]]` |
 | Пункт меню редактора (правая кнопка мыши) | `[[menu-item]]` с `menu = "editor"` |
 | Уведомление | `[[notification]]`, `notifications.show` |
 | Настройка плагина | `[[setting]]`, `settings.get` |
@@ -41,5 +41,5 @@ greeting = "Hello, %{name}! Greeting number %{count}."
 
 ## Попробовать
 
-Скопируйте папку в каталог плагинов (`plugin-sdk/README.md`, «Где лежат плагины») и нажмите Ctrl+Alt+H в окне проекта. Поменяйте в `src/main.ts` `name()` на `name().toUpperCase()` и сохраните — следующее приветствие будет «Hello, WORLD!».
+Скопируйте папку в каталог плагинов (`plugin-sdk/README.md`, «Где лежат плагины») и нажмите Ctrl+Alt+G в окне проекта. Поменяйте в `src/main.ts` `name()` на `name().toUpperCase()` и сохраните — следующее приветствие будет «Hello, WORLD!».
 

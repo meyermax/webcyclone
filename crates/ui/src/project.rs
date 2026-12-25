@@ -35,7 +35,7 @@ use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands}
 
 use crate::{
     commands::CommandRunner,
-    editor,
+    editor::{self, language::windows},
     messages::{MessageRequests, Messages, messages},
     navigation,
     program::{Joined, Parts, Program},
@@ -248,8 +248,13 @@ pub struct Requests {
 impl Project {
     /// The tabs in the title of a tool window with a tree, if it has some.
     pub(crate) fn tabs_of_tree(&self, window: &str) -> Option<Arc<dyn TabsOfTree>> {
-        (window == editor::todo::plugin::WINDOW)
-            .then(|| Arc::new(self.todo.clone()) as Arc<dyn TabsOfTree>)
+        use editor::language::hierarchy;
+        match window {
+            editor::todo::plugin::WINDOW => Some(Arc::new(self.todo.clone())),
+            hierarchy::WINDOW => Some(Arc::new(hierarchy::Tabs(self.language.shared()?))),
+            windows::PROBLEMS_WINDOW => Some(editor::problems::tabs(&self.language)),
+            _ => None,
+        }
     }
 
     /// Ends the tasks of the project and its programs, and writes the data of its plugins: the window has another project

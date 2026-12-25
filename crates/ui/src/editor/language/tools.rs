@@ -10,7 +10,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Answer, Calls, Request, Runtime,
     api::{
-        documents::{Document as Record, Documents as _},
+        documents::{Document as Record, DocumentEdits, Documents as _},
         errors::ApiError,
         languages::{
             CodeAction, CodeActionKind, Location, RenameAnswer, RenameCheck, RenameTarget, Target,
@@ -28,6 +28,7 @@ use super::{
 use crate::{
     editor::{
         plugin::OPEN_FILE,
+        problems::intentions::{self, Entry, FixAll, Preview},
         refactor::rename,
         source::{
             generate::{self, create::Create},
@@ -39,6 +40,8 @@ use crate::{
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
+/// What the window Hierarchy starts with (N28).
+pub(in crate::editor) mod hierarchy;
 /// Go to Related Symbol (N54).
 pub(in crate::editor) mod related;
 /// Go to Super Method (E15).
@@ -54,7 +57,7 @@ const STALE: &str = "documents.stale";
 /// What the tools show at the caret, and the question of the last one.
 #[derive(Default)]
 pub struct Tools {
-    pub(super) pick: Option<Pick>,
+    pub(in crate::editor) pick: Option<Pick>,
     pub(super) renaming: Option<Renaming>,
     pub(super) note: Option<String>,
     pub(super) asking: Option<Question>,
@@ -66,16 +69,26 @@ pub struct Pick {
     pub rows: Vec<(String, Option<String>)>,
     pub selected: usize,
     chosen: Chosen,
+    /// What the row that is chosen changes (N14).
+    pub(in crate::editor) preview: Option<Preview>,
 }
 
 impl Pick {
     /// The language providers whose words the rows are; the places are the program's.
     pub fn providers(&self) -> impl Iterator<Item = &str> {
-        let actions = match &self.chosen {
-            Chosen::Actions { actions, .. } => actions.as_slice(),
+        let entries = match &self.chosen {
+            Chosen::Actions { entries, .. } => entries.as_slice(),
             Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => &[],
         };
-        actions.iter().map(|action| action.provider.as_str())
+        entries.iter().filter_map(Entry::provider)
+    }
+
+    /// The action of a row, with the document it is about.
+    pub(in crate::editor) fn entry(&self, row: usize) -> Option<(&Record, &Entry)> {
+        match &self.chosen {
+            Chosen::Actions { record, entries } => Some((record, entries.get(row)?)),
+            Chosen::Places(_) | Chosen::Tests(_) | Chosen::Generated(_) => None,
+        }
     }
 }
 
@@ -85,12 +98,10 @@ enum Chosen {
     Tests(Vec<go_to_test::Row>),
     /// Of Generate (N51).
     Generated(Vec<generate::Item>),
-    /// Of all the providers, each with its own (PL-8).
+    /// Of all the providers, each with its own (PL-8), and the ones of the editor (N14, N15).
     Actions {
         record: Record,
-        actions: Vec<Answer<CodeAction>>,
-        /// Of an unknown name, behind them (N15).
-        created: Vec<Create>,
+        entries: Vec<Entry>,
     },
 }
 
@@ -120,6 +131,8 @@ pub(in crate::editor) enum Found {
         rows: Vec<(String, Option<String>)>,
     },
     Usages(Usages),
+    /// What a tree of the window Hierarchy is about.
+    Hierarchy(super::hierarchy::Opened),
     /// Where a name is declared and what implements it, for Quick Definition.
     Definitions(definition::Definitions),
     Rename {
@@ -131,8 +144,10 @@ pub(in crate::editor) enum Found {
     Actions {
         version: u32,
         record: Record,
+        range: Range,
         actions: Vec<Answer<CodeAction>>,
         created: Vec<Create>,
+        all: Option<FixAll>,
     },
     /// What was made of an unknown name, for the text in front (N15).
     Written(generate::create::Written),
@@ -331,21 +346,31 @@ async fn answered(
     title: &str,
     say: &Say<Said>,
 ) -> Result<Vec<Location>, ApiError> {
+    let answer = waited(services, request, title, say).await?;
+    Ok(answer.map(|answer| answer.value).unwrap_or_default())
+}
+
+/// The same for any question of a person.
+async fn waited<T>(
+    services: &Services,
+    request: Request<T>,
+    title: &str,
+    say: &Say<Said>,
+) -> Result<T, ApiError> {
     let mut request = std::pin::pin!(request);
     let early = futures_lite::future::or(async { Some(request.as_mut().await) }, async {
         services.runtime.timer(WAITING_NOTE_AFTER).await;
         None
     })
     .await;
-    let answer = match early {
+    match early {
         Some(answer) => answer,
         None => {
             let note = t!("editor.tools.waiting", what = title).into_owned();
             say.say(Said::Tool(Found::Waiting(note)));
             request.await
         }
-    };
-    Ok(answer?.map(|answer| answer.value).unwrap_or_default())
+    }
 }
 
 /// For the usages, the question of the declarations of the name: they are not among its usages (docs/decisions/0037),
@@ -598,24 +623,54 @@ pub(in crate::editor) fn close_rename(editor: &mut Editor) -> bool {
 
 // Code actions (NAV-4).
 
-/// Show Context Actions: what can be done at the caret, the fixes of what is wrong there first. With a `kind`
-/// (Optimize Imports) the action of that kind is made at once.
-pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActionKind>) {
+/// What the actions are asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::editor) enum Wanted {
+    /// The list to choose from.
+    List,
+    /// The first quick fix is made at once (N13).
+    FirstFix,
+    /// The action of this kind is made at once.
+    Kind(CodeActionKind),
+}
+
+/// Show Context Actions: what can be done at the caret, the fixes of what is wrong there first.
+pub(in crate::editor) fn show_actions(editor: &mut Editor) {
+    let Some(tab) = editor.front() else {
+        return;
+    };
+    let (anchor, focus) = (tab.edit.anchor, tab.edit.focus);
+    let position = |offset| text::position(&tab.snapshot, offset);
+    let range = Range::new(position(anchor.min(focus)), position(anchor.max(focus)));
+    ask_actions(editor, Wanted::List, range);
+}
+
+/// Optimize Imports: of the whole file.
+pub(super) fn optimize_imports(editor: &mut Editor) {
+    let kind = Wanted::Kind(CodeActionKind::OrganizeImports);
+    ask_actions(editor, kind, Range::at(Position::new(0, 0)));
+}
+
+/// Asks what can be done about a range of the document in front.
+pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range: Range) {
     let Some((services, asked)) = asked(editor) else {
         return;
     };
-    let range = match (kind, editor.front()) {
-        (None, Some(tab)) => {
-            let (anchor, focus) = (tab.edit.anchor, tab.edit.focus);
-            let position = |offset| text::position(&tab.snapshot, offset);
-            Range::new(position(anchor.min(focus)), position(anchor.max(focus)))
-        }
-        _ => Range::at(Position::new(0, 0)),
+    let kind = match wanted {
+        Wanted::Kind(kind) => Some(kind),
+        Wanted::List | Wanted::FirstFix => None,
     };
     let request = services.calls.code_actions(&asked.record, range, kind);
-    let unknown = kind
-        .is_none()
+    // A name nothing declares is looked for at the caret, and the window Problems may ask about another place.
+    let caret = editor
+        .front()
+        .map(|tab| text::position(&tab.snapshot, tab.edit.focus));
+    let is_here = caret.is_some_and(|caret| range.start <= caret && caret <= range.end);
+    let unknown = (wanted == Wanted::List && is_here)
         .then(|| generate::create::unknown(editor))
+        .flatten();
+    let such = (wanted == Wanted::List)
+        .then(|| intentions::such_places(editor, range))
         .flatten();
     ask(editor, move |_| async move {
         let version = asked.record.version;
@@ -627,32 +682,50 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
             Ok(request) => request.await,
             Err(error) => Err(error),
         };
+        let answer = answer.map(|mut actions| {
+            if wanted == Wanted::FirstFix {
+                actions.retain(|action| action.value.kind == CodeActionKind::QuickFix);
+            }
+            actions
+        });
         let text = match answer {
-            // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
-            Ok(mut actions) if !actions.is_empty() || !created.is_empty() => {
-                if kind.is_some() {
-                    let nothing = t!("editor.tools.imports_in_order").into_owned();
-                    let action = actions.swap_remove(0);
-                    return made(&services, action, &asked.record, Some(nothing)).await;
-                }
+            // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`). The editor may have
+            // more to offer than none.
+            Ok(actions) if wanted == Wanted::List => {
+                let (calls, record) = (&services.calls, asked.record);
+                let all = match such {
+                    Some(places) => intentions::fix_all(calls, &record, &actions, places).await,
+                    None => None,
+                };
                 return Found::Actions {
                     version,
-                    record: asked.record,
+                    record,
+                    range,
                     actions,
                     created,
+                    all,
                 };
             }
             Err(_) if !created.is_empty() => {
                 return Found::Actions {
                     version,
                     record: asked.record,
+                    range,
                     actions: Vec::new(),
                     created,
+                    all: None,
                 };
             }
-            Ok(_) => match kind {
-                Some(_) => t!("editor.tools.imports_in_order").into_owned(),
-                None => t!("editor.tools.no_actions").into_owned(),
+            Ok(mut actions) if !actions.is_empty() => {
+                let in_order = || t!("editor.tools.imports_in_order").into_owned();
+                let nothing = kind.map(|_| in_order());
+                let action = actions.swap_remove(0);
+                return made(&services, action, &asked.record, nothing).await;
+            }
+            Ok(_) => match wanted {
+                Wanted::Kind(_) => t!("editor.tools.imports_in_order").into_owned(),
+                Wanted::FirstFix => t!("editor.problems.no_fix").into_owned(),
+                Wanted::List => t!("editor.tools.no_actions").into_owned(),
             },
             Err(error) => {
                 let tool = match kind {
@@ -669,7 +742,6 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, kind: Option<CodeActio
     });
 }
 
-/// The edits of the action, of the provider that gave it, in one step of undo for all the files (PL-7).
 /// The action of the whole file with this name, made at once: the contract of the plugins has one kind for all of them but
 /// Optimize Imports (docs/decisions/0183).
 pub(in crate::editor) fn make_of_the_file(editor: &mut Editor, tool: String, title: &'static str) {
@@ -715,20 +787,25 @@ async fn made(
     let request = services
         .calls
         .resolve_code_action(&provider, record, &value.data);
-    let applied = match request {
-        Ok(request) => match request.await {
-            Ok(edits) => {
-                let is_nothing = edits.iter().all(|file| file.edits.is_empty());
-                if let (true, Some(text)) = (is_nothing, nothing) {
-                    return Found::Note {
-                        version: Some(record.version),
-                        text,
-                    };
-                }
-                services.shared.documents.apply(edits).await
-            }
-            Err(error) => Err(error),
-        },
+    let edits = match request {
+        Ok(request) => request.await,
+        Err(error) => Err(error),
+    };
+    if let (Ok(edits), Some(text)) = (&edits, nothing)
+        && edits.iter().all(|file| file.edits.is_empty())
+    {
+        return Found::Note {
+            version: Some(record.version),
+            text,
+        };
+    }
+    changed(services, edits).await
+}
+
+/// Makes the edits of an action, all of them or none.
+async fn changed(services: &Services, edits: Result<Vec<DocumentEdits>, ApiError>) -> Found {
+    let applied = match edits {
+        Ok(edits) => services.shared.documents.apply(edits).await,
         Err(error) => Err(error),
     };
     let text = match applied {
@@ -748,10 +825,38 @@ pub(in crate::editor) fn make_action(
     record: Record,
     action: Answer<CodeAction>,
 ) {
-    if let Some(services) = services(editor) {
-        ask(editor, move |_| async move {
+    make_entry(editor, record, Entry::Action(action));
+}
+
+/// Makes what a row of the list says.
+fn make_entry(editor: &mut Editor, record: Record, entry: Entry) {
+    let Some(services) = services(editor) else {
+        return;
+    };
+    match entry {
+        Entry::Action(action) => ask(editor, move |_| async move {
             made(&services, action, &record, None).await
-        });
+        }),
+        Entry::FixAll(all) => ask(editor, move |_| async move {
+            made_for_all(&services, all, &record).await
+        }),
+        Entry::Edits { edits, .. } => ask(editor, move |_| async move {
+            changed(&services, Ok(edits)).await
+        }),
+        Entry::Create(create) => generate::create::create(editor, create),
+    }
+}
+
+/// One fix for all such problems of the file, in one step of undo; what it could not fix is said (N14).
+async fn made_for_all(services: &Services, all: FixAll, record: &Record) -> Found {
+    let (edits, fixed) = intentions::edits_of_all(&services.calls, record, &all).await;
+    let count = all.places.len();
+    match changed(services, Ok(edits)).await {
+        Found::Made if fixed < count => Found::Note {
+            version: None,
+            text: t!("editor.problems.fixed", fixed = fixed, count = count).into_owned(),
+        },
+        found => found,
     }
 }
 
@@ -771,9 +876,9 @@ pub(in crate::editor) fn list_actions(
         selected: 0,
         chosen: Chosen::Actions {
             record,
-            actions,
-            created: Vec::new(),
+            entries: actions.into_iter().map(Entry::Action).collect(),
         },
+        preview: None,
     });
 }
 
@@ -790,6 +895,7 @@ pub(in crate::editor) fn list_generated(
         rows: rows.into_iter().map(|row| (row, None)).collect(),
         selected: 0,
         chosen: Chosen::Generated(items),
+        preview: None,
     });
     editor.touched();
 }
@@ -827,16 +933,10 @@ pub(super) fn choose(editor: &mut Editor) -> bool {
         }
         Chosen::Actions {
             record,
-            mut actions,
-            mut created,
+            mut entries,
         } => {
-            let behind = pick.selected.checked_sub(actions.len());
-            match behind {
-                None => make_action(editor, record, actions.swap_remove(pick.selected)),
-                Some(at) if at < created.len() => {
-                    generate::create::create(editor, created.swap_remove(at));
-                }
-                Some(_) => {}
+            if pick.selected < entries.len() {
+                make_entry(editor, record, entries.swap_remove(pick.selected));
             }
         }
     }
@@ -947,6 +1047,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                 rows,
                 selected: 0,
                 chosen: Chosen::Places(places),
+                preview: None,
             });
         }
         Found::Tests { version, tests } => {
@@ -959,8 +1060,13 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
                     rows,
                     selected: 0,
                     chosen: Chosen::Tests(chosen),
+                    preview: None,
                 });
             }
+        }
+        Found::Hierarchy(opened) => {
+            tools.note = None;
+            super::hierarchy::heard(&mut editor.parts.code_view.hierarchy, opened);
         }
         Found::Written(written) => {
             tools.note = None;
@@ -1012,25 +1118,27 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
         Found::Actions {
             version,
             record,
+            range,
             actions,
             created,
+            all,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let titles = actions.iter().map(|action| &action.value.title);
-            let titles = titles.chain(created.iter().map(|create| &create.title));
-            let rows = titles.map(|title| (title.clone(), None)).collect();
-            tools.pick = Some(Pick {
+            let entries = intentions::entries(editor, actions, created, all, range);
+            if entries.is_empty() {
+                say(editor, t!("editor.tools.no_actions").into_owned());
+                return true;
+            }
+            let rows = entries.iter().map(|entry| (entry.title(), None)).collect();
+            editor.language.tools.pick = Some(Pick {
                 title: t!("editor.tools.actions").into_owned(),
                 rows,
                 selected: 0,
-                chosen: Chosen::Actions {
-                    record,
-                    actions,
-                    created,
-                },
+                chosen: Chosen::Actions { record, entries },
+                preview: None,
             });
         }
         Found::Made => {

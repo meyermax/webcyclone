@@ -178,6 +178,13 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         }
         "editor.keep-spaces-at-caret" => t!("settings_names.editor_keep_spaces_at_caret"),
         "editor.final-newline" => t!("settings_names.editor_final_newline"),
+        "editor.hierarchy-scope" => t!("settings_names.editor_hierarchy_scope"),
+        "editor.hierarchy-sort-alphabetically" => {
+            t!("settings_names.editor_hierarchy_sort_alphabetically")
+        }
+        "editor.hierarchy-autoscroll-to-source" => {
+            t!("settings_names.editor_hierarchy_autoscroll_to_source")
+        }
         "navigation.structure-sort-by-visibility" => {
             t!("settings_names.navigation_structure_sort_by_visibility")
         }
@@ -232,6 +239,7 @@ const CLEAR: &[&str] = &[
     "editor.optimize-imports-on-save",
     "editor.remove-trailing-blank-lines",
     "editor.final-newline",
+    "editor.hierarchy-sort-alphabetically",
     "navigation.structure-sort-alphabetically",
     "navigation.structure-fields",
     "navigation.file-structure-sort-alphabetically",

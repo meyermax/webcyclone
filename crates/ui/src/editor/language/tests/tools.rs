@@ -886,7 +886,7 @@ fn rs1_nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action() {
     press_keys(&mut rt, "alt-enter");
     answered(&mut rt);
     assert_eq!(
-        language.asked()[0],
+        language.asked_for_actions()[0],
         format!("code-actions {FILE} 1:6-1:6 None")
     );
     assert_eq!(pick(&rt), ["> Add import", "Extract to function"]);
