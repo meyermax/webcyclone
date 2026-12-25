@@ -11,7 +11,7 @@ use webcyclone_ui::{
     testing::{click, element, open_file, settle, wait_until},
 };
 
-use crate::kit::{FILE, HEAD, git, repository, window, write};
+use crate::git_views::kit::{FILE, HEAD, git, repository, window, write};
 
 /// The second line changed, a line added after the fifth one.
 fn text() -> String {
@@ -82,8 +82,8 @@ fn rs2_git1_git3_show_diff_of_the_panel_opens_the_difference_at_the_change() {
     wait_until(&mut rt, "the tab of the difference", |s| {
         s.editor.front_view().is_some()
     });
-    crate::diff::wait_for_differences(&mut rt, 2);
-    crate::kit::execute(&mut rt, "git.diff-jump-to-source", Vec::new());
+    crate::git_views::diff::wait_for_differences(&mut rt, 2);
+    crate::git_views::kit::execute(&mut rt, "git.diff-jump-to-source", Vec::new());
     wait_until(&mut rt, "the line of the change", |s| {
         let front = s.editor.front();
         front.is_some_and(|tab| tab.name == FILE && tab.caret_line == 5)

@@ -19,7 +19,7 @@ use webcyclone_ui::{
     testing::{TestProject, headless, settle, until_open, wait_until},
 };
 
-use crate::support;
+use crate::git_views::support;
 
 pub const FILE: &str = "src/main.ts";
 pub const OTHER_FILE: &str = "src/other.ts";

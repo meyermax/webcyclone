@@ -10,7 +10,7 @@ use webcyclone_ui::{
     tool_windows::row_key,
 };
 
-use crate::{
+use crate::git_views::{
     diff::{differences, wait_for_differences},
     kit::{answer, dialog, document, execute, has, lines, wait_for, window, words},
     support,

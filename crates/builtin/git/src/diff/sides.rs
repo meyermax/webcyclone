@@ -28,7 +28,7 @@ use super::{
 use crate::{
     Git, base,
     repository::{Opened, Read, ReadError},
-    review::{Place, said},
+    review::{Place, ReviewState, detail::Say, lines::Talk, said, server::Trouble},
     worker,
 };
 
@@ -120,6 +120,15 @@ impl DiffSource for GitSource {
 
     fn open_one(&self, key: &DiffKey) -> Result<(), ApiError> {
         self.0.open_diff(key, true)
+    }
+
+    fn reviews(&self) -> Option<Arc<ReviewState>> {
+        Some(self.0.reviews.clone())
+    }
+
+    fn say(&self, talk: &Talk, say: Say) -> BoxFuture<'static, Result<(), Trouble>> {
+        let (git, talk) = (self.0.clone(), talk.clone());
+        Box::pin(async move { git.say_at_a_line(talk, say).await })
     }
 
     fn annotated(&self) -> bool {

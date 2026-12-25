@@ -4,7 +4,8 @@
 //!   why it refuses; `gitlab`: what GitLab says and how; [`model`]: the same for both hostings.
 //! - [`accounts`]: who the person is on which server; the tokens are in the keychain. `seen`: what is new to the person.
 //! - [`ReviewSource`]: what the view reads through: the plugin, or a source of a test.
-//! - [`ReviewState`]: what the commands and the lists of the filters tell the view.
+//! - [`ReviewState`]: what the commands and the lists of the filters tell the view; [`lines`]: what is said at the lines of
+//!   a review, for the tabs of its differences.
 //! - [`commands`]: the commands of the window.
 //!
 //! Nothing is asked over the network before the person shows the window and is logged in to the server of the project, and
@@ -21,6 +22,7 @@ mod either;
 mod github;
 mod gitlab;
 pub mod http;
+pub mod lines;
 pub mod model;
 mod seen;
 pub mod server;
@@ -38,6 +40,7 @@ use webcyclone_plugin_api::{BoxFuture, hosting::Kind, texts::Message};
 use accounts::Account;
 use create::{Beginning, NewReview};
 use detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions};
+use lines::Talk;
 use model::{Filter, Mine, Page, Person, Review, Stage, Time};
 use server::Trouble;
 
@@ -226,6 +229,8 @@ struct Inner {
     changed: (u64, u64),
     /// The files that the last differences were opened from, by the two commits of each.
     files: Vec<(Between, Vec<DiffKey>)>,
+    /// What was said at the lines of the last reviews (G29).
+    talks: Vec<Arc<Talk>>,
     selected: Option<Selected>,
     /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,
@@ -386,6 +391,26 @@ impl ReviewState {
         let mut lists = inner.files.iter();
         let found = lists.find(|((old, new), _)| *old == key.old && *new == key.new);
         found.map(|(_, files)| files.clone())
+    }
+
+    /// What the server said last at the lines of a review; the tabs of its differences hear of it when it is new.
+    pub(crate) fn keep_talk(&self, talk: Talk) {
+        if self.lock().talks.iter().any(|known| **known == talk) {
+            return;
+        }
+        self.change(|inner, _| {
+            let is_another =
+                |known: &Arc<Talk>| known.number != talk.number || known.project != talk.project;
+            inner.talks.retain(is_another);
+            inner.talks.insert(0, Arc::new(talk));
+            inner.talks.truncate(LISTS);
+        });
+    }
+
+    /// What is said at the lines of a difference; `None`: it is of no review, or nobody has read what is said there.
+    pub fn talk_of(&self, key: &DiffKey) -> Option<Arc<Talk>> {
+        let inner = self.lock();
+        inner.talks.iter().find(|talk| talk.is_about(key)).cloned()
     }
 
     /// The view says which row is selected.

@@ -1227,7 +1227,7 @@ fn u35_a_row_opens_outside() {
 #[cfg(feature = "builtin-terminal")]
 #[test]
 fn rs13_ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row() {
-    use crate::played::{played, terminal_with_played_shells};
+    use crate::tool_windows::played::{played, terminal_with_played_shells};
     let project = TestProject::new().with_plugins(
         webcyclone_app::register_builtin_plugins,
         terminal_with_played_shells,

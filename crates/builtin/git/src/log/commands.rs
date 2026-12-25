@@ -411,6 +411,12 @@ fn is_of_the_view(command: &str) -> bool {
 }
 
 impl Git {
+    /// Selects a commit in the log and shows the window with the focus.
+    pub(crate) fn show_in_the_log(&self, revision: &str) -> Result<(), ApiError> {
+        self.log.select(revision.to_owned());
+        self.host.tool_windows.show(WINDOW.into(), true)
+    }
+
     /// Runs a command of the window Git; `None` when it is not one.
     pub(crate) async fn log_command(
         &self,
@@ -425,15 +431,13 @@ impl Git {
                 windows.show(WINDOW.into(), false)
             }
             SHOW_COMMIT => {
-                let revision = text(arguments, "revision").unwrap_or_default();
                 // The commit of an annotation is one of the repository of the file (G51).
                 match self.work_with_the_one_of(&text(arguments, "path").unwrap_or_default()) {
                     Ok(true) => {}
                     Ok(false) => return Some(Ok(())),
                     Err(error) => return Some(Err(error)),
                 }
-                self.log.select(revision);
-                windows.show(WINDOW.into(), true)
+                self.show_in_the_log(&text(arguments, "revision").unwrap_or_default())
             }
             FILTER_BRANCH => {
                 let branch = text(arguments, "branch").filter(|branch| !branch.is_empty());
