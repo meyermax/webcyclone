@@ -117,7 +117,8 @@ pub(super) fn is_command(command: &str) -> bool {
     COMMANDS.iter().any(|(id, _)| *id == command)
 }
 
-/// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`].
+/// Runs a command of the language on the document in front. `false`: not one of [`COMMANDS`], or Show Usages, which has
+/// a list of its own (`crate::show_usages`, the part `find`).
 pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
     if !is_command(command) {
         return false;
@@ -135,7 +136,8 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         GO_TO_IMPLEMENTATION => tools::go_to(editor, Target::Implementation),
         GO_TO_TYPE_DECLARATION => tools::go_to(editor, Target::TypeDefinition),
         FIND_USAGES => tools::find_usages(editor),
-        SHOW_USAGES => tools::go_to(editor, Target::Usages),
+        // The part `find` does it, after this (`crate::show_usages`).
+        SHOW_USAGES => return false,
         RENAME => tools::start_rename(editor),
         // The hint over an unknown name has the same keys (N24).
         SHOW_INTENTIONS if source::imports::take(editor) => {}
@@ -1395,7 +1397,7 @@ fn here_version(editor: &Editor) -> Option<u32> {
 }
 
 /// The bytes where the word at the caret starts and ends.
-pub(super) fn word_start(text: &str, caret: usize) -> usize {
+pub(crate) fn word_start(text: &str, caret: usize) -> usize {
     let before = text[..caret].chars().rev();
     let length: usize = before
         .take_while(|character| is_part_of_a_name(*character))
@@ -1404,7 +1406,7 @@ pub(super) fn word_start(text: &str, caret: usize) -> usize {
     caret - length
 }
 
-pub(super) fn word_end(text: &str, caret: usize) -> usize {
+pub(crate) fn word_end(text: &str, caret: usize) -> usize {
     let after = text[caret..].chars();
     let length: usize = after
         .take_while(|character| is_part_of_a_name(*character))

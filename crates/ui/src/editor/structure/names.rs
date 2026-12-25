@@ -274,7 +274,7 @@ impl Structure {
     }
 
     /// Whether a name gets a value at a place.
-    fn is_written(&self, text: &str, name: &Range<usize>) -> bool {
+    pub fn is_written(&self, text: &str, name: &Range<usize>) -> bool {
         if self.is_declared_at(text, name) {
             return true;
         }

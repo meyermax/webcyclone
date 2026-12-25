@@ -252,10 +252,16 @@ impl Wanted {
     }
 }
 
+/// Whether a match is not a part of a longer word: a side of it that is a sign, such as the dot of `.name`, may stand
+/// right after a word. The search in the project has the same rule (`crates/builtin/search/src/text.rs`).
 fn is_whole_word(text: &str, range: &Range<usize>) -> bool {
+    let found = &text[range.clone()];
+    let ends = |inside: Option<char>, outside: Option<char>| {
+        !inside.is_none_or(is_part_of_a_name) || !outside.is_some_and(is_part_of_a_name)
+    };
     let before = text[..range.start].chars().next_back();
     let after = text[range.end..].chars().next();
-    !before.is_some_and(is_part_of_a_name) && !after.is_some_and(is_part_of_a_name)
+    ends(found.chars().next(), before) && ends(found.chars().next_back(), after)
 }
 
 /// The number of the match at or after `offset`, from the first one again after the last.
@@ -454,6 +460,9 @@ mod tests {
             found(&Query::exact("цена", true), "цена ценам цена-x"),
             ["цена", "цена"]
         );
+        // A sign at the end of the match is no part of a word: what stands beside it does not matter.
+        let member = Query::exact(".name", true);
+        assert_eq!(found(&member, "a.name a.names .name"), [".name", ".name"]);
     }
 
     /// ED-3: a text is matched as it is, over the ends of lines too; a query of nothing finds nothing.

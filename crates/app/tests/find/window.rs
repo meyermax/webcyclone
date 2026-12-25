@@ -39,7 +39,7 @@ fn middle([x, y, width, height]: [f32; 4]) -> (f32, f32) {
 }
 
 /// Drags with the left button.
-fn drag(rt: &mut Runtime<State>, (x, y): (f32, f32), (dx, dy): (f32, f32)) {
+pub(super) fn drag(rt: &mut Runtime<State>, (x, y): (f32, f32), (dx, dy): (f32, f32)) {
     rt.pointer_down(x, y);
     rt.frame(1. / 60.);
     for step in 1..=4 {
@@ -353,7 +353,7 @@ fn n9_ui21_open_in_find_window_shows_the_lines_by_files() {
     }
     settle(&mut window.rt, 5);
     let chosen = window.rt.state.tool_windows.selected_element(FIND_WINDOW);
-    assert_eq!(chosen.as_deref(), Some("usage:0"));
+    assert_eq!(chosen.as_deref(), Some("1/usage:0"));
     press_keys(&mut window.rt, "down enter");
     wait_until(&mut window.rt, "the line", |s| {
         place(s) == Some(("docs/guide.md".into(), 3, 0))
@@ -432,8 +432,10 @@ fn n9_the_command_takes_a_directory() {
     window.write("needle");
     assert_eq!(window.lines(), NEEDLES[..2]);
     window.execute(FIND_IN_FILES, vec![Argument::new("directory", "")]);
+    wait_until(&mut window.rt, "the whole project", |s| {
+        s.find_in_files.scope == Scope::Project
+    });
     window.ended();
-    assert_eq!(window.dialog().scope, Scope::Project);
     assert_eq!(window.lines(), NEEDLES);
 }
 
