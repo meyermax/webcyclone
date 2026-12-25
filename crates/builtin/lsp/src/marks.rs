@@ -976,7 +976,11 @@ mod tests {
             ..Modifiers::default()
         };
         assert_eq!(of((0, 0), (0, 22)), only(true, false, false));
-        assert_eq!(of((1, 2), (1, 21)), only(true, false, false));
+        let run = Modifiers {
+            is_protected: true,
+            ..only(true, false, false)
+        };
+        assert_eq!(of((1, 2), (1, 21)), run);
         assert_eq!(of((2, 2), (2, 2)), Modifiers::default());
         // A decorator is no modifier, also with the name of one.
         assert_eq!(of((3, 2), (3, 12)), Modifiers::default());
