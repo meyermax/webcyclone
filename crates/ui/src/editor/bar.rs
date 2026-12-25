@@ -265,6 +265,11 @@ fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool, is_preview: bool) 
     if tab.is_deleted() {
         name = name.strike(0, title.len(), None);
     }
+    // As in the tree (U37).
+    let has_errors = s.tool_windows.has_errors(&tab.name);
+    if has_errors {
+        name = crate::tool_windows::errors::marked(name, title.len(), look);
+    }
     let picture = icons::file_picture(tab.title());
     let element = tab_element(s, tab.id, picture, &whole, tab.name.clone(), name, in_front)
         .help(home_relative(&tab.file));
@@ -274,11 +279,14 @@ fn tab_of(s: &State, tab: &Tab, folder: &str, in_front: bool, is_preview: bool) 
         Some(color) => element.fill(color),
         None => element,
     };
-    if tab.is_modified() {
-        return element.a11y_value(t!("editor.modified").into_owned());
+    let state = match tab.is_modified() {
+        true => Some(t!("editor.modified")),
+        false => is_preview.then(|| t!("editor.tab.preview")),
+    };
+    let errors = has_errors.then(|| t!("tool_windows.has_errors"));
+    let said: Vec<_> = state.into_iter().chain(errors).collect();
+    match said.is_empty() {
+        true => element,
+        false => element.a11y_value(said.join(", ")),
     }
-    if is_preview {
-        return element.a11y_value(t!("editor.tab.preview").into_owned());
-    }
-    element
 }

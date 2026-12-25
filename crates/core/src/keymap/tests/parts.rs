@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 15] = [
+pub(super) const PARTS: [Part; 16] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES, SCRATCHES,
+    SOURCE, RECENT, SCHEMES, ROWS, SCRATCHES,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -38,6 +38,25 @@ pub(super) const CLASHES: [Clashes; 13] = [
     SOURCE_CLASHES,
     RECENT_CLASHES,
 ];
+
+/// The trees and the lists of the tool windows (U6, U9, U35, docs/decisions/0189).
+const ROWS: Part = Part {
+    commands: &[
+        "editor.new-in-project",
+        "editor.open-file-path",
+        "editor.speed-search",
+    ],
+    macos: &[
+        "alt-cmd-f12 editor.open-file-path",
+        "cmd-n editor.new-in-project",
+        "cmd-f editor.speed-search",
+    ],
+    windows_linux: &[
+        "ctrl-alt-f12 editor.open-file-path",
+        "alt-insert editor.new-in-project",
+        "ctrl-f editor.speed-search",
+    ],
+};
 
 /// The schemes and the zoom of the window (U43, docs/decisions/0192).
 const SCHEMES: Part = Part {

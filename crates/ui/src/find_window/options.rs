@@ -85,11 +85,12 @@ impl Files {
             Self::Set(FileSet::Changed) => within::changed(s).into_iter().collect(),
             _ => HashSet::new(),
         };
+        let tests = s.tool_windows.marks().tests().clone();
         move |path| match self {
             Self::Project => !is_of_a_library(path),
             Self::Set(FileSet::Everything | FileSet::Named) => true,
-            Self::Set(FileSet::Production) => !is_of_a_library(path) && !within::is_of_tests(path),
-            Self::Set(FileSet::Tests) => !is_of_a_library(path) && within::is_of_tests(path),
+            Self::Set(FileSet::Production) => !is_of_a_library(path) && !tests.have(path),
+            Self::Set(FileSet::Tests) => !is_of_a_library(path) && tests.have(path),
             Self::Set(FileSet::Current) => path == current,
             Self::Set(FileSet::Open | FileSet::Changed) => named.contains(path),
         }

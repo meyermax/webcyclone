@@ -1,7 +1,15 @@
 //! N35: a query of several lines, what of a text counts, and where the search looks: a package, a directory without the
 //! ones below it, a set of files, the libraries.
 
-use webcyclone_core::api::vcs::{FileState, FileStatus};
+use std::time::Instant;
+
+use webcyclone_core::{
+    SettingsLayer,
+    api::{
+        values::Value,
+        vcs::{FileState, FileStatus},
+    },
+};
 use webcyclone_ui::{
     editor::{find::history::row_key, language::windows::FIND_WINDOW},
     find_in_files::{
@@ -9,7 +17,7 @@ use webcyclone_ui::{
         MASK_FIELD, MASK_ON, NEW_LINE, QUERY, SUBDIRECTORIES,
         within::{Context, FileSet},
     },
-    testing::{open_file, press_keys, select, settle, type_text, wait_until},
+    testing::{WAIT, open_file, press_keys, select, settle, type_text, wait_until},
 };
 
 use super::{NEEDLES, Window, searching, window, window_of};
@@ -62,6 +70,34 @@ impl Window {
             .collect();
         files.dedup();
         files
+    }
+
+    /// Lines of a setting, as a person writes them.
+    fn set(&mut self, key: &str, lines: &[&str]) {
+        let project = self.rt.state.project.as_ref().expect("the project");
+        let lines = lines.iter().map(|line| (*line).to_owned()).collect();
+        let layer = SettingsLayer::User;
+        let set = project.settings.set(layer, key, Value::Texts(lines));
+        set.expect("the setting is known").detach();
+        settle(&mut self.rt, 2);
+    }
+
+    /// Looks for the needle until it is in these files only: the list of the files is made anew in the background.
+    fn until_files(&mut self, expected: &[&str]) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            for query in ["nothing has this", "needle"] {
+                self.click(QUERY);
+                press_keys(&mut self.rt, "cmd-a");
+                self.write(query);
+            }
+            let mut files = self.files();
+            files.sort_unstable();
+            if files == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{files:?}");
+        }
     }
 
     fn look_in(&mut self, directory: &str) {
@@ -348,6 +384,28 @@ fn n35_directories_and_libraries() {
     let own = "packages/shop/node_modules/own/index.js";
     assert_eq!(libraries, [library[0], library[1], own]);
     assert!(!files.iter().any(|file| file.contains("node_modules")));
+}
+
+/// U36: what the person excludes is not looked through, be it a directory or a mask, until it is taken back. The files of a
+/// directory that is marked as one of tests are tests whatever they are called.
+#[test]
+fn u36_excluded_directories_are_not_searched_and_marked_ones_have_tests() {
+    let mut window = window_with_a_package();
+    window.open();
+    let (menu, long) = ("src/components/MainMenu.tsx", "src/long.ts");
+    let test = "src/__tests__/main.ts";
+    window.set("search.excluded", &["/packages/", "*.md"]);
+    window.until_files(&[test, menu, long, MAIN]);
+    window.set("search.excluded", &[]);
+    let spec = "packages/shop/src/shop.spec.ts";
+    window.until_files(&[GUIDE, spec, SHOP, test, menu, long, MAIN]);
+
+    window.set("editor.test-directories", &["src/components"]);
+    window.click(IN_FILE_SET);
+    window.look_among(FileSet::Tests);
+    window.until_files(&[spec, test, menu]);
+    window.look_among(FileSet::Production);
+    window.until_files(&[GUIDE, SHOP, long, MAIN]);
 }
 
 /// N35: the scope and the filter of a tab of the tool window Find are in the window again from its settings.

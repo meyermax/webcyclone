@@ -3,7 +3,7 @@
 //! sifted out of their answer on the threads of the core ([`Filter`]): the matches that are not in the comments or in the
 //! strings, the files of a set that the masks of the person do not have.
 
-use std::{collections::VecDeque, ops::Range, sync::LazyLock};
+use std::{collections::VecDeque, ops::Range};
 
 use regex::{Regex, RegexBuilder};
 use rust_i18n::t;
@@ -125,10 +125,36 @@ const TESTS: [&str; 2] = [
     "__tests__/",
 ];
 
-/// Whether a file is one of tests, by its name or its directory.
-pub fn is_of_tests(path: &str) -> bool {
-    static MASKS: LazyLock<Option<Masks>> = LazyLock::new(|| Masks::of(&TESTS.map(str::to_owned)));
-    MASKS.as_ref().is_some_and(|masks| masks.has(path))
+/// Which files are tests: by their names and their directory, and what is in the directories that the person marked so
+/// (U36, docs/decisions/0189).
+#[derive(Debug)]
+pub struct Tests {
+    lines: Vec<String>,
+    masks: Option<Masks>,
+}
+
+impl Default for Tests {
+    fn default() -> Self {
+        Self::with(&[])
+    }
+}
+
+impl Tests {
+    pub fn with(directories: &[String]) -> Self {
+        let marked = directories.iter().filter_map(|directory| {
+            let directory = directory.trim().trim_matches('/');
+            (!directory.is_empty()).then(|| format!("/{}/", escaped(directory)))
+        });
+        let lines: Vec<String> = TESTS.map(str::to_owned).into_iter().chain(marked).collect();
+        Self {
+            masks: Masks::of(&lines),
+            lines,
+        }
+    }
+
+    pub fn have(&self, path: &str) -> bool {
+        self.masks.as_ref().is_some_and(|masks| masks.has(path))
+    }
 }
 
 /// The directory that stands for the libraries of all the packages in a question to the sources.
@@ -237,10 +263,15 @@ impl Plan {
             }
             Area::Set(FileSet::Production, _) => {
                 let mut options = options.clone();
-                options.files.extend(TESTS.map(|mask| format!("!{mask}")));
+                let tests = s.tool_windows.marks().tests();
+                let without = tests.lines.iter().map(|mask| format!("!{mask}"));
+                options.files.extend(without);
                 plan.asks(options);
             }
-            Area::Set(FileSet::Tests, _) => plan.asks_in(options, TESTS.map(str::to_owned).into()),
+            Area::Set(FileSet::Tests, _) => {
+                let tests = s.tool_windows.marks().tests();
+                plan.asks_in(options, tests.lines.clone());
+            }
             Area::Set(FileSet::Named, name) => {
                 let scopes = &s.editor.parts.scopes;
                 let scope = name.as_ref().and_then(|name| scopes.find(name));
@@ -453,7 +484,7 @@ impl Words {
 }
 
 /// The path of a file as a mask that means only it.
-fn escaped(path: &str) -> String {
+pub(crate) fn escaped(path: &str) -> String {
     let mut escaped = String::with_capacity(path.len());
     for character in path.chars() {
         if matches!(
