@@ -115,6 +115,9 @@ fn g1_a_tag_a_branch_or_a_commit_is_checked_out_by_its_name() {
             "New Branch from v1 without Checkout…",
             "Merge v1 into main",
             "Rebase main onto v1",
+            "Push to Server",
+            "Delete",
+            "Delete on Server…",
             "Mark as Favorite",
         ]
     );

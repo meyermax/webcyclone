@@ -801,7 +801,7 @@ fn pause(s: &State) {
 }
 
 /// Ends the program that the person looks at, or the last one that was started.
-fn stop(s: &State) -> Result<(), ApiError> {
+pub(super) fn stop(s: &State) -> Result<(), ApiError> {
     let Some(project) = &s.project else {
         return Ok(());
     };

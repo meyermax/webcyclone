@@ -23,7 +23,7 @@ use crate::{
     push::commands as push,
     review::commands as review,
     shelf::commands as shelf,
-    smart, stash,
+    smart, stash, tags,
     tasks::commands as tasks,
     ways,
 };
@@ -108,6 +108,14 @@ pub const WRITES: &[&str] = &[
     tree::PUSH,
     tree::RENAME,
     tree::DELETE,
+    tree::PUSH_TAG,
+    tree::DELETE_TAG_THERE,
+    tags::NEW,
+    tags::MAKE,
+    tags::PUSH,
+    tags::RESTORE,
+    tags::MOVE_CONFIRMED,
+    tags::DELETE_THERE_CONFIRMED,
     tree::RENAME_TO,
     // The window Commit and its shelf (UI-27, docs/decisions/0153).
     commit::ROLLBACK,

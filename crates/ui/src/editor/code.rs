@@ -333,6 +333,23 @@ pub fn other_kinds(lexer: &str, code: &str) -> Vec<Word> {
     words
 }
 
+/// Whether the code of a language has colors: Rune has a lexer for it, or a person described it.
+pub fn has_colors(language: &str) -> bool {
+    lexer_of(language).is_some() || data::own_type(language).is_some()
+}
+
+/// The words of a piece of code that the editor paints over the colors of Rune; in a type of files that a person
+/// described Rune has none, so it is every word with a color.
+pub fn painted_over(language: &str, code: &str) -> Vec<Word> {
+    if let Some(lexer) = lexer_of(language) {
+        return other_kinds(lexer, code);
+    }
+    let words = data::own_type(language).map(|own| own.words(code));
+    let words = words.unwrap_or_default().into_iter();
+    let of_rune = Syntax::Variable;
+    words.map(|(at, kind)| Word { at, of_rune, kind }).collect()
+}
+
 /// Every kind of token, in the order of the numbers of [`CodeColors`]. The numbers go through them for each language that
 /// may have colors of its own ([`LANGUAGES`]), after the ones for the others: who draws the code knows only the number.
 const KINDS: [Syntax; 17] = [
@@ -399,12 +416,14 @@ pub fn tokens(lexer: &str, text: &str) -> Vec<(Range<usize>, Syntax)> {
 
 /// The kinds of the tokens of a whole text in a language of the contract, by their numbers.
 pub fn kinds_of(language: &str, text: &str) -> CodeKinds {
-    let Some(lexer) = lexer_of(language) else {
-        return Vec::new();
+    let tokens = match (lexer_of(language), data::own_type(language)) {
+        (Some(lexer), _) => tokens(lexer, text),
+        (None, Some(own)) => own.words(text),
+        (None, None) => return Vec::new(),
     };
     // The numbers of the language begin after the ones of the languages before it.
     let before = color_schemes::group_of(language).map_or(0, |group| (group + 1) * KINDS.len());
-    let kinds = tokens(lexer, text).into_iter().filter_map(|(range, kind)| {
+    let kinds = tokens.into_iter().filter_map(|(range, kind)| {
         let number = KINDS.iter().position(|known| *known == kind)?;
         Some((range, (before + number) as u8))
     });

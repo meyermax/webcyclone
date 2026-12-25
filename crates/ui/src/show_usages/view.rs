@@ -248,7 +248,7 @@ fn rows(list: &ShowUsages, look: &Look) -> El {
 fn usage(s: &State, index: usize, usage: &Row, is_on: bool) -> El {
     let look = &s.look;
     let ground = look.color(ColorRole::Warning).alpha(MATCH_SHARE);
-    let mut spans = code::spans_of(language_of(&usage.path), &usage.code, look);
+    let mut spans = code::spans_of(&language_of(&usage.path), &usage.code, look);
     let mark = usage.mark.clone();
     if !mark.is_empty() && mark.end <= usage.code.len() {
         spans.push(Span::new(mark.start, mark.end).bg(ground, 0.));

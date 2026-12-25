@@ -448,7 +448,10 @@ pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
     if let (Some(palette), Some(project)) = (s.palettes.open.as_mut(), s.project.as_ref()) {
         palette.request = Some(request);
         palette.above = above;
+        // Selected, as `dialogs.ask-text` says: what is typed takes its place.
+        let all = initial.len();
         palette.query = TextEdit::new(initial);
+        palette.query.set_selection(0, all);
         pick_lists::ask(palette, project, &s.bell);
     }
     refresh(s, true);
@@ -669,6 +672,7 @@ pub fn is_window_command(command: &str) -> bool {
         || navigation::is_window_command(command)
         || crate::editor::bookmarks::plugin::is_window_command(command)
         || crate::editor::test_runs::plugin::is_window_command(command)
+        || crate::editor::runs::plugin::is_window_command(command)
         || crate::editor::debugger::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
         // It is about the text that is selected in the keystroke (U47).

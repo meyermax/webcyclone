@@ -11,13 +11,16 @@ use std::{fs, io, path::PathBuf, sync::Arc};
 
 use rune::Color;
 use webcyclone_core::{
-    ErrorCode, Paths,
+    Paths,
     api::{commands::Command, errors::ApiError, manifest::Contribution, themes::ColorRole},
-    write_whole, writes,
+    writes,
 };
 use webcyclone_view_api::Look;
 
-use crate::{editor::own_files::OwnFiles, projects, window::State};
+use crate::{
+    editor::own_files::{self, OwnFiles},
+    window::State,
+};
 use file::{FILE, NEW_FILE, Read, Scope};
 
 /// Opens the scopes of the person; made with an example when there is no file.
@@ -140,13 +143,7 @@ fn read(paths: &[PathBuf]) -> Read {
             Ok(text) => file::parse(&text, &name),
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                let error = ErrorCode::SettingsUnreadableFile.error(
-                    format!("file {name}"),
-                    format!("cannot read the file: {error}"),
-                    "a file of text in UTF-8",
-                    "allow to read the file, or correct it",
-                );
-                all.errors.push(error);
+                all.errors.push(own_files::unreadable(&name, &error));
                 continue;
             }
         };
@@ -164,59 +161,14 @@ fn edit(s: &State, of_the_project: bool) -> Result<(), ApiError> {
     let Some(project) = &s.project else {
         return Ok(());
     };
-    let (path, place) = match (of_the_project, &project.user) {
-        (true, _) => (
-            Paths::project_settings(&project.root).with_file_name(FILE),
-            writes::Place::Project,
-        ),
-        (false, Some(user)) => (user.config_dir().join(FILE), writes::Place::Data),
-        (false, None) => {
-            return Err(ErrorCode::SettingsNoFile.error(
-                "the files of the user",
-                "there is no place for the files of the user",
-                "a home directory, or the variable WEBCYCLONE_CONFIG_DIR",
-                "start the application with WEBCYCLONE_CONFIG_DIR set to a directory",
-            ));
+    match of_the_project {
+        true => {
+            let path = Paths::project_settings(&project.root).with_file_name(FILE);
+            own_files::open(s, path, writes::Place::Project, NEW_FILE);
+            Ok(())
         }
-    };
-    let (messages, root) = (project.messages.clone(), project.root.clone());
-    let open = s.settings_window.open_file.clone();
-    project.runtime.spawn(Box::pin(async move {
-        let file = path.clone();
-        let written = writes::write(
-            &path,
-            place,
-            writes::Kind::Whole,
-            writes::Patience::Once,
-            None,
-            move || begin(&file),
-        );
-        match written.await {
-            Ok(()) => projects::aside(move || open(&path, Some(&root))),
-            Err(error) => messages.command_failed(ErrorCode::SettingsUnwritableFile.error(
-                format!("file {}", path.display()),
-                format!("cannot write the file: {error}"),
-                "a file that can be written",
-                "allow to write the file and its directory, or make the file yourself",
-            )),
-        }
-    }));
-    Ok(())
-}
-
-/// The file with an example, when there is none.
-fn begin(path: &std::path::Path) -> io::Result<()> {
-    if path.exists() {
-        return Ok(());
+        false => own_files::open_of_the_person(s, FILE, NEW_FILE),
     }
-    if let Some(parent) = path.parent() {
-        writes::create_dir_all(parent, None)?;
-    }
-    write_whole(
-        path,
-        &path.with_extension("toml.partial"),
-        NEW_FILE.as_bytes(),
-    )
 }
 
 #[cfg(test)]

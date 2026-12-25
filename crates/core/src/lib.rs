@@ -27,6 +27,7 @@ pub mod docker;
 pub mod documents;
 mod downloads;
 mod error;
+mod file_types;
 mod fuzzy;
 mod guard;
 pub mod http;
@@ -53,6 +54,7 @@ mod project;
 mod project_paths;
 mod registry;
 pub mod routes;
+pub mod run_configurations;
 mod runtime;
 pub mod rust_build;
 pub mod rust_toolchain;
@@ -111,6 +113,7 @@ pub use diagnostics::{
 };
 pub use downloads::{Curl, Fetch, NetworkDownloads};
 pub use error::ErrorCode;
+pub use file_types::{Associations, name_fits};
 pub use fuzzy::fuzzy_score;
 pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
 pub use keymap::{
@@ -119,7 +122,7 @@ pub use keymap::{
     Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Source, SystemShortcut, Trial,
     current_platform, double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
 };
-pub use languages::{LANGUAGES, check_grammar_files, language_of, language_of_plugins};
+pub use languages::{EXTENSIONS, LANGUAGES, check_grammar_files, language_of, language_of_plugins};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
 pub use notifications::{
     AskedFirst, HIDES_AFTER, HISTORY, NotificationStore, PastNotification, ShownAction,

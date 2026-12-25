@@ -2,6 +2,7 @@
 //! through the file of the reporter what a test gives it, and keeps the arguments it got.
 
 use std::{
+    collections::BTreeMap,
     fs,
     os::unix::fs::PermissionsExt as _,
     path::Path,
@@ -57,6 +58,11 @@ fn jest(root: &Path, events: &[&str], rest: &str) {
 
 /// Plays a program of `node_modules/.bin`.
 fn plays(root: &Path, name: &str, events: &[&str], rest: &str) {
+    plays_at(&root.join("node_modules/.bin").join(name), events, rest);
+}
+
+/// Plays a program: it keeps its arguments, says `events`, then does the rest.
+pub(in crate::editor) fn plays_at(program: &Path, events: &[&str], rest: &str) {
     let mut script = String::from(
         "#!/bin/sh\necho \"$@\" >> arguments.log\nsay() { printf '%s\\n' \"$1\" | sed \"s#ROOT#$PWD#g\" >> \"$WEBCYCLONE_TESTS\"; }\n",
     );
@@ -64,10 +70,9 @@ fn plays(root: &Path, name: &str, events: &[&str], rest: &str) {
         script += &format!("say '{event}'\n");
     }
     script += rest;
-    let program = root.join("node_modules/.bin").join(name);
     fs::create_dir_all(program.parent().unwrap()).unwrap();
-    fs::write(&program, script).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(program, script).unwrap();
+    fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 const EVENTS: [&str; 5] = [
@@ -150,6 +155,24 @@ fn selected(rt: &Runtime<State>) -> Option<String> {
     let own = rt.state.editor.parts.test_runs.shown.borrow();
     let node = run.results.node(own.selected?)?;
     Some(node.names.join(" "))
+}
+
+/// R3: a name of a test is kept in a run as a text, with what only the run knows of it.
+#[test]
+fn r3_the_name_of_a_test_in_a_run() {
+    use webcyclone_core::test_runs::Part;
+    let text = |text: &str| Part::Text(text.into());
+    for (parts, name) in [
+        (vec![text("adds")], "adds"),
+        (
+            vec![text("adds "), Part::Any, text(" and "), Part::Any],
+            "adds * and *",
+        ),
+        (vec![text("a*b\\c")], "a\\*b\\\\c"),
+    ] {
+        assert_eq!(super::name_of(&parts), name);
+        assert_eq!(super::parts_of(name), parts);
+    }
 }
 
 /// RN-68: a press on the arrow of a test runs it alone, by its names; then the arrows say how the tests went. The keys run
@@ -481,12 +504,13 @@ fn r25_rn82_the_coverage_of_mocha() {
     );
 }
 
-/// A terminal of the tests: it runs a program as it is and says when it has ended.
-fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
+/// A terminal of the tests: it runs a program as it is and says when it has ended. One without a path is looked for in the
+/// folder `bin` of the project.
+pub(in crate::editor) fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
     const ID: &str = "played-terminal";
 
-    /// With the number of the process that runs.
-    struct Terminal(Host, Mutex<Option<u32>>);
+    /// With the numbers of the processes by the ones of their runs.
+    struct Terminal(Host, Mutex<BTreeMap<u32, u32>>);
 
     impl TerminalHandler for Terminal {
         fn run(
@@ -496,7 +520,14 @@ fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
             title: String,
             command: ProcessCommand,
         ) -> BoxFuture<'_, Result<(), ApiError>> {
-            let mut program = std::process::Command::new(&command.program);
+            let directory = command.directory.clone().unwrap_or_default();
+            let mut above = Path::new(&directory).ancestors();
+            let name = &command.program;
+            let own = above.find_map(|up| {
+                let own = up.join("bin").join(name);
+                (!name.contains('/') && own.is_file()).then_some(own)
+            });
+            let mut program = std::process::Command::new(own.unwrap_or_else(|| name.into()));
             program.args(&command.arguments).env("TITLE", title);
             if let Some(directory) = &command.directory {
                 program.current_dir(directory);
@@ -509,7 +540,7 @@ fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
             }
             let terminals = self.0.terminals.clone();
             let mut started = program.spawn().expect("the program");
-            *self.1.lock().unwrap() = Some(started.id());
+            self.1.lock().unwrap().insert(run, started.id());
             std::thread::spawn(move || {
                 let code = started.wait().ok().and_then(|status| status.code());
                 let _ = terminals.ended(provider, run, code);
@@ -517,10 +548,9 @@ fn with_a_terminal(registry: &Registry, host: &Host) -> Vec<ApiError> {
             Box::pin(async { Ok(()) })
         }
 
-        fn stop(&self, _: String, _: u32) -> BoxFuture<'_, Result<(), ApiError>> {
+        fn stop(&self, _: String, run: u32) -> BoxFuture<'_, Result<(), ApiError>> {
             Box::pin(async move {
-                let running = self.1.lock().unwrap();
-                let id = running.expect("a program").to_string();
+                let id = self.1.lock().unwrap()[&run].to_string();
                 let killed = std::process::Command::new("/bin/kill").arg(id).status();
                 assert!(killed.is_ok_and(|status| status.success()));
                 Ok(())
