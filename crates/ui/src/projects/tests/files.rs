@@ -178,7 +178,7 @@ fn u23_without_a_project_there_is_a_window_for_the_files() {
         let places = &desk.front().rt.state.shell.places;
         crate::shell::places::SIDES
             .into_iter()
-            .any(|dock| places.is_open(dock))
+            .any(|dock| places.is_side_open(dock))
     };
     assert!(!shown(&mut desk), "no tool window");
     desk.run(TRUST_PROJECT);

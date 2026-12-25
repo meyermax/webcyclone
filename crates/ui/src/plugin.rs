@@ -22,8 +22,13 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use crate::{
-    key_contexts, palettes::text_options, schemes, settings_window::exchange,
-    shell::status_widgets, theme::THEME_SETTING, view_modes,
+    key_contexts,
+    palettes::text_options,
+    schemes,
+    settings_window::exchange,
+    shell::{cards, compact, history, layouts, moving, status_widgets},
+    theme::THEME_SETTING,
+    view_modes,
 };
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
@@ -321,6 +326,11 @@ pub fn plugin(
         .chain(search_contributions())
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
+        .chain(moving::contributions())
+        .chain(history::contributions())
+        .chain(cards::contributions())
+        .chain(compact::contributions())
+        .chain(layouts::contributions())
         .chain(view_modes::contributions())
         .chain(exchange::contributions())
         .collect(),
@@ -384,6 +394,10 @@ impl CommandHandler for Ui {
                         || is_search_command(command)
                         || schemes::COMMANDS.contains(&command)
                         || status_widgets::COMMANDS.contains(&command)
+                        || moving::is_command(command)
+                        || layouts::is_command(command)
+                        || [history::TOGGLE, compact::TOGGLE].contains(&command)
+                        || [cards::CLOSE_FIRST, cards::CLOSE_ALL].contains(&command)
                         || view_modes::COMMANDS.contains(&command)
                         || exchange::COMMANDS.contains(&command) =>
                 {
