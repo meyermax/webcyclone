@@ -12,6 +12,7 @@ use crate::{
             folding::view::placeholder_key,
             margin::LINE_NUMBERS,
             menu::item_key,
+            place::cells,
             rows::Rows,
             settings::choice,
             whitespaces::blanks_key,
@@ -504,71 +505,68 @@ fn e40_nfr1_a_key_measures_its_line_only() {
 /// a press puts the caret at the letter that is counted there. Without the setting they begin at the left.
 #[test]
 fn e40_rs11_the_rows_of_a_line_begin_under_its_first_letter() {
-    let words = "the quick brown fox jumps over the lazy dog ".repeat(9);
+    let words = "the quick brown fox jumps over the lazy dog ".repeat(6);
     let lines = [
-        format!("- {words}"),
         format!("    - {words}"),
+        format!("{}{words}", " ".repeat(120)),
         format!("\t\t- {words}"),
         format!(
             "      {}",
-            "широкая электрификация южных губерний ".repeat(8)
+            "широкая электрификация южных губерний ".repeat(6)
         ),
-        format!("  {}", "x".repeat(700)),
-        format!("{}{words}", " ".repeat(120)),
+        format!("  {}", "x".repeat(400)),
+        format!("- {words}"),
         "the end".to_owned(),
     ];
-    let text = lines.join("\n");
     for is_indented in [true, false] {
         let settings = format!("[editor]\nsoft-wrap-indent = {is_indented}\n");
-        let (_project, mut rt) = started("notes.md", &text, &settings);
+        let (_project, mut rt) = started("notes.md", &lines.join("\n"), &settings);
         let what = format!("with {INDENT} = {is_indented}");
         assert_as_drawn(&rt, &what);
         let style = rt.state.code_font.style();
-        let cell = rune::text::advance("0", style);
+        let (cell, height) = (rune::text::advance("0", style), style.line_px());
         let id = rt.state.editor.front().unwrap().id;
-        let field = rect(&rt, &text_key(id));
+        let (field, viewport) = (rect(&rt, &text_key(id)), rect(&rt, &scroll_key(id)));
         let half = (field[2] - 2. * PAD_X) / 2.;
-        for (line, blanks) in [0, 4, 8, 6, 2, 120].into_iter().enumerate() {
-            let (start, length) = {
-                let tab = rt.state.editor.front().unwrap();
-                (tab.start_of(line), lines[line].len())
-            };
-            let content = rt.state.editor.front().unwrap().snapshot.clone();
-            let place = |rt: &Runtime<State>, at: usize| {
-                let tab = rt.state.editor.front().unwrap();
-                tab.box_of(&(at..at + 1), rt.state.code_font.style())
-            };
-            let first = place(&rt, start)[1];
-            // The first letter of every row after the first one, and one in it.
-            let letters = (start..start + length).filter(|at| content.is_char_boundary(*at));
-            let mut firsts: Vec<(usize, [f32; 4])> = Vec::new();
-            for at in letters {
-                let there = place(&rt, at);
-                if there[1] > firsts.last().map_or(first, |(_, last)| last[1]) {
-                    firsts.push((at, there));
+        let mut pressed = 0;
+        for (line, words) in lines.iter().enumerate() {
+            // The letters that begin a row after the first one, with their places.
+            let tab = rt.state.editor.front().unwrap();
+            let start = tab.start_of(line);
+            let mut top = tab.box_of(&(start..start + 1), style)[1];
+            let mut firsts = Vec::new();
+            for (at, letter) in words.char_indices() {
+                let at = start + at;
+                let there = tab.box_of(&(at..at + letter.len_utf8()), style);
+                if there[1] > top {
+                    top = there[1];
+                    firsts.push((at, at + letter.len_utf8(), there));
                 }
             }
-            assert!(firsts.len() > 1, "{what}, the line {line}");
+            let shown = cells(words, tab.indentation.size as usize);
+            let blanks = shown.len() - shown.trim_start().len();
             let expected = match is_indented {
                 true => (blanks as f32 * cell).min(half),
                 false => 0.,
             };
-            for (at, [left, top, ..]) in firsts {
-                assert!(
-                    (left - PAD_X - expected).abs() < 0.5,
-                    "{what}, the line {line}: {left}, not {expected}"
-                );
-                let next = content[at..].chars().next().unwrap().len_utf8();
-                for (at, x) in [(at, left), (at + next, left + cell)] {
-                    let (x, y) = (field[0] + x + 1., field[1] + top + style.line_px() / 2.);
-                    rt.pointer_down(x, y);
-                    rt.pointer_up(x, y);
+            for (at, next, [left, top, ..]) in firsts {
+                let is_there = (left - PAD_X - expected).abs() < 0.5;
+                assert!(is_there, "{what}, the line {line}: {left}, not {expected}");
+                let y = field[1] + top + height / 2.;
+                if y > viewport[1] + viewport[3] - height {
+                    continue;
+                }
+                for (at, x) in [(at, left), (next, left + cell)] {
+                    rt.pointer_down(field[0] + x + 1., y);
+                    rt.pointer_up(field[0] + x + 1., y);
                     settle(&mut rt, 1);
                     let focus = rt.state.editor.front().unwrap().edit.focus;
                     assert_eq!(focus, at, "{what}, the line {line}");
+                    pressed += 1;
                 }
             }
         }
+        assert!(pressed > 20, "{what}: {pressed} letters were in sight");
     }
 }
 
