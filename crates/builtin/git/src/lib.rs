@@ -169,6 +169,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         collapsed: AtomicBool::new(true),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
+        pasted: diff::three::Pasted::default(),
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
@@ -252,6 +253,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    contributions.extend(diff::compare::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
@@ -302,6 +304,8 @@ pub struct Git {
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
     texts: diff::texts::Texts,
+    /// The texts that were pasted to be compared, three at a time (U19).
+    pasted: diff::three::Pasted,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
@@ -1053,8 +1057,9 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26).
-        assert_eq!(bound, 64);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Compare Files and the paste into a blank difference
+        // on two kinds of systems (U19).
+        assert_eq!(bound, 68);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.
