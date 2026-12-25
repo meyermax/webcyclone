@@ -95,6 +95,18 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-navigation.structure",
                       "name": "Structure",
                       "role": "button"
@@ -1015,6 +1027,14 @@
                   "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-git.show-file-diff",
                   "name": "Show Diff"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-history",
+                  "name": "Show History"
                 },
                 {
                   "actions": [

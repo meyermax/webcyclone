@@ -12,6 +12,7 @@ mod support;
 
 mod checkout;
 mod commit;
+mod commits;
 mod compare;
 mod diff;
 mod files;
@@ -21,5 +22,9 @@ mod kit;
 mod log;
 mod marks;
 mod push;
+mod review_page;
+mod reviews;
+mod server;
+mod tasks;
 mod texts;
 mod two;

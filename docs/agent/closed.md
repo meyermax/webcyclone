@@ -129,6 +129,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `endpoints.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `docker.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.review-copy-url` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -278,6 +279,26 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
+| `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
+| `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
+| `git.log-push-up-to-here` | asks the person to confirm that a part of the branch is pushed | ask the person to do it in WebCyclone |
+| `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
+| `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.choose-reset` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.reset-hard` | asks the person to confirm that the changes of files are thrown away | ask the person to do it in WebCyclone |
+| `git.log-compare-versions` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
+| `git.log-compare-local` | opens a list where a person chooses | git.branch-file-diff with `branch`, the commit, and `path` |
+| `git.log-file-get` | asks the person to confirm that the changes of the file are thrown away | git restore --source=<commit> --worktree -- <path> in your own terminal |
+| `git.log-edit-message` | opens a field where a person types | git commit --amend or git rebase --interactive in your own terminal |
+| `git.log-squash` | opens a field where a person types | git rebase --interactive in your own terminal |
+| `git.log-drop` | asks the person to confirm that commits leave the branch | ask the person to do it in WebCyclone |
+| `git.log-rebase-interactively` | opens a list where a person chooses | git rebase --interactive in your own terminal |
+| `git.log-view-options` | opens a list where a person chooses | git log in your own terminal: the look of the window is the person's |
+| `git.log-select-branches` | opens a field where a person types | git.log-branches-typed with `text`, such as main, -topic, a..b |
+| `git.log-select-users` | opens a field where a person types | git.log-authors-typed with `text`, the names with commas between them |
+| `git.log-select-paths` | opens a field where a person types | git.log-paths-typed with `text`, the paths with commas between them |
+| `git.log-go-to` | opens a field where a person types | git.log-go-to-revision with `text`: a hash, a branch, a tag |
 | `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
 | `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
@@ -302,6 +323,56 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
 | `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
+| `git.reviews-choose-state` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-author` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-assignee` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-reviewer` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.reviews-choose-label` | opens a list where a person chooses | git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value` |
+| `git.review-browse` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.review-approve` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-take-approval-back` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-merge` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-rebase` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-close` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-reopen` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-post` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-toggle-reviewer` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-myself` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-ask-again` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-request` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.review-choose-commit` | opens a list where a person chooses | git.review-show-commit with `commit`, the id of the commit |
+| `git.review-open-pipeline` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `git.review-open-issue` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `git.jira-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.jira-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.open-task` | opens a list where a person chooses | git.task-prepare with `issue`, the number of the issue |
+| `git.search-tasks` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.search-tasks-by` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.open-task-now` | may change the state of an issue on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.task-choose-from` | opens a list where a person chooses | git.task-set with `what`, which is from or step, and `value` |
+| `git.task-choose-step` | opens a list where a person chooses | git.task-set with `what`, which is from or step, and `value` |
+| `git.switch-task` | opens a list where a person chooses | git.checkout with `branch`, the branch of the task |
+| `git.change-task-state` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.task-take-step` | may change the state of an issue on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.browse-task` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
+| `git.review-toggle-viewed` | says what the person has read | ask the person to do it in WebCyclone |
+| `git.review-create-now` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-new-source` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-target` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-assignees` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-reviewers` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-labels` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-new-template` | opens a list where a person chooses | git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value` |
+| `git.review-comment` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-send-drafts` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-ask-for-changes` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-attach` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-attach-file` | changes a merge request on the server, where other people see it | ask the person to do it in WebCyclone |
+| `git.review-accounts` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.review-use-account` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.review-log-in` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `git.review-log-out` | changes the accounts of the person on the servers with merge requests | ask the person to do it in WebCyclone |
+| `git.review-make-token` | opens a page in the browser of the person | ask the person to do it in WebCyclone |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |

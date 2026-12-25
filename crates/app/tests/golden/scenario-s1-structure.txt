@@ -93,6 +93,18 @@
                         "context-menu"
                       ],
                       "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-git.merge-requests",
+                      "name": "Merge Requests",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click",
+                        "context-menu"
+                      ],
+                      "states": [
                         "checked"
                       ],
                       "key": "stripe-button-navigation.structure",

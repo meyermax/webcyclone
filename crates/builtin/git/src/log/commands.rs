@@ -18,15 +18,18 @@ use webcyclone_plugin_api::{
     manifest::Contribution,
     pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
+    settings::{Setting, SettingChoice},
     texts::{Label, Message},
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow, WindowAction},
     values::{Value, ValueKind},
 };
 
-use super::DateFilter;
+use super::{DateFilter, look::Part, select};
 use crate::{
     Git,
+    branch_tree::{HEAD, TAG},
     branches::{LOCAL, REMOTE},
+    history::{file::OF_A_FILE, part::OF_FILES, rewrite::OF_THE_PLAN, show::OF_THE_TAB},
     run::{Access, GitRun},
 };
 
@@ -46,6 +49,11 @@ pub const LOG_AUTHORS: &str = "git.log-authors";
 
 /// The bar of the filters (UI-26). Where its commands work: the focus in the window Git with the log in front.
 pub const IN_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log";
+/// A selected file of a commit of the log; in the history of a file the one of the selected commit (G15).
+pub const ON_A_FILE: &str = "tool-window == git.log && git-log-file";
+/// The commits of the log and of the history of a file.
+pub(crate) const ON_COMMITS: &str =
+    "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history)";
 /// The key of the key context of the log, and the ones it adds while a filter is chosen: Reset is there only then.
 pub const KEY: &str = "git-log";
 pub const BRANCH_CHOSEN: &str = "git-log-branch";
@@ -61,6 +69,9 @@ pub const TOGGLE_REGEX: &str = "git.log-toggle-regex";
 pub const TOGGLE_MATCH_CASE: &str = "git.log-toggle-match-case";
 pub const CHOOSE_BRANCH: &str = "git.log-choose-branch";
 pub const CHOOSE_USER: &str = "git.log-choose-user";
+/// View Options (G45): the list of what the log may look like.
+pub const VIEW_OPTIONS: &str = "git.log-view-options";
+pub const LOG_LOOK: &str = "git.log-look";
 pub const CHOOSE_DATE: &str = "git.log-choose-date";
 pub const CHOOSE_PATHS: &str = "git.log-choose-paths";
 pub const RESET_BRANCH: &str = "git.log-reset-branch";
@@ -76,6 +87,25 @@ pub const FILTER_TEXT: &str = "git.log-text";
 /// The field of Select… of the date, and the command it runs with what was typed.
 pub const DATE_PROMPT: &str = "git.log-date-prompt";
 pub const FILTER_DATE_RANGE: &str = "git.log-date-range";
+/// The fields of Select… of the other filters (G44, docs/decisions/0197): what opens each, and the command it runs with
+/// what was typed.
+pub const SELECT_BRANCHES: &str = "git.log-select-branches";
+pub const BRANCHES_PROMPT: &str = "git.log-branches-prompt";
+pub const FILTER_BRANCHES: &str = "git.log-branches-typed";
+pub const SELECT_USERS: &str = "git.log-select-users";
+pub const USERS_PROMPT: &str = "git.log-users-prompt";
+pub const FILTER_AUTHORS: &str = "git.log-authors-typed";
+pub const SELECT_PATHS: &str = "git.log-select-paths";
+pub const PATHS_PROMPT: &str = "git.log-paths-prompt";
+pub const FILTER_PATHS: &str = "git.log-paths-typed";
+/// Go to Hash/Branch/Tag (G44): its field, and the command it runs.
+pub const GO_TO: &str = "git.log-go-to";
+pub const GO_TO_PROMPT: &str = "git.log-go-to-prompt";
+pub const GO_TO_REVISION: &str = "git.log-go-to-revision";
+/// What a press on a branch of the tree does (G44): the log shows its commits only, or goes to its last one.
+pub const BRANCH_CLICK_SETTING: &str = "git.log-branch-click";
+const CLICK_FILTERS: &str = "filter";
+pub const CLICK_GOES: &str = "go";
 pub const LOG_DATES: &str = "git.log-dates";
 pub const LOG_PATHS: &str = "git.log-paths";
 /// The panel of the commit (decision 50 of docs/plans/stage-6b.md): its bar and the menu of a file.
@@ -85,8 +115,11 @@ pub const COLLAPSE_ALL: &str = "git.log-collapse-all";
 pub const JUMP_TO_SOURCE: &str = "git.log-jump-to-source";
 pub const COPY_PATH: &str = "git.log-copy-path";
 pub const COPY_REVISION: &str = "git.log-copy-revision";
+/// Show Changes to Parents of a merge (G43): the files against each of them, or only what the merge itself has.
+pub const TO_PARENTS: &str = "git.log-changes-to-parents";
 /// The commands the view does: they go to it on the main thread.
-pub const OF_THE_VIEW: [&str; 7] = [
+pub const OF_THE_VIEW: [&str; 8] = [
+    TO_PARENTS,
     FOCUS_SEARCH,
     SHOW_DIFF,
     EXPAND_ALL,
@@ -97,6 +130,16 @@ pub const OF_THE_VIEW: [&str; 7] = [
 ];
 /// How many folders and files the list of Paths offers at most: a person types to find one.
 pub const MAX_PATHS: usize = 50_000;
+
+fn prompt(id: &str, (title, placeholder): (&str, &str), command: &str) -> Contribution {
+    TextPrompt {
+        id: id.into(),
+        title_key: title.into(),
+        placeholder_key: Some(placeholder.into()),
+        command: command.into(),
+    }
+    .into()
+}
 
 /// The contributions of the window Git, a block of their own in the manifest.
 pub(crate) fn contributions() -> Vec<Contribution> {
@@ -131,6 +174,17 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
+    // The same for the history of a file (G15), whose commits have one file each.
+    let anywhere = |id: &str, title: &str, condition: &str| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: Some(condition.to_owned()),
+            parameters: Vec::new(),
+        }
+        .into()
+    };
+    let on_a_file = |id: &str, title: &str| anywhere(id, title, ON_A_FILE);
     vec![
         ToolWindow {
             id: WINDOW.into(),
@@ -181,16 +235,74 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         action(RESET_USER, "commands.log-reset-user", Some(USER_CHOSEN)),
         action(RESET_DATE, "commands.log-reset-date", Some(DATE_CHOSEN)),
         action(RESET_PATHS, "commands.log-reset-paths", Some(PATHS_CHOSEN)),
-        action(SHOW_DIFF, "commands.log-show-diff", Some(FILE_SELECTED)),
+        on_a_file(SHOW_DIFF, "commands.log-show-diff"),
         action(EXPAND_ALL, "commands.log-expand-all", Some(FILES_KEY)),
         action(COLLAPSE_ALL, "commands.log-collapse-all", Some(FILES_KEY)),
-        action(
-            JUMP_TO_SOURCE,
-            "commands.log-jump-to-source",
-            Some(FILE_SELECTED),
+        action(TO_PARENTS, "commands.log-changes-to-parents", None),
+        on_a_file(JUMP_TO_SOURCE, "commands.log-jump-to-source"),
+        on_a_file(COPY_PATH, "commands.log-copy-path"),
+        anywhere(COPY_REVISION, "commands.log-copy-revision", ON_COMMITS),
+        action(VIEW_OPTIONS, "commands.log-view-options", None),
+        PickList {
+            id: LOG_LOOK.into(),
+            title_key: "log.look.title".into(),
+            placeholder_key: Some("log.look.placeholder".into()),
+        }
+        .into(),
+        action(SELECT_BRANCHES, "commands.log-select-branches", None),
+        action(SELECT_USERS, "commands.log-select-users", None),
+        action(SELECT_PATHS, "commands.log-select-paths", None),
+        command(FILTER_BRANCHES, "commands.log-branches-typed", &["text"]),
+        command(FILTER_AUTHORS, "commands.log-authors-typed", &["text"]),
+        command(FILTER_PATHS, "commands.log-paths-typed", &["text"]),
+        command(GO_TO, "commands.log-go-to", &[]),
+        command(GO_TO_REVISION, "commands.log-go-to-revision", &["text"]),
+        prompt(
+            BRANCHES_PROMPT,
+            (
+                "log.filter.branches-prompt-title",
+                "log.filter.branches-prompt-placeholder",
+            ),
+            FILTER_BRANCHES,
         ),
-        action(COPY_PATH, "commands.log-copy-path", Some(FILE_SELECTED)),
-        action(COPY_REVISION, "commands.log-copy-revision", None),
+        prompt(
+            USERS_PROMPT,
+            (
+                "log.filter.users-prompt-title",
+                "log.filter.users-prompt-placeholder",
+            ),
+            FILTER_AUTHORS,
+        ),
+        prompt(
+            PATHS_PROMPT,
+            (
+                "log.filter.paths-prompt-title",
+                "log.filter.paths-prompt-placeholder",
+            ),
+            FILTER_PATHS,
+        ),
+        prompt(
+            GO_TO_PROMPT,
+            ("log.go-to.title", "log.go-to.placeholder"),
+            GO_TO_REVISION,
+        ),
+        Setting {
+            key: BRANCH_CLICK_SETTING.into(),
+            kind: ValueKind::Text,
+            default: Value::Text(CLICK_FILTERS.into()),
+            description_key: "settings.log-branch-click".into(),
+            choices: [
+                (CLICK_FILTERS, "settings.log-branch-click-filter"),
+                (CLICK_GOES, "settings.log-branch-click-go"),
+            ]
+            .map(|(value, title)| SettingChoice {
+                value: Value::Text(value.into()),
+                title_key: title.into(),
+            })
+            .to_vec(),
+            program: false,
+        }
+        .into(),
         command(FILTER_DATE, "commands.log-date", &["date"]),
         command(FILTER_PATH, "commands.log-path", &["path"]),
         command(FILTER_TEXT, "commands.log-text", &["text"]),
@@ -207,13 +319,14 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             placeholder_key: Some("log.filter.paths-placeholder".into()),
         }
         .into(),
-        TextPrompt {
-            id: DATE_PROMPT.into(),
-            title_key: "log.filter.date-prompt-title".into(),
-            placeholder_key: Some("log.filter.date-prompt-placeholder".into()),
-            command: FILTER_DATE_RANGE.into(),
-        }
-        .into(),
+        prompt(
+            DATE_PROMPT,
+            (
+                "log.filter.date-prompt-title",
+                "log.filter.date-prompt-placeholder",
+            ),
+            FILTER_DATE_RANGE,
+        ),
     ]
 }
 
@@ -235,6 +348,17 @@ fn text(arguments: &[Argument], name: &str) -> Option<String> {
     }
 }
 
+/// "Select…" of a list: the field for several values (G44).
+fn select_item(title: &str, command: &str) -> PickItem {
+    let mut select = item(
+        Label::Message(Message::new(title)),
+        command,
+        ("", String::new()),
+    );
+    select.command.arguments.clear();
+    select
+}
+
 fn item(label: Label, command: &str, argument: (&str, String)) -> PickItem {
     PickItem {
         label,
@@ -247,6 +371,43 @@ fn item(label: Label, command: &str, argument: (&str, String)) -> PickItem {
             arguments: vec![Argument::new(argument.0, argument.1)],
         },
     }
+}
+
+/// The full name of a branch, of a branch of a remote or of a tag, the first that there is; HEAD; else the id of what git
+/// names so, such as `HEAD~3` or the start of a hash.
+fn full_name(repository: &gix::Repository, name: &str) -> Option<String> {
+    if name == HEAD {
+        return Some(HEAD.to_owned());
+    }
+    let is_there = |full: &String| {
+        let found = repository.try_find_reference(full.as_str());
+        found.is_ok_and(|found| found.is_some())
+    };
+    let full = match name.starts_with("refs/") {
+        true => Some(name.to_owned()).filter(is_there),
+        false => [LOCAL, REMOTE, TAG]
+            .map(|kind| format!("{kind}{name}"))
+            .into_iter()
+            .find(is_there),
+    };
+    full.or_else(|| {
+        let id = repository.rev_parse_single(name).ok()?;
+        let commit = id.object().ok()?.peel_to_commit().ok()?;
+        Some(commit.id.to_string())
+    })
+}
+
+/// The commands the window does, the ones of a file of a commit and of the history of a file among them.
+fn is_of_the_view(command: &str) -> bool {
+    let of_the_view = [
+        &OF_THE_VIEW[..],
+        &OF_A_FILE,
+        &OF_FILES,
+        &OF_THE_TAB,
+        &OF_THE_PLAN,
+    ];
+    let mut of_the_view = of_the_view.iter();
+    of_the_view.any(|commands| commands.contains(&command)) || Part::of(command).is_some()
 }
 
 impl Git {
@@ -329,13 +490,75 @@ impl Git {
                 self.log.set_path(text(arguments, "path"));
                 Ok(())
             }
+            VIEW_OPTIONS => self.show_log_list(LOG_LOOK),
+            SELECT_BRANCHES => {
+                let typed = self.log.filter().branch.as_deref().map(select::shown);
+                self.ask(BRANCHES_PROMPT, typed.unwrap_or_default(), None)
+            }
+            SELECT_USERS => {
+                let typed = self
+                    .log
+                    .filter()
+                    .author
+                    .as_deref()
+                    .map(select::shown_values);
+                self.ask(USERS_PROMPT, typed.unwrap_or_default(), None)
+            }
+            SELECT_PATHS => {
+                let typed = self.log.filter().path.as_deref().map(select::shown_values);
+                self.ask(PATHS_PROMPT, typed.unwrap_or_default(), None)
+            }
+            FILTER_BRANCHES => {
+                let typed = text(arguments, "text").unwrap_or_default();
+                match self.full_names_of(typed.clone()).await {
+                    Ok(branches) => {
+                        self.log.set_branch(branches);
+                        Ok(())
+                    }
+                    Err(unknown) => {
+                        let error = Message::new("log.filter.branch-unknown").with("name", unknown);
+                        self.ask(BRANCHES_PROMPT, typed, Some(error))
+                    }
+                }
+            }
+            FILTER_AUTHORS => {
+                let typed = text(arguments, "text").unwrap_or_default();
+                let me = self.me().await;
+                match select::authors(&typed, &self.log.authors(), me.as_deref()) {
+                    Ok(authors) => {
+                        self.log.set_author(select::kept(&authors));
+                        Ok(())
+                    }
+                    Err(error) => self.ask(USERS_PROMPT, typed, Some(error)),
+                }
+            }
+            FILTER_PATHS => {
+                let typed = text(arguments, "text").unwrap_or_default();
+                self.log.set_path(select::kept(&select::paths(&typed)));
+                Ok(())
+            }
+            GO_TO => self.ask(GO_TO_PROMPT, String::new(), None),
+            GO_TO_REVISION => {
+                let typed = text(arguments, "text").unwrap_or_default();
+                let name = typed.trim().to_owned();
+                match self.commit_named(name.clone()).await {
+                    Some(commit) => {
+                        self.log.select(commit);
+                        windows.show(WINDOW.into(), true)
+                    }
+                    None => {
+                        let error = Message::new("log.go-to.unknown").with("name", name);
+                        self.ask(GO_TO_PROMPT, typed, Some(error))
+                    }
+                }
+            }
             FILTER_TEXT => {
                 self.log
                     .set_query(&text(arguments, "text").unwrap_or_default());
                 Ok(())
             }
             // What the view does: on the main thread, as the commands of the console.
-            command if OF_THE_VIEW.contains(&command) => match &self.main_thread {
+            command if is_of_the_view(command) => match &self.main_thread {
                 Some(main_thread) => {
                     main_thread
                         .run(command.to_owned(), arguments.to_vec())
@@ -353,17 +576,49 @@ impl Git {
             .show(list.into(), None, PickAnchor::Center)
     }
 
+    /// What a person typed for the branches, as the filter keeps it; `None` for nothing. `Err` has the name that is of no
+    /// branch, no tag and no commit.
+    async fn full_names_of(&self, typed: String) -> Result<Option<String>, String> {
+        let Some(opened) = self.state().repository.clone() else {
+            return Ok(None);
+        };
+        let read = self.read.run(move |_| {
+            let repository = opened.repository.to_thread_local();
+            let mut unknown = String::new();
+            let parts: Option<Vec<String>> = select::typed_parts(&typed)
+                .map(|part| {
+                    part.with(|name| {
+                        let full = full_name(&repository, name);
+                        if full.is_none() {
+                            name.clone_into(&mut unknown);
+                        }
+                        full
+                    })
+                })
+                .collect();
+            match parts {
+                Some(parts) => Ok((!parts.is_empty()).then(|| parts.join(" "))),
+                None => Err(unknown),
+            }
+        });
+        read.await.unwrap_or(Ok(None))
+    }
+
+    /// The field of a prompt of the log with what is typed already, and what is wrong with it.
+    fn ask(&self, prompt: &str, typed: String, error: Option<Message>) -> Result<(), ApiError> {
+        let dialogs = &self.host.dialogs;
+        dialogs.ask_text(prompt.into(), typed, error, Vec::new())
+    }
+
     /// The field of Select… of the date: two days, or one.
     fn ask_dates(&self, initial: String, error: Option<Message>) -> Result<(), ApiError> {
-        self.host
-            .dialogs
-            .ask_text(DATE_PROMPT.into(), initial, error, Vec::new())
+        self.ask(DATE_PROMPT, initial, error)
     }
 
     /// `user.name` of the configuration of git when it has one value: the author "me" of the filter User (UI-26).
     pub(crate) async fn me(&self) -> Option<String> {
         let target = self.target()?;
-        let run = GitRun::new(Access::Read, ["config", "--get-all", "user.name"]);
+        let run = GitRun::new(Access::Read, ["config", "--get-all", "user.name"]).silently();
         let output = self.queue().run(&target, run).await.ok()?;
         let text = String::from_utf8_lossy(&output.stdout);
         let mut names = text.lines().map(str::trim).filter(|name| !name.is_empty());
@@ -404,7 +659,21 @@ impl Git {
         };
         Some(Ok(match list {
             LOG_BRANCHES => {
-                let mut items = vec![all("log.filter.all-branches", FILTER_BRANCH, "branch")];
+                let mut items = vec![
+                    all("log.filter.all-branches", FILTER_BRANCH, "branch"),
+                    select_item("log.filter.select-branches", SELECT_BRANCHES),
+                    PickItem {
+                        icon: Some(Icon::Action(ActionIcon::Branch)),
+                        ..item(
+                            Label::Message(Message::new(match filter.branch.as_deref() {
+                                Some(HEAD) => "log.filter.head-chosen",
+                                _ => "log.filter.head",
+                            })),
+                            FILTER_BRANCH,
+                            ("branch", HEAD.to_owned()),
+                        )
+                    },
+                ];
                 // Without a repository the list has "all" only.
                 if let Ok(branches) = self.read_branches().await {
                     let chosen = filter.branch.as_deref();
@@ -435,11 +704,28 @@ impl Git {
                 }
                 items
             }
+            LOG_LOOK => {
+                let look = self.log.look();
+                let parts = Part::GROUPS.iter().flat_map(|group| group.iter().copied());
+                let (shown, hidden): (Vec<Part>, Vec<Part>) = parts.partition(|it| look.has(*it));
+                let of = |parts: Vec<Part>, group: &'static str| {
+                    parts.into_iter().map(move |part| PickItem {
+                        group_key: Some(group.into()),
+                        ..select_item(part.name(), part.command())
+                    })
+                };
+                let shown = of(shown, "log.look.shown");
+                shown.chain(of(hidden, "log.look.hidden")).collect()
+            }
             LOG_AUTHORS => {
-                let mut items = vec![all("log.filter.all-authors", FILTER_AUTHOR, "author")];
+                let mut items = vec![
+                    all("log.filter.all-authors", FILTER_AUTHOR, "author"),
+                    select_item("log.filter.select-users", SELECT_USERS),
+                ];
                 // "me", above the others: the name of the configuration of git (UI-26).
                 if let Some(me) = self.me().await {
-                    let chosen = filter.author.as_deref() == Some(me.as_str());
+                    let mut chosen = filter.author.iter().flat_map(|all| select::values(all));
+                    let chosen = chosen.any(|chosen| chosen == me);
                     let key = match chosen {
                         true => "log.filter.me-chosen",
                         false => "log.filter.me",
@@ -454,7 +740,8 @@ impl Git {
                     });
                 }
                 for author in self.log.authors() {
-                    let label = match filter.author.as_deref() == Some(author.as_str()) {
+                    let mut chosen = filter.author.iter().flat_map(|all| select::values(all));
+                    let label = match chosen.any(|chosen| chosen == author) {
                         true => Label::Message(
                             Message::new("log.filter.chosen").with("name", author.clone()),
                         ),
@@ -503,10 +790,13 @@ impl Git {
                 items
             }
             LOG_PATHS => {
-                let mut items = vec![all("log.filter.all-paths", FILTER_PATH, "path")];
-                let chosen = filter.path.as_deref();
+                let mut items = vec![
+                    all("log.filter.all-paths", FILTER_PATH, "path"),
+                    select_item("log.filter.select-paths", SELECT_PATHS),
+                ];
                 for (path, directory) in self.paths().await {
-                    let label = match chosen == Some(path.as_str()) {
+                    let mut chosen = filter.path.iter().flat_map(|all| select::values(all));
+                    let label = match chosen.any(|chosen| chosen == path) {
                         true => Label::Message(
                             Message::new("log.filter.chosen").with("name", path.clone()),
                         ),
