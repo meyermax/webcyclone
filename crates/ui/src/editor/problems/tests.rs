@@ -681,7 +681,7 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     let all = "Fix All Such Problems in the File (2)";
     // The provider does not say what the fix changes: it may do more than edit.
     list(&mut rt);
-    assert!(!titles(&rt).contains(&all.to_owned()), "{:?}", titles(&rt));
+    assert!(!titles(&rt).contains(&all), "{:?}", titles(&rt));
     press_keys(&mut rt, "escape");
     language.says(|answers| {
         answers.previews = [
