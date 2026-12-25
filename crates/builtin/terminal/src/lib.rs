@@ -22,6 +22,7 @@
 
 pub mod limits;
 pub mod links;
+pub mod search;
 pub mod session;
 pub mod settings;
 pub mod shell;
@@ -67,6 +68,12 @@ pub const COPY: &str = "terminal.copy";
 pub const PASTE: &str = "terminal.paste";
 /// Clears the screen and the scrollback, as Cmd+K of the terminals of macOS (review C of stage 3, finding 3).
 pub const CLEAR: &str = "terminal.clear";
+/// The search in the output of the tab in front (U4, docs/decisions/0190): opens its bar, goes to the next and to the
+/// previous match, tells capital letters from small ones or not.
+pub const FIND: &str = "terminal.find";
+pub const FIND_NEXT: &str = "terminal.find-next";
+pub const FIND_PREVIOUS: &str = "terminal.find-previous";
+pub const FIND_MATCH_CASE: &str = "terminal.find-match-case";
 /// A new tab with the shell of the user in a directory of the project (`directory`, from the root), the window shown
 /// with the focus: Open in Terminal of the window Project (UI-23, docs/decisions/0147). With its required parameter it
 /// is not in Find Action; the window Project runs it with the directory of its row.
@@ -118,7 +125,11 @@ pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
 /// Clear is Cmd+K, as in Terminal.app, iTerm2 and the terminal of VS Code (review C of stage 3, finding 3,
 /// docs/decisions/0064): the same keys commit outside the terminal. The terminals of Windows and Linux have no
 /// common keys for it (Ctrl+L of the shell clears the screen): none there, as the empty keys say.
-pub const VIEW_KEYS: [(&str, &str, &str); 7] = [
+///
+/// Find is Cmd+F with Cmd+G, as in the editor and in the terminals of macOS; the ones of Windows and Linux have
+/// Ctrl+Shift+F, since Ctrl+F is a key of the shell. F3 is a key of programs too (`mc`, `htop`): there the next match has
+/// it in the field of the search only ([`FIND_KEYS`]).
+pub const VIEW_KEYS: [(&str, &str, &str); 10] = [
     (NEW_TAB, "cmd-t", "ctrl-shift-t"),
     (CLOSE_TAB, "cmd-w", "ctrl-f4"),
     (NEXT_TAB, "cmd-}", "alt-right"),
@@ -126,6 +137,18 @@ pub const VIEW_KEYS: [(&str, &str, &str); 7] = [
     (COPY, "cmd-c", "ctrl-shift-c"),
     (PASTE, "cmd-v", "ctrl-shift-v"),
     (CLEAR, "cmd-k", ""),
+    (FIND, "cmd-f", "ctrl-shift-f"),
+    (FIND_NEXT, "cmd-g", ""),
+    (FIND_PREVIOUS, "cmd-shift-g", ""),
+];
+
+/// The key context of the bar of the search, and the keys that work while the focus is in it: the command, the keys and
+/// whether macOS has them too. They are the ones of the search in a file.
+pub const FIND_CONTEXT: &str = "terminal-find";
+pub const FIND_KEYS: [(&str, &str, bool); 3] = [
+    (FIND_NEXT, "f3", false),
+    (FIND_PREVIOUS, "shift-f3", false),
+    (FIND_MATCH_CASE, "alt-c", true),
 ];
 
 /// What the plugin and its view share: the runs that other plugins ask for, until the view takes them.
@@ -239,7 +262,8 @@ impl CommandHandler for Handler {
                     self.host.tool_windows.show(WINDOW.into(), true)
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
-                NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR => {
+                NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
+                | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE => {
                     self.main_thread.run(command, args).await
                 }
                 _ => Err(unexpected(&command)),
@@ -387,6 +411,10 @@ fn contributions() -> Vec<Contribution> {
         (COPY, "commands.copy"),
         (PASTE, "commands.paste"),
         (CLEAR, "commands.clear"),
+        (FIND, "commands.find"),
+        (FIND_NEXT, "commands.find_next"),
+        (FIND_PREVIOUS, "commands.find_previous"),
+        (FIND_MATCH_CASE, "commands.find_match_case"),
     ] {
         contributions.push(command(id, title, condition));
     }
@@ -396,6 +424,13 @@ fn contributions() -> Vec<Contribution> {
             let others_platforms = vec![Platform::Windows, Platform::Linux];
             contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
         }
+    }
+    for (id, of_the_field, is_everywhere) in FIND_KEYS {
+        let platforms = match is_everywhere {
+            true => Vec::new(),
+            false => vec![Platform::Windows, Platform::Linux],
+        };
+        contributions.push(keys(id, of_the_field, platforms, FIND_CONTEXT));
     }
     for (id, kept) in KEPT_BY_THE_IDE {
         contributions.push(keys(id, kept, Vec::new(), KEYS));
