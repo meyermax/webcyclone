@@ -3,8 +3,8 @@
 //! and are cut, then the subject; the names of the authors are cut in their column; the date goes where there is room
 //! for neither, since the panel of the commit has it.
 //!
-//! Keys: Up and Down, Page Up and Page Down, Home and End move the selection; Right and Enter, and a double click, go to
-//! the files of the commit. The right button opens the menu of the commit.
+//! Keys: Up and Down, Page Up and Page Down, Home and End move the selection; Left goes to the parent of the commit and
+//! Right to a child of it (G45); Enter and a double click go to the files of the commit. The right button opens the menu of the commit.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -24,7 +24,12 @@ use super::{
 };
 use crate::{
     history::menu,
-    log::{LabelKind, commands::FILE_SELECTED, issues::Issues},
+    log::{
+        LabelKind,
+        commands::FILE_SELECTED,
+        issues::Issues,
+        look::{Look as Parts, Part},
+    },
 };
 
 /// The key of the list of the commits: it takes the focus of the window.
@@ -48,6 +53,15 @@ pub fn date_key(index: usize) -> String {
     format!("git-log-date-{index}")
 }
 
+/// The key of the hash of a commit (G45).
+pub fn hash_key(index: usize) -> String {
+    format!("git-log-hash-{index}")
+}
+
+/// How much of the accent the ground of a commit of the current branch has.
+const OF_THE_BRANCH: f32 = 0.07;
+const HASH: f32 = 70.;
+const HASH_SIGNS: usize = 8;
 const AUTHOR: f32 = 150.;
 const DATE: f32 = 130.;
 /// The width of the author while the list is narrow, and how wide the list is when it is not.
@@ -67,6 +81,9 @@ struct Drawing {
     is_narrow: bool,
     /// What is a link in a subject (G13).
     issues: Arc<Issues>,
+    /// What the person wants to see (G45), and their name.
+    parts: Parts,
+    me: Option<String>,
 }
 
 /// The list, or the words that are in its place.
@@ -116,6 +133,8 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
                 today: zone.map(|zone| zone.to_datetime(jiff::Timestamp::now()).date()),
                 is_narrow: log.is_narrow.get(),
                 issues: log.source.issues(),
+                parts: log.source.state().look(),
+                me: model.me.clone(),
             };
             // What the rows show beside what the model has; after midnight the words of the dates are other ones.
             let today = drawing.today.map(|today| today.to_string());
@@ -168,8 +187,12 @@ fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
             model.show_diff();
             return true;
         }
-        Key::Right if log.is_of_a_file() => return false,
-        Key::Right | Key::Enter if !event.mods.shift => {
+        // To the parent and to a child (G45).
+        Key::Left | Key::Right if !event.mods.shift => {
+            model.go_along_the_graph(event.key == Key::Left);
+            return true;
+        }
+        Key::Enter if !event.mods.shift => {
             drop(model);
             log.go_to(Spot::Files, tx);
             return true;
@@ -298,12 +321,21 @@ impl Drawing {
             let names: Vec<&str> = labels.iter().map(|label| label.name.as_str()).collect();
             spoken = spoken.with("labels", names.join(", "));
         }
+        let has = |part: Part| self.parts.has(part);
+        let is_mine = has(Part::MyCommits) && self.me.as_deref() == Some(author.as_str());
         let subject = text(commit.subject.to_string())
             .key(subject_key(index))
             .color(match commit.merge {
                 true => look.muted(),
                 false => look.text(),
             })
+            .font(TextStyle::new(
+                UI_TEXT_SIZE,
+                match is_mine {
+                    true => 600.,
+                    false => 400.,
+                },
+            ))
             .truncate()
             .min_w(0.)
             .shrink()
@@ -311,13 +343,11 @@ impl Drawing {
             .focusable(false);
         let links = self.issues.links(&commit.subject);
         let subject = links::linked(subject, links, &self.log, look);
-        let mut first = row()
-            .grow(1.)
-            .min_w(0.)
-            .pl(4.)
-            .gap(4.)
-            .center_y()
-            .child(subject);
+        let mut first = row().grow(1.).min_w(0.).pl(4.).gap(4.).center_y();
+        let mut subject = Some(subject);
+        if !has(Part::ReferencesOnTheLeft) {
+            first = first.children(subject.take());
+        }
         if !labels.is_empty() {
             let mut plates = row()
                 .key(labels_key(index))
@@ -331,6 +361,7 @@ impl Drawing {
             }
             first = first.child(plates);
         }
+        first = first.children(subject);
         let author_width = match self.is_narrow {
             true => AUTHOR_IN_NARROW,
             false => AUTHOR,
@@ -345,17 +376,26 @@ impl Drawing {
             line = line.child(graph::cell(lines, index, &self.lines));
         }
         // The columns are as wide as in the reference; a name that is cut does not touch the date.
-        line = line
-            .child(first)
-            .child(gap())
-            .child(column(author, author_key(index), author_width - PADDING))
-            .child(gap());
-        if !self.is_narrow {
+        line = line.child(first).child(gap());
+        if has(Part::Hash) {
+            let hash = commit.id.to_hex_with_len(HASH_SIGNS).to_string();
+            line = line.child(column(hash, hash_key(index), HASH)).child(gap());
+        }
+        if has(Part::Author) {
+            let author = column(author, author_key(index), author_width - PADDING);
+            line = line.child(author).child(gap());
+        }
+        if has(Part::Date) && !self.is_narrow {
             line = line.child(column(date, date_key(index), DATE)).child(gap());
         }
-        line = match selected {
-            true => line.fill(look.selected_row()),
-            false => line.hover(look.hover()),
+        let is_on_the_branch = commit.is_current && has(Part::CurrentBranch);
+        line = match (selected, is_on_the_branch) {
+            (true, _) => line.fill(look.selected_row()),
+            (false, true) => {
+                let ground = look.accent().alpha(OF_THE_BRANCH);
+                line.fill(ground).hover(look.hover())
+            }
+            (false, false) => line.hover(look.hover()),
         };
         let (press, menu_log) = (self.log.clone(), self.log.clone());
         line.role("listitem")

@@ -237,6 +237,19 @@ log-jump-to-source = "Jump to Source of Commit File"
 log-copy-path = "Copy Path of Commit File"
 log-copy-revision = "Copy Revision Number"
 log-date = "Filter Git Log by Date"
+# View Options of the log (G45).
+log-view-options = "View Options of Git Log…"
+log-show-author = "Author Column of Git Log"
+log-show-date = "Date Column of Git Log"
+log-show-hash = "Hash Column of Git Log"
+log-references-left = "References on the Left in Git Log"
+log-highlight-mine = "Highlight My Commits in Git Log"
+log-highlight-current = "Highlight Current Branch in Git Log"
+log-show-details = "Details of the Commit in Git Log"
+log-show-diff-preview = "Diff Preview in Git Log"
+log-group-directories = "Group Commit Files by Directory"
+log-first-parent = "First Parent in Git Log"
+log-no-merges = "No Merges in Git Log"
 # Several values of a filter, and Go to Hash/Branch/Tag (G44).
 log-select-branches = "Select Branches of Git Log…"
 log-select-users = "Select Users of Git Log…"
@@ -881,6 +894,24 @@ panel-bar = "Changes of the commit"
 clear = "Clear"
 # What changes the width of the panel of the commit (docs/decisions/0167).
 panel-edge = "Width of the panel of the commit"
+
+# View Options (G45): what is there in the log, and what is not.
+[log.look]
+title = "View Options"
+placeholder = "Filter options"
+shown = "Shown"
+hidden = "Hidden"
+author = "Author"
+date = "Date"
+hash = "Hash"
+references-left = "References on the Left"
+mine = "Highlight My Commits"
+current = "Highlight Current Branch"
+details = "Details"
+diff-preview = "Diff Preview"
+directories = "Group Files by Directory"
+first-parent = "First Parent Only"
+no-merges = "No Merges"
 
 # Go to Hash/Branch/Tag (G44).
 [log.go-to]

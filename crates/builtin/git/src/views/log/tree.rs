@@ -15,6 +15,25 @@ pub(super) struct TreeRow {
     pub(super) folder: Option<(String, usize)>,
 }
 
+/// The rows of the files without their folders (G45): the root, and under it each file by its path.
+pub(super) fn flat_of(paths: &[&str]) -> Vec<TreeRow> {
+    let root = TreeRow {
+        depth: 0,
+        name: String::new(),
+        file: None,
+        folder: Some((String::new(), paths.len())),
+    };
+    let mut files: Vec<(usize, &&str)> = paths.iter().enumerate().collect();
+    files.sort_by_key(|(_, path)| **path);
+    let files = files.into_iter().map(|(file, path)| TreeRow {
+        depth: 1,
+        name: (*path).to_owned(),
+        file: Some(file),
+        folder: None,
+    });
+    std::iter::once(root).chain(files).collect()
+}
+
 /// The rows of the trees of several lists of files, one under the other (G43): each under a root of its own, whose path is
 /// its name, which no folder has. The files are numbered through all of them.
 pub(super) fn trees_of(lists: &[(String, Vec<&str>)]) -> Vec<TreeRow> {

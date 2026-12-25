@@ -24,7 +24,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
-use super::{DateFilter, select};
+use super::{DateFilter, look::Part, select};
 use crate::{
     Git,
     branch_tree::{HEAD, TAG},
@@ -69,6 +69,9 @@ pub const TOGGLE_REGEX: &str = "git.log-toggle-regex";
 pub const TOGGLE_MATCH_CASE: &str = "git.log-toggle-match-case";
 pub const CHOOSE_BRANCH: &str = "git.log-choose-branch";
 pub const CHOOSE_USER: &str = "git.log-choose-user";
+/// View Options (G45): the list of what the log may look like.
+pub const VIEW_OPTIONS: &str = "git.log-view-options";
+pub const LOG_LOOK: &str = "git.log-look";
 pub const CHOOSE_DATE: &str = "git.log-choose-date";
 pub const CHOOSE_PATHS: &str = "git.log-choose-paths";
 pub const RESET_BRANCH: &str = "git.log-reset-branch";
@@ -239,6 +242,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         on_a_file(JUMP_TO_SOURCE, "commands.log-jump-to-source"),
         on_a_file(COPY_PATH, "commands.log-copy-path"),
         anywhere(COPY_REVISION, "commands.log-copy-revision", ON_COMMITS),
+        action(VIEW_OPTIONS, "commands.log-view-options", None),
+        PickList {
+            id: LOG_LOOK.into(),
+            title_key: "log.look.title".into(),
+            placeholder_key: Some("log.look.placeholder".into()),
+        }
+        .into(),
         action(SELECT_BRANCHES, "commands.log-select-branches", None),
         action(SELECT_USERS, "commands.log-select-users", None),
         action(SELECT_PATHS, "commands.log-select-paths", None),
@@ -385,9 +395,8 @@ fn is_of_the_view(command: &str) -> bool {
         &OF_THE_TAB,
         &OF_THE_PLAN,
     ];
-    of_the_view
-        .iter()
-        .any(|commands| commands.contains(&command))
+    let mut of_the_view = of_the_view.iter();
+    of_the_view.any(|commands| commands.contains(&command)) || Part::of(command).is_some()
 }
 
 impl Git {
@@ -470,6 +479,7 @@ impl Git {
                 self.log.set_path(text(arguments, "path"));
                 Ok(())
             }
+            VIEW_OPTIONS => self.show_log_list(LOG_LOOK),
             SELECT_BRANCHES => {
                 let typed = self.log.filter().branch.as_deref().map(select::shown);
                 self.ask(BRANCHES_PROMPT, typed.unwrap_or_default(), None)
@@ -682,6 +692,19 @@ impl Git {
                     }
                 }
                 items
+            }
+            LOG_LOOK => {
+                let look = self.log.look();
+                let parts = Part::GROUPS.iter().flat_map(|group| group.iter().copied());
+                let (shown, hidden): (Vec<Part>, Vec<Part>) = parts.partition(|it| look.has(*it));
+                let of = |parts: Vec<Part>, group: &'static str| {
+                    parts.into_iter().map(move |part| PickItem {
+                        group_key: Some(group.into()),
+                        ..select_item(part.name(), part.command())
+                    })
+                };
+                let shown = of(shown, "log.look.shown");
+                shown.chain(of(hidden, "log.look.hidden")).collect()
             }
             LOG_AUTHORS => {
                 let mut items = vec![

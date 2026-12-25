@@ -15,7 +15,9 @@ use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
     texts::Message,
 };
-use webcyclone_view_api::{CodeColors, Glyph, Look, MenuLine, NativeView as _, Texts, ViewHost};
+use webcyclone_view_api::{
+    CodeColors, Glyph, Look, MenuLine, NativeView as _, Texts, ViewHost, not_open,
+};
 
 use super::{
     diff::DiffView,
@@ -37,59 +39,31 @@ pub const HISTORY_BAR: &str = "git-history-bar";
 pub const HISTORY_PATH: &str = "git-history-path";
 const BAR: f32 = 32.;
 
-/// The history of one file.
-pub(super) struct FileTab {
-    pub(super) log: Rc<Log>,
-    asked: AskedFile,
+/// The difference of the selected file beside the commits: in the history of a file, and in the log when the person asked
+/// for it (G45).
+pub(super) struct Preview {
     differences: Option<Arc<dyn DiffSource>>,
     diff: RefCell<Option<(DiffKey, Rc<DiffView>)>>,
     window: Waker,
 }
 
-impl FileTab {
-    pub(super) fn new(
-        source: Arc<dyn LogSource>,
-        asked: AskedFile,
-        given: &Given,
-        window: Waker,
-    ) -> Self {
+impl Preview {
+    pub(super) fn new(source: &dyn LogSource, window: Waker) -> Self {
         let differences = source.differences();
-        let differences = differences.map(|it| Arc::new(Alone(it)) as Arc<dyn DiffSource>);
-        let log = Log::new(source);
-        log.give(|its| *its = given.clone());
-        log.connect(window.clone());
         Self {
-            log,
-            asked,
-            differences,
+            differences: differences.map(|it| Arc::new(Alone(it)) as Arc<dyn DiffSource>),
             diff: RefCell::default(),
             window,
         }
-    }
-
-    /// The name of the file, for the title of the tab.
-    pub(super) fn name(&self) -> &str {
-        let path = &self.asked.path;
-        path.rsplit('/').next().unwrap_or(path)
     }
 
     pub(super) fn diff(&self) -> Option<Rc<DiffView>> {
         self.diff.borrow().as_ref().map(|(_, view)| view.clone())
     }
 
-    /// Takes what came since the last frame; `true` when the tab is to be drawn again.
-    pub(super) fn poll(&self, now: f64) -> bool {
-        let log = self.log.poll();
-        if log {
-            self.go_along();
-        }
-        let diff = self.diff().is_some_and(|diff| diff.poll(now));
-        log || diff
-    }
-
-    /// The difference is the one of the selected commits. While they are read, the one before stays.
-    pub(super) fn go_along(&self) {
-        let Some(key) = self.log.difference() else {
+    /// The difference is the one of what is selected in `log`. While it is read, the one before stays.
+    pub(super) fn go_along(&self, log: &Log) {
+        let Some(key) = log.difference() else {
             return;
         };
         let shown = self.diff.borrow().as_ref().map(|(key, _)| key.clone());
@@ -105,7 +79,7 @@ impl FileTab {
             return;
         };
         let view = Rc::new(DiffView::new(key.encode(), key.clone(), source));
-        let given = self.log.given();
+        let given = log.given();
         if let Some(texts) = given.texts {
             view.texts(texts);
         }
@@ -119,42 +93,112 @@ impl FileTab {
         *self.diff.borrow_mut() = Some((key, view));
     }
 
-    /// Does a command in the commits, else in the difference beside them.
-    pub(super) fn run(&self, command: &str) -> Result<(), ApiError> {
-        let ran = self.log.run(command, &mut TextEdit::default());
-        match (ran, self.diff()) {
-            (Err(_), Some(diff)) => diff.run(command, Vec::new()),
-            (ran, _) => ran,
-        }
+    pub(super) fn poll(&self, now: f64) -> bool {
+        self.diff().is_some_and(|diff| diff.poll(now))
     }
 
     pub(super) fn settle(&self, tx: &mut Tx) {
-        self.log.settle(true, tx);
         if let Some(diff) = self.diff() {
             diff.settle(tx);
         }
     }
 
-    /// The tab is in front again.
     pub(super) fn come_back(&self) {
-        self.log.come_back();
         if let Some(diff) = self.diff() {
             diff.shown();
         }
     }
 
     pub(super) fn texts(&self, texts: &Texts) {
-        self.log.give(|given| given.texts = Some(texts.clone()));
         if let Some(diff) = self.diff() {
             diff.texts(texts.clone());
         }
     }
 
     pub(super) fn view(&self, look: &Look) -> El {
-        let diff = match self.diff() {
+        match self.diff() {
             Some(diff) => diff.view(look),
             None => el(),
-        };
+        }
+    }
+
+    /// Does a command in the difference; `Err` when there is none.
+    pub(super) fn run(&self, command: &str) -> Result<(), ApiError> {
+        match self.diff() {
+            Some(diff) => diff.run(command, Vec::new()),
+            None => Err(not_open(command)),
+        }
+    }
+}
+
+/// The history of one file.
+pub(super) struct FileTab {
+    pub(super) log: Rc<Log>,
+    asked: AskedFile,
+    preview: Preview,
+}
+
+impl FileTab {
+    pub(super) fn new(
+        source: Arc<dyn LogSource>,
+        asked: AskedFile,
+        given: &Given,
+        window: Waker,
+    ) -> Self {
+        let preview = Preview::new(&*source, window.clone());
+        let log = Log::new(source);
+        log.give(|its| *its = given.clone());
+        log.connect(window);
+        Self {
+            log,
+            asked,
+            preview,
+        }
+    }
+
+    /// The name of the file, for the title of the tab.
+    pub(super) fn name(&self) -> &str {
+        let path = &self.asked.path;
+        path.rsplit('/').next().unwrap_or(path)
+    }
+
+    pub(super) fn diff(&self) -> Option<Rc<DiffView>> {
+        self.preview.diff()
+    }
+
+    /// Takes what came since the last frame; `true` when the tab is to be drawn again.
+    pub(super) fn poll(&self, now: f64) -> bool {
+        let log = self.log.poll();
+        if log {
+            self.preview.go_along(&self.log);
+        }
+        self.preview.poll(now) || log
+    }
+
+    /// Does a command in the commits, else in the difference beside them.
+    pub(super) fn run(&self, command: &str) -> Result<(), ApiError> {
+        let ran = self.log.run(command, &mut TextEdit::default());
+        ran.or_else(|_| self.preview.run(command))
+    }
+
+    pub(super) fn settle(&self, tx: &mut Tx) {
+        self.log.settle(true, tx);
+        self.preview.settle(tx);
+    }
+
+    /// The tab is in front again.
+    pub(super) fn come_back(&self) {
+        self.log.come_back();
+        self.preview.come_back();
+    }
+
+    pub(super) fn texts(&self, texts: &Texts) {
+        self.log.give(|given| given.texts = Some(texts.clone()));
+        self.preview.texts(texts);
+    }
+
+    pub(super) fn view(&self, look: &Look) -> El {
+        let diff = self.preview.view(look);
         self.log.view_of_a_file(self.bar(look), diff, look)
     }
 

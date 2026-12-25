@@ -479,6 +479,7 @@ fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
             author: 0,
             time: 1_700_000_000 + i64::from(number),
             merge: false,
+            is_current: false,
         });
         if commits.len() == size || number + 1 == to {
             let authors = match parts.is_empty() {

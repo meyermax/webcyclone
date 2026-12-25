@@ -279,7 +279,7 @@ fn git6_the_filters_by_branch_and_by_author() {
     };
     let read_author = read(&source, &author);
     assert_eq!(read_author.lines, ["Пётр Иванов\tдругой корень"]);
-    assert!(read_author.graph.is_none(), "a flat list");
+    assert_eq!(read_author.graph.map(|graph| graph.len()), Some(1));
     let tester = Filter {
         branch: Some("refs/heads/feature".into()),
         author: Some("Tester".into()),
@@ -668,11 +668,14 @@ fn ui26_each_filter_takes_what_git_log_takes() {
         git_ids(&["-E", "-i", "--grep=^OCTOPUS O[12]$"])
     );
     assert_eq!(ids(&with_text("^OCTOPUS O[12]$", true, false)).len(), 2);
-    // The text alone is a flat list.
+    // The commits of the text have the lines between them (G45).
     let reading = source.read(&with_text("feature", false, false));
     while let Some(fed) = wait(reading.next()) {
         if let Fed::Part(part) = fed {
-            assert!(part.graph.is_none(), "a flat list");
+            assert_eq!(
+                part.graph.map(|graph| graph.len()),
+                Some(part.commits.len())
+            );
         }
     }
     // The start of an id: the commit, also in upper case.
@@ -700,7 +703,7 @@ fn ui26_each_filter_takes_what_git_log_takes() {
         author: Some("Tester".into()),
         text: text("feature", false, false),
         path: Some("f.txt".into()),
-        date: None,
+        ..Filter::default()
     };
     let expected = git_log(
         &fixture,
@@ -723,14 +726,10 @@ fn ui26_each_filter_takes_what_git_log_takes() {
         3,
         "feature one, feature two and the merge of sub into feature"
     );
-    let reading = source.read(&together);
-    let mut flat = true;
-    while let Some(fed) = wait(reading.next()) {
-        if let Fed::Part(part) = fed {
-            flat &= part.graph.is_none();
-        }
-    }
-    assert!(flat, "a filter that leaves commits out is a flat list");
+    // The merge and the two commits of its first parent are a line (G45).
+    let graph = read(&source, &together).graph.expect("a graph");
+    let parents: Vec<_> = (0..3).map(|row| graph.parent_of(row)).collect();
+    assert_eq!(parents, [Some(1), Some(2), None]);
     // What an agent gives instead of typing: the text of the field.
     running
         .command(FILTER_TEXT, vec![Argument::new("text", "feature")])

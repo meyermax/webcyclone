@@ -260,6 +260,7 @@ fn contributions() -> Vec<Contribution> {
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
     contributions.extend(log::issues::contributions());
+    contributions.extend(log::look::contributions());
     // The tab Git of Search Everywhere (N56, docs/decisions/0185).
     contributions.push(
         SearchSource {

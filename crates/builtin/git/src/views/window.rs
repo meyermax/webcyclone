@@ -19,7 +19,7 @@ use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, View
 
 use super::{
     console::{CONSOLE, ConsoleTab},
-    history::FileTab,
+    history::{FileTab, Preview},
     log::{BRANCH_SEARCH, Log, SEARCH},
     repository::{REPOSITORY, RepositoryTab},
     rewrite::{PLAN_MESSAGE, RewriteTab},
@@ -30,7 +30,7 @@ use crate::{
         rewrite::REWRITE_TAB,
         show::{CLOSE, HISTORY_TAB, REPOSITORY_TAB},
     },
-    log::{AskedFile, LogSource},
+    log::{AskedFile, LogSource, look::Part},
 };
 
 /// The tabs of the window, in their order.
@@ -87,6 +87,8 @@ pub struct GitWindow {
     log: Rc<Log>,
     source: Arc<dyn LogSource>,
     history: RefCell<Option<Rc<FileTab>>>,
+    /// The difference beside the log, once the person asked for it (G45).
+    preview: RefCell<Option<Rc<Preview>>>,
     repository: RefCell<Option<Rc<RepositoryTab>>>,
     rewrite: RefCell<Option<Rc<RewriteTab>>>,
     console: Rc<ConsoleTab>,
@@ -108,6 +110,7 @@ impl GitWindow {
             log: Log::new(source.clone()),
             source,
             history: RefCell::default(),
+            preview: RefCell::default(),
             repository: RefCell::default(),
             rewrite: RefCell::default(),
             plan_message: RefCell::default(),
@@ -159,13 +162,33 @@ impl GitWindow {
         self.repository.borrow().clone()
     }
 
+    /// The difference beside the log, made when it is wanted first.
+    fn preview(&self) -> Option<Rc<Preview>> {
+        if !self.log.has(Part::DiffPreview) {
+            return None;
+        }
+        let window = self.window.borrow().clone()?;
+        let mut preview = self.preview.borrow_mut();
+        let preview = preview.get_or_insert_with(|| {
+            let preview = Preview::new(&*self.source, window);
+            preview.go_along(&self.log);
+            Rc::new(preview)
+        });
+        Some(preview.clone())
+    }
+
     fn show(&self, tab: Tab) {
         if self.tab.replace(tab) == tab {
             return;
         }
         // The window keeps the elements in sight only: the lists are at their start again.
         match tab {
-            Tab::Log => self.log.come_back(),
+            Tab::Log => {
+                self.log.come_back();
+                if let Some(preview) = self.preview() {
+                    preview.come_back();
+                }
+            }
             Tab::History => {
                 if let Some(history) = self.history() {
                     history.come_back();
@@ -264,7 +287,8 @@ impl NativeView for GitWindow {
         match self.tab.get() {
             Tab::Log => {
                 let (search, branches) = (self.search.borrow(), self.branch_search.borrow());
-                self.log.view(&search, &branches, look)
+                let preview = self.preview().map(|preview| preview.view(look));
+                self.log.view(&search, &branches, preview, look)
             }
             Tab::History => match self.history() {
                 Some(history) => history.view(look),
@@ -283,7 +307,13 @@ impl NativeView for GitWindow {
     }
 
     fn poll(&self, now: f64) -> bool {
-        let log = self.log.poll();
+        let mut log = self.log.poll();
+        if let Some(preview) = self.preview() {
+            if log {
+                preview.go_along(&self.log);
+            }
+            log |= preview.poll(now);
+        }
         let asked = self.take_asked();
         let history = self.history().is_some_and(|history| history.poll(now));
         let files = self.repository().is_some_and(|files| files.poll());
@@ -311,6 +341,11 @@ impl NativeView for GitWindow {
             tx.focus(self.key_in_front(), false);
         }
         self.log.settle(self.tab.get() == Tab::Log, tx);
+        if self.tab.get() == Tab::Log
+            && let Some(preview) = self.preview()
+        {
+            preview.settle(tx);
+        }
         if self.tab.get() == Tab::History
             && let Some(history) = self.history()
         {
@@ -353,7 +388,13 @@ impl NativeView for GitWindow {
             _ => match (self.tab.get(), self.history(), self.repository()) {
                 (Tab::History, Some(history), _) => history.run(command),
                 (Tab::Repository, _, Some(files)) => files.run(command),
-                _ => self.log.run(command, &mut self.search.borrow_mut()),
+                _ => {
+                    let ran = self.log.run(command, &mut self.search.borrow_mut());
+                    match self.preview() {
+                        Some(preview) => ran.or_else(|_| preview.run(command)),
+                        None => ran,
+                    }
+                }
             },
         }
     }
@@ -367,6 +408,9 @@ impl NativeView for GitWindow {
     fn texts(&self, texts: Texts) {
         if let Some(history) = self.history() {
             history.texts(&texts);
+        }
+        if let Some(preview) = self.preview.borrow().as_ref() {
+            preview.texts(&texts);
         }
         if let Some(files) = self.repository() {
             files.give(|given| given.texts = Some(texts.clone()));

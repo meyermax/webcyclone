@@ -144,7 +144,7 @@ pub(crate) fn read_from(
         tips: tips.clone(),
         zone,
     });
-    let mut reader = Reader::new(filter);
+    let mut reader = Reader::new(file.is_some());
     let mut paths = filter.path.as_deref().map(|path| match file {
         Some(file) => Paths::Followed(FileChanges::new(path, file)),
         None => Paths::Named(select::values(path).map(PathChanges::new).collect()),
@@ -154,18 +154,30 @@ pub(crate) fn read_from(
     if !tips.is_empty() {
         let mailmap = repository.open_mailmap();
         let hidden = hidden(&repository, &refs, filter.branch.as_deref());
-        let walk = repository
+        let mut walk = repository
             .rev_walk(tips)
             .sorting(gix::revision::walk::Sorting::TopoOrder)
-            .with_hidden(hidden)
-            .all()
-            .map_err(ReadError::of)?;
+            .with_hidden(hidden);
+        if filter.first_parent {
+            walk = walk.first_parent_only();
+        }
+        let walk = walk.all().map_err(ReadError::of)?;
+        // The commits of the current branch that come next (G45).
+        let mut of_the_branch: HashSet<ObjectId> = refs.head.into_iter().collect();
         for info in walk {
             if stop.load(Ordering::Relaxed) {
                 return Ok(Vec::new());
             }
             let info = info.map_err(ReadError::of)?;
-            let parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
+            let mut parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
+            let is_merge = parents.len() > 1;
+            if filter.first_parent {
+                parents.truncate(1);
+            }
+            let is_current = of_the_branch.remove(&info.id);
+            if is_current {
+                of_the_branch.extend(&parents);
+            }
             let commit = info.object().map_err(ReadError::of)?;
             let decoded = commit.decode().map_err(ReadError::of)?;
             let author = decoded.author().map_err(ReadError::of)?;
@@ -175,7 +187,8 @@ pub(crate) fn read_from(
             };
             let time = author.time().map_or(0, |time| time.seconds);
             reader.saw(&name);
-            let shown = selection.takes(&info.id, &name, time, decoded.message)
+            let shown = !(filter.no_merges && is_merge)
+                && selection.takes(&info.id, &name, time, decoded.message)
                 && match &mut paths {
                     Some(Paths::Named(paths)) => {
                         // Each of them is asked: it keeps what it finds for the parents.
@@ -192,18 +205,23 @@ pub(crate) fn read_from(
                     None => true,
                 };
             walked += 1;
-            if reader.flat
+            if !filter.has_graph()
                 && walked.is_multiple_of(FOUND_EVERY)
                 && let Some(part) = reader.rest()
             {
                 feed.send(Fed::Part(part));
             }
             if !shown {
+                reader.leave_out(info.id, &parents);
                 continue;
             }
             let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
             let subject = subject.to_str_lossy().into_owned().into_boxed_str();
-            if let Some(part) = reader.take(info.id, &parents, name, time, subject) {
+            let marks = Marks {
+                is_merge,
+                is_current,
+            };
+            if let Some(part) = reader.take(info.id, &parents, name, time, subject, marks) {
                 feed.send(Fed::Part(part));
             }
         }
@@ -503,9 +521,16 @@ impl PathChanges {
     }
 }
 
+/// What a row says of its commit beside the words.
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    is_merge: bool,
+    is_current: bool,
+}
+
 /// Makes the rows and the parts of the commits as they come.
 struct Reader {
-    /// Some commits are left out: a flat list without a graph.
+    /// The history of one file: a flat list without a graph.
     flat: bool,
     layout: Layout,
     /// The keys of the commits the layout knows and waits for: a commit is named by its key from the time a
@@ -522,9 +547,9 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(filter: &Filter) -> Self {
+    fn new(flat: bool) -> Self {
         Self {
-            flat: !filter.has_graph(),
+            flat,
             layout: Layout::default(),
             keys: HashMap::new(),
             next_key: 0,
@@ -558,6 +583,7 @@ impl Reader {
         name: String,
         time: i64,
         subject: Box<str>,
+        marks: Marks,
     ) -> Option<Part> {
         if !self.flat {
             let key = self.keys.remove(&id).unwrap_or_else(|| {
@@ -577,13 +603,26 @@ impl Reader {
             subject,
             author,
             time,
-            merge: parents.len() > 1,
+            merge: marks.is_merge,
+            is_current: marks.is_current,
         });
         if self.rows.len() < self.size {
             return None;
         }
         self.size = PART;
         self.rest()
+    }
+
+    /// A commit that the filters leave out: the lines go past it (G45).
+    fn leave_out(&mut self, id: ObjectId, parents: &[ObjectId]) {
+        if self.flat {
+            return;
+        }
+        // Nothing waits for it: a branch that is left out has no line.
+        if let Some(key) = self.keys.remove(&id) {
+            let parent = parents.first().map(|parent| self.key(*parent));
+            self.layout.skip(key, parent);
+        }
     }
 
     /// The rows not given yet.
@@ -621,7 +660,7 @@ mod tests {
     /// came first; the keys of the commits that the layout no longer waits for are forgotten.
     #[test]
     fn git6_the_rows_go_by_parts_with_their_graph() {
-        let mut reader = Reader::new(&Filter::default());
+        let mut reader = Reader::new(false);
         let mut parts = Vec::new();
         let count = FIRST_PART + PART + 5;
         for index in 0..count {
@@ -633,7 +672,8 @@ mod tests {
             let this = id(index as u32);
             let author = format!("author {}", index % 3);
             reader.saw(&author);
-            parts.extend(reader.take(this, &parents, author, index as i64, "s".into()));
+            let marks = Marks::default();
+            parts.extend(reader.take(this, &parents, author, index as i64, "s".into(), marks));
         }
         parts.extend(reader.rest());
         let sizes: Vec<usize> = parts.iter().map(|part| part.commits.len()).collect();
@@ -653,7 +693,7 @@ mod tests {
     /// [`read`] does: the subjects of the rows, and whether they have a graph.
     fn shown(filter: &Filter, now: i64, commits: &[(&str, i64, &str)]) -> (Vec<String>, bool) {
         let selection = Selection::new(filter, now, &jiff::tz::TimeZone::UTC).unwrap();
-        let mut reader = Reader::new(filter);
+        let mut reader = Reader::new(false);
         let mut parts = Vec::new();
         for (index, (author, time, message)) in commits.iter().enumerate() {
             let this = id(index as u32);
@@ -661,7 +701,10 @@ mod tests {
             reader.saw(author);
             if selection.takes(&this, author, *time, (*message).into()) {
                 let subject = message.lines().next().unwrap_or_default().into();
-                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject));
+                let marks = Marks::default();
+                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject, marks));
+            } else {
+                reader.leave_out(this, &parents);
             }
         }
         parts.extend(reader.rest());
@@ -673,9 +716,9 @@ mod tests {
         )
     }
 
-    /// GIT-6: the commits of an author are a flat list; the list of the filter has every author of the walk.
+    /// GIT-6, G45: the commits of an author have the lines between them; the list of the filter has every author of the walk.
     #[test]
-    fn git6_the_commits_of_an_author_have_no_graph() {
+    fn git6_g45_the_commits_of_an_author_have_a_graph() {
         let filter = Filter {
             author: Some("Анна".into()),
             ..Filter::default()
@@ -687,14 +730,13 @@ mod tests {
         ];
         assert_eq!(
             shown(&filter, 0, &commits),
-            (vec!["one".into(), "three".into()], false)
+            (vec!["one".into(), "three".into()], true)
         );
-        let mut reader = Reader::new(&filter);
+        let mut reader = Reader::new(false);
         for (name, _, _) in commits {
             reader.saw(name);
         }
         assert_eq!(reader.all_authors(), ["Boris", "Анна"]);
-        assert!(Filter::default().has_graph());
     }
 
     fn text(query: &str, regex: bool, match_case: bool) -> Filter {

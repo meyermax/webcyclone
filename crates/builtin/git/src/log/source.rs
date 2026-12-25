@@ -145,6 +145,11 @@ impl LogSource for GitLog {
         Box::pin(async move { git.run_on_file(&command, file).await })
     }
 
+    fn me(&self) -> BoxFuture<'static, Option<String>> {
+        let git = self.0.clone();
+        Box::pin(async move { git.me().await })
+    }
+
     fn goes_to_branches(&self) -> bool {
         let click = self.0.host.settings.get(BRANCH_CLICK_SETTING.into());
         matches!(click, Ok(Value::Text(click)) if click == CLICK_GOES)

@@ -17,6 +17,7 @@ pub(crate) mod file;
 pub mod graph;
 pub mod history;
 pub mod issues;
+pub mod look;
 pub mod paths;
 pub mod search;
 pub mod select;
@@ -43,6 +44,7 @@ use about::{Containing, Signature};
 pub use details::{ChangeKind, ChangedFile, Details};
 use graph::Graph;
 use issues::Issues;
+use look::Look;
 use select::Part;
 pub use several::Combined;
 
@@ -64,8 +66,7 @@ pub struct Filter {
     /// have (Compare with Current of the tree of the branches, UI-24). Several of them, `-<one>` and `<one>..<other>` with
     /// a space between ([`select`], G44). None: every branch, every tag and HEAD.
     pub branch: Option<String>,
-    /// The commits of an author by the name the log shows, or of several, a name a line (G44); then the list is flat,
-    /// without the graph (docs/decisions/0050: the commits of an author are not closed under their parents).
+    /// The commits of an author by the name the log shows, or of several, a name a line (G44).
     pub author: Option<String>,
     /// The field "Text or hash" (UI-26, docs/decisions/0151): the commits whose message has the text, or whose id
     /// starts with it. None while the field is empty.
@@ -75,18 +76,22 @@ pub struct Filter {
     /// A folder or a file by its path from the root of the repository, with `/` (UI-26): the commits that changed
     /// it, as `git log --full-history -- <path>` has them. Several, a path a line (G44): that changed one of them.
     pub path: Option<String>,
+    /// Only the first parents of merges are followed (G45).
+    pub first_parent: bool,
+    /// Merges are left out (G45).
+    pub no_merges: bool,
 }
 
 impl Filter {
-    /// Every commit the branches reach is shown: the list has the graph. Any other filter leaves commits out, and the
-    /// commits it takes are not closed under their parents: a flat list (docs/decisions/0050, 0151).
+    /// Every commit the branches reach is shown, or all but the merges. Any other filter searches for its commits; the
+    /// lines of the graph go past what it leaves out (G45).
     pub fn has_graph(&self) -> bool {
         self.author.is_none() && self.text.is_none() && self.date.is_none() && self.path.is_none()
     }
 
     /// No filter at all: every branch, every commit.
     pub fn is_empty(&self) -> bool {
-        self.branch.is_none() && self.has_graph()
+        self.branch.is_none() && self.has_graph() && !self.first_parent && !self.no_merges
     }
 }
 
@@ -187,6 +192,8 @@ pub struct Commit {
     pub time: i64,
     /// It has more than one parent: the row writes it muted (UI-26).
     pub merge: bool,
+    /// The current branch has it (G45).
+    pub is_current: bool,
 }
 
 /// What a reference is, for its label in the list.
@@ -344,6 +351,11 @@ pub trait LogSource: Send + Sync {
         _folder: &str,
     ) -> BoxFuture<'static, Result<Vec<(String, bool)>, String>> {
         Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The name of the person in the configuration of git (G45); `None` when nobody can say.
+    fn me(&self) -> BoxFuture<'static, Option<String>> {
+        Box::pin(async { None })
     }
 
     /// Selects a commit in the log, by its full id: from the history of a file the window goes there (G15).
@@ -515,6 +527,8 @@ struct StateInner {
     tree: Option<(u64, TreeRequest)>,
     /// The files of several selected commits, as the window had them when a difference of one was opened (G10).
     compared: Vec<DiffKey>,
+    /// How the log looks (G45).
+    look: Look,
     /// The setting of the numbers of tasks (G13), and what it says.
     issues: (Vec<String>, Arc<Issues>),
     /// The file whose history a command asked for (G15), and when.
@@ -691,6 +705,12 @@ impl LogState {
                 inner.filter = Filter::default();
                 inner.reload = generation;
             }
+            // What the merges are left out by goes with the filters: the commit that is looked for may be one.
+            for part in [look::Part::FirstParent, look::Part::NoMerges] {
+                if inner.look.has(part) {
+                    inner.look.toggle(part);
+                }
+            }
         });
     }
 
@@ -772,6 +792,35 @@ impl LogState {
             inner.issues = (written, issues);
         }
         inner.issues.1.clone()
+    }
+
+    pub fn look(&self) -> Look {
+        self.lock().look.clone()
+    }
+
+    /// The look that was kept, when the window opens.
+    pub(crate) fn begin_with(&self, look: Look) {
+        let mut inner = self.lock();
+        inner.filter.first_parent = look.has(look::Part::FirstParent);
+        inner.filter.no_merges = look.has(look::Part::NoMerges);
+        inner.look = look;
+    }
+
+    /// Something of the log is there from now on, or not (G45); the new look.
+    pub fn toggle(&self, part: look::Part) -> Look {
+        self.bump(|inner, generation| {
+            inner.look.toggle(part);
+            let (first_parent, no_merges) = (
+                inner.look.has(look::Part::FirstParent),
+                inner.look.has(look::Part::NoMerges),
+            );
+            if (inner.filter.first_parent, inner.filter.no_merges) != (first_parent, no_merges) {
+                inner.filter.first_parent = first_parent;
+                inner.filter.no_merges = no_merges;
+                inner.reload = generation;
+            }
+        });
+        self.look()
     }
 
     /// Something that the rows show changed, but not the log: they are drawn again.

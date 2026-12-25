@@ -24,11 +24,12 @@ use super::{
     super::{alarm::Alarm, rows::Place},
     COMMIT_ROW, FILE_ROW,
     about::About,
-    tree::{TreeRow, tree_of, trees_of, visible_rows},
+    tree::{TreeRow, flat_of, tree_of, trees_of, visible_rows},
 };
 use crate::log::{
     ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
-    ObjectId, Part, Reading, References, Zone, graph::Graph, select::leaves_out, several::combined,
+    ObjectId, Part, Reading, References, Zone, graph::Graph, look::Part as LookPart,
+    select::leaves_out, several::combined,
 };
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
@@ -134,7 +135,7 @@ pub(super) struct Shown {
 impl Shown {
     /// The files of the commits as one list. Of a merge alone what it has of its own, or with `to_parents` its files
     /// against each parent, one tree under the other (G43).
-    fn new(commits: Vec<Details>, to_parents: bool) -> Self {
+    fn new(commits: Vec<Details>, to_parents: bool, by_directories: bool) -> Self {
         let merge = match commits.as_slice() {
             [merge] if !merge.against_parents.is_empty() => Some(merge),
             _ => None,
@@ -164,7 +165,10 @@ impl Shown {
                 };
                 let paths: Vec<String> = files.iter().map(|it| it.file.path.clone()).collect();
                 let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-                let tree = tree_of(&paths);
+                let tree = match by_directories {
+                    true => tree_of(&paths),
+                    false => flat_of(&paths),
+                };
                 (files, tree)
             }
         };
@@ -198,6 +202,9 @@ pub(super) struct Model {
     /// What was read of the commits that are still selected while the panel waits for the others.
     known: HashMap<ObjectId, Details>,
     pub(super) zone: Option<Zone>,
+    /// The name of the person in the configuration of git (G45), and the question about it.
+    pub(super) me: Option<String>,
+    asking_me: Option<BoxFuture<'static, Option<String>>>,
     /// The selected row; the one that leads when they are several (G10).
     pub(super) selected: Option<usize>,
     /// The other selected rows.
@@ -244,6 +251,8 @@ impl Model {
             loading: None,
             known: HashMap::new(),
             zone: None,
+            me: None,
+            asking_me: None,
             selected: None,
             others: BTreeSet::new(),
             anchor: None,
@@ -367,6 +376,13 @@ impl Model {
 
     /// Takes what came since the last look; `true` when something the window shows changed.
     pub(super) fn look(&mut self) -> bool {
+        if let Some(asking) = &mut self.asking_me
+            && let Some(me) = self.alarm.look(asking.as_mut())
+        {
+            self.asking_me = None;
+            self.me = me;
+            self.version += 1;
+        }
         let read = self.look_at_the_reading();
         let refs = self.look_at_the_references();
         let details = self.look_at_the_details();
@@ -434,6 +450,10 @@ impl Model {
                 rows.refs = refs;
                 rows.tips = tips;
                 self.zone = Some(zone);
+                if self.me.is_none() && self.asking_me.is_none() {
+                    self.asking_me = Some(self.source.me());
+                    self.alarm.ring();
+                }
             }
             Fed::Part(part) => rows.append(part),
             Fed::Done { .. } => {
@@ -625,6 +645,21 @@ impl Model {
 
     // The selection and the panel.
 
+    /// The parent of the selected commit is selected, or a child of it (G45); nothing where the graph ends.
+    pub(super) fn go_along_the_graph(&mut self, down: bool) {
+        let graph = self.rows.graph.as_ref();
+        let row = self
+            .selected
+            .zip(graph)
+            .and_then(|(row, graph)| match down {
+                true => graph.parent_of(row),
+                false => graph.child_of(row),
+            });
+        if let Some(row) = row {
+            self.choose(row);
+        }
+    }
+
     /// The person moves the selection: what the view meant to select itself is forgotten. The row that is there.
     fn moved_to(&mut self, row: usize) -> Option<usize> {
         let last = self.rows.commits.len().checked_sub(1)?;
@@ -754,7 +789,8 @@ impl Model {
             Ok(details) => {
                 // Every folder open for a new commit, the first file selected, not a folder above it.
                 self.collapsed.clear();
-                let shown = Shown::new(details, self.to_parents);
+                let by_directories = self.source.state().look().has(LookPart::Directories);
+                let shown = Shown::new(details, self.to_parents, by_directories);
                 let mut rows = shown.tree.iter();
                 self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
                 self.files.scroll_to(0, 0.);
@@ -814,12 +850,17 @@ impl Model {
         self.to_parents = !self.to_parents;
         let kept = self.to_parents.then(|| "true".to_owned());
         self.source.remember(TO_PARENTS_KEY, kept);
-        if !self.is_a_merge() {
-            return;
+        if self.is_a_merge() {
+            self.lay_out_the_files();
         }
+    }
+
+    /// The tree of the files again: another one of the same commits.
+    pub(super) fn lay_out_the_files(&mut self) {
+        let by_directories = self.source.state().look().has(LookPart::Directories);
         if let Panel::Loaded(shown) = &mut self.panel {
             let commits = std::mem::take(&mut shown.commits);
-            **shown = Shown::new(commits, self.to_parents);
+            **shown = Shown::new(commits, self.to_parents, by_directories);
             let mut rows = shown.tree.iter();
             self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
             self.collapsed.clear();

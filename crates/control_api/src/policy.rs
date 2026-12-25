@@ -932,6 +932,12 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git rebase --interactive in your own terminal",
     ),
+    // What the log looks like (G45, docs/decisions/0197).
+    asks(
+        "git.log-view-options",
+        CHOOSE,
+        "git log in your own terminal: the look of the window is the person's",
+    ),
     // The fields of the filters of the log and Go to Hash/Branch/Tag (G44, docs/decisions/0197).
     asks(
         "git.log-select-branches",

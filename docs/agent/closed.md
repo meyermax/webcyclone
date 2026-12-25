@@ -237,6 +237,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.log-squash` | opens a field where a person types | git rebase --interactive in your own terminal |
 | `git.log-drop` | asks the person to confirm that commits leave the branch | ask the person to do it in WebCyclone |
 | `git.log-rebase-interactively` | opens a list where a person chooses | git rebase --interactive in your own terminal |
+| `git.log-view-options` | opens a list where a person chooses | git log in your own terminal: the look of the window is the person's |
 | `git.log-select-branches` | opens a field where a person types | git.log-branches-typed with `text`, such as main, -topic, a..b |
 | `git.log-select-users` | opens a field where a person types | git.log-authors-typed with `text`, the names with commas between them |
 | `git.log-select-paths` | opens a field where a person types | git.log-paths-typed with `text`, the paths with commas between them |

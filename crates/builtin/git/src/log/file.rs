@@ -88,6 +88,10 @@ impl LogSource for OfAFile {
         Some(&self.asked)
     }
 
+    fn me(&self) -> BoxFuture<'static, Option<String>> {
+        self.log.me()
+    }
+
     fn show_commit(&self, commit: String) {
         self.log.show_commit(commit);
     }
