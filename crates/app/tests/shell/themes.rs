@@ -15,7 +15,7 @@ use webcyclone_ui::{
 
 /// The registry of a window with the built-in plugins of this build.
 fn registry() -> Registry {
-    let project = crate::support::project();
+    let project = crate::shell::support::project();
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     rt.state.project.as_ref().unwrap().registry.clone()

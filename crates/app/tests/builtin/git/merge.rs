@@ -200,6 +200,48 @@ fn g20_gt150_yours_is_the_own_work_in_a_rebase_and_of_a_stash() {
     assert!(running.the_told().starts_with("git.resolved:"));
 }
 
+/// GT-153: Show Details of a merge has the commits of each side that changed the file since the sides went apart; in a
+/// rebase the own side is the commit that is put onto the others; a press shows a commit in the log.
+#[test]
+fn g21_gt153_the_commits_of_the_sides_of_a_file() {
+    let fixture = Fixture::new();
+    let root = diverged(&fixture, "details");
+    fixture.commit(&root, "b.txt", "b\n", "Another file");
+    fixture.commit(&root, "a.txt", "one\nmain\n3\n", "Again\n\nWhy it is so.");
+    let running = on_the_disk(&fixture, &root);
+    let source = merge::source(&running.git);
+    let messages = |path: &str| {
+        let sides = wait(source.commits(&versions(&running, path).unwrap()));
+        sides.map(|side| {
+            let messages = side.into_iter().map(|commit| commit.message);
+            messages.collect::<Vec<String>>()
+        })
+    };
+    merge_the_side(&running);
+    assert_eq!(
+        messages("a.txt"),
+        [vec!["Again\n\nWhy it is so.", "main"], vec!["side"]]
+    );
+    assert_eq!(messages("new.txt"), [["main"], ["side"]]);
+    let head = fixture.git(&root, &["rev-parse", "HEAD"]);
+    let of = versions(&running, "a.txt").unwrap();
+    let [yours, _] = wait(source.commits(&of));
+    assert_eq!(yours[0].revision, head);
+    running.host.take_log();
+    source.show(&head).unwrap();
+    assert_eq!(running.host.take_log(), ["show git.log with focus"]);
+    fixture.git(&root, &["merge", "--abort"]);
+
+    fixture.git(&root, &["switch", "-q", "side"]);
+    let _ = fixture.git_output(&root, &["rebase", "main"]);
+    running.settled();
+    assert_eq!(conflicts(&running).waits, Some(Operation::Rebase));
+    assert_eq!(
+        messages("a.txt"),
+        [vec!["side"], vec!["Again\n\nWhy it is so.", "main"]]
+    );
+}
+
 /// GT-156: Skip Commit says which commit goes, and only its button leaves it out; the next one goes on. In a merge there is
 /// no commit to skip.
 #[test]
