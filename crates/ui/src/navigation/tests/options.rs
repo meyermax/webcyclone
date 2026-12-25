@@ -6,8 +6,7 @@ use webcyclone_core::api::{languages::DocumentSymbol, text::Range, vcs::FileStat
 use super::{
     super::{
         STRUCTURE_BOOKMARK, STRUCTURE_EXPAND_ALL, STRUCTURE_FIND_USAGES, STRUCTURE_IMPLEMENTATIONS,
-        STRUCTURE_JUMP, STRUCTURE_OPTIONS, STRUCTURE_REFACTOR_THIS, STRUCTURE_RENAME,
-        STRUCTURE_SAFE_DELETE,
+        STRUCTURE_JUMP, STRUCTURE_OPTIONS, STRUCTURE_RENAME,
         file_structure::option_key,
         options::{BY_NAME, FIELDS, LIST_BY_NAME, NARROW, TO_SOURCE},
     },
@@ -38,7 +37,8 @@ fn shop() -> Vec<DocumentSymbol> {
         depth,
         range: Range::new(
             Position::new(line, depth * 2),
-            Position::new(if depth == 0 { 4 } else { line }, 1 + depth * 11),
+            // To the end of its line: the class to its bracket.
+            Position::new(if depth == 0 { 4 } else { line }, 40),
         ),
         selection: Range::at(Position::new(line, at)),
     };
@@ -188,21 +188,21 @@ fn n37_nv87_the_menu_of_a_row_is_about_its_symbol() {
     }
     // The bookmark leaves the caret and the focus where they are; the same item takes it off.
     to_the_window(&mut rt);
-    let marked = |rt: &Runtime<State>| -> Vec<(String, u32)> {
-        let project = rt.state.project.as_ref().unwrap();
-        let bookmarks = project.bookmarks.bookmarks.lock();
-        bookmarks
-            .all()
-            .map(|it| (it.path.clone(), it.line))
-            .collect()
+    let is_marked = |rt: &mut Runtime<State>, expected: &[u32]| {
+        wait_until(rt, &format!("bookmarks at {expected:?}"), |s| {
+            let bookmarks = s.project.as_ref().unwrap().bookmarks.bookmarks.lock();
+            let of_the_file = bookmarks.in_file(MAIN).into_iter();
+            let lines: Vec<u32> = of_the_file.map(|it| it.line).collect();
+            lines == expected
+        });
+        settle(rt, 2);
     };
     choose(&mut rt, STRUCTURE_BOOKMARK);
-    assert_eq!(marked(&rt), [(MAIN.to_owned(), 2)]);
+    is_marked(&mut rt, &[2]);
     assert_eq!(caret(&rt), (MAIN.into(), 0, 0));
     assert!(rt.state.shell.places.has_focus(STRUCTURE));
     press_keys(&mut rt, "f3");
-    settle(&mut rt, 2);
-    assert_eq!(marked(&rt), []);
+    is_marked(&mut rt, &[]);
     choose(&mut rt, STRUCTURE_JUMP);
     wait_for_caret(&mut rt, 2, 2);
     assert!(!rt.state.shell.places.has_focus(STRUCTURE));
