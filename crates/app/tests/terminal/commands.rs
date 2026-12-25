@@ -10,6 +10,8 @@ use webcyclone_builtin_terminal::{
     views::{COMPLETIONS, border_key, completion_key},
 };
 
+use webcyclone_view_api::MenuLine;
+
 use super::*;
 
 /// The key that asks the shell for the completions.
@@ -122,7 +124,8 @@ fn answer(line: &str, word: &str, matches: &str) {
 }
 
 fn wait_for_list(rt: &mut Runtime<Host>, expected: Option<&[&str]>) {
-    let expected = expected.map(|rows| rows.iter().map(|&row| row.to_owned()).collect());
+    let expected: Option<Vec<String>> =
+        expected.map(|rows| rows.iter().map(|&row| row.to_owned()).collect());
     wait(rt, &format!("the list {expected:?}"), |rt| {
         list(rt) == expected
     });
