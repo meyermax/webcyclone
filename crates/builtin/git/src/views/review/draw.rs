@@ -29,7 +29,7 @@ use super::{
 };
 use crate::review::{
     commands::{ACCOUNTS, By, CLEAR, FOCUS_SEARCH, of_mine, of_stage},
-    model::{Filter, Label, Mine, Review, Stage},
+    model::{Filter, Label, Mine, Review, Stage, prefix},
     said,
     server::Trouble,
 };
@@ -359,12 +359,13 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
             let Some(review) = model.reviews.get(index) else {
                 return row();
             };
+            let kind = model.project().map(|project| project.account.kind);
             let drawing = Drawing {
                 core: &rows,
                 given: &row_given,
                 look: &row_look,
                 today,
-                prefix: prefix(&model),
+                prefix: prefix(kind.unwrap_or(Kind::GitLab)),
             };
             drawing.row(review, index, (model.row() == index, focused))
         },
@@ -372,14 +373,6 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         on_key,
     );
     given.scroll_bar(list, false, look)
-}
-
-/// What stands before the number of a merge request: `!12` on GitLab, `#12` on GitHub.
-fn prefix(model: &Model) -> char {
-    match model.project().map(|project| project.account.kind) {
-        Some(Kind::GitHub) => '#',
-        _ => '!',
-    }
 }
 
 struct Drawing<'a> {

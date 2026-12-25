@@ -14,6 +14,7 @@
 pub mod accounts;
 pub mod branch;
 pub mod commands;
+pub mod current;
 pub mod detail;
 mod gitlab;
 pub mod http;
@@ -184,6 +185,8 @@ struct Inner {
     /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,
     offered: Offered,
+    /// The review of the current branch.
+    current: current::Current,
     wakers: Vec<Waker>,
 }
 

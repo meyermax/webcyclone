@@ -178,6 +178,7 @@ impl ReviewSource for GitReviews {
                 words: error.message,
             })?;
             git.reviews.place_changed();
+            git.look_for_the_review(true);
             Ok(())
         })
     }
@@ -263,6 +264,7 @@ impl ReviewSource for GitReviews {
             let server = git.server_of(&project.account).await?;
             of_gitlab::act(&server, &project.path, number, &act).await?;
             git.reviews.changed(number);
+            git.look_for_the_review(true);
             Ok(())
         })
     }

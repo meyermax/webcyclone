@@ -550,6 +550,7 @@ impl Git {
             if wanted.snapshot {
                 self.read_snapshot().await;
                 self.show_branch().await;
+                self.look_for_the_review(false);
             }
             if wanted.statuses {
                 self.read_statuses().await;
@@ -871,6 +872,7 @@ impl BackgroundHandler for Git {
                     self.run_operations().await;
                     Ok(())
                 }
+                review::current::TASK => self.find_the_review().await,
                 _ => Ok(()),
             }
         })

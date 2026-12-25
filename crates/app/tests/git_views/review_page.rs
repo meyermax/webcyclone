@@ -11,6 +11,7 @@ use webcyclone_builtin_git::{
     review::commands::{
         APPROVE, CHECKOUT, MERGE, OPEN, RESOLVE, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TOGGLE_VIEWED,
     },
+    review::current::ITEM as OF_THE_BRANCH,
     views::review::{
         page::{FILES, MERGE_NOW, MESSAGE, SQUASH, button_key, file_key, viewed_key},
         review_key,
@@ -19,7 +20,8 @@ use webcyclone_builtin_git::{
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
-    testing::{TestProject, click},
+    shell::status_bar::item_key,
+    testing::{TestProject, click, open_file},
 };
 
 use crate::{
@@ -123,6 +125,10 @@ fn told() -> Told {
     let base = git(project.root(), &["rev-parse", "HEAD"]);
     let (base, head) = (base.trim().to_owned(), remote.head());
     server.give_the_repository("/shop/site.git", remote.bare.path());
+    // The branch that the project is on has no merge request.
+    let of_main = "?state=opened&scope=all&order_by=updated_at&per_page=1&source_branch=main";
+    let list = REVIEW.trim_end_matches("/12");
+    server.answer(&format!("GET {list}{of_main}"), 200, &json!([]));
     let get = |rest: &str, value: &Value| server.answer(&format!("GET {REVIEW}{rest}"), 200, value);
     get("?", &in_full(&server, &base, &head));
     get("/approvals", &approvals(false));
@@ -283,10 +289,20 @@ fn g28_gt190_the_branch_is_checked_out() {
     let told = told();
     let root = told.project.root();
     let mut rt = page(&told);
+    let number = item_key(OF_THE_BRANCH);
+    assert!(!has(&rt, &number), "the branch main has none");
     click(&mut rt, &button_key(CHECKOUT));
     wait_for(&mut rt, "the branch", |_| {
         is_on_the_disk(&told.project, FILE, &theirs()) && current_branch(root) == "card"
     });
+    // Its number is beside the branch then, and opens the page.
+    wait_for(&mut rt, "the number", |rt| has(rt, &number));
+    assert!(webcyclone_ui::testing::tree_text(&rt).contains("!12"));
+    assert!(told.server.was_asked("source_branch=card"));
+    open_file(&mut rt, FILE);
+    assert!(!has(&rt, &button_key(CHECKOUT)));
+    click(&mut rt, &number);
+    wait_for(&mut rt, "the page", |rt| has(rt, &button_key(CHECKOUT)));
     let upstream = git(root, &["rev-parse", "--abbrev-ref", "card@{upstream}"]);
     assert_eq!(upstream.trim(), "origin/card");
 
@@ -299,6 +315,7 @@ fn g28_gt190_the_branch_is_checked_out() {
 
     // The log shows the branch as the server has it, and nothing is checked out.
     git(root, &["switch", "-q", "main"]);
+    wait_for(&mut rt, "no number", |rt| !has(rt, &number));
     click(&mut rt, &button_key(SHOW_IN_LOG));
     wait_for(&mut rt, "the log", |rt| has(rt, "git-log"));
     assert_eq!(current_branch(root), "main");

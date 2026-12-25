@@ -24,6 +24,7 @@ use crate::{
 };
 
 pub const SECRET: &str = "glpat-of-the-test";
+pub const OF_A_BRANCH: &str = "&source_branch=";
 const LIST_OF: &str = "GET /api/v4/projects/shop%2Fsite/merge_requests?";
 
 /// A trusted repository whose remote is a project of the server.
@@ -102,7 +103,10 @@ fn g27_gt181_gt182_the_login_and_the_list() {
     execute(&mut rt, "git.reviews-toggle", Vec::new());
 
     log_in(&mut rt);
-    let asked = server.asked();
+    // The review of the current branch is asked for apart, on its own time.
+    let asked = server.asked().into_iter();
+    let asked = asked.filter(|asked| !asked.what.contains(OF_A_BRANCH));
+    let asked: Vec<_> = asked.collect();
     assert_eq!(asked[0].what, "GET /api/v4/user");
     assert!(
         asked[1]

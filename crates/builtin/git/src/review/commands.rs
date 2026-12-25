@@ -5,6 +5,7 @@
 //!   `git.reviews-filter` with what is filtered by and the value; `git.reviews-clear-filters` takes all of them off.
 //! - The quick filters: `git.reviews-to-review`, `git.reviews-assigned`, `git.reviews-own`.
 //! - `git.review-open` shows the page of a merge request in a tab (G28): the one of the selected row, or of a `number`.
+//!   `git.review-open-current` shows the one of the current branch.
 //! - Of the selected row or of the page in front: `git.review-browse` opens it in the browser, `git.review-copy-url` copies
 //!   its address, `git.review-checkout` fetches its branch and checks it out, `git.review-show-in-log` shows it in the log.
 //! - On the page only: `git.review-approve` and `git.review-take-approval-back`, `git.review-merge`, `git.review-rebase`,
@@ -56,6 +57,8 @@ pub const SHOW_IN_LOG: &str = "git.review-show-in-log";
 /// The page of a merge request: the `editor-view` and its factory, whose key is the number.
 pub const PAGE: &str = "git.review";
 pub const OPEN: &str = "git.review-open";
+/// The page of the merge request of the current branch, whose number is in the status bar.
+pub const OPEN_CURRENT: &str = "git.review-open-current";
 pub const APPROVE: &str = "git.review-approve";
 pub const TAKE_APPROVAL_BACK: &str = "git.review-take-approval-back";
 /// Shows the fields of the merge; a button there merges.
@@ -294,6 +297,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(SHOW_IN_LOG, "commands.review-show-in-log", Some(IN_EITHER)),
         EditorView { id: PAGE.into() }.into(),
         with_one(OPEN, "commands.review-open", there, NUMBER),
+        command(OPEN_CURRENT, "commands.review-open-current", None),
         command(APPROVE, "commands.review-approve", on_the_page),
         command(
             TAKE_APPROVAL_BACK,
@@ -337,7 +341,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         with_one(ASK_AGAIN, "commands.review-ask-again", on_the_page, PERSON),
         command(RESOLVE, "commands.review-resolve-conflicts", on_the_page),
         command(ACCOUNTS, "commands.review-accounts", there),
-        command(LOG_IN, "commands.review-log-in", there),
+        command(LOG_IN, "commands.review-log-in", Some(IN_EITHER)),
         command(LOG_OUT, "commands.review-log-out", there),
         command(MAKE_TOKEN, "commands.review-make-token", there),
         of_a_row(FILTER, "commands.reviews-filter", [BY, VALUE]),
@@ -364,6 +368,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             .into(),
         );
     }
+    contributions.extend(super::current::contributions());
     contributions
 }
 
@@ -411,6 +416,12 @@ impl Git {
         }
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
+            OPEN_CURRENT => {
+                return Some(match self.reviews.of_the_branch() {
+                    Some(number) => self.open_page(&number.to_string()),
+                    None => Ok(()),
+                });
+            }
             CLEAR => self
                 .reviews
                 .set_filter(|filter| *filter = Default::default()),
@@ -432,13 +443,17 @@ impl Git {
                 });
             }
             ACCOUNTS => return Some(show(ACCOUNTS_LIST)),
-            LOG_IN => self.reviews.ask_to_log_in(),
+            LOG_IN => {
+                self.reviews.ask_to_log_in();
+                return Some(self.host.tool_windows.show(WINDOW.into(), true));
+            }
             LOG_OUT => return Some(self.log_out().await),
             USE_ACCOUNT => {
                 let server = text(arguments, SERVER).unwrap_or_default();
                 let login = text(arguments, LOGIN).unwrap_or_default();
                 let used = self.accounts.make_first(&server, &login);
                 self.reviews.place_changed();
+                self.look_for_the_review(true);
                 return Some(used);
             }
             MAKE_TOKEN => {
@@ -669,6 +684,7 @@ impl Git {
         if let Ok(Place::LoggedIn(project)) = self.place_of_the_reviews().await {
             self.accounts.forget(&project.account).await?;
             self.reviews.place_changed();
+            self.look_for_the_review(true);
         }
         Ok(())
     }

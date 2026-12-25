@@ -1,6 +1,16 @@
 //! What a server of a hosting says of its merge requests, the same for GitLab and GitHub (G27, docs/decisions/0200). A
 //! merge request of GitLab and a pull request of GitHub are both a [`Review`].
 
+use webcyclone_plugin_api::hosting::Kind;
+
+/// What stands before the number of a review: `!12` on GitLab, `#12` on GitHub.
+pub fn prefix(kind: Kind) -> char {
+    match kind {
+        Kind::GitHub => '#',
+        Kind::GitLab => '!',
+    }
+}
+
 /// Seconds since 1970.
 pub type Time = i64;
 

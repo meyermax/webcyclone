@@ -20,7 +20,7 @@ use crate::{
             Act, Detail, Entry, Merge, Obstacle, Progress, ReviewCommit, ReviewFile, Revisions,
             Verdict,
         },
-        model::Stage,
+        model::{Stage, prefix},
         server::Trouble,
     },
 };
@@ -153,10 +153,8 @@ impl Model {
 
     /// What stands before the number: `!12` on GitLab, `#12` on GitHub.
     pub(super) fn prefix(&self) -> char {
-        match self.project().map(|project| project.account.kind) {
-            Some(Kind::GitHub) => '#',
-            _ => '!',
-        }
+        let kind = self.project().map(|project| project.account.kind);
+        prefix(kind.unwrap_or(Kind::GitLab))
     }
 
     pub(super) fn project(&self) -> Option<&Project> {

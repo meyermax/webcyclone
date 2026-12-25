@@ -75,6 +75,21 @@ fn list(project: &str, me: &str, filter: &Filter, page: u32) -> String {
     path
 }
 
+/// The open merge request of a branch: the one that changed last.
+pub(super) async fn of_a_branch(
+    server: &Server,
+    project: &str,
+    branch: &str,
+) -> Result<Option<u64>, Trouble> {
+    let path = format!(
+        "projects/{}/merge_requests?state=opened&scope=all&order_by=updated_at&per_page=1&source_branch={}",
+        escaped(project),
+        escaped(branch)
+    );
+    let answer = server.ask(Method::Get, &path, None).await?;
+    Ok(answer.value[0]["iid"].as_u64())
+}
+
 /// The people of a project, for the filters: the first hundred.
 pub(super) async fn people(server: &Server, project: &str) -> Result<Vec<Person>, Trouble> {
     let path = format!("projects/{}/users?per_page=100", escaped(project));
