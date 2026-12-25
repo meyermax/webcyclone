@@ -6,7 +6,10 @@ use webcyclone_core::api::diagnostics::Diagnostic;
 
 use super::plugin::CHANGED;
 use crate::{
-    editor::language::tests::{answered, labels, press, put_caret, text},
+    editor::language::{
+        COMPLETE,
+        tests::{answered, labels, press, put_caret, text},
+    },
     testing::{TestProject, headless, open_file, press_keys, settle, until_open, wait_until},
     window::State,
 };
@@ -68,6 +71,16 @@ fn fixes(rt: &Runtime<State>) -> Vec<String> {
     let pick = rt.state.editor.language.tools.pick();
     let rows = pick.map(|pick| pick.rows.iter().map(|(title, _)| title.clone()));
     rows.into_iter().flatten().collect()
+}
+
+/// The list at the caret, by its command: its keys are not the same on every system.
+fn complete(rt: &mut Runtime<State>) {
+    let runner = rt.state.project.as_ref().expect("a project").runner.clone();
+    runner
+        .execute_by_person(COMPLETE.into(), Vec::new())
+        .expect("the command");
+    settle(rt, 2);
+    answered(rt);
 }
 
 /// RN-87, LG-110: a package that is not there is marked at its name, another version at the range; a fix takes the version
@@ -148,16 +161,14 @@ fn r26_rn87_what_is_there_is_offered() {
     open_file(&mut rt, "package.json");
     let name = FILE.find("\"\": \"\"").unwrap() + 1;
     put_caret(&mut rt, name);
-    press_keys(&mut rt, "ctrl-space");
-    answered(&mut rt);
+    complete(&mut rt);
     assert_eq!(labels(&rt), ["@types/node"], "the others are in the file");
     press(&mut rt, Key::Enter);
     answered(&mut rt);
     assert!(text(&rt).contains("\"@types/node\": \"\""), "{}", text(&rt));
     let version = text(&rt).find("node\": \"").unwrap() + "node\": \"".len();
     put_caret(&mut rt, version);
-    press_keys(&mut rt, "ctrl-space");
-    answered(&mut rt);
+    complete(&mut rt);
     assert_eq!(labels(&rt), ["^20.1.0", "~20.1.0", "20.1.0"]);
     press(&mut rt, Key::Enter);
     answered(&mut rt);
