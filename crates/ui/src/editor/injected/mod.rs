@@ -15,12 +15,15 @@ use std::ops::Range;
 use rune::{Color, TextHighlight};
 use rune_kit::syntax::Syntax;
 use rust_i18n::t;
-use webcyclone_core::api::{
-    commands::{Argument, Command, Parameter},
-    errors::{ApiError, ErrorCode},
-    manifest::Contribution,
-    settings::{Setting, Settings as _},
-    values::{Value, ValueKind},
+use webcyclone_core::{
+    ErrorCode,
+    api::{
+        commands::{Argument, Command, Parameter},
+        errors::ApiError,
+        manifest::Contribution,
+        settings::{Setting, Settings as _},
+        values::{Value, ValueKind},
+    },
 };
 
 use self::{
