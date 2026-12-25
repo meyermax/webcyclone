@@ -172,6 +172,10 @@ pub mod test_runs;
 
 pub mod packages;
 
+// --- The plugin `styles`.
+
+pub mod styles;
+
 // --- The part `markdown`.
 
 pub mod markdown;

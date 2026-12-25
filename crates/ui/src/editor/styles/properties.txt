@@ -1,0 +1,563 @@
+accent-color: auto <color>
+align-content: normal start end center flex-start flex-end baseline first last space-between space-around space-evenly stretch safe unsafe
+align-items: normal stretch center start end flex-start flex-end self-start self-end baseline first last safe unsafe anchor-center
+align-self: auto normal stretch center start end flex-start flex-end self-start self-end baseline first last safe unsafe anchor-center
+alignment-baseline: baseline alphabetic ideographic middle central mathematical text-before-edge text-after-edge
+all: initial inherit unset revert revert-layer
+anchor-name: none
+anchor-scope: none all
+animation: none infinite normal reverse alternate alternate-reverse forwards backwards both running paused <easing>
+animation-composition: replace add accumulate
+animation-delay:
+animation-direction: normal reverse alternate alternate-reverse
+animation-duration: auto
+animation-fill-mode: none forwards backwards both
+animation-iteration-count: infinite
+animation-name: none
+animation-play-state: running paused
+animation-range: normal cover contain entry exit entry-crossing exit-crossing
+animation-range-end: normal cover contain entry exit entry-crossing exit-crossing
+animation-range-start: normal cover contain entry exit entry-crossing exit-crossing
+animation-timeline: auto none scroll() view()
+animation-timing-function: <easing>
+appearance: none auto menulist-button textfield button checkbox radio base-select
+aspect-ratio: auto
+backdrop-filter: none <filter>
+backface-visibility: visible hidden
+background: none transparent repeat no-repeat repeat-x repeat-y cover contain center top bottom left right fixed scroll local border-box padding-box content-box <image> <color>
+background-attachment: scroll fixed local
+background-blend-mode: <blend>
+background-clip: border-box padding-box content-box text border-area
+background-color: <color>
+background-image: none <image>
+background-origin: border-box padding-box content-box
+background-position: center top bottom left right
+background-position-x: center left right x-start x-end
+background-position-y: center top bottom y-start y-end
+background-repeat: repeat no-repeat repeat-x repeat-y space round
+background-size: auto cover contain
+baseline-shift: sub super baseline top center bottom
+baseline-source: auto first last
+block-size: <size>
+block-step:
+block-step-align:
+block-step-insert:
+block-step-round:
+block-step-size:
+border: none <line> thin medium thick <color>
+border-block: none <line> thin medium thick <color>
+border-block-color: <color>
+border-block-end: none <line> thin medium thick <color>
+border-block-end-color: <color>
+border-block-end-style: <line>
+border-block-end-width: thin medium thick
+border-block-start: none <line> thin medium thick <color>
+border-block-start-color: <color>
+border-block-start-style: <line>
+border-block-start-width: thin medium thick
+border-block-style: <line>
+border-block-width: thin medium thick
+border-bottom: none <line> thin medium thick <color>
+border-bottom-color: <color>
+border-bottom-left-radius:
+border-bottom-right-radius:
+border-bottom-style: <line>
+border-bottom-width: thin medium thick
+border-collapse: collapse separate
+border-color: <color>
+border-end-end-radius:
+border-end-start-radius:
+border-image: none stretch repeat round space fill <image>
+border-image-outset:
+border-image-repeat: stretch repeat round space
+border-image-slice: fill
+border-image-source: none <image>
+border-image-width: auto
+border-inline: none <line> thin medium thick <color>
+border-inline-color: <color>
+border-inline-end: none <line> thin medium thick <color>
+border-inline-end-color: <color>
+border-inline-end-style: <line>
+border-inline-end-width: thin medium thick
+border-inline-start: none <line> thin medium thick <color>
+border-inline-start-color: <color>
+border-inline-start-style: <line>
+border-inline-start-width: thin medium thick
+border-inline-style: <line>
+border-inline-width: thin medium thick
+border-left: none <line> thin medium thick <color>
+border-left-color: <color>
+border-left-style: <line>
+border-left-width: thin medium thick
+border-radius:
+border-right: none <line> thin medium thick <color>
+border-right-color: <color>
+border-right-style: <line>
+border-right-width: thin medium thick
+border-shape: none
+border-spacing:
+border-start-end-radius:
+border-start-start-radius:
+border-style: <line>
+border-top: none <line> thin medium thick <color>
+border-top-color: <color>
+border-top-left-radius:
+border-top-right-radius:
+border-top-style: <line>
+border-top-width: thin medium thick
+border-width: thin medium thick
+bottom: auto anchor()
+box-align: start center end baseline stretch
+box-decoration-break: slice clone
+box-direction: normal reverse
+box-flex:
+box-lines: single multiple
+box-ordinal-group:
+box-orient: horizontal vertical inline-axis block-axis
+box-pack: start center end justify
+box-shadow: none inset <color>
+box-sizing: border-box content-box
+break-after: auto avoid always all avoid-page page left right recto verso avoid-column column avoid-region region
+break-before: auto avoid always all avoid-page page left right recto verso avoid-column column avoid-region region
+break-inside: auto avoid avoid-page avoid-column avoid-region
+caption-side: top bottom
+caret: auto bar block underscore <color>
+caret-animation: auto manual
+caret-color: auto <color>
+caret-shape: auto bar block underscore
+clear: none left right both inline-start inline-end
+clip: auto rect()
+clip-path: none border-box padding-box content-box margin-box fill-box stroke-box view-box <shape>
+clip-rule: nonzero evenodd
+color: <color>
+color-interpolation: auto sRGB linearRGB
+color-interpolation-filters: auto sRGB linearRGB
+color-rendering: auto optimizeSpeed optimizeQuality
+color-scheme: normal light dark only
+column-count: auto
+column-fill: auto balance balance-all
+column-gap: normal
+column-height: auto
+column-rule: none <line> thin medium thick <color>
+column-rule-color: <color>
+column-rule-style: <line>
+column-rule-width: thin medium thick
+column-span: none all
+column-width: auto
+column-wrap: auto nowrap wrap
+columns: auto
+contain: none strict content size inline-size layout style paint
+contain-intrinsic-block-size: auto none
+contain-intrinsic-height: auto none
+contain-intrinsic-inline-size: auto none
+contain-intrinsic-size: auto none
+contain-intrinsic-width: auto none
+container: none normal size inline-size scroll-state
+container-name: none
+container-type: normal size inline-size scroll-state
+content: normal none open-quote close-quote no-open-quote no-close-quote attr() counter() counters() url()
+content-visibility: visible hidden auto
+continue: auto discard collapse
+corner-block-end-shape: round scoop bevel notch square squircle
+corner-block-start-shape: round scoop bevel notch square squircle
+corner-bottom-left-shape: round scoop bevel notch square squircle
+corner-bottom-right-shape: round scoop bevel notch square squircle
+corner-bottom-shape: round scoop bevel notch square squircle
+corner-end-end-shape: round scoop bevel notch square squircle
+corner-end-start-shape: round scoop bevel notch square squircle
+corner-inline-end-shape: round scoop bevel notch square squircle
+corner-inline-start-shape: round scoop bevel notch square squircle
+corner-left-shape: round scoop bevel notch square squircle
+corner-right-shape: round scoop bevel notch square squircle
+corner-shape: round scoop bevel notch square squircle superellipse()
+corner-start-end-shape: round scoop bevel notch square squircle
+corner-start-start-shape: round scoop bevel notch square squircle
+corner-top-left-shape: round scoop bevel notch square squircle
+corner-top-right-shape: round scoop bevel notch square squircle
+corner-top-shape: round scoop bevel notch square squircle
+counter-increment: none
+counter-reset: none reversed()
+counter-set: none
+cursor: auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed grab grabbing all-scroll col-resize row-resize n-resize e-resize s-resize w-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize nesw-resize nwse-resize zoom-in zoom-out url()
+cx:
+cy:
+d: none path()
+direction: ltr rtl
+display: block inline inline-block flex inline-flex grid inline-grid none contents flow flow-root table inline-table table-row table-cell table-column table-caption table-row-group table-header-group table-footer-group table-column-group list-item ruby ruby-base ruby-text ruby-base-container ruby-text-container run-in math
+dominant-baseline: auto text-bottom alphabetic ideographic middle central mathematical hanging text-top
+dynamic-range-limit: standard no-limit constrained constrained-high dynamic-range-limit-mix()
+empty-cells: show hide
+enable-background: accumulate new
+field-sizing: content fixed
+fill: none context-fill context-stroke <color>
+fill-opacity:
+fill-rule: nonzero evenodd
+filter: none <filter>
+flex: auto none initial content
+flex-basis: auto content <size>
+flex-direction: row row-reverse column column-reverse
+flex-flow: row row-reverse column column-reverse nowrap wrap wrap-reverse
+flex-grow:
+flex-shrink:
+flex-wrap: nowrap wrap wrap-reverse
+float: none left right inline-start inline-end
+flood-color: <color>
+flood-opacity:
+font: caption icon menu message-box small-caption status-bar normal italic oblique bold small medium large <font>
+font-family: <font>
+font-feature-settings: normal
+font-kerning: auto normal none
+font-language-override: normal
+font-optical-sizing: auto none
+font-palette: normal light dark palette-mix()
+font-size: xx-small x-small small medium large x-large xx-large xxx-large smaller larger math
+font-size-adjust: none ex-height cap-height ch-width ic-width ic-height from-font
+font-smooth: auto never always
+font-stretch: normal ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded
+font-style: normal italic oblique
+font-synthesis: none weight style small-caps position
+font-synthesis-position: auto none
+font-synthesis-small-caps: auto none
+font-synthesis-style: auto none oblique-only
+font-synthesis-weight: auto none
+font-variant: normal none small-caps all-small-caps petite-caps all-petite-caps unicase titling-caps lining-nums oldstyle-nums proportional-nums tabular-nums diagonal-fractions stacked-fractions ordinal slashed-zero
+font-variant-alternates: normal historical-forms stylistic() styleset() character-variant() swash() ornaments() annotation()
+font-variant-caps: normal small-caps all-small-caps petite-caps all-petite-caps unicase titling-caps
+font-variant-east-asian: normal jis78 jis83 jis90 jis04 simplified traditional full-width proportional-width ruby
+font-variant-emoji: normal text emoji unicode
+font-variant-ligatures: normal none common-ligatures no-common-ligatures discretionary-ligatures no-discretionary-ligatures historical-ligatures no-historical-ligatures contextual no-contextual
+font-variant-numeric: normal ordinal slashed-zero lining-nums oldstyle-nums proportional-nums tabular-nums diagonal-fractions stacked-fractions
+font-variant-position: normal sub super
+font-variation-settings: normal
+font-weight: normal bold bolder lighter 100 200 300 400 500 600 700 800 900
+font-width: normal ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded
+forced-color-adjust: auto none preserve-parent-color
+gap: normal
+glyph-orientation-horizontal:
+glyph-orientation-vertical: auto
+grid: none auto-flow dense <track>
+grid-area: auto span
+grid-auto-columns: <track>
+grid-auto-flow: row column dense
+grid-auto-rows: <track>
+grid-column: auto span
+grid-column-end: auto span
+grid-column-gap: normal
+grid-column-start: auto span
+grid-gap: normal
+grid-row: auto span
+grid-row-end: auto span
+grid-row-gap: normal
+grid-row-start: auto span
+grid-template: none subgrid <track>
+grid-template-areas: none
+grid-template-columns: none subgrid masonry <track>
+grid-template-rows: none subgrid masonry <track>
+hanging-punctuation: none first last force-end allow-end
+height: <size>
+hyphenate-character: auto
+hyphenate-limit-chars: auto
+hyphens: none manual auto
+image-orientation: from-image none flip
+image-rendering: auto smooth crisp-edges pixelated high-quality
+image-resolution: from-image snap
+ime-mode: auto normal active inactive disabled
+initial-letter: normal drop raise
+initial-letter-align: border-box alphabetic ideographic hanging
+inline-size: <size>
+inset: auto anchor()
+inset-area: none
+inset-block: auto anchor()
+inset-block-end: auto anchor()
+inset-block-start: auto anchor()
+inset-inline: auto anchor()
+inset-inline-end: auto anchor()
+inset-inline-start: auto anchor()
+interactivity: auto inert
+interest-delay: normal
+interest-delay-end: normal
+interest-delay-start: normal
+interpolate-size: numeric-only allow-keywords
+isolation: auto isolate
+justify-content: normal start end center left right flex-start flex-end space-between space-around space-evenly stretch safe unsafe
+justify-items: normal stretch center start end flex-start flex-end self-start self-end left right baseline legacy safe unsafe anchor-center
+justify-self: auto normal stretch center start end flex-start flex-end self-start self-end left right baseline safe unsafe anchor-center
+kerning: auto
+left: auto anchor()
+letter-spacing: normal
+lighting-color: <color>
+line-break: auto loose normal strict anywhere
+line-clamp: none auto
+line-height: normal
+line-height-step:
+list-style: none inside outside <list>
+list-style-image: none <image>
+list-style-position: inside outside
+list-style-type: none <list>
+margin: auto
+margin-block: auto
+margin-block-end: auto
+margin-block-start: auto
+margin-bottom: auto
+margin-inline: auto
+margin-inline-end: auto
+margin-inline-start: auto
+margin-left: auto
+margin-right: auto
+margin-top: auto
+margin-trim: none block inline block-start block-end inline-start inline-end
+marker: none
+marker-end: none
+marker-mid: none
+marker-start: none
+mask: none repeat no-repeat repeat-x repeat-y center cover contain add subtract intersect exclude alpha luminance match-source <image>
+mask-border: none <image>
+mask-border-mode: luminance alpha
+mask-border-outset:
+mask-border-repeat: stretch repeat round space
+mask-border-slice: fill
+mask-border-source: none <image>
+mask-border-width: auto
+mask-clip: border-box padding-box content-box margin-box fill-box stroke-box view-box no-clip
+mask-composite: add subtract intersect exclude
+mask-image: none <image>
+mask-mode: match-source alpha luminance
+mask-origin: border-box padding-box content-box margin-box fill-box stroke-box view-box
+mask-position: center top bottom left right
+mask-repeat: repeat no-repeat repeat-x repeat-y space round
+mask-size: auto cover contain
+mask-type: luminance alpha
+masonry-auto-flow: pack next definite-first ordered
+math-depth: auto-add add()
+math-shift: normal compact
+math-style: normal compact
+max-block-size: none <size>
+max-height: none <size>
+max-inline-size: none <size>
+max-lines: none
+max-width: none <size>
+min-block-size: <size>
+min-height: <size>
+min-inline-size: <size>
+min-width: <size>
+mix-blend-mode: plus-darker plus-lighter <blend>
+nav-down: auto
+nav-left: auto
+nav-right: auto
+nav-up: auto
+object-fit: fill contain cover none scale-down
+object-position: center top bottom left right
+object-view-box: none inset() rect() xywh()
+offset: auto none path() ray() url()
+offset-anchor: auto center top bottom left right
+offset-distance:
+offset-path: none path() ray() url() <shape>
+offset-position: auto normal center top bottom left right
+offset-rotate: auto reverse
+opacity:
+order:
+orphans:
+outline: none auto <line> thin medium thick <color>
+outline-color: auto <color>
+outline-offset:
+outline-style: auto <line>
+outline-width: thin medium thick
+overflow: visible hidden clip scroll auto
+overflow-anchor: auto none
+overflow-block: visible hidden clip scroll auto
+overflow-clip-box: padding-box content-box
+overflow-clip-margin: content-box padding-box border-box
+overflow-inline: visible hidden clip scroll auto
+overflow-wrap: normal break-word anywhere
+overflow-x: visible hidden clip scroll auto
+overflow-y: visible hidden clip scroll auto
+overlay: none auto
+overscroll-behavior: auto contain none
+overscroll-behavior-block: auto contain none
+overscroll-behavior-inline: auto contain none
+overscroll-behavior-x: auto contain none
+overscroll-behavior-y: auto contain none
+padding:
+padding-block:
+padding-block-end:
+padding-block-start:
+padding-bottom:
+padding-inline:
+padding-inline-end:
+padding-inline-start:
+padding-left:
+padding-right:
+padding-top:
+page: auto
+page-break-after: auto always avoid left right recto verso
+page-break-before: auto always avoid left right recto verso
+page-break-inside: auto avoid
+paint-order: normal fill stroke markers
+perspective: none
+perspective-origin: center top bottom left right
+place-content: normal start end center flex-start flex-end baseline space-between space-around space-evenly stretch
+place-items: normal stretch center start end flex-start flex-end baseline anchor-center
+place-self: auto normal stretch center start end flex-start flex-end baseline anchor-center
+pointer-events: auto none visiblePainted visibleFill visibleStroke visible painted fill stroke all bounding-box
+position: static relative absolute fixed sticky running()
+position-anchor: auto normal none
+position-area: none top bottom left right center block-start block-end inline-start inline-end span-top span-bottom span-left span-right span-all
+position-try: normal none most-width most-height most-block-size most-inline-size flip-block flip-inline flip-start
+position-try-fallbacks: none flip-block flip-inline flip-start
+position-try-order: normal most-width most-height most-block-size most-inline-size
+position-visibility: always anchors-valid anchors-visible no-overflow
+print-color-adjust: economy exact
+quotes: none auto match-parent
+r:
+reading-flow: normal flex-visual flex-flow grid-rows grid-columns grid-order source-order
+reading-order:
+resize: none both horizontal vertical block inline
+right: auto anchor()
+rotate: none x y z
+row-gap: normal
+row-rule: none <line> thin medium thick <color>
+row-rule-color: <color>
+row-rule-style: <line>
+row-rule-width: thin medium thick
+ruby-align: start center space-between space-around
+ruby-merge: separate merge auto
+ruby-overhang: auto none
+ruby-position: over under alternate inter-character
+rx: auto
+ry: auto
+scale: none
+scroll-behavior: auto smooth
+scroll-initial-target: none nearest
+scroll-margin:
+scroll-margin-block:
+scroll-margin-block-end:
+scroll-margin-block-start:
+scroll-margin-bottom:
+scroll-margin-inline:
+scroll-margin-inline-end:
+scroll-margin-inline-start:
+scroll-margin-left:
+scroll-margin-right:
+scroll-margin-top:
+scroll-marker-group: none before after
+scroll-padding: auto
+scroll-padding-block: auto
+scroll-padding-block-end: auto
+scroll-padding-block-start: auto
+scroll-padding-bottom: auto
+scroll-padding-inline: auto
+scroll-padding-inline-end: auto
+scroll-padding-inline-start: auto
+scroll-padding-left: auto
+scroll-padding-right: auto
+scroll-padding-top: auto
+scroll-snap-align: none start end center
+scroll-snap-stop: normal always
+scroll-snap-type: none x y block inline both mandatory proximity
+scroll-target-group: none auto
+scroll-timeline: none block inline x y
+scroll-timeline-axis: block inline x y
+scroll-timeline-name: none
+scrollbar-color: auto <color>
+scrollbar-gutter: auto stable both-edges
+scrollbar-width: auto thin none
+shape-image-threshold:
+shape-margin:
+shape-outside: none margin-box border-box padding-box content-box <shape> <image>
+shape-rendering: auto optimizeSpeed crispEdges geometricPrecision
+speak: auto never always
+speak-as: normal spell-out digits literal-punctuation no-punctuation
+src: url() local()
+stop-color: <color>
+stop-opacity:
+stroke: none context-fill context-stroke <color>
+stroke-dasharray: none
+stroke-dashoffset:
+stroke-linecap: butt round square
+stroke-linejoin: miter round bevel arcs miter-clip
+stroke-miterlimit:
+stroke-opacity:
+stroke-width:
+tab-size:
+table-layout: auto fixed
+text-align: start end left right center justify match-parent justify-all
+text-align-last: auto start end left right center justify match-parent
+text-anchor: start middle end
+text-autospace: normal auto no-autospace ideograph-alpha ideograph-numeric punctuation
+text-box: normal none trim-both trim-start trim-end cap alphabetic text ex
+text-box-edge: auto text cap ex alphabetic ideographic
+text-box-trim: none trim-start trim-end trim-both
+text-combine-upright: none all digits
+text-decoration: none underline overline line-through solid double dotted dashed wavy auto from-font <color>
+text-decoration-color: <color>
+text-decoration-inset: auto
+text-decoration-line: none underline overline line-through spelling-error grammar-error
+text-decoration-skip: none objects auto
+text-decoration-skip-ink: auto none all
+text-decoration-style: solid double dotted dashed wavy
+text-decoration-thickness: auto from-font
+text-emphasis: none filled open dot circle double-circle triangle sesame <color>
+text-emphasis-color: <color>
+text-emphasis-position: auto over under left right
+text-emphasis-style: none filled open dot circle double-circle triangle sesame
+text-indent: hanging each-line
+text-justify: auto none inter-word inter-character
+text-orientation: mixed upright sideways
+text-overflow: clip ellipsis fade
+text-rendering: auto optimizeSpeed optimizeLegibility geometricPrecision
+text-shadow: none <color>
+text-size-adjust: none auto
+text-spacing-trim: normal space-all space-first trim-start trim-both trim-all auto
+text-transform: none capitalize uppercase lowercase full-width full-size-kana math-auto
+text-underline-offset: auto
+text-underline-position: auto from-font under left right
+text-wrap: wrap nowrap balance pretty stable
+text-wrap-mode: wrap nowrap
+text-wrap-style: auto balance pretty stable
+timeline-scope: none all
+timeline-trigger: none
+timeline-trigger-name: none
+top: auto anchor()
+touch-action: auto none pan-x pan-y pan-left pan-right pan-up pan-down pinch-zoom manipulation
+transform: none <transform>
+transform-box: content-box border-box fill-box stroke-box view-box
+transform-origin: center top bottom left right
+transform-style: flat preserve-3d
+transition: none all allow-discrete normal <easing>
+transition-behavior: normal allow-discrete
+transition-delay:
+transition-duration:
+transition-property: none all
+transition-timing-function: <easing>
+translate: none
+unicode-bidi: normal embed isolate bidi-override isolate-override plaintext
+user-select: auto none text all contain
+vector-effect: none non-scaling-stroke non-scaling-size non-rotation fixed-position
+vertical-align: baseline sub super text-top text-bottom middle top bottom
+view-timeline: none block inline x y auto
+view-timeline-axis: block inline x y
+view-timeline-inset: auto
+view-timeline-name: none
+view-transition-class: none
+view-transition-group: normal contain nearest
+view-transition-name: none auto match-element
+view-transition-scope: none all
+visibility: visible hidden collapse
+white-space: normal nowrap pre pre-wrap pre-line break-spaces collapse preserve wrap
+white-space-collapse: collapse preserve preserve-breaks preserve-spaces break-spaces
+white-space-trim: none discard-before discard-after discard-inner
+widows:
+width: <size>
+will-change: auto scroll-position contents transform opacity
+word-break: normal break-all keep-all break-word auto-phrase
+word-space-transform: none space ideographic-space auto-phrase
+word-spacing: normal
+word-wrap: normal break-word
+wrap-after: auto avoid avoid-line avoid-flex line flex
+wrap-before: auto avoid avoid-line avoid-flex line flex
+wrap-inside: auto avoid
+writing-mode: horizontal-tb vertical-rl vertical-lr sideways-rl sideways-lr
+x:
+y:
+z-index: auto
+zoom: normal reset
