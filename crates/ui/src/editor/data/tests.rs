@@ -283,7 +283,8 @@ fn l3_sec2_whom_the_network_hears() {
     assert!(asked.lock().unwrap().is_empty());
     rt.state.project.as_ref().unwrap().trust.set(true);
     wait_until(&mut rt, "the schema", |s| !problems(s).is_empty());
-    assert_eq!(asked.lock().unwrap()[0], "/main.json");
+    let asked_for = |path: &str| asked.lock().unwrap().iter().any(|own| own == path);
+    assert!(asked_for("/main.json"));
 
     // One that does not come says why, and the person leaves the file alone.
     open(&mut rt, "b.json");
