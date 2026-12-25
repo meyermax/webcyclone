@@ -69,6 +69,8 @@ pub mod branch_list;
 pub mod branch_options;
 pub mod branch_tree;
 pub mod branches;
+// Several branches of the tree at once (G32, docs/decisions/0195).
+pub mod branches_together;
 // The branches that nobody needs any more (G32, docs/decisions/0195).
 pub mod clean_up;
 // A clone where no project is open (G50, docs/decisions/0199).
@@ -332,6 +334,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(incoming::contributions());
     contributions.extend(tags::contributions());
     contributions.extend(worktrees::contributions());
+    contributions.extend(branches_together::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());

@@ -28,6 +28,7 @@ use crate::{
     against::FILES_DIFF,
     branch_tree::{HEAD, TAG},
     branches::{self, LOCAL, NameProblem, REMOTE},
+    branches_together,
     diff::DiffKey,
     log::{TreeRequest, commands::WINDOW},
     operations::Operation,
@@ -330,7 +331,17 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
-        .map(|(id, title)| command(id, title, Some(IN_THE_TREE), vec![text(ELEMENT, false)]))
+        .map(|(id, title)| {
+            let mut parameters = vec![text(ELEMENT, false)];
+            if branches_together::OF_SEVERAL.contains(&id) {
+                parameters.push(Parameter {
+                    name: branches_together::ELEMENTS.into(),
+                    kind: ValueKind::Texts,
+                    required: false,
+                });
+            }
+            command(id, title, Some(IN_THE_TREE), parameters)
+        })
         .collect();
     for (id, title) in [
         (EXPAND_ALL, "commands.branches-expand-all"),
@@ -533,6 +544,10 @@ impl Git {
         }
         if !self.repository_now().await {
             return Some(self.say("git.no-repository-branches"));
+        }
+        let several = branches_together::several(arguments);
+        if !several.is_empty() && branches_together::OF_SEVERAL.contains(&command) {
+            return Some(self.act_on_several(command, several).await);
         }
         let Some(chosen) = self.chosen(arguments) else {
             return Some(self.say("git.no-branch-selected"));

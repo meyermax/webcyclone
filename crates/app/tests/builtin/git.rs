@@ -9,6 +9,7 @@ mod base;
 mod blame;
 mod branch_list;
 mod branch_tree;
+mod branches_together;
 mod branching;
 mod checks;
 mod commit;

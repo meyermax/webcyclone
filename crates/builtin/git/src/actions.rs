@@ -784,6 +784,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.smart_command(&command, &args) {
                         return done;
                     }
+                    // Several branches, the ones of the person, the sides of a comparison (docs/decisions/0195).
+                    if let Some(done) = self.together_command(&command, &args) {
+                        return done;
+                    }
                     // The working trees (G26, docs/decisions/0195).
                     if let Some(done) = self.worktrees_command(&command, &args).await {
                         return done;

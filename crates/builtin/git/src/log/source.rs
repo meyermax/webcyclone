@@ -253,7 +253,11 @@ impl LogSource for GitLog {
                 .run(move |_| crate::branch_tree::read(&opened.repository.to_thread_local()))
                 .await;
             Some(match read {
-                Ok(Ok(refs)) => Ok(git.with_favorites(refs)),
+                Ok(Ok(refs)) => {
+                    let mut refs = git.with_favorites(refs);
+                    refs.mine = git.my_branches().await;
+                    Ok(refs)
+                }
                 Ok(Err(error)) => Err(error.0),
                 Err(worker::Gone) => Err("reading the branches panicked".into()),
             })

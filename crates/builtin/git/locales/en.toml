@@ -237,6 +237,10 @@ delete-branch = "Delete Branch"
 merge = "Merge Branch"
 rebase = "Rebase onto Branch"
 show-updated-commits = "Show Commits of the Last Update"
+# Several branches at once (G32, docs/decisions/0195).
+branches-show-mine = "Show Only My Branches"
+log-swap-branches = "Swap Branches of the Comparison"
+delete-branches-confirmed = "Delete Several Branches"
 # The working trees (G26, docs/decisions/0195).
 worktrees = "Worktrees…"
 worktree-actions = "Actions of a Worktree"
@@ -1574,6 +1578,20 @@ nothing-thrown-away = "There are no changes that Force Checkout threw away"
 [incoming]
 nothing-updated = "Nothing came with an update since the project is open"
 
+# Several branches at once (G32, docs/decisions/0195).
+[together]
+compare = "Compare Two Branches"
+update = "Update Selected"
+favorite = "Mark or Unmark as Favorites"
+copy = "Copy Names"
+delete = "Delete %{count}…"
+delete-title = "Delete the branches?"
+delete-question = "Of %{count} branches these have commits that are nowhere else. They are lost with them:\n%{branches}"
+deleted = "Deleted branches: %{count}"
+one-by-one = "A branch of a server is deleted there by itself, after its own question"
+not-two = "Select two branches to compare them"
+nothing-compared = "The log compares no branches now. Compare with Current begins a comparison"
+
 # The working trees (G26, docs/decisions/0195).
 [worktrees]
 title = "Worktrees"
@@ -1770,6 +1788,7 @@ row-current-counts = "%{name}, the current branch, %{behind} commits behind and 
 edge = "Width of the branches"
 
 [branches-panel.buttons]
+mine = "Show Only My Branches"
 new = "New Branch"
 update = "Update Selected"
 delete = "Delete Branch"
@@ -1848,6 +1867,7 @@ signs = "Git signs the commits of this repository with the key %{key}"
 signs-not = "Git does not sign the commits of this repository"
 
 [log]
+other-side = "Swap Branches: the Commits of One Side, Then of the Other"
 no-repository = "The project is not in a Git repository"
 failed = "The log could not be read: %{reason}"
 not-found = "The commit %{commit} is not in the log of any branch"
