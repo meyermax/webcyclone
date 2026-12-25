@@ -414,6 +414,10 @@ fn n47_nv143_the_function_has_what_its_code_needs() {
             "async function f() {\n  return (await x()).h;\n}\n\nasync function x() {\n  return await g();\n}\n",
         ),
         (
+            "async function f() {\n  return «g(await h())».i;\n}\n",
+            "async function f() {\n  return (await x()).i;\n}\n\nasync function x() {\n  return g(await h());\n}\n",
+        ),
+        (
             "function f<T extends B>(a: T) {\n  «g(a);»\n}\n",
             "function f<T extends B>(a: T) {\n  x(a);\n}\n\nfunction x<T extends B>(a: T) {\n  g(a);\n}\n",
         ),

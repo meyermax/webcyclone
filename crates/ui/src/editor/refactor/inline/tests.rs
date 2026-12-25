@@ -154,6 +154,11 @@ fn n48_nv148_a_function_with_only_a_value() {
             "const ‸f = (a) => () => a;\nlet b = 1;\ng(f(b));\nb = 2;\n",
             "let b = 1;\nconst a = b;\ng(() => a);\nb = 2;\n",
         ),
+        // Nor does it make the value anew with each call.
+        (
+            "const ‸f = (a) => () => a;\ng(f(b + 1));\n",
+            "const a = b + 1;\ng(() => a);\n",
+        ),
     ] {
         assert_eq!(all(marked), expected);
     }
