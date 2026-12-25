@@ -290,14 +290,14 @@ fn n26_nv05_the_source_of_a_name() {
     };
     language.says(|answers| answers.sources = vec![implemented()]);
     is_at(&mut rt, "src/c.ts");
-    open_file(&mut rt, MAIN);
+    open_file(&mut rt, FILE);
     put_caret(&mut rt, TEXT.find("un(").unwrap());
     language.says(|answers| answers.sources.clear());
     is_at(&mut rt, "src/b.ts");
 
-    open_file(&mut rt, MAIN);
+    open_file(&mut rt, FILE);
     put_caret(&mut rt, TEXT.find("un(").unwrap());
-    let own = place(MAIN, (2, 0), (2, 3));
+    let own = place(FILE, (2, 0), (2, 3));
     finds(&language, Target::Declaration, vec![own.clone()]);
     language.says(|answers| answers.sources = vec![own]);
     press_keys(&mut rt, "f4");
