@@ -78,7 +78,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         value: Value::Text(value.into()),
         title_key: title.into(),
     };
-    let told = |id: &str, severity, text: &str, actions| -> Contribution {
+    let notification = |id: &str, severity, text: &str, actions| -> Contribution {
         Notification {
             id: id.into(),
             severity,
@@ -91,7 +91,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(REBASE, "commands.push-rejected-rebase"),
         command(MERGE, "commands.push-rejected-merge"),
         command(FORCE, "commands.push-rejected-force"),
-        told(
+        notification(
             REJECTED,
             Severity::Error,
             "push.rejected",
@@ -103,49 +103,49 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             ],
         ),
         // After an amend the server has the commit as it was (UI-27): only Force Push replaces it.
-        told(
+        notification(
             "git.failed.amended-push-rejected",
             Severity::Error,
             "commit.outcomes.amended-push-rejected",
             vec![action("push.rejected-force", FORCE)],
         ),
-        told(
+        notification(
             "git.nothing-rejected",
             Severity::Information,
             "push.nothing-rejected",
             Vec::new(),
         ),
-        told(
+        notification(
             "git.push-another-branch",
             Severity::Warning,
             "push.another-branch",
             Vec::new(),
         ),
-        told(
+        notification(
             "git.force-pushed",
             Severity::Information,
             "push.force-pushed",
             Vec::new(),
         ),
-        told(
+        notification(
             "git.force-push-stale",
             Severity::Error,
             "push.force-stale",
             Vec::new(),
         ),
-        told(
+        notification(
             "git.force-push-protected",
             Severity::Error,
             "push.force-protected",
             Vec::new(),
         ),
-        told(
+        notification(
             "git.force-push-unnamed",
             Severity::Warning,
             "push.force-unnamed",
             Vec::new(),
         ),
-        told(
+        notification(
             "git.amend-protected",
             Severity::Warning,
             "push.amend-protected",
@@ -268,6 +268,7 @@ impl Git {
                 (arguments.await, Operation::Rebase { branch: shown })
             }
             How::Merge => {
+                let tracking = self.name_for_git(&tracking).await;
                 let arguments = ["merge", "--no-edit", tracking.as_str()];
                 let arguments = arguments.map(str::to_owned).to_vec();
                 (arguments, Operation::Merge { branch: shown })
