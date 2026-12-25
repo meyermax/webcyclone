@@ -436,6 +436,7 @@ commits-dropped = "Dropped from %{current}. Commits: %{count}"
 rebased-interactively = "The commits of %{current} are made anew. Dropped: %{count}"
 rebase-stopped = "The rebase waits: change the commit, then Continue in the window Commit, or Abort"
 nothing-to-rewrite = "The commits stay as they are"
+rewrite-while-waiting = "Not while a merge, a rebase, a cherry-pick or a revert waits: finish it or abort it first"
 rewrite-a-merge = "The merge %{commit} is among the commits: they are not made anew"
 squash-several = "Select several commits to make one of them"
 # Show History (G15).

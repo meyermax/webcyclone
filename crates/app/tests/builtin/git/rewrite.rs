@@ -228,6 +228,35 @@ fn g11_a_refused_message_changes_nothing() {
     assert!(!root.join(".git/rebase-merge").exists());
 }
 
+/// G11, REL-1: while a rebase of the person waits nothing is made anew, by a plan from before it neither, and the rebase is
+/// not aborted: what the person did in it stays.
+#[test]
+fn g11_rel1_a_rebase_that_waits_is_left_alone() {
+    let fixture = Fixture::new();
+    let root = five(&fixture);
+    let running = start_in(&fixture, &root, Start::default());
+    let mut planned = plan(&running, INTERACTIVE, element("HEAD~1"));
+    assert!(planned.choose(1, Act::Drop));
+    // It stops after the last commit, which is the head of the plan still.
+    let editor = "sequence.editor=sed -i.bak 's/^pick/edit/'";
+    let rebase = ["-c", editor, "rebase", "-q", "--interactive", "HEAD~1"];
+    fixture.git(&root, &rebase);
+    write(&root.join("a.txt"), "done in the rebase\n");
+    running.settled();
+    let told = "git.rewrite-while-waiting: Not while a merge, a rebase, a cherry-pick or a revert waits: finish it or abort \
+                it first";
+    assert_eq!(start(&running, planned), told);
+    for command in [DROP, EDIT_MESSAGE] {
+        running.command(command, element("HEAD")).unwrap();
+        assert_eq!(running.the_told(), told, "{command}");
+        assert!(asked(&running).is_empty(), "{command}");
+    }
+    assert!(root.join(".git/rebase-merge").exists());
+    let changed = std::fs::read_to_string(root.join("a.txt")).unwrap();
+    assert_eq!(changed, "done in the rebase\n");
+    assert_eq!(subjects(&fixture, &root).len(), 5);
+}
+
 /// G11, GT-105: Fixup… and Squash Into… give the window Commit a message that names the commit; the plan of a rebase puts
 /// such commits after the ones they name.
 #[test]

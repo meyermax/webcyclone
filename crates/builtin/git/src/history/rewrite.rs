@@ -67,6 +67,8 @@ pub const OF_THE_PLAN: [&str; 11] = [
 const IN_THE_PLAN: &str = "tool-window == git.log && tool-window-tab == rewrite";
 
 const COMMITS: &str = "commits";
+/// Nothing is made anew while a rebase, a merge or a pick of the person waits.
+const WAITING: &str = "git.rewrite-while-waiting";
 
 /// What becomes of a commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -414,7 +416,7 @@ pub(super) const WITH_THE_WAY_BACK: [&str; 3] = [
     "git.rebased-interactively",
 ];
 
-pub(super) const NOTIFICATIONS: [(&str, &str, Severity); 7] = [
+pub(super) const NOTIFICATIONS: [(&str, &str, Severity); 8] = [
     (
         "git.message-edited",
         "outcomes.message-edited",
@@ -450,6 +452,7 @@ pub(super) const NOTIFICATIONS: [(&str, &str, Severity); 7] = [
         "outcomes.squash-several",
         Severity::Warning,
     ),
+    (WAITING, "outcomes.rewrite-while-waiting", Severity::Warning),
 ];
 
 impl Git {
@@ -557,7 +560,11 @@ impl Git {
     /// The commits of the branch from the oldest of `commits` on, as they are; what the person is told when they cannot be
     /// made anew.
     async fn plan(&self, kind: Kind, commits: &[String]) -> Result<Result<Rewrite, Told>, Failure> {
-        let now = self.read_snapshot_now().await.map(|now| now.head);
+        let now = self.read_snapshot_now().await;
+        if now.as_ref().is_some_and(|now| now.operation.is_some()) {
+            return Ok(Err(Told::new(WAITING)));
+        }
+        let now = now.map(|now| now.head);
         let Some(head) = now.as_ref().and_then(Head::commit).map(str::to_owned) else {
             return Ok(Err(Told::new("git.no-commit-selected")));
         };
@@ -645,7 +652,13 @@ impl Git {
         operation: &Operation,
         planned: &Rewrite,
     ) -> Result<Told, Failure> {
-        let now = self.read_snapshot_now().await.map(|now| now.head);
+        let now = self.read_snapshot_now().await;
+        // It may have begun since the plan was made. The rebase that is aborted below is the one that begins here, never
+        // one of the person, whose resolved conflicts would be lost.
+        if now.as_ref().is_some_and(|now| now.operation.is_some()) {
+            return Ok(Told::new(WAITING));
+        }
+        let now = now.map(|now| now.head);
         let now = now.as_ref().and_then(Head::commit);
         if now != Some(planned.head.as_str()) {
             return Ok(Told::new("git.branch-moved").with(BRANCH, self.branch_or_head()));
