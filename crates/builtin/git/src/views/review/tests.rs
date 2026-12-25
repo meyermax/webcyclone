@@ -350,7 +350,7 @@ fn g27_gt181_the_login() {
     press(&mut window.rt, Key::Enter);
     settle(&mut window.rt, 3);
     let sent = (ADDRESS.to_owned(), "glpat-xyz".to_owned());
-    assert_eq!(window.tokens(), [sent.clone()]);
+    assert_eq!(window.tokens(), std::slice::from_ref(&sent));
     let refusal = label(&window.rt, REFUSAL).unwrap();
     assert!(refusal.starts_with("The server does not accept the token."));
 
