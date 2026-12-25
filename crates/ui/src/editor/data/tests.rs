@@ -5,6 +5,7 @@ use std::{
     net::TcpListener,
     sync::{Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 use rune::Runtime;
@@ -28,6 +29,26 @@ fn put_caret(rt: &mut Runtime<State>, at: usize) {
         s.editor.touched();
     });
     settle(rt, 2);
+}
+
+/// Waits for these lines of the list of completion.
+fn lists(rt: &mut Runtime<State>, expected: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        rt.frame(1. / 60.);
+        let there = rt.state.editor.language.completion_labels();
+        if there == expected {
+            return;
+        }
+        let tab = rt.state.editor.front().unwrap();
+        assert!(
+            Instant::now() < deadline,
+            "the list has {there:?} and not {expected:?} at {} of {:?}",
+            tab.edit.focus,
+            tab.snapshot
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn comment(rt: &mut Runtime<State>) {
@@ -201,9 +222,7 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
     // The list of the values, in the quotes that are there.
     put_caret(&mut rt, text.find("quick").unwrap());
     press_keys(&mut rt, "ctrl-space");
-    wait_until(&mut rt, "the list", |s| {
-        s.editor.language.completion_labels() == ["fast", "slow"]
-    });
+    lists(&mut rt, &["fast", "slow"]);
     settle(&mut rt, 2);
     press_keys(&mut rt, "enter");
     wait_until(&mut rt, "the value is right", |s| problems(s).len() == 2);

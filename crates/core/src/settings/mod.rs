@@ -393,6 +393,16 @@ impl SettingsStore {
         Ok(origin.map(|layer| layer.layer))
     }
 
+    /// The value that a layer itself gives the setting, whatever a stronger one says; `None` when it gives none.
+    pub fn value_in(&self, layer: SettingsLayer, key: &str) -> Option<Value> {
+        let setting = self.0.find(key).ok()?;
+        let layers = lock(&self.0.layers);
+        let check = layers.checks.get(key);
+        let mut all = layers.layers.iter();
+        let own = all.find(|own| own.layer == layer)?;
+        own.value(&setting.value, check)
+    }
+
     /// The file of a layer, if it has one.
     pub fn file(&self, layer: SettingsLayer) -> Option<PathBuf> {
         let layers = lock(&self.0.layers);
