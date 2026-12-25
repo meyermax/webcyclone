@@ -107,8 +107,14 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     settle(&mut rt, 1);
     wait(&mut rt, "the window closes", quits);
     assert_eq!(on_disk(&project, "a.txt"), "new old\n");
+}
 
-    // It waits as long as the disk writes.
+// The parts of this rule are tests of their own: the windows of all of them did not fit the stack of one.
+
+/// ED-5: the window waits as long as the disk writes.
+#[test]
+fn ru5_ed5_quitting_waits_as_long_as_the_disk_writes() {
+    let project = unchanged();
     let mut rt = opened(&project);
     open_file(&mut rt, "a.txt");
     rt.update(|s, _| s.editor.tabs[0].saving = true);
@@ -118,15 +124,27 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     rt.update(|s, _| s.editor.tabs[0].saving = false);
     settle(&mut rt, 2);
     assert!(quits(&mut rt), "the disk is done");
+}
 
-    // The key of the last frame counts at the end of the session too.
+/// ED-5: the key of the last frame counts at the end of the session too.
+#[test]
+fn ru5_ed5_the_end_of_the_session_waits_for_the_last_key() {
     let (_project, mut rt) = changed("");
     rt.frame(0.);
     let answer = rt.request_quit(QuitReason::SessionEnd);
     assert_eq!(answer, QuitResponse::Defer);
+}
 
-    // Without changes nothing waits but the keys of the last frame; without the focus or a document not even they do,
-    // and the end of the session, which an answer "later" calls off, waits for changes only.
+/// A project whose file nobody changed.
+fn unchanged() -> TestProject {
+    TestProject::new().file("a.txt", "old\n")
+}
+
+/// ED-5: without changes nothing waits but the keys of the last frame; the end of the session, which an answer "later"
+/// calls off, waits for changes only.
+#[test]
+fn ru5_ed5_without_changes_only_the_last_frame_is_waited_for() {
+    let project = unchanged();
     let mut rt = opened(&project);
     open_file(&mut rt, "a.txt");
     assert_eq!(rt.request_quit(QuitReason::SessionEnd), QuitResponse::Quit);
@@ -139,6 +157,12 @@ fn ru5_ed5_quitting_and_closing_write_the_documents_first() {
     let next = rt.next_wake();
     assert!(next.is_some_and(|wake| wake < FRAME), "{next:?}");
     wait(&mut rt, "a frame later", quits);
+}
+
+/// ED-5: without the focus or a document there are no keys to wait for.
+#[test]
+fn ru5_ed5_without_the_focus_or_a_document_nothing_waits() {
+    let project = unchanged();
     let mut rt = opened(&project);
     open_file(&mut rt, "a.txt");
     rt.window_focus(false);

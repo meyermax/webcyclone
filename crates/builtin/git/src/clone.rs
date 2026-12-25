@@ -30,21 +30,23 @@ pub struct Wanted {
     pub commits: Option<u32>,
 }
 
-/// The plugin that owns the process of a clone, with the texts of its refusals: the core starts nothing that belongs to no
+/// The plugin that owns the processes of a clone, with the texts of its refusals: the core starts nothing that belongs to no
 /// plugin, and there is no project whose plugin `git` could.
 pub fn plugin() -> Plugin {
     let strings = StringResource {
         locale: "en".into(),
         toml: include_str!("../locales/en.toml").into(),
     };
-    let process = Process { id: PROCESS.into() };
+    // Git, and what asks the servers for the repositories of the person.
+    let processes = [PROCESS, crate::review::http::PROCESS];
+    let processes = processes.map(|id| Process { id: id.into() }.into());
     Plugin {
         manifest: Manifest {
             id: "git".into(),
             name_key: "plugin.name".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             api_version: VERSION.into(),
-            contributions: vec![process.into()],
+            contributions: processes.into(),
             strings: vec![strings],
             implementation: None,
             main: None,
