@@ -29,7 +29,7 @@ use webcyclone_core::{
 };
 use webcyclone_plugin_host::lifecycle::{PluginState, PluginStatus};
 
-use crate::support::{Profile, Running};
+use crate::agents::support::{Profile, Running};
 
 /// The engine and the converter compiled once for the tests of a run.
 fn cache() -> PathBuf {

@@ -23,6 +23,7 @@ use crate::{
         Change, Changes, Content, DiffTabs, Options, Revert, Side, Sides,
         commands::{HAS_NEXT_FILE, HAS_PREVIOUS_FILE},
     },
+    review::{ReviewState, detail::Say, lines::Talk, server::Trouble},
     views::testing::{
         FakeHost, LINE, SIZE, Stage, a_while, click, digit, element, found, is_checked, is_off,
         label, pictures_in, press, run, settle, stage_of, wait_until,
@@ -32,6 +33,7 @@ use crate::{
 mod all_files;
 mod of_pictures;
 mod options;
+mod talk;
 
 const PATH: &str = "src/a.ts";
 
@@ -69,6 +71,10 @@ struct Fake {
     options: Mutex<Options>,
     by_lines: AtomicBool,
     commit: Mutex<Option<Arc<Commit>>>,
+    /// What is said at the lines of reviews, what the person said, and why the server does not take it (G29).
+    reviews: Mutex<Option<Arc<ReviewState>>>,
+    said: Mutex<Vec<Say>>,
+    refused: Mutex<Option<Trouble>>,
     /// What happens at the end of the next reading.
     at_the_end: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -101,6 +107,9 @@ impl Fake {
             options: Mutex::default(),
             by_lines: AtomicBool::new(false),
             commit: Mutex::default(),
+            reviews: Mutex::default(),
+            said: Mutex::default(),
+            refused: Mutex::default(),
             at_the_end: Mutex::default(),
         })
     }
@@ -206,6 +215,16 @@ impl DiffSource for Fake {
 
     fn commit(&self) -> Option<Arc<Commit>> {
         self.commit.lock().unwrap().clone()
+    }
+
+    fn reviews(&self) -> Option<Arc<ReviewState>> {
+        self.reviews.lock().unwrap().clone()
+    }
+
+    fn say(&self, _: &Talk, say: Say) -> BoxFuture<'static, Result<(), Trouble>> {
+        self.said.lock().unwrap().push(say);
+        let refused = self.refused.lock().unwrap().clone();
+        Box::pin(std::future::ready(refused.map_or(Ok(()), Err)))
     }
 
     fn files(&self, _: &DiffKey) -> BoxFuture<'static, Option<Vec<DiffKey>>> {

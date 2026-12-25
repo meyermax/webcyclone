@@ -21,6 +21,7 @@ use crate::{
             Act, Detail, Entry, Merge, Note, NoteId, Obstacle, Progress, ReviewCommit, ReviewFile,
             Revisions, Say, Verdict,
         },
+        lines::Talk,
         model::{Person, Stage, prefix},
         server::Trouble,
     },
@@ -191,6 +192,13 @@ impl Model {
             .as_ref()
             .is_some_and(|approvals| approvals.may);
         (may && self.kind() == Kind::GitHub).then(|| detail.revisions.head.clone())
+    }
+
+    /// What is said at the lines, once the server has said all of it.
+    pub(super) fn talk(&self) -> Option<Talk> {
+        let revisions = &self.detail.get()?.revisions;
+        let timeline = self.timeline.get()?;
+        Some(Talk::of(self.project()?, self.number, revisions, timeline))
     }
 
     pub(super) fn project(&self) -> Option<&Project> {

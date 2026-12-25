@@ -29,10 +29,11 @@ pub const MOVEMENTS: &str = "git.blame-movements";
 pub const COMMIT_DATE: &str = "git.blame-commit-date";
 
 /// The menu of a line of the column: its commit is hidden from it, the hidden ones come back, the file is annotated as it
-/// was before the commit.
+/// was before the commit, and what the commit did to the file is shown.
 pub const HIDE: &str = "git.hide-revision";
 pub const RESTORE: &str = "git.restore-hidden-revisions";
 pub const PREVIOUS: &str = "git.annotate-previous-revision";
+pub const SHOW_DIFF: &str = "git.show-diff-of-revision";
 /// So is what its message names (G13) and its own page on the server (G31).
 pub const OPEN_ISSUE: &str = "git.open-issue-of-revision";
 pub const OPEN_PAGE: &str = "git.open-revision-in-browser";
@@ -169,6 +170,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         )
         .into(),
         command(
+            SHOW_DIFF,
+            "commands.show-diff-of-revision",
+            &[PATH, REVISION],
+        )
+        .into(),
+        command(
             OPEN_ISSUE,
             "commands.open-issue-of-revision",
             &[PATH, REVISION],
@@ -273,7 +280,11 @@ impl Git {
             },
             PREVIOUS => {
                 let (path, revision) = (argument(args, PATH), argument(args, REVISION));
-                self.annotate_before(revision, path).await
+                self.show_revision(revision, path, true).await
+            }
+            SHOW_DIFF => {
+                let (path, revision) = (argument(args, PATH), argument(args, REVISION));
+                self.show_revision(revision, path, false).await
             }
             OPEN_ISSUE => self.open_the_issue(argument(args, REVISION)).await,
             OPEN_PAGE => match argument(args, REVISION) {
@@ -316,9 +327,14 @@ impl Git {
         }
     }
 
-    /// The difference that a commit made to a file, with the annotations of both sides: at the left is the file as it was
-    /// before the commit, on the way to who really wrote a line (GT-131).
-    async fn annotate_before(&self, revision: &str, path: &str) -> Result<(), ApiError> {
+    /// The difference that a commit made to a file (GT-128). Annotated, it has the authors of both sides: at the left is the
+    /// file as it was before the commit, on the way to who really wrote a line (GT-131).
+    async fn show_revision(
+        &self,
+        revision: &str,
+        path: &str,
+        is_annotated: bool,
+    ) -> Result<(), ApiError> {
         let Some((opened, root)) = self.known_repository().await else {
             return self.say("git.no-repository-diff");
         };
@@ -328,7 +344,9 @@ impl Git {
         let in_repository = opened.location.in_repository(path, &root);
         let in_repository = in_repository.unwrap_or_else(|| path.to_owned());
         let (path, before) = self.path_in(revision, &in_repository).await;
-        self.set_diffs_annotated(true);
+        if is_annotated {
+            self.set_diffs_annotated(true);
+        }
         self.open_diff(&DiffKey::in_commit(revision, path, before), true)
     }
 

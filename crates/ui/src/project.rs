@@ -213,6 +213,8 @@ pub struct Project {
     pub tests: editor::test_runs::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// The packages of `package.json` (R26): the window tells them the latest versions.
+    pub packages: editor::packages::plugin::Packages,
     /// What the files were before every change (U18).
     pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
@@ -645,6 +647,7 @@ pub fn open(
         bookmarks,
         tests,
         todo,
+        packages,
         local_history,
         watcher,
         paths: project_paths,

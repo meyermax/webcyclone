@@ -12,6 +12,8 @@
 //! layout. A tab opened from a list shows the next file in place, and Next Difference at the last difference of a file
 //! goes to the next one when it is pressed again.
 //!
+//! In a tab of a merge request the conversations stand under their lines ([`talk`]).
+//!
 //! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does; the lines of the
 //! groups may have flags of their own ([`lines`]).
 
@@ -22,7 +24,7 @@ use std::{
     thread,
 };
 
-use rune::{El, Live, Tx, Waker};
+use rune::{El, Live, TextEdit, Tx, Waker};
 use webcyclone_plugin_api::{commands::Argument, errors::ApiError, texts::Message};
 use webcyclone_view_api::{Look, NativeView, NativeViews, Texts, ViewHost, not_open};
 
@@ -32,7 +34,7 @@ use crate::{
     diff::{
         Content, DiffKey, DiffSource, Difference, Group, Options, Problem, Revision, Side,
         commands::{
-            ANNOTATE, ANNOTATE_PREVIOUS, BY_LINES, COLLAPSE_UNCHANGED, DIFF, EDIT,
+            ANNOTATE, ANNOTATE_PREVIOUS, BY_LINES, COLLAPSE_UNCHANGED, COMMENT_LINE, DIFF, EDIT,
             IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE,
             PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ALL, SHOW_ANNOTATED, SHOW_OPTIONS,
             TOGGLE_DIFF_LAYOUT,
@@ -53,6 +55,7 @@ mod lists;
 mod pictures;
 mod read;
 pub mod rows;
+pub mod talk;
 #[cfg(test)]
 mod tests;
 pub mod words;
@@ -132,6 +135,8 @@ struct Inner {
     by_lines: bool,
     /// The folds the person opened ([`Rows::stretch_of`]).
     opened: Opened,
+    /// The lines with a conversation under them and how many rows each takes ([`talk`]).
+    rooms: Vec<(Anchor, usize)>,
     /// The group the person went to last, which Revert Difference takes back.
     current: Option<usize>,
     /// The line of that group the keys are at, by its row in the group, among the flags of the lines (G5).
@@ -203,6 +208,7 @@ pub(super) struct Core {
     /// Where the buttons of the lists are in the window.
     lists: lists::Places,
     pictures: pictures::Pictures,
+    talks: talk::Talks,
 }
 
 /// The view of the tab.
@@ -210,6 +216,9 @@ pub struct DiffView {
     core: Rc<Core>,
     /// What the commit and the tabs had said when the tab was made.
     heard: (u64, u64),
+    /// The field of a comment at a line, and what it was emptied for last ([`talk`]).
+    comment: RefCell<TextEdit>,
+    filled: Cell<u64>,
 }
 
 impl DiffView {
@@ -229,6 +238,8 @@ impl DiffView {
         Self {
             core: Rc::new(core),
             heard,
+            comment: RefCell::default(),
+            filled: Cell::default(),
         }
     }
 
@@ -297,9 +308,9 @@ impl Inner {
             let changes = (difference.groups(), difference.quiet());
             let rows = Rows::new(changes, lines, layout, &self.opened);
             let Some(columns) = columns else {
-                return rows;
+                return rows.with_talk(&self.rooms);
             };
-            rows.wrapped(|row| {
+            let rows = rows.wrapped(|row| {
                 let parts = |old: bool| {
                     let line = line_of(*row, old, difference.groups()).map(|(line, _)| line);
                     let text = if old { &compared.old } else { &compared.new };
@@ -310,7 +321,8 @@ impl Inner {
                     Row::Same { .. } if !self.split => parts(false),
                     _ => parts(true).max(parts(false)),
                 }
-            })
+            });
+            rows.with_talk(&self.rooms)
         });
         self.rows = Rc::new(rows.unwrap_or_default());
         self.version += 1;
@@ -450,6 +462,7 @@ impl Core {
             is_annotated: source.annotated(),
             annotated: None,
             opened: Opened::new(),
+            rooms: Vec::new(),
             current: None,
             line: None,
             note: None,
@@ -478,6 +491,7 @@ impl Core {
             bars: Default::default(),
             lists: Default::default(),
             pictures: Default::default(),
+            talks: Default::default(),
         }
     }
 
@@ -542,6 +556,7 @@ impl Core {
             inner.dress = Rc::default();
             inner.authors = Rc::default();
             inner.opened.clear();
+            inner.rooms.clear();
             inner.current = None;
             inner.line = None;
             inner.note = None;
@@ -551,6 +566,7 @@ impl Core {
             inner.go = Some(Go { row: 0, shift: 0. });
             inner.lay_out();
         }
+        self.leave_the_talk();
         self.together.across.set([0., 0.]);
         self.place_the_bars();
         {
@@ -1096,12 +1112,18 @@ impl NativeView for DiffView {
     }
 
     fn view(&self, look: &Look) -> El {
-        draw::view(&self.core, look)
+        draw::view(&self.core, &self.comment.borrow(), look)
     }
 
     fn poll(&self, _now: f64) -> bool {
-        // Both, whatever the first one says.
-        self.core.take() | self.core.pictures.poll()
+        // All of them, whatever the first one says.
+        let is_new = self.core.take() | self.core.pictures.poll();
+        let is_said = self.core.poll_the_talk(&self.comment);
+        if is_new || is_said {
+            self.core.place_the_talk();
+            talk::fill_the_field(&self.core.talks, &self.filled, &self.comment);
+        }
+        is_new || is_said
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
@@ -1128,6 +1150,7 @@ impl NativeView for DiffView {
             PASTE => core.paste(),
             THREE_SIDES => core.go_on_with_three(),
             BY_LINES => core.toggle_by_lines(),
+            COMMENT_LINE => core.comment_on_the_current(),
             _ => return Err(not_open(command)),
         }
         Ok(())
@@ -1135,6 +1158,7 @@ impl NativeView for DiffView {
 
     fn connect(&self, wake: Waker) {
         self.core.pictures.connect(wake.clone());
+        self.core.talks.connect(wake.clone());
         self.core.shared.connect(wake);
         self.core.read();
         let (shared, source) = (self.core.shared.clone(), self.core.source.clone());
@@ -1166,6 +1190,9 @@ impl NativeView for DiffView {
     }
 
     fn settle(&self, tx: &mut Tx) {
+        if let Some(key) = self.core.talks.focus() {
+            tx.focus_when_shown(key, false);
+        }
         let line = self.core.line.get();
         let mut inner = self.core.inner.borrow_mut();
         // Before the first frame nobody knows how high a line is.
@@ -1180,6 +1207,10 @@ impl NativeView for DiffView {
 
     fn focus_key(&self) -> Option<String> {
         Some(ROOT.into())
+    }
+
+    fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
+        (key == talk::COMMENT).then(|| self.comment.get_mut())
     }
 }
 
@@ -1203,6 +1234,6 @@ fn line_of(row: Row, old: bool, groups: &[Group]) -> Option<(usize, Option<(usiz
             Some((line, Some((group, line - start))))
         }
         Row::Quiet { old: before, new } => if old { before } else { new }.map(|line| (line, None)),
-        Row::Fold { .. } => None,
+        Row::Fold { .. } | Row::Talk { .. } => None,
     }
 }

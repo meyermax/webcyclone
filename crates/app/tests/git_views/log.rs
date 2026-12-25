@@ -28,7 +28,7 @@ use webcyclone_ui::{
     tool_windows::{content_tab_key, menu_item_key},
 };
 
-use crate::{
+use crate::git_views::{
     kit::{
         command_key, dialog, document, execute, find_action, git, git_at, has, press, quit,
         trusted, type_text, wait_for, window, words,
@@ -651,7 +651,7 @@ fn rs5_ui25_the_console_of_a_real_operation() {
         CREATE_BRANCH,
         vec![Argument::new("text", "from-the-test")],
     );
-    let in_the_console = |rt: &Runtime<State>| crate::kit::lines(rt, LINES).join("\n");
+    let in_the_console = |rt: &Runtime<State>| crate::git_views::kit::lines(rt, LINES).join("\n");
     wait_for(&mut rt, "the command", |rt| {
         in_the_console(rt).contains("from-the-test")
     });
