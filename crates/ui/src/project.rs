@@ -543,6 +543,7 @@ pub fn open(
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, data_files) = editor::data::plugin::plugin(
         registry.host_of(&host, editor::data::plugin::PLUGIN),
+        settings.clone(),
         root.clone(),
         paths.as_ref().map(|paths| paths.data_dir().to_owned()),
     );
