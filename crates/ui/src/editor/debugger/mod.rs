@@ -26,8 +26,8 @@ use rune::{El, Tx, el};
 use webcyclone_core::{
     SettingsStore,
     api::{
-        commands::Argument, errors::ApiError, processes::ProcessCommand, storage::Store,
-        text::Position, values::Value,
+        commands::Argument, errors::ApiError, processes::ProcessCommand, settings::Settings as _,
+        storage::Store, text::Position, values::Value,
     },
     debugger::{Errors, Frame, Go, Place, Set, Spot, Stop, ThreadKey, Wanted, Why, places},
 };
