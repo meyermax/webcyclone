@@ -326,6 +326,8 @@ pub fn plugin(
         .chain(search_contributions())
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
+        .chain(crate::shell::title_menu::contributions())
+        .chain(crate::navigation_bar::contributions())
         .chain(moving::contributions())
         .chain(away::contributions())
         .chain(options::contributions())

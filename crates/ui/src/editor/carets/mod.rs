@@ -153,6 +153,12 @@ pub fn is_going_to_a_line(editor: &Editor) -> bool {
     bar.is_some_and(|bar| bar.field.focused)
 }
 
+/// Whether the tab in front selects rectangles (E33).
+pub fn is_in_columns(editor: &Editor) -> bool {
+    let tab = editor.front();
+    tab.is_some_and(|tab| tab.parts.carets.rectangle.is_mode)
+}
+
 /// Runs a command on the tab in front; `None`: not one of the carets.
 pub fn run(editor: &mut Editor, command: &str) -> Option<bool> {
     if is_going_to_a_line(editor) {
