@@ -11,7 +11,7 @@ use webcyclone_plugin_api::{
     project::EntryKind,
     settings::Settings,
     texts::Message,
-    values::{Value, ValueKind},
+    values::Value,
 };
 
 use super::{

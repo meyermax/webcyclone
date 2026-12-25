@@ -1,7 +1,7 @@
 //! The refactorings (stage N, docs/decisions/0187): the dialogs of Rename and Move of a file (N17), a name for an
 //! expression (N18), Refactor This and what Rename asks (N46), what else is extracted from the code (N47),
 //! Safe Delete (N50), Inline and the conversions of exports, imports and variables (N48), Move of what a file declares
-//! (N19).
+//! (N19), and the exchange of files with other programs (U33, 0189).
 
 use webcyclone_core::api::{
     commands::Command,
@@ -12,6 +12,7 @@ use webcyclone_core::api::{
 use super::Part;
 use crate::{
     editor::{
+        files::outside,
         groups, plugin,
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
@@ -66,7 +67,10 @@ pub(super) const PART: Part = Part {
     name: "refactor",
     strings: include_str!("../../../locales/editor/refactor.en.toml"),
     contributions,
-    run: |s, command, _, _| {
+    run: |s, command, args, tx| {
+        if let Some(done) = outside::run(s, command, args, tx) {
+            return Some(done);
+        }
         if let Some(becomes) = Becomes::by(command) {
             return Some(introduce::introduce(s, becomes));
         }
@@ -230,5 +234,8 @@ fn contributions() -> Vec<Contribution> {
         };
         [Contribution::from(command), Contribution::from(item)]
     });
-    contributed.chain(conversions).collect()
+    contributed
+        .chain(conversions)
+        .chain(outside::contributions())
+        .collect()
 }

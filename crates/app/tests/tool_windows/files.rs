@@ -2,9 +2,12 @@
 //! of the project — New…, Cut, Copy, Paste, Rename…, Delete…, Reveal in Finder —, with the tabs and with the tree.
 //! Carried over from `crates/app/tests/application/project_menu.rs` of `gpui-final`.
 
-use std::{path::Path, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
-use rune::{Mods, PhysicalInput, Runtime, clipboard::MemoryClipboard};
+use rune::{ClipboardContent, Mods, PhysicalInput, Runtime, clipboard::MemoryClipboard};
 use webcyclone_core::writes;
 use webcyclone_ui::{
     State,
@@ -20,7 +23,10 @@ use webcyclone_ui::{
         TestProject, WAIT, click, element_text, focused, open_file, open_the_submenu_of,
         press_keys, settle, shown_in_menu, type_text, wait_until,
     },
-    tool_windows::{NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, submenu_key},
+    tool_windows::{
+        NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, submenu_key,
+        view::rows_key,
+    },
 };
 
 use super::{TREE, double_click, open, support};
@@ -746,6 +752,179 @@ fn u34_undo_of_new_asks_whether_to_delete() {
     settle(&mut window.rt, 20);
     assert!(!window.exists("lib/fresh.ts"), "it stays deleted");
     assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U33, UI-60: Copy and Cut put the files themselves on the clipboard for the other programs, with their paths as text.
+#[test]
+fn u33_copied_rows_are_files_for_the_other_programs() {
+    let mut window = window();
+    window.select("src/a/deep.ts");
+    window.press_with(also(), "notes.txt");
+    for keys in ["cmd-c", "cmd-x"] {
+        window.clipboard.set_text("before");
+        press_keys(&mut window.rt, keys);
+        let clipboard = window.clipboard.clone();
+        wait_until(&mut window.rt, "the files are on the clipboard", |_| {
+            let content = clipboard.content();
+            content.is_some_and(|content| content.files().len() == 2)
+        });
+        let content = window.clipboard.content().unwrap();
+        let ends = |path: &Path| {
+            let root = window.project.root();
+            let path = path.strip_prefix(root.canonicalize().unwrap());
+            let path = path.map_or_else(|_| String::new(), |path| path.display().to_string());
+            path
+        };
+        let files = content.files().iter().map(|file| file.canonicalize());
+        let files: Vec<String> = files.map(|file| ends(&file.unwrap())).collect();
+        assert_eq!(files, ["src/a/deep.ts", "notes.txt"], "{keys}");
+        let lines: Vec<&Path> = content.text().lines().map(Path::new).collect();
+        assert_eq!(lines, content.files(), "{keys}");
+    }
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// Files of another place: `letter.txt`, `pictures/one.svg` and `util.ts`.
+fn elsewhere() -> (tempfile::TempDir, [PathBuf; 3]) {
+    let place = tempfile::tempdir().unwrap();
+    let at = |name: &str| place.path().join(name);
+    std::fs::create_dir(at("pictures")).unwrap();
+    std::fs::write(at("letter.txt"), "dear\n").unwrap();
+    std::fs::write(at("pictures/one.svg"), "<svg/>\n").unwrap();
+    std::fs::write(at("util.ts"), "let other;\n").unwrap();
+    let files = [at("letter.txt"), at("pictures"), at("util.ts")];
+    (place, files)
+}
+
+/// U33, UI-60: Paste copies what was copied in another program into the directory of the row; a name that is taken is asked
+/// for, and Undo asks whether to delete what came.
+#[test]
+fn u33_files_of_another_program_are_pasted() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let (_place, files) = elsewhere();
+    let mut window = window();
+    let copied = ClipboardContent::new("letter.txt pictures util.ts").with_files(files.clone());
+    window.clipboard.set_content(copied);
+    window.select("lib/util.ts");
+    press_keys(&mut window.rt, "cmd-v");
+    let (typed, why) = window.asked();
+    assert_eq!(typed, "util.ts");
+    let taken = "The directory has a file or a directory with this name: choose another one";
+    assert_eq!(why.as_deref(), Some(taken));
+    assert_eq!(window.read("lib/letter.txt"), "dear\n");
+    assert_eq!(window.read("lib/pictures/one.svg"), "<svg/>\n");
+    window.answer("a/b.ts");
+    wait_until(&mut window.rt, "the field says why", |s| {
+        let open = s.palettes.open.as_ref();
+        let note = open.and_then(|palette| palette.note.as_deref());
+        note.is_some_and(|note| note.starts_with("A name without /"))
+    });
+    window.answer("other.ts");
+    window.until_selected("lib/other.ts");
+    assert_eq!(window.read("lib/other.ts"), "let other;\n");
+    assert_eq!(window.read("lib/util.ts"), "let u;\n", "not written over");
+    assert!(files.iter().all(|file| file.exists()), "only copied");
+
+    let is_asked = |window: &Window| window.question().is_some();
+    window.undo_until("the question", is_asked);
+    assert_eq!(window.until_question().0, "Delete the file “other.ts”?");
+    click(&mut window.rt, DELETE_ID);
+    window.until_gone("lib/other.ts");
+    window.select("lib");
+    window.undo_until("the question about the two", is_asked);
+    window.until_question();
+    click(&mut window.rt, DELETE_ID);
+    window.until_gone("lib/letter.txt");
+    window.until_gone("lib/pictures");
+    assert_eq!(trashed.trashed().len(), 3);
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U33: without files on the clipboard Paste says so.
+#[test]
+fn u33_paste_without_files_says_so() {
+    let mut window = window();
+    window.clipboard.set_text("some words");
+    window.select("lib");
+    press_keys(&mut window.rt, "cmd-v");
+    window.until_card("Nothing to paste");
+}
+
+/// U33, UI-60: files that come with the pointer from the file manager are copied into the directory under it, which is
+/// marked; below the rows into the root. A directory with the project in it is not.
+#[test]
+fn u33_files_of_the_file_manager_are_dropped_on_the_tree() {
+    let (_place, [letter, pictures, util]) = elsewhere();
+    let mut window = window();
+    let over = window.rt.find(&row_key(TREE, "lib/util.ts"));
+    window
+        .rt
+        .drag_files(vec![letter.clone(), pictures.clone()], over);
+    settle(&mut window.rt, 2);
+    assert!(
+        window.rt.find(TARGET_KEY).is_some(),
+        "the directory is marked"
+    );
+    window.rt.drop_files(vec![letter, pictures], over);
+    window.until_row("letter.txt");
+    window.until_row("pictures");
+    assert_eq!(window.read("lib/letter.txt"), "dear\n");
+    assert!(window.exists("lib/pictures/one.svg"));
+    assert!(window.rt.find(TARGET_KEY).is_none());
+
+    let list = webcyclone_ui::testing::rect(&window.rt, &rows_key(TREE));
+    let below = Some((list[0] + list[2] / 2., list[1] + list[3] - 4.));
+    window.rt.drop_files(vec![util.clone()], below);
+    window.until_selected("util.ts");
+    assert_eq!(window.read("util.ts"), "let other;\n");
+    assert_eq!(window.cards(), [""; 0]);
+
+    let around = window.project.root().parent().unwrap().to_owned();
+    window.rt.drop_files(vec![around], below);
+    window.until_card("the directory has the project in it");
+}
+
+/// U33: a file of the file manager opens in the editor it is dropped on, also one of another place.
+#[test]
+fn u33_files_of_the_file_manager_open_in_the_editor() {
+    let (_place, [letter, pictures, _]) = elsewhere();
+    let mut window = window();
+    let [x, y, width, height] = webcyclone_ui::testing::rect(&window.rt, "editors");
+    let at = Some((x + width / 2., y + height / 2.));
+    let ours = window.project.root().join("notes.txt");
+    window
+        .rt
+        .drop_files(vec![pictures, ours, letter.clone()], at);
+    wait_until(&mut window.rt, "both files are open", |s| {
+        s.editor.tabs.len() == 2
+    });
+    let names = window.rt.state.editor.tabs.iter();
+    let names: Vec<String> = names.map(|tab| tab.name.clone()).collect();
+    assert_eq!(names[0], "notes.txt");
+    assert!(names[1].ends_with("/letter.txt"), "{names:?}");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U33, UI-60: rows that the pointer takes out of the window are files for the program under it.
+#[test]
+fn u33_rows_are_dragged_out_of_the_window() {
+    let mut window = window();
+    window.select("src/a/deep.ts");
+    window.press_with(also(), "notes.txt");
+    window.take_to("notes.txt", (300., 300.));
+    assert!(window.rt.take_drag_out().is_none(), "still in the window");
+    window.rt.pointer_move(-40., 300.);
+    let out = window.rt.take_drag_out().expect("the system drags it");
+    let root = window.project.root();
+    let files = ["src/a/deep.ts", "notes.txt"].map(|path| root.join(path));
+    let real = |paths: &[PathBuf]| -> Vec<PathBuf> {
+        paths
+            .iter()
+            .map(|path| path.canonicalize().unwrap())
+            .collect()
+    };
+    assert_eq!(real(out.item.paths()), real(&files));
 }
 
 /// LG-033: Cut and Paste asks about the imports, and the row is selected after the answer.

@@ -505,7 +505,7 @@ fn elements(panel: &Panel, look: &Look) -> El {
             }
         })
         .child(rows);
-    scroll_bars::down(viewport, look)
+    scroll_bars::down(dragged::below(&window, viewport), look)
 }
 
 /// The key of a row: of its element by its id, else of its place.

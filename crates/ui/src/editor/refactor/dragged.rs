@@ -1,12 +1,15 @@
 //! Files and directories dragged out of the window Project (N17, UI-61, docs/decisions/0187; U11, 0189). Onto a directory:
 //! the dialog Move with that directory in its field; when the setting says what happens to the imports, the move itself;
 //! with Option, Ctrl on the other systems, a copy. Onto an editor: the files open there. The terminal takes their paths
-//! ([`paths`]).
+//! ([`paths`]). Out of the window: the files themselves, for the file manager and the other programs; what they drop onto
+//! a directory is copied into it (U33).
 //!
 //! The windows of the program share a drag (`rune::App`), so what is dragged says which project it is of, and no other
 //! window takes it.
 
-use rune::{DragPayload, El, Mods, PayloadHover, PointerEvent, Tx, el};
+use std::path::PathBuf;
+
+use rune::{DragItem, DragPayload, El, Mods, PayloadHover, PointerEvent, Tx, el};
 use rust_i18n::t;
 use webcyclone_core::api::commands::Argument;
 
@@ -17,8 +20,10 @@ use super::{
 use crate::{
     editor::{
         Editor, bring_to_front,
+        files::outside,
         plugin::{OPEN_FILE, PATH},
         splits::layout::GroupId,
+        tabs,
     },
     tool_windows,
     window::State,
@@ -86,9 +91,23 @@ fn of_this_window<'a>(s: &State, payload: &'a DragPayload) -> Option<&'a Dragged
     (dragged.window == s.projects.key).then_some(dragged)
 }
 
-/// The paths in the project of what is dragged out of the window Project, for the places that take them as a text.
-pub fn paths<'a>(s: &State, payload: &'a DragPayload) -> Option<&'a [String]> {
-    of_this_window(s, payload).map(|dragged| dragged.paths.as_slice())
+/// The files that are dragged, for the places that take their paths as a text, such as the terminal (UI-152): the rows of
+/// the window Project, or the file of a tab. Empty when it is something else.
+pub fn paths(s: &State, payload: &DragPayload) -> Vec<PathBuf> {
+    match of_this_window(s, payload) {
+        Some(dragged) => on_the_disk(s, &dragged.paths),
+        None => tabs::drag::file(s, payload).into_iter().collect(),
+    }
+}
+
+fn on_the_disk(s: &State, paths: &[String]) -> Vec<PathBuf> {
+    let Some(link) = &s.editor.link else {
+        return Vec::new();
+    };
+    let paths = paths.iter();
+    paths
+        .filter_map(|path| link.paths.resolve(path).ok())
+        .collect()
 }
 
 /// The files an editor can open.
@@ -142,8 +161,17 @@ pub fn row(s: &State, of: &Row<'_>, row: El) -> El {
     let row = match path {
         "" => row, // the root of the project
         path => {
-            let id = of.id.to_owned();
-            let row = row.on_drag_payload(move |s: &State| dragged_with(s, &id));
+            let (id, taken) = (of.id.to_owned(), of.id.to_owned());
+            let row = row
+                .on_drag_payload(move |s: &State| dragged_with(s, &id))
+                // When the pointer leaves the window.
+                .drag_out(move |s: &State| {
+                    let files = on_the_disk(s, &rows_with(s, &taken).0);
+                    let item = files
+                        .iter()
+                        .fold(DragItem::new(), |item, file| item.file(file));
+                    (!files.is_empty()).then_some(item)
+                });
             match of.count {
                 0 | 1 => row.drag_preview_label(last(path).to_owned()),
                 count => {
@@ -159,22 +187,19 @@ pub fn row(s: &State, of: &Row<'_>, row: El) -> El {
     };
     let (accepts, taken) = (to.to_owned(), to.to_owned());
     let (hovered, directory) = (path.to_owned(), to.to_owned());
+    let (from_outside, goes_to) = (path.to_owned(), to.to_owned());
+    let into = to.to_owned();
     let row = row
+        .on_drop_files(move |s: &mut State, files: &[PathBuf], _tx: &mut Tx| {
+            s.editor.parts.refactor.aim = None;
+            outside::bring_in(s, files.to_vec(), into.clone());
+        })
+        .on_drop_hover(move |s: &mut State, over, _tx: &mut Tx| {
+            hover(s, &from_outside, &goes_to, over);
+        })
         .accepts_payload(move |s: &State, payload| !dropped(s, payload, &accepts).is_empty())
         .on_payload_hover(move |s: &mut State, hover: &PayloadHover, _tx: &mut Tx| {
-            let aim = &mut s.editor.parts.refactor.aim;
-            let was_here = aim.as_ref().is_some_and(|aim| aim.row == hovered);
-            if hover.over() && !was_here {
-                *aim = Some(Aim {
-                    row: hovered.clone(),
-                    directory: directory.clone(),
-                    since: None,
-                    has_opened: false,
-                });
-            } else if !hover.over() && was_here {
-                // The row the pointer came to may have said so already.
-                *aim = None;
-            }
+            self::hover(s, &hovered, &directory, hover.over());
         })
         .on_payload_drop(
             move |s: &mut State, payload: &DragPayload, _at: PointerEvent, tx: &mut Tx| {
@@ -198,14 +223,46 @@ pub fn row(s: &State, of: &Row<'_>, row: El) -> El {
     )
 }
 
-/// The row that the pointer took, or all the selected ones when it is one of them.
-fn dragged_with(s: &State, id: &str) -> Option<DragPayload> {
+/// The pointer came to a row with something for its directory, or left it.
+fn hover(s: &mut State, row: &str, directory: &str, is_over: bool) {
+    let aim = &mut s.editor.parts.refactor.aim;
+    let was_here = aim.as_ref().is_some_and(|aim| aim.row == row);
+    if is_over && !was_here {
+        *aim = Some(Aim {
+            row: row.to_owned(),
+            directory: directory.to_owned(),
+            since: None,
+            has_opened: false,
+        });
+    } else if !is_over && was_here {
+        // The row the pointer came to may have said so already.
+        *aim = None;
+    }
+}
+
+/// The place of the rows of a tool window: below the ones of the window Project, the root of the project takes the files of
+/// other programs (U33).
+pub fn below(window: &str, view: El) -> El {
+    match window == PROJECT_WINDOW {
+        true => view.on_drop_files(|s: &mut State, files: &[PathBuf], _tx: &mut Tx| {
+            outside::bring_in(s, files.to_vec(), String::new());
+        }),
+        false => view,
+    }
+}
+
+/// The row that the pointer took, or all the selected ones when it is one of them: all of them, and the files among them.
+fn rows_with(s: &State, id: &str) -> (Vec<String>, Vec<String>) {
     let rows = s.tool_windows.dragged_with(PROJECT_WINDOW, id);
     let rows = rows.into_iter().filter(|(path, _)| !path.is_empty());
     let rows: Vec<(String, bool)> = rows.collect();
     let files = rows.iter().filter(|(_, is_directory)| !is_directory);
     let files = files.map(|(path, _)| path.clone()).collect();
-    let paths: Vec<String> = rows.into_iter().map(|(path, _)| path).collect();
+    (rows.into_iter().map(|(path, _)| path).collect(), files)
+}
+
+fn dragged_with(s: &State, id: &str) -> Option<DragPayload> {
+    let (paths, files) = rows_with(s, id);
     (!paths.is_empty()).then(|| {
         DragPayload::new(Dragged {
             window: s.projects.key.clone(),

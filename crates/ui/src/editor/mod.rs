@@ -260,6 +260,8 @@ enum News {
     },
     /// What went to the Trash together, for the undo (U34).
     Deleted(Vec<files::deleted::Deleted>),
+    /// What was copied into the project from other places (U33).
+    Made(Vec<String>),
     /// A closed document of the history did not open again.
     NotOpened {
         target: history::places::Place,
@@ -316,6 +318,7 @@ impl News {
             Self::Locked { .. }
             | Self::Trashed { .. }
             | Self::Deleted(_)
+            | Self::Made(_)
             | Self::NotOpened { .. }
             | Self::Gone(_)
             | Self::MayGo { .. }
@@ -641,7 +644,7 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             let _ = answer.try_send(Ok(()));
         }
         Request::Made { name, answer } => {
-            editor.groups.made(name);
+            editor.groups.made(vec![name]);
             let _ = answer.try_send(Ok(()));
         }
         Request::AskToDelete { found, answer } => {
@@ -994,6 +997,10 @@ fn take_news(s: &mut State, mut news: News) -> bool {
                 }
             }
             true
+        }
+        News::Made(names) => {
+            editor.groups.made(names);
+            false
         }
         News::Deleted(all) => {
             editor.groups.deleted(all);

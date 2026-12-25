@@ -45,7 +45,7 @@ pub(super) struct Groups {
     /// Closed when the last undo is over: the next one compares the files after they are written.
     writing: Option<Receiver<()>>,
     /// What an undo asked to delete: its deletion is not undone in its turn, or the keys would go back and forth.
-    unmaking: Option<String>,
+    unmaking: Vec<String>,
 }
 
 #[derive(Default)]
@@ -56,8 +56,8 @@ struct Group {
     moved: Option<(String, String)>,
     /// What went to the Trash (U34).
     deleted: Vec<Deleted>,
-    /// The file or the directory that was made.
-    made: Option<String>,
+    /// The files and the directories that were made together.
+    made: Vec<String>,
     /// It is taken back together with the one before: several files that moved at once.
     joins: bool,
 }
@@ -65,7 +65,7 @@ struct Group {
 impl Group {
     /// Whether Undo in the window Project is about it.
     fn is_of_the_files(&self) -> bool {
-        self.moved.is_some() || !self.deleted.is_empty() || self.made.is_some()
+        self.moved.is_some() || !self.deleted.is_empty() || !self.made.is_empty()
     }
 }
 
@@ -110,13 +110,14 @@ impl Groups {
 
     /// The question of the undo was answered otherwise.
     pub(super) fn keeps_what_was_made(&mut self) {
-        self.unmaking = None;
+        self.unmaking.clear();
     }
 
     /// Files and directories went to the Trash with one question.
     pub(super) fn deleted(&mut self, all: Vec<Deleted>) {
-        let unmaking = self.unmaking.take();
-        if all.is_empty() || unmaking.is_some_and(|name| all.iter().all(|it| it.name == name)) {
+        let unmaking = std::mem::take(&mut self.unmaking);
+        // Also when there are none.
+        if all.iter().all(|it| unmaking.contains(&it.name)) {
             return;
         }
         self.push(Group {
@@ -134,10 +135,10 @@ impl Groups {
         }
     }
 
-    /// A file or a directory was made, or copied.
-    pub(super) fn made(&mut self, name: String) {
+    /// Files and directories were made, or copied, together.
+    pub(super) fn made(&mut self, names: Vec<String>) {
         self.push(Group {
-            made: Some(name),
+            made: names,
             ..Group::default()
         });
     }
@@ -243,8 +244,8 @@ pub(super) fn undone(editor: &mut Editor, id: u64) {
 /// Undo in the window Project (N17, U34): what was done with the files last, if it was the last refactoring.
 pub(super) fn undo_of_the_files(editor: &mut Editor) {
     for group in editor.groups.take_the_files(None) {
-        if let Some(name) = &group.made {
-            ask_to_unmake(editor, name);
+        if !group.made.is_empty() {
+            ask_to_unmake(editor, &group.made);
         }
         // No tab has this number.
         take_back(editor, 0, group);
@@ -252,22 +253,20 @@ pub(super) fn undo_of_the_files(editor: &mut Editor) {
 }
 
 /// The question of Delete about what was made: the person may have worked in it since. What is gone is not asked about.
-fn ask_to_unmake(editor: &mut Editor, name: &str) {
+fn ask_to_unmake(editor: &mut Editor, names: &[String]) {
     let Some(link) = &editor.link else {
         return;
     };
-    let Ok(file) = link.paths.resolve(name) else {
-        return;
-    };
-    let Ok(metadata) = file.symlink_metadata() else {
-        return;
-    };
-    editor.deleting = vec![files::Found {
-        name: name.to_owned(),
-        is_directory: metadata.is_dir(),
-        file,
-    }];
-    editor.groups.unmaking = Some(name.to_owned());
+    let found = names.iter().filter_map(|name| {
+        let file = link.paths.resolve(name).ok()?;
+        Some(files::Found {
+            name: name.clone(),
+            is_directory: file.symlink_metadata().ok()?.is_dir(),
+            file,
+        })
+    });
+    editor.deleting = found.collect();
+    editor.groups.unmaking = names.to_vec();
 }
 
 /// The key of Undo in the text of a file that moved last (N17): the field takes the key also when it has nothing to undo
@@ -513,7 +512,7 @@ mod tests {
                 .filter(|it| !it.deleted.is_empty())
                 .count()
         };
-        groups.unmaking = Some("new.ts".into());
+        groups.unmaking = vec!["new.ts".into()];
         groups.deleted(deleted("new.ts"));
         assert_eq!(steps(&groups), 0);
         groups.deleted(deleted("new.ts"));

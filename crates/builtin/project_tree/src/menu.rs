@@ -57,12 +57,14 @@ pub(crate) const REVEAL_IN_FINDER: &str = "project-tree.reveal-in-finder";
 pub(crate) const OPEN_IN_TERMINAL: &str = "project-tree.open-in-terminal";
 
 /// The notifications: Paste without anything cut or copied, a directory pasted into itself.
-const NOTHING_TO_PASTE: &str = "project-tree.nothing-to-paste";
 const INTO_ITSELF: &str = "project-tree.into-itself";
 
 /// Commands of the core (docs/decisions/0147).
 const COPY_FILE: &str = "editor.copy-file";
 const MOVE_FILE: &str = "editor.move-file";
+/// The files themselves on the clipboard, and what another program put there (U33, docs/decisions/0189).
+const COPY_FILES: &str = "editor.copy-files";
+const PASTE_FILES: &str = "editor.paste-files";
 const DELETE_FILE: &str = "editor.delete-file";
 const REVEAL_FILE: &str = "editor.reveal-file";
 const RENAME_FILE: &str = "editor.rename-file";
@@ -226,10 +228,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
     );
-    for (id, text) in [
-        (NOTHING_TO_PASTE, "notifications.nothing-to-paste"),
-        (INTO_ITSELF, "notifications.into-itself"),
-    ] {
+    for (id, text) in [(INTO_ITSELF, "notifications.into-itself")] {
         contributions.push(
             Notification {
                 id: id.into(),
@@ -383,18 +382,20 @@ impl ProjectTree {
         }
     }
 
-    /// Cut and Copy: the absolute paths on the clipboard, as text, each on its line; Paste copies or moves the rows. A row
+    /// Cut and Copy: the files on the clipboard, and their absolute paths as text, each on its line; Paste copies or moves the rows. A row
     /// that is cut is muted until Paste moves it; Copy takes the mark away.
     async fn copy(&self, args: Vec<Argument>, cut: bool) -> Result<(), ApiError> {
-        let paths = rows_of(&args);
-        if paths.is_empty() {
+        let rows = rows_of(&args);
+        if rows.is_empty() {
             return Ok(());
         }
-        let shown = self.all_absolute(&paths).await;
-        self.host.clipboard.write_text(shown.clone()).await?;
-        let mark = if cut { paths.join("\n") } else { String::new() };
+        let shown = self.all_absolute(&rows).await;
+        let mut args = paths(&rows);
+        args.push(Argument::new(TEXT, shown.clone()));
+        self.host.commands.execute(COPY_FILES.into(), args)?;
+        let mark = if cut { rows.join("\n") } else { String::new() };
         *self.copied() = Some(Copied {
-            paths,
+            paths: rows,
             cut,
             text: shown,
         });
@@ -428,8 +429,8 @@ impl ProjectTree {
     }
 
     /// Paste: what was cut or copied goes into the directory of the row. A name that the directory has asks for
-    /// another one, of several one after another; nothing is written over. What the clipboard has is not what Cut or Copy put there any more: the
-    /// person copied something else, so nothing is pasted.
+    /// another one, of several one after another; nothing is written over. When the clipboard has something else by now, the
+    /// core pastes the files that another program put there, or says that there are none.
     async fn paste(&self, args: Vec<Argument>) -> Result<(), ApiError> {
         let directory = self.directory_of(text(&args, ELEMENT));
         let copied = self.copied().clone();
@@ -437,10 +438,8 @@ impl ProjectTree {
         let Some(copied) = copied.filter(|copied| clipboard.as_deref() == Some(&copied.text))
         else {
             self.forget_copied()?;
-            return self
-                .host
-                .notifications
-                .show(NOTHING_TO_PASTE.into(), Vec::new());
+            let args = vec![Argument::new(DIRECTORY, directory)];
+            return self.host.commands.execute(PASTE_FILES.into(), args);
         };
         let is_into =
             |path: &String| directory == *path || directory.starts_with(&format!("{path}/"));

@@ -385,6 +385,16 @@ pub const CLOSED: &[Closed] = &[
         "editor.copy-file copies a file to a new path",
     ),
     person(
+        "editor.paste-files",
+        "copies the files that the person has on the clipboard into the project, from any place of the disk",
+        "editor.copy-file copies a file of the project to a new path",
+    ),
+    person(
+        "editor.paste-file-as",
+        "is the answer of the field of a name of Paste, for a file of any place of the disk",
+        "editor.copy-file copies a file of the project to a new path",
+    ),
+    person(
         "project-tree.rename",
         "asks the person for a new name of a file or a directory of the project",
         "ask the person to rename it in the window Project",
@@ -983,6 +993,7 @@ pub const CLOSED: &[Closed] = &[
         "settings.set with `editor.file-types`",
     ),
     // --- The part `menu`.
+    clipboard("editor.copy-files"),
     clipboard("editor.copy-path"),
     clipboard("editor.copy-file-name"),
     clipboard("editor.copy-path-from-content-root"),

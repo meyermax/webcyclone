@@ -68,6 +68,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.cut` | is Cut of the window Project: Paste moves what it took | ask the person to move it in the window Project |
 | `project-tree.paste` | is Paste of the window Project: it moves what Cut took | editor.copy-file copies a file to a new path |
 | `project-tree.paste-as` | is the answer of the field of a name of Paste | editor.copy-file copies a file to a new path |
+| `editor.paste-files` | copies the files that the person has on the clipboard into the project, from any place of the disk | editor.copy-file copies a file of the project to a new path |
+| `editor.paste-file-as` | is the answer of the field of a name of Paste, for a file of any place of the disk | editor.copy-file copies a file of the project to a new path |
 | `project-tree.rename` | asks the person for a new name of a file or a directory of the project | ask the person to rename it in the window Project |
 | `project-tree.move` | asks the person where a file or a directory of the project goes | ask the person to move it in the window Project; editor.copy-file copies a file to a new path |
 | `project-tree.delete` | is Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
@@ -95,6 +97,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path-from-content-root` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |

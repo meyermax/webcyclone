@@ -56,6 +56,7 @@ use super::{
 use crate::messages::Messages;
 
 pub(in crate::editor) mod deleted;
+pub mod outside;
 pub mod question;
 pub(in crate::editor) mod tabs;
 
@@ -1334,7 +1335,7 @@ struct Copying {
 }
 
 /// A file, or a directory with what it has; links are copied as links. A directory copied in part stays, and the
-/// error says how much of it is there.
+/// error says how much of it is there. A thing of another place has an absolute name (U33).
 async fn copy_all(
     paths: &Arc<ProjectPaths>,
     command: &str,
@@ -1345,6 +1346,7 @@ async fn copy_all(
     let copying = Arc::new(Mutex::new(Copying::default()));
     let (from, to, guard) = (found.file.clone(), file.to_owned(), paths.clone());
     let progress = copying.clone();
+    let is_of_the_project = !Path::new(&found.name).is_absolute();
     let copied = writes::write(
         file,
         writes::Place::Project,
@@ -1352,7 +1354,9 @@ async fn copy_all(
         writes::Patience::Again,
         None,
         move || {
-            is_inside(&guard, &from)?;
+            if is_of_the_project {
+                is_inside(&guard, &from)?;
+            }
             is_inside(&guard, &to)?;
             if let Some(parent) = to.parent().filter(|parent| !parent.is_dir()) {
                 told(parent, writes::create_dir_all(parent, None))?;

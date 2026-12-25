@@ -46,7 +46,6 @@ follow-editor = "Whether the tree selects the file of the editor whenever anothe
 [notifications]
 no-opened-file = "Open a file to select it in the tree."
 outside = "The file of the editor is outside of the project, so the tree does not have it."
-nothing-to-paste = "Nothing to paste: cut or copy a file or a directory of the tree first."
 into-itself = "A directory is not pasted into itself."
 
 [tool_windows]
