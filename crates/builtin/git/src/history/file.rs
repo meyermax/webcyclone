@@ -119,6 +119,16 @@ impl Git {
             return;
         }
         let (commit, newest) = (newest, newest.to_string());
+        // The question is answered, and the history is read, in the repository that the window works with (G51).
+        if matches!(command, GET | HISTORY)
+            && !matches!(
+                self.work_with_the_one_with(std::slice::from_ref(&newest))
+                    .await,
+                Ok(true)
+            )
+        {
+            return;
+        }
         let done = match command {
             OPEN_REVISION => self.open_diff(&DiffKey::at(&newest, file.path), true),
             GET => self.ask_to_get(newest, file.path).await,
@@ -130,7 +140,8 @@ impl Git {
                 self.host.tool_windows.show(WINDOW.into(), true)
             }
             _ => {
-                let location = self.location();
+                let known = self.known_repository_with(Some(&newest)).await;
+                let location = known.map(|(opened, _)| opened.location.clone());
                 let in_project = |path: &str| location.as_ref()?.in_project(path);
                 let Some(path) = in_project(&file.path) else {
                     self.tell(Told::new("git.file-outside").with(PATH, file.path));
@@ -166,7 +177,7 @@ impl Git {
     }
 
     /// The working file is asked about when something of it is lost.
-    async fn ask_to_get(&self, commit: String, path: String) -> Result<(), ApiError> {
+    pub(crate) async fn ask_to_get(&self, commit: String, path: String) -> Result<(), ApiError> {
         let step = Step::Get {
             commit: commit.clone(),
             path: path.clone(),

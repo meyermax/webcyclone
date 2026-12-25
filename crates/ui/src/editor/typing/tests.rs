@@ -592,7 +592,11 @@ fn l20_lg035_ed49_tags_are_typed_in_pairs() {
     let page = |typed: &str| typed_in("a.html", "‸\n", "", typed);
     assert_eq!(page("<p class=a\">b"), "<p class=\"a\">b‸</p>\n");
     assert_eq!(page("<p>a</"), "<p>a</p>‸\n", "typed to its end");
-    assert_eq!(page("<p>\na"), "<p>\n    a‸\n</p>\n");
+    let (_project, mut rt) = with("a.html", "<p>‸</p>\n", "");
+    press_keys(&mut rt, "enter");
+    type_text(&mut rt, "a");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "<p>\n    a‸\n</p>\n");
     assert_eq!(page("a <b"), "a <b‸\n");
     let jsx = |settings: &str, typed: &str| typed_in("a.tsx", "a = ‸;", settings, typed);
     assert_eq!(jsx("", "<A b={c>d"), "a = <A b={c>d‸};");

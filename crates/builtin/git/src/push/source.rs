@@ -17,7 +17,7 @@ use crate::{
     diff::DiffKey,
     log::{ChangedFile, LogState},
     operations::{Operation, short},
-    repository::Read,
+    repository::{Opened, Read},
     worker,
 };
 
@@ -27,16 +27,14 @@ pub(crate) struct GitPush(pub(crate) Arc<Git>);
 impl GitPush {
     fn read<T: Send + 'static>(
         &self,
-        what: impl FnOnce(&gix::Repository) -> Read<T> + Send + 'static,
+        what: impl FnOnce(&Opened) -> Read<T> + Send + 'static,
     ) -> BoxFuture<'static, Result<T, String>> {
         let git = self.0.clone();
         Box::pin(async move {
             let Some((opened, _)) = git.known_repository().await else {
                 return Err("the project is not in a repository".into());
             };
-            let read = git
-                .read
-                .run(move |_| what(&opened.repository.to_thread_local()));
+            let read = git.read.run(move |_| what(&opened));
             match read.await {
                 Ok(Ok(read)) => Ok(read),
                 Ok(Err(error)) => Err(error.0),
@@ -54,12 +52,14 @@ impl PushSource for GitPush {
     ) -> BoxFuture<'static, Result<Plan, String>> {
         let branch = branch.to_owned();
         let patterns = self.0.protected_patterns();
-        self.read(move |repository| {
+        self.read(move |opened| {
+            let repository = opened.repository.to_thread_local();
             let branch = match branch.is_empty() {
                 false => branch,
-                true => current(repository)?,
+                true => current(&repository)?,
             };
-            let mut plan = plan(repository, &branch, to.as_ref())?;
+            let mut plan = plan(&repository, &branch, to.as_ref())?;
+            plan.repository = Some(opened.location.workdir.clone());
             if let Some(goes) = &mut plan.goes {
                 let name = short(&goes.target.branch);
                 goes.is_protected = patterns.iter().any(|pattern| is_of(pattern, name));
@@ -69,7 +69,7 @@ impl PushSource for GitPush {
     }
 
     fn files(&self, range: Range) -> BoxFuture<'static, Result<Vec<ChangedFile>, String>> {
-        self.read(move |repository| files(repository, range))
+        self.read(move |opened| files(&opened.repository.to_thread_local(), range))
     }
 
     fn open_diff(&self, range: Range, file: &ChangedFile) {

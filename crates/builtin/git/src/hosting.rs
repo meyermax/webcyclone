@@ -192,7 +192,12 @@ impl Git {
         commit: Option<String>,
         is_copied: bool,
     ) -> Result<(), ApiError> {
-        let Some((opened, root)) = self.known_repository().await else {
+        // A commit of the log says itself which repository it is of, the file of an annotation has its own (G51).
+        let known = match commit.is_some() && path.is_empty() {
+            true => self.known_repository_with(commit.as_deref()).await,
+            false => self.known_repository_of(&path).await,
+        };
+        let Some((opened, root)) = known else {
             return self.say(NO_REPOSITORY);
         };
         let subject = match commit {

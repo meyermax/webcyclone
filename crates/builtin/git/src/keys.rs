@@ -25,13 +25,14 @@ use crate::{
     shelf::commands as shelf,
     smart, stash,
     tasks::commands as tasks,
+    ways,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
 /// line, and in the window Commit the same keys show the difference of the selected change, as the data
-/// says (`keyWhen` of `vcs.showDiff`: not in a text editor, a difference or the changes of the log).
-const SHOW_DIFF_WHERE: &str =
-    "!editor && !view && tool-window != git.commit-window && tool-window != git.log";
+/// says (`keyWhen` of `vcs.showDiff`: not in a text editor, a difference or the changes of the log). In the window Tests
+/// they show what a test wanted and what it got (R14, docs/decisions/0204).
+const SHOW_DIFF_WHERE: &str = "!editor && !view && tool-window != git.commit-window && tool-window != git.log && tool-window != tests.window";
 
 /// The tab Commit of the window Commit, where Cmd+D shows the difference of its selected change.
 const IN_THE_COMMIT_WINDOW: &str =
@@ -204,6 +205,13 @@ pub const WRITES: &[&str] = &[
     smart::SMART,
     smart::FORCE,
     smart::KEEP,
+    // A merge, a rebase and a pull with options (G33).
+    ways::JOIN,
+    ways::CHECKOUT_REBASED,
+    ways::TAKE_THEIRS,
+    tree::PULL_REBASE,
+    tree::PULL_MERGE,
+    tree::RESET_TO_TRACKED,
     // What a branch tracks (G32).
     branch_options::TRACK,
     branch_options::UNTRACK_RENAMED,

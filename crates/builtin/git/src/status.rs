@@ -22,7 +22,8 @@ use webcyclone_plugin_api::vcs::{FileState, FileStatus};
 
 use crate::{
     commit::{Change as Changed, Kind, Outside},
-    repository::{Location, Read, ReadError, Reading},
+    repository::{Location, Opened, Read, ReadError, Reading},
+    roots,
     untracked::{self, New},
 };
 
@@ -89,6 +90,9 @@ pub(crate) struct Statuses {
     pub(crate) outside: Outside,
     /// How the repository tells names apart: the names of git are put to the ones of the disk with it.
     pub(crate) names: crate::names::Names,
+    /// The ignored directories with a repository of the project inside, by their paths in the project (G51): what is
+    /// around the repository is ignored, and the repository is not.
+    pub(crate) split: Vec<String>,
 }
 
 impl Columns {
@@ -119,18 +123,24 @@ impl Columns {
 
 /// The statuses of the files of the project, sorted by path; `None` when `stop` was set meanwhile: `gix` gives
 /// what it had by then without an error, which is not every file (`docs/plans/stage-3/report-step-1-git.md`).
+/// `inner` are the directories of the repositories inside of this one that the plugin reads by themselves (G51): their
+/// files are not of this repository, and this one says nothing of them.
 pub(crate) fn statuses(
-    opened: &crate::repository::Opened,
+    opened: &Opened,
     stop: &Arc<AtomicBool>,
+    inner: &[String],
 ) -> Read<Option<Statuses>> {
     let repository = opened.repository.to_thread_local();
     let location = &opened.location;
     let mut columns: BTreeMap<String, Columns> = BTreeMap::new();
     let mut renames: BTreeMap<String, String> = BTreeMap::new();
     let submodules = match opened.reading {
-        Reading::Everything => gix::status::Submodule::AsConfigured { check_dirty: true },
-        // The status of a submodule runs the filters of its own configuration: only its commit then.
-        Reading::WithoutPrograms | Reading::Nothing => gix::status::Submodule::Given {
+        Reading::Everything if inner.is_empty() => {
+            gix::status::Submodule::AsConfigured { check_dirty: true }
+        }
+        // The status of a submodule runs the filters of its own configuration: only its commit then. And only its commit
+        // when its files are read by themselves.
+        _ => gix::status::Submodule::Given {
             ignore: gix::submodule::config::Ignore::Dirty,
             check_dirty: false,
         },
@@ -167,22 +177,52 @@ pub(crate) fn statuses(
     if stop.load(Ordering::SeqCst) {
         return Ok(None);
     }
-    let new = new_files(&repository, location, &columns)?;
+    let split = leave_the_inner(location, &mut columns, inner);
+    let new = new_files(&repository, location, &columns, inner)?;
     let changes = changes(location, &columns, &renames, &new);
     let outside = outside(location, &columns, &new);
+    // Another commit of a submodule is a change of this repository. As a status it would be the one of every file of the
+    // submodule, which has its own.
+    columns.retain(|path, _| !inner.iter().any(|it| it == path.trim_end_matches('/')));
     Ok(Some(Statuses {
         files: in_project(location, columns, &new),
         changes,
         outside,
         names: crate::names::Names::of(&repository),
+        split,
     }))
 }
 
-/// The new files of the project: only the index knows whether git tracks something beside them.
+/// Takes out what is not tracked here because it is of a repository inside, and the ignored directories around one: their
+/// paths in the project. Such a directory has no one status, and the walk gives it as one.
+fn leave_the_inner(
+    location: &Location,
+    columns: &mut BTreeMap<String, Columns>,
+    inner: &[String],
+) -> Vec<String> {
+    let mut split = Vec::new();
+    columns.retain(|path, columns| {
+        let path = path.trim_end_matches('/');
+        let is_loose = columns.untracked || columns.ignored;
+        if is_loose && inner.iter().any(|it| roots::is_in(path, it)) {
+            return false;
+        }
+        if columns.ignored && inner.iter().any(|it| roots::is_in(it, path)) {
+            split.extend(location.in_project(path));
+            return false;
+        }
+        true
+    });
+    split
+}
+
+/// The new files of the project: only the index knows whether git tracks something beside them. A directory with a
+/// repository inside is not a new one as a whole either.
 fn new_files(
     repository: &gix::Repository,
     location: &Location,
     columns: &BTreeMap<String, Columns>,
+    inner: &[String],
 ) -> Read<New> {
     let untracked: Vec<String> = columns
         .iter()
@@ -201,6 +241,7 @@ fn new_files(
     let files: Vec<&str> = untracked.iter().map(String::as_str).collect();
     Ok(untracked::fold(&files, base, &|directory| {
         index.prefixed_entries_range(directory.into()).is_some()
+            || inner.iter().any(|it| it.starts_with(directory))
     }))
 }
 
@@ -429,6 +470,7 @@ mod tests {
             common_dir: "/w/.git".into(),
             kind: crate::repository::Kind::Main,
             prefix: "app".into(),
+            inside: String::new(),
         };
         let mut columns = BTreeMap::new();
         let ignored = Columns {

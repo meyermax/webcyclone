@@ -186,6 +186,10 @@ translocated = "macOS runs WebCyclone from a temporary place. Move WebCyclone to
 no_home = "the home directory is not known"
 not_written = "%{file}: %{reason}"
 
+# The window Clone Repository (G50, docs/decisions/0199).
+[clone]
+taken = "%{directory} is there already and is not empty. Give another directory"
+
 [settings]
 control_api = "Let agents and other programs of this user control WebCyclone through its socket, `webcyclone ctl` and MCP. Only the settings of the user count; a change works at once. With --safe-mode they only read"
 

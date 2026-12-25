@@ -37,6 +37,7 @@ pub(crate) use keymap_page::system as system_shortcut;
 mod model;
 mod names;
 pub mod pages;
+pub mod tested;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -256,6 +257,8 @@ struct Open {
     editing: Option<String>,
     /// Why the last change of a setting did not work, by its key.
     errors: HashMap<String, String>,
+    /// What the programs of the settings are (G56).
+    tests: tested::Tests,
 }
 
 impl SettingsWindow {
@@ -537,6 +540,7 @@ fn show(s: &mut State) {
         fields: HashMap::new(),
         editing: None,
         errors: HashMap::new(),
+        tests: tested::Tests::default(),
     };
     open.follow(model);
     s.settings_window.open = Some(open);
@@ -617,6 +621,7 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     if s.settings_window.page() == Some(&Page::COLOR_SCHEME) {
         color_schemes::page::follow(s);
     }
+    changed |= tested::poll(s);
     if let Some(open) = &mut s.settings_window.open {
         let page = open.pages.page.clone();
         if let Some(found) = open.follow_the_search() {

@@ -152,6 +152,10 @@ pub mod debugger;
 
 pub mod todo;
 
+// --- The plugin `tests`.
+
+pub mod test_runs;
+
 // --- The plugin `packages`.
 
 pub mod packages;
@@ -705,8 +709,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             let _ = answer.try_send(Ok(()));
         }
         Request::Made { name, answer } => {
-            editor.groups.made(vec![name]);
+            editor.groups.made(vec![name.clone()]);
             let _ = answer.try_send(Ok(()));
+            files::to_git::made(s, vec![name]);
         }
         Request::AskToDelete { found, answer } => {
             editor.deleting = found;
@@ -1060,11 +1065,14 @@ fn take_news(s: &mut State, mut news: News) -> bool {
             true
         }
         News::Made(names) => {
-            editor.groups.made(names);
+            editor.groups.made(names.clone());
+            files::to_git::made(s, names);
             false
         }
         News::Deleted(all) => {
+            let names = all.iter().map(|it| it.name.clone()).collect();
             editor.groups.deleted(all);
+            files::to_git::deleted(s, names);
             false
         }
         News::NotOpened {

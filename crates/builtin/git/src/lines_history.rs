@@ -133,6 +133,13 @@ impl Git {
         if command != SHOW {
             return None;
         }
+        // The lines of a file are asked of the repository it is in (G51).
+        let active = self.host.documents.active();
+        match self.work_with_the_one_of(&active.map(|active| active.path).unwrap_or_default()) {
+            Ok(true) => {}
+            Ok(false) => return Some(Ok(())),
+            Err(error) => return Some(Err(error)),
+        }
         Some(match self.selected_lines().await {
             Some(lines) => {
                 let views = &self.host.native_views;

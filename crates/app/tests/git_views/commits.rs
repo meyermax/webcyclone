@@ -11,6 +11,7 @@ use webcyclone_builtin_git::{
     },
     hosting,
     log::commands::{COPY_REVISION, WINDOW},
+    patch::{COPY_OF_COMMIT, CREATE_OF_COMMIT},
     views::{
         HISTORY_PATH, OPTIONS_BUTTON, PLAN_MESSAGE, branch_key, commit::MESSAGE, commit_key,
         file_key, hash_key, repository_key, subject_key,
@@ -77,9 +78,11 @@ fn g8_the_menu_of_a_commit_in_the_window() {
     let lines = menu_of(&mut rt, "third");
     let shown = shown_in_menu(&lines);
     let of_main = "Branch 'main' ▸ New Branch from 'main'…, —, Show Diff with Working Tree, —, Update, Push…, \
-                   Tracked Branch…, —, Rename…, Delete (off), —, Mark as Favorite, Copy Name";
+                   Tracked Branch…, Reset to the Tracked Branch…, —, Rename…, Delete (off), —, Mark as Favorite, Copy Name";
     let expected = [
         "Copy Revision Number".to_owned(),
+        "Create Patch…".into(),
+        "Copy as Patch to Clipboard".into(),
         "Cherry-Pick (off)".into(),
         "—".into(),
         format!("Checkout Revision '{}'", &third[..8]),
@@ -112,14 +115,14 @@ fn g8_the_menu_of_a_commit_in_the_window() {
     let first = id(&project, "topic");
     let shown = shown_in_menu(&menu_of(&mut rt, "first"));
     assert_eq!(
-        shown[3],
+        shown[5],
         format!("Checkout ▸ topic, Revision '{}'", &first[..8])
     );
-    assert_eq!(shown[16], "Rebase 'main' onto Selected Commit…");
+    assert_eq!(shown[18], "Rebase 'main' onto Selected Commit…");
     let of_topic =
         "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
-    assert!(shown[19].starts_with(of_topic), "{shown:?}");
-    assert!(shown[20].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+    assert!(shown[21].starts_with(of_topic), "{shown:?}");
+    assert!(shown[22].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
     // The window Git is at the bottom, and the whole menu is in sight still.
     let lines =
         [COPY_REVISION, hosting::OPEN_COMMIT].map(|it| rect(&rt, &menu_item_key(WINDOW, it)));
@@ -130,6 +133,33 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         lines[1][1] + lines[1][3] <= menu[1] + menu[3],
         "{lines:?} in {menu:?}"
     );
+}
+
+/// G42, GT-66: the patch of the commit under the menu goes onto the clipboard, or into a file with its number, whose name
+/// is asked for.
+#[test]
+fn g42_gt66_the_patch_of_a_commit_from_its_menu() {
+    let project = repository();
+    let mut rt = started(&project);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let choose = |rt: &mut Runtime<State>, command: &str| {
+        menu_of(rt, "Fix the login");
+        click(rt, &menu_item_key(WINDOW, command));
+    };
+    choose(&mut rt, COPY_OF_COMMIT);
+    wait_for(&mut rt, "the patch", |_| {
+        let text = clipboard.text().unwrap_or_default();
+        text.contains("Subject: [PATCH] Fix the login")
+    });
+    choose(&mut rt, CREATE_OF_COMMIT);
+    dialog(&mut rt, Kind::Prompt, "Create Patch");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let id = id(&project, "main~2");
+    let file = project.root().join(format!("{}.patch", &id[..8]));
+    wait_for(&mut rt, "the file", |_| file.is_file());
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.starts_with(&format!("From {id} ")), "{written}");
 }
 
 /// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of

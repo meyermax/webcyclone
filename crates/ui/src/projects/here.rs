@@ -7,7 +7,7 @@ use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Registry, SettingsStore, api::commands::Argument};
 
 use super::{
-    Looks, Mail, Outside, Program, WindowKind, logs, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, clone, logs, menu, plugin,
     process::Process,
     session::{
         self, Tab,
@@ -53,6 +53,8 @@ pub struct Here {
     pub(crate) waits: Option<Waiting>,
     /// The question whether the project is trusted, and what the person trusts.
     pub(crate) trust: trust::State,
+    /// The window Clone Repository (G50).
+    pub(crate) clone: clone::State,
     /// What a window without a project put together works with.
     follow: Option<Following>,
     /// The tabs that are being opened again; the set keeps the project as it was left until they are.
@@ -87,6 +89,7 @@ impl Default for Here {
             kind: WindowKind::Project,
             waits: None,
             trust: trust::State::default(),
+            clone: clone::State::default(),
             follow: None,
             restoring: None,
             more_tabs: None,
@@ -385,6 +388,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= without_a_project(s, now, tx);
     }
     changed |= switcher::poll(s, now, tx);
+    changed |= clone::poll(s);
     changed |= follow_title(s, &program, tx);
     // Another window came to the tabs of the system or left them.
     let tab_bar = s.projects.tab_bar();
@@ -663,7 +667,11 @@ pub fn without_project(s: &State) -> Option<El> {
 
 /// The layers of the program over the window: the question of the trust, the list of the projects.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
-    let layers = [trust::overlay(s), switcher::overlay(s, cx)];
+    let layers = [
+        trust::overlay(s),
+        clone::overlay(s),
+        switcher::overlay(s, cx),
+    ];
     layers.into_iter().flatten().collect()
 }
 
@@ -724,6 +732,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         plugin::OPEN => single::ask(s.projects.program.clone(), tx),
         plugin::OPEN_PROJECT => ask_for_directory(s.projects.program.clone(), tx),
         plugin::RECENT_PROJECTS => switcher::open(s, tx),
+        plugin::CLONE => clone::ask(s, tx),
         plugin::TRUST_PROJECT => trust::ask(s, tx),
         plugin::CLOSE_PROJECT => close_project(s, tx),
         plugin::RELOAD_ALL => {
