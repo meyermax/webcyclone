@@ -43,6 +43,7 @@ mod across;
 mod cells;
 mod draw;
 mod lists;
+mod pictures;
 mod read;
 pub mod rows;
 #[cfg(test)]
@@ -77,6 +78,8 @@ pub(super) struct Data {
     wanted: Option<DiffKey>,
     /// The text that says why a button did nothing, and the reason.
     failed: Option<(&'static str, String)>,
+    /// The pictures the window read of the disk: whether of the old side, and the bytes.
+    pictures: Vec<(bool, Result<Vec<u8>, String>)>,
     /// A reading runs: the tab shows what it read before, or that it compares.
     is_reading: bool,
     readings: usize,
@@ -157,6 +160,7 @@ pub(super) struct Core {
     bars: [across::Bar; 2],
     /// Where the buttons of the lists are in the window.
     lists: lists::Places,
+    pictures: pictures::Pictures,
 }
 
 /// The view of the tab.
@@ -187,6 +191,7 @@ impl DiffView {
             files: None,
             wanted: None,
             failed: None,
+            pictures: Vec::new(),
             is_reading: true,
             readings: 0,
         });
@@ -225,6 +230,7 @@ impl DiffView {
             across_most: Cell::new(0.),
             bars: Default::default(),
             lists: Default::default(),
+            pictures: Default::default(),
         };
         Self {
             core: Rc::new(core),
@@ -451,6 +457,7 @@ impl Core {
             data.key = key;
             data.epoch += 1;
             (data.read, data.dress, data.files, data.failed) = (None, None, None, None);
+            data.pictures.clear();
             data.is_reading = true;
         }
         self.read();
@@ -734,7 +741,10 @@ impl Core {
                 inner.shown = Shown::Problem(problem);
                 inner.lay_out();
             }
-            Ok(compared) => self.show_compared(compared),
+            Ok(compared) => {
+                self.load_pictures(&compared);
+                self.show_compared(compared);
+            }
         }
         let mut inner = self.inner.borrow_mut();
         if let Some(line) = self.source.take_line(&inner.key) {
@@ -790,7 +800,7 @@ impl Core {
         if generation == self.inner.borrow().seen {
             return false;
         }
-        let (read, dress, files, wanted, failed) = {
+        let (read, dress, files, wanted, failed, pictures) = {
             let mut data = self.shared.data();
             (
                 data.read.take(),
@@ -798,6 +808,7 @@ impl Core {
                 data.files.take(),
                 data.wanted.take(),
                 data.failed.take(),
+                std::mem::take(&mut data.pictures),
             )
         };
         {
@@ -814,6 +825,9 @@ impl Core {
             }
         }
         self.remember_place();
+        for (old, read) in pictures {
+            self.pictures.came(old, read);
+        }
         if let Some(read) = read {
             self.show(read);
         }
@@ -894,7 +908,8 @@ impl NativeView for DiffView {
     }
 
     fn poll(&self, _now: f64) -> bool {
-        self.core.take()
+        // Both, whatever the first one says.
+        self.core.take() | self.core.pictures.poll()
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
@@ -915,6 +930,7 @@ impl NativeView for DiffView {
     }
 
     fn connect(&self, wake: Waker) {
+        self.core.pictures.connect(wake.clone());
         self.core.shared.connect(wake);
         self.core.read();
         let (shared, source) = (self.core.shared.clone(), self.core.source.clone());

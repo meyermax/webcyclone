@@ -27,6 +27,7 @@ use crate::{
     },
 };
 
+mod of_pictures;
 mod options;
 
 const PATH: &str = "src/a.ts";

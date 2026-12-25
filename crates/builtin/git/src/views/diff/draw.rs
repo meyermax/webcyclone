@@ -17,7 +17,7 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
 
 use super::{
-    Core, Inner, Shown, across, cells, line_of, lists,
+    Core, Inner, Shown, across, cells, line_of, lists, pictures,
     read::{Dress, LONGEST_DRAWN, Text},
     rows::{PART, Row, Rows, Shows},
 };
@@ -475,6 +475,9 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         }
         Shown::Difference(compared) => compared,
     };
+    if pictures::are_pictures(compared) {
+        return pictures::view(core, inner, look);
+    }
     if compared.difference.is_binary() {
         return message(inner, Message::new("diff.binary"), look);
     }

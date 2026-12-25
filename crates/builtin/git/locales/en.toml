@@ -383,6 +383,12 @@ blank-lines = "Ignore Whitespaces and Empty Lines"
 formatting = "Ignore Formatting"
 imports = "Ignore Imports and Formatting"
 
+# A difference of pictures: the size of each in pixels and on the disk.
+[diff.picture]
+size = "%{width}×%{height}, %{size} kB"
+absent = "No picture"
+failed = "The picture cannot be shown: %{reason}"
+
 # The list of the gear.
 [diff.options]
 highlighting = "Highlight"

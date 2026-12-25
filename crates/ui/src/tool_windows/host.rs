@@ -6,12 +6,14 @@
 use std::{
     cell::RefCell,
     panic::{AssertUnwindSafe, catch_unwind},
+    path::PathBuf,
     rc::Rc,
+    sync::Arc,
 };
 
 use rune::{Color, EditLens, El, Tx, TxHandler};
-use webcyclone_core::{KeymapStore, api::icons::Icon};
-use webcyclone_view_api::{CodeColors, Glyph, Look, MenuLine, ViewHost};
+use webcyclone_core::{KeymapStore, Runtime, api::icons::Icon, documents::disk};
+use webcyclone_view_api::{CodeColors, FileRead, Glyph, Look, MenuLine, ViewHost};
 
 use super::{native, shown_keys};
 use crate::{bell::Bell, editor::code, icons, project::Project, scroll_bars, window::State};
@@ -24,6 +26,9 @@ pub(crate) struct Host {
     /// The menus the views asked for since the last frame.
     menus: RefCell<Vec<WantedMenu>>,
     bell: Bell,
+    /// Where the files of the project are, and what reads them.
+    root: PathBuf,
+    runtime: Arc<dyn Runtime>,
 }
 
 /// A command that a view asked for: a press of its button.
@@ -54,6 +59,8 @@ impl Host {
             wanted: RefCell::default(),
             menus: RefCell::default(),
             bell: bell.clone(),
+            root: project.root.clone(),
+            runtime: project.runtime.clone(),
         })
     }
 
@@ -165,5 +172,13 @@ impl ViewHost for OfView {
         };
         self.host.menus.borrow_mut().push(menu);
         self.host.bell.ring();
+    }
+
+    fn read_file(&self, path: &str, done: FileRead) {
+        let (file, name) = (self.host.root.join(path), path.to_owned());
+        self.host.runtime.spawn(Box::pin(async move {
+            let read = disk::read_bytes(&file, &name);
+            done(read.map(|(bytes, _)| bytes).map_err(|error| error.message));
+        }));
     }
 }
