@@ -36,6 +36,7 @@ mark_excluded = "Mark Directory as Excluded"
 mark_tests = "Mark Directory as Test Sources Root"
 mark_resources = "Mark Directory as Resource Root"
 file_nesting = "File Nesting…"
+edit_external_tools = "Edit External Tools"
 
 # Git ▸ of a file, a folder or several files (docs/decisions/0196).
 [editor.menu.git]
