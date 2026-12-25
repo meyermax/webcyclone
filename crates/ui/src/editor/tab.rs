@@ -30,6 +30,10 @@ pub struct FileFormat {
     pub encoding: Encoding,
     /// What a save writes for every line break.
     pub line_break: LineBreak,
+    /// The encoding of the file on the disk: another one is a change to save (U57).
+    pub encoding_on_disk: Encoding,
+    /// The encoding of the bytes a write that runs writes: a person may choose another one before it ends.
+    pub encoding_of_the_write: Encoding,
 }
 
 /// What the tab knows of its file.
@@ -137,6 +141,8 @@ impl Tab {
         let format = FileFormat {
             encoding: text_file.encoding,
             line_break: line_break_to_write(&text_file, end_of_line),
+            encoding_on_disk: text_file.encoding,
+            encoding_of_the_write: text_file.encoding,
         };
         let snapshot: Arc<str> = Arc::from(text_file.text.as_str());
         let mut edit = TextEdit::new(text_file.text);
@@ -194,7 +200,8 @@ impl Tab {
 
     /// Whether the text has changes that are not on the disk, or its file is gone.
     pub fn is_modified(&self) -> bool {
-        self.is_deleted() || *self.snapshot != *self.saved
+        let has_another_encoding = self.format.encoding != self.format.encoding_on_disk;
+        self.is_deleted() || has_another_encoding || *self.snapshot != *self.saved
     }
 
     pub fn is_deleted(&self) -> bool {
@@ -362,6 +369,7 @@ impl Tab {
     pub fn written(&mut self, text: Arc<str>, stamp: Stamp, hash: u64) {
         self.saving = false;
         self.saved = text;
+        self.format.encoding_on_disk = self.format.encoding_of_the_write;
         self.on_disk = OnDisk::File { stamp, hash };
         self.conflict = None;
         self.unwritten = None;
@@ -374,6 +382,7 @@ impl Tab {
         replace_by_lines(&mut self.edit, &new);
         self.saved = Arc::from(new.as_str());
         self.format.encoding = read.file.encoding;
+        self.format.encoding_on_disk = read.file.encoding;
         self.on_disk = OnDisk::File {
             stamp: read.stamp,
             hash: read.hash,

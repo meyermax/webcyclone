@@ -13,9 +13,10 @@ use super::{
     menu::{self, Act, Item, Line, Menu, Place},
     settings::{self, choice, is_on},
     sticky::STICKY_LINES,
+    vision::VISION,
     wraps,
 };
-use crate::window::State;
+use crate::{settings_window::pages::Page, window::State};
 
 /// How the lines are numbered.
 pub const LINE_NUMBERS: &str = "editor.line-numbers";
@@ -36,8 +37,8 @@ pub const TOGGLE_LINE_NUMBERS: &str = "editor.toggle-line-numbers";
 pub const TOGGLE_INDENT_GUIDES: &str = "editor.toggle-indent-guides";
 pub const CONFIGURE_ICONS: &str = "editor.configure-gutter-icons";
 
-/// What the settings window looks for when a person configures the marks: a word of the descriptions of their settings.
-const ICONS_IN_THE_SETTINGS: &str = "gutter";
+/// The page of the settings window where a person configures the marks.
+const ICONS_IN_THE_SETTINGS: Page = Page::Own("gutter-icons");
 
 /// The number a line has before it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -156,6 +157,11 @@ fn lines(s: &State) -> Vec<Line> {
                 Value::Text(breadcrumbs::toggled(settings).to_owned()),
             ),
         }),
+        menu::switch(
+            s,
+            t!("editor.code_view.commands.toggle_code_vision").into_owned(),
+            VISION,
+        ),
         Line::Separator,
         Line::Title(t!("editor.code_view.margin.line_numbers").into_owned()),
         numbers(

@@ -826,6 +826,21 @@ command = "editor.quick-definition"
 keys = "cmd-y"
 context = "editor"
 
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "alt-space"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.quick-definition-of-file"
+keys = "cmd-y"
+context = "tool-window == project-tree.project && project-element == file && !editor && !terminal && !view && !find-in-files"
+
+[[bindings]]
+command = "editor.go-to-related-symbol"
+keys = "ctrl-cmd-up"
+context = "editor"
+
 # The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
 [[bindings]]
 command = "editor.highlight-usages-in-file"
@@ -1177,3 +1192,25 @@ keys = "ctrl-shift-9"
 [[bindings]]
 command = "bookmarks.go-to-9"
 keys = "ctrl-9"
+
+# --- The schemes and the zoom of the window (docs/decisions/0192).
+
+# OpenIDEA, QuickChangeScheme (see NOTICE).
+[[bindings]]
+command = "ui.quick-switch-scheme"
+keys = "ctrl-`"
+
+# OpenIDEA, ZoomInIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-in"
+keys = "ctrl-alt-="
+
+# OpenIDEA, ZoomOutIdeAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-out"
+keys = "ctrl-alt--"
+
+# OpenIDEA, ResetIdeScaleAction (see NOTICE).
+[[bindings]]
+command = "ui.zoom-reset"
+keys = "ctrl-alt-0"
