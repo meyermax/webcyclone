@@ -196,6 +196,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.tree-compact" => t!("settings_names.editor_tree_compact"),
         "project-tree.folders-first" => t!("settings_names.project_tree_folders_first"),
         "project-tree.sort-by-type" => t!("settings_names.project_tree_sort_by_type"),
+        "project-tree.excluded-files" => t!("settings_names.project_tree_excluded_files"),
         "project-tree.open-files-on-click" => {
             t!("settings_names.project_tree_open_files_on_click")
         }
