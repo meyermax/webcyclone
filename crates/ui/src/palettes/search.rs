@@ -16,7 +16,7 @@ use webcyclone_core::{
         BoxFuture,
         errors::ApiError,
         icons::Icon,
-        languages::SymbolKind,
+        languages::{Location, SymbolKind},
         search::{SearchKind, SearchOptions, SearchResult, SearchSource, SearchTarget},
         settings::Settings as _,
         text::Span,
@@ -47,7 +47,7 @@ const ON_A_TAB: u32 = 100;
 /// A text is looked for on the tab "all" from so many characters on, after a pause of so many seconds.
 const TEXT_FROM: usize = 3;
 const TEXT_AFTER: f64 = 0.3;
-/// The directory in the options of a search of files that stands for the libraries, wherever they are.
+/// The directory in the options of a search of files or of symbols that stands for the libraries, wherever they are.
 const LIBRARIES: &str = "node_modules";
 /// The files of the libraries stand under every file of the project, however good they are.
 const BELOW_THE_PROJECT: i32 = 1 << 29;
@@ -168,6 +168,14 @@ impl Tab {
     }
 }
 
+/// Whether a symbol is of a library: its file is in a directory `node_modules` or outside of the project.
+fn is_of_a_library(result: &SearchResult) -> bool {
+    let SearchTarget::Location(Location { path, .. }) = &result.target else {
+        return false;
+    };
+    std::path::Path::new(path).is_absolute() || path.split('/').any(|part| part == LIBRARIES)
+}
+
 /// The results of some kinds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
@@ -229,6 +237,11 @@ impl Found {
                 if is_of_another(&source) => {}
             Some(SearchUpdate::Results { mut results, .. }) => {
                 if origin == Origin::Libraries {
+                    // A source that does not know the question gives the symbols of the project again. The files are
+                    // sorted out by their paths.
+                    if kind == SearchKind::Symbols {
+                        results.retain(is_of_a_library);
+                    }
                     for result in &mut results {
                         result.rank = result.rank.saturating_sub(BELOW_THE_PROJECT);
                     }
@@ -359,18 +372,18 @@ pub fn start(
         let limit = tab.limit(kind, &palette.groups, filter);
         question.ask(live, &mut coming, (kind, origin), limit);
     }
-    if palette.with_outside && kinds.contains(&SearchKind::Files) {
-        let options = SearchOptions {
-            directory: Some(LIBRARIES.to_owned()),
-            ..options.clone()
-        };
+    let of_libraries = SearchOptions {
+        directory: Some(LIBRARIES.to_owned()),
+        ..options.clone()
+    };
+    let outside = [SearchKind::Files, SearchKind::Symbols].into_iter();
+    for kind in outside.filter(|kind| palette.with_outside && kinds.contains(kind)) {
         let question = Question {
-            options: &options,
+            options: &of_libraries,
             ..question
         };
-        let asked = (SearchKind::Files, Origin::Libraries);
-        let limit = tab.limit(SearchKind::Files, &palette.groups, filter);
-        question.ask(live, &mut coming, asked, limit);
+        let limit = tab.limit(kind, &palette.groups, filter);
+        question.ask(live, &mut coming, (kind, Origin::Libraries), limit);
     }
     live.asked_at = None;
     let looks_for_text = || {
@@ -395,7 +408,7 @@ pub fn start(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
     Project,
-    /// The files of the libraries of the project (NV-59).
+    /// The files and the symbols of the libraries of the project (NV-59).
     Libraries,
     /// The history of the project (NV-67).
     Git,
