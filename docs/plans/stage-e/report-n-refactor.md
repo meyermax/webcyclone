@@ -9,11 +9,11 @@
 | N17 Rename и Move файла | всё, кроме псевдонимов `#…` | да | да, `d20a243b` |
 | N18 Introduce Variable | всё, кроме явного типа и Vue | да | да, `7806ec28` |
 | N46 Refactor This, Rename, конфликты | всё | да | да, `e77f4d97`; пункт в `⌥↩` — `a17da4a9` |
-| N47 Extract Method, Constant, Field, Parameter, типы | всё; Generate JSDoc и замена класса на интерфейс — в ветке `n-refactor-tails` | да | да, `e77f4d97`; хвосты HASH_TAILS |
+| N47 Extract Method, Constant, Field, Parameter, типы | всё; Generate JSDoc и замена класса на интерфейс — в ветке `n-refactor-tails` | да | да, `e77f4d97`; хвосты `518f511c` |
 | N50 Safe Delete, Find Usages файла, Copy | да, список пропусков ниже | да | да, `8298b1c4` |
 | N48 Inline и преобразования | да, список пропусков ниже | да | да, `d2b93bee` |
 | N45 Преобразования в `⌥↩` | да, список пропусков ниже | да | сами преобразования `f6bdfee9`, строки в списке `a17da4a9` |
-| N49 Change Signature | всё; Propagate Parameters и предложение после ручной правки — в ветке `n-refactor-tails` | да | да, `f6bdfee9`; хвосты HASH_TAILS |
+| N49 Change Signature | всё; Propagate Parameters и предложение после ручной правки — в ветке `n-refactor-tails` | да | да, `f6bdfee9`; хвосты `518f511c` |
 | N19 Move Symbol | да, список пропусков ниже | да | да, `6b6c8e7f` |
 
 ## Что даёт TypeScript 7

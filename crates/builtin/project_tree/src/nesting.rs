@@ -69,7 +69,7 @@ impl Rules {
     }
 
     /// Takes the files that stand under others out of a directory. There is one level of them: what is under a file that
-    /// is itself under another one stands under that one too.
+    /// is itself under another one stands under that one too. Only files are above and below: a directory has no name of one.
     pub(crate) fn nest(&self, entries: &mut Vec<DirectoryEntry>) -> Nested {
         let files = entries.iter().filter(|entry| entry.kind == EntryKind::File);
         let names: HashSet<&str> = files.map(|entry| entry.name.as_str()).collect();
@@ -91,7 +91,7 @@ impl Rules {
         let mut nested = Nested::new();
         let tops: Vec<Option<String>> = entries.iter().map(|entry| top(&entry.name)).collect();
         for (entry, top) in std::mem::take(entries).into_iter().zip(tops) {
-            match top.filter(|_| entry.kind == EntryKind::File) {
+            match top {
                 Some(top) => nested.entry(top).or_default().push(entry),
                 None => entries.push(entry),
             }
