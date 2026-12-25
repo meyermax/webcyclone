@@ -33,6 +33,46 @@
               "name": "main"
             },
             {
+              "role": "group",
+              "children": [
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "Select what Run and Debug start",
+                  "key": "runs-selected",
+                  "name": "greet"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-run",
+                  "name": "Run"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-debug",
+                  "name": "Debug"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "key": "runs-more",
+                  "name": "More Actions of the Run"
+                }
+              ],
+              "key": "runs",
+              "name": "Run"
+            },
+            {
               "actions": [
                 "click"
               ],
@@ -843,7 +883,7 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "button",
-                                                      "key": "test-mark-3",
+                                                      "key": "run-arrow-3",
                                                       "name": "Run “greet”: failed the last time"
                                                     },
                                                     {
@@ -853,7 +893,7 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "button",
-                                                      "key": "test-mark-4",
+                                                      "key": "run-arrow-4",
                                                       "name": "Run “says hello”: passed the last time"
                                                     },
                                                     {
@@ -863,7 +903,7 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "button",
-                                                      "key": "test-mark-7",
+                                                      "key": "run-arrow-7",
                                                       "name": "Run “says goodbye”: failed the last time"
                                                     },
                                                     {
@@ -873,7 +913,7 @@
                                                         "scroll-into-view"
                                                       ],
                                                       "role": "button",
-                                                      "key": "test-mark-10",
+                                                      "key": "run-arrow-10",
                                                       "name": "Run “says nothing”: left out the last time"
                                                     },
                                                     {

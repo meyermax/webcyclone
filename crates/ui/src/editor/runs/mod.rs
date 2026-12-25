@@ -25,7 +25,7 @@ pub mod runtimes;
 pub mod widget;
 pub mod window;
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rune::Tx;
 use rust_i18n::t;
@@ -131,33 +131,39 @@ fn nothing_to_run() -> ApiError {
     )
 }
 
-/// Whether starting a run starts tests, in the end or on the way.
-fn has_tests(list: &List, name: &str) -> bool {
-    let is_one = |run: &Configuration| matches!(run.kind, Kind::Tests(_));
-    let mut left = vec![name.to_owned()];
-    let mut seen = Vec::new();
-    while let Some(at) = left.pop() {
-        if seen.contains(&at) {
-            continue;
-        }
-        if let Some(run) = list.get(&at) {
-            if is_one(run) {
-                return true;
-            }
-            left.extend(run.before.iter().filter_map(|step| match step {
-                Step::Run(name) => Some(name.clone()),
-                Step::Script { .. } => None,
-            }));
-            if let Kind::Compound { runs } = &run.kind {
-                left.extend(runs.iter().cloned());
-            }
-        }
-        seen.push(at);
-    }
-    false
+/// Which windows get something from a start, in the end or on the way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Fills {
+    tests: bool,
+    run: bool,
 }
 
-/// The window Run is one of the windows of the project from the first run on. Its view is the terminal's
+impl Fills {
+    fn of(list: &List, name: &str) -> Self {
+        let mut fills = Self::default();
+        let mut left = vec![name];
+        let mut seen = BTreeSet::new();
+        while let Some(at) = left.pop() {
+            let Some(run) = list.get(at).filter(|_| seen.insert(at)) else {
+                continue;
+            };
+            match &run.kind {
+                Kind::Tests(_) => fills.tests = true,
+                Kind::Compound { runs } => left.extend(runs.iter().map(String::as_str)),
+                _ => fills.run = true,
+            }
+            for step in &run.before {
+                match step {
+                    Step::Run(name) => left.push(name),
+                    Step::Script { .. } => fills.run = true,
+                }
+            }
+        }
+        fills
+    }
+}
+
+/// The window Run is one of the windows of the project from the first program on: tests have their own. Its view is the terminal's
 /// (`webcyclone_builtin_terminal`): a build without it has neither.
 fn has_the_window(s: &mut State) {
     const PLUGIN: &str = "terminal";
@@ -223,14 +229,19 @@ fn begin(s: &mut State, wanted: Wanted, how: How, prompt: String) {
         return;
     };
     let desk = Desk { prompt, ..desk };
-    let has_tests = match &wanted {
-        Wanted::Named(name) => has_tests(&desk.parts.runs.lock().list, name),
-        Wanted::Own(run) => matches!(run.kind, Kind::Tests(_)),
+    let fills = match &wanted {
+        Wanted::Named(name) => Fills::of(&desk.parts.runs.lock().list, name),
+        Wanted::Own(run) => {
+            let tests = matches!(run.kind, Kind::Tests(_));
+            Fills { tests, run: !tests }
+        }
     };
-    if has_tests {
+    if fills.tests {
         test_runs::show_the_window(s);
     }
-    has_the_window(s);
+    if fills.run {
+        has_the_window(s);
+    }
     let Some(project) = &s.project else {
         return;
     };

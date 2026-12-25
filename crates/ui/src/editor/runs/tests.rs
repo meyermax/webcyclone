@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 use rune::Runtime;
 use webcyclone_core::{
     api::{commands::Argument, storage::Store},
-    run_configurations::{Configuration, Kind, Step, kept::FOLDER},
+    run_configurations::{Configuration, Kind, List, Step, kept::FOLDER},
 };
 
 use super::{launch::Phase, margin::mark_key, plugin, widget, window as configurations};
@@ -147,6 +147,47 @@ fn r2_rn05_the_code_at_the_caret_runs() {
     assert!(asked(project.root())[2].ends_with("/main.js"));
     assert_eq!(names(&rt.state), ["start:dev"]);
     assert_eq!(selected(&rt.state), None);
+}
+
+/// RN-28: tests alone do not bring the window Run, a program among the steps or in a compound does.
+#[test]
+fn r5_rn28_the_windows_of_a_start() {
+    use super::Fills;
+    let tests = |name: &str| Configuration::new(name, Kind::Tests(Default::default()));
+    let compound = |name: &str, runs: &[&str]| {
+        let runs = runs.iter().map(|name| (*name).to_owned()).collect();
+        Configuration::new(name, Kind::Compound { runs })
+    };
+    let after = |step: Step, run: Configuration| Configuration {
+        before: vec![step],
+        ..run
+    };
+    let script = Step::Script {
+        package: String::new(),
+        script: "build".into(),
+    };
+    let list = List {
+        all: vec![
+            tests("unit"),
+            command("api", "x"),
+            compound("both", &["unit", "api", "both"]),
+            compound("only", &["unit"]),
+            after(Step::Run("api".into()), tests("late")),
+            after(script, tests("built")),
+        ],
+        ..List::default()
+    };
+    let of = |name: &str| {
+        let fills = Fills::of(&list, name);
+        (fills.tests, fills.run)
+    };
+    assert_eq!(of("unit"), (true, false));
+    assert_eq!(of("only"), (true, false));
+    assert_eq!(of("api"), (false, true));
+    for name in ["both", "late", "built"] {
+        assert_eq!(of(name), (true, true), "{name}");
+    }
+    assert_eq!(of("none"), (false, false));
 }
 
 /// RN-06, RN-29: a run that is started again ends the one that goes on, another one runs beside it; Stop ends the last one.
