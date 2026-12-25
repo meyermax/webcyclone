@@ -13,7 +13,7 @@ use std::{
 use serde_json::{Value, json};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
-    Calls, Limits, Registry, TrustLevel,
+    Calls, Limits, Registry, SearchRun, SearchUpdate, TrustLevel,
     api::{
         code_insight::{
             CallDirection, Hierarchy, HierarchyItem, InlayHintKind, Member, TypeDirection,
@@ -22,6 +22,7 @@ use webcyclone_core::{
         documents::{Document, Documents as _},
         language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
         languages::{Feature, SymbolKind},
+        search::{SearchKind, SearchOptions, SearchTarget},
         text::{Position, Range},
     },
     testing::{MemoryProcess, Pool, TestHost, eventually, wait},
@@ -517,18 +518,131 @@ fn api_n14_an_action_says_its_edits_and_does_nothing() {
     assert_eq!(text.expect("it is open").text, TEXT);
 }
 
+/// Opened by the test: until then the server does not answer a search for `slow`.
+static GATE: AtomicBool = AtomicBool::new(false);
+
+/// The symbols of the project, of a package and of the language, whatever was asked.
+fn with_libraries(method: &str, params: &Value) -> Value {
+    if method != "workspace/symbol" {
+        return Value::Null;
+    }
+    let since = std::time::Instant::now();
+    while params["query"] == "slow"
+        && !GATE.load(Ordering::SeqCst)
+        && since.elapsed() < Duration::from_secs(20)
+    {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let symbol = |name: &str, uri: &str| {
+        let location = json!({"uri": uri, "range": span(0, 0, 1)});
+        json!({"name": name, "kind": 5, "location": location})
+    };
+    json!([
+        symbol("Shape", URI),
+        symbol(
+            "ShapeOfPackage",
+            "file:///project/node_modules/shapes/index.d.ts"
+        ),
+        symbol("ShapeOfLanguage", "file:///opt/typescript/lib.dom.d.ts"),
+    ])
+}
+
+/// The names and the paths that a search for symbols finds.
+fn symbols(run: SearchRun) -> Vec<(String, String)> {
+    let all = async move {
+        let mut run = run;
+        let mut found = Vec::new();
+        while let Some(update) = run.next().await {
+            match update {
+                SearchUpdate::Results { results, .. } => found.extend(results),
+                SearchUpdate::Ended { result, .. } => result.unwrap(),
+            }
+        }
+        found
+    };
+    let found = wait(all).into_iter();
+    let found = found.map(|result| match result.target {
+        SearchTarget::Location(location) => (result.label, location.path),
+        other => panic!("{other:?}"),
+    });
+    found.collect()
+}
+
+/// N34, NV-59: with the directory of the libraries in the question the server is told to look in them too, and what it
+/// gives of the project again is left out; the next search of the project has the setting back. One search waits for
+/// another: the server takes the setting when it answers.
+#[test]
+fn n34_nv59_the_symbols_of_the_libraries() {
+    let (played, _document) = Played::typescript(with_libraries);
+    let start = |text: &str, directory: Option<&str>, limit: u32| {
+        let options = SearchOptions {
+            directory: directory.map(str::to_owned),
+            match_case: false,
+            whole_word: false,
+            regular_expression: false,
+            files: Vec::new(),
+        };
+        let search = &played.host.services.search;
+        let run = search.start(SearchKind::Symbols, text, limit, &options);
+        run.unwrap()
+    };
+    // What the server was told of the libraries, one word for each time.
+    let told = || {
+        let told = played.asked("workspace/didChangeConfiguration");
+        let told = told.iter().map(|params| {
+            let of = |section: &str| {
+                params["settings"][section]["workspaceSymbols"]["excludeLibrarySymbols"].as_bool()
+            };
+            let all = ["js/ts", "typescript", "javascript"].map(of);
+            assert!(all.iter().all(|one| *one == all[0]), "{all:?}");
+            all[0].unwrap()
+        });
+        told.collect::<Vec<bool>>()
+    };
+    let pair = |name: &str, path: &str| (name.to_owned(), path.to_owned());
+    let of_libraries = [
+        pair("ShapeOfPackage", "node_modules/shapes/index.d.ts"),
+        pair("ShapeOfLanguage", "/opt/typescript/lib.dom.d.ts"),
+    ];
+    let libraries = Some("node_modules");
+    assert_eq!(symbols(start("shape", None, 1)), [pair("Shape", SHAPES)]);
+    assert!(told().iter().all(|excludes| *excludes), "{:?}", told());
+    let before = told().len();
+    assert_eq!(symbols(start("shape", libraries, 50)), of_libraries);
+    assert_eq!(symbols(start("shape", libraries, 1)), of_libraries[..1]);
+    assert_eq!(told()[before..], [false], "once");
+    assert_eq!(symbols(start("shape", None, 50)).len(), 3);
+    assert_eq!(told()[before..], [false, true]);
+
+    // The second search asks nothing and changes nothing until the first one has its answer.
+    let slow = start("slow", None, 50);
+    eventually(|| played.asked("workspace/symbol").len() == 5);
+    let quick = start("quick", libraries, 50);
+    thread::sleep(Duration::from_millis(150));
+    let unread = played.host.processes.started().last().unwrap().read_input();
+    let unread = String::from_utf8_lossy(&unread);
+    let is_early = ["didChangeConfiguration", "workspace/symbol"].map(|of| unread.contains(of));
+    assert_eq!(is_early, [false, false], "{unread}");
+    GATE.store(true, Ordering::SeqCst);
+    assert_eq!(symbols(slow).len(), 3);
+    assert_eq!(symbols(quick), of_libraries);
+    assert_eq!(told()[before..], [false, true, false]);
+}
+
 /// Types with members, for [`with_members`].
 const MEMBERS: &str = "\
 interface Shape {
   area(): number;
   title: string;
+  size: number;
 }
 abstract class Base implements Shape {
-  abstract area(): number;
+  title = \"base\";
   protected draw(a: string): void;
   protected draw(a: unknown) {}
-  private secret() {}
+  private secret() { class Inner { one = 1 } }
   static make() {}
+  abstract area(): number;
 }
 class Circle extends Base {
   area() { return 1; }
@@ -549,44 +663,43 @@ fn with_members(method: &str, params: &Value) -> Value {
             "range": {"start": {"line": first, "character": blanks}, "end": {"line": last, "character": end}},
         })
     };
-    let member = |name: &str, line: u32| symbol(name, 6, line, line, json!([]));
+    let method_at = |name: &str, line: u32| symbol(name, 6, line, line, json!([]));
+    let property_at = |name: &str, line: u32| symbol(name, 7, line, line, json!([]));
     let line = params["position"]["line"].as_u64();
     match method {
-        "textDocument/documentSymbol" => json!([
-            symbol(
-                "Shape",
-                11,
-                0,
-                3,
-                json!([member("area", 1), symbol("title", 7, 2, 2, json!([]))])
-            ),
-            symbol(
-                "Base",
-                5,
-                4,
-                10,
-                json!([
-                    member("area", 5),
-                    member("draw", 6),
-                    member("draw", 7),
-                    member("secret", 8),
-                    member("make", 9),
-                ])
-            ),
-            symbol("Circle", 5, 11, 13, json!([member("area", 12)])),
-        ]),
+        "textDocument/documentSymbol" => {
+            let inner = symbol("Inner", 5, 9, 9, json!([property_at("one", 9)]));
+            let of_shape = [
+                method_at("area", 1),
+                property_at("title", 2),
+                property_at("size", 3),
+            ];
+            let of_base = [
+                property_at("title", 6),
+                method_at("draw", 7),
+                method_at("draw", 8),
+                symbol("secret", 6, 9, 9, json!([inner])),
+                method_at("make", 10),
+                method_at("area", 11),
+            ];
+            json!([
+                symbol("Shape", 11, 0, 4, json!(of_shape)),
+                symbol("Base", 5, 5, 12, json!(of_base)),
+                symbol("Circle", 5, 13, 15, json!([method_at("area", 14)])),
+            ])
+        }
         // The names after `implements`, after `extends` and the one of the class itself.
         "textDocument/definition" => match (line, params["position"]["character"].as_u64()) {
-            (Some(4), Some(31)) => json!([place(0, 10, 15)]),
-            (Some(11), Some(21)) => json!([place(4, 15, 19)]),
-            (Some(11), Some(6)) => json!([place(11, 6, 12)]),
+            (Some(5), Some(31)) => json!([place(0, 10, 15)]),
+            (Some(13), Some(21)) => json!([place(5, 15, 19)]),
+            (Some(13), Some(6)) => json!([place(13, 6, 12)]),
             _ => Value::Null,
         },
         _ => Value::Null,
     }
 }
 
-/// `Base.draw 7`.
+/// `Base.draw 8`.
 fn of(member: &Member) -> String {
     let line = member.location.range.start.line;
     format!("{}.{} {line}", member.of_type, member.name)
@@ -603,17 +716,20 @@ fn api2_n37_the_members_of_a_class_and_the_inherited_ones() {
     let expected = [
         "Shape.area 1",
         "Shape.title 2",
-        "Base.area 5",
-        "Base.draw 6",
+        "Shape.size 3",
+        "Base.title 6",
         "Base.draw 7",
-        "Base.secret 8",
-        "Base.make 9",
-        "Circle.area 12",
+        "Base.draw 8",
+        "Base.secret 9",
+        "Inner.one 9",
+        "Base.make 10",
+        "Base.area 11",
+        "Circle.area 14",
     ];
     assert_eq!(members.iter().map(of).collect::<Vec<_>>(), expected);
-    assert_eq!(members[4].visibility, Visibility::Protected);
-    assert_eq!(members[4].signature, "protected draw(a: unknown)");
-    assert_eq!(members[4].location.path, SHAPES);
+    assert_eq!(members[5].visibility, Visibility::Protected);
+    assert_eq!(members[5].signature, "protected draw(a: unknown)");
+    assert_eq!(members[5].location.path, SHAPES);
 
     let inherited = |line, character| {
         let place = Position::new(line, character);
@@ -622,17 +738,22 @@ fn api2_n37_the_members_of_a_class_and_the_inherited_ones() {
         let found = found.unwrap_or_default();
         found.iter().map(of).collect::<Vec<_>>()
     };
-    let of_circle = ["Base.draw 7", "Base.make 9", "Shape.title 2"];
-    assert_eq!(inherited(11, 8), of_circle);
-    assert_eq!(inherited(4, 15), ["Shape.title 2"]);
-    assert!(inherited(12, 3).is_empty(), "a method has none");
+    let of_circle = [
+        "Base.title 6",
+        "Base.draw 8",
+        "Base.make 10",
+        "Shape.size 3",
+    ];
+    assert_eq!(inherited(13, 8), of_circle);
+    assert_eq!(inherited(5, 15), ["Shape.size 3"]);
+    assert!(inherited(14, 3).is_empty(), "a method has none");
 }
 
 /// N28, NV-40: a type of a tree says what it does with a method.
 #[test]
 fn api2_n28_a_type_of_a_tree_says_what_it_does_with_a_method() {
     let (played, document) = Played::typescript_of(MEMBERS, json!({}), with_members);
-    let (provider, circle) = played.start(&document, Position::new(11, 6), Hierarchy::Types);
+    let (provider, circle) = played.start(&document, Position::new(13, 6), Hierarchy::Types);
     let base = played.types(&provider, &circle[0], TypeDirection::Supertypes);
     let said = |item: &HierarchyItem, name: &str| {
         let calls = &played.host.calls;
@@ -641,10 +762,10 @@ fn api2_n28_a_type_of_a_tree_says_what_it_does_with_a_method() {
         let line = method.location.map(|location| location.range.start.line);
         (line, method.has_body, method.is_concrete)
     };
-    assert_eq!(said(&circle[0], "area"), (Some(12), true, true));
+    assert_eq!(said(&circle[0], "area"), (Some(14), true, true));
     assert_eq!(said(&circle[0], "draw"), (None, false, true));
-    assert_eq!(said(&base[0], "area"), (Some(5), false, false));
-    assert_eq!(said(&base[0], "draw"), (Some(7), true, false));
+    assert_eq!(said(&base[0], "area"), (Some(11), false, false));
+    assert_eq!(said(&base[0], "draw"), (Some(8), true, false));
 }
 
 /// N26: the code behind a name is asked of a server that says it knows it, and of no other.
@@ -703,4 +824,8 @@ fn api2_n30_a_hint_says_what_kind_of_an_argument_it_is_for() {
         InlayHintKind::EnumValue,
     ];
     assert_eq!(kinds, expected);
+    let told = played.asked("workspace/didChangeConfiguration");
+    let wanted = &told.last().expect("the settings")["settings"]["typescript"]["inlayHints"];
+    assert_eq!(wanted["parameterNames"]["enabled"], "all");
+    assert_eq!(wanted["enumMemberValues"]["enabled"], true);
 }
