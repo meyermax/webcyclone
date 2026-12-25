@@ -95,6 +95,7 @@ pub mod templates;
 
 pub mod code_view;
 /// Dockerfiles and the containers (R31, R30).
+pub mod data;
 pub mod docker;
 /// The routes of the servers of the project (R29).
 pub mod endpoints;

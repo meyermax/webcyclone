@@ -1,0 +1,21 @@
+# The texts of the part `data` of the editors (docs/decisions/0175, 0207): only the table below and the ones in it.
+[editor.data]
+# The names of the languages.
+yaml = "YAML"
+dotenv = ".env"
+shell = "Shell Script"
+sql = "SQL"
+graphql = "GraphQL"
+prisma = "Prisma"
+toml = "TOML"
+xml = "XML"
+less = "Less"
+sass = "Sass"
+postcss = "PostCSS"
+vue = "Vue"
+svelte = "Svelte"
+astro = "Astro"
+ini = "INI"
+properties = "Properties"
+makefile = "Makefile"
+diff = "Diff"

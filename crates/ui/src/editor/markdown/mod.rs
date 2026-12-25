@@ -46,7 +46,7 @@ pub mod edit;
 pub mod html;
 pub mod pictures;
 pub mod pieces;
-pub mod plugin;
+pub mod provider;
 #[cfg(test)]
 mod tests;
 pub mod view;
