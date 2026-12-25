@@ -161,11 +161,11 @@ fn of_an_agent(editor: &Editor, found: &[&Diagnostic], range: Range) -> Vec<Entr
             Argument::new("line", Value::Integer(problem.range.start.line.into())),
         ];
         let title = t!("editor.problems.fix_with_ai").into_owned();
-        rows.push(Refactoring::of_an_agent(title, FIX_PROBLEM, args));
+        rows.push(Refactoring::new(title, FIX_PROBLEM, args));
     }
     if has(AI_ACTIONS) {
         let title = t!("editor.problems.ai_actions").into_owned();
-        rows.push(Refactoring::of_an_agent(title, AI_ACTIONS, Vec::new()));
+        rows.push(Refactoring::new(title, AI_ACTIONS, Vec::new()));
     }
     rows.into_iter().map(Entry::Refactoring).collect()
 }

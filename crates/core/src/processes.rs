@@ -266,6 +266,12 @@ impl SystemProcesses {
         self
     }
 
+    /// The `PATH` of the shell of the user, for a program of a built-in plugin that the person installed there and that
+    /// is looked for by its name: the plugin gives it to its command (N29).
+    pub fn user_path(&self) -> UserPath {
+        lock(&self.inner.user_path).clone()
+    }
+
     /// The application quits: no process starts any more, the running ones get their input closed and
     /// 50 ms later a signal. The future completes when all of them are gone; GPUI waits for it 200 ms at
     /// most, the threads that kill do not need it.

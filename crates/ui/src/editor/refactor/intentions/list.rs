@@ -58,8 +58,8 @@ pub struct Refactoring {
 }
 
 impl Refactoring {
-    /// What an agent can do here (L35, docs/decisions/0212): the plugin of the agent has the commands.
-    pub fn of_an_agent(title: String, command: &'static str, args: Vec<Argument>) -> Self {
+    /// A row that runs a command.
+    pub fn new(title: String, command: &'static str, args: Vec<Argument>) -> Self {
         Self {
             title,
             command,

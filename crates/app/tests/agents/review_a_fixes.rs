@@ -854,6 +854,12 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "git.commit-message-request",
         "what an agent is asked for besides the message of a commit (L36)",
     ),
+    ("editor.spelling-words", "words of a person (L31)"),
+    ("editor.spelling-project-words", "words of a project (L31)"),
+    (
+        "editor.spelling-dictionaries",
+        "files with words, which are only read (L31)",
+    ),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
         "editor.breadcrumbs-except",

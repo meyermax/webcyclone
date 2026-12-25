@@ -23,7 +23,7 @@ fn e0_qa4_the_strings_of_a_part_are_its_own() {
         let editor = of_the_crate["editor"].as_table().unwrap();
         editor.keys().cloned().collect()
     };
-    for part in &PARTS {
+    for part in PARTS {
         assert!(names.insert(part.name), "two parts `{}`", part.name);
         let file = directory.join(format!("editor/{}.en.toml", part.name));
         let text = fs::read_to_string(&file).unwrap_or_else(|error| panic!("{file:?}: {error}"));

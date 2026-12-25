@@ -4,7 +4,7 @@
 use rune::{PointerPress, Tx};
 
 use super::Part;
-use crate::{editor::menu, tool_windows, window::State};
+use crate::{editor::menu, external_tools, tool_windows, window::State};
 
 /// What the part keeps for the window.
 #[derive(Default)]
@@ -28,6 +28,7 @@ pub(super) const PART: Part = Part {
             .or_else(|| menu::open_in::run(s, command, args, tx))
             .or_else(|| menu::marks::run(s, command, args))
             .or_else(|| tool_windows::run_for_the_rows(s, command, tx).then_some(Ok(())))
+            .or_else(|| (command == external_tools::EDIT).then(|| external_tools::edit(s)))
     },
     key: menu::view::key,
     poll: menu::copy::poll,
