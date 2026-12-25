@@ -73,6 +73,8 @@ pub mod diff;
 pub mod failure;
 /// What is done with files from their menus (G4, docs/decisions/0196).
 pub mod files;
+// What is done with a commit of the log (G8, docs/decisions/0197).
+pub mod history;
 // The pages on GitLab and GitHub (G31, docs/decisions/0199).
 pub mod hosting;
 pub mod jira;
@@ -192,6 +194,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         accounts,
         jira,
         log_worker: Worker::new("git.log"),
+        file_worker: Worker::new("git.file-history"),
         search: Worker::new("git.search"),
     });
     let plugin = Plugin {
@@ -280,6 +283,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(files::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
+    contributions.extend(log::issues::contributions());
+    contributions.extend(log::look::contributions());
     // The tab Git of Search Everywhere (N56, docs/decisions/0185).
     contributions.push(
         SearchSource {
@@ -296,6 +301,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
     contributions.extend(branch_actions::contributions());
+    // What is done with a commit of the log (G8, docs/decisions/0197).
+    contributions.extend(history::contributions());
     // The pages on GitLab and GitHub (G31, docs/decisions/0199).
     contributions.extend(hosting::contributions());
     // The window Push Commits (G24, docs/decisions/0199).
@@ -355,6 +362,8 @@ pub struct Git {
     jira: Arc<jira::Jira>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
+    /// The thread that reads the history of a file (G15).
+    file_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
     search: Worker,
 }
@@ -957,6 +966,9 @@ impl SettingsHandler for Git {
                     return self.want(Wanted::DISCOVER);
                 }
             }
+            if key == log::issues::SETTING {
+                self.issues_changed();
+            }
             Ok(())
         })
     }
@@ -1114,12 +1126,14 @@ mod tests {
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
-        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
+        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24). Of the log
+        // on two kinds of systems too: the field of the filters (G44), Compare Versions (G10), Edit Commit Message with two
+        // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15).
         // The search, Refresh and the mark of a viewed file of the merge requests on two kinds of systems (G27, G28).
         // Open Task and Switch Task (R33).
         // Compare Files and the paste into a blank difference on two kinds of systems (U19). The list of the branches on
         // macOS too (G1).
-        assert_eq!(bound, 91);
+        assert_eq!(bound, 107);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

@@ -857,6 +857,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     ("editor.font-family", "the font of the editor (UI-15)"),
     (
+        "git.issue-links",
+        "the pages of the tasks that the messages of commits name (G13)",
+    ),
+    (
         "editor.inlay-hints-except",
         "the functions whose arguments have no names (N30)",
     ),

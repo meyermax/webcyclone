@@ -984,6 +984,112 @@ pub const CLOSED: &[Closed] = &[
         CHOOSE,
         "git.branch-file-diff with `branch` and `path`",
     ),
+    // A commit of the log (G8, docs/decisions/0197): the actions that ask a person.
+    asks(
+        "git.log-new-branch",
+        TYPE,
+        "git.create-branch with `text`, the name, and `from`, the commit",
+    ),
+    asks(
+        "git.log-new-tag",
+        TYPE,
+        "git.create-tag with `text`, the name, and `commit`",
+    ),
+    asks(
+        "git.log-push-up-to-here",
+        "asks the person to confirm that a part of the branch is pushed",
+        ASK,
+    ),
+    asks(
+        "git.log-rebase-onto",
+        "asks the person to confirm that the commits of the branch are made anew",
+        ASK,
+    ),
+    asks(
+        "git.log-reset-to-here",
+        CHOOSE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.reset-head",
+        TYPE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.choose-reset",
+        CHOOSE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.reset-hard",
+        "asks the person to confirm that the changes of files are thrown away",
+        ASK,
+    ),
+    // The lists of the files that differ (G10, docs/decisions/0197).
+    asks(
+        "git.log-compare-versions",
+        CHOOSE,
+        "git.versions-diff with `old`, `new` and `path`",
+    ),
+    asks(
+        "git.log-compare-local",
+        CHOOSE,
+        "git.branch-file-diff with `branch`, the commit, and `path`",
+    ),
+    // A file of a commit goes back into the working tree (G14).
+    asks(
+        "git.log-file-get",
+        "asks the person to confirm that the changes of the file are thrown away",
+        "git restore --source=<commit> --worktree -- <path> in your own terminal",
+    ),
+    // Commits made anew (G11, G12, docs/decisions/0197).
+    asks(
+        "git.log-edit-message",
+        TYPE,
+        "git commit --amend or git rebase --interactive in your own terminal",
+    ),
+    asks(
+        "git.log-squash",
+        TYPE,
+        "git rebase --interactive in your own terminal",
+    ),
+    asks(
+        "git.log-drop",
+        "asks the person to confirm that commits leave the branch",
+        ASK,
+    ),
+    asks(
+        "git.log-rebase-interactively",
+        CHOOSE,
+        "git rebase --interactive in your own terminal",
+    ),
+    // What the log looks like (G45, docs/decisions/0197).
+    asks(
+        "git.log-view-options",
+        CHOOSE,
+        "git log in your own terminal: the look of the window is the person's",
+    ),
+    // The fields of the filters of the log and Go to Hash/Branch/Tag (G44, docs/decisions/0197).
+    asks(
+        "git.log-select-branches",
+        TYPE,
+        "git.log-branches-typed with `text`, such as main, -topic, a..b",
+    ),
+    asks(
+        "git.log-select-users",
+        TYPE,
+        "git.log-authors-typed with `text`, the names with commas between them",
+    ),
+    asks(
+        "git.log-select-paths",
+        TYPE,
+        "git.log-paths-typed with `text`, the paths with commas between them",
+    ),
+    asks(
+        "git.log-go-to",
+        TYPE,
+        "git.log-go-to-revision with `text`: a hash, a branch, a tag",
+    ),
     // One file of the window Project is compared with another one (U19, docs/decisions/0193).
     asks(
         "git.compare-selected",

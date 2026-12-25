@@ -8,8 +8,11 @@
 //! | [`DiffKey::for_commit`] | the window Commit | the files of the window, in its order with every folder open: by name in the list, under their directories in the tree (UI-27) |
 //! | [`DiffKey::in_commit`] of an entry of the stash | the tab Shelf of the window Commit | the files of the entry, as the shelf lists them, its untracked files too (UI-27) |
 //! | [`DiffKey::in_commit`] | the files of a commit of the log | the files of the commit, by their paths |
+//! | [`DiffKey::of_several`] | the files of several commits of the log (G10) | the files as the log had them then |
+//! | [`DiffKey::of_versions`] | Compare Versions of the log (G10) | the files that differ in the two commits |
 //! | [`DiffKey::against_working`] | Show Diff with Working Tree of the tree of the branches | the files that differ, as `git diff` names them |
 //! | [`DiffKey::between`] | a merge request | its files, or the ones of its commit, as its page shows them (G28) |
+//! | [`DiffKey::before_against_working`], [`DiffKey::at`] | a file of a commit of the log (G14) | none |
 //! | [`DiffKey::working`], [`DiffKey::staged`] | Show Diff of an editor, of the window Project | none: one file |
 
 use std::collections::BTreeSet;
@@ -59,6 +62,13 @@ impl Git {
         if key.for_commit {
             return Some(commit_window_files(&self.commit));
         }
+        // Several commits of the log: a file may be of one of them, and the list is of all.
+        if let Some(files) = self.log.compared_with(key) {
+            return Some(files);
+        }
+        if key.is_one() {
+            return None;
+        }
         match (&key.old, &key.new) {
             (Revision::ParentOf(parent), Revision::Commit(id)) if parent == id => {
                 // A file of an entry of the stash, from the tab Shelf: the files of the entry (UI-27).
@@ -67,7 +77,16 @@ impl Git {
                 }
                 self.files_of_commit(id).await
             }
-            (Revision::Commit(_), Revision::Commit(_)) => self.reviews.files_of(key),
+            (Revision::Commit(old), Revision::Commit(new)) => {
+                // The files of a merge request are the ones its page has; its commits may be on the server only (G28).
+                if let Some(keys) = self.reviews.files_of(key) {
+                    return Some(keys);
+                }
+                let files = self.files_between(old, new).await.ok()?.into_iter();
+                let keys =
+                    files.map(|file| DiffKey::of_versions(old, new, file.path, file.old_path));
+                Some(keys.collect())
+            }
             (Revision::Commit(id), Revision::WorkingTree) => {
                 let files = self.files_differing_from(id).await.ok()?;
                 let keys = files

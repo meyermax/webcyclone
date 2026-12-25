@@ -524,7 +524,7 @@ fn git4_git7_merge_and_rebase_and_their_conflicts() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.failed.unstaged-changes: There are uncommitted changes: a rebase needs them committed or stashed first"
+        "git.failed.unstaged-changes: There are uncommitted changes: git needs them committed or stashed first"
     );
 }
 

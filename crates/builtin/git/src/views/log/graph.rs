@@ -59,31 +59,34 @@ struct Line {
     from: [f32; 2],
     to: [f32; 2],
     color: u16,
+    dashed: bool,
 }
 
 /// The lines of a row, the lanes that pass it first, and where its commit is with its color.
 fn lines(graph: &Graph, row: usize) -> (Vec<Line>, [f32; 2], u16) {
     let middle = COMMIT_ROW / 2.;
-    let passing = graph.through(row);
-    let passing = passing.filter(|(lane, _)| *lane < MAX_COLUMNS);
+    let passing = graph.passing(row);
+    let passing = passing.filter(|lane| lane.column < MAX_COLUMNS);
     let mut lines: Vec<Line> = passing
-        .map(|(lane, color)| Line {
-            from: [middle_of(lane), 0.],
-            to: [middle_of(lane), COMMIT_ROW],
-            color,
+        .map(|lane| Line {
+            from: [middle_of(lane.column), 0.],
+            to: [middle_of(lane.column), COMMIT_ROW],
+            color: lane.color,
+            dashed: lane.dashed,
         })
         .collect();
     let edges = graph.edges(row).iter();
     let edges = edges.filter(|edge| edge.from < MAX_COLUMNS && edge.to < MAX_COLUMNS);
     lines.extend(edges.map(|edge| {
         let (top, bottom) = match edge.kind {
-            EdgeKind::Into => (0., middle),
+            EdgeKind::Into | EdgeKind::Join => (0., middle),
             EdgeKind::Out => (middle, COMMIT_ROW),
         };
         Line {
             from: [middle_of(edge.from), top],
             to: [middle_of(edge.to), bottom],
             color: edge.color,
+            dashed: edge.dashed,
         }
     }));
     let node = graph.rows[row];
@@ -101,6 +104,12 @@ fn shape(graph: &Graph, row: usize, colors: &Colors) -> Shape {
     let of = |color: u16| color_of(colors, color);
     let mut shape = Shape::with_capacity(lines.len() + 1);
     for line in &lines {
+        if line.dashed {
+            for (from, to) in dashes(line) {
+                shape = shape.line(from, to, LINE, LineCap::Butt, of(line.color));
+            }
+            continue;
+        }
         let [left, top] = line.from;
         shape = match left == line.to[0] {
             // A lane goes on in the row below: its ends are exact.
@@ -115,10 +124,52 @@ fn shape(graph: &Graph, row: usize, colors: &Colors) -> Shape {
     shape.rounded_rect(dot, RADIUS, of(color))
 }
 
+/// How long a dash is with the gap after it, about, and how much of it the dash has.
+const DASH: f32 = 5.5;
+const OF_DASH: f32 = 0.55;
+
+/// The dashes of a line: a whole number of them, so that the ones of the row below go on alike.
+fn dashes(line: &Line) -> Vec<([f32; 2], [f32; 2])> {
+    let ([x, y], [to_x, to_y]) = (line.from, line.to);
+    let length = (to_x - x).hypot(to_y - y);
+    let count = (length / DASH).round().max(1.);
+    let at = |part: f32| {
+        let part = part / count;
+        [x + (to_x - x) * part, y + (to_y - y) * part]
+    };
+    let dashes = (0..count as usize).map(|index| index as f32);
+    dashes
+        .map(|index| (at(index), at(index + OF_DASH)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::log::graph::Layout;
+
+    /// G45, GT-78: a dashed line begins at its start, does not leave it, and has gaps.
+    #[test]
+    fn g45_the_dashes_of_a_line() {
+        let line = Line {
+            from: [10., 0.],
+            to: [10., COMMIT_ROW],
+            color: 0,
+            dashed: true,
+        };
+        let dashes = dashes(&line);
+        assert_eq!(dashes.len(), 4);
+        assert_eq!(dashes[0].0, [10., 0.]);
+        assert!(
+            dashes
+                .iter()
+                .all(|(from, to)| from[0] == 10. && to[0] == 10.)
+        );
+        for pair in dashes.windows(2) {
+            assert!(pair[0].1[1] < pair[1].0[1], "a gap: {pair:?}");
+        }
+        assert!(dashes[3].1[1] < COMMIT_ROW);
+    }
 
     fn graph(commits: &[(u32, &[u32])]) -> Graph {
         let mut layout = Layout::default();
@@ -136,6 +187,7 @@ mod tests {
             from: at(from),
             to: at(to),
             color,
+            dashed: false,
         }
     }
 

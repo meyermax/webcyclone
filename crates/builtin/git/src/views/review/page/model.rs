@@ -645,9 +645,9 @@ impl Model {
     fn show_the_files(&mut self, source: &dyn ReviewSource) {
         let selected = self.selected_path();
         let files = self.all_files().iter();
-        let changed: Vec<ChangedFile> = files.map(|file| file.changed.clone()).collect();
+        let paths: Vec<&str> = files.map(|file| file.changed.path.as_str()).collect();
         // The page says how many files there are above them: the row of the root would say it again.
-        self.tree = tree_of(&changed).into_iter().skip(1).collect();
+        self.tree = tree_of(&paths).into_iter().skip(1).collect();
         for row in &mut self.tree {
             row.depth -= 1;
         }
