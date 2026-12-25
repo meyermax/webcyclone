@@ -22,6 +22,7 @@ use crate::{
     Git, Wanted,
     commit::{Change, Kind},
     operations::{Operation, Told},
+    roots::is_in,
     run::{Access, GitRun},
 };
 
@@ -75,12 +76,6 @@ pub(crate) struct Waiting {
 struct Found {
     new: BTreeMap<String, String>,
     deleted: BTreeMap<String, String>,
-}
-
-/// Whether a path is this one or is in this directory.
-fn is_in(path: &str, directory: &str) -> bool {
-    let rest = path.strip_prefix(directory.trim_end_matches('/'));
-    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The path of a file in the repository, from the change that has it: a directory without a file in git is one change.

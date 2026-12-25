@@ -191,7 +191,11 @@ impl Git {
         commit: Option<String>,
         is_copied: bool,
     ) -> Result<(), ApiError> {
-        let Some((opened, root)) = self.known_repository().await else {
+        let known = match commit.is_some() {
+            true => self.known_repository().await,
+            false => self.known_repository_of(&path).await,
+        };
+        let Some((opened, root)) = known else {
             return self.say(NO_REPOSITORY);
         };
         let subject = match commit {

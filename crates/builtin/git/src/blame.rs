@@ -51,7 +51,7 @@ fn problem(path: &str, code: &str, message: &str, fix: &str) -> ApiError {
 impl Git {
     /// The annotations of the lines of a file of the project, as HEAD has it.
     pub(crate) async fn blame(&self, path: &str) -> Result<Vec<Annotation>, ApiError> {
-        let Some((opened, root)) = self.known_repository().await else {
+        let Some((opened, root)) = self.known_repository_of(path).await else {
             return Err(problem(
                 path,
                 "git.no-repository",
@@ -67,6 +67,7 @@ impl Git {
                 "annotate a file of the repository",
             ));
         };
+        let target = opened.target();
         let looking = in_repository.clone();
         let read = self
             .read
@@ -121,14 +122,6 @@ impl Git {
                 ));
             }
         }
-        let Some(target) = self.target() else {
-            return Err(problem(
-                path,
-                "git.no-repository",
-                "the repository is gone",
-                "try again",
-            ));
-        };
         let run = GitRun::new(
             Access::Read,
             ["blame", "--porcelain", "HEAD", "--", in_repository.as_str()],

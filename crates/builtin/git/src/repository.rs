@@ -2,13 +2,15 @@
 //! snapshot for the steps that come next — the branch, its upstream, how far ahead and behind, what is in
 //! progress.
 //!
-//! One repository a project (docs/decisions/0049): the one of the root of the project or of a directory
-//! above it, also a linked `git worktree` and a submodule as a repository of its own. Repositories and
-//! submodules inside the project are a later stage.
+//! The repository of the root of the project or of a directory above it, also a linked `git worktree` and a
+//! submodule as a repository of its own (docs/decisions/0049). The ones inside of the project are found by
+//! `roots.rs` (G51) and opened here as well.
 
 use std::path::{Path, PathBuf};
 
 use gix::bstr::ByteSlice;
+
+use crate::run::Target;
 
 /// What went wrong while reading: the text of `gix`, for the place of an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,11 +65,16 @@ pub fn reading(trusted: bool) -> Reading {
 /// (`diff.<name>.command`, `textconv`). Nothing else that `gix` reads runs a program: it is built without
 /// `fsmonitor`, credentials and the network, and runs no hooks.
 pub(crate) fn open(root: &Path, trusted: bool) -> Read<Opened> {
+    open_at(root, root, trusted)
+}
+
+/// Opens the repository of the directory `place` for the project at `root`, as [`open`] does.
+pub(crate) fn open_at(place: &Path, root: &Path, trusted: bool) -> Read<Opened> {
     if reading(trusted) == Reading::Nothing {
         return Err(ReadError("the project is not trusted".into()));
     }
     let repository = gix::ThreadSafeRepository::discover_opts(
-        root,
+        place,
         gix::discover::upwards::Options::default(),
         |mut options, _trust| {
             options.permissions.config.git_binary = false;
@@ -174,6 +181,19 @@ pub struct Opened {
     pub(crate) reading: Reading,
 }
 
+impl Opened {
+    /// Where the runs of `git` for this repository go.
+    pub(crate) fn target(&self) -> Target {
+        Target {
+            directory: self.location.workdir.clone(),
+            repository: self.location.common_dir.clone(),
+            filters: self.filters.clone(),
+            differs: self.differs.clone(),
+            unnamed_programs: self.unnamed_programs,
+        }
+    }
+}
+
 /// Where the repository is, all without symbolic links.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Location {
@@ -186,8 +206,12 @@ pub struct Location {
     /// `git worktree`.
     pub common_dir: PathBuf,
     pub kind: Kind,
-    /// Where the project is in the working tree, `/` between the names; empty when it is its root.
+    /// Where the project is in the working tree, `/` between the names; empty when it is its root, and for a
+    /// repository inside of the project.
     pub prefix: String,
+    /// Where the working tree is in the project, for a repository inside of it (G51); empty for the one the
+    /// root of the project is in.
+    pub inside: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,14 +231,20 @@ impl Location {
             .workdir()
             .ok_or_else(|| ReadError("the repository has no working tree".into()))?;
         let workdir = real(workdir)?;
-        let prefix = root.strip_prefix(&workdir).map_err(|_| {
-            ReadError(format!(
-                "the project {} is not in the working tree {}",
-                root.display(),
-                workdir.display()
-            ))
-        })?;
-        let prefix = names(prefix).ok_or_else(|| ReadError("a name that is not Unicode".into()))?;
+        let (prefix, inside) = match (root.strip_prefix(&workdir), workdir.strip_prefix(root)) {
+            (Ok(prefix), _) => (names(prefix), Some(String::new())),
+            (Err(_), Ok(inside)) => (Some(String::new()), names(inside)),
+            (Err(_), Err(_)) => {
+                return Err(ReadError(format!(
+                    "the project {} is not in the working tree {}",
+                    root.display(),
+                    workdir.display()
+                )));
+            }
+        };
+        let not_unicode = || ReadError("a name that is not Unicode".into());
+        let prefix = prefix.ok_or_else(not_unicode)?;
+        let inside = inside.ok_or_else(not_unicode)?;
         let kind = match repository.kind() {
             gix::repository::Kind::LinkedWorkTree => Kind::LinkedWorktree,
             gix::repository::Kind::Submodule => Kind::Submodule,
@@ -226,6 +256,7 @@ impl Location {
             workdir,
             kind,
             prefix,
+            inside,
         })
     }
 
@@ -243,15 +274,16 @@ impl Location {
     /// absolute. `None` when it is not in the working tree.
     pub(crate) fn in_repository(&self, path: &str, root: &Path) -> Option<String> {
         let path = Path::new(path);
-        let relative = match path.is_absolute() {
-            true => path.strip_prefix(&self.workdir).ok()?.to_owned(),
-            false => root.strip_prefix(&self.workdir).ok()?.join(path),
-        };
-        names(&relative).filter(|path| !path.is_empty())
+        // An absolute path stays as it is.
+        let path = root.join(path);
+        names(path.strip_prefix(&self.workdir).ok()?).filter(|path| !path.is_empty())
     }
 
     /// The path of the project of a path of the repository; `None` when it is outside of the project.
     pub(crate) fn in_project(&self, path: &str) -> Option<String> {
+        if !self.inside.is_empty() {
+            return Some(format!("{}/{path}", self.inside));
+        }
         if self.prefix.is_empty() {
             return Some(path.to_owned());
         }
@@ -410,7 +442,23 @@ mod tests {
             common_dir: format!("{workdir}/.git").into(),
             kind: Kind::Main,
             prefix: prefix.into(),
+            inside: String::new(),
         }
+    }
+
+    /// G51: a repository inside of the project has the paths of the project below its directory, and no others.
+    #[test]
+    fn g51_the_paths_of_a_repository_inside_of_the_project() {
+        let project = Path::new("/w");
+        let library = Location {
+            inside: "libs/ui".into(),
+            ..location("/w/libs/ui", "")
+        };
+        let of = |path: &str| library.in_repository(path, project);
+        assert_eq!(of("libs/ui/src/a.ts"), Some("src/a.ts".into()));
+        assert_eq!(of("/w/libs/ui/src/a.ts"), Some("src/a.ts".into()));
+        assert_eq!((of("libs/ui"), of("libs/uikit/a.ts"), of("a.ts")), (None, None, None));
+        assert_eq!(library.in_project("src/a.ts"), Some("libs/ui/src/a.ts".into()));
     }
 
     /// GIT-1: the paths of the project and of the repository, when the project is the root of the working tree

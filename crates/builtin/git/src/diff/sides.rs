@@ -161,7 +161,12 @@ impl Git {
             Revision::Text => return self.with_a_text(key).await,
             _ => {}
         }
-        let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
+        // A commit is one of the repository the window works with; a file has its own (G51).
+        let known = match key.is_working() {
+            true => self.known_repository_of(&key.path).await,
+            false => self.known_repository().await,
+        };
+        let (opened, root) = known.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {
             true => opened.location.in_repository(&key.path, &root),
             false => Some(key.path.clone()),

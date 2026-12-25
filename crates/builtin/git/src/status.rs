@@ -22,7 +22,8 @@ use webcyclone_plugin_api::vcs::{FileState, FileStatus};
 
 use crate::{
     commit::{Change as Changed, Kind},
-    repository::{Location, Read, ReadError, Reading},
+    repository::{Location, Opened, Read, ReadError, Reading},
+    roots,
 };
 
 /// How many threads of its own the status of `gix` takes for the files that changed on the disk, besides the
@@ -114,20 +115,93 @@ impl Columns {
     }
 }
 
+/// What each file is, by its path in the repository, and where the renamed ones come from.
+type Walked = (BTreeMap<String, Columns>, BTreeMap<String, String>);
+
 /// The statuses of the files of the project, sorted by path; `None` when `stop` was set meanwhile: `gix` gives
 /// what it had by then without an error, which is not every file (`docs/plans/stage-3/report-step-1-git.md`).
+/// `inner` are the directories of the repositories inside of this one that the plugin reads by themselves (G51): their
+/// files are not of this repository, and this one says nothing of them.
 pub(crate) fn statuses(
-    opened: &crate::repository::Opened,
+    opened: &Opened,
     stop: &Arc<AtomicBool>,
+    inner: &[String],
 ) -> Read<Option<Statuses>> {
-    let repository = opened.repository.to_thread_local();
     let location = &opened.location;
+    // Only the project, when it is a directory of the working tree.
+    let patterns = match location.prefix.is_empty() {
+        true => Vec::new(),
+        false => vec![location.prefix.clone()],
+    };
+    let read_inside = !inner.is_empty();
+    let walked = walk(opened, stop, UntrackedFiles::Collapsed, patterns, read_inside)?;
+    let Some((mut columns, renames)) = walked else {
+        return Ok(None);
+    };
+    let holds_one = |(path, columns): &(&String, &Columns)| {
+        let path = path.trim_end_matches('/');
+        (columns.untracked || columns.ignored) && inner.iter().any(|it| roots::is_in(it, path))
+    };
+    let holding = columns.iter().filter(holds_one);
+    let holding: Vec<(String, bool)> = holding
+        .map(|(path, columns)| (path.clone(), columns.untracked))
+        .collect();
+    for (path, is_untracked) in holding {
+        columns.remove(&path);
+        let directory = path.trim_end_matches('/').to_owned();
+        if inner.contains(&directory) {
+            continue;
+        }
+        // The rest of the directory, which has no one status any more.
+        if !is_untracked {
+            let around = roots::around(&location.workdir, &directory, inner);
+            columns.extend(around.into_iter().map(|(path, directory)| {
+                let ignored = Columns {
+                    ignored: true,
+                    directory,
+                    ..Columns::default()
+                };
+                (path, ignored)
+            }));
+            continue;
+        }
+        let pattern = vec![format!(":(literal){directory}")];
+        let walked = walk(opened, stop, UntrackedFiles::Files, pattern, read_inside)?;
+        let Some((files, _)) = walked else {
+            return Ok(None);
+        };
+        let is_ours = |path: &String| !inner.iter().any(|it| roots::is_in(path, it));
+        columns.extend(files.into_iter().filter(|(path, _)| is_ours(path)));
+    }
+    let changes = changes(location, &columns, &renames);
+    // Another commit of a submodule is a change of this repository. As a status it would be the one of every file of the
+    // submodule, which has its own.
+    columns.retain(|path, _| !inner.iter().any(|it| it == path.trim_end_matches('/')));
+    Ok(Some(Statuses {
+        files: in_project(location, columns),
+        changes,
+        names: crate::names::Names::of(&opened.repository.to_thread_local()),
+    }))
+}
+
+/// One walk of `gix status` over what the patterns name; `None` when `stop` was set.
+fn walk(
+    opened: &Opened,
+    stop: &Arc<AtomicBool>,
+    untracked: UntrackedFiles,
+    patterns: Vec<String>,
+    read_inside: bool,
+) -> Read<Option<Walked>> {
+    let repository = opened.repository.to_thread_local();
     let mut columns: BTreeMap<String, Columns> = BTreeMap::new();
     let mut renames: BTreeMap<String, String> = BTreeMap::new();
     let submodules = match opened.reading {
-        Reading::Everything => gix::status::Submodule::AsConfigured { check_dirty: true },
-        // The status of a submodule runs the filters of its own configuration: only its commit then.
-        Reading::WithoutPrograms | Reading::Nothing => gix::status::Submodule::Given {
+        Reading::Everything if !read_inside => {
+            gix::status::Submodule::AsConfigured { check_dirty: true }
+        }
+        // The status of a submodule runs the filters of its own configuration: only its commit then. And only its commit
+        // when its files are read by themselves.
+        _ => gix::status::Submodule::Given {
             ignore: gix::submodule::config::Ignore::Dirty,
             check_dirty: false,
         },
@@ -135,7 +209,7 @@ pub(crate) fn statuses(
     let platform = repository
         .status(gix::progress::Discard)
         .map_err(ReadError::of)?
-        .untracked_files(UntrackedFiles::Collapsed)
+        .untracked_files(untracked)
         .index_worktree_submodules(submodules)
         .index_worktree_options_mut(|options| options.thread_limit = Some(THREADS))
         .tree_index_track_renames(gix::status::tree_index::TrackRenames::AsConfigured)
@@ -143,11 +217,7 @@ pub(crate) fn statuses(
             options.emit_ignored(Some(gix::dir::walk::EmissionMode::CollapseDirectory))
         })
         .should_interrupt_owned(stop.clone());
-    // Only the project, when it is a directory of the working tree.
-    let patterns = match location.prefix.is_empty() {
-        true => Vec::new(),
-        false => vec![location.prefix.clone().into()],
-    };
+    let patterns: Vec<gix::bstr::BString> = patterns.into_iter().map(Into::into).collect();
     let items = platform.into_iter(patterns).map_err(ReadError::of)?;
     for item in items {
         if stop.load(Ordering::SeqCst) {
@@ -160,15 +230,10 @@ pub(crate) fn statuses(
         };
         take(&mut columns, &mut renames, item);
     }
-    if stop.load(Ordering::SeqCst) {
-        return Ok(None);
+    match stop.load(Ordering::SeqCst) {
+        true => Ok(None),
+        false => Ok(Some((columns, renames))),
     }
-    let changes = changes(location, &columns, &renames);
-    Ok(Some(Statuses {
-        files: in_project(location, columns),
-        changes,
-        names: crate::names::Names::of(&repository),
-    }))
 }
 
 /// The changes of the files of the project for the window Commit, by path.
@@ -357,6 +422,7 @@ mod tests {
             common_dir: "/w/.git".into(),
             kind: crate::repository::Kind::Main,
             prefix: "app".into(),
+            inside: String::new(),
         };
         let mut columns = BTreeMap::new();
         let ignored = Columns {

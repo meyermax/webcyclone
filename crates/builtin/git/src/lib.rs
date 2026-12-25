@@ -90,6 +90,8 @@ pub mod remotes;
 pub mod repair;
 pub mod report;
 pub mod repository;
+/// The repositories inside of the project (G51).
+mod roots;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
 pub mod shelf;
@@ -304,6 +306,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(signatures::contributions());
     contributions.extend(new_files::contributions());
     contributions.extend(update::contributions());
+    contributions.extend(roots::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -356,7 +359,10 @@ struct State {
     is_refreshing: bool,
     /// The real root of the project, once the task asked for it.
     root: Option<PathBuf>,
+    /// The repository the window works with: its branch, its log, its changes.
     repository: Option<Arc<Opened>>,
+    /// Every repository of the project: the one of its root first, then the ones inside by their paths (G51).
+    roots: Vec<Arc<Opened>>,
     snapshot: Option<Snapshot>,
     /// The flag of the status that runs: a newer one sets it.
     status_stop: Option<Arc<AtomicBool>>,
@@ -389,6 +395,7 @@ impl Default for State {
             is_refreshing: true,
             root: None,
             repository: None,
+            roots: Vec::new(),
             snapshot: None,
             status_stop: None,
             stopped_in_a_row: 0,
@@ -465,13 +472,7 @@ impl Git {
     /// Where the runs of `git` for the repository of the project go.
     pub fn target(&self) -> Option<Target> {
         let state = self.state();
-        state.repository.as_ref().map(|opened| Target {
-            directory: opened.location.workdir.clone(),
-            repository: opened.location.common_dir.clone(),
-            filters: opened.filters.clone(),
-            differs: opened.differs.clone(),
-            unnamed_programs: opened.unnamed_programs,
-        })
+        state.repository.as_ref().map(|opened| opened.target())
     }
 
     /// The queue of the runs of the system `git`.
@@ -568,32 +569,50 @@ impl Git {
         }
     }
 
-    /// Finds the repository of the project and opens it for the trust the project has now.
+    /// Finds the repositories of the project and opens them for the trust the project has now.
     async fn discover(&self) {
         let root = PathBuf::from(self.host.project.root().await);
         let trusted = self.host.project.is_trusted();
         self.state().root = Some(root.clone());
-        // A few `stat` calls, here: a project without a repository starts no thread (docs/decisions/0053).
-        if !repository::is_there_one(&root) {
+        // A few `stat` calls, here (docs/decisions/0053).
+        let is_there_one = repository::is_there_one(&root);
+        let looks_inside = self.looks_inside();
+        if !is_there_one && !looks_inside {
             return self.forget_repository(&root);
         }
         let opening = root.clone();
-        let opened = self
-            .read
-            .run(move |_| repository::open(&opening, trusted))
-            .await;
-        let opened = match opened {
-            Ok(Ok(opened)) => Arc::new(opened),
-            Ok(Err(error)) => {
-                self.state().last_error = Some(error.0);
-                return self.forget_repository(&root);
-            }
-            Err(worker::Gone) => {
-                self.state().last_error = Some("reading the repository panicked".into());
-                return self.forget_repository(&root);
-            }
+        let read = self.read.run(move |_| {
+            let main = is_there_one.then(|| repository::open(&opening, trusted));
+            let opened = main.as_ref().and_then(|main| main.as_ref().ok());
+            let inside = match looks_inside {
+                true => roots::inside(&opening, trusted, opened),
+                false => Vec::new(),
+            };
+            (main, inside)
+        });
+        let Ok((main, inside)) = read.await else {
+            self.state().last_error = Some("reading the repository panicked".into());
+            return self.forget_repository(&root);
         };
-        self.watch(opened.location.watched());
+        let main = match main {
+            Some(Ok(opened)) => Some(Arc::new(opened)),
+            Some(Err(error)) => {
+                self.state().last_error = Some(error.0);
+                None
+            }
+            None => None,
+        };
+        let mut watched = Vec::new();
+        if main.is_none() {
+            // For a repository of the root to come.
+            watched.push(root.join(".git").to_string_lossy().into_owned());
+        }
+        let roots: Vec<Arc<Opened>> = main.into_iter().chain(inside).collect();
+        let Some(opened) = roots.first().cloned() else {
+            return self.forget_repository(&root);
+        };
+        watched.extend(roots.iter().flat_map(|opened| opened.location.watched()));
+        self.watch(watched);
         // A commit of the window cut before it set the index (review C, finding 1): set it now.
         let reading = opened.clone();
         let marked = self
@@ -605,6 +624,7 @@ impl Git {
         {
             let mut state = self.state();
             state.repository = Some(opened);
+            state.roots = roots;
             state.wanted = state.wanted.with(Wanted::SNAPSHOT).with(Wanted::STATUSES);
         }
         // Another repository, or the filters of another trust: every base may be another one.
@@ -624,6 +644,7 @@ impl Git {
         let (had_repository, had_statuses) = {
             let mut state = self.state();
             state.snapshot = None;
+            state.roots.clear();
             let had = state.repository.take().is_some();
             (had, std::mem::take(&mut state.has_statuses))
         };
@@ -698,12 +719,18 @@ impl Git {
     }
 
     async fn read_statuses(&self) {
-        let Some(opened) = self.state().repository.clone() else {
-            return;
+        let (current, roots, root) = {
+            let state = self.state();
+            let (Some(current), Some(root)) = (state.repository.clone(), state.root.clone()) else {
+                return;
+            };
+            (current, state.roots.clone(), root)
         };
+        let first = current.clone();
         let pending = self.status.run(move |stop| {
             let began = std::time::Instant::now();
-            (status::statuses(&opened, stop), began.elapsed())
+            let read = roots::statuses(&roots, &first, &root, stop);
+            (read, began.elapsed())
         });
         let stop = pending.stop_flag();
         self.state().status_stop = Some(stop.clone());
@@ -724,7 +751,7 @@ impl Git {
             match read {
                 Ok(Ok(Some(statuses))) => {
                     state.stopped_in_a_row = 0;
-                    state.has_statuses = !statuses.files.is_empty();
+                    state.has_statuses = statuses.iter().any(|(_, it)| !it.files.is_empty());
                     statuses
                 }
                 // Stopped by a newer one, which comes in the next round.
@@ -740,11 +767,19 @@ impl Git {
                 }
             }
         };
-        let statuses = self.names_of_the_disk(statuses).await;
-        self.set_statuses(statuses.files);
-        self.look_at_the_files(&statuses.changes);
+        let (mut files, mut changes) = (Vec::new(), Vec::new());
+        for (opened, statuses) in statuses {
+            let statuses = self.names_of_the_disk(statuses).await;
+            files.extend(statuses.files);
+            if Arc::ptr_eq(&opened, &current) {
+                changes = statuses.changes;
+            }
+        }
+        files.sort_by(|one, other| one.path.cmp(&other.path));
+        self.set_statuses(files);
+        self.look_at_the_files(&changes);
         // The same walk for the window Commit (step 6).
-        self.commit.set_changes(statuses.changes);
+        self.commit.set_changes(changes);
     }
 
     /// The paths of the project of a status with the names of the disk, which the tree and the tabs have
@@ -757,9 +792,6 @@ impl Git {
         for change in &mut statuses.changes {
             change.in_project = disk.name(&change.in_project).await;
         }
-        statuses
-            .files
-            .sort_by(|one, other| one.path.cmp(&other.path));
         statuses
     }
 
@@ -816,19 +848,39 @@ impl Git {
 
     /// What a change in the directories of git means for the plugin.
     fn wanted_by(&self, changes: &[DirectoryChange]) -> Wanted {
-        let Some(location) = self.location() else {
-            // `git init` in the project: its `.git` appeared.
-            return Wanted::DISCOVER;
-        };
-        let git_dir = location.git_dir.to_string_lossy();
-        let common_dir = location.common_dir.to_string_lossy();
+        let current = self.location();
+        let locations = self.locations();
         let mut wanted = Wanted::default();
+        let mut has_other_bases = false;
         for change in changes {
-            let is_own = change.directory == git_dir;
-            let is_common = change.directory == common_dir;
-            for path in &change.paths {
-                wanted = wanted.with(wanted_by_path(path, is_own, is_common));
+            let mut is_known = false;
+            for location in &locations {
+                let is_own = change.directory == location.git_dir.to_string_lossy();
+                let is_common = change.directory == location.common_dir.to_string_lossy();
+                is_known |= is_own || is_common;
+                for path in &change.paths {
+                    let by_path = wanted_by_path(path, is_own, is_common);
+                    wanted = wanted.with(match Some(location) == current.as_ref() {
+                        true => by_path,
+                        // Of another repository only the files are shown (G51).
+                        false => {
+                            has_other_bases |= by_path.snapshot;
+                            Wanted {
+                                snapshot: false,
+                                statuses: by_path.statuses || by_path.snapshot,
+                                ..by_path
+                            }
+                        }
+                    });
+                }
             }
+            // `git init` in the project: its `.git` appeared.
+            if !is_known {
+                wanted = wanted.with(Wanted::DISCOVER);
+            }
+        }
+        if has_other_bases {
+            self.bases_changed();
         }
         wanted
     }
@@ -912,6 +964,8 @@ impl ProjectHandler for Git {
                 ProjectEvent::Rescan(_) => self.changes.everything(),
                 ProjectEvent::TrustChanged(_) => {}
             }
+            let names_the_submodules = matches!(&event, ProjectEvent::FilesChanged(changes)
+                if changes.iter().any(|change| change.path.ends_with(".gitmodules")));
             let wanted = match event {
                 // Opened again: with or without the programs of its configuration (SEC-2).
                 ProjectEvent::TrustChanged(_) => Wanted::DISCOVER,
@@ -921,7 +975,10 @@ impl ProjectHandler for Git {
                     if self.state().repository.is_none() {
                         return Ok(()); // nothing to read; `git init` is told by the core through `vcs`
                     }
-                    Wanted::STATUSES
+                    match names_the_submodules {
+                        true => Wanted::DISCOVER,
+                        false => Wanted::STATUSES,
+                    }
                 }
             };
             self.want(wanted)
@@ -939,6 +996,9 @@ impl SettingsHandler for Git {
                     return self.want(Wanted::DISCOVER);
                 }
             }
+            if key == roots::INSIDE {
+                return self.want(Wanted::DISCOVER);
+            }
             Ok(())
         })
     }
@@ -951,11 +1011,15 @@ impl VcsHandler for Git {
         path: String,
     ) -> BoxFuture<'_, Result<Option<FileBase>, ApiError>> {
         Box::pin(async move {
-            let (opened, root) = {
+            let known = {
                 let state = self.state();
-                (state.repository.clone(), state.root.clone())
+                let root = state.root.clone();
+                root.and_then(|root| {
+                    let opened = roots::of_path(&state.roots, &root, &path).cloned();
+                    opened.map(|opened| (opened, root))
+                })
             };
-            let (Some(opened), Some(root)) = (opened, root) else {
+            let Some((opened, root)) = known else {
                 return Ok(None); // the core asks again when the bases change
             };
             let Some(in_repository) = opened.location.in_repository(&path, &root) else {
