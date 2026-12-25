@@ -277,6 +277,16 @@ pub const CLOSED: &[Closed] = &[
         "you are connected already; ask the person if another session is needed",
     ),
     person(
+        "agent.open-claude-code",
+        "starts Claude Code, or takes the focus of the person to it",
+        "you are connected already; ask the person if another session is needed",
+    ),
+    person(
+        "agent.insert-reference",
+        "writes into the prompt of Claude Code, where a person writes",
+        "documents.list says which file and lines the person is at",
+    ),
+    person(
         "app.download-rust-compiler",
         "asks the person to allow the download of the compiler of Rust, which only a person allows",
         "ask the person to allow the download of the compiler of Rust in WebCyclone",
@@ -465,6 +475,17 @@ pub const CLOSED: &[Closed] = &[
     person(
         "terminal.new-ssh-session",
         "connects to a server with the keys of the person",
+        RUN_IT_YOURSELF,
+    ),
+    // Of the plugin that ran a program there (L10).
+    person(
+        "terminal.show-run",
+        "takes the focus of the person to a program",
+        IN_THE_TERMINAL,
+    ),
+    person(
+        "terminal.type-into-run",
+        "writes to a program that the person works with",
         RUN_IT_YOURSELF,
     ),
     // A window for a person.

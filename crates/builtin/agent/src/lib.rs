@@ -11,6 +11,10 @@
 //!   plugin are refused (`core::PERSON_ONLY_COMMANDS`, decision 6 of docs/decisions/0111). Its argument [`PROMPT`],
 //!   which the application gives when a person ports a plugin to Rust (docs/decisions/0130), is the first message of
 //!   the session: Claude Code gets it right after the folder of the session, before the arguments of the person.
+//! - [`OPEN`] (⌘Esc, and the item of the status bar) goes to the Claude Code that runs, or starts it; the same keys go
+//!   back from the terminal to the editor. [`REFERENCE`] (⌥⌘K) writes the file and the selected lines into its prompt
+//!   (L10, docs/decisions/0212). Which file the person is at goes to it by itself, by a hook of the folder of the session
+//!   (`webcyclone_control_api::hook`), unless [`SHARE_SELECTION`] is off.
 //! - The settings [`CLAUDE_PATH`] and [`CLAUDE_ARGUMENTS`] name a program and its arguments: only a person changes
 //!   them (`program`, docs/decisions/0102).
 //! - What keeps Claude Code from starting is a card with what to do: a project that is not trusted, the control API
@@ -31,21 +35,36 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     errors::ApiError,
+    keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     notifications::{Notification, NotificationAction},
     settings::Setting,
-    texts::MessageArgument,
+    status_bar::{Side, Status, StatusItem, StatusLevel},
+    texts::{Message, MessageArgument},
     values::{Value, ValueKind},
 };
 
+mod reference;
 mod watch;
 
+use reference::reference;
 use watch::{Ended, Watch};
 
 /// Starts Claude Code in a new tab of the terminal of the project.
 pub const START: &str = "agent.start-claude-code";
 /// The argument of [`START`] with the first message of the session; without it the session begins empty.
 pub const PROMPT: &str = "prompt";
+/// Goes to the Claude Code that was started last and still runs, or starts one.
+pub const OPEN: &str = "agent.open-claude-code";
+/// Writes the file in front and its selected lines into the prompt of Claude Code: `@src/auth.ts#L1-99`.
+pub const REFERENCE: &str = "agent.insert-reference";
+/// Whether Claude Code hears with each message which file the person is at and what is selected there.
+pub const SHARE_SELECTION: &str = "agent.share-selection";
+/// The button in the status bar.
+pub const BUTTON: &str = "agent.claude";
+/// The keys of the reference on macOS and elsewhere.
+const OPEN_KEYS: (&str, &str) = ("cmd-escape", "ctrl-escape");
+const REFERENCE_KEYS: (&str, &str) = ("alt-cmd-k", "ctrl-alt-k");
 /// The program of Claude Code: a name looked for in the `PATH` of the shell, or an absolute path.
 pub const CLAUDE_PATH: &str = "agent.claude-path";
 /// What the program gets after the arguments of the session.
@@ -74,6 +93,12 @@ const STARTING: &str = "agent.starting";
 /// Commands of the core the cards offer.
 const TRUST: &str = "app.trust-project";
 const OPEN_SETTINGS: &str = "ui.open-settings";
+const FOCUS_EDITOR: &str = "ui.focus-editor";
+/// Commands of the terminal, for the run with this number.
+const SHOW_RUN: &str = "terminal.show-run";
+const TYPE_INTO_RUN: &str = "terminal.type-into-run";
+const RUN: &str = "run";
+const TEXT: &str = "text";
 
 pub fn plugin(host: Host) -> Plugin {
     let agent = Arc::new(Agent {
@@ -135,7 +160,29 @@ fn contributions() -> Vec<Contribution> {
         title_key: title.into(),
         command: command.into(),
     };
-    vec![
+    let command = |id: &str, title: &str| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into()
+    };
+    let keys = |command: &str, (macos, others): (&str, &str), context: &str| {
+        let of = |keys: &str, platforms: Vec<Platform>| -> Contribution {
+            KeyBinding {
+                command: command.into(),
+                keys: keys.into(),
+                platforms,
+                context: Some(context.into()),
+            }
+            .into()
+        };
+        let others = of(others, vec![Platform::Windows, Platform::Linux]);
+        [of(macos, vec![Platform::Macos]), others]
+    };
+    let mut contributions = vec![
         // No keys by default: a person finds it in Find Action.
         Command {
             id: START.into(),
@@ -208,7 +255,37 @@ fn contributions() -> Vec<Contribution> {
             vec![action("notifications.settings", OPEN_SETTINGS)],
         ),
         card(ENDED, Severity::Warning, "notifications.ended", Vec::new()),
-    ]
+        // L10 (docs/decisions/0212).
+        command(OPEN, "commands.open"),
+        command(REFERENCE, "commands.insert-reference"),
+        Setting {
+            key: SHARE_SELECTION.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(true),
+            description_key: "settings.share-selection".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        StatusItem {
+            id: BUTTON.into(),
+            side: Side::Right,
+            order: 95,
+            initial: Some(Status {
+                text: Message::new("status.claude"),
+                tooltip: Some(Message::new("status.claude-tooltip")),
+                level: StatusLevel::Normal,
+                command: Some(OPEN.into()),
+                icon: None,
+            }),
+        }
+        .into(),
+    ];
+    contributions.extend(keys(OPEN, OPEN_KEYS, "main-window && !terminal"));
+    // From the terminal the same keys go back.
+    contributions.extend(keys(FOCUS_EDITOR, OPEN_KEYS, "terminal"));
+    contributions.extend(keys(REFERENCE, REFERENCE_KEYS, "editor && !terminal"));
+    contributions
 }
 
 struct Agent {
@@ -246,6 +323,33 @@ impl Agent {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = prompt;
         self.host.background.start(STARTING.into())
+    }
+
+    /// Goes to the Claude Code that runs, or starts one.
+    async fn open(&self) -> Result<(), ApiError> {
+        match self.watch.last() {
+            Some(run) => self.host.commands.execute(
+                SHOW_RUN.into(),
+                vec![Argument::new(RUN, Value::Integer(run.into()))],
+            ),
+            None => self.start(None).await,
+        }
+    }
+
+    /// Writes where the person is into the prompt of the Claude Code that runs. Without one it is started: what is
+    /// written before it reads the keys could be lost.
+    async fn insert_reference(&self) -> Result<(), ApiError> {
+        let Some(run) = self.watch.last() else {
+            return self.start(None).await;
+        };
+        let Some(active) = self.host.documents.active() else {
+            return Ok(());
+        };
+        let arguments = vec![
+            Argument::new(RUN, Value::Integer(run.into())),
+            Argument::new(TEXT, reference(&active.path, active.selection)),
+        ];
+        self.host.commands.execute(TYPE_INTO_RUN.into(), arguments)
     }
 
     /// Writes the folder of the session and runs Claude Code with it in a new tab: the first message of the session,
@@ -325,6 +429,8 @@ impl CommandHandler for Agent {
             });
             match command.as_str() {
                 START => self.start(prompt).await,
+                OPEN => self.open().await,
+                REFERENCE => self.insert_reference().await,
                 _ => Err(unexpected("command", &command)),
             }
         })

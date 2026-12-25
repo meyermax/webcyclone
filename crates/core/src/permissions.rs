@@ -83,7 +83,7 @@ pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 /// a file, and change whether a file may be written, so a
 /// plugin never runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095,
 /// 0111). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
+pub const PERSON_ONLY_COMMANDS: [&str; 61] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -107,6 +107,12 @@ pub const PERSON_ONLY_COMMANDS: [&str; 57] = [
     // Starts a program — Claude Code — in a tab of the terminal: an agent would start a second agent (decision 6 of
     // docs/decisions/0111).
     "agent.start-claude-code",
+    // The same when none runs, and what a person writes to it (L10, docs/decisions/0212).
+    "agent.open-claude-code",
+    "agent.insert-reference",
+    // Bring a program that another plugin ran to the front and write to it (L10).
+    "terminal.show-run",
+    "terminal.type-into-run",
     // Start a program that the caller names, and `ssh` with the keys of the person (U55, docs/decisions/0190).
     "terminal.new-shell-session",
     "terminal.new-ssh-session",

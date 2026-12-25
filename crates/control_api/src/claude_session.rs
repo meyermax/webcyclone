@@ -7,6 +7,8 @@
 //!   the pages, not a second documentation; a test checks that every method, page and code it names exists.
 //! - `docs/`: every file of the documentation for agents of this build, the bytes `docs.get` gives.
 //! - `.mcp.json`: the server [`SERVER`], the bridge of MCP of this binary for this project and agent.
+//! - `hooks/hooks.json`: with each message of the person Claude Code hears where they are in the editor ([`crate::hook`];
+//!   L10, docs/decisions/0212).
 //! - `bin/webcyclone`: the command `webcyclone` of this binary. Claude Code puts `bin/` of a plugin on the `PATH` of
 //!   its Bash, the tab gets it first in its `PATH` too.
 //!
@@ -33,7 +35,7 @@ use std::{
 use serde_json::{Map, Value, json};
 use webcyclone_core::{ErrorCode, api::errors::ApiError, writes};
 
-use crate::documentation;
+use crate::{documentation, hook};
 
 /// The name of the plugin in Claude Code: its skill is `webcyclone:plugins`, the server of MCP
 /// `plugin:webcyclone:webcyclone`, its tools `mcp__plugin_webcyclone_webcyclone__<method>`.
@@ -119,6 +121,7 @@ pub fn files(session: &Session) -> Vec<File> {
         file(".claude-plugin/plugin.json".into(), manifest(session)),
         file(format!("skills/{SKILL}/SKILL.md"), SKILL_TEXT.to_owned()),
         file(".mcp.json".into(), mcp_json(session)),
+        file("hooks/hooks.json".into(), hooks_json(session)),
         File {
             path: format!("{BIN}/{COMMAND}"),
             text: command(session),
@@ -305,6 +308,20 @@ fn mcp_json(session: &Session) -> String {
         );
     }
     pretty(&json!({ "mcpServers": { SERVER: Value::Object(server) } }))
+}
+
+/// The hooks of the session: `sh` runs them in the directory of the session.
+fn hooks_json(session: &Session) -> String {
+    let mut command = format!("\"${{CLAUDE_PLUGIN_ROOT}}/{BIN}/{COMMAND}\" ctl");
+    if !expandable(session.project) {
+        let project = quoted(&session.project.to_string_lossy());
+        command.push_str(&format!(" --project {project}"));
+    }
+    command.push_str(&format!(" hook {}", hook::USER_PROMPT));
+    let hook = json!({
+        "type": "command", "command": command, "timeout": hook::PATIENCE.as_secs(),
+    });
+    pretty(&json!({ "hooks": { "UserPromptSubmit": [{ "hooks": [hook] }] } }))
 }
 
 /// A word of `sh` that is the text as it is.

@@ -70,6 +70,13 @@ impl Watch {
         !std::mem::replace(&mut state.working, true)
     }
 
+    /// The run that started last and goes on.
+    pub fn last(&self) -> Option<u32> {
+        let state = lock(&self.state);
+        let last = state.runs.iter().max_by_key(|(_, (began, _))| *began);
+        last.map(|(run, _)| *run)
+    }
+
     /// Waits for the ends of the runs until none is left; `told` gets the ones worth a card. The task of the plugin.
     pub async fn work(&self, host: &Host, told: impl Fn(Ended)) -> Result<(), ApiError> {
         loop {
