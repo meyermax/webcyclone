@@ -36,8 +36,8 @@ pub fn after_typing<'a>(suggestion: &'a str, typed: &str) -> Option<&'a str> {
 
 /// The signs that an editor closes by itself: a suggestion stands before them.
 pub fn is_closing(rest: &str) -> bool {
-    let rest = rest.trim();
-    rest.chars().all(|letter| ")]}>;,'\"`".contains(letter))
+    let mut letters = rest.chars();
+    letters.all(|letter| letter.is_whitespace() || ")]}>;,'\"`".contains(letter))
 }
 
 /// A suggestion often has the closing signs that stand behind the caret already: they are left out at its end.

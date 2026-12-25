@@ -17,7 +17,6 @@ use webcyclone_core::{
     api::{BoxFuture, commands::Command, errors::ApiError, manifest::Contribution},
     suggestions::{IGNORE_FILES, Ignored, is_closing, next_line, next_word, without_closed},
 };
-use webcyclone_view_api::Look;
 
 use super::{
     Editor, Tab,
@@ -71,8 +70,11 @@ pub struct Asked {
 /// A service or a model that goes on with a code.
 pub trait Source: Send + Sync {
     /// The suggestions, the best one first. An error is for the person.
-    fn ask(&self, asked: Asked) -> BoxFuture<'static, Result<Vec<String>, String>>;
+    fn ask(&self, asked: Asked) -> BoxFuture<'static, Answer>;
 }
+
+/// The suggestions, or why there are none.
+type Answer = Result<Vec<String>, String>;
 
 /// Where an answer belongs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,7 +96,7 @@ struct Shown {
 #[derive(Default)]
 pub struct InWindow {
     pub source: Option<Arc<dyn Source>>,
-    questions: Option<Questions<(Of, Result<Vec<String>, String>)>>,
+    questions: Option<Questions<(Of, Answer)>>,
     asking: Option<Question>,
     /// The text changed, and when a source is asked about it.
     is_changed: bool,
@@ -194,7 +196,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn heard(editor: &mut Editor, of: Of, answer: Result<Vec<String>, String>) -> bool {
+fn heard(editor: &mut Editor, of: Of, answer: Answer) -> bool {
     let by_person = of.by_person;
     let texts = match answer {
         Ok(texts) => texts,
