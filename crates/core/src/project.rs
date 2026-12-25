@@ -243,7 +243,7 @@ mod tests {
             .map(|entry| (entry.name, entry.modified))
             .collect();
         times.sort_unstable();
-        let lost = times.remove(3);
+        let lost = times.remove(2);
         assert!(lost.0 == "lost.ts" && lost.1 > 7_000_250, "its own time");
         assert_eq!(
             times,
