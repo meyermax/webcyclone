@@ -671,6 +671,7 @@ fn r9_rn48_the_values_of_a_call() {
     type_text(&mut rt, "count + 6");
     press_keys(&mut rt, "enter");
     wait_for("the new value", || {
+        settle(&mut rt, 1);
         inspector.asked("Debugger.setVariableValue").pop()
     });
     let set = inspector.asked("Debugger.setVariableValue").pop().unwrap();
