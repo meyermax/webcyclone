@@ -139,6 +139,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.edit-description` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `bookmarks.new-list` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `bookmarks.toggle` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-row` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-0` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-1` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-2` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
