@@ -29,6 +29,9 @@ const SYMBOLS: [(&str, SymbolKind); 6] = [
     ("CartState", SymbolKind::Enum),
 ];
 
+/// A class of a library, given when the directory of the libraries is asked about, after the same names.
+const OF_A_LIBRARY: (&str, &str) = ("CartLib", "node_modules/cart/index.d.ts");
+
 struct Symbols(Host);
 
 impl SearchHandler for Symbols {
@@ -48,7 +51,17 @@ impl SearchHandler for Symbols {
                     }),
                 }
             });
-            let results = results.take(query.limit as usize).collect();
+            let mut results: Vec<_> = results.take(query.limit as usize).collect();
+            if query.options.directory.as_deref() == Some("node_modules") {
+                let mut other = results[1].clone();
+                let path = OF_A_LIBRARY.1.to_owned();
+                other.label = OF_A_LIBRARY.0.to_owned();
+                other.target = SearchTarget::Location(Location {
+                    path,
+                    range: Range::new(Position::new(0, 0), Position::new(0, 0)),
+                });
+                results.push(other);
+            }
             self.0.search.add(query.run, results).map(|_| ())
         })
     }
@@ -256,6 +269,15 @@ fn n34_nv63_a_directory_is_found_and_shown_in_the_tree() {
     assert!(rows.iter().any(|row| row.contains("cart")), "{rows:?}");
 }
 
+/// Runs a command of the palettes, as its keys do.
+fn run_here(rt: &mut Runtime<State>, command: &str) {
+    rt.update(|s, tx| {
+        let did = palettes::run(s, command, Vec::new(), tx);
+        assert!(matches!(did, webcyclone_ui::window::Done::Did(Ok(()))));
+    });
+    settle(rt, 2);
+}
+
 /// N34, NV-59: the checkbox lets the files of the libraries in, of the root and of each package, below the ones of the
 /// project; the keys of the palette pressed again take them out. The libraries are read again when their list changed.
 #[test]
@@ -296,14 +318,7 @@ fn n34_nv59_the_files_of_the_libraries_come_in_on_demand() {
         ("lodash.js", "packages/shop/node_modules/own"),
     ];
     shows(&mut rt, &all);
-    let again = |rt: &mut Runtime<State>| {
-        rt.update(|s, tx| {
-            let command = webcyclone_ui::plugin::SEARCH_EVERYWHERE;
-            let did = palettes::run(s, command, Vec::new(), tx);
-            assert!(matches!(did, webcyclone_ui::window::Done::Did(Ok(()))));
-        });
-        settle(rt, 2);
-    };
+    let again = |rt: &mut Runtime<State>| run_here(rt, webcyclone_ui::plugin::GO_TO_FILE);
     again(&mut rt);
     shows(&mut rt, &[own]);
     assert!(palettes::is_open(&rt.state, Kind::Everywhere(Tab::Files)));
@@ -325,6 +340,36 @@ fn n34_nv59_the_files_of_the_libraries_come_in_on_demand() {
     press(&mut rt, Key::Escape);
     open(&mut rt, Kind::Everywhere(Tab::Files));
     assert!(!rt.state.palettes.open.as_ref().unwrap().with_outside);
+}
+
+/// N34, NV-59: the checkbox lets the classes and the symbols of the libraries in as well, below the ones of the project,
+/// which come once also from a source that knows nothing of the libraries.
+#[test]
+fn n34_nv59_the_symbols_of_the_libraries_come_in_on_demand() {
+    let project = project();
+    let mut rt = with_symbols(&project);
+    open(&mut rt, Kind::Everywhere(Tab::Classes));
+    type_at_once(&mut rt, "cart");
+    let own = ["Cart", "CartProps", "CartId", "CartState"];
+    let all = ["Cart", "CartProps", "CartId", "CartState", OF_A_LIBRARY.0];
+    wait_until(&mut rt, "the classes", |s| palettes::labels(s) == own);
+    click(&mut rt, extras::OUTSIDE_ID);
+    wait_until(&mut rt, "the one of the library", |s| {
+        palettes::labels(s) == all
+    });
+    // The keys of the tab do the same; the ones of another tab go there and leave the libraries as they are.
+    run_here(&mut rt, webcyclone_ui::plugin::GO_TO_CLASS);
+    wait_until(&mut rt, "the classes", |s| palettes::labels(s) == own);
+    run_here(&mut rt, webcyclone_ui::plugin::GO_TO_CLASS);
+    run_here(&mut rt, webcyclone_ui::plugin::GO_TO_SYMBOL);
+    assert!(palettes::is_open(&rt.state, Kind::Everywhere(Tab::Symbols)));
+    wait_until(&mut rt, "seven symbols", |s| palettes::labels(s).len() == 7);
+    open(&mut rt, Kind::Everywhere(Tab::All));
+    wait_until(&mut rt, "the group", |s| group(s, "Classes") == all);
+    click(&mut rt, extras::OUTSIDE_ID);
+    wait_until(&mut rt, "the project alone", |s| group(s, "Classes") == own);
+    open(&mut rt, Kind::Everywhere(Tab::Actions));
+    assert!(rt.find(extras::OUTSIDE_ID).is_none());
 }
 
 /// N34, NV-60: the button hands the text over to the tool window Find, with the switches, and the palette closes.
