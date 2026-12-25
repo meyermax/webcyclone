@@ -317,6 +317,68 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
     assert!(rt.state.tool_windows.menu(LIST).is_none());
 }
 
+/// Whether the whole row is in sight in the tree.
+fn is_in_sight(rt: &Runtime<State>, row: &str) -> bool {
+    let window = crate::testing::rect(rt, &view::rows_key(TREE));
+    rt.presented(&row_key(TREE, row)).is_some_and(|(row, _)| {
+        row[1] >= window[1] - 0.5 && row[1] + row[3] <= window[1] + window[3] + 0.5
+    })
+}
+
+/// RU-4, UI-2: the window goes to the row that a key or the plugin selects, also when the rows are fresh, and when they
+/// come again in the same frame; then the person scrolls as they like.
+#[test]
+fn ru4_ui2_the_selected_row_is_scrolled_into_sight() {
+    let size = Size {
+        top: 90,
+        ..Size::default()
+    };
+    let (_project, mut rt, _log) = open(size);
+    show(&mut rt, TREE);
+    wait_until(&mut rt, "the top level", |s| {
+        s.tool_windows.rows(TREE).len() == 90
+    });
+    click(&mut rt, &row_key(TREE, "dir-0"));
+    settle(&mut rt, 2);
+    assert!(is_in_sight(&rt, "dir-0") && !is_in_sight(&rt, "dir-89"));
+    for (press, row) in [
+        (Key::End, "dir-89"),
+        (Key::Up, "dir-88"),
+        (Key::Home, "dir-0"),
+    ] {
+        key(&mut rt, press.clone());
+        settle(&mut rt, 2);
+        assert_eq!(selected(&rt).as_deref(), Some(row), "{press:?}");
+        assert!(is_in_sight(&rt, row), "{press:?}");
+    }
+    for _ in 0..45 {
+        key(&mut rt, Key::Down);
+    }
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt).as_deref(), Some("dir-45"));
+    assert!(is_in_sight(&rt, "dir-45"), "one row after another");
+
+    let windows = rt.state.project.as_ref().unwrap().host.tool_windows.clone();
+    windows.select(TREE.into(), "dir-80".into()).unwrap();
+    wait_until(&mut rt, "the row of the plugin", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("dir-80")
+    });
+    settle(&mut rt, 2);
+    assert!(is_in_sight(&rt, "dir-80"), "the rows are fresh");
+    windows.refresh(TREE.into(), None).unwrap();
+    windows.select(TREE.into(), "dir-2".into()).unwrap();
+    wait_until(&mut rt, "the other row of the plugin", |s| {
+        s.tool_windows.selected_element(TREE).as_deref() == Some("dir-2")
+    });
+    settle(&mut rt, 30);
+    assert!(is_in_sight(&rt, "dir-2"), "the rows came again");
+
+    // The wish is over: the window stays where the person scrolls it.
+    rt.update(|_, tx| tx.scroll_to_y(view::rows_key(TREE), 1_000.));
+    settle(&mut rt, 5);
+    assert!(!is_in_sight(&rt, "dir-2"));
+}
+
 /// RU-4, PL-9: a table asks for the pages around the rows in sight and draws them, a click on a sortable title sorts
 /// the rows, a check box tells the plugin, a row is selected by a click.
 #[test]
