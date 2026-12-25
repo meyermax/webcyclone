@@ -4,11 +4,15 @@
 //!   with `gix` on the thread `git.read`; nothing here asks the server.
 //! - [`PushSource`]: what the view reads through and what it gives the push to: the plugin, or a source of a test.
 //! - [`commands`]: the commands of the window, and whether Commit and Push shows it (GT-168).
+//! - [`force`]: Force Push, its question and the protected branches; [`rejected`]: what a push that the server refused
+//!   can do next (G25).
 //!
 //! The target is the one that Push had before the window (`branches::push_target`, docs/decisions/0062) until the person
 //! names another one.
 
 pub mod commands;
+pub mod force;
+pub mod rejected;
 pub(crate) mod source;
 
 use std::{collections::HashSet, sync::Arc};
@@ -58,6 +62,8 @@ pub struct Goes {
     pub may_be_upstream: bool,
     /// How many commits of the target the local branch does not have: then the server refuses the push.
     pub behind: usize,
+    /// The branch of the remote is protected: Force Push is not for it (GT-166).
+    pub is_protected: bool,
 }
 
 /// A commit that the target does not have.
@@ -130,6 +136,9 @@ pub trait PushSource: Send + Sync {
     /// Sends the commits, in the queue of the operations.
     fn push(&self, order: Order);
 
+    /// Force Push: fetches, asks what may go, then sends; the tab of `key` closes with the push.
+    fn push_by_force(&self, order: Order, key: &str);
+
     /// Closes the tab that was opened with `key`.
     fn close(&self, key: &str);
 
@@ -183,6 +192,8 @@ pub(crate) fn plan(
             is_new: there.is_none() && !target.as_configured,
             may_be_upstream: !target.as_configured && !is_upstream(repository, branch, &target),
             behind,
+            // The settings know.
+            is_protected: false,
             target,
         }),
     })

@@ -5,7 +5,7 @@
 use alacritty_terminal::term::TermMode;
 use rune::{Key, KeyEvent, Mods};
 
-use crate::{EDITOR_TAB_KEYS, KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
+use crate::{COMPLETE_KEYS, EDITOR_TAB_KEYS, KEPT_BY_THE_IDE, SPLIT_KEYS, VIEW_KEYS};
 
 /// Whether this build is for macOS: Cmd is the IDE's there, and the commands of the view have keys with Cmd.
 const MACOS: bool = cfg!(target_os = "macos");
@@ -164,6 +164,12 @@ pub fn is_for_a_split(event: &KeyEvent) -> bool {
     MACOS && SPLIT_KEYS.iter().any(|(_, keys)| matches(keys, event))
 }
 
+/// Whether a key asks for the completions of the shell ([`COMPLETE_KEYS`]).
+pub fn is_for_completions(event: &KeyEvent) -> bool {
+    let (macos, others) = COMPLETE_KEYS;
+    matches(if MACOS { macos } else { others }, event)
+}
+
 /// A key without modifiers.
 pub fn is_plain(event: &KeyEvent) -> bool {
     event.mods == Mods::NONE
@@ -205,6 +211,7 @@ fn matches(keystroke: &str, event: &KeyEvent) -> bool {
         Key::Tab => "tab".into(),
         Key::Right => "right".into(),
         Key::Left => "left".into(),
+        Key::Text(text) if text == " " => "space".into(),
         Key::Text(text) => text.to_lowercase(),
         Key::Command(c) => c.to_lowercase().collect(),
         _ => return false,

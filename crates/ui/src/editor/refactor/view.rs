@@ -54,27 +54,45 @@ pub(in crate::editor) fn overlay(s: &State) -> Option<El> {
         Dialog::WhereTo(dialog) => where_to(dialog, look),
         Dialog::Names { change, plan } => {
             let (places, files) = plan.count();
-            names(&change.from, &change.to, places, files, look)
+            let detail = t!(
+                "editor.refactor.names.detail",
+                from = change.from,
+                to = change.to,
+                places = places,
+                files = files
+            );
+            names(&detail, true, look)
+        }
+        Dialog::NamesOfSeveral {
+            paths,
+            directory,
+            places,
+        } => {
+            let to = match directory.as_str() {
+                "" => t!("editor.refactor.names.root"),
+                directory => directory.into(),
+            };
+            let detail = t!(
+                "editor.refactor.names.several",
+                count = paths.len(),
+                to = to,
+                places = places
+            );
+            names(&detail, false, look)
         }
     };
     Some(dialog::layer("refactor-layer", look, card))
 }
 
-fn names(from: &str, to: &str, places: usize, files: usize, look: &Look) -> El {
+/// The question about the names; `previews`: with the button that shows the places first, which one move at a time has.
+fn names(detail: &str, previews: bool, look: &Look) -> El {
     let title = t!("editor.refactor.names.title").into_owned();
-    let detail = t!(
-        "editor.refactor.names.detail",
-        from = from,
-        to = to,
-        places = places,
-        files = files
-    );
     let words = Words {
         key: "refactor-names",
         title_key: NAMES_ID,
         title: &title,
         detail_key: NAMES_DETAIL_ID,
-        detail: &detail,
+        detail,
         is_private: false,
     };
     let answer = |id: &str, label: String, is_main: bool, references: bool, previews: bool| {
@@ -87,12 +105,14 @@ fn names(from: &str, to: &str, places: usize, files: usize, look: &Look) -> El {
     let preview = t!("editor.refactor.dialog.preview").into_owned();
     let update = t!("editor.refactor.names.update").into_owned();
     let buttons = [
-        dialog::button(look, CANCEL_ID, cancel, false, |s, _| close(s)),
-        answer(MOVE_ONLY_ID, leave, false, false, false),
-        answer(PREVIEW_ID, preview, false, true, true),
-        answer(UPDATE_ID, update, true, true, false),
+        Some(dialog::button(look, CANCEL_ID, cancel, false, |s, _| {
+            close(s)
+        })),
+        Some(answer(MOVE_ONLY_ID, leave, false, false, false)),
+        previews.then(|| answer(PREVIEW_ID, preview, false, true, true)),
+        Some(answer(UPDATE_ID, update, true, true, false)),
     ];
-    dialog::card(look, words, close, buttons)
+    dialog::card(look, words, close, buttons.into_iter().flatten())
 }
 
 /// Rename and Move.
@@ -103,6 +123,10 @@ fn where_to(dialog: &WhereTo, look: &Look) -> El {
     };
     let name = &dialog.name;
     let label = match (dialog.kind, dialog.is_directory) {
+        (Kind::Move, _) if !dialog.others.is_empty() => t!(
+            "editor.refactor.dialog.move_several",
+            count = dialog.others.len() + 1
+        ),
         (Kind::Rename, false) => t!("editor.refactor.dialog.rename_file", name = name),
         (Kind::Rename, true) => t!("editor.refactor.dialog.rename_directory", name = name),
         (Kind::Move, false) => t!("editor.refactor.dialog.move_file", name = name),
@@ -169,8 +193,11 @@ fn where_to(dialog: &WhereTo, look: &Look) -> El {
         .child(dialog::button(look, CANCEL_ID, cancel, false, |s, _| {
             close(s)
         }))
-        .child(dialog::button(look, PREVIEW_ID, preview, false, |s, _| {
-            asked::refactor(&mut s.editor, true);
+        // What several moves change is not shown together.
+        .children(dialog.others.is_empty().then(|| {
+            dialog::button(look, PREVIEW_ID, preview, false, |s, _| {
+                asked::refactor(&mut s.editor, true);
+            })
         }))
         .child(dialog::button(look, REFACTOR_ID, confirm, true, |s, _| {
             asked::refactor(&mut s.editor, false);

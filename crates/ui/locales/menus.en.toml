@@ -1,5 +1,14 @@
 # The texts of the menus of the window (docs/decisions/0189).
 [menus.themes]
+new = "New"
 copy_path = "Copy Path/Reference"
 refactor = "Refactor"
 open_in = "Open In"
+mark_directory = "Mark Directory As"
+appearance = "Appearance"
+behavior = "Behavior"
+
+# What is typed over a tree or a list to find a row.
+[menus.search]
+hint = "Type to find"
+nothing = "%{typed}: nothing matches"

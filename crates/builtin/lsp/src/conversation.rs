@@ -517,6 +517,7 @@ impl Lsp {
         let told = Told {
             indentation: self.current_indentation(),
             imports: Imports::of(&self.host),
+            with_libraries: self.state().looks_in_libraries(),
         };
         let settings = settings(&told);
         self.state().told = Some(told);
@@ -528,7 +529,7 @@ impl Lsp {
     }
 
     /// What the server was told, or the one of the editor the user is in.
-    fn current_indentation(&self) -> Indentation {
+    pub(crate) fn current_indentation(&self) -> Indentation {
         if let Some(told) = &self.state().told {
             return told.indentation;
         }
@@ -815,7 +816,7 @@ fn forget(state: &mut State) -> Vec<Waker> {
     wakers
 }
 
-fn wake(wakers: Vec<Waker>) {
+pub(crate) fn wake(wakers: Vec<Waker>) {
     for waker in wakers {
         waker.wake();
     }
@@ -907,6 +908,8 @@ pub(crate) fn text_edit(value: &Value) -> Option<TextEdit> {
 pub(crate) struct Told {
     pub(crate) indentation: Indentation,
     pub(crate) imports: Imports,
+    /// The symbols of the libraries are among the ones of the project (N34, NV-59).
+    pub(crate) with_libraries: bool,
 }
 
 /// The settings of the sections the server asks for (probes of step 6: `js/ts`, `typescript`,
@@ -933,16 +936,24 @@ pub(crate) fn settings(told: &Told) -> Value {
     {
         all.extend(imports);
     }
-    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. The name of a
-    // parameter is given only where the argument says nothing itself, as in the reference.
+    // The server computes them when it is asked for hints; the editor shows the kinds the person wants. Which names of
+    // parameters are before a literal and which before anything else the client says (`insight.rs`).
     let hints = json!({
-        "parameterNames": {"enabled": "literals", "suppressWhenArgumentMatchesName": true},
+        "parameterNames": {"enabled": "all", "suppressWhenArgumentMatchesName": true},
         "parameterTypes": {"enabled": true},
         "variableTypes": {"enabled": true, "suppressWhenTypeMatchesName": true},
         "propertyDeclarationTypes": {"enabled": true},
         "functionLikeReturnTypes": {"enabled": true},
+        "enumMemberValues": {"enabled": true},
     });
-    let language = json!({"format": format, "preferences": preferences, "inlayHints": hints});
+    // Only `workspace/symbol` looks at it.
+    let symbols = json!({"excludeLibrarySymbols": !told.with_libraries});
+    let language = json!({
+        "format": format,
+        "preferences": preferences,
+        "inlayHints": hints,
+        "workspaceSymbols": symbols,
+    });
     json!({
         "js/ts": language,
         "typescript": language,

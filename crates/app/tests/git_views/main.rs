@@ -19,5 +19,6 @@ mod log;
 mod marks;
 mod push;
 mod reviews;
+mod server;
 mod texts;
 mod two;

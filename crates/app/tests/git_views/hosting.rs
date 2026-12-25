@@ -1,154 +1,31 @@
-//! A server of a hosting for the tests of the merge requests (G27…G30, G54): it lives on this machine, answers what the
-//! test told it to, and remembers what it was asked. No test goes to a real server.
+//! The page of a place on the hosting of the repository, from the menus of the window (G31, U35, docs/decisions/0199).
+//! Nothing here is on a remote, so that no page opens in the browser of the machine.
 
-use std::{
-    io::{BufRead, BufReader, Read, Write},
-    net::{TcpListener, TcpStream},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-};
+use webcyclone_core::api::commands::Argument;
+use webcyclone_ui::{editor::menu::open_in::HOSTING, testing::open_file};
 
-use serde_json::Value;
+use crate::kit::{FILE, execute, git, quit, repository, wait_for, window};
 
-/// A request that came.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Asked {
-    /// `GET /api/v4/user`.
-    pub what: String,
-    /// The token, by the header of either hosting.
-    pub token: String,
-    pub body: Value,
-}
-
-/// What is answered to the requests that begin so: the status, the headers, the body. The one that was given last is the
-/// first that is tried.
-struct Answer {
-    begins: String,
-    status: u16,
-    headers: String,
-    body: String,
-}
-
-#[derive(Default)]
-struct Told {
-    answers: Vec<Answer>,
-    asked: Vec<Asked>,
-}
-
-pub struct Server {
-    port: u16,
-    told: Arc<Mutex<Told>>,
-    is_over: Arc<AtomicBool>,
-}
-
-impl Server {
-    pub fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let port = listener.local_addr().expect("an address").port();
-        let told = Arc::<Mutex<Told>>::default();
-        let is_over = Arc::new(AtomicBool::new(false));
-        thread::spawn({
-            let (told, is_over) = (told.clone(), is_over.clone());
-            move || {
-                for stream in listener.incoming() {
-                    if is_over.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    if let Ok(stream) = stream {
-                        // One that breaks off is a request that the program gave up.
-                        let _ = serve(stream, &told);
-                    }
-                }
-            }
+/// G31, U35: Open In ▸ GitHub or GitLab asks the plugin git, which knows the GitLab of a company, the pages of
+/// directories, and that a commit is not on the server yet: for the text and for a row of the window Project.
+#[test]
+fn g31_u35_the_window_asks_git_for_the_page() {
+    let project = repository();
+    let root = project.root();
+    let remote = "git@git.example.com:shop/web.git";
+    git(root, &["remote", "add", "origin", remote]);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let mut rt = window(&project);
+    open_file(&mut rt, FILE);
+    let said = format!("the commit {} is not on origin", &head[..8]);
+    for arguments in [Vec::new(), vec![Argument::new("element", "src")]] {
+        rt.state.shell.cards.commands.clear();
+        execute(&mut rt, HOSTING, arguments);
+        wait_for(&mut rt, "why there is no page", |rt| {
+            let cards = &rt.state.shell.cards.commands;
+            cards.iter().any(|card| card.text.contains(&said))
         });
-        Self {
-            port,
-            told,
-            is_over,
-        }
     }
-
-    /// `http://127.0.0.1:1234`.
-    pub fn address(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    pub fn answer(&self, begins: &str, status: u16, body: &Value) {
-        self.answer_with(begins, status, "", body);
-    }
-
-    /// `headers`: whole lines, `X-Next-Page: 2\r\n`.
-    pub fn answer_with(&self, begins: &str, status: u16, headers: &str, body: &Value) {
-        let answer = Answer {
-            begins: begins.into(),
-            status,
-            headers: headers.into(),
-            body: body.to_string(),
-        };
-        self.told.lock().unwrap().answers.insert(0, answer);
-    }
-
-    /// What came since the last call.
-    pub fn asked(&self) -> Vec<Asked> {
-        std::mem::take(&mut self.told.lock().unwrap().asked)
-    }
-
-    /// Whether a request with these words came since the last [`Self::asked`].
-    pub fn was_asked(&self, words: &str) -> bool {
-        let told = self.told.lock().unwrap();
-        told.asked.iter().any(|asked| asked.what.contains(words))
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.is_over.store(true, Ordering::SeqCst);
-        // The thread waits for a request.
-        let _ = TcpStream::connect(("127.0.0.1", self.port));
-    }
-}
-
-fn serve(stream: TcpStream, told: &Mutex<Told>) -> std::io::Result<()> {
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    reader.read_line(&mut line)?;
-    let what = line.rsplit_once(" HTTP/").map_or("", |(what, _)| what);
-    let (what, mut token, mut length) = (what.to_owned(), String::new(), 0);
-    loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
-            break;
-        }
-        let (name, value) = line.split_once(':').unwrap_or_default();
-        let value = value.trim();
-        match name.to_ascii_lowercase().as_str() {
-            "private-token" => token = value.to_owned(),
-            "authorization" => token = value.trim_start_matches("Bearer ").to_owned(),
-            "content-length" => length = value.parse().unwrap_or(0),
-            _ => {}
-        }
-    }
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body)?;
-    let body = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    if what.is_empty() {
-        return Ok(());
-    }
-    let mut told = told.lock().unwrap();
-    let answer = told.answers.iter();
-    let answer = answer.clone().find(|one| what.starts_with(&one.begins));
-    let (status, headers, text) = match answer {
-        Some(answer) => (answer.status, answer.headers.clone(), answer.body.clone()),
-        None => (404, String::new(), r#"{"message":"404 Not found"}"#.into()),
-    };
-    told.asked.push(Asked { what, token, body });
-    drop(told);
-    let length = text.len();
-    write!(
-        reader.get_mut(),
-        "HTTP/1.1 {status} Said\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n{headers}\r\n{text}"
-    )
+    assert!(rt.take_url_requests().is_empty());
+    quit(rt);
 }

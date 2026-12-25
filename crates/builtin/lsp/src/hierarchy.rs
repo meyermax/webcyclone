@@ -60,7 +60,7 @@ fn item_of(found: &Found) -> HierarchyItem {
 }
 
 impl Lsp {
-    fn data(&self, data: &str) -> Result<Value, ApiError> {
+    pub(crate) fn data(&self, data: &str) -> Result<Value, ApiError> {
         serde_json::from_str(data).map_err(|_| self.unexpected("hierarchy data"))
     }
 
@@ -84,7 +84,7 @@ impl Lsp {
         Ok(items(&answer, &self.state()))
     }
 
-    async fn ask_at(&self, place: &Place, method: &str) -> Result<Value, ApiError> {
+    pub(crate) async fn ask_at(&self, place: &Place, method: &str) -> Result<Value, ApiError> {
         let Place { document, position } = place;
         let path = document.path.clone();
         self.ask(Some(document), method, |state| {

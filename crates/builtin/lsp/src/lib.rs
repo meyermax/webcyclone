@@ -58,6 +58,7 @@ mod imports;
 mod insight;
 mod locate;
 mod marks;
+mod members;
 mod navigation;
 pub mod own_checks;
 mod prettier;
@@ -379,6 +380,8 @@ fn contributions() -> Vec<Contribution> {
                 Feature::CallHierarchy,
                 Feature::TypeHierarchy,
                 Feature::CodeActionPreviews,
+                Feature::Members,
+                Feature::SourceDefinitions,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).
@@ -598,7 +601,7 @@ pub(crate) struct State {
     writer: Option<Waker>,
     /// The version of each document that the server has.
     sent: BTreeMap<String, u32>,
-    /// How the server was told that files are indented and imports are written.
+    /// How the server was told that files are indented and imports are written, and where it looks for symbols.
     told: Option<conversation::Told>,
     last_id: i64,
     waiting: HashMap<i64, Waiting>,
@@ -626,6 +629,9 @@ pub(crate) struct State {
     held: std::collections::BTreeSet<String>,
     /// What the server said is wrong with each open document, as it said it, with the version.
     diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
+    /// A search for the symbols of the project has its turn, and who waits for theirs (N34).
+    looks_for_symbols: bool,
+    symbol_wakers: Vec<Waker>,
     /// The code actions of the last answers, with the versions the server had then.
     actions: navigation::Actions,
     /// The errors of the whole project (N12).

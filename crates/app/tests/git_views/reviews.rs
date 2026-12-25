@@ -16,11 +16,11 @@ use webcyclone_ui::{
 };
 
 use crate::{
-    hosting::Server,
     kit::{
         answer, dialog, execute, git, has, press, repository, trusted, type_text, wait_for, window,
         words,
     },
+    server::Server,
 };
 
 const SECRET: &str = "glpat-of-the-test";

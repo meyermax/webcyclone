@@ -1,5 +1,6 @@
-//! The pages of the repository on GitLab and GitHub (G31, GT-191, GT-102, GT-197, docs/decisions/0199): of the file and
-//! the selected lines of the editor, of a file or a directory of the window Project, of a commit of the log. A page is
+//! The pages of the repository on GitLab and GitHub (G31, GT-191, GT-102, GT-197, docs/decisions/0199): of a file, with the
+//! lines that the window gives when it is the one of the text, of a directory, of a commit of the log. The item of the
+//! menus is the one of Open In ▸ of the window (U35, docs/decisions/0189), which asks here. A page is
 //! opened in the browser, or its address goes on the clipboard. Nobody logs in and nothing is asked over the network: the
 //! address is made of the address of the remote ([`webcyclone_plugin_api::hosting`]).
 //!
@@ -10,7 +11,6 @@ use gix::{ObjectId, bstr::ByteSlice as _, remote::Direction};
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
-    documents::ActiveEditor,
     errors::ApiError,
     hosting::Hosting,
     manifest::Contribution,
@@ -26,7 +26,7 @@ use crate::{
     repository::{Read, ReadError},
 };
 
-/// The page of the file in front, or of the row of the window Project.
+/// The page of a file or of a directory of the project.
 pub const OPEN: &str = "git.open-on-hosting";
 pub const COPY: &str = "git.copy-hosting-link";
 /// The page of the selected commit of the log.
@@ -34,11 +34,14 @@ pub const OPEN_COMMIT: &str = "git.log-view-in-browser";
 pub const COPY_COMMIT: &str = "git.log-copy-link";
 
 const PROJECT: &str = "project-tree.project";
-/// Where the page of a file or a directory is there to be shown.
-const ON_A_PLACE: &str = "editor || (tool-window == project-tree.project && (project-element == file || project-element == directory || project-element == root))";
+/// The rows of the window Project that have a page.
+const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory || project-element == root)";
 
-/// The parameter a menu and the keys of a window give the row or the commit in.
+/// The parameter a menu and the keys of a window give the row or the commit in: a path from the root of the project.
 const ELEMENT: &str = "element";
+/// The lines of the file that the page is about, from one.
+const FIRST_LINE: &str = "first-line";
+const LAST_LINE: &str = "last-line";
 
 const NO_REPOSITORY: &str = "git.no-repository-page";
 const NO_HOSTING: &str = "git.page-of-no-hosting";
@@ -60,42 +63,45 @@ const NOTIFICATIONS: [(&str, &str, Severity); 6] = [
 ];
 
 pub(crate) fn contributions() -> Vec<Contribution> {
-    let command = |(id, title, condition): (&str, &str, &str)| -> Contribution {
-        Command {
+    let parameter = |name: &str, kind: ValueKind, required: bool| Parameter {
+        name: name.into(),
+        kind,
+        required,
+    };
+    let command = |(id, title, condition, is_of_a_place): (&str, &str, Option<&str>, bool)| {
+        let mut parameters = vec![parameter(ELEMENT, ValueKind::Text, is_of_a_place)];
+        if id == OPEN {
+            let lines = [FIRST_LINE, LAST_LINE];
+            parameters.extend(lines.map(|name| parameter(name, ValueKind::Integer, false)));
+        }
+        Contribution::from(Command {
             id: id.into(),
             title_key: title.into(),
-            condition: Some(condition.into()),
-            parameters: vec![Parameter {
-                name: ELEMENT.into(),
-                kind: ValueKind::Text,
-                required: false,
-            }],
-        }
-        .into()
+            condition: condition.map(Into::into),
+            parameters,
+        })
     };
+    let in_the_log = Some(IN_THE_LOG);
     let commands = [
-        (OPEN, "commands.open-on-hosting", ON_A_PLACE),
-        (COPY, "commands.copy-hosting-link", ON_A_PLACE),
-        (OPEN_COMMIT, "commands.log-view-in-browser", IN_THE_LOG),
-        (COPY_COMMIT, "commands.log-copy-link", IN_THE_LOG),
+        (OPEN, "commands.open-on-hosting", None, true),
+        (COPY, "commands.copy-hosting-link", Some(ON_A_ROW), true),
+        (
+            OPEN_COMMIT,
+            "commands.log-view-in-browser",
+            in_the_log,
+            false,
+        ),
+        (COPY_COMMIT, "commands.log-copy-link", in_the_log, false),
     ];
-    let project = || Menu::ToolWindow(PROJECT.into());
-    // The text has Copy Link in its Copy Path/Reference… (docs/decisions/0177). In the window Project they stand by the
-    // copies of a path and by the other programs that open it (crates/builtin/project_tree/src/menu.rs).
-    let items = [
-        (OPEN, Menu::Editor, 60, 20),
-        (COPY, project(), 20, 3),
-        (OPEN, project(), 60, 10),
-    ];
-    let items = items.map(|(command, menu, group, order)| -> Contribution {
-        MenuItem {
-            command: command.into(),
-            menu,
-            group,
-            order,
-        }
-        .into()
-    });
+    // By the copies of a path (crates/builtin/project_tree/src/menu.rs); the text has Copy Link in its Copy
+    // Path/Reference… (docs/decisions/0177).
+    let item: Contribution = MenuItem {
+        command: COPY.into(),
+        menu: Menu::ToolWindow(PROJECT.into()),
+        group: 20,
+        order: 3,
+    }
+    .into();
     let notifications = NOTIFICATIONS.map(|(id, text_key, severity)| -> Contribution {
         let actions = match id {
             NOT_PUSHED | COPIED_NOT_PUSHED => vec![NotificationAction {
@@ -113,7 +119,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         .into()
     });
     let commands = commands.into_iter().map(command);
-    commands.chain(items).chain(notifications).collect()
+    commands.chain([item]).chain(notifications).collect()
 }
 
 /// What a page is of.
@@ -160,20 +166,18 @@ impl Git {
             Value::Text(element) => Some(element.clone()),
             _ => None,
         });
-        let (path, lines, commit) = match command {
-            OPEN | COPY => match element {
-                Some(path) => (path, None, None),
-                None => {
-                    let active = self.host.documents.active()?;
-                    let lines = lines_of(&active);
-                    (active.path, Some(lines), None)
-                }
-            },
+        let line = |name: &str| {
+            let argument = arguments.iter().find(|argument| argument.name == name)?;
+            match argument.value {
+                Value::Integer(line) => usize::try_from(line).ok(),
+                _ => None,
+            }
+        };
+        let (path, lines, commit) = match (command, element) {
+            (OPEN | COPY, Some(path)) => (path, line(FIRST_LINE).zip(line(LAST_LINE)), None),
+            (OPEN_COMMIT | COPY_COMMIT, Some(commit)) => (String::new(), None, Some(commit)),
             // Without a commit in the log there is nothing to show.
-            OPEN_COMMIT | COPY_COMMIT => match element {
-                Some(commit) => (String::new(), None, Some(commit)),
-                None => return Some(Ok(())),
-            },
+            (OPEN | COPY | OPEN_COMMIT | COPY_COMMIT, None) => return Some(Ok(())),
             _ => return None,
         };
         let is_copied = matches!(command, COPY | COPY_COMMIT);
@@ -251,15 +255,6 @@ fn unreadable(reason: &str) -> ApiError {
         fix: "check the repository with git status in a terminal".into(),
         source: None,
     }
-}
-
-/// The first and the last line of the selection, or the line of the caret, from one.
-fn lines_of(active: &ActiveEditor) -> (usize, usize) {
-    let (start, end) = (active.selection.start, active.selection.end);
-    // A selection of whole lines ends at the start of the next one, which is not in it.
-    let is_whole = end.line > start.line && end.character == 0;
-    let last = end.line - u32::from(is_whole);
-    (start.line as usize + 1, last as usize + 1)
 }
 
 /// The page of a place or of a commit, as far as the repository knows it.
@@ -377,30 +372,4 @@ fn content(
     let name = crate::names::in_index(repository, path);
     let entry = tree.lookup_entry_by_path(name).map_err(ReadError::of)?;
     Ok(entry.map(|entry| (entry.object_id(), entry.mode().is_tree())))
-}
-
-#[cfg(test)]
-mod tests {
-    use webcyclone_plugin_api::text::{Position, Range};
-
-    use super::*;
-
-    /// G31, GT-191: the lines of a page are the ones of the selection, or the one of the caret; a line whose start the
-    /// selection only reaches is not among them.
-    #[test]
-    fn g31_gt191_the_lines_of_the_selection() {
-        let lines = |start: (u32, u32), end: (u32, u32)| {
-            let [start, end] = [start, end].map(|(line, at)| Position::new(line, at));
-            lines_of(&ActiveEditor {
-                path: "a.ts".into(),
-                version: 1,
-                selection: Range::new(start, end),
-                caret: end,
-            })
-        };
-        assert_eq!(lines((4, 2), (4, 2)), (5, 5));
-        assert_eq!(lines((4, 0), (4, 0)), (5, 5));
-        assert_eq!(lines((4, 2), (6, 1)), (5, 7));
-        assert_eq!(lines((4, 0), (6, 0)), (5, 6));
-    }
 }

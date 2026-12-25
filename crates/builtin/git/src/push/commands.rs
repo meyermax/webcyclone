@@ -5,6 +5,7 @@
 //! - In the window: `git.push-commits` sends, `git.push-edit-target` changes the name of the branch of the remote in
 //!   place, `git.push-choose-target` shows the branches of the remotes, `git.push-show-diff` the difference of the
 //!   selected file, `git.push-cancel` closes it.
+//! - `git.push-force` of the window is Force Push ([`super::force`]).
 //! - Commit and Push shows the window too, as two settings say (GT-168): always, or only when the push goes to a
 //!   protected branch.
 
@@ -21,6 +22,7 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+use super::force::FORCE;
 use crate::{
     Git,
     branches::{self, Branches, LOCAL},
@@ -59,7 +61,7 @@ pub const NAMING: &str = "git-push-naming";
 const IN_THE_WINDOW: &str = "view == git.push-window";
 
 /// What the view does itself, on the main thread.
-const OF_THE_VIEW: [&str; 5] = [PUSH_COMMITS, EDIT_TARGET, PUSH_TO, SHOW_DIFF, CANCEL];
+const OF_THE_VIEW: [&str; 6] = [PUSH_COMMITS, EDIT_TARGET, PUSH_TO, SHOW_DIFF, CANCEL, FORCE];
 
 pub(crate) fn contributions() -> Vec<Contribution> {
     let command = |id: &str, title: &str, condition: Option<&str>| Command {
@@ -91,6 +93,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(CHOOSE_TARGET, "commands.push-choose-target", there).into(),
         command(SHOW_DIFF, "commands.push-show-diff", there).into(),
         command(CANCEL, "commands.push-cancel", there).into(),
+        command(FORCE, "commands.push-force", there).into(),
         Command {
             parameters: [TO_REMOTE, TO_BRANCH]
                 .map(|name| Parameter {
@@ -147,13 +150,28 @@ pub fn is_of(pattern: &str, branch: &str) -> bool {
     rest.ends_with(last)
 }
 
+/// The text of an argument.
+pub(super) fn text(arguments: &[Argument], name: &str) -> Option<String> {
+    let argument = arguments.iter().find(|argument| argument.name == name)?;
+    match &argument.value {
+        Value::Text(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
 impl Git {
-    /// Runs a command of the window; `None` when it is not one of them.
+    /// Runs a command of the pushes; `None` when it is not one of them.
     pub(crate) async fn push_command(
         &self,
         command: &str,
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
+        if let Some(done) = self.force_command(command, arguments) {
+            return Some(done);
+        }
+        if let Some(done) = self.rejected_command(command) {
+            return Some(done);
+        }
         Some(match command {
             CHOOSE_TARGET => {
                 let lists = &self.host.pick_lists;
@@ -206,14 +224,18 @@ impl Git {
         Some(target.branch.strip_prefix(LOCAL)?.to_owned())
     }
 
+    /// The patterns of the protected branches (GT-166).
+    pub(crate) fn protected_patterns(&self) -> Vec<String> {
+        match self.host.settings.get(PROTECTED.into()) {
+            Ok(Value::Texts(patterns)) => patterns,
+            _ => PROTECTED_BY_ITSELF.map(str::to_owned).into(),
+        }
+    }
+
     /// Whether a branch of a remote, short, is one of the protected.
     pub(crate) fn is_protected(&self, branch: &str) -> bool {
-        match self.host.settings.get(PROTECTED.into()) {
-            Ok(Value::Texts(patterns)) => patterns.iter().any(|pattern| is_of(pattern, branch)),
-            _ => PROTECTED_BY_ITSELF
-                .iter()
-                .any(|pattern| is_of(pattern, branch)),
-        }
+        let patterns = self.protected_patterns();
+        patterns.iter().any(|pattern| is_of(pattern, branch))
     }
 
     fn switched(&self, key: &str, by_itself: bool) -> bool {

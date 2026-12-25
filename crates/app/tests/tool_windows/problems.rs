@@ -2,7 +2,11 @@
 //! TypeScript. The compiler is a program of the test in the place of TypeScript 7 of the project: it writes the errors of
 //! a file and keeps what it was started with.
 
-use std::{os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use rune::Runtime;
 use webcyclone_core::api::{
@@ -12,8 +16,10 @@ use webcyclone_core::api::{
 use webcyclone_ui::{
     State,
     editor::{language::windows::PROBLEMS_WINDOW, problems::intentions::PREVIEW_CARD},
-    testing::{TestProject, click, open_file, press_keys, select, settle, wait_until},
-    tool_windows::{action_key, content_tab_key},
+    testing::{
+        TestProject, click, element_text, open_file, press_keys, select, settle, wait_until,
+    },
+    tool_windows::{action_key, content_tab_key, row_key},
 };
 
 use super::{open, support};
@@ -96,6 +102,42 @@ fn show_the_project(rt: &mut Runtime<State>) {
     click(rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
 }
 
+/// U37: a file with errors is marked in the tree with the directories above it, and on its tab, until the errors go.
+#[test]
+fn u37_a_file_with_errors_is_marked_in_the_tree_and_on_its_tab() {
+    let project = with_compiler(OF_C);
+    crate::trusted(&project);
+    let mut rt = open(&project);
+    open_file(&mut rt, "src/c.ts");
+    crate::double_click(&mut rt, &row_key(crate::TREE, "src"));
+    wait_until(&mut rt, "the files of the directory", |s| {
+        let rows = s.tool_windows.rows(crate::TREE);
+        rows.iter().any(|row| row.trim() == "c.ts")
+    });
+    settle(&mut rt, 2);
+    let tab = rt.state.editor.named("src/c.ts").expect("the tab").id;
+    let of_the_tree = |path: &str| row_key(crate::TREE, path);
+    let places = ["", "src", "src/c.ts", "src/a.ts", "tsconfig.json"].map(of_the_tree);
+    let marked = |rt: &Runtime<State>| -> Vec<bool> {
+        let places = places.iter().cloned().chain([format!("tab-{tab}")]);
+        let said = places.map(|key| element_text(rt, &key).expect("it is drawn"));
+        said.map(|said| said.contains("has errors")).collect()
+    };
+    assert_eq!(marked(&rt), [false; 6]);
+
+    show_the_project(&mut rt);
+    let has_errors = |s: &State| s.tool_windows.has_errors("src/c.ts");
+    wait_until(&mut rt, "the errors", has_errors);
+    settle(&mut rt, 2);
+    assert_eq!(marked(&rt), [true, true, true, false, false, true]);
+
+    std::fs::write(place(&project).join("errors"), "").expect("written");
+    std::fs::write(project.root().join("src/c.ts"), "let c = 2;\n").expect("written");
+    wait_until(&mut rt, "no errors", |s| !has_errors(s));
+    settle(&mut rt, 2);
+    assert_eq!(marked(&rt), [false; 6]);
+}
+
 /// The project is checked once somebody looks at its errors, and again only when a file that is checked changed; the
 /// errors of the check before go.
 #[test]
@@ -123,8 +165,9 @@ fn n12_the_project_is_checked_while_its_tab_is_shown() {
     std::fs::write(project.root().join("README.md"), "Read me.\n").expect("written");
     click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
     wait_until(&mut rt, "the errors again", |s| rows(s) == found);
-    // A check that begins after all would be seen by now.
-    for _ in 0..200 {
+    // A check that begins after all waits for a pause of a second and a half before it starts the compiler.
+    let seen_by = Instant::now() + Duration::from_millis(2_500);
+    while Instant::now() < seen_by {
         settle(&mut rt, 1);
         std::thread::sleep(Duration::from_millis(5));
     }

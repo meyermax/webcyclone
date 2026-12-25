@@ -26,12 +26,19 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 
-use crate::{Lsp, conversation::range, sync};
+use crate::{
+    Lsp, State,
+    conversation::{Told, range, settings, wake},
+    imports::Imports,
+    sync,
+};
 
 /// How many directories are looked through for `tsconfig.json`: the cost of a big project is bounded.
 const MOST_DIRECTORIES: usize = 5_000;
 /// What a search adds at once (at most 1000, `search.add`).
 const PORTION: usize = 200;
+/// The directory in the options of a search that stands for the libraries, wherever they are.
+const LIBRARIES: &str = "node_modules";
 
 /// The reserved words of JavaScript and TypeScript: not a name of a binding.
 const KEYWORDS: [&str; 46] = [
@@ -365,10 +372,15 @@ impl Lsp {
                 params
             })
             .await?;
+        Ok(self.locations(&answer))
+    }
+
+    /// The places of an answer.
+    pub(crate) fn locations(&self, answer: &Value) -> Vec<Location> {
         let state = self.state();
-        let found = match &answer {
+        let found = match answer {
             Value::Array(found) => found.iter().collect(),
-            Value::Object(_) => vec![&answer],
+            Value::Object(_) => vec![answer],
             _ => Vec::new(),
         };
         let locations = found.into_iter().filter_map(|found| {
@@ -382,7 +394,7 @@ impl Lsp {
                 range: range(range_of)?,
             })
         });
-        Ok(locations.collect())
+        locations.collect()
     }
 
     pub(crate) async fn prepare_rename_at(
@@ -664,12 +676,44 @@ impl Lsp {
         Ok(symbols)
     }
 
-    /// The symbols of the project for Search Everywhere: in portions, as long as more are needed.
+    /// Waits until no other search for symbols goes on. The server takes the setting for the libraries when it answers,
+    /// not when it is asked, and the files held for one search would be closed under another.
+    async fn turn_of_symbols(&self) -> Turn<'_> {
+        poll_fn(|cx| {
+            let mut state = self.state();
+            if state.looks_for_symbols {
+                state.symbol_wakers.push(cx.waker().clone());
+                return Poll::Pending;
+            }
+            state.looks_for_symbols = true;
+            Poll::Ready(Turn(self))
+        })
+        .await
+    }
+
+    /// Tells the server whether the symbols of the libraries are looked for too.
+    fn look_in_libraries(&self, with_libraries: bool) {
+        let told = Told {
+            indentation: self.current_indentation(),
+            imports: Imports::of(&self.host),
+            with_libraries,
+        };
+        let mut state = self.state();
+        if state.ready.is_some() && state.looks_in_libraries() != with_libraries {
+            state.tell(told);
+        }
+    }
+
+    /// The symbols of the project for Search Everywhere: in portions, as long as more are needed. With the directory
+    /// `node_modules` in the options they are the ones of the libraries instead, as with the files (NV-59).
     async fn search_symbols(&self, query: SearchQuery) -> Result<(), ApiError> {
+        let _turn = self.turn_of_symbols().await;
         // Not a project of the server, or no server to start: nothing to find, nothing to tell.
         let Ok(Some(_held)) = self.load_projects().await else {
             return Ok(());
         };
+        let of_libraries = query.options.directory.as_deref() == Some(LIBRARIES);
+        self.look_in_libraries(of_libraries);
         let text = query.text.trim().to_owned();
         let answer = self
             .ask(None, "workspace/symbol", |_| json!({"query": text}))
@@ -678,34 +722,34 @@ impl Lsp {
         let results: Vec<SearchResult> = {
             let state = self.state();
             let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
-            let results = found
-                .iter()
-                .take(limit)
-                .enumerate()
-                .filter_map(|(index, symbol)| {
-                    let name = symbol["name"].as_str()?.to_owned();
-                    let location = &symbol["location"];
-                    let path = state.api_path(location["uri"].as_str()?)?;
-                    let range = range(&location["range"])?;
-                    let container = symbol["containerName"]
-                        .as_str()
-                        .filter(|name| !name.is_empty());
-                    let detail = match container {
-                        Some(container) => format!("{container} · {path}"),
-                        None => path.clone(),
-                    };
-                    let kind = symbol_kind(symbol["kind"].as_u64().unwrap_or(0));
-                    Some(SearchResult {
-                        matches: matches(&name, &text),
-                        label: name,
-                        detail: Some(detail),
-                        icon: Some(Icon::Symbol(kind)),
-                        // The order of the server.
-                        rank: -i32::try_from(index).unwrap_or(i32::MAX),
-                        target: SearchTarget::Location(Location { path, range }),
-                    })
-                });
-            results.collect()
+            let results = found.iter().enumerate().filter_map(|(index, symbol)| {
+                let name = symbol["name"].as_str()?.to_owned();
+                let location = &symbol["location"];
+                let path = state.api_path(location["uri"].as_str()?)?;
+                // The server gives the ones of the project with them.
+                if of_libraries && !is_of_a_library(&path) {
+                    return None;
+                }
+                let range = range(&location["range"])?;
+                let container = symbol["containerName"]
+                    .as_str()
+                    .filter(|name| !name.is_empty());
+                let detail = match container {
+                    Some(container) => format!("{container} · {path}"),
+                    None => path.clone(),
+                };
+                let kind = symbol_kind(symbol["kind"].as_u64().unwrap_or(0));
+                Some(SearchResult {
+                    matches: matches(&name, &text),
+                    label: name,
+                    detail: Some(detail),
+                    icon: Some(Icon::Symbol(kind)),
+                    // The order of the server.
+                    rank: -i32::try_from(index).unwrap_or(i32::MAX),
+                    target: SearchTarget::Location(Location { path, range }),
+                })
+            });
+            results.take(limit).collect()
         };
         for portion in results.chunks(PORTION) {
             if !self.host.search.add(query.run, portion.to_vec())? {
@@ -713,6 +757,43 @@ impl Lsp {
             }
         }
         Ok(())
+    }
+}
+
+/// Whether a file is of a library: in a directory `node_modules`, or outside of the project, as the types of the
+/// language are when TypeScript is not in it.
+fn is_of_a_library(path: &str) -> bool {
+    std::path::Path::new(path).is_absolute() || path.split('/').any(|part| part == LIBRARIES)
+}
+
+/// The turn of a search for symbols.
+struct Turn<'a>(&'a Lsp);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.looks_for_symbols = false;
+        let wakers = std::mem::take(&mut state.symbol_wakers);
+        drop(state);
+        wake(wakers);
+    }
+}
+
+impl State {
+    /// Whether the server was told to look for symbols in the libraries.
+    pub(crate) fn looks_in_libraries(&self) -> bool {
+        self.told.as_ref().is_some_and(|told| told.with_libraries)
+    }
+
+    /// Gives the server its settings, unless it has them.
+    pub(crate) fn tell(&mut self, told: Told) {
+        if self.told.as_ref() == Some(&told) {
+            return;
+        }
+        let settings = settings(&told);
+        self.told = Some(told);
+        let settings = json!({"settings": settings});
+        self.notify("workspace/didChangeConfiguration", settings);
     }
 }
 

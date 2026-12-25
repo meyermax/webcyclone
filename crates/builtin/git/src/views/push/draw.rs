@@ -15,7 +15,7 @@ use webcyclone_plugin_api::{
     themes::ColorRole,
 };
 use webcyclone_view_api::{
-    Look, UI_TEXT_SIZE,
+    Glyph, Look, MenuLine, UI_TEXT_SIZE,
     controls::{self, Face},
 };
 
@@ -32,6 +32,7 @@ use crate::{
     push::{
         Goes, Plan,
         commands::{CANCEL, CHOOSE_TARGET, EDIT_TARGET, NAMING, PUSH_COMMITS},
+        force::FORCE,
     },
 };
 
@@ -51,6 +52,8 @@ pub const FILES: &str = "git-push-files";
 /// What is at the bottom.
 pub const STATUS: &str = "git-push-status";
 pub const PUSH_BUTTON: &str = "git-push-push";
+/// The arrow beside it.
+pub const MORE_BUTTON: &str = "git-push-more";
 pub const CANCEL_BUTTON: &str = "git-push-cancel";
 
 /// The key of a row of the commits; the first one is all of them.
@@ -500,11 +503,54 @@ fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
                 .shrink_by(0.),
         )
         .child(
-            controls::small(push)
-                .keyboard_focus_only()
-                .help(tooltip)
-                .shrink_by(0.),
+            row()
+                .shrink_by(0.)
+                .gap(1.)
+                .child(controls::small(push).keyboard_focus_only().help(tooltip))
+                .child(more(core, given, look)),
         )
+}
+
+/// The arrow beside Push: the menu with Force Push.
+fn more(core: &Rc<Core>, given: &Given, look: &Look) -> El {
+    let title = given.text("push.more");
+    let open = core.clone();
+    let press = TxHandler::any(move |tx: &mut Tx| {
+        if !tx.focus_within(ROOT) {
+            tx.focus(COMMITS, false);
+        }
+        let given = open.given.borrow();
+        let line = MenuLine::Item {
+            command: FORCE.to_owned(),
+            title: given.text("commands.push-force"),
+            available: open.model.borrow().may_force(),
+        };
+        match (tx.press_point(), &given.host) {
+            // The left edge of the button, and the height of the press.
+            (Some(at), Some(host)) => host.open_menu((at.window_x - at.x, at.window_y), vec![line]),
+            // The keyboard has no place for a menu, and the menu has one line.
+            _ => given.run(FORCE),
+        }
+    });
+    row()
+        .key(MORE_BUTTON)
+        .role("button")
+        .label(title.clone())
+        .help(title)
+        .size(20., 24.)
+        .center()
+        .radius(controls::RADIUS)
+        .fill(look.accent())
+        .hover_fill(look.accent().alpha(0.9))
+        .focusable(true)
+        .keyboard_focus_only()
+        .press_on_return()
+        .child(
+            given
+                .glyph(Glyph::Expanded, look, Some(look.on_accent()))
+                .a11y_hidden(),
+        )
+        .on_press(press)
 }
 
 /// The words at the bottom: their role, and whether something is wrong.

@@ -64,10 +64,8 @@ impl Model {
             let selected = self.selected_commit();
             self.plan = Some(plan);
             // The same commit stays selected; without it all of them are.
-            self.row = self
-                .commit_ids()
-                .position(|id| Some(id) == selected)
-                .map_or(0, |at| at + 1);
+            let row = self.commit_ids().position(|id| Some(id) == selected);
+            self.row = row.map_or(0, |at| at + 1);
             self.version += 1;
             self.read_the_files(source);
         }
@@ -223,12 +221,33 @@ impl Model {
 
     // The push.
 
+    /// Whether Force Push is for this target: a branch that the remote has, and not a protected one.
+    pub(super) fn may_force(&self) -> bool {
+        let goes = self.goes();
+        !self.is_reading()
+            && self.editing.is_none()
+            && goes.is_some_and(|goes| {
+                !goes.is_new && !goes.is_protected && !goes.target.as_configured
+            })
+    }
+
+    /// What Force Push sends: also a branch without a commit of its own, which takes the ones of the server away.
+    pub(super) fn forced(&self) -> Option<Order> {
+        self.may_force().then(|| self.ordered()).flatten()
+    }
+
     /// What Push sends now; `None` when there is nothing to send, or when it is not read yet.
     pub(super) fn order(&self) -> Option<Order> {
         if self.is_reading() {
             return None;
         }
-        let plan = self.plan().filter(|plan| plan.can_push())?;
+        self.plan().filter(|plan| plan.can_push())?;
+        self.ordered()
+    }
+
+    /// The branch and its target with what the person said about the upstream.
+    fn ordered(&self) -> Option<Order> {
+        let plan = self.plan()?;
         let mut target = plan.goes.as_ref()?.target.clone();
         target.set_upstream = self.makes_upstream().unwrap_or(false);
         Some(Order {

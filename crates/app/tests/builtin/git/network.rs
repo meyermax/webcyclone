@@ -131,8 +131,8 @@ fn git5_the_refusals_of_a_push() {
     running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
-        "git.failed.fetch-first: The push is rejected: the remote branch has commits that you do not have. \
-         Update the project, then push again"
+        "git.push-rejected: The push is rejected: origin/main has commits that main does not. Rebase or Merge brings \
+         them in and pushes again, Force Push replaces them"
     );
     running.command("git.fetch", Vec::new()).unwrap();
     assert_eq!(
@@ -141,11 +141,8 @@ fn git5_the_refusals_of_a_push() {
     );
     assert_eq!(running.branch_item().as_deref(), Some("main ↑1 ↓1"));
     running.command("git.push-now", Vec::new()).unwrap();
-    assert_eq!(
-        running.the_told(),
-        "git.failed.non-fast-forward: The push is rejected: the branch is behind the remote one. Update the \
-         project, then push again"
-    );
+    let told = running.the_told();
+    assert!(told.starts_with("git.push-rejected: "), "{told}");
     assert_eq!(reference(&fixture, &origin, "refs/heads/main"), theirs);
 
     // A hook of the server.

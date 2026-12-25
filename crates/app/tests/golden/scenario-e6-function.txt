@@ -206,12 +206,12 @@
                                       "role": "toolbar",
                                       "children": [
                                         {
-                                          "states": [
-                                            "disabled"
+                                          "actions": [
+                                            "click"
                                           ],
-                                          "key": "tool-window-action-project-tree.project-project-tree.new",
-                                          "name": "New File or Directory…",
-                                          "role": "button"
+                                          "role": "button",
+                                          "key": "tool-window-action-project-tree.project-editor.new-in-project",
+                                          "name": "New…"
                                         },
                                         {
                                           "actions": [
@@ -339,6 +339,7 @@
                                                   "key": "tool-window-row-project-tree.project-/plate"
                                                 }
                                               ],
+                                              "description": "has errors",
                                               "key": "tool-window-row-project-tree.project-",
                                               "level": 1,
                                               "name": "sample",
@@ -390,6 +391,7 @@
                                                   "key": "tool-window-row-project-tree.project-src/plate"
                                                 }
                                               ],
+                                              "description": "has errors",
                                               "key": "tool-window-row-project-tree.project-src",
                                               "level": 2,
                                               "name": "src",
@@ -536,7 +538,7 @@
                                             "context-menu",
                                             "scroll-into-view"
                                           ],
-                                          "value": "modified",
+                                          "value": "modified, has errors",
                                           "children": [
                                             {
                                               "actions": [
