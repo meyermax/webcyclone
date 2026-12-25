@@ -181,6 +181,9 @@ pub(crate) fn of_path<'a>(
     above.max_by_key(|it| it.location.workdir.components().count())
 }
 
+/// The repositories with their statuses.
+pub(crate) type OfRoots = Vec<(Arc<Opened>, Statuses)>;
+
 /// The statuses of every repository, each without what belongs to one inside of it; `None` when `stop` was set.
 /// A repository inside that cannot be read has none; `first`, the one the window works with, has to be read.
 pub(crate) fn statuses(
@@ -188,7 +191,7 @@ pub(crate) fn statuses(
     first: &Arc<Opened>,
     root: &Path,
     stop: &Arc<AtomicBool>,
-) -> Read<Option<Vec<(Arc<Opened>, Statuses)>>> {
+) -> Read<Option<OfRoots>> {
     let mut all = Vec::new();
     for opened in roots {
         let others = roots.iter().filter(|other| !Arc::ptr_eq(other, opened));

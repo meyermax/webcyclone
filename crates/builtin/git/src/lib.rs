@@ -636,7 +636,7 @@ impl Git {
             .run(move |_| Self::has_commit_mark(&reading.repository.to_thread_local()))
             .await
             .unwrap_or(false);
-        let short = Some(opened.repository.clone()).filter(|_| trusted);
+        let short = trusted.then(|| opened.repository.clone());
         {
             let mut state = self.state();
             state.repository = Some(opened);

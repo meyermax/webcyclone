@@ -14,7 +14,7 @@ use std::{
 use rune::{Color, ElementInfo, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use webcyclone_plugin_api::{BoxFuture, themes::ColorRole};
 
-use super::*;
+use super::{list::signature_key, *};
 use crate::{
     actions::FETCH,
     branch_actions as actions,

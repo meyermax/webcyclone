@@ -10,7 +10,7 @@ use async_channel::{Receiver, TryRecvError};
 use rune::{El, TextStyle, Tx, text};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
-use webcyclone_view_api::{Look, Says as _};
+use webcyclone_view_api::Look;
 
 use super::{Open, SettingRow, commit, fields::text_of};
 use crate::{projects::welcome, surface::Face, window::State};

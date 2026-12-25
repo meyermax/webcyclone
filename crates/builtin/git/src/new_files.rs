@@ -481,7 +481,10 @@ mod tests {
     fn g56_gt204_the_files_from_outside() {
         let mut files = waiting(&[], &[]);
         let old = change("old.ts", Kind::Untracked);
-        assert_eq!(files.look(&[old.clone()], true), Found::default());
+        assert_eq!(
+            files.look(std::slice::from_ref(&old), true),
+            Found::default()
+        );
         let both = [old, change("new.ts", Kind::Untracked)];
         assert_eq!(
             names(&files.look(&both, true).new),
