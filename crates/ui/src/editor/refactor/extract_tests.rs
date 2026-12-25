@@ -555,7 +555,9 @@ export class A<T> extends B {
     let asked: Vec<usize> = asked.iter().map(|name| name.of).collect();
     assert_eq!(asked, [5], "the text says the other types");
     let types = Types::from([(5, "() => number".to_owned())]);
-    let draft = interface::extracted(&code, class, &members, "x", "  ", &types).unwrap();
+    let draft = interface::extracted(&code, class, &members, "x", "  ", &types)
+        .unwrap()
+        .draft;
     let after = draft.named("").applied(&code.text);
     let interface = "export interface x<T> {
   readonly b: T;
@@ -573,7 +575,9 @@ export class A<T> extends B {
     assert_eq!(after, format!("{interface}{class_after}"));
     // Without a member that says `T` the interface has no parameter.
     let one: Vec<Id> = members[1..2].to_vec();
-    let draft = interface::extracted(&code, class, &one, "x", "  ", &Types::new()).unwrap();
+    let draft = interface::extracted(&code, class, &one, "x", "  ", &Types::new())
+        .unwrap()
+        .draft;
     let after = draft.named("").applied(&code.text);
     assert!(after.starts_with("export interface x {\n  d: number;\n}\n\n// Why.\n"));
     assert!(after.contains("extends B implements x {"));

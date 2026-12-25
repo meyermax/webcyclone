@@ -24,6 +24,7 @@ use super::{
     delete::{self, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
     deleting::{self, DELETE_SYMBOL},
     exports::{self, CHANGE_EXPORT},
+    interface_usages::{self, EXTRACT_AN_INTERFACE},
     moving::Wanted,
     paths::{Move, directory, from_directory, last},
     plan::Plan,
@@ -189,6 +190,13 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             title_key: "editor.refactor.commands.change_function".into(),
             condition: None,
             parameters: changing::parameters(),
+        }
+        .into(),
+        Command {
+            id: EXTRACT_AN_INTERFACE.into(),
+            title_key: "editor.refactor.commands.extract_an_interface".into(),
+            condition: None,
+            parameters: interface_usages::parameters(),
         }
         .into(),
         Command {
