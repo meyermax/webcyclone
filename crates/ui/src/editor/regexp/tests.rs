@@ -3,6 +3,7 @@
 
 use rune::Runtime;
 use rune_kit::syntax::Syntax;
+use webcyclone_view_api::SELECTED;
 
 use super::{
     Colored, Here, around, card,
@@ -381,7 +382,7 @@ fn l29_lg089_the_parts_in_the_card() {
     let chosen = |rt: &Runtime<State>| {
         let elements = rt.elements();
         let mut options = elements.iter().filter(|it| it.role == "option");
-        let chosen = options.find(|it| it.selected.as_deref() == Some("true"));
+        let chosen = options.find(|it| it.test_id.as_deref() == Some(SELECTED));
         chosen.and_then(|it| it.label.clone())
     };
     assert_eq!(chosen(&rt).as_deref(), Some("^: The start of the text"));
