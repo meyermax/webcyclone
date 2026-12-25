@@ -21,7 +21,7 @@ use crate::{
     editor::code_view::settings,
     shell::{
         self, Focus,
-        places::{PlaceState, SIDES},
+        places::{Arrangement, PlaceState, SIDES},
     },
     window::{Done, State},
 };
@@ -104,10 +104,22 @@ impl ViewModes {
     /// What the next run puts back: the places as they were before the mode.
     pub fn without_the_mode(&self, mut places: Vec<PlaceState>) -> Vec<PlaceState> {
         for place in &mut places {
-            let front = place.front.as_ref();
-            place.is_open |= front.is_some_and(|front| self.hidden.contains(front));
+            place.is_open |= self.hid(place.front.as_ref());
         }
         places
+    }
+
+    /// The same for the second halves of the sides (U2).
+    pub fn arrangement_without_the_mode(&self, mut arrangement: Arrangement) -> Arrangement {
+        for half in &mut arrangement.seconds {
+            half.is_open |= self.hid(half.front.as_ref());
+        }
+        arrangement
+    }
+
+    /// Whether the mode hid the tool window in front of a place.
+    fn hid(&self, front: Option<&String>) -> bool {
+        front.is_some_and(|front| self.hidden.contains(front))
     }
 
     /// The frame that is drawn now sees whether the window fills the screen.
@@ -196,8 +208,8 @@ fn hide_the_windows(s: &mut State, tx: &mut Tx) {
     let places = &mut s.shell.places;
     let had_focus = matches!(places.focus(), Focus::ToolWindow(_));
     let mut hidden = Vec::new();
+    hidden.extend(places.all_shown().map(str::to_owned));
     for dock in SIDES {
-        hidden.extend(places.shown(dock).map(str::to_owned));
         places.hide_place(dock);
     }
     s.view_modes.hidden = hidden;
@@ -210,8 +222,8 @@ fn hide_the_windows(s: &mut State, tx: &mut Tx) {
 fn show_the_windows(s: &mut State) {
     for id in std::mem::take(&mut s.view_modes.hidden) {
         let places = &mut s.shell.places;
-        let dock = places.window(&id).map(|window| window.dock);
-        if dock.is_some_and(|dock| !places.is_open(dock)) {
+        let slot = places.slot_of(&id);
+        if slot.is_some_and(|slot| !places.is_open(slot)) {
             places.show(&id, false);
         }
     }

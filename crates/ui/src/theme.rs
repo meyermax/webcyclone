@@ -13,6 +13,7 @@ use webcyclone_view_api::theme::UI_TEXT_SIZE;
 use crate::{
     bell::{Bell, Inbox, forward},
     color_schemes,
+    shell::compact,
     window::State,
 };
 
@@ -35,7 +36,9 @@ pub fn current(registry: &Registry, settings: &SettingsStore, system_dark: bool)
         Ok(Value::Text(id)) => id,
         _ => String::new(),
     };
-    named(registry, &chosen, system_dark)
+    let mut look = named(registry, &chosen, system_dark);
+    look.is_compact = compact::is_on(settings);
+    look
 }
 
 /// The look of the theme with this id; of an empty one, the theme of the appearance of the system.
@@ -94,10 +97,12 @@ impl ThemeChanges {
 
     /// Whether something came since the last call that may change the look.
     pub fn changed(&self) -> bool {
-        let setting =
-            self.settings.drain().iter().any(|change| {
-                [THEME_SETTING, color_schemes::SETTING].contains(&change.key.as_str())
-            });
+        let setting = self.settings.drain().iter().any(|change| {
+            {
+                [THEME_SETTING, color_schemes::SETTING, compact::SETTING]
+                    .contains(&change.key.as_str())
+            }
+        });
         let themes = self.registry.drain().iter().any(|change| {
             matches!(
                 change,

@@ -20,7 +20,7 @@ use super::{
     view::{check_box, message, rows_key},
 };
 use crate::{
-    look::{ICON_SIZE, PLATE_MARGIN, PLATE_RADIUS, ROW_HEIGHT, WITHOUT_FOCUS},
+    look::{ICON_SIZE, PLATE_MARGIN, PLATE_RADIUS, WITHOUT_FOCUS},
     scroll_bars,
     theme::TEXT_SIZE,
     window::State,
@@ -85,7 +85,7 @@ pub(super) fn table(s: &State, panel: &Panel, table: &Table, look: &Look) -> El 
         .growth(GrowthSpec::default())
         .virtual_rows(
             table.row_count(),
-            ROW_HEIGHT,
+            look.measures().row,
             move |_: &State, index| Cow::Owned(table_row_key(&keys_of, index)),
             move |s: &State, index| table_row(s, &rows_of, index, has_focus),
         )
@@ -125,7 +125,7 @@ fn header(window: &str, table: &Table, look: &Look) -> El {
         .key(format!("tool-window-table-header-{window}"))
         .role("row")
         .w_full()
-        .h(ROW_HEIGHT)
+        .h(look.measures().row)
         // The margin of the plate of a row, so that the titles are over their cells.
         .px(PLATE_MARGIN)
         .border_sides([0., 0., 1., 0.], look.border());
@@ -234,7 +234,7 @@ fn table_row(s: &State, window: &str, index: usize, has_focus: bool) -> El {
     let look = &s.look;
     let Some(Content::Table(state)) = s.tool_windows.panel(window).map(|panel| &panel.content)
     else {
-        return el().h(ROW_HEIGHT);
+        return el().h(look.measures().row);
     };
     let table = &state.table;
     let selected = table.selected() == Some(index as u32);
@@ -267,7 +267,7 @@ fn table_row(s: &State, window: &str, index: usize, has_focus: bool) -> El {
         .role("row")
         .says_selected(selected)
         .w_full()
-        .h(ROW_HEIGHT)
+        .h(look.measures().row)
         .px(PLATE_MARGIN)
         .child(plate);
     if let Some(label) = label {
@@ -355,12 +355,16 @@ fn on_check(s: &mut State, window: &str, index: usize, column: usize, tx: &mut T
 }
 
 /// The rows the list shows now: the table asks for the pages around them. Returns whether it wants pages.
-pub(super) fn show_rows_in_sight(state: &mut TableState, viewport: Option<ScrollPos>) {
+pub(super) fn show_rows_in_sight(
+    state: &mut TableState,
+    viewport: Option<ScrollPos>,
+    row_height: f32,
+) {
     let rows = state.table.row_count() as u32;
     let (top, count) = match viewport {
         Some(position) => (
-            (position.offset[1] / ROW_HEIGHT).max(0.).floor() as u32,
-            (position.viewport[1] / ROW_HEIGHT).ceil() as u32 + 1,
+            (position.offset[1] / row_height).max(0.).floor() as u32,
+            (position.viewport[1] / row_height).ceil() as u32 + 1,
         ),
         None => (0, 20),
     };
@@ -369,7 +373,11 @@ pub(super) fn show_rows_in_sight(state: &mut TableState, viewport: Option<Scroll
 }
 
 /// Every frame of a table that is shown: the pages around the rows in sight are asked for.
-pub(super) fn follow_scroll(panel: &mut Panel, requester: &super::panel::Requester) -> bool {
+pub(super) fn follow_scroll(
+    panel: &mut Panel,
+    requester: &super::panel::Requester,
+    row_height: f32,
+) -> bool {
     if !panel.displayed {
         return false;
     }
@@ -377,7 +385,7 @@ pub(super) fn follow_scroll(panel: &mut Panel, requester: &super::panel::Request
     let Content::Table(state) = &mut panel.content else {
         return false;
     };
-    show_rows_in_sight(state, viewport);
+    show_rows_in_sight(state, viewport, row_height);
     if !state.table.has_requests() {
         return false;
     }

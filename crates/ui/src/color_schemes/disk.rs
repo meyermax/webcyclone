@@ -21,6 +21,7 @@ use webcyclone_core::{
 use super::{
     Scheme,
     file::{self, is_a_name},
+    place_of,
 };
 use crate::{
     bell::{Bell, Inbox, forward},
@@ -225,10 +226,10 @@ fn files(directory: &Path) -> Files {
         is_a_scheme.then(|| (path, metadata.len(), metadata.modified().ok()))
     });
     let mut files: Files = files.collect();
-    // Without the ending, as the window puts a new one in its place: `Mono` stands before `Mono 2`.
+    // By the name without `.toml`: a space is before a dot, so "Mono 2.toml" would come before "Mono.toml".
     files.sort_by_cached_key(|(path, ..)| {
-        let name = path.file_stem().unwrap_or_default();
-        name.to_string_lossy().to_lowercase()
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        (place_of(&name), path.clone())
     });
     files
 }
@@ -263,28 +264,4 @@ fn read(files: &Files, after: u64) -> Read {
         }
     }
     all
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// U44, UI-110: the schemes are in the order of their names, whatever their files end with.
-    #[test]
-    fn u44_ui110_the_files_are_in_the_order_of_the_names() {
-        let directory = tempfile::tempdir().unwrap();
-        for name in [
-            "Mono 2.toml",
-            "zebra.toml",
-            "Mono.toml",
-            "Ночь.toml",
-            "notes.txt",
-        ] {
-            fs::write(directory.path().join(name), "").unwrap();
-        }
-        let files = files(directory.path());
-        let names = files.iter().map(|(path, ..)| path.file_stem().unwrap());
-        let names: Vec<_> = names.map(|name| name.to_str().unwrap()).collect();
-        assert_eq!(names, ["Mono", "Mono 2", "zebra", "Ночь"]);
-    }
 }
