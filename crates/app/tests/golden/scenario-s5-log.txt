@@ -1613,6 +1613,22 @@
                   "name": "Copy Revision Number"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.create-patch-of-commit",
+                  "name": "Create Patch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.copy-patch-of-commit",
+                  "name": "Copy as Patch to Clipboard"
+                },
+                {
                   "states": [
                     "disabled"
                   ],
