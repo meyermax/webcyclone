@@ -119,6 +119,10 @@ pub mod status;
 
 pub mod grey;
 
+// --- The part `meaning`.
+
+pub mod meaning;
+
 // --- The part `spelling`.
 
 pub mod spelling;
