@@ -340,7 +340,7 @@ fn g10_gt100_the_keys_of_compare_versions() {
     };
     press(&mut rt, Key::Up, shift);
     settle(&mut rt, 3);
-    crate::kit::command_key(&mut rt, 'd', false, false);
+    crate::git_views::kit::command_key(&mut rt, 'd', false, false);
     dialog(&mut rt, Kind::PickList, "Differences of Two Commits");
 }
 

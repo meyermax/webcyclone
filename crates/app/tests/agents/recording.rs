@@ -10,10 +10,10 @@ use webcyclone_control_api::{Agent, Call, Face, handler::Run};
 use webcyclone_core::api::commands::Argument;
 use webcyclone_plugin_host::{lifecycle::PluginState, recording};
 
-use crate::support::{Profile, Running};
+use crate::agents::support::{Profile, Running};
 
 /// The engine and the converter compiled once for the tests of a run.
-pub(crate) use crate::support::cache;
+pub(crate) use crate::agents::support::cache;
 
 pub(crate) const COUNTING: &str = "import { notifications, type Plugin } from \"webcyclone:plugin\";\nlet count = 0;\n\
     export default { commandHandler: { run(): void {\n  count += 1;\n  \

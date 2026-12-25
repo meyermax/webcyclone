@@ -3,13 +3,13 @@
 
 use serde_json::json;
 
-use crate::control_actions::{call, first_frame, registered, settle_until, start, write};
+use crate::agents::control_actions::{call, first_frame, registered, settle_until, start, write};
 
 // Finding 4: keys a person presses for something else are never free for a command closed to an agent.
 
 /// A plugin of the agent whose command writes to its console, bound to `keys` by its manifest; `extra` goes at the end
 /// of the manifest.
-fn keys_plugin(profile: &crate::support::Profile, keys: &str, extra: &str) {
+fn keys_plugin(profile: &crate::agents::support::Profile, keys: &str, extra: &str) {
     let folder = profile.plugins().join("acme.keys");
     write(
         &folder.join("plugin.toml"),
@@ -33,7 +33,7 @@ export default {
     );
 }
 
-fn log_of(running: &crate::support::Running, plugin: &str) -> Vec<String> {
+fn log_of(running: &crate::agents::support::Running, plugin: &str) -> Vec<String> {
     let log = call(running, "plugins.log", json!({"plugin": plugin})).unwrap();
     log["lines"]
         .as_array()
@@ -121,7 +121,7 @@ fn ag5_keys_a_plugin_binds_after_an_agent_are_the_plugins_not_the_closed_command
                 && problem.contains("acme.keys.hello")),
         "{problems:?}"
     );
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     running.press(KEYS);
     settle_until(&running, "the command of the plugin ran", |running| {
         log_of(running, "acme.keys") == ["hello"]
@@ -147,7 +147,7 @@ fn ag5_a_key_binding_of_a_plugin_of_an_agent_names_no_closed_command() {
     )
     .unwrap();
     settle_until(&running, "acme.keys refused", |running| {
-        crate::control_actions::status(running, "acme.keys").is_some_and(|status| {
+        crate::agents::control_actions::status(running, "acme.keys").is_some_and(|status| {
             matches!(&status.state, webcyclone_plugin_host::lifecycle::PluginState::Failed(error)
                 if error.code == "contribution.foreign-command")
         })
@@ -162,7 +162,7 @@ fn ag5_a_key_binding_of_a_plugin_of_an_agent_names_no_closed_command() {
             .shortcuts("app.trust-project")
             .is_empty()
     );
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     running.press(KEYS);
     assert!(
         !running.app.trust.is_trusted(),
@@ -197,7 +197,7 @@ fn pl15_ag5_the_question_names_the_id_and_that_an_agent_made_the_plugin() {
         json!({"plugin": "acme.asks", "message": "the clipboard"}),
     )
     .unwrap();
-    let said = |running: &crate::support::Running| -> Vec<String> {
+    let said = |running: &crate::agents::support::Running| -> Vec<String> {
         let shown = running.app.services.notifications.shown("en").into_iter();
         shown
             .filter(|shown| shown.id == "app.plugins-ask")
@@ -221,16 +221,16 @@ fn pl15_ag5_the_question_names_the_id_and_that_an_agent_made_the_plugin() {
 /// outside of the project, are refused as before, by each face.
 #[test]
 fn ag2_ag6_documents_text_takes_a_name_written_another_way() {
-    use crate::control_calls::api;
-    let profile = crate::support::Profile::new();
+    use crate::agents::control_calls::api;
+    let profile = crate::agents::support::Profile::new();
     let running = profile.start();
     let api = api(&profile, &running);
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     let probe = profile.project().join("src/CASE-PROBE");
     std::fs::write(&probe, "").unwrap();
     let ignores_case = profile.project().join("src/case-probe").exists();
     std::fs::remove_file(&probe).unwrap();
-    let file = crate::support::FILE;
+    let file = crate::agents::support::FILE;
     let root = std::path::absolute(profile.project()).unwrap();
     let mut written = vec![
         format!("./{file}"),
@@ -356,7 +356,7 @@ export default {
 "#;
 
 /// What a scenario does with the running application; the change it made, for the one after it.
-type Scenario = Box<dyn Fn(&crate::support::Running, &mut String)>;
+type Scenario = Box<dyn Fn(&crate::agents::support::Running, &mut String)>;
 
 /// What a scenario of a method makes the code of the plugin do.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -372,9 +372,9 @@ enum Runs {
 /// Waits without moving the clock of the test: a handler of the person that waits for the main thread — the
 /// clipboard — is served, and no limit of an event runs out meanwhile.
 fn still_until(
-    running: &crate::support::Running,
+    running: &crate::agents::support::Running,
     what: &str,
-    done: impl Fn(&crate::support::Running) -> bool,
+    done: impl Fn(&crate::agents::support::Running) -> bool,
 ) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while std::time::Instant::now() < deadline {
@@ -411,7 +411,7 @@ fn still_until(
 #[test]
 fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     use webcyclone_control_api::table;
-    let profile = crate::support::Profile::new();
+    let profile = crate::agents::support::Profile::new();
     let folder = profile.plugins().join("acme.tattle");
     write(&folder.join("plugin.toml"), TATTLE);
     write(
@@ -420,7 +420,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     );
     write(&folder.join("src/main.ts"), TATTLE_MAIN);
     let mut startup = profile.startup();
-    startup.plugins.cache = Some(crate::control_actions::cache());
+    startup.plugins.cache = Some(crate::agents::control_actions::cache());
     startup.plugins.decision = Some(std::sync::Arc::new(
         webcyclone_plugin_host::lifecycle::GrantAsked,
     ));
@@ -431,7 +431,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
     });
     first_frame(&running);
     call(&running, "changes.list", json!({})).unwrap();
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     let copy = |text: &str| {
         running.copy(text);
     };
@@ -457,7 +457,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
         running.is_tool_window_open("acme.tattle.table")
     });
     // The focus back in the editor, where the commands of the scenarios run.
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     // What the scenario of `commands.execute` undoes.
     running.type_text("x");
     let mut commit = String::new();
@@ -519,11 +519,14 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             "window.picture",
             Runs::Nothing,
             Box::new(|running, _| {
-                crate::control_actions::ask(running, "window.picture", json!({}))
+                crate::agents::control_actions::ask(running, "window.picture", json!({}))
             }),
         ),
         reads("documents.list", json!({})),
-        reads("documents.text", json!({"path": crate::support::FILE})),
+        reads(
+            "documents.text",
+            json!({"path": crate::agents::support::FILE}),
+        ),
         reads("diagnostics.list", json!({})),
         reads("plugins.list", json!({})),
         reads("plugins.log", json!({"plugin": "acme.tattle"})),
@@ -557,7 +560,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             "commands.execute",
             Runs::Code(&["document"]),
             Box::new(|running, _| {
-                let other = json!({"command": "editor.open-file", "arguments": {"path": crate::support::OTHER_FILE}});
+                let other = json!({"command": "editor.open-file", "arguments": {"path": crate::agents::support::OTHER_FILE}});
                 call(running, "commands.execute", other).unwrap();
             }),
         ),
@@ -565,7 +568,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             "commands.execute",
             Runs::Code(&["document", "command"]),
             Box::new(|running, _| {
-                running.open_file(crate::support::FILE);
+                running.open_file(crate::agents::support::FILE);
                 call(
                     running,
                     "commands.execute",
@@ -769,7 +772,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
             "acme.tattle.tag",
             webcyclone_core::api::values::Value::Text(tag.clone()),
         );
-        crate::control_actions::wait(&running, set.unwrap()).unwrap();
+        crate::agents::control_actions::wait(&running, set.unwrap()).unwrap();
         still_until(&running, &format!("{method}: the tag told"), |running| {
             running.setting("acme.tattle.tag")
                 == webcyclone_core::api::values::Value::Text(tag.clone())
@@ -780,7 +783,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
         }
         let secret = format!("the person's secret {number}");
         copy(&secret);
-        let tagged = |running: &crate::support::Running| -> Vec<String> {
+        let tagged = |running: &crate::agents::support::Running| -> Vec<String> {
             log_of(running, "acme.tattle")
                 .into_iter()
                 .filter(|line| line.starts_with(&format!("{tag} ")))
@@ -789,7 +792,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
         // The line of the person's own change of the tag is not the scenario's.
         let before = tagged(&running);
         scenario(&running, &mut commit);
-        let ours = |running: &crate::support::Running| -> Vec<String> {
+        let ours = |running: &crate::agents::support::Running| -> Vec<String> {
             let mut before = before.clone();
             tagged(running)
                 .into_iter()
@@ -987,9 +990,9 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
 /// committed as the agent's change.
 #[test]
 fn ag5_a_setting_that_names_a_program_is_the_persons_by_every_face() {
-    let profile = crate::support::Profile::new();
+    let profile = crate::agents::support::Profile::new();
     let running = profile.start();
-    let faces = crate::faces::Faces::start(&profile, &running);
+    let faces = crate::agents::faces::Faces::start(&profile, &running);
     let before = std::fs::read_to_string(profile.settings()).unwrap_or_default();
     for (key, value) in [
         ("git.path", json!("/bin/sh")),
@@ -1059,7 +1062,7 @@ export default {
 "#;
 
 /// The person runs the command of the plugin and waits for the line of that run.
-fn copied_by_the_person(running: &crate::support::Running, said: &str) -> Vec<String> {
+fn copied_by_the_person(running: &crate::agents::support::Running, said: &str) -> Vec<String> {
     running
         .app
         .runner
@@ -1074,14 +1077,14 @@ fn copied_by_the_person(running: &crate::support::Running, said: &str) -> Vec<St
 }
 
 /// The person answers "Allow" in the question about the permissions of `acme.copier`.
-fn allowed_by_the_person(running: &crate::support::Running) {
+fn allowed_by_the_person(running: &crate::agents::support::Running) {
     still_until(running, "asked", |running| {
-        crate::control_actions::status(running, "acme.copier")
+        crate::agents::control_actions::status(running, "acme.copier")
             .is_some_and(|status| status.asking.is_some())
     });
     running.allow("acme.copier");
     still_until(running, "allowed", |running| {
-        crate::control_actions::status(running, "acme.copier").is_some_and(|status| {
+        crate::agents::control_actions::status(running, "acme.copier").is_some_and(|status| {
             status.asking.is_none()
                 && status
                     .granted
@@ -1097,7 +1100,7 @@ fn allowed_by_the_person(running: &crate::support::Running) {
 /// takes nothing.
 #[test]
 fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again() {
-    let profile = crate::support::Profile::new();
+    let profile = crate::agents::support::Profile::new();
     let folder = profile.plugins().join("acme.copier");
     write(&folder.join("plugin.toml"), COPIER);
     write(
@@ -1106,7 +1109,7 @@ fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again() 
     );
     write(&folder.join("src/main.ts"), COPIER_MAIN);
     let mut startup = profile.startup();
-    startup.plugins.cache = Some(crate::control_actions::cache());
+    startup.plugins.cache = Some(crate::agents::control_actions::cache());
     let running = profile.start_with(startup);
     let paths = webcyclone_core::Paths::new(profile.config());
     running.update(|cx| {
@@ -1122,11 +1125,12 @@ fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again() 
         &folder.join("src/main.ts"),
         &format!("{COPIER_MAIN}// the person\n"),
     );
-    crate::control_actions::wait(&running, running.app.plugins.reload("acme.copier")).unwrap();
+    crate::agents::control_actions::wait(&running, running.app.plugins.reload("acme.copier"))
+        .unwrap();
     copied_by_the_person(&running, "read: copied");
     // The agent edits it and commits: the version made of its code asks again.
-    let reloads = |running: &crate::support::Running| {
-        crate::control_actions::status(running, "acme.copier")
+    let reloads = |running: &crate::agents::support::Running| {
+        crate::agents::control_actions::status(running, "acme.copier")
             .map_or(0, |status| status.account.reloads)
     };
     let before = reloads(&running);
@@ -1142,7 +1146,7 @@ fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again() 
     .unwrap();
     still_until(&running, "asked again", |running| {
         reloads(running) > before
-            && crate::control_actions::status(running, "acme.copier")
+            && crate::agents::control_actions::status(running, "acme.copier")
                 .is_some_and(|status| status.asking.is_some())
     });
     copied_by_the_person(&running, "read: permissions.not-granted");
@@ -1161,7 +1165,7 @@ fn ag5_sec1_a_plugin_whose_code_an_agent_changed_asks_for_the_clipboard_again() 
     );
     running.allow("acme.copier");
     still_until(&running, "allowed again", |running| {
-        crate::control_actions::status(running, "acme.copier")
+        crate::agents::control_actions::status(running, "acme.copier")
             .is_some_and(|status| status.asking.is_none())
     });
     let lines = copied_by_the_person(&running, "read: copied");

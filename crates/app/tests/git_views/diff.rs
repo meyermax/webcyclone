@@ -10,7 +10,7 @@ use webcyclone_ui::{
     testing::{TestProject, click, open_file, settle, wait_until},
 };
 
-use crate::kit::{
+use crate::git_views::kit::{
     FILE, HEAD, OTHER_FILE, document, execute, git, is_on_the_disk, lines, on_the_disk, press,
     repository, trusted, wait_for, window, words, write,
 };
@@ -189,7 +189,7 @@ fn rs2_git3_show_diff_at_a_line_of_the_margin() {
 /// says so with a notification, as the other actions of git do, and opens no tab.
 #[test]
 fn rs2_git3_show_diff_without_a_repository_is_a_notification_and_no_tab() {
-    let project = crate::support::project().file(FILE, HEAD);
+    let project = crate::git_views::support::project().file(FILE, HEAD);
     let mut rt = window(&project);
     open_file(&mut rt, FILE);
     execute(&mut rt, SHOW_DIFF, Vec::new());

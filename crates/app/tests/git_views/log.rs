@@ -651,7 +651,7 @@ fn rs5_ui25_the_console_of_a_real_operation() {
         CREATE_BRANCH,
         vec![Argument::new("text", "from-the-test")],
     );
-    let in_the_console = |rt: &Runtime<State>| crate::kit::lines(rt, LINES).join("\n");
+    let in_the_console = |rt: &Runtime<State>| crate::git_views::kit::lines(rt, LINES).join("\n");
     wait_for(&mut rt, "the command", |rt| {
         in_the_console(rt).contains("from-the-test")
     });

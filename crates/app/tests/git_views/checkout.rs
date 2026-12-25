@@ -10,7 +10,7 @@ use webcyclone_ui::{
     testing::{TestProject, open_file, type_text},
 };
 
-use crate::kit::{
+use crate::git_views::kit::{
     FILE, HEAD, OTHER_FILE, document, execute, git, on_the_disk, repository, trusted, wait_for,
     window, write,
 };

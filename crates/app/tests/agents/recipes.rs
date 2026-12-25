@@ -21,7 +21,7 @@
 //! the test compares durations, memory and times by their kind only. A method that reads is called again until its
 //! answer is the one of the page (an agent waits the same way: a plugin is found within a second), one that acts once.
 //!
-//! `WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test -p webcyclone-app --test agents recipes::` writes the answers
+//! `WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test -p webcyclone-app --test window agents::recipes::` writes the answers
 //! into the pages and the files into the folders instead of checking them.
 
 use std::{
@@ -526,7 +526,7 @@ struct Run {
 }
 
 /// The engine and the converter compiled once for the tests of a run.
-use crate::support::cache;
+use crate::agents::support::cache;
 
 impl Run {
     fn start(name: &'static str) -> Self {
@@ -620,8 +620,8 @@ impl Run {
                                     same(expected, &showable, None),
                                     "{FOLDER}/{name}.md:{line}: `{method}` answers otherwise than the page says.\n\
                                      The page:\n{}\nThe answer:\n{}\nIf the answer is right, run \
-                                     `WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test -p webcyclone-app --test agents \
-                                     recipes::` and read the difference of the page.",
+                                     `WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test -p webcyclone-app --test window \
+                                     agents::recipes::` and read the difference of the page.",
                                     serde_json::to_string_pretty(&sorted(expected.clone()))
                                         .unwrap(),
                                     serde_json::to_string_pretty(&sorted(showable.clone()))
@@ -662,7 +662,7 @@ impl Run {
                                 .join(path)
                         }
                     };
-                    crate::control_actions::write(&target, text);
+                    crate::agents::control_actions::write(&target, text);
                 }
                 Step::PersonAllows { plugin } => self.allow(plugin),
                 Step::PersonAllowsTheCompiler => self.install_the_compiler(),
@@ -697,7 +697,7 @@ impl Run {
             std::fs::write(repository().join(FOLDER).join(format!("{name}.md")), page).unwrap();
             let _ = std::fs::remove_dir_all(&folder);
             for (path, text) in &files {
-                crate::control_actions::write(&folder.join(path), text);
+                crate::agents::control_actions::write(&folder.join(path), text);
             }
             return;
         }

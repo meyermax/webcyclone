@@ -38,7 +38,7 @@ fn shown(running: &Running, id: &str) -> usize {
 /// The application with `acme.todo` and its port, frozen, the compiler of WebCyclone linked where the application
 /// installs it; `None` without a toolchain.
 fn todo_frozen() -> Option<(
-    std::rc::Rc<crate::support::Profile>,
+    std::rc::Rc<crate::agents::support::Profile>,
     Running,
     PathBuf,
     PathBuf,

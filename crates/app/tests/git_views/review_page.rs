@@ -260,7 +260,7 @@ fn g28_gt183_the_viewed_files_are_remembered() {
     assert!(!is_viewed(&rt));
     execute(&mut rt, TOGGLE_VIEWED, Vec::new());
     wait_for(&mut rt, "the mark", is_viewed);
-    crate::kit::quit(rt);
+    crate::git_views::kit::quit(rt);
     let mut rt = window(&told.project);
     // The keychain of a test is gone with its window.
     log_in(&mut rt);

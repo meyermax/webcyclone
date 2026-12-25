@@ -162,7 +162,7 @@ fn r33_rn116_one_task_after_another() {
     }
     let (pay, sum) = ("SHOP-12 Pay by card", "SHOP-9 Round the sum");
     wait_for(&mut rt, "the last task", |rt| message(rt) == sum);
-    crate::kit::quit(rt);
+    crate::git_views::kit::quit(rt);
 
     let mut rt = window(&project);
     execute(&mut rt, "git.toggle-commit-window", Vec::new());

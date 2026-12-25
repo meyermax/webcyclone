@@ -849,13 +849,13 @@ fn ag12_ag18_port_to_rust_of_a_person_starts_claude_code_with_the_task() {
     let config = profile.settings().parent().unwrap().to_owned();
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(profile.settings(), fake.settings(&["--add-dir"])).unwrap();
-    crate::faces::write_counter(&config);
+    crate::agents::faces::write_counter(&config);
     let running = profile.start_with(startup(&profile, with_real_processes));
     let faces = Faces::start(&profile, &running);
     running.app.trust.set(true);
     let id = "acme.counter";
     faces.until("acme.counter registered", || {
-        crate::faces::status(&running, id).is_some()
+        crate::agents::faces::status(&running, id).is_some()
     });
     let history = faces.history();
 
@@ -890,7 +890,7 @@ fn ag12_ag18_port_to_rust_of_a_person_starts_claude_code_with_the_task() {
         "{shown}"
     );
     faces.until("acme.counter frozen with a project of its port", || {
-        crate::faces::status(&running, id)
+        crate::agents::faces::status(&running, id)
             .is_some_and(|status| status.frozen && status.port == PortState::Project)
     });
     let agents: Vec<Value> = faces
@@ -920,13 +920,13 @@ fn ag12_ag18_without_claude_code_the_person_sees_where_the_task_is() {
     let profile = Profile::new();
     let config = profile.settings().parent().unwrap().to_owned();
     std::fs::create_dir_all(&config).unwrap();
-    crate::faces::write_counter(&config);
+    crate::agents::faces::write_counter(&config);
     let running = profile.start_with(startup(&profile, with_played_shells));
     let faces = Faces::start(&profile, &running);
     running.app.trust.set(true);
     let id = "acme.counter";
     faces.until("acme.counter registered", || {
-        crate::faces::status(&running, id).is_some()
+        crate::agents::faces::status(&running, id).is_some()
     });
 
     running.execute("plugins.port", vec![Argument::new("plugin", id)]);
