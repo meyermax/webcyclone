@@ -1009,15 +1009,15 @@ impl Program {
     }
 
     /// A command of the menu while no window of the program is in front (docs/decisions/0044): Open Project… needs none,
-    /// the others go to the window of the project nearest to the front, Recent Projects without a project to the window
-    /// without one. Whether the program quits: Quit asks every window.
+    /// the others go to the window of the project nearest to the front, Recent Projects and Clone Repository… without a
+    /// project to the window without one. Whether the program quits: Quit asks every window.
     pub fn run_without_window(&self, command: &str) {
         match self.front() {
             Some(key) => {
                 self.go_to(&key);
                 self.post(&key, Mail::Run(command.to_owned()));
             }
-            None if command == plugin::RECENT_PROJECTS => {
+            None if matches!(command, plugin::RECENT_PROJECTS | plugin::CLONE) => {
                 self.show_welcome();
                 self.post(WELCOME, Mail::Run(command.to_owned()));
             }

@@ -64,6 +64,8 @@ pub mod branch_actions;
 // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
 pub mod branch_tree;
 pub mod branches;
+// A clone where no project is open (G50, docs/decisions/0199).
+pub mod clone;
 pub mod commit;
 pub mod confirm;
 pub mod conflicts;
@@ -156,10 +158,14 @@ pub fn with_views(host: Host) -> (Plugin, Arc<Git>, NativeViews) {
 }
 
 fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git>) {
+    let (project, settings) = (host.project.clone(), host.settings.clone());
     let queue = Queue::new(
         host.processes.clone(),
-        host.project.clone(),
-        host.settings.clone(),
+        Box::new(move || project.is_trusted()),
+        Box::new(move || match settings.get(PATH_SETTING.into()) {
+            Ok(Value::Text(path)) => path,
+            _ => String::new(),
+        }),
     );
     let git = Arc::new(Git {
         host,

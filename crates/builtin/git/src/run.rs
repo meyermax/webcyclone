@@ -39,10 +39,7 @@ use std::{
 
 use webcyclone_plugin_api::{
     processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
-    project::Project,
-    settings::Settings,
     texts::Message,
-    values::Value,
 };
 
 use crate::{
@@ -144,8 +141,10 @@ pub struct Output {
 /// The queue of the runs. One for the plugin.
 pub struct Queue {
     processes: Arc<dyn Processes>,
-    project: Arc<dyn Project>,
-    settings: Arc<dyn Settings>,
+    /// Whether the project is trusted now (SEC-2).
+    is_trusted: Box<dyn Fn() -> bool + Send + Sync>,
+    /// The setting `git.path` now.
+    path: Box<dyn Fn() -> String + Send + Sync>,
     /// The `git` that was found, at the first run that found one.
     program: Mutex<Option<Program>>,
     writes: Arc<Writes>,
@@ -164,13 +163,13 @@ pub struct Queue {
 impl Queue {
     pub(crate) fn new(
         processes: Arc<dyn Processes>,
-        project: Arc<dyn Project>,
-        settings: Arc<dyn Settings>,
+        is_trusted: Box<dyn Fn() -> bool + Send + Sync>,
+        path: Box<dyn Fn() -> String + Send + Sync>,
     ) -> Self {
         Self {
             processes,
-            project,
-            settings,
+            is_trusted,
+            path,
             program: Mutex::default(),
             writes: Arc::default(),
             environment: Mutex::default(),
@@ -217,11 +216,7 @@ impl Queue {
         if let Some(found) = lock(&self.program).clone() {
             return Ok(found);
         }
-        let setting = match self.settings.get(PATH_SETTING.into()) {
-            Ok(Value::Text(path)) => path,
-            _ => String::new(),
-        };
-        for candidate in program::candidates(&setting) {
+        for candidate in program::candidates(&(self.path)()) {
             if let Some(version) = self.version_of(&candidate).await {
                 let found = Program {
                     path: candidate,
@@ -304,7 +299,7 @@ impl Queue {
         progress: &mut (dyn FnMut(Progress) + Send),
         takes_a_turn: bool,
     ) -> Result<Output, Failure> {
-        let trusted = self.project.is_trusted();
+        let trusted = (self.is_trusted)();
         let reading = repository::reading(trusted);
         let refused = match run.access {
             Access::Read => reading == Reading::Nothing,

@@ -22,6 +22,8 @@ pub const QUIT: &str = "app.quit";
 pub const OPEN: &str = "app.open";
 /// Command that asks the system for a directory and opens it as a project (UI-8).
 pub const OPEN_PROJECT: &str = "app.open-project";
+/// Command that asks for the address of a repository and opens its clone as a project (G50).
+pub const CLONE: &str = "app.clone-repository";
 /// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
 pub const RECENT_PROJECTS: &str = "app.recent-projects";
 /// Command that asks the person whether the project is trusted (SEC-2).
@@ -54,6 +56,7 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         (QUIT, "commands.quit"),
         (OPEN, "commands.open"),
         (OPEN_PROJECT, "commands.open_project"),
+        (CLONE, "commands.clone_repository"),
         (RECENT_PROJECTS, "commands.recent_projects"),
         (TRUST_PROJECT, "commands.trust_project"),
         (CLOSE_PROJECT, "commands.close_project"),

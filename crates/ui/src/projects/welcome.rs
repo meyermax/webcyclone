@@ -1,5 +1,5 @@
 //! The window without a project (UI-8, docs/decisions/0038): what the program shows when it starts without a directory and
-//! when the last project closes. Two actions, Open Project… and Recent Projects, with their keys beside them, on the
+//! when the last project closes. Its actions, Open Project…, Clone Repository… (G50) and Recent Projects, with their keys beside them, on the
 //! ground of the editors, as in `main`. The messages of the start and of an opening that did not work are its cards.
 
 use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
@@ -16,8 +16,9 @@ use crate::{
 
 /// The content of the window: its label says that no project is open.
 pub const WELCOME_ID: &str = "welcome";
-/// The buttons of its two actions.
+/// The buttons of its actions.
 pub const WELCOME_OPEN_ID: &str = "welcome-open-project";
+pub const WELCOME_CLONE_ID: &str = "welcome-clone-repository";
 pub const WELCOME_RECENT_ID: &str = "welcome-recent-projects";
 
 /// The size of the window.
@@ -66,6 +67,13 @@ pub(super) fn view(s: &State) -> El {
                     plugin::OPEN_PROJECT,
                     t!("commands.open_project").into_owned(),
                     true,
+                ))
+                .child(action(
+                    s,
+                    WELCOME_CLONE_ID,
+                    plugin::CLONE,
+                    t!("commands.clone_repository").into_owned(),
+                    false,
                 ))
                 .child(action(
                     s,

@@ -276,6 +276,12 @@ impl webcyclone_ui::program::Program for Program {
         crate::plugin::run(command, args, s)
     }
 
+    #[cfg(feature = "builtin-git")]
+    fn clone_repository(&self, wanted: Wanted, say: Say) -> Option<Running> {
+        let user = self.user.as_ref();
+        Some(crate::clone::start(&self.runtime, user, wanted, say))
+    }
+
     fn trusted(&self) -> TrustedProjects {
         self.trusted.clone()
     }
