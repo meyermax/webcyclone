@@ -29,7 +29,10 @@ use crate::{
     editor::{
         plugin::OPEN_FILE,
         problems::intentions::{self, Entry, FixAll, Preview},
-        refactor::rename,
+        refactor::{
+            intentions::list::{self, Row},
+            rename,
+        },
         source::{
             generate::{self, create::Create},
             go_to_test,
@@ -147,6 +150,8 @@ pub(in crate::editor) enum Found {
         range: Range,
         actions: Vec<Answer<CodeAction>>,
         created: Vec<Create>,
+        /// What the editor changes itself (N45).
+        ours: Vec<Row>,
         all: Option<FixAll>,
     },
     /// What was made of an unknown name, for the text in front (N15).
@@ -669,6 +674,9 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let unknown = (wanted == Wanted::List && is_here)
         .then(|| generate::create::unknown(editor))
         .flatten();
+    let ours = (wanted == Wanted::List && is_here)
+        .then(|| list::asked_at(editor))
+        .flatten();
     let such = (wanted == Wanted::List)
         .then(|| intentions::such_places(editor, range))
         .flatten();
@@ -678,6 +686,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             Some(unknown) => unknown.offers(&services).await,
             None => Vec::new(),
         };
+        let ours = ours.map_or_else(Vec::new, list::Asked::rows);
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),
@@ -703,16 +712,18 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
                     range,
                     actions,
                     created,
+                    ours,
                     all,
                 };
             }
-            Err(_) if !created.is_empty() => {
+            Err(_) if !created.is_empty() || !ours.is_empty() => {
                 return Found::Actions {
                     version,
                     record: asked.record,
                     range,
                     actions: Vec::new(),
                     created,
+                    ours,
                     all: None,
                 };
             }
@@ -844,6 +855,7 @@ fn make_entry(editor: &mut Editor, record: Record, entry: Entry) {
             changed(&services, Ok(edits)).await
         }),
         Entry::Create(create) => generate::create::create(editor, create),
+        Entry::Refactoring(refactoring) => refactoring.run(editor),
     }
 }
 
@@ -1121,13 +1133,14 @@ pub(super) fn heard(editor: &mut Editor, id: u64, found: Found) -> bool {
             range,
             actions,
             created,
+            ours,
             all,
         } => {
             tools.note = None;
             if !is_current(version) {
                 return true;
             }
-            let entries = intentions::entries(editor, actions, created, all, range);
+            let entries = intentions::entries(editor, actions, created, ours, all, range);
             if entries.is_empty() {
                 say(editor, t!("editor.tools.no_actions").into_owned());
                 return true;
