@@ -102,7 +102,7 @@ pub fn plugin(
             contributions: contributions(),
             strings: vec![StringResource {
                 locale: "en".into(),
-                toml: include_str!("../../../locales/editor/packages.en.toml").into(),
+                toml: include_str!("../../../locales/packages.en.toml").into(),
             }],
             implementation: None,
             main: None,
