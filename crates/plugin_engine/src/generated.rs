@@ -317,6 +317,8 @@ impl<'js> IntoJs<'js> for wit::languages::Feature {
             Self::CallHierarchy => "call-hierarchy",
             Self::TypeHierarchy => "type-hierarchy",
             Self::CodeActionPreviews => "code-action-previews",
+            Self::Members => "members",
+            Self::SourceDefinitions => "source-definitions",
         };
         case.into_js(ctx)
     }
@@ -2633,6 +2635,8 @@ pub mod from_js {
             "call-hierarchy" => Ok(wit::languages::Feature::CallHierarchy),
             "type-hierarchy" => Ok(wit::languages::Feature::TypeHierarchy),
             "code-action-previews" => Ok(wit::languages::Feature::CodeActionPreviews),
+            "members" => Ok(wit::languages::Feature::Members),
+            "source-definitions" => Ok(wit::languages::Feature::SourceDefinitions),
             other => Err(cv::unknown_case(
                 "",
                 other,
@@ -2655,6 +2659,8 @@ pub mod from_js {
                     "call-hierarchy",
                     "type-hierarchy",
                     "code-action-previews",
+                    "members",
+                    "source-definitions",
                 ],
             )),
         }
