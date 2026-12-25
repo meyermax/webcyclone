@@ -108,6 +108,11 @@ impl Signals {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn is_in_front(&self) -> bool {
+        self.is_in_front.load(Ordering::SeqCst)
+    }
+
     /// One of the windows of the project is in front of the ones of other programs, or none is.
     pub(super) fn set_in_front(&self, is_in_front: bool) {
         self.is_in_front.store(is_in_front, Ordering::SeqCst);
@@ -265,12 +270,11 @@ mod tests {
         let project = TestProject::new();
         let mut rt = headless(State::opening(project.startup(), None), false);
         wait_until(&mut rt, "the project", |s| s.project.is_some());
-        let is_in_front = |rt: &rune::Runtime<State>| {
-            let signals = &rt.state.project.as_ref().unwrap().signals;
-            signals.is_in_front.load(Ordering::SeqCst)
-        };
+        let is_in_front =
+            |rt: &rune::Runtime<State>| rt.state.project.as_ref().unwrap().signals.is_in_front();
         rt.window_focus(true);
         assert!(is_in_front(&rt));
+        // Before any frame: a window that is hidden with the program gets none.
         rt.window_focus(false);
         assert!(!is_in_front(&rt));
         rt.window_focus(true);

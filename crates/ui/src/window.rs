@@ -677,6 +677,7 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
     };
     title_row(spec.with_state(state))
         .window_options(options())
+        .on_focus(|s: &mut State, has_focus, _tx| shell::away::main_seen(s, has_focus))
         // What the input method composes for a caret a native view draws itself, such as the terminal (R2 hosts the
         // views, R5 draws the terminal; docs/decisions/0157).
         .on_ime(tool_windows::ime)
