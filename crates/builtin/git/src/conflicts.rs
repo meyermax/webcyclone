@@ -237,9 +237,10 @@ impl Git {
         }
     }
 
-    /// The items on top of the list of the branches while an operation waits: Continue, Abort, and the files
+    /// The items on top of the list of the branches while an operation waits: the window of the conflicts, Continue,
+    /// Skip Commit where there is one to skip, Abort, and the files
     /// with conflicts, which open in the editor.
-    pub(crate) async fn conflict_items(&self) -> Vec<PickItem> {
+    pub(crate) async fn conflict_items(&self, waits: InProgress) -> Vec<PickItem> {
         let item = |label: Label, command: &str, arguments: Vec<Argument>| PickItem {
             label,
             detail: None,
@@ -268,6 +269,17 @@ impl Git {
                 Vec::new(),
             ),
         ];
+        if has_commits(waits) {
+            // After Continue.
+            items.insert(
+                2,
+                item(
+                    Label::Message(Message::new("branches.skip")),
+                    SKIP,
+                    Vec::new(),
+                ),
+            );
+        }
         let Some(location) = self.location() else {
             return items;
         };

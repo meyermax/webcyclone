@@ -602,7 +602,7 @@ impl Git {
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
                 let mut items = match snapshot.and_then(|snapshot| snapshot.operation) {
-                    Some(_) => self.conflict_items().await,
+                    Some(waits) => self.conflict_items(waits).await,
                     None => Vec::new(),
                 };
                 items.extend(all_items(&branches, current.as_deref()));

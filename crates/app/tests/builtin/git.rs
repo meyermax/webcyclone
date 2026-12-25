@@ -12,6 +12,7 @@ mod commit;
 mod diff;
 mod log;
 mod look_c;
+mod merge;
 mod network;
 mod repository;
 mod review;

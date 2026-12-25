@@ -225,6 +225,7 @@ delete = "Delete"
 # While an operation waits after a conflict (step 8).
 resolve = "Resolve the conflicts…"
 continue = "Continue: the conflicts are resolved"
+skip = "Skip the commit and go on"
 abort = "Abort and go back"
 conflicts = "Conflicts"
 
