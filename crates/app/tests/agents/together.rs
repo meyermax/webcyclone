@@ -74,6 +74,7 @@ impl Together {
             plugins: startup.plugins,
             control: Some(control),
             runtime: None,
+            secrets: None,
         };
         let mut making = startup.making;
         making.behind = Some(Box::new(move |main| Program::start(main, behind)));
