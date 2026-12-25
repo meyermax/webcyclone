@@ -102,6 +102,7 @@ fn review(value: &Value) -> Option<Review> {
         },
         is_draft: is_draft == Some(true),
         has_conflicts: value["has_conflicts"].as_bool() == Some(true),
+        is_new: false,
         author: person(&value["author"]).unwrap_or_default(),
         assignees: people("assignees"),
         reviewers: people("reviewers"),

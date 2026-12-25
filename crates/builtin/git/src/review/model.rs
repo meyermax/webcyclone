@@ -52,6 +52,8 @@ pub struct Review {
     pub is_draft: bool,
     /// It cannot be merged until the conflicts are resolved.
     pub has_conflicts: bool,
+    /// It changed since the person opened it here last (`seen`).
+    pub is_new: bool,
     pub author: Person,
     pub assignees: Vec<Person>,
     pub reviewers: Vec<Person>,

@@ -6,13 +6,15 @@ use std::sync::Arc;
 use webcyclone_plugin_api::{
     BoxFuture,
     hosting::{Hosting, Kind},
+    storage::Store,
 };
 
 use super::{
     Place, Project, ReviewSource, ReviewState,
     accounts::{self, Account},
     gitlab,
-    model::{Filter, Page},
+    model::{Filter, Page, Time},
+    seen::Seen,
     server::{Server, Token, Trouble},
 };
 use crate::{Git, hosting::remote_of, worker};
@@ -23,20 +25,52 @@ pub(crate) struct GitReviews(pub(crate) Arc<Git>);
 impl Git {
     /// Where the reviews of the project are, by its remote and the accounts of the person.
     pub(crate) async fn place_of_the_reviews(&self) -> Result<Place, String> {
-        let Some((opened, _)) = self.known_repository().await else {
+        let Some(remote) = self.remote_of_the_project().await? else {
             return Ok(Place::NoRepository);
+        };
+        Ok(match remote {
+            Some(address) => place_of(&address, |remote| self.accounts.of_remote(remote)),
+            None => Place::NoHosting,
+        })
+    }
+
+    /// The address of the remote of the project; `None`: no repository, `Some(None)`: no remote.
+    async fn remote_of_the_project(&self) -> Result<Option<Option<String>>, String> {
+        let Some((opened, _)) = self.known_repository().await else {
+            return Ok(None);
         };
         let read = self
             .read
             .run(move |_| remote_of(&opened.repository.to_thread_local()));
-        let remote = match read.await {
-            Ok(remote) => remote,
-            Err(worker::Gone) => return Err("reading the remotes panicked".into()),
-        };
-        let Some((_, address)) = remote else {
-            return Ok(Place::NoHosting);
-        };
-        Ok(place_of(&address, |remote| self.accounts.of_remote(remote)))
+        match read.await {
+            Ok(remote) => Ok(Some(remote.map(|(_, address)| address))),
+            Err(worker::Gone) => Err("reading the remotes panicked".into()),
+        }
+    }
+
+    /// The page of the project, by its remote.
+    async fn page_of_the_project(&self) -> Option<String> {
+        let remote = self.remote_of_the_project().await.ok()???;
+        Hosting::guessed(&remote).ok().map(|hosting| hosting.page)
+    }
+
+    fn seen_of(&self, project: &Project) -> Seen {
+        let kept = self.host.storage.get(Store::Project, key_of(project));
+        Seen::of(&kept.ok().flatten().unwrap_or_default())
+    }
+
+    fn keep_seen(&self, project: &Project, seen: &Seen) {
+        // Without it the marks of the new ones are only wrong.
+        let kept = Some(seen.kept());
+        let _ = self.host.storage.set(Store::Project, key_of(project), kept);
+    }
+
+    /// The person opened a review: it is not new until it changes again.
+    pub(crate) fn opened_review(&self, project: &Project, number: u64, updated: Time) {
+        let mut seen = self.seen_of(project);
+        seen.open(number, updated);
+        self.keep_seen(project, &seen);
+        self.reviews.opened(number);
     }
 
     /// The server of the project with the token of the person.
@@ -58,6 +92,15 @@ impl Git {
             Err(error) => Err(Trouble::NoProgram(error.message)),
         }
     }
+}
+
+/// The key of what the person has seen of the reviews of a project.
+fn key_of(project: &Project) -> String {
+    let host = accounts::server_of(&project.account.address);
+    // A key has 256 bytes at the most; two long paths with the same end share their marks.
+    let path = format!("{host}/{}", project.path);
+    let start = path.ceil_char_boundary(path.len().saturating_sub(200));
+    format!("review-seen:{}", &path[start..])
 }
 
 /// The place of a remote. An account says better than the name of the host what lives there.
@@ -90,17 +133,22 @@ impl ReviewSource for GitReviews {
     ) -> BoxFuture<'static, Result<(), Trouble>> {
         let git = self.0.clone();
         Box::pin(async move {
-            let address = accounts::address_of(&address).ok_or(Trouble::NotFound)?;
+            let address = accounts::address_of(&address).ok_or(Trouble::AnotherServer)?;
             let token = Token::new(&token).ok_or(Trouble::WrongToken)?;
-            let server = git.accounts.server_with(kind, &address, token.clone());
-            let person = match kind {
-                Kind::GitLab => gitlab::me(&server).await?,
-                Kind::GitHub => return Err(Trouble::NotFound),
-            };
-            let account = Account {
+            let mut account = Account {
                 kind,
                 address,
-                person,
+                person: Default::default(),
+            };
+            // The token goes to the server of the project only: not to an address with a slip in it.
+            let page = git.page_of_the_project().await.unwrap_or_default();
+            if account.project(&page).is_none() {
+                return Err(Trouble::AnotherServer);
+            }
+            let server = git.accounts.server_with(kind, &account.address, token.clone());
+            account.person = match kind {
+                Kind::GitLab => gitlab::me(&server).await?,
+                Kind::GitHub => return Err(Trouble::NotFound),
             };
             let kept = git.accounts.keep(account, &token).await;
             kept.map_err(|error| Trouble::Refused {
@@ -122,14 +170,14 @@ impl ReviewSource for GitReviews {
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
             let me = &project.account.person.login;
-            gitlab::reviews(&server, &project.path, me, &filter, page).await
+            let page = gitlab::reviews(&server, &project.path, me, &filter, page).await;
+            let mut page = page?;
+            let mut seen = git.seen_of(&project);
+            if seen.mark(&mut page.reviews) {
+                git.keep_seen(&project, &seen);
+            }
+            Ok(page)
         })
-    }
-
-    fn browse(&self, address: &str) {
-        let (git, address) = (self.0.clone(), address.to_owned());
-        let _ = git.host.background.start(String::new());
-        let _ = address;
     }
 
     fn state(&self) -> &Arc<ReviewState> {

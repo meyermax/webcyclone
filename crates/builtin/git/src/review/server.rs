@@ -49,6 +49,8 @@ pub enum Trouble {
     Refused { status: u16, words: String },
     /// The answer is not one of the hosting: another program lives at the address.
     Unreadable,
+    /// The address that the person wrote is not the one of the server of the project: the token was not sent there.
+    AnotherServer,
 }
 
 impl From<NoAnswer> for Trouble {

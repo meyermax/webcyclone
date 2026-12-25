@@ -2,7 +2,7 @@
 //!
 //! - [`http`]: a request to a server through `curl` of the system; [`server`]: a server with the token of the person, and
 //!   why it refuses; `gitlab`: what GitLab says and how; [`model`]: the same for both hostings.
-//! - [`accounts`]: who the person is on which server; the tokens are in the keychain.
+//! - [`accounts`]: who the person is on which server; the tokens are in the keychain. `seen`: what is new to the person.
 //! - [`ReviewSource`]: what the view reads through: the plugin, or a source of a test.
 //! - [`ReviewState`]: what the commands and the lists of the filters tell the view.
 //! - [`commands`]: the commands of the window.
@@ -16,6 +16,7 @@ pub mod commands;
 mod gitlab;
 pub mod http;
 pub mod model;
+mod seen;
 pub mod server;
 pub(crate) mod source;
 
@@ -28,7 +29,7 @@ use std::{
 use webcyclone_plugin_api::{BoxFuture, hosting::Kind, texts::Message};
 
 use accounts::Account;
-use model::{Filter, Mine, Page, Stage};
+use model::{Filter, Mine, Page, Stage, Time};
 use server::Trouble;
 
 /// The project on its server, as the person is known there.
@@ -73,9 +74,6 @@ pub trait ReviewSource: Send + Sync {
         page: u32,
     ) -> BoxFuture<'static, Result<Page, Trouble>>;
 
-    /// Opens a page in the browser.
-    fn browse(&self, address: &str);
-
     fn state(&self) -> &Arc<ReviewState>;
 }
 
@@ -98,6 +96,7 @@ pub fn said(trouble: &Trouble) -> Message {
             .with("status", status.to_string())
             .with("reason", words.as_str()),
         Trouble::Unreadable => Message::new("reviews.unreadable"),
+        Trouble::AnotherServer => Message::new("reviews.another-server"),
     }
 }
 
@@ -113,7 +112,22 @@ struct Inner {
     /// The last time the list was to be read again, and the last time the server or the person may have changed.
     reload: u64,
     place: u64,
+    /// The last time the person asked to log in, with another account or for the first time.
+    login: u64,
+    /// The review that was opened last, by its number, and when.
+    opened: (u64, u64),
+    selected: Option<Selected>,
     wakers: Vec<Waker>,
+}
+
+/// The review that the commands are about: the selected row of the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selected {
+    pub project: Project,
+    pub number: u64,
+    pub updated: Time,
+    /// Its page in the browser.
+    pub address: String,
 }
 
 /// What changed since a generation.
@@ -124,6 +138,10 @@ pub struct News {
     pub reload: bool,
     /// Another remote, a login or a logout.
     pub place: bool,
+    /// The person wants to log in.
+    pub login: bool,
+    /// The number of a review that was opened: it is not new any more.
+    pub opened: Option<u64>,
 }
 
 impl ReviewState {
@@ -177,6 +195,23 @@ impl ReviewState {
         self.change(|inner, generation| inner.place = generation);
     }
 
+    pub fn ask_to_log_in(&self) {
+        self.change(|inner, generation| inner.login = generation);
+    }
+
+    pub fn opened(&self, number: u64) {
+        self.change(|inner, generation| inner.opened = (generation, number));
+    }
+
+    /// The view says which row is selected.
+    pub fn select(&self, selected: Option<Selected>) {
+        self.lock().selected = selected;
+    }
+
+    pub fn selected(&self) -> Option<Selected> {
+        self.lock().selected.clone()
+    }
+
     pub fn seen(&self) -> u64 {
         self.lock().generation
     }
@@ -187,6 +222,8 @@ impl ReviewState {
             generation: inner.generation,
             reload: inner.reload > since,
             place: inner.place > since,
+            login: inner.login > since,
+            opened: (inner.opened.0 > since).then_some(inner.opened.1),
         }
     }
 
@@ -230,5 +267,10 @@ mod tests {
         assert!(news.place && !news.reload);
         state.reload();
         assert!(state.news(seen + 1).reload && !state.news(seen + 1).place);
+        state.opened(12);
+        assert_eq!(state.news(seen + 2).opened, Some(12));
+        assert_eq!(state.news(seen + 3), News { generation: seen + 3, ..News::default() });
+        state.ask_to_log_in();
+        assert!(state.news(seen + 3).login);
     }
 }
