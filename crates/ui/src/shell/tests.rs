@@ -749,6 +749,7 @@ fn ru8_ui7_the_items_of_the_status_bar_are_on_their_sides_by_their_order() {
                 tabs: false,
             },
             is_locked: false,
+            indents_from: Default::default(),
         });
     });
     settle(&mut rt, 2);
@@ -778,7 +779,7 @@ fn ru8_ui7_the_items_of_the_status_bar_are_on_their_sides_by_their_order() {
         let mut found = elements.filter(|element| element.key.as_deref() == Some(key));
         found.next().map(|element| element.role)
     };
-    assert_eq!(role(status_bar::CARET_KEY), Some("group"));
+    assert_eq!(role(status_bar::CARET_KEY), Some("button"));
     assert_eq!(role(&west), Some("status"));
     assert!(!rt.animating(), "nothing is busy: no frames");
     let status = |level| Status {
@@ -847,6 +848,7 @@ fn ru8_ui7_the_caret_says_where_it_is_what_is_selected_and_how_many_carets() {
             tabs: false,
         },
         is_locked: false,
+        indents_from: Default::default(),
     };
     assert_eq!(status(0, 1).caret_text(), "12:5");
     assert_eq!(status(1, 1).caret_text(), "12:5 (1 char)");

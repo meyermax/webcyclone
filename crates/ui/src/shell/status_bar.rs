@@ -32,6 +32,8 @@ use crate::{
     editor::{
         code_view::encoding,
         kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
+        plugin::GO_TO_LINE,
+        status::{indents, line_breaks},
     },
     icons, look,
     plugin::SHOW_BACKGROUND_OPERATIONS,
@@ -61,6 +63,8 @@ pub struct DocumentStatus {
     pub indentation: Indentation,
     /// The disk does not let the file be written (E57).
     pub is_locked: bool,
+    /// What says the indentation (U39).
+    pub indents_from: indents::From,
 }
 
 /// `4 spaces`, `Tab`.
@@ -332,7 +336,7 @@ impl Item {
             item = item
                 .hover(look.hover())
                 .keyboard_focus_only()
-                .on_press(move |s: &mut State, _tx: &mut Tx| super::run_command(s, &command));
+                .on_press(move |s: &mut State, _tx: &mut Tx| super::run_of_the_bar(s, &command));
         }
         item
     }
@@ -346,18 +350,26 @@ pub fn view(s: &State) -> El {
     let mut items: Vec<Item> = bar.items.iter().map(Item::of_plugin).collect();
     if let Some(document) = &bar.document {
         items.extend([
-            Item::of_editor(
-                CARET_KEY,
-                CARET_ORDER,
-                document.caret_text(),
-                t!("status_bar.caret_tooltip").into_owned(),
-            ),
-            Item::of_editor(
-                LINE_BREAKS_KEY,
-                LINE_BREAKS_ORDER,
-                document.line_breaks.clone(),
-                t!("status_bar.line_breaks_tooltip").into_owned(),
-            ),
+            Item {
+                command: Some(GO_TO_LINE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    CARET_KEY,
+                    CARET_ORDER,
+                    document.caret_text(),
+                    t!("status_bar.caret_tooltip").into_owned(),
+                )
+            },
+            Item {
+                command: Some(line_breaks::CHOOSE.to_owned()),
+                role: "button",
+                ..Item::of_editor(
+                    LINE_BREAKS_KEY,
+                    LINE_BREAKS_ORDER,
+                    document.line_breaks.clone(),
+                    t!("status_bar.line_breaks_tooltip").into_owned(),
+                )
+            },
             Item {
                 command: Some(encoding::CHOOSE.to_owned()),
                 role: "button",
@@ -375,7 +387,11 @@ pub fn view(s: &State) -> El {
                     INDENTATION_KEY,
                     INDENTATION_ORDER,
                     indentation_text(document.indentation),
-                    t!("status_bar.indentation_tooltip").into_owned(),
+                    t!(
+                        "status_bar.indentation_tooltip",
+                        from = document.indents_from.name()
+                    )
+                    .into_owned(),
                 )
             },
         ]);

@@ -13,6 +13,7 @@ use crate::{
     editor::{
         carets,
         code_view::{breadcrumbs, hints, margin, settings, sticky, vision, whitespaces, wraps},
+        status::indents,
         tabs::preview,
     },
     navigation_bar, palettes,
@@ -109,7 +110,7 @@ fn marks(s: &State, now: [bool; 5]) -> HashMap<&'static str, bool> {
     let mut marks: HashMap<&'static str, bool> = OF_THE_WINDOW.into_iter().zip(now).collect();
     if let Some(project) = &s.project {
         let of = &project.settings;
-        let switches = SWITCHES.iter();
+        let switches = SWITCHES.iter().chain(&indents::SWITCHES);
         marks.extend(switches.map(|(command, key)| (*command, settings::is_on(of, key))));
         let choices = CHOICES.iter();
         marks.extend(

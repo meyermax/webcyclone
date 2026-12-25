@@ -1,0 +1,42 @@
+# The texts of the part `status` of the editors (what the items of the status bar do, U39, docs/decisions/0191): only the
+# table below and the ones in it.
+[editor.status]
+
+[editor.status.commands]
+choose_line_separator = "Line Separators…"
+crlf = "Line Separators: CRLF - Windows (\\r\\n)"
+lf = "Line Separators: LF - Unix and macOS (\\n)"
+cr = "Line Separators: CR - Classic Mac OS (\\r)"
+configure_indents = "Configure Indents…"
+open_editorconfig = "Open .editorconfig"
+toggle_editorconfig = "EditorConfig Support"
+toggle_indent_detection = "Detection of Indents"
+
+[editor.status.line_breaks]
+crlf = "CRLF - Windows (\\r\\n)"
+lf = "LF - Unix and macOS (\\n)"
+cr = "CR - Classic Mac OS (\\r)"
+now = "current"
+
+[editor.status.indents]
+from_the_settings = "from the settings"
+from_the_text = "found in the text"
+from_editorconfig = "from .editorconfig"
+chosen = "chosen for this file"
+disable_editorconfig = "Disable EditorConfig Support"
+enable_editorconfig = "Enable EditorConfig Support"
+disable_detection = "Disable Indent Detection"
+enable_detection = "Enable Indent Detection"
+
+# The card of the line breaks of a directory. %{to} is LF, CRLF or CR.
+[editor.status.directory]
+asks = "Change the line breaks to %{to}?"
+one = "1 file of %{name} changes on the disk. Undo does not take it back."
+many = "%{count} files of %{name} change on the disk. Undo does not take it back."
+nothing = "Nothing to change"
+all_have_them = "Every text of %{name} has %{to} already, or only one line."
+failed = "These files were not changed"
+more = "and %{count} more"
+change = "Change"
+cancel = "Cancel"
+close = "Close"

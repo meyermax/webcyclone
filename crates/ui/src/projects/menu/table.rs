@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use rust_i18n::t;
 
 use super::{super::native, Act, Place};
+use crate::editor::status::line_breaks::{self, title_of};
 
 /// A title of the menu itself, in the language of the program.
 pub type Title = fn() -> Cow<'static, str>;
@@ -80,11 +81,21 @@ const FILE_PROPERTIES: &[Entry] = &[
     Do("editor.add-byte-order-mark"),
     Do("editor.remove-byte-order-mark"),
     Line,
+    Under(|| t!("menu.line_separators"), LINE_SEPARATORS),
+    Line,
     Do("editor.choose-indentation"),
+    Do("editor.configure-indents"),
+    Do("editor.open-editorconfig"),
     Do("editor.override-file-type"),
     Do("editor.associate-with-file-type"),
     Line,
     Do("editor.toggle-read-only"),
+];
+
+const LINE_SEPARATORS: &[Entry] = &[
+    Named(line_breaks::CRLF, || title_of(line_breaks::CRLF).into()),
+    Named(line_breaks::LF, || title_of(line_breaks::LF).into()),
+    Named(line_breaks::CR, || title_of(line_breaks::CR).into()),
 ];
 
 const MANAGE_SETTINGS: &[Entry] = &[

@@ -110,6 +110,7 @@ pub mod problems;
 // --- The part `splits`.
 
 pub mod splits;
+pub mod status;
 
 // --- The part `tabs`.
 
@@ -851,7 +852,7 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     tab.saving = true;
     let text = tab.snapshot.clone();
     let bytes = tab.bytes();
-    tab.format.encoding_of_the_write = tab.format.encoding;
+    tab.format.goes_to_the_disk();
     let hash = disk::hash(&bytes);
     tab.writing = Some(hash);
     let known = tab.on_disk.known();

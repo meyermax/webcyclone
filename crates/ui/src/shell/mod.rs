@@ -436,6 +436,18 @@ pub fn run_command(s: &State, command: &str) {
     }
 }
 
+/// Runs the command of an item of the status bar. The place of the caret is the one of the text in front, whatever has the
+/// focus.
+fn run_of_the_bar(s: &State, command: &str) {
+    let (Some(project), true) = (&s.project, command == crate::editor::plugin::GO_TO_LINE) else {
+        return run_command(s, command);
+    };
+    let mut keys = ContextKeys::new();
+    keys.add(key_contexts::MAIN_WINDOW);
+    keys.add(key_contexts::EDITOR);
+    project.runner.run(command, &keys);
+}
+
 /// The context keys of the place with the focus: the main window, and the tool window with what is selected in it, or the
 /// editor with the language of its document. The editors without a document are no editor tab (`keymap.wit`).
 pub fn context_keys(s: &State) -> ContextKeys {
