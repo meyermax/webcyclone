@@ -33,6 +33,7 @@ const calls = {
   "tool-windows.select": (window) => toolWindows.select(window, "node"),
   "project.root": () => project.root(),
   "project.read-directory": (path) => project.readDirectory(path).then((entries) => entries.map((e) => e.name).sort()),
+  "project.read-times": (path) => project.readTimes(path).then((times) => times.map((e) => e.name).sort()),
   "project.is-trusted": () => project.isTrusted(),
   "documents.open-documents": () => documents.openDocuments().map((document) => document.path),
   "documents.active": () => documents.active()?.path ?? null,

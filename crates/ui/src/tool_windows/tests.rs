@@ -286,6 +286,7 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
             "Enable Preview Tab Some(false)",
             "—",
             "Move To ▸",
+            "View Mode ▸",
             "Resize ▸",
             "—",
             "Hide None"

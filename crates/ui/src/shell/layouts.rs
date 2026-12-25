@@ -437,7 +437,7 @@ fn open_menu(s: &mut State, layouts: &Layouts, tx: &mut Tx) {
     }
     let room = s.shell.room.get();
     let at = Place::At(
-        s.look.measures().stripe + room.width / 2. - MENU_WIDTH / 2.,
+        super::stripes::width(s) + room.width / 2. - MENU_WIDTH / 2.,
         look::TITLE_BAR_HEIGHT + room.height / 6.,
     );
     menu::open_over_the_window(s, Menu::new(at, lines), tx);

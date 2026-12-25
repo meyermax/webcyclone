@@ -536,6 +536,131 @@ fn u3_a_window_has_all_the_room_until_the_person_goes_elsewhere() {
     assert_eq!(places.maximized(), None);
 }
 
+/// U25, UI-27: a tool window that has a window of the system leaves the front of its place, which closes, and keeps its
+/// button; it is shown and hidden as any other one, and so are the others of its place.
+#[test]
+fn u25_a_window_of_the_system_leaves_the_place_to_the_others() {
+    let mut places = synced();
+    places.show("project", true);
+    places.focus_moved(Focus::ToolWindow("project".into()));
+    let focus = places.set_mode("project", ViewMode::Float);
+    assert_eq!(focus, Some(MoveFocus::ToolWindow("project".into())));
+    assert!(places.is_shown("project") && places.is_away("project"));
+    assert!(!places.is_side_open(Dock::Left), "the place closes");
+    assert_eq!(ids(&places, LEFT), ["project", "structure"]);
+    assert_eq!(places.front(LEFT), Some("structure"));
+    assert_eq!(places.seen(), ["notes", "project"]);
+
+    places.show("structure", false);
+    assert_eq!(places.shown(LEFT), Some("structure"));
+    assert!(places.is_shown("project"), "both are seen");
+    assert_eq!(places.hide("project"), Some(MoveFocus::Editors));
+    assert!(!places.is_shown("project"));
+    assert_eq!(places.shown(LEFT), Some("structure"));
+    places.toggle("project", false);
+    assert!(places.is_shown("project"));
+
+    // Hide All is about the room of the editors; the size and the whole room are of the places.
+    places.focus_moved(Focus::ToolWindow("project".into()));
+    assert_eq!(places.hide_all(), None);
+    assert_eq!(places.seen(), ["project"]);
+    assert!(!places.resize_focused(RESIZE_STEP, ROOM));
+    places.toggle_maximized();
+    assert_eq!(places.maximized(), None);
+
+    // Moved, it stays in its window; back in a place, it is in front there.
+    places.move_to("project", RIGHT, None);
+    assert!(places.is_shown("project") && !places.is_side_open(Dock::Right));
+    places.set_mode("project", ViewMode::Pinned);
+    assert_eq!(places.shown(RIGHT), Some("project"));
+    assert!(places.away().next().is_none());
+}
+
+/// U25: a place whose only window has a window of the system is not open, whatever was said of it, and a hidden window
+/// changes its mode without being shown.
+#[test]
+fn u25_a_place_without_a_window_to_show_is_not_open() {
+    let mut places = synced();
+    places.set_mode("terminal", ViewMode::Window);
+    assert!(!places.is_shown("terminal"));
+    let state = PlaceState {
+        location: Dock::Bottom,
+        is_open: true,
+        size: 200.,
+        front: Some("terminal".into()),
+    };
+    places.restore(&[state], &[]);
+    assert!(!places.is_side_open(Dock::Bottom));
+    assert_eq!(places.front(Slot::first(Dock::Bottom)), None);
+    places.set_mode("terminal", ViewMode::Undocked);
+    assert!(!places.is_shown("terminal"));
+    places.show("terminal", false);
+    assert!(places.is_over(Dock::Bottom));
+}
+
+/// U25, REL-3: the modes, the open windows and where they were are kept, also for a window whose plugin comes later.
+#[test]
+fn u25_the_modes_are_kept() {
+    let mut places = synced();
+    places.set_mode("project", ViewMode::Window);
+    places.set_mode("structure", ViewMode::Unpinned);
+    let bounds = [10., 20., 500., 400.];
+    assert!(places.moved_away_to("project", bounds));
+    assert!(!places.moved_away_to("project", bounds));
+    let (kept, states) = (places.arrangement(), places.place_states());
+
+    let mut next = Places::default();
+    next.arrange(&kept);
+    next.restore(&states, &[]);
+    assert!(next.away().next().is_none(), "its plugin is not there yet");
+    next.sync(&registry(), 0.);
+    let away: Vec<_> = next.away().collect();
+    assert_eq!(away.len(), 1);
+    assert_eq!(
+        (away[0].id.as_str(), away[0].bounds),
+        ("project", Some(bounds))
+    );
+    assert!(!next.is_side_open(Dock::Left));
+    assert_eq!(next.mode("structure"), ViewMode::Unpinned);
+    // Where the window was is known when it gets one again.
+    next.set_mode("project", ViewMode::Pinned);
+    next.set_mode("project", ViewMode::Float);
+    assert_eq!(next.away().next().and_then(|it| it.bounds), Some(bounds));
+    next.arrange(&Arrangement::default());
+    assert_eq!(next.mode("project"), ViewMode::Pinned);
+}
+
+/// U54, UI-25, UI-26: a window that is not pinned hides when the focus goes to something else, but not for a palette or a
+/// menu over it; a pinned one stays.
+#[test]
+fn u54_a_window_that_is_not_pinned_hides_when_the_focus_leaves() {
+    for mode in [ViewMode::Unpinned, ViewMode::Undocked] {
+        let mut places = synced();
+        places.set_mode("project", mode);
+        let project = Focus::ToolWindow("project".into());
+        places.focus_moved(project.clone());
+        places.focus_moved(Focus::Elsewhere);
+        assert!(places.is_shown("project"), "{mode:?}: a palette");
+        places.focus_moved(project.clone());
+        places.focus_moved(project.clone());
+        assert!(places.is_shown("project"));
+        places.focus_moved(Focus::Editors);
+        assert!(!places.is_shown("project"), "{mode:?}: the text");
+        // The focus is nowhere for a moment between a window and the text.
+        places.show("project", false);
+        places.focus_moved(project.clone());
+        places.focus_moved(Focus::Elsewhere);
+        places.focus_moved(Focus::Elsewhere);
+        places.focus_moved(Focus::Editors);
+        assert!(!places.is_shown("project"), "{mode:?}: the text at last");
+        places.show("project", false);
+        places.focus_moved(project);
+        places.focus_moved(Focus::ToolWindow("notes".into()));
+        assert!(!places.is_shown("project"), "{mode:?}: another window");
+        assert!(places.is_shown("notes"));
+    }
+}
+
 /// U12 with UI-2: a hidden window that came first, as Notifications does, does not keep the place of one that is open at the
 /// start closed: neither for a new project, nor for one that had that window open before the first was there.
 #[test]
@@ -573,4 +698,72 @@ fn u12_a_hidden_window_that_comes_first_leaves_the_place_to_the_one_of_the_start
         places.sync(&[bell.clone(), own.clone()], 0.);
         assert_eq!(places.shown(RIGHT), was_open.then_some("own"));
     }
+}
+
+/// U54, UI-31: with the choice each window has the size it was given, and the side keeps its own for the others; without it
+/// the size is of the side again.
+#[test]
+fn u54_a_window_has_a_size_of_its_own() {
+    let mut places = synced();
+    places.options.has_own_sizes = true;
+    places.show("project", false);
+    assert!(places.drag_to(Dock::Left, 420., ROOM));
+    assert!(!places.drag_to(Dock::Left, 420., ROOM));
+    places.show("structure", false);
+    let usual = default_size(Dock::Left);
+    assert_eq!(places.size(Dock::Left), usual, "it has none yet");
+    places.focus_moved(Focus::ToolWindow("structure".into()));
+    assert!(places.resize_focused(RESIZE_STEP, ROOM));
+    assert_eq!(places.size(Dock::Left), usual + RESIZE_STEP);
+    places.show("project", false);
+    assert_eq!(places.size(Dock::Left), 420.);
+    let states = places.place_states();
+    assert!(states.iter().all(|state| state.size != 420.));
+
+    let kept = places.arrangement();
+    let mut next = synced();
+    next.options.has_own_sizes = true;
+    next.arrange(&kept);
+    next.show("project", false);
+    assert_eq!(next.size(Dock::Left), 420.);
+    next.options.has_own_sizes = false;
+    assert_eq!(next.size(Dock::Left), usual);
+    next.arrange(&Arrangement::default());
+    next.options.has_own_sizes = true;
+    assert_eq!(next.size(Dock::Left), usual);
+}
+
+/// U54, UI-32: two windows beside one another have the width of one each, as far as the editors have their room.
+#[test]
+fn u54_two_windows_beside_one_another_are_twice_as_wide() {
+    let mut places = synced();
+    places.options.is_beside_left = true;
+    places.hide("notes");
+    let one = places.size(Dock::Left);
+    places.move_to("structure", Slot::second(Dock::Left), None);
+    places.show("project", false);
+    assert_eq!(places.drawn_size(Dock::Left, ROOM), one);
+    places.show("structure", true);
+    places.focus_moved(Focus::ToolWindow("structure".into()));
+    assert_eq!(places.drawn_size(Dock::Left, ROOM), one * 2.);
+    assert_eq!(places.taken(Dock::Left, ROOM), one * 2.);
+    assert!(places.drag_to(Dock::Left, one * 2. + 40., ROOM));
+    assert_eq!(places.size(Dock::Left), one + 20.);
+    assert!(places.drag_to(Dock::Left, 10., ROOM));
+    assert_eq!(places.size(Dock::Left), SMALLEST);
+    assert!(places.is_in_a_row(Dock::Bottom) && !places.is_in_a_row(Dock::Right));
+}
+
+/// U54, UI-35: Hide Side and Hide Bottom hide what is there, and the focus leaves only what is hidden.
+#[test]
+fn u54_the_sides_and_the_bottom_are_hidden_apart() {
+    let mut places = synced();
+    places.show("project", false);
+    places.show("terminal", true);
+    places.focus_moved(Focus::ToolWindow("terminal".into()));
+    assert_eq!(places.hide_sides(&[Dock::Left, Dock::Right]), None);
+    assert_eq!(places.seen(), ["terminal"]);
+    let moved = places.hide_sides(&[Dock::Bottom]);
+    assert_eq!(moved, Some(MoveFocus::Editors));
+    assert!(places.seen().is_empty());
 }
