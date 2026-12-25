@@ -537,8 +537,8 @@ pub(in crate::editor) fn view(
         }
         let room = hint.cells as f32 * digit;
         let of = rows.shown(hint.line);
-        let (part, before) = tab.in_its_row(of, offset);
-        let x = left + PAD_X + rune::text::advance(&before, style) + taken.1;
+        let (part, from_left) = tab.in_its_row(of, offset, style);
+        let x = left + PAD_X + from_left + taken.1;
         let y = PAD_Y + (rows.of(of) + part) as f32 * line;
         let key = match taken.1 > 0. {
             true => format!("{}-{}", hint_key(offset), hints.len()),

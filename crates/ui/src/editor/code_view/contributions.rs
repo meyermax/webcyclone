@@ -318,6 +318,11 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.soft_wrap",
     ),
     (
+        wraps::INDENT,
+        true,
+        "editor.code_view.settings.soft_wrap_indent",
+    ),
+    (
         zoom::BY_THE_WHEEL,
         false,
         "editor.code_view.settings.wheel_changes_font_size",

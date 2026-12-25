@@ -10,11 +10,18 @@ use std::{
 };
 
 use rune::{Color, EditLens, El, Tx, TxHandler};
-use webcyclone_core::{KeymapStore, api::icons::Icon};
+use webcyclone_core::{KeymapStore, SettingsStore, api::icons::Icon};
 use webcyclone_view_api::{CodeColors, Glyph, Look, MenuLine, ViewHost};
 
 use super::{dropped, native, shown_keys};
-use crate::{bell::Bell, editor::code, icons, project::Project, scroll_bars, window::State};
+use crate::{
+    bell::Bell,
+    editor::{code, spelling},
+    icons,
+    project::Project,
+    scroll_bars,
+    window::State,
+};
 
 /// The host of the views of a window.
 pub(crate) struct Host {
@@ -26,6 +33,8 @@ pub(crate) struct Host {
     /// The place of a view that the pointer is over with files.
     aim: dropped::Aim,
     bell: Bell,
+    /// Whether the fields with a text for people have their typos marked (L31).
+    settings: SettingsStore,
 }
 
 /// A command that a view asked for: a press of its button.
@@ -57,6 +66,7 @@ impl Host {
             menus: RefCell::default(),
             aim: dropped::Aim::default(),
             bell: bell.clone(),
+            settings: project.settings.clone(),
         })
     }
 
@@ -153,6 +163,7 @@ impl ViewHost for OfView {
             }
         };
         input
+            .spellcheck(spelling::is_for_people(&self.host.settings, key))
             .on_edit_handler(EditLens::new_opt(lens))
             .on_input_change_handler(TxHandler::new(typed))
     }

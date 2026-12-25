@@ -31,6 +31,7 @@ and nothing else.** Nothing here changes by itself as long as Cargo is not run i
 | `0003-color-on-while-nothing-else-happens.patch` | A file of more than about 30 thousand lines is colored to its end while nothing else happens in the window | ED-1 |
 | `0004-colors-of-an-edit-after-the-pending-line.patch` | Text typed after the part the lexer has come to no longer moves the colors of the lines to wrong places | ED-1 |
 | `0005-typing-while-the-lexer-works.patch` | A key does not read every line of the file while the lexer works | AR-4 |
+| `0006-wrapped-rows-with-the-indent-of-their-line.patch` | The rows after the first one of a line that wraps begin under its first letter | RS-11 |
 
 The header of a patch says why it is there, names the requirement, the decision, the tests that fail without it, and
 the draft of the proposal to the authors of Rune (from 0003 on; the first two are for this repository only).

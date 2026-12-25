@@ -315,9 +315,9 @@ pub(in crate::editor) fn view(
             return None;
         }
         let end = end_of_the_row(tab, of.line);
-        let (part, before) = tab.in_its_row(of.line, end);
+        let (part, from_left) = tab.in_its_row(of.line, end, style);
         let after = hints::after_the_end(tab, end, digit) + GAP * digit;
-        let x = left + PAD_X + rune::text::advance(&before, style) + after;
+        let x = left + PAD_X + from_left + after;
         let y = PAD_Y + (rows.of(of.line) + part) as f32 * line;
         let at = of.line;
         let buttons = counts.into_iter().map(|(target, says)| {

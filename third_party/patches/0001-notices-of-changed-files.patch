@@ -34,6 +34,15 @@ index ac0eda6..7026a15 100644
  //! Stateless span decoding and localized in-place byte-range splicing for [`super::session_cache`].
  //!
  //! - When `delta == 0` and the dirty slice matches `mid`, returns the existing `SharedSpans`
+diff --git a/rune/crates/rune-kit-core/src/code_editor/mod.rs b/rune/crates/rune-kit-core/src/code_editor/mod.rs
+index d1e402d..dceb38f 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/mod.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/mod.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ //! Multi-line code editor ([`CodeEditor`]), read-only `&str` source view ([`CodeView`]), and
+ //! standalone line-number gutter ([`LineNumberGutter`]) sharing cached syntax highlighting,
+ //! active-line highlight, configurable `first_line` / digit-lane gutter sizing, horizontal scroll,
 diff --git a/rune/crates/rune-kit-core/src/code_editor/view.rs b/rune/crates/rune-kit-core/src/code_editor/view.rs
 index 128aeb1..a92b934 100644
 --- a/rune/crates/rune-kit-core/src/code_editor/view.rs
