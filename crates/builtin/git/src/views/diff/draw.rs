@@ -719,7 +719,7 @@ fn code_column(drawing: &Rc<Drawing>, side: Column) -> El {
     })
     .w(width)
     .min_w_frac(1.)
-    .live_offset(&core.across)
+    .live_offset(&core.together.across)
     .selection_group(true)
     .selection_color(drawing.look.color(ColorRole::Selection))
     .virtual_document_copy(drawing.version, move |range| {
@@ -1222,7 +1222,7 @@ pub(super) fn whole_row(drawing: &Rc<Drawing>, index: usize) -> El {
             .w(drawing.code_width)
             .min_w_frac(1.)
             .h(line)
-            .live_offset(&drawing.core.across);
+            .live_offset(&drawing.core.together.across);
         row()
             .grow(1.)
             .flex_basis(wider)
@@ -1274,7 +1274,7 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
             true => {
                 let core = drawing.core.clone();
                 shown.on_press(TxHandler::any(move |tx: &mut Tx| {
-                    tx.focus(ROOT, false);
+                    tx.focus(core.together.root, false);
                     core.choose_group(group, !is_chosen);
                 }))
             }
@@ -1311,9 +1311,8 @@ fn marks(drawing: &Rc<Drawing>, group: usize) -> Vec<El> {
             .child(picture.a11y_hidden())
             .on_press(TxHandler::any(move |tx: &mut Tx| {
                 // The group is the current one, then the button runs the command, as Find Action does (UI-4).
-                core.inner.borrow_mut().current = Some(group);
-                core.inner.borrow_mut().version += 1;
-                tx.focus(ROOT, false);
+                core.press(group);
+                tx.focus(core.together.root, false);
                 given_.run(REVERT_DIFFERENCE);
             }));
         marks.push(arrow);

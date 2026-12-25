@@ -145,14 +145,7 @@ fn g48_gt139_the_lines_around_the_numbers_and_the_next_file() {
     let source = Fake::new(&old, &new);
     let key = DiffKey::working(PATH);
     let other = DiffKey::working("src/b.ts");
-    source.with_files(&[
-        (&key, old.as_str(), new.as_str()),
-        (
-            &other, "a
-", "b
-",
-        ),
-    ]);
+    source.with_files(&[(&key, old.as_str(), new.as_str()), (&other, "a\n", "b\n")]);
     let (mut rt, view, _) = open(&source, &key);
     assert_eq!(code(&rt, "code-new").len(), 7);
     let numbers = element(&rt, "diff-numbers").rect[2];

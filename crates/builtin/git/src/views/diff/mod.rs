@@ -150,6 +150,27 @@ struct Inner {
     given: Given,
 }
 
+/// What the differences of a tab have in common: the only one, or all the files of a list ([`all`]).
+#[derive(Clone)]
+pub(super) struct Together {
+    /// The element of the tab that takes the focus.
+    root: &'static str,
+    /// How far the code is moved to the left.
+    across: Live<[f32; 2]>,
+    /// The file and the group whose arrow or flag was pressed last, until the tab with all the files takes it.
+    pressed: Rc<RefCell<Option<(DiffKey, usize)>>>,
+}
+
+impl Together {
+    fn new(root: &'static str) -> Self {
+        Self {
+            root,
+            across: Live::new([0., 0.]),
+            pressed: Rc::default(),
+        }
+    }
+}
+
 /// The tab of one difference: what its handlers hold.
 pub(super) struct Core {
     /// The key the window knows the tab by (`native-views.open`): the file it was opened with.
@@ -162,8 +183,8 @@ pub(super) struct Core {
     viewport: Cell<f32>,
     /// The height of a line, once the tab was drawn.
     line: Cell<f32>,
-    /// How far the code is moved to the left, and how far it may be.
-    across: Live<[f32; 2]>,
+    together: Together,
+    /// How far the code may be moved to the left.
     across_most: Cell<f32>,
     /// The bars of the two sides; the second one is of the only column too.
     bars: [across::Bar; 2],
@@ -192,7 +213,7 @@ impl DiffView {
             Some(tabs) => tabs.start(&tab, key),
             None => key,
         };
-        let core = Core::of(tab, key, source, Live::new([0., 0.]));
+        let core = Core::of(tab, key, source, Together::new(ROOT));
         Self {
             core: Rc::new(core),
             heard,
@@ -360,8 +381,8 @@ impl Inner {
 }
 
 impl Core {
-    /// What the view of a difference keeps, before anything is read. `across` says how far the code is moved to the left.
-    fn of(tab: String, key: DiffKey, source: Arc<dyn DiffSource>, across: Live<[f32; 2]>) -> Self {
+    /// What the view of a difference keeps, before anything is read.
+    fn of(tab: String, key: DiffKey, source: Arc<dyn DiffSource>, together: Together) -> Self {
         let shared = Shared::new(Data {
             key: key.clone(),
             epoch: 0,
@@ -409,7 +430,7 @@ impl Core {
             offset: Cell::new(0.),
             viewport: Cell::new(0.),
             line: Cell::new(0.),
-            across,
+            together,
             across_most: Cell::new(0.),
             bars: Default::default(),
             lists: Default::default(),
@@ -486,7 +507,7 @@ impl Core {
             inner.go = Some(Go { row: 0, shift: 0. });
             inner.lay_out();
         }
-        self.across.set([0., 0.]);
+        self.together.across.set([0., 0.]);
         self.place_the_bars();
         {
             let mut data = self.shared.data();
@@ -686,14 +707,21 @@ impl Core {
             .is_some_and(|commit| commit.groups_can_be_chosen())
     }
 
+    /// The arrow or the flag of a group was pressed: the group is the current one.
+    fn press(&self, group: usize) {
+        let mut inner = self.inner.borrow_mut();
+        inner.current = Some(group);
+        inner.version += 1;
+        *self.together.pressed.borrow_mut() = Some((inner.key.clone(), group));
+    }
+
     /// Puts a group in the commit or leaves it out, in a tab of a commit; the group is the current one.
     fn choose_group(&self, group: usize, chosen: bool) {
         let Some(commit) = self.commit() else {
             return;
         };
-        let mut inner = self.inner.borrow_mut();
-        inner.current = Some(group);
-        inner.version += 1;
+        self.press(group);
+        let inner = self.inner.borrow();
         let exact = inner
             .compared()
             .map(|compared| compared.difference.exact_of(group));
@@ -936,9 +964,9 @@ impl Core {
 
     /// Moves the code to the left by so many points, as far as the longest line goes.
     fn move_across(&self, points: f32) {
-        let now = -self.across.get()[0];
+        let now = -self.together.across.get()[0];
         let to = (now + points).clamp(0., self.across_most.get());
-        self.across.set([-to, 0.]);
+        self.together.across.set([-to, 0.]);
         self.place_the_bars();
     }
 }

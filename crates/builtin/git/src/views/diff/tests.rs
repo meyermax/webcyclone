@@ -27,6 +27,7 @@ use crate::{
     },
 };
 
+mod all_files;
 mod of_pictures;
 mod options;
 
@@ -45,6 +46,9 @@ struct Fake {
     sides: Mutex<Result<Sides, Problem>>,
     gate: Arc<Mutex<Gate>>,
     reads: AtomicUsize,
+    /// The files that were read and the ones that a tab of their own was asked for.
+    read_files: Mutex<Vec<String>>,
+    opened: Mutex<Vec<String>>,
     reverts: Mutex<Vec<(String, Option<u32>, Revert)>>,
     line: Mutex<Option<usize>>,
     split: AtomicBool,
@@ -76,6 +80,8 @@ impl Fake {
                 wakers: Vec::new(),
             })),
             reads: AtomicUsize::new(0),
+            read_files: Mutex::default(),
+            opened: Mutex::default(),
             reverts: Mutex::default(),
             line: Mutex::default(),
             split: AtomicBool::new(true),
@@ -156,6 +162,7 @@ impl DiffSource for Fake {
             None => self.sides.lock().unwrap().clone(),
         };
         self.reads.fetch_add(1, Ordering::SeqCst);
+        self.read_files.lock().unwrap().push(key.path.clone());
         let at_the_end = self.at_the_end.lock().unwrap().take();
         Box::pin(async move {
             gate.await;
@@ -213,6 +220,11 @@ impl DiffSource for Fake {
     fn edit(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
         self.edits.lock().unwrap().push((key.clone(), line));
         self.answer()
+    }
+
+    fn open_one(&self, key: &DiffKey) -> Result<(), ApiError> {
+        self.opened.lock().unwrap().push(key.path.clone());
+        Ok(())
     }
 
     fn collapsed(&self) -> bool {
@@ -762,12 +774,12 @@ fn rs2_git3_the_wheel_moves_the_code_to_a_side() {
     let (x, y) = rt.find("diff-code-old").unwrap();
     rt.wheel_xy(x.min(200.), y, -120., 0.);
     settle(&mut rt, 30);
-    assert_eq!(view.core.across.get(), [-120., 0.]);
+    assert_eq!(view.core.together.across.get(), [-120., 0.]);
     let after = ["code-old", "code-new", "numbers"].map(|column| left(&rt, column));
     assert_eq!(after, [before[0] - 120., before[1] - 120., before[2]]);
     rt.wheel_xy(x.min(200.), y, -100_000., 0.);
     settle(&mut rt, 30);
-    let most = -view.core.across.get()[0];
+    let most = -view.core.together.across.get()[0];
     // The new side is the narrower one: it ends at the edge of the view.
     let column = SIZE.0 - before[1];
     let width = element(&rt, "diff-code-old").rect[2];
@@ -777,7 +789,7 @@ fn rs2_git3_the_wheel_moves_the_code_to_a_side() {
     );
     rt.wheel_xy(x.min(200.), y, 100_000., 0.);
     settle(&mut rt, 30);
-    assert_eq!(view.core.across.get(), [0., 0.]);
+    assert_eq!(view.core.together.across.get(), [0., 0.]);
 }
 
 /// Where the thumb under a side is; `None`: the code of the side is in sight whole.
@@ -812,7 +824,7 @@ fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
     rt.pointer_down(x, y);
     settle(&mut rt, 1);
     assert_eq!(
-        view.core.across.get(),
+        view.core.together.across.get(),
         [0., 0.],
         "a press on the thumb moves nothing"
     );
@@ -822,7 +834,7 @@ fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
     let moved = thumbs(&rt);
     assert!((moved[1][0] - before[1][0] - 40.).abs() < 1., "{moved:?}");
     assert!(moved[0][0] > before[0][0] + 20., "both go: {moved:?}");
-    let shown = -view.core.across.get()[0];
+    let shown = -view.core.together.across.get()[0];
     assert!(shown > 40., "{shown}");
     // The wheel moves the thumbs too.
     rt.wheel_xy(200., body[1] + 10., 100_000., 0.);
@@ -836,7 +848,7 @@ fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
     rt.pointer_up(end, y);
     settle(&mut rt, 30);
     let most = view.core.across_most.get();
-    assert_eq!(view.core.across.get(), [-most, 0.]);
+    assert_eq!(view.core.together.across.get(), [-most, 0.]);
     let short = Fake::new("a\n", "b\n");
     let (rt, ..) = open(&short, &DiffKey::working(PATH));
     assert_eq!([true, false].map(|old| across_thumb(&rt, old)), [None; 2]);
@@ -1081,6 +1093,8 @@ fn rs2_ui28_a_reading_that_ends_after_the_tab_went_on_is_dropped() {
             files: None,
             wanted: None,
             failed: None,
+            pictures: Vec::new(),
+            authors: None,
             is_reading: false,
             readings: 0,
         });

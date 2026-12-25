@@ -4,43 +4,50 @@
 //! of a commit and the arrow that takes a change back.
 //!
 //! One thread reads the files in the order of the list and tells the window after each: the first ones are there while the
-//! others are read.
+//! others are read. After that it reads what changed only.
 
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
+    collections::HashMap,
+    future::Future,
+    pin::Pin,
     rc::Rc,
     sync::Arc,
     thread,
 };
 
 use rune::{
-    El, GrowthSpec, Key, KeyEvent, Live, ScrollSpec, TextStyle, Tx, TxHandler, Waker, WheelEvent,
-    col, el, row, text,
+    El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextStyle, Tx, TxHandler, Waker, WheelEvent, col,
+    el, row, text,
 };
 use webcyclone_plugin_api::{
     commands::Argument, errors::ApiError, icons::Icon, texts::Message, themes::ColorRole,
 };
 use webcyclone_view_api::{
-    Glyph, Look, NativeView, NativeViews, Texts, UI_TEXT_SIZE, ViewHost, not_open,
+    CodeColors, Glyph, Look, NativeView, NativeViews, Texts, UI_TEXT_SIZE, ViewHost, not_open,
 };
 
-use super::{Core, draw, draw::Drawing};
+use super::{
+    Core, Together, draw,
+    draw::Drawing,
+    read::{Compared, Dress},
+    rows::Anchor,
+};
 use crate::{
     diff::{
-        DiffKey, DiffSource, Problem,
+        DiffKey, DiffSource, Problem, Watch,
         commands::{
             ALL_DIFFS, COLLAPSE_UNCHANGED, FOLD_FILES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE,
             PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_ONE, TOGGLE_DIFF_LAYOUT,
         },
+        first_of,
     },
     views::{
         parts::{Given, SMALL_PICTURE, small},
         shared::Shared,
     },
 };
-
-use super::read::{Compared, Dress};
 
 pub const ROOT: &str = "git-all-diffs";
 pub const BODY: &str = "git-all-diffs-body";
@@ -89,13 +96,15 @@ struct File {
     is_chosen: bool,
     problem: Option<Problem>,
     is_read: bool,
-    /// The version of what it shows when nobody had pressed in it yet: a press on an arrow or on a fold makes another one.
-    seen: u64,
 }
 
 impl File {
-    fn version(&self) -> u64 {
-        self.core.inner.borrow().version
+    fn key(&self) -> DiffKey {
+        self.core.inner.borrow().key.clone()
+    }
+
+    fn is(&self, key: &DiffKey) -> bool {
+        self.core.inner.borrow().key == *key
     }
 
     /// How many rows it has under its name.
@@ -109,16 +118,16 @@ impl File {
     }
 
     fn has_rows(&self) -> bool {
-        !self.core.inner.borrow().groups().is_empty()
+        self.problem.is_none() && !self.core.inner.borrow().groups().is_empty()
     }
 }
 
 struct Inner {
     files: Vec<File>,
-    /// `None` until the list is read.
+    /// `false` until the list is read.
     is_known: bool,
     more: usize,
-    /// The file and the group that Next Difference went to last.
+    /// The file and the group that Next Difference went to last, or whose arrow or flag was pressed.
     current: Option<(usize, usize)>,
     split: bool,
     is_collapsed: bool,
@@ -127,17 +136,21 @@ struct Inner {
 }
 
 struct All {
+    /// The file the tab was opened from.
     key: DiffKey,
     source: Arc<dyn DiffSource>,
     shared: Arc<Shared<Data>>,
     inner: RefCell<Inner>,
+    together: Together,
+    wake: RefCell<Option<Waker>>,
     line: Cell<f32>,
     offset: Cell<f32>,
     viewport: Cell<f32>,
-    across: Live<[f32; 2]>,
     across_most: Cell<f32>,
     /// The row the next frame scrolls to.
     go: Cell<Option<usize>>,
+    /// The tab has not gone yet to the file it was opened from.
+    is_awaited: Cell<bool>,
 }
 
 pub struct AllView(Rc<All>);
@@ -159,13 +172,41 @@ impl AllView {
             source,
             shared: Shared::new(Data::default()),
             inner: RefCell::new(inner),
+            together: Together::new(ROOT),
+            wake: RefCell::default(),
             line: Cell::new(0.),
             offset: Cell::new(0.),
             viewport: Cell::new(0.),
-            across: Live::new([0., 0.]),
             across_most: Cell::new(0.),
             go: Cell::new(None),
+            is_awaited: Cell::new(true),
         }))
+    }
+}
+
+impl AllView {
+    /// What a person sees of the tab, in a line: the files with their current difference and how many they have. For the
+    /// tests.
+    pub fn summary(&self) -> String {
+        let inner = self.0.inner.borrow();
+        if !inner.is_known {
+            return "unknown".into();
+        }
+        let files = inner.files.iter().map(|file| {
+            let of = file.core.inner.borrow();
+            let state = match (&file.problem, file.is_read) {
+                (_, false) => "reading".to_owned(),
+                (Some(problem), _) => format!("{problem:?}"),
+                (None, true) => {
+                    let current = of.current.map(|current| (current + 1).to_string());
+                    let current = current.unwrap_or_else(|| "-".into());
+                    format!("{current}/{}", of.groups().len())
+                }
+            };
+            let folded = if file.is_folded { " folded" } else { "" };
+            format!("{} {state}{folded}", of.key.path)
+        });
+        files.collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -173,6 +214,14 @@ impl Drop for AllView {
     fn drop(&mut self) {
         self.0.shared.close();
     }
+}
+
+/// The place of a row: its file, and its row under the name of the file.
+fn place(starts: &[usize], at: usize) -> Option<(usize, Option<usize>)> {
+    let file = starts
+        .partition_point(|start| *start <= at)
+        .checked_sub(1)?;
+    (file + 1 < starts.len()).then(|| (file, (at - starts[file]).checked_sub(1)))
 }
 
 impl Inner {
@@ -195,77 +244,44 @@ impl Inner {
             .map(|file| file.core.inner.borrow().groups().len());
         (differences.sum(), self.files.len() + self.more)
     }
-}
 
-impl All {
-    fn take(&self) -> bool {
-        // A revert or a jump of one of the files says why it failed.
-        let is_said = {
-            let inner = self.inner.borrow();
-            let said = inner.files.iter().filter(|file| file.core.take());
-            said.count() > 0
-        };
-        let generation = self.shared.generation();
-        if generation == self.inner.borrow().seen {
-            return is_said;
-        }
-        let (list, read) = {
-            let mut data = self.shared.data();
-            (data.list.take(), std::mem::take(&mut data.read))
-        };
-        self.inner.borrow_mut().seen = generation;
-        if let Some((list, more)) = list {
-            self.list(&list, more);
-        }
-        for (key, read) in read {
-            self.show(&key, read);
-        }
-        true
+    fn find(&self, key: &DiffKey) -> Option<usize> {
+        self.files.iter().position(|file| file.is(key))
     }
 
-    /// The files of the list now: the ones that stay keep what they show.
-    fn list(&self, list: &[DiffKey], more: usize) {
-        let mut inner = self.inner.borrow_mut();
-        let mut known = std::mem::take(&mut inner.files);
-        let given = inner.given.clone();
-        let (split, is_collapsed) = (inner.split, inner.is_collapsed);
-        let files = list.iter().map(|key| {
-            let before = known
-                .iter()
-                .position(|file| file.core.inner.borrow().key == *key);
-            if let Some(at) = before {
-                return known.swap_remove(at);
-            }
-            let core = Core::of(
-                key.encode(),
-                key.clone(),
-                self.source.clone(),
-                self.across.clone(),
-            );
-            {
-                let mut of_the_file = core.inner.borrow_mut();
-                of_the_file.given = given.clone();
-                of_the_file.is_annotated = false;
-                (of_the_file.split, of_the_file.collapsed) = (split, is_collapsed);
-            }
-            File {
-                core: Rc::new(core),
-                is_folded: false,
-                is_chosen: false,
-                problem: None,
-                is_read: false,
-                seen: 0,
-            }
-        });
-        inner.files = files.collect();
-        (inner.more, inner.is_known) = (more, true);
-        inner.current.take_if(|(file, _)| *file >= list.len());
+    /// The file and the line of a row, by which it is found again; no line for the name of a file.
+    fn anchor(&self, row: usize) -> Option<(DiffKey, Option<Anchor>)> {
+        let (file, row) = place(&self.starts(), row)?;
+        let of = self.files[file].core.inner.borrow();
+        Some((of.key.clone(), row.and_then(|row| of.rows.anchor(row))))
     }
 
-    fn show(&self, key: &DiffKey, read: Result<(Compared, Dress), Problem>) {
-        let mut inner = self.inner.borrow_mut();
-        let mut files = inner.files.iter_mut();
-        let Some(file) = files.find(|file| file.core.inner.borrow().key == *key) else {
+    /// Where the row of an anchor is now.
+    fn row_of(&self, (key, line): &(DiffKey, Option<Anchor>)) -> Option<usize> {
+        let at = self.find(key)?;
+        let file = &self.files[at];
+        let line = line.filter(|_| !file.is_folded && file.has_rows());
+        let of = file.core.inner.borrow();
+        Some(self.starts()[at] + line.map_or(0, |line| 1 + of.rows.find(line)))
+    }
+
+    /// Marks the group a command is about, and no other one.
+    fn set_current(&mut self, current: Option<(usize, usize)>) {
+        self.current = current;
+        for (at, file) in self.files.iter().enumerate() {
+            let mut of = file.core.inner.borrow_mut();
+            let group = current.filter(|(file, _)| *file == at);
+            let group = group.map(|(_, group)| group);
+            if of.current != group {
+                of.current = group;
+                of.version += 1;
+            }
+        }
+    }
+
+    /// What the thread read of a file.
+    fn show(&mut self, key: &DiffKey, read: Result<(Compared, Dress), Problem>) {
+        let Some(file) = self.files.iter_mut().find(|file| file.is(key)) else {
             return;
         };
         file.is_read = true;
@@ -282,30 +298,149 @@ impl All {
             }
             Err(problem) => file.problem = Some(problem),
         }
-        file.seen = file.version();
+        file.core.inner.borrow_mut().version += 1;
+    }
+}
+
+impl All {
+    fn take(&self) -> bool {
+        // A revert or a jump of one of the files says why it failed.
+        let is_said = {
+            let inner = self.inner.borrow();
+            let said = inner.files.iter().filter(|file| file.core.take());
+            said.count() > 0
+        };
+        let is_pressed = self.take_the_pressed();
+        let generation = self.shared.generation();
+        if generation == self.inner.borrow().seen {
+            return is_said || is_pressed;
+        }
+        let (list, read) = {
+            let mut data = self.shared.data();
+            (data.list.take(), std::mem::take(&mut data.read))
+        };
+        self.keeping_the_place(|inner| {
+            inner.seen = generation;
+            if let Some((list, more)) = list {
+                self.list(inner, &list, more);
+            }
+            for (key, read) in read {
+                inner.show(&key, read);
+            }
+        });
+        self.go_to_the_awaited();
+        true
     }
 
-    /// The place of a row: its file, and its row under the name of the file.
-    fn place(starts: &[usize], at: usize) -> Option<(usize, Option<usize>)> {
-        let file = starts
-            .partition_point(|start| *start <= at)
-            .checked_sub(1)?;
-        (file + 1 < starts.len()).then(|| (file, (at - starts[file]).checked_sub(1)))
+    /// The files of the list now: the ones that stay keep what they show.
+    fn list(&self, inner: &mut Inner, list: &[DiffKey], more: usize) {
+        let current = inner
+            .current
+            .map(|(file, group)| (inner.files[file].key(), group));
+        let mut known = std::mem::take(&mut inner.files);
+        let files = list.iter().map(|key| {
+            if let Some(at) = known.iter().position(|file| file.is(key)) {
+                return known.swap_remove(at);
+            }
+            let (source, together) = (self.source.clone(), self.together.clone());
+            let core = Core::of(key.encode(), key.clone(), source, together);
+            // Why a revert did not happen comes from a thread.
+            if let Some(wake) = self.wake.borrow().clone() {
+                core.shared.connect(wake);
+            }
+            {
+                let mut of = core.inner.borrow_mut();
+                of.given = inner.given.clone();
+                of.is_annotated = false;
+                (of.split, of.collapsed) = (inner.split, inner.is_collapsed);
+            }
+            File {
+                core: Rc::new(core),
+                is_folded: false,
+                is_chosen: false,
+                problem: None,
+                is_read: false,
+            }
+        });
+        let files: Vec<File> = files.collect();
+        for file in &files {
+            // The flags of a tab of a commit are read when it is drawn.
+            file.core.inner.borrow_mut().version += 1;
+        }
+        inner.files = files;
+        (inner.more, inner.is_known) = (more, true);
+        // The file may have another place, or be gone.
+        let current = current.and_then(|(key, group)| Some((inner.find(&key)?, group)));
+        inner.set_current(current);
+    }
+
+    /// The group whose arrow or flag was pressed last is the current one.
+    fn take_the_pressed(&self) -> bool {
+        let Some((key, group)) = self.together.pressed.take() else {
+            return false;
+        };
+        let mut inner = self.inner.borrow_mut();
+        let current = inner.find(&key).map(|file| (file, group));
+        inner.set_current(current);
+        true
+    }
+
+    /// The row at the top; the one the next frame scrolls to is there already.
+    fn top(&self) -> usize {
+        let line = self.line.get();
+        match self.go.get() {
+            Some(row) => row,
+            None if line > 0. => (self.offset.get() / line).round() as usize,
+            None => 0,
+        }
     }
 
     /// The file at the top.
     fn on_top(&self) -> usize {
-        let line = self.line.get();
-        if line <= 0. {
-            return 0;
-        }
-        let top = (self.offset.get() / line).round() as usize;
         let starts = self.inner.borrow().starts();
-        Self::place(&starts, top).map_or(0, |(file, _)| file)
+        place(&starts, self.top()).map_or(0, |(file, _)| file)
     }
 
-    /// The next difference, or the one before, through the files; round.
+    /// Changes what the rows are made of; the line at the top stays there. The start of the list stays the start.
+    fn keeping_the_place(&self, change: impl FnOnce(&mut Inner)) {
+        let row = self.top();
+        let mut inner = self.inner.borrow_mut();
+        let anchor = if row > 0 { inner.anchor(row) } else { None };
+        change(&mut inner);
+        let now = anchor.and_then(|anchor| inner.row_of(&anchor));
+        if let Some(now) = now.filter(|now| *now != row) {
+            self.go.set(Some(now));
+        }
+    }
+
+    /// The tab was opened from a file: it goes there once the files above it are read and there is enough under its name to
+    /// put it at the top, unless the person went elsewhere meanwhile.
+    fn go_to_the_awaited(&self) {
+        let inner = self.inner.borrow();
+        if !self.is_awaited.get() || !inner.is_known {
+            return;
+        }
+        let awaited = inner.find(&self.key);
+        let Some(at) = awaited.filter(|_| self.offset.get() <= 0. && inner.current.is_none())
+        else {
+            self.is_awaited.set(false);
+            return;
+        };
+        let is_read = |files: &[File]| files.iter().all(|file| file.is_read);
+        let starts = inner.starts();
+        let under = (starts[inner.files.len()] - starts[at]) as f32 * self.line.get();
+        let viewport = self.viewport.get();
+        let is_enough = is_read(&inner.files) || viewport > 0. && under >= viewport;
+        if is_enough && is_read(&inner.files[..=at]) {
+            self.is_awaited.set(false);
+            self.go.set(Some(starts[at]));
+        }
+    }
+
+    /// The next difference, or the one before, through the files; round. Without a current one, from the file at the top.
     fn step(&self, forward: bool) {
+        self.take_the_pressed();
+        let top = self.on_top();
         let mut inner = self.inner.borrow_mut();
         let all: Vec<(usize, usize)> = inner
             .files
@@ -319,39 +454,32 @@ impl All {
         if all.is_empty() {
             return;
         }
-        let now = inner
-            .current
-            .and_then(|current| all.iter().position(|it| *it == current));
-        let next = match (now, forward) {
-            (None, true) => 0,
-            (None, false) => all.len() - 1,
-            (Some(at), true) => (at + 1) % all.len(),
-            (Some(at), false) => (at + all.len() - 1) % all.len(),
+        let next = match (inner.current, forward) {
+            (Some(now), true) => all.iter().position(|it| *it > now),
+            (Some(now), false) => all.iter().rposition(|it| *it < now),
+            (None, true) => all.iter().position(|(file, _)| *file >= top),
+            (None, false) => all.iter().rposition(|(file, _)| *file < top),
         };
+        let next = next.unwrap_or(if forward { 0 } else { all.len() - 1 });
         let (file, group) = all[next];
-        inner.current = Some((file, group));
-        inner.files[file].is_folded = false;
-        for (at, of) in inner.files.iter().enumerate() {
-            let mut of = of.core.inner.borrow_mut();
-            of.current = (at == file).then_some(group);
-            of.version += 1;
-        }
-        inner.files.iter_mut().for_each(|of| of.seen = of.version());
-        let starts = inner.starts();
+        inner.set_current(Some((file, group)));
+        (inner.files[file].is_folded, inner.files[file].is_chosen) = (false, true);
         let row = inner.files[file].core.inner.borrow().rows.of_group(group);
-        let row = starts[file] + 1 + row.unwrap_or_default();
+        let row = inner.starts()[file] + 1 + row.unwrap_or_default();
         self.go.set(Some(row.saturating_sub(ABOVE)));
     }
 
+    /// The next file, or the one before; what a command is about is there from now on.
     fn go_to_file(&self, forward: bool) {
+        self.take_the_pressed();
         let top = self.on_top();
-        let count = self.inner.borrow().files.len();
+        let mut inner = self.inner.borrow_mut();
         let next = match forward {
-            true => (top + 1).min(count.saturating_sub(1)),
+            true => (top + 1).min(inner.files.len().saturating_sub(1)),
             false => top.saturating_sub(1),
         };
-        let starts = self.inner.borrow().starts();
-        self.go.set(starts.get(next).copied());
+        inner.set_current(None);
+        self.go.set(inner.starts().get(next).copied());
     }
 
     fn fold(&self, file: usize) {
@@ -364,49 +492,27 @@ impl All {
 
     /// Folds every file, or opens them all when they are.
     fn fold_all(&self) {
-        let mut inner = self.inner.borrow_mut();
-        let is_folded = inner.files.iter().any(|file| !file.is_folded);
-        for file in &mut inner.files {
-            (file.is_folded, file.is_chosen) = (is_folded, true);
-        }
+        self.keeping_the_place(|inner| {
+            let is_folded = inner.files.iter().any(|file| !file.is_folded);
+            for file in &mut inner.files {
+                (file.is_folded, file.is_chosen) = (is_folded, true);
+            }
+        });
     }
 
-    /// The file a command is about: the one whose arrow was pressed last, the one that Next Difference went to, or the one
-    /// at the top.
+    /// The file a command is about: the one of the current difference, or the one at the top.
     fn of_the_command(&self) -> Option<Rc<Core>> {
+        self.take_the_pressed();
         let top = self.on_top();
-        let mut inner = self.inner.borrow_mut();
-        let pressed = inner.files.iter().position(|file| {
-            let is_other = file.version() != file.seen;
-            is_other && file.core.inner.borrow().current.is_some()
-        });
-        if let Some(at) = pressed {
-            let group = inner.files[at].core.inner.borrow().current;
-            inner.current = group.map(|group| (at, group));
-        }
+        let inner = self.inner.borrow();
         let at = inner.current.map_or(top, |(file, _)| file);
-        for (index, file) in inner.files.iter_mut().enumerate() {
-            if index != at {
-                file.core.inner.borrow_mut().current = None;
-            }
-            file.seen = file.version();
-        }
         inner.files.get(at).map(|file| file.core.clone())
     }
 
-    fn of_each(&self, change: impl Fn(&Core)) {
-        for file in &mut self.inner.borrow_mut().files {
-            change(&file.core);
-            // The place of the tab is kept by itself, not by each file.
-            file.core.inner.borrow_mut().go = None;
-            file.seen = file.version();
-        }
-    }
-
     fn move_across(&self, points: f32) {
-        let now = -self.across.get()[0];
+        let now = -self.together.across.get()[0];
         let to = (now + points).clamp(0., self.across_most.get());
-        self.across.set([-to, 0.]);
+        self.together.across.set([-to, 0.]);
     }
 
     fn scroll_by(&self, points: f32) {
@@ -414,6 +520,71 @@ impl All {
         if line > 0. {
             let to = (self.offset.get() + points).max(0.) / line;
             self.go.set(Some(to.round() as usize));
+        }
+    }
+}
+
+type News<'a> = Pin<Box<dyn Future<Output = u64> + Send + 'a>>;
+
+/// Reads the list and its files until the view is gone: all of them, then the ones that changed. The list of a tab of a
+/// commit follows the window Commit.
+fn read_all(
+    shared: &Shared<Data>,
+    source: &dyn DiffSource,
+    key: &DiffKey,
+    colors: Option<CodeColors>,
+) {
+    let commit = source.commit().filter(|_| key.for_commit);
+    // What was read of each file, by the last change of it then.
+    let mut known: HashMap<DiffKey, (Watch, Option<u64>)> = HashMap::new();
+    let paths = |key: &DiffKey| [Some(key.path.clone()), key.old_path.clone()];
+    loop {
+        let heard = commit.as_ref().map_or(0, |commit| commit.signal().seen());
+        let Some(list) = shared.wait_while(source.files(key)) else {
+            return;
+        };
+        let mut list = list.unwrap_or_else(|| vec![key.clone()]);
+        let more = list.len().saturating_sub(MOST);
+        list.truncate(MOST);
+        known.retain(|key, _| list.contains(key));
+        let watch = source
+            .changes()
+            .watch(list.iter().flat_map(paths).flatten().collect());
+        // What changes from here on is read in the next round.
+        let seen = watch.seen();
+        shared.change(|data| data.list = Some((list.clone(), more)));
+        for key in list {
+            let (watch, read_at) = known.entry(key.clone()).or_insert_with(|| {
+                let watch = source
+                    .changes()
+                    .watch(paths(&key).into_iter().flatten().collect());
+                (watch, None)
+            });
+            let now = watch.seen();
+            if *read_at == Some(now) {
+                continue;
+            }
+            let options = source.options();
+            let Some(read) = shared.wait_while(source.read(&key)) else {
+                return;
+            };
+            *read_at = Some(now);
+            let read = read.map(|sides| {
+                let compared = Compared::of(sides, options);
+                let dress = Dress::of(&compared, colors);
+                (compared, dress)
+            });
+            shared.change(|data| data.read.push((key, read)));
+        }
+        let chosen: News<'_> = match &commit {
+            Some(commit) => Box::pin(commit.signal().after(heard)),
+            None => Box::pin(std::future::pending()),
+        };
+        if shared
+            .wait_while(first_of(watch.after(seen), chosen))
+            .is_none()
+        {
+            return;
         }
     }
 }
@@ -439,23 +610,23 @@ impl NativeView for AllView {
             NEXT_FILE => all.go_to_file(true),
             PREVIOUS_FILE => all.go_to_file(false),
             FOLD_FILES => all.fold_all(),
-            TOGGLE_DIFF_LAYOUT => {
-                let split = !all.inner.borrow().split;
-                all.inner.borrow_mut().split = split;
-                all.source.set_split(split);
-                all.of_each(|core| core.keeping_the_place(|inner| inner.split = split));
-            }
-            COLLAPSE_UNCHANGED => {
-                let is_collapsed = !all.inner.borrow().is_collapsed;
-                all.inner.borrow_mut().is_collapsed = is_collapsed;
-                all.source.set_collapsed(is_collapsed);
-                all.of_each(|core| {
-                    core.keeping_the_place(|inner| {
-                        inner.collapsed = is_collapsed;
-                        inner.opened.clear();
+            TOGGLE_DIFF_LAYOUT => all.keeping_the_place(|inner| {
+                inner.split = !inner.split;
+                all.source.set_split(inner.split);
+                for file in &inner.files {
+                    file.core.keeping_the_place(|of| of.split = inner.split);
+                }
+            }),
+            COLLAPSE_UNCHANGED => all.keeping_the_place(|inner| {
+                inner.is_collapsed = !inner.is_collapsed;
+                all.source.set_collapsed(inner.is_collapsed);
+                for file in &inner.files {
+                    file.core.keeping_the_place(|of| {
+                        of.collapsed = inner.is_collapsed;
+                        of.opened.clear();
                     });
-                });
-            }
+                }
+            }),
             REVERT_DIFFERENCE => {
                 if let Some(core) = all.of_the_command() {
                     core.revert_current();
@@ -467,8 +638,10 @@ impl NativeView for AllView {
                 }
             }
             SHOW_ONE => {
-                if let Some(core) = all.of_the_command() {
-                    let key = core.inner.borrow().key.clone();
+                let key = all
+                    .of_the_command()
+                    .map(|core| core.inner.borrow().key.clone());
+                if let Some(key) = key {
                     return all.source.open_one(&key);
                 }
             }
@@ -479,45 +652,14 @@ impl NativeView for AllView {
 
     fn connect(&self, wake: Waker) {
         let all = &self.0;
+        *all.wake.borrow_mut() = Some(wake.clone());
         all.shared.connect(wake);
         let colors = all.inner.borrow().given.host.clone();
         let colors = colors.map(|host| host.code_colors());
         let (shared, source, key) = (all.shared.clone(), all.source.clone(), all.key.clone());
         thread::Builder::new()
             .name("git.view.all-diffs".into())
-            .spawn(move || {
-                loop {
-                    let Some(list) = shared.wait_while(source.files(&key)) else {
-                        return;
-                    };
-                    let mut list = list.unwrap_or_else(|| vec![key.clone()]);
-                    let more = list.len().saturating_sub(MOST);
-                    list.truncate(MOST);
-                    let paths = list.iter().map(|key| key.path.clone()).collect();
-                    let watch = source.changes().watch(paths);
-                    let seen = watch.seen();
-                    shared.change(|data| data.list = Some((list.clone(), more)));
-                    for key in list {
-                        let options = source.options();
-                        let Some(read) = shared.wait_while(source.read(&key)) else {
-                            return;
-                        };
-                        let read = read.map(|sides| {
-                            let compared = Compared::of(sides, options);
-                            let dress = Dress::of(&compared, colors);
-                            (compared, dress)
-                        });
-                        shared.change(|data| data.read.push((key, read)));
-                        // Another reading begins at once: what is left of this one is old.
-                        if watch.seen() != seen {
-                            break;
-                        }
-                    }
-                    if shared.wait_while(watch.after(seen)).is_none() {
-                        return;
-                    }
-                }
-            })
+            .spawn(move || read_all(&shared, &*source, &key, colors))
             .expect("a thread for the differences");
     }
 
@@ -530,11 +672,8 @@ impl NativeView for AllView {
     }
 
     fn shown(&self) {
-        let line = self.0.line.get();
-        if line > 0. && self.0.go.get().is_none() {
-            let row = (self.0.offset.get() / line).round() as usize;
-            self.0.go.set(Some(row));
-        }
+        // Where it was when it was in sight.
+        self.0.go.set(Some(self.0.top()));
     }
 
     fn settle(&self, tx: &mut Tx) {
@@ -542,7 +681,9 @@ impl NativeView for AllView {
         if line > 0.
             && let Some(row) = self.0.go.take()
         {
-            tx.scroll_to_y(BODY, row as f32 * line);
+            let y = row as f32 * line;
+            self.0.offset.set(y);
+            tx.scroll_to_y(BODY, y);
         }
     }
 
@@ -696,6 +837,9 @@ fn body(all: &Rc<All>, inner: &Inner, look: &Look) -> El {
         .files
         .iter()
         .map(|file| {
+            if file.is_folded {
+                return Err(String::new());
+            }
             let of = file.core.inner.borrow();
             let word = |key: &str| Err(given.text(key));
             let Some(compared) = of.compared().filter(|_| file.problem.is_none()) else {
@@ -735,7 +879,7 @@ fn body(all: &Rc<All>, inner: &Inner, look: &Look) -> El {
     let (names, places) = (all.clone(), starts.clone());
     let (given, row_look) = (given.clone(), look.clone());
     let of_row = move |at: usize| -> Option<Shown> {
-        let (file, row) = All::place(&places, at)?;
+        let (file, row) = place(&places, at)?;
         Some(match (row, &shown[file]) {
             (None, _) => Shown::Name(file),
             (Some(row), Ok(drawing)) => Shown::Row(drawing.clone(), row),
@@ -751,14 +895,17 @@ fn body(all: &Rc<All>, inner: &Inner, look: &Look) -> El {
             line,
             {
                 let starts = starts.clone();
-                move |_, at| match All::place(&starts, at) {
+                move |_, at| match place(&starts, at) {
                     Some((file, row)) => Cow::Owned(row_key(file, row.map_or(0, |row| row + 1))),
                     None => Cow::Borrowed("none"),
                 }
             },
             move |_, at| {
                 let shown = match of_row(at) {
-                    Some(Shown::Name(file)) => name(&names, file, &given, &row_look),
+                    // The key of the row itself is the list's.
+                    Some(Shown::Name(file)) => {
+                        row().child(name(&names, file, &given, &row_look).grow(1.).h_full())
+                    }
                     Some(Shown::Word(word)) => row()
                         .px(16.)
                         .center_y()
