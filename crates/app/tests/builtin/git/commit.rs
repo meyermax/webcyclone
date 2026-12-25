@@ -116,7 +116,7 @@ pub(super) fn status(fixture: &Fixture, root: &Path) -> Vec<String> {
 
 impl Fixture {
     /// The output of `git`, without trimming it.
-    fn git_raw(&self, directory: &Path, arguments: &[&str]) -> String {
+    pub fn git_raw(&self, directory: &Path, arguments: &[&str]) -> String {
         let output = self.git_output(directory, arguments);
         assert!(output.status.success(), "git {arguments:?}: {output:?}");
         String::from_utf8_lossy(&output.stdout).into_owned()

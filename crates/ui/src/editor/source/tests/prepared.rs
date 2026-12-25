@@ -31,9 +31,12 @@ use crate::{
     testing::{settle, type_text, wait_until},
 };
 
-/// The answers that the plugin `git` heard: what each names, and what was found.
+/// An answer: what it names, and what was found.
+type Answer = (String, Vec<String>);
+
+/// The answers that the plugin `git` heard.
 #[derive(Clone, Default)]
-struct Git(Arc<Mutex<Vec<(String, Vec<String>)>>>);
+struct Git(Arc<Mutex<Vec<Answer>>>);
 
 impl CommandHandler for Git {
     fn run(&self, _: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {

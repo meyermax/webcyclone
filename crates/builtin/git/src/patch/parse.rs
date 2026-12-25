@@ -106,12 +106,11 @@ fn name_in(line: &str) -> Option<String> {
 /// The two names of `diff --git a/x b/x`, which are the same after their first directory: a file whose text stays has them
 /// nowhere else.
 fn names_of_git(line: &str) -> (Option<String>, Option<String>) {
-    if line.starts_with('"') {
-        let end = line[1..].find("\" ").map(|end| end + 2);
-        if let Some(end) = end {
-            let (old, new) = line.split_at(end);
-            return (Some(unquoted(old)), Some(unquoted(new.trim_start())));
-        }
+    let quoted = line.strip_prefix('"').and_then(|rest| rest.find("\" "));
+    if let Some(end) = quoted {
+        // With both of its quotes.
+        let (old, new) = line.split_at(end + 2);
+        return (Some(unquoted(old)), Some(unquoted(new.trim_start())));
     }
     let middles = line.match_indices(' ').map(|(at, _)| at);
     for at in middles {

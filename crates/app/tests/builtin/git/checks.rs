@@ -6,7 +6,7 @@ use std::path::Path;
 use webcyclone_builtin_git::{
     commit::{
         Said,
-        checks::{Finding, Step, What},
+        checks::{Finding, Step},
     },
     failure::Reason,
 };
