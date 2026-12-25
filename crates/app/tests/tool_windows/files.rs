@@ -1507,8 +1507,11 @@ fn u36_directories_are_marked() {
         let file = window.project.root().join(".webcyclone/settings.toml");
         std::fs::read_to_string(file).is_ok_and(|text| text.contains("/lib/"))
     });
-    assert_ne!(fill(&window, "lib/util.ts"), before);
-    assert_eq!(fill(&window, "lib/util.ts"), fill(&window, "lib"));
+    // A colour comes and goes in some frames.
+    window.until("what is in it has the colour too", |window| {
+        let inside = fill(window, "lib/util.ts");
+        inside != before && inside == fill(window, "lib")
+    });
     assert_eq!(fill(&window, "src/a/deep.ts"), before);
     let cancels = "Mark Directory As ▸ Cancel Exclusion, Test Sources Root, Resource Root";
     assert_eq!(items(&mut window, "lib").as_deref(), Some(cancels));
@@ -1519,7 +1522,9 @@ fn u36_directories_are_marked() {
     });
     assert_eq!(lines(&window, "search.excluded"), [""; 0]);
     assert_eq!(lines(&window, "editor.test-directories"), ["lib"]);
-    assert_eq!(fill(&window, "lib/util.ts"), before);
+    window.until("the colour is gone", |window| {
+        fill(window, "lib/util.ts") == before
+    });
 
     window.select("lib");
     window.press_with(also(), "src/a");
