@@ -488,7 +488,7 @@ impl Git {
                         self.commit.set_active_list(list.id);
                         Ok(())
                     }
-                    EDIT => self.ask_for_the_name(&list, None),
+                    EDIT => self.ask_to_rename_a_list(&list, None),
                     _ => match self.commit.delete_list(list.id) {
                         true => Ok(()),
                         false => self.say("git.first-changelist"),
@@ -499,7 +499,7 @@ impl Git {
                 Some(id) if !name.is_empty() && !self.commit.rename_list(id, &name) => {
                     let list = self.commit.lock().lists.get(id).cloned();
                     match list {
-                        Some(list) => self.ask_for_the_name(&list, Some(name)),
+                        Some(list) => self.ask_to_rename_a_list(&list, Some(name)),
                         None => Ok(()),
                     }
                 }
@@ -535,7 +535,7 @@ impl Git {
         dialogs.ask_text(NEW_NAME.into(), taken.unwrap_or_default(), error, arguments)
     }
 
-    fn ask_for_the_name(&self, list: &List, taken: Option<String>) -> Result<(), ApiError> {
+    fn ask_to_rename_a_list(&self, list: &List, taken: Option<String>) -> Result<(), ApiError> {
         let error = taken.is_some().then(|| Message::new("commit.lists.taken"));
         let name = taken.unwrap_or_else(|| list.name.clone());
         let arguments = vec![Argument::new(LIST, list.id.to_string())];
