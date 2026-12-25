@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     bell::{Inbox, forward},
-    editor::{Tab, language, no_editor, text},
+    editor::{Tab, data, language, no_editor, text},
     menus::{Item, Line},
     tool_windows::shown_keys,
     window::State,

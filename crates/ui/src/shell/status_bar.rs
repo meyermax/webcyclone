@@ -31,6 +31,7 @@ use webcyclone_view_api::PRIVATE;
 use crate::{
     editor::{
         code_view::encoding,
+        data,
         kinds::{lists::CHOOSE_INDENTATION, lock::TOGGLE_READ_ONLY},
         plugin::GO_TO_LINE,
         status::{indents, line_breaks},
@@ -94,6 +95,7 @@ impl DocumentStatus {
 /// The orders of the items of the editor, from the edge of the window.
 pub const LOCK_ORDER: i32 = 2;
 pub const INDENTATION_ORDER: i32 = 5;
+pub const SCHEMA_ORDER: i32 = 7;
 pub const ENCODING_ORDER: i32 = 10;
 pub const LINE_BREAKS_ORDER: i32 = 20;
 pub const CARET_ORDER: i32 = 30;
@@ -104,6 +106,8 @@ pub const LINE_BREAKS_KEY: &str = "status-line-breaks";
 pub const ENCODING_KEY: &str = "status-encoding";
 pub const LOCK_KEY: &str = "status-lock";
 pub const INDENTATION_KEY: &str = "status-indentation";
+/// The schema of a file of data (L22).
+pub const SCHEMA_KEY: &str = "status-schema";
 
 /// The key of the indicator of operations, of its bar, of the number of the others, of the moving segment.
 pub const INDICATOR_KEY: &str = "status-operations";
@@ -395,6 +399,13 @@ pub fn view(s: &State) -> El {
                 )
             },
         ]);
+        if let Some((schema, tooltip)) = data::view::status(s) {
+            items.push(Item {
+                command: Some(data::view::CHOOSE.to_owned()),
+                role: "button",
+                ..Item::of_editor(SCHEMA_KEY, SCHEMA_ORDER, schema, tooltip)
+            });
+        }
         if document.is_locked {
             items.push(Item {
                 command: Some(TOGGLE_READ_ONLY.to_owned()),
