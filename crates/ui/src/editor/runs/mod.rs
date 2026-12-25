@@ -1,0 +1,379 @@
+//! What a person runs, in the window (R1–R5, docs/decisions/0201). The runs with their names and the programs they are are the
+//! core's (`webcyclone_core::run_configurations`).
+//!
+//! - [`plugin`]: the commands with their keys, the settings.
+//! - [`kept`]: where the runs are: the store of the person, the files of the project.
+//! - [`code`]: the runs that the code has by itself: a test, a script, a file.
+//! - [`launch`]: the one start of them all, and what goes on.
+//!
+//! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
+
+pub mod code;
+pub mod kept;
+pub mod launch;
+pub mod plugin;
+
+use std::sync::Arc;
+
+use rune::Tx;
+use rust_i18n::t;
+use webcyclone_core::{
+    ErrorCode, ProjectChanges,
+    api::{commands::Argument, errors::ApiError, storage::Store},
+    run_configurations::{Configuration, Kind, List, Step},
+};
+
+use self::{
+    kept::{Files, Kept},
+    launch::Desk,
+    plugin::Parts,
+};
+use super::{
+    bookmarks::plugin::text_of,
+    follow_the_front,
+    plugin::SAVE_ALL,
+    test_runs::{self, runs::How},
+};
+use crate::{
+    bell::{Bell, Inbox, answer_of, forward},
+    project::Project,
+    window::State,
+};
+
+#[cfg(all(test, unix))]
+mod tests;
+
+/// What the window keeps for the runs of its project.
+#[derive(Default)]
+pub struct InWindow {
+    reading: Reading,
+    /// The version of the list that is kept.
+    saved: u64,
+    /// The runs that are files, as the disk has them.
+    files: Files,
+    /// The files are read again.
+    looking: Option<Inbox<Files>>,
+    changes: Option<Inbox<Arc<ProjectChanges>>>,
+    /// The version of the starts that the window shows.
+    seen: u64,
+}
+
+/// How far the window is with the runs of the last time.
+#[derive(Default)]
+enum Reading {
+    #[default]
+    NotAsked,
+    Asked(Inbox<Result<(Option<String>, Files), ApiError>>),
+    /// They are there, and new ones are kept.
+    Done,
+    /// The ones of the person cannot be kept: a newer program wrote them, or the store cannot be read.
+    NotKept,
+}
+
+fn parts(s: &State) -> Option<&Parts> {
+    s.project.as_ref().map(|project| &project.runs)
+}
+
+/// What a start needs; `None`: there is no project.
+pub fn desk(s: &State) -> Option<Desk> {
+    let project = s.project.as_ref()?;
+    Some(Desk {
+        parts: project.runs.clone(),
+        debugger: project.debugger.clone(),
+        tests: project.tests.clone(),
+        runtime: project.runtime.clone(),
+        bell: s.bell.clone(),
+        messages: project.messages.clone(),
+    })
+}
+
+fn nothing_to_run() -> ApiError {
+    ErrorCode::ProcessesCannotStart.error(
+        "runs",
+        t!("editor.runs.wrong.nothing").into_owned(),
+        "a test, a script of package.json, or a file of JavaScript, TypeScript or the shell",
+        t!("editor.runs.wrong.nothing_fix").into_owned(),
+    )
+}
+
+/// Whether starting a run starts tests, in the end or on the way.
+fn has_tests(list: &List, name: &str) -> bool {
+    let is_one = |run: &Configuration| matches!(run.kind, Kind::Tests(_));
+    let mut left = vec![name.to_owned()];
+    let mut seen = Vec::new();
+    while let Some(at) = left.pop() {
+        if seen.contains(&at) {
+            continue;
+        }
+        if let Some(run) = list.get(&at) {
+            if is_one(run) {
+                return true;
+            }
+            left.extend(run.before.iter().filter_map(|step| match step {
+                Step::Run(name) => Some(name.clone()),
+                Step::Script { .. } => None,
+            }));
+            if let Kind::Compound { runs } = &run.kind {
+                left.extend(runs.iter().cloned());
+            }
+        }
+        seen.push(at);
+    }
+    false
+}
+
+/// What a person starts.
+enum Wanted {
+    /// A run of the list.
+    Named(String),
+    /// One that is not in it.
+    Own(Box<Configuration>),
+}
+
+/// Starts a run by its name.
+pub fn start(s: &mut State, name: &str, how: How) {
+    begin(s, Wanted::Named(name.to_owned()), how);
+}
+
+/// Starts it with everything written before that. What keeps it from starting is said in the window.
+fn begin(s: &mut State, wanted: Wanted, how: How) {
+    let Some(desk) = desk(s) else {
+        return;
+    };
+    let has_tests = match &wanted {
+        Wanted::Named(name) => has_tests(&desk.parts.runs.lock().list, name),
+        Wanted::Own(run) => matches!(run.kind, Kind::Tests(_)),
+    };
+    if has_tests {
+        test_runs::show_the_window(s);
+    }
+    let Some(project) = &s.project else {
+        return;
+    };
+    // The programs read the disk.
+    let is_trusted = project.trust.is_trusted();
+    let saving = is_trusted.then(|| project.calls.run_command_by_person(SAVE_ALL, Vec::new()));
+    project.runtime.spawn(Box::pin(async move {
+        let saved = match saving {
+            Some(Ok(saving)) => saving.await,
+            Some(Err(error)) => Err(error),
+            None => Ok(()),
+        };
+        // It runs all the same: the person hears which text it does not have.
+        if let Err(error) = saved {
+            desk.messages.command_failed(error);
+        }
+        let started = match wanted {
+            Wanted::Named(name) => desk.start(&name, how).await.map(drop),
+            Wanted::Own(run) => desk.start_unlisted(&run, how).await.map(drop),
+        };
+        if let Err(error) = started {
+            desk.messages.command_failed(error);
+        }
+        desk.bell.ring();
+    }));
+}
+
+/// Starts the run of the code: it is one of the list from now on, and the selected one.
+pub fn start_the_code(s: &mut State, run: Configuration, how: How) {
+    let name = parts(s).map(|parts| parts.runs.change(|list| list.of_the_code(run)));
+    if let Some(name) = name {
+        start(s, &name, how);
+    }
+}
+
+fn how_of(args: &[Argument]) -> How {
+    match text_of(args, plugin::HOW) {
+        Some("debug") => How::Debug,
+        Some("cover") => How::Cover,
+        _ => How::Run,
+    }
+}
+
+/// Does a command of the plugin; `None`: it is not one of them.
+pub fn run(
+    s: &mut State,
+    command: &str,
+    args: &[Argument],
+    _: &mut Tx,
+) -> Option<Result<(), ApiError>> {
+    if !plugin::is_window_command(command) {
+        return None;
+    }
+    let parts = parts(s)?.clone();
+    match command {
+        plugin::RUN | plugin::DEBUG => {
+            let how = match command {
+                plugin::DEBUG => How::Debug,
+                _ => How::Run,
+            };
+            let selected = parts.runs.lock().list.selected().map(|it| it.name.clone());
+            match selected {
+                Some(name) => start(s, &name, how),
+                None => return Some(run_the_front(s, how, true)),
+            }
+        }
+        plugin::RUN_HERE => return Some(run_the_front(s, How::Run, false)),
+        plugin::DEBUG_HERE => return Some(run_the_front(s, How::Debug, false)),
+        plugin::START => {
+            let name = text_of(args, plugin::NAME).unwrap_or_default().to_owned();
+            start(s, &name, how_of(args));
+        }
+        plugin::STOP => return Some(stop(s, &parts)),
+        _ => {}
+    }
+    Some(Ok(()))
+}
+
+/// Ends the last start that goes on; without one the tests or the program that were started otherwise: from the window Tests,
+/// by attaching the debugger.
+fn stop(s: &mut State, parts: &Parts) -> Result<(), ApiError> {
+    let last = parts.launches.lock().running().next().map(|it| it.id);
+    match (last, desk(s)) {
+        (Some(last), Some(desk)) => desk.stop(last),
+        _ if test_runs::stop_the_last(s) => {}
+        _ => return super::debugger::stop(s),
+    }
+    Ok(())
+}
+
+/// Runs what is at the caret of the text in front, or the whole of it. The whole file is no run of the list (RN-04): it is
+/// another one with every tab.
+fn run_the_front(s: &mut State, how: How, is_whole: bool) -> Result<(), ApiError> {
+    follow_the_front(&mut s.editor);
+    let run = s.editor.front().and_then(|tab| match is_whole {
+        true => code::of_the_whole_file(tab),
+        false => code::at_the_caret(tab),
+    });
+    let run = run.ok_or_else(nothing_to_run)?;
+    match is_whole {
+        true => begin(s, Wanted::Own(Box::new(run)), how),
+        false => start_the_code(s, run, how),
+    }
+    Ok(())
+}
+
+// What the window follows.
+
+/// The files of the project, on a thread of the core.
+fn look(project: &Project, bell: &Bell) -> Inbox<Files> {
+    let root = project.root.clone();
+    answer_of(project, bell, async move { kept::read_the_files(&root) })
+}
+
+fn ask(project: &Project, bell: &Bell) -> Reading {
+    let storage = project.runs.host.storage.clone();
+    let root = project.root.clone();
+    let asked = async move {
+        // The store answers from memory once it was read: a flush waits for it.
+        storage.flush(Store::Project).await?;
+        let text = storage.get(Store::Project, kept::KEY.into())?;
+        Ok((text, kept::read_the_files(&root)))
+    };
+    Reading::Asked(answer_of(project, bell, asked))
+}
+
+fn newer() -> ApiError {
+    ApiError {
+        code: "runs.newer".into(),
+        place: "the runs of the project".into(),
+        message:
+            "a newer version of the program wrote them: this one neither shows nor changes them"
+                .into(),
+        expected: "runs of this version or of an older one".into(),
+        fix: "open the project with the newer version".into(),
+        source: None,
+    }
+}
+
+/// The start of a frame: the runs of the last time come, new ones are kept, the files of the project are followed. Whether
+/// the window has to be built again.
+pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
+    let Some(project) = &s.project else {
+        return false;
+    };
+    let runs = &project.runs.runs;
+    let own = &mut s.editor.parts.runs;
+    if let Reading::NotAsked = own.reading {
+        own.reading = ask(project, &s.bell);
+        own.changes = Some(forward(
+            &*project.runtime,
+            &s.bell,
+            project.watcher.subscribe(),
+            |changes| Box::pin(changes.next()),
+        ));
+    }
+    let mut has_new_files = false;
+    if let Reading::Asked(inbox) = &own.reading
+        && let Some(answer) = inbox.drain().pop()
+    {
+        own.reading = match answer {
+            Ok((text, files)) => {
+                own.files = files;
+                has_new_files = true;
+                match kept::of_the_store(text.as_deref()) {
+                    Kept::Nothing => Reading::Done,
+                    Kept::Read(kept) => {
+                        runs.change(|list| *list = kept);
+                        Reading::Done
+                    }
+                    Kept::Newer => {
+                        project.messages.command_failed(newer());
+                        Reading::NotKept
+                    }
+                }
+            }
+            Err(error) => {
+                project.messages.command_failed(error);
+                Reading::NotKept
+            }
+        };
+    }
+    let news = own.changes.as_ref().map(Inbox::drain).unwrap_or_default();
+    let mut changed_files = news.iter().flat_map(|changes| &changes.files);
+    if changed_files.any(|file| kept::is_a_file(&file.path)) {
+        own.looking = Some(look(project, &s.bell));
+    }
+    let read = own.looking.as_ref().and_then(|inbox| inbox.drain().pop());
+    if let Some(files) = read {
+        own.looking = None;
+        project
+            .messages
+            .withdraw(std::mem::take(&mut own.files.errors));
+        has_new_files = own.files.runs != files.runs || !files.errors.is_empty();
+        own.files = files;
+    }
+    if has_new_files {
+        project.messages.not_used(own.files.errors.clone());
+        runs.change(|list| own.files.put_into(list));
+    }
+    let version = runs.lock().version;
+    let is_new = own.saved != version;
+    if is_new && !matches!(own.reading, Reading::NotAsked | Reading::Asked(_)) {
+        own.saved = version;
+        keep(project, own);
+    }
+    let started = project.runs.launches.lock().version;
+    is_new | (std::mem::replace(&mut own.seen, started) != started)
+}
+
+/// The runs of the person go into the store, the ones for everybody into their files.
+fn keep(project: &Project, own: &mut InWindow) {
+    let list = project.runs.runs.lock().list.clone();
+    if matches!(own.reading, Reading::Done) {
+        let storage = &project.runs.host.storage;
+        let text = kept::for_the_store(&list);
+        if let Err(error) = storage.set(Store::Project, kept::KEY.into(), Some(text)) {
+            project.messages.command_failed(error);
+        }
+    }
+    let changes = own.files.follow(&project.root, &list);
+    if !changes.is_empty() {
+        let messages = project.messages.clone();
+        project.runtime.spawn(Box::pin(async move {
+            if let Err(error) = kept::write(changes).await {
+                messages.command_failed(error);
+            }
+        }));
+    }
+}

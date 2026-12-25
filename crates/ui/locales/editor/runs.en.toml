@@ -1,0 +1,31 @@
+# What a person runs (R1–R5, R15–R18, docs/decisions/0201).
+[editor.runs]
+title = "Run"
+
+[editor.runs.commands]
+run = "Run"
+debug = "Debug"
+stop = "Stop"
+start = "Run by Name"
+run_here = "Run Context Configuration"
+debug_here = "Debug Context Configuration"
+
+[editor.runs.settings]
+node = "Node.js that runs the files, a path; empty: the first one that your shell finds"
+manager = "The program that runs the scripts of package.json: npm, pnpm, yarn or bun; empty: by the lock file of the project"
+
+# Why a run does not start.
+[editor.runs.wrong]
+nothing = "The text in front has nothing to run"
+nothing_fix = "Go to a test, a script of package.json or a file that runs, or select a run"
+no_run = "There is no run “%{name}”"
+no_file = "It has no file"
+no_script = "It has no script"
+no_command = "It has no command"
+no_program = "It is not a program"
+missing = "%{path} is not there"
+fix = "Correct the run in Edit Configurations"
+step = "“%{step}”, which runs before it, ended with code %{code}"
+step_killed = "“%{step}”, which runs before it, was stopped or did not start"
+step_fix = "Correct what the step tells of, or take the step away"
+circle = "The runs before it wait for each other"

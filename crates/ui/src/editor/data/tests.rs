@@ -5,6 +5,7 @@ use std::{
     net::TcpListener,
     sync::{Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 use rune::Runtime;
@@ -30,6 +31,26 @@ fn put_caret(rt: &mut Runtime<State>, at: usize) {
         s.editor.touched();
     });
     settle(rt, 2);
+}
+
+/// Waits for these lines of the list of completion.
+fn lists(rt: &mut Runtime<State>, expected: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        rt.frame(1. / 60.);
+        let there = rt.state.editor.language.completion_labels();
+        if there == expected {
+            return;
+        }
+        let tab = rt.state.editor.front().unwrap();
+        assert!(
+            Instant::now() < deadline,
+            "the list has {there:?} and not {expected:?} at {} of {:?}",
+            tab.edit.focus,
+            tab.snapshot
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn comment(rt: &mut Runtime<State>) {
@@ -203,9 +224,7 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
     // The list of the values, in the quotes that are there.
     put_caret(&mut rt, text.find("quick").unwrap());
     press_keys(&mut rt, "ctrl-space");
-    wait_until(&mut rt, "the list", |s| {
-        s.editor.language.completion_labels() == ["fast", "slow"]
-    });
+    lists(&mut rt, &["fast", "slow"]);
     settle(&mut rt, 2);
     press_keys(&mut rt, "enter");
     wait_until(&mut rt, "the value is right", |s| problems(s).len() == 2);
@@ -383,9 +402,7 @@ fn l4_lg064_a_file_of_gitlab_ci() {
     put_caret(&mut rt, CI.find("\n  extra").unwrap());
     typed(&mut rt, "\nw");
     press_keys(&mut rt, "ctrl-space");
-    wait_until(&mut rt, "the keys", |s| {
-        s.editor.language.completion_labels() == ["when"]
-    });
+    lists(&mut rt, &["when"]);
     press_keys(&mut rt, "enter");
     settle(&mut rt, 2);
     assert!(
@@ -394,18 +411,14 @@ fn l4_lg064_a_file_of_gitlab_ci() {
         front_text(&rt)
     );
     press_keys(&mut rt, "ctrl-space");
-    wait_until(&mut rt, "the values", |s| {
-        s.editor.language.completion_labels() == ["always", "never"]
-    });
+    lists(&mut rt, &["always", "never"]);
     press_keys(&mut rt, "escape");
 
     let text = front_text(&rt);
     put_caret(&mut rt, text.find("stage: 1").unwrap() + 8);
     press_keys(&mut rt, "backspace");
     press_keys(&mut rt, "ctrl-space");
-    wait_until(&mut rt, "the stages of the file", |s| {
-        s.editor.language.completion_labels() == ["lint", "ship"]
-    });
+    lists(&mut rt, &["lint", "ship"]);
     press_keys(&mut rt, "escape");
     assert!(list(&rt).is_empty());
 
@@ -487,10 +500,10 @@ fn l22_ed48_json_and_yaml_are_typed_with_less_keys() {
     open(&mut rt, "a.json");
     put_caret(&mut rt, 1);
     typed(&mut rt, "\nname:1");
-    assert_eq!(front_text(&rt), "{\n  \"name\": 1\n}\n");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1\n}\n");
     typed(&mut rt, "\n");
     typed(&mut rt, "b:");
-    assert_eq!(front_text(&rt), "{\n  \"name\": 1,\n  \"b\": \n}\n");
+    assert_eq!(front_text(&rt), "{\n    \"name\": 1,\n    \"b\": \n}\n");
     let paste = |rt: &mut Runtime<State>, content: &'static str| {
         rt.update(move |s, _| {
             let id = s.editor.front.unwrap();
@@ -503,11 +516,11 @@ fn l22_ed48_json_and_yaml_are_typed_with_less_keys() {
         settle(rt, 2);
     };
     paste(&mut rt, "2");
-    put_caret(&mut rt, 4);
+    put_caret(&mut rt, 6);
     paste(&mut rt, "\"c\": 3");
     assert_eq!(
         front_text(&rt),
-        "{\n  \"c\": 3,\"name\": 1,\n  \"b\": 2\n}\n"
+        "{\n    \"c\": 3,\"name\": 1,\n    \"b\": 2\n}\n"
     );
 
     open(&mut rt, "a.yaml");

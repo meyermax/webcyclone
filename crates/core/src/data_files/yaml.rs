@@ -932,6 +932,10 @@ pub fn place(text: &str, document: &Document, at: usize) -> Option<Place> {
         let blanks = behind.len() - behind.trim_start_matches(' ').len();
         start = (start + 1 + blanks).min(at.max(start + 1));
     }
+    // Right behind a dash a value needs a blank first.
+    if dash.is_some_and(|dash| at == dash + 1) {
+        return None;
+    }
     let column = start - line_start;
     let nodes = || tree.nodes.iter().enumerate();
     // The key of this line, or the word that becomes one.
@@ -1087,7 +1091,7 @@ pub fn expanded(text: &str, at: usize, pasted: &str) -> Option<String> {
         None if rest.is_empty() => "",
         _ => return None,
     };
-    if !is_a_way || !has_letters || value.contains('\n') {
+    if !is_a_way || !has_letters || pasted.contains('\n') {
         return None;
     }
     let column = at - line;

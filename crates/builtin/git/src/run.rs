@@ -30,9 +30,9 @@
 
 use std::{
     collections::{BTreeMap, VecDeque},
-    future::Future,
+    future::{Future, poll_fn},
     path::{Path, PathBuf},
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, Waker},
 };
@@ -293,7 +293,7 @@ impl Queue {
     /// (step 6, `crate::commit`).
     pub async fn write_turn(&self, target: &Target) -> WriteTurn {
         WriteTurn {
-            _held: Writes::turn(&self.writes, &target.repository).await,
+            held: Writes::turn(&self.writes, &target.repository).await,
         }
     }
 
@@ -305,6 +305,29 @@ impl Queue {
         run: GitRun,
     ) -> Result<Output, Failure> {
         self.run_as(target, run, &mut |_| {}, false).await
+    }
+
+    /// Runs `git` in a turn of the writes for as long as no other write waits for one: then it is ended, and `None`.
+    /// For what nobody asked for (the fetch by itself, G23): a commit does not wait for a server that does not answer.
+    pub async fn run_giving_way(
+        &self,
+        target: &Target,
+        run: GitRun,
+    ) -> Option<Result<Output, Failure>> {
+        let turn = self.write_turn(target).await;
+        let done = {
+            let mut running = pin!(self.run_in_turn(&turn, target, run));
+            poll_fn(|cx| match turn.held.is_wanted(cx) {
+                true => Poll::Ready(None),
+                false => running.as_mut().poll(cx).map(Some),
+            })
+            .await
+        };
+        if done.is_none() {
+            // Its `git` removes its locks before the next one starts.
+            self.wait_for_the_dying().await;
+        }
+        done
     }
 
     async fn run_as(
@@ -590,6 +613,8 @@ struct Writes(Mutex<BTreeMap<PathBuf, Turns>>);
 struct Turns {
     /// The write that runs.
     holder: Option<u64>,
+    /// Whom to wake when another one comes: a holder that gives way ([`Queue::run_giving_way`]).
+    gives_way: Option<Waker>,
     /// The ones that wait, in order.
     waiting: VecDeque<(u64, Option<Waker>)>,
     last: u64,
@@ -602,6 +627,9 @@ impl Writes {
         turns.last += 1;
         let number = turns.last;
         turns.waiting.push_back((number, None));
+        if let Some(holder) = turns.gives_way.take() {
+            holder.wake();
+        }
         Turn {
             writes: writes.clone(),
             repository: repository.to_path_buf(),
@@ -672,7 +700,7 @@ impl Drop for Turn {
 
 /// The turn of the writes of a repository that a caller holds over several runs ([`Queue::write_turn`]).
 pub struct WriteTurn {
-    _held: TurnHeld,
+    held: TurnHeld,
 }
 
 /// The turn of the write that runs; dropping it lets the next one go.
@@ -681,11 +709,24 @@ struct TurnHeld {
     repository: PathBuf,
 }
 
+impl TurnHeld {
+    /// Whether another one waits; when none does, the task of `cx` is woken by the next one that comes.
+    fn is_wanted(&self, cx: &Context<'_>) -> bool {
+        let mut all = lock(&self.writes.0);
+        let Some(turns) = all.get_mut(&self.repository) else {
+            return false;
+        };
+        turns.gives_way = Some(cx.waker().clone());
+        !turns.waiting.is_empty()
+    }
+}
+
 impl Drop for TurnHeld {
     fn drop(&mut self) {
         let mut all = lock(&self.writes.0);
         if let Some(turns) = all.get_mut(&self.repository) {
             turns.holder = None;
+            turns.gives_way = None;
             Writes::wake_next(turns);
         }
     }

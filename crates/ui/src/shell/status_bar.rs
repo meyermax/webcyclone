@@ -337,10 +337,13 @@ impl Item {
             item = item.help(tooltip);
         }
         if let Some(command) = self.command {
-            item = item
-                .hover(look.hover())
-                .keyboard_focus_only()
-                .on_press(move |s: &mut State, _tx: &mut Tx| super::run_of_the_bar(s, &command));
+            let is_branch = self.key == item_key(super::title_branch::ITEM);
+            item = item.hover(look.hover()).keyboard_focus_only().on_press(
+                move |s: &mut State, _tx: &mut Tx| {
+                    s.shell.branch_is_below |= is_branch;
+                    super::run_of_the_bar(s, &command);
+                },
+            );
         }
         item
     }

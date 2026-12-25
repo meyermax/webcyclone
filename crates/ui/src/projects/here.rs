@@ -7,7 +7,7 @@ use rune::{Cx, El, FileDialogOptions, KeyEvent, Tx, WakeKey};
 use webcyclone_core::{ContextKeys, Registry, SettingsStore, api::commands::Argument};
 
 use super::{
-    Looks, Mail, Outside, Program, WindowKind, clone, logs, menu, plugin,
+    Looks, Mail, Outside, Program, WindowKind, branch_tabs, clone, logs, menu, plugin,
     process::Process,
     session::{
         self, Tab,
@@ -61,6 +61,8 @@ pub struct Here {
     restoring: Option<Inbox<Restored>>,
     /// Tabs of the same project that waited in another window: they open once the ones of this one are open.
     more_tabs: Option<TabPlaces>,
+    /// The tabs of each branch (G35).
+    pub(super) branch_tabs: branch_tabs::BranchTabs,
     /// The files from outside the windows that open once the tabs are there: the last one is in front (U20).
     files: Vec<Outside>,
     /// Who waits until the project closes (U49).
@@ -93,6 +95,7 @@ impl Default for Here {
             follow: None,
             restoring: None,
             more_tabs: None,
+            branch_tabs: branch_tabs::BranchTabs::default(),
             files: Vec::new(),
             visits: Vec::new(),
             kept: Vec::new(),
@@ -120,6 +123,8 @@ struct Restored {
     active: Option<usize>,
     /// The splits they were in.
     splits: Option<Kept<TabPlace>>,
+    /// The person came to the branch these tabs are of: the current one of them goes to the front (G35).
+    is_of_a_branch: bool,
 }
 
 impl Here {
@@ -236,12 +241,17 @@ pub(super) fn put_back(s: &mut State, left: ProjectState) {
     if left.tabs.tabs.is_empty() {
         return;
     }
-    s.projects.restoring = Some(read_tabs(s, &project, left.tabs));
+    s.projects.restoring = Some(read_tabs(s, &project, left.tabs, false));
 }
 
 /// Reads the files of tabs in a task of the project (AR-4). They open when the files of the person are read: a plugin that
 /// hears of a document asks the settings what it may do (docs/decisions/0120), and before that it gets the defaults.
-fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored> {
+fn read_tabs(
+    s: &State,
+    project: &Project,
+    places: TabPlaces,
+    is_of_a_branch: bool,
+) -> Inbox<Restored> {
     let (sent, read) = async_channel::bounded(1);
     let (paths, configuration) = (project.paths.clone(), project.configuration_read.clone());
     project.runtime.spawn(Box::pin(async move {
@@ -256,6 +266,7 @@ fn read_tabs(s: &State, project: &Project, places: TabPlaces) -> Inbox<Restored>
             tabs: session::read_tabs(&paths, tabs),
             active,
             splits,
+            is_of_a_branch,
         };
         // Closed when they are read; nothing is ever sent.
         let _ = configuration.recv().await;
@@ -273,6 +284,11 @@ fn restored(s: &mut State, restored: Restored) {
     let of_the_person: Vec<u64> = s.editor.tabs.iter().map(|tab| tab.id).collect();
     let mut opened = Vec::new();
     let mut pinned = Vec::new();
+    let front = restored.active.filter(|_| restored.is_of_a_branch);
+    let front = front.and_then(|at| match restored.tabs.get(at)? {
+        Tab::Read(_, place) | Tab::Kept(place) => Some(place.path.clone()),
+        Tab::Gone(_) => None,
+    });
     for (at, tab) in restored.tabs.into_iter().enumerate() {
         let (file, place) = match tab {
             Tab::Read(file, place) => (file, place),
@@ -280,7 +296,12 @@ fn restored(s: &mut State, restored: Restored) {
                 s.projects.kept.push(place);
                 continue;
             }
-            Tab::Gone => continue,
+            Tab::Gone(place) => {
+                if restored.is_of_a_branch {
+                    branch_tabs::close(s, &place.path);
+                }
+                continue;
+            }
         };
         if s.editor.named(&place.path).is_some() {
             continue;
@@ -317,7 +338,11 @@ fn restored(s: &mut State, restored: Restored) {
     let current = opened.iter().find(|(at, _)| Some(*at) == current);
     // A file the person opened meanwhile stays in front.
     let current = in_the_splits.or(current.map(|(_, id)| *id));
-    if let Some(front) = had.or(current) {
+    let of_the_branch = front.and_then(|name| Some(s.editor.named(&name)?.id));
+    // The file that was in front may have gone with its branch: the one beside it is in front already.
+    let had = had.filter(|id| s.editor.tab(*id).is_some());
+    let had = had.or_else(|| s.editor.front().map(|tab| tab.id));
+    if let Some(front) = of_the_branch.or(had).or(current) {
         editor::bring_to_front(&mut s.editor, front);
     }
 }
@@ -353,7 +378,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         && let Some(project) = s.project.clone()
         && let Some(more) = s.projects.more_tabs.take()
     {
-        s.projects.restoring = Some(read_tabs(s, &project, more));
+        s.projects.restoring = Some(read_tabs(s, &project, more, false));
+    }
+    if s.projects.restoring.is_none()
+        && let Some(project) = s.project.clone()
+        && let Some(tabs) = branch_tabs::poll(s)
+    {
+        s.projects.restoring = Some(read_tabs(s, &project, tabs, true));
+        changed = true;
     }
     if s.projects.restoring.is_none()
         && let Some(project) = &s.project

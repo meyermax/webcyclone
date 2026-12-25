@@ -334,7 +334,7 @@ mod tests {
             "steps": {"type": "array", "items": {
                 "anyOf": [{"enum": ["go"]}, {"properties": {"run": {}}}],
             }},
-        }});
+        }, "additionalProperties": {"properties": {"when": {"enum": ["always", "never"]}}}});
         library.add("a", Arc::new(schema));
         let schema = Described::new(&library, "a", &document.tree, |_, _| None).unwrap();
         let found = in_yaml(&text, document, at, &schema);
@@ -361,6 +361,15 @@ mod tests {
             after_in_yaml("image: \"n|\""),
             ["image: \"node\"", "image: \"yes: no\""]
         );
+        // A value between the keys of an object, as it is while it is typed.
+        assert_eq!(
+            after_in_yaml("one:\n  a: 1\n  when: |\n  b: 2\n"),
+            [
+                "one:\n  a: 1\n  when: always\n  b: 2\n",
+                "one:\n  a: 1\n  when: never\n  b: 2\n"
+            ]
+        );
+        assert_eq!(after_in_yaml("steps:\n  -|"), [""; 0]);
         assert_eq!(after_in_yaml("on:\n  |\n"), ["on:\n  push: \n"]);
         assert_eq!(after_in_yaml("on:\n  p|\n"), ["on:\n  push: \n"]);
         assert_eq!(

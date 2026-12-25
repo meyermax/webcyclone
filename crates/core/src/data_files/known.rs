@@ -84,6 +84,7 @@ pub fn names() -> impl Iterator<Item = (&'static str, String)> {
         // `package.json`, `.eslintrc`: the first pattern says it, without its letters for a machine.
         let name = patterns[0].trim_start_matches("**/");
         let name = name.split(".{").next().unwrap_or(name);
+        let name = name.trim_end_matches("/*");
         (name, whole(address))
     })
 }
