@@ -27,8 +27,9 @@ use crate::{
         DateFilter, Filter,
         commands::{
             CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
-            RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
+            RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX, VIEW_OPTIONS,
         },
+        select::shown_values,
     },
 };
 
@@ -37,6 +38,7 @@ pub const SEARCH: &str = "git-log-search";
 /// The key of the line that says how many commits there are.
 pub const STATUS: &str = "git-log-status";
 pub const REFRESH_BUTTON: &str = "git-log-refresh";
+pub const OPTIONS_BUTTON: &str = "git-log-options";
 
 /// The key of the button of a filter by the command that shows its list, and the one of its "×".
 pub fn filter_key(choose: &str) -> String {
@@ -75,7 +77,7 @@ pub(super) fn view(
         Chosen {
             title: "log.filter.user-button",
             with_value: "log.filter.author",
-            value: filter.author.clone(),
+            value: filter.author.as_deref().map(shown_values),
             choose: CHOOSE_USER,
             reset: RESET_USER,
         },
@@ -89,7 +91,7 @@ pub(super) fn view(
         Chosen {
             title: "log.filter.paths-button",
             with_value: "log.filter.paths",
-            value: filter.path.clone(),
+            value: filter.path.as_deref().map(shown_values),
             choose: CHOOSE_PATHS,
             reset: RESET_PATHS,
         },
@@ -110,6 +112,15 @@ pub(super) fn view(
         .child(field(log, given, search, look))
         .children(filters.map(|filter| filter.draw(log, given, look)))
         .child(el().grow(1.).min_w(4.))
+        .child(button(
+            log,
+            given,
+            look,
+            OPTIONS_BUTTON,
+            (VIEW_OPTIONS, "log.look.title"),
+            (icon(ActionIcon::Settings), true),
+            None,
+        ))
         .child(button(
             log,
             given,

@@ -47,7 +47,7 @@ impl FakeHost {
             MenuLine::Item {
                 command, available, ..
             } => Some((command, available)),
-            MenuLine::Separator | MenuLine::Submenu { .. } => None,
+            MenuLine::Separator | MenuLine::ItemOf { .. } | MenuLine::Submenu { .. } => None,
         });
         items.collect()
     }

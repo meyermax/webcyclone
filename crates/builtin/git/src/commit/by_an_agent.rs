@@ -177,7 +177,7 @@ impl Git {
         self.commit.set_writing(false);
         match written {
             _ if is_stopped => {}
-            Ok(message) => self.commit.put_message(&before, message),
+            Ok(message) => self.commit.put_written(&before, message),
             Err(Why::Git(failure)) => self.commit.refused(failure),
             Err(Why::Program(said)) if said.is_empty() => self.tell(Told::new(SAID_NOTHING)),
             Err(Why::Program(said)) => self.tell(Told::new(NOT_WRITTEN).with("reason", said)),

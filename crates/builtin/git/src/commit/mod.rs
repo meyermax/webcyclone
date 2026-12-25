@@ -738,7 +738,7 @@ impl Commit {
 
     /// The message that an agent wrote takes the place of the one it was asked with; under what the person typed meanwhile it
     /// stands apart.
-    pub fn put_message(&self, before: &str, message: String) {
+    pub fn put_written(&self, before: &str, message: String) {
         let mut state = self.lock();
         state.message = match state.message == before {
             true => message,
@@ -751,6 +751,38 @@ impl Commit {
     pub fn set_busy(&self, busy: bool) {
         let mut state = self.lock();
         state.busy = busy;
+        self.changed(state);
+    }
+
+    /// The message of a commit that was undone (G9), above what the person has typed; the one of Fixup… and Squash Into…
+    /// (G11) in the place of another such one.
+    pub fn put_message(&self, message: &str) {
+        let mut state = self.lock();
+        if state.amend {
+            Self::amend_off(&mut state);
+        }
+        let typed = state.message.trim();
+        let is_a_mark = |text: &str| {
+            let is_one_line = !text.contains('\n');
+            is_one_line && (text.starts_with("fixup! ") || text.starts_with("squash! "))
+        };
+        let goes = typed.is_empty() || typed == message || is_a_mark(typed) && is_a_mark(message);
+        state.message = match goes {
+            true => message.to_owned(),
+            false => format!("{message}\n\n{typed}"),
+        };
+        state.message_version += 1;
+        self.changed(state);
+    }
+
+    /// The commit is there again: its message goes, while it is still as it came.
+    pub fn forget_message(&self, message: &str) {
+        let mut state = self.lock();
+        if state.message != message {
+            return;
+        }
+        state.message.clear();
+        state.message_version += 1;
         self.changed(state);
     }
 
@@ -963,11 +995,11 @@ mod tests {
     fn l36_lg127_the_written_message_goes_into_the_field() {
         let commit = Commit::new();
         commit.set_message("Fix".into());
-        commit.put_message("Fix", "Fix the sum".into());
+        commit.put_written("Fix", "Fix the sum".into());
         assert_eq!(commit.lock().message, "Fix the sum");
         assert_eq!(commit.lock().message_version, 1);
         commit.set_message("Typed\n".into());
-        commit.put_message("Fix the sum", "Fix the sum again".into());
+        commit.put_written("Fix the sum", "Fix the sum again".into());
         assert_eq!(commit.lock().message, "Typed\n\nFix the sum again");
     }
 

@@ -319,6 +319,7 @@ fn u5_ui146_the_menus() {
                 true => command.clone(),
                 false => format!("({command})"),
             },
+            MenuLine::ItemOf { command, .. } => panic!("{command}: nothing else is meant here"),
             MenuLine::Submenu { name, .. } => format!("{name} ›"),
         });
         lines.collect()

@@ -3,8 +3,6 @@
 
 use std::collections::HashSet;
 
-use crate::log::ChangedFile;
-
 /// A row of the tree of the changed files (decision 50 of docs/plans/stage-6b.md): the root, a folder (several names
 /// joined when each has one folder and no file in it, as `src/components`) or a file, with how deep it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,9 +15,53 @@ pub(in crate::views) struct TreeRow {
     pub(in crate::views) folder: Option<(String, usize)>,
 }
 
-/// The rows of the tree of `files`: the root with every file, then in each folder its folders first, then its files,
+/// The rows of the files without their folders (G45): the root, and under it each file by its path.
+pub(super) fn flat_of(paths: &[&str]) -> Vec<TreeRow> {
+    let root = TreeRow {
+        depth: 0,
+        name: String::new(),
+        file: None,
+        folder: Some((String::new(), paths.len())),
+    };
+    let mut files: Vec<(usize, &&str)> = paths.iter().enumerate().collect();
+    files.sort_by_key(|(_, path)| **path);
+    let files = files.into_iter().map(|(file, path)| TreeRow {
+        depth: 1,
+        name: (*path).to_owned(),
+        file: Some(file),
+        folder: None,
+    });
+    std::iter::once(root).chain(files).collect()
+}
+
+/// The rows of the trees of several lists of files, one under the other (G43): each under a root of its own, whose path is
+/// its name, which no folder has. The files are numbered through all of them.
+pub(super) fn trees_of(lists: &[(String, Vec<&str>)], by_directories: bool) -> Vec<TreeRow> {
+    let mut rows = Vec::new();
+    let mut before = 0;
+    for (root, paths) in lists {
+        let tree = match by_directories {
+            true => tree_of(paths),
+            false => flat_of(paths),
+        };
+        for mut row in tree {
+            row.file = row.file.map(|file| before + file);
+            if let Some((path, _)) = &mut row.folder {
+                *path = format!("{root}:{path}");
+            }
+            if row.depth == 0 {
+                row.name.clone_from(root);
+            }
+            rows.push(row);
+        }
+        before += paths.len();
+    }
+    rows
+}
+
+/// The rows of the tree of the files with these `paths`: the root with every file, then in each folder its folders first, then its files,
 /// each by name; a folder that has one folder and no file in it is one row with it (`docs/a/b`).
-pub(in crate::views) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
+pub(in crate::views) fn tree_of(paths: &[&str]) -> Vec<TreeRow> {
     #[derive(Default)]
     struct Node {
         directories: std::collections::BTreeMap<String, Node>,
@@ -62,8 +104,8 @@ pub(in crate::views) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
         }
     }
     let mut root = Node::default();
-    for (index, file) in files.iter().enumerate() {
-        let mut names: Vec<&str> = file.path.split('/').collect();
+    for (index, path) in paths.iter().enumerate() {
+        let mut names: Vec<&str> = path.split('/').collect();
         let name = names.pop().unwrap_or_default();
         let mut node = &mut root;
         for directory in names {
@@ -75,7 +117,7 @@ pub(in crate::views) fn tree_of(files: &[ChangedFile]) -> Vec<TreeRow> {
         depth: 0,
         name: String::new(),
         file: None,
-        folder: Some((String::new(), files.len())),
+        folder: Some((String::new(), paths.len())),
     }];
     put(&mut rows, &root, "", 1);
     rows
@@ -106,15 +148,6 @@ pub(in crate::views) fn visible_rows(tree: &[TreeRow], collapsed: &HashSet<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log::ChangeKind;
-
-    fn file(path: &str) -> ChangedFile {
-        ChangedFile {
-            kind: ChangeKind::Modified,
-            path: path.into(),
-            old_path: None,
-        }
-    }
 
     fn shown(rows: &[TreeRow], visible: &[usize]) -> Vec<String> {
         visible
@@ -130,16 +163,46 @@ mod tests {
             .collect()
     }
 
+    /// G43: the trees of several lists stand under one another, each folder with a path of its own, the files numbered
+    /// through all of them.
+    #[test]
+    fn g43_the_trees_of_several_lists() {
+        let lists = [
+            ("one".to_owned(), vec!["src/b", "a"]),
+            ("two".to_owned(), vec!["src/b"]),
+        ];
+        let rows = trees_of(&lists, true);
+        let rows = rows.iter().map(|row| {
+            let folder = row
+                .folder
+                .as_ref()
+                .map(|(path, count)| format!("{path} {count}"));
+            let file = row.file.map(|file| file.to_string());
+            let what = folder.or(file).unwrap_or_default();
+            format!("{} {} [{what}]", row.depth, row.name)
+        });
+        let expected = [
+            "0 one [one: 2]",
+            "1 src [one:src 1]",
+            "2 b [0]",
+            "1 a [1]",
+            "0 two [two: 1]",
+            "1 src [two:src 1]",
+            "2 b [2]",
+        ];
+        assert_eq!(rows.collect::<Vec<_>>(), expected);
+    }
+
     /// GIT-6, UI-26: the files of a commit as a tree under its root: a folder with one folder and no file in it is one
     /// row with it, the folders before the files; the root and each folder with the count of the files in it.
     #[test]
     fn rs5_git6_ui26_the_files_of_a_commit_are_a_tree_with_counts() {
         let files = [
-            file("src/views/log.rs"),
-            file("README.md"),
-            file("src/lib.rs"),
-            file("src/views/mod.rs"),
-            file("docs/a/b/c.md"),
+            "src/views/log.rs",
+            "README.md",
+            "src/lib.rs",
+            "src/views/mod.rs",
+            "docs/a/b/c.md",
         ];
         let rows = tree_of(&files);
         let all: Vec<usize> = (0..rows.len()).collect();
@@ -158,7 +221,7 @@ mod tests {
             ]
         );
         // A later sibling splits a folder that was alone.
-        let files = [file("a/b/y.rs"), file("a/c/z.rs")];
+        let files = ["a/b/y.rs", "a/c/z.rs"];
         let rows = tree_of(&files);
         let all: Vec<usize> = (0..rows.len()).collect();
         assert_eq!(
