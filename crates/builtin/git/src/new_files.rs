@@ -153,7 +153,7 @@ impl Waiting {
 }
 
 pub(crate) fn contributions() -> Vec<Contribution> {
-    let told = |id: &str, title: &str| -> Contribution {
+    let hears = |id: &str, title: &str| -> Contribution {
         Command {
             id: id.into(),
             title_key: title.into(),
@@ -208,8 +208,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     };
     let (add, remove) = ("new-files.add", "new-files.remove");
     vec![
-        told(MADE, "commands.files-made"),
-        told(DELETED, "commands.files-deleted"),
+        hears(MADE, "commands.files-made"),
+        hears(DELETED, "commands.files-deleted"),
         button(ADD, "commands.add-new-files"),
         button(REMOVE, "commands.remove-deleted-files"),
         question(ASK_NEW, "new-files.new-file", add, ADD),
