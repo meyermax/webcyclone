@@ -21,6 +21,10 @@ pub struct Outside {
     pub place: Option<Position>,
     /// The old file of a comparison, whose new one is [`Self::path`] (U49).
     pub against: Option<PathBuf>,
+    /// The text between both, in a comparison of three.
+    pub middle: Option<PathBuf>,
+    /// git keeps a conflict of it: it opens in the window of a merge (G21).
+    pub is_in_conflict: bool,
     /// The directory the terminal is in: a file of no open project opens in the project that has this one.
     pub near: Option<PathBuf>,
     /// Who waits until the person is done with it (U49).
