@@ -151,7 +151,7 @@ fn versions(log: &str, path: &str) -> Vec<PickItem> {
         let (commit, day) = (fields.next()?, fields.next()?);
         let (author, subject) = (fields.next()?, fields.next()?);
         Some(PickItem {
-            detail: Some(format!("{} {day} {author}", &commit.get(..8)?)),
+            detail: Some(format!("{} {day} {author}", commit.get(..8)?)),
             icon: Some(Icon::Action(ActionIcon::Commit)),
             ..row(subject.to_owned(), AGAINST, commit, path)
         })
