@@ -5,20 +5,23 @@
 //!
 //! While git works the window stays with what it does; Cancel stops it, and git takes away what it made. Escape and a press
 //! outside do not: a download of minutes is not lost by them.
+//!
+//! Who logged in to a server has their repositories there beside the fields: a press on one writes its address.
 
 use std::path::{Path, PathBuf};
 
 use async_channel::{Receiver, Sender};
 use rune::{
-    El, FileDialogOptions, FileDialogResult, TextEdit, TextStyle, Transition, Tx, col, row, text,
-    text_input,
+    El, FileDialogOptions, FileDialogResult, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col,
+    row, text, text_input,
 };
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
-use webcyclone_view_api::Look;
+use webcyclone_view_api::{Look, Says as _};
 
 use crate::{
     dialog::{button, check},
+    scroll_bars,
     surface::{self, field_box},
     window::State as Window,
 };
@@ -34,6 +37,22 @@ pub const CLONE_ID: &str = "clone-clone";
 pub const CANCEL_ID: &str = "clone-cancel";
 /// What git does, or why there is no repository.
 pub const STATUS_ID: &str = "clone-status";
+/// The repositories of the person: what they are looked for with, and whether the address is the one for ssh.
+pub const FIND_ID: &str = "clone-find";
+pub const SSH_ID: &str = "clone-ssh";
+
+/// A repository of the list, by its name on the server.
+pub fn own_key(name: &str) -> String {
+    format!("clone-own:{name}")
+}
+
+/// More of the repositories that fit what is typed are not shown.
+const MOST: usize = 200;
+/// How wide the list is, and how high.
+const LIST: f32 = 300.;
+const LIST_HEIGHT: f32 = 320.;
+/// How wide the fields are.
+const FORM: f32 = 528.;
 
 const BODY: TextStyle = TextStyle::new(13., 400.);
 const SMALL: TextStyle = TextStyle::new(12., 400.);
@@ -59,6 +78,27 @@ pub enum Said {
 
 /// Where the program says it.
 pub type Say = Box<dyn Fn(Said) + Send + Sync>;
+
+/// A repository of the person on a server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Own {
+    /// `group/team/shop`.
+    pub name: String,
+    /// Its addresses, over HTTP and over ssh; one of them may be empty.
+    pub address: String,
+    pub ssh: String,
+}
+
+/// What the person has on a server, or why nobody knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfServer {
+    /// `anna on gitlab.example.com`.
+    pub account: String,
+    pub repositories: Result<Vec<Own>, String>,
+}
+
+/// Where the program says what a server has; `None`: there are no more servers.
+pub type SayOwn = Box<dyn Fn(Option<OfServer>) + Send + Sync>;
 
 /// A clone that goes on: it stops when nobody holds this.
 pub struct Running(#[allow(dead_code)] Sender<()>);
@@ -89,6 +129,47 @@ struct Open {
     running: Option<(Running, Receiver<Said>, PathBuf)>,
     step: String,
     error: Option<String>,
+    own: OwnList,
+}
+
+/// The repositories of the person beside the fields.
+struct OwnList {
+    /// The servers are asked, as long as this is there.
+    asking: Option<(Running, Receiver<Option<OfServer>>)>,
+    servers: Vec<OfServer>,
+    query: TextEdit,
+    is_ssh: bool,
+}
+
+impl OwnList {
+    /// The address that the person wants of a repository; the other one when the server gives only that.
+    fn address_of<'a>(&self, own: &'a Own) -> &'a str {
+        let (wanted, other) = match self.is_ssh {
+            true => (&own.ssh, &own.address),
+            false => (&own.address, &own.ssh),
+        };
+        if wanted.is_empty() { other } else { wanted }
+    }
+
+    /// The repositories whose name has every word that is typed, by their servers, and how many more there are.
+    fn found(&self) -> (Vec<(&OfServer, Vec<&Own>)>, usize) {
+        let query = self.query.text.to_lowercase();
+        let words: Vec<&str> = query.split_whitespace().collect();
+        let (mut left, mut more) = (MOST, 0);
+        let mut servers = Vec::new();
+        for server in &self.servers {
+            let own = server.repositories.iter().flatten().filter(|own| {
+                let name = own.name.to_lowercase();
+                words.iter().all(|word| name.contains(word))
+            });
+            let mut own: Vec<&Own> = own.collect();
+            more += own.len().saturating_sub(left);
+            own.truncate(left);
+            left -= own.len();
+            servers.push((server, own));
+        }
+        (servers, more)
+    }
 }
 
 /// The name of the directory of a repository, as `git clone` takes it from the address.
@@ -145,6 +226,15 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
         .map(|program| program.recent().0);
     let last = recent.and_then(|recent| recent.into_iter().next());
     let beside = last.and_then(|last| Some(last.parent()?.to_owned()));
+    let (sender, heard) = async_channel::unbounded();
+    let bell = s.bell.clone();
+    let say: SayOwn = Box::new(move |what| {
+        if sender.try_send(what).is_ok() {
+            bell.ring();
+        }
+    });
+    let program = s.program.clone();
+    let asking = program.and_then(|program| program.own_repositories(say));
     s.projects.clone.open = Some(Open {
         address: TextEdit::new(""),
         directory: TextEdit::new(""),
@@ -155,7 +245,58 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
         running: None,
         step: String::new(),
         error: None,
+        own: OwnList {
+            asking: asking.map(|asking| (asking, heard)),
+            servers: Vec::new(),
+            query: TextEdit::new(""),
+            is_ssh: false,
+        },
     });
+}
+
+/// What the servers said since the last frame. Whether the window changed.
+fn hear_of_the_servers(own: &mut OwnList) -> bool {
+    let Some((_, heard)) = &own.asking else {
+        return false;
+    };
+    let (mut changed, mut is_over) = (false, false);
+    while let Ok(server) = heard.try_recv() {
+        changed = true;
+        match server {
+            Some(server) => own.servers.push(server),
+            None => is_over = true,
+        }
+    }
+    if is_over {
+        own.asking = None;
+    }
+    changed
+}
+
+/// Puts the address of a repository of the list into its field.
+fn take(s: &mut Window, own: &Own) {
+    let Some(open) = &mut s.projects.clone.open else {
+        return;
+    };
+    if open.running.is_none() {
+        open.address = TextEdit::new(open.own.address_of(own));
+        follow_the_address(open);
+    }
+}
+
+/// The other kind of addresses; the one in the field goes with it when it is of the list.
+fn turn_ssh(s: &mut Window) {
+    let Some(open) = &mut s.projects.clone.open else {
+        return;
+    };
+    let all = open.own.servers.iter();
+    let mut all = all.flat_map(|server| server.repositories.iter().flatten());
+    let written = open.address.text.trim();
+    let taken = all.find(|own| written == open.own.address_of(own)).cloned();
+    open.own.is_ssh = !open.own.is_ssh;
+    if let Some(own) = taken {
+        take(s, &own);
+    }
 }
 
 /// Escape and a press outside: nothing while git works.
@@ -167,9 +308,12 @@ fn close(s: &mut Window) {
 }
 
 fn address_changed(s: &mut Window, _tx: &mut Tx) {
-    let Some(open) = &mut s.projects.clone.open else {
-        return;
-    };
+    if let Some(open) = &mut s.projects.clone.open {
+        follow_the_address(open);
+    }
+}
+
+fn follow_the_address(open: &mut Open) {
     open.error = None;
     if !open.is_written {
         let name = name_of(&open.address.text);
@@ -251,10 +395,10 @@ pub(super) fn poll(s: &mut Window) -> bool {
     let Some(open) = &mut s.projects.clone.open else {
         return false;
     };
+    let mut changed = hear_of_the_servers(&mut open.own);
     let Some((_, said, directory)) = &open.running else {
-        return false;
+        return changed;
     };
-    let mut changed = false;
     while let Ok(said) = said.try_recv() {
         changed = true;
         match said {
@@ -286,7 +430,10 @@ pub(super) fn overlay(s: &Window) -> Option<El> {
         .key(CARD_ID)
         .role("dialog")
         .label(title.clone())
-        .w(560.)
+        .w(match open.own.servers.is_empty() {
+            true => FORM + 32.,
+            false => FORM + LIST + 48.,
+        })
         .padding(16.)
         .gap(16.)
         .modal(true, close)
@@ -295,7 +442,11 @@ pub(super) fn overlay(s: &Window) -> Option<El> {
                 .role("heading")
                 .font(TextStyle::new(16., 600.))
                 .color(look.text()),
-        )
+        );
+    let form = col()
+        .grow(1.)
+        .min_w(0.)
+        .gap(16.)
         .child(labelled(
             t!("clone.address").into_owned(),
             address(open, look),
@@ -309,7 +460,90 @@ pub(super) fn overlay(s: &Window) -> Option<El> {
         .child(short(open, look))
         .children(status(open, look))
         .child(buttons(open, look));
-    Some(surface::over("clone-layer", look, card))
+    let both = row().w_full().gap(16.);
+    let both = both.children(own_view(open, look)).child(form);
+    Some(surface::over("clone-layer", look, card.child(both)))
+}
+
+/// The repositories of the person; nothing without a server that said something.
+fn own_view(open: &Open, look: &Look) -> Option<El> {
+    if open.own.servers.is_empty() {
+        return None;
+    }
+    let is_running = open.running.is_some();
+    let label = t!("clone.find").into_owned();
+    let query = text_input(&open.own.query, BODY)
+        .key(FIND_ID)
+        .label(label.clone())
+        .placeholder(label, look.muted())
+        .single_line()
+        .grow(1.)
+        .disabled(is_running)
+        .caret_color(look.color(ColorRole::Caret))
+        .color(look.text())
+        .on_edit_opt(|s: &mut Window| Some(&mut s.projects.clone.open.as_mut()?.own.query));
+    let (servers, more) = open.own.found();
+    let mut lines = Vec::new();
+    for (server, own) in servers {
+        let head = text(server.account.as_str())
+            .font(SMALL)
+            .color(look.muted());
+        lines.push(head.role("heading").truncate().px(8.).pt(4.));
+        if let Err(why) = &server.repositories {
+            let why = text(why.as_str()).font(SMALL).wrap().px(8.);
+            lines.push(why.role("alert").color(look.color(ColorRole::Error)));
+        }
+        lines.extend(own.into_iter().map(|own| own_row(open, own, look)));
+    }
+    if more > 0 {
+        let more = t!("clone.more", count = more).into_owned();
+        let more = text(more).font(SMALL).color(look.muted());
+        lines.push(more.role("status").px(8.));
+    }
+    let lines = col()
+        .role("list")
+        .label(t!("clone.own").into_owned())
+        .w_full()
+        .h(LIST_HEIGHT)
+        .scroll(ScrollSpec::default())
+        .children(lines);
+    let ssh = t!("clone.over_ssh").into_owned();
+    let ssh = check(look, SSH_ID, ssh, open.own.is_ssh, |s: &mut Window, _| {
+        turn_ssh(s);
+    });
+    let view = col()
+        .w(LIST)
+        .shrink_by(0.)
+        .gap(8.)
+        .child(field_box(false, look).child(query))
+        .child(scroll_bars::down(lines, look))
+        .child(ssh.disabled(is_running));
+    Some(view)
+}
+
+fn own_row(open: &Open, own: &Own, look: &Look) -> El {
+    let is_taken = open.address.text.trim() == open.own.address_of(own);
+    let taken = own.clone();
+    let line = row()
+        .key(own_key(&own.name))
+        .role("button")
+        .label(own.name.clone())
+        .help(open.own.address_of(own).to_owned())
+        .says_selected(is_taken)
+        .w_full()
+        .h(28.)
+        .px(8.)
+        .center_y()
+        .radius(4.)
+        .focusable(true)
+        .disabled(open.running.is_some())
+        .on_press(move |s: &mut Window, _: &mut Tx| take(s, &taken));
+    let line = match is_taken {
+        true => line.fill(look.selected_row()),
+        false => line.hover(look.hover()),
+    };
+    let name = text(own.name.clone()).font(BODY).color(look.text());
+    line.child(name.truncate().min_w(0.).shrink().a11y_hidden())
 }
 
 fn labelled(label: String, field: El, look: &Look) -> El {

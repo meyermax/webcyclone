@@ -5,21 +5,26 @@ use std::{
     io::Read as _,
     net::TcpListener,
     path::Path,
-    sync::mpsc::channel,
+    sync::{Arc, mpsc::channel},
     thread,
     time::{Duration, Instant},
 };
 
+use serde_json::{Value, json};
 use webcyclone_app::{
     program::{PluginStartup, Program, ProgramStartup},
     register_builtin_plugins, register_builtin_views,
 };
-use webcyclone_core::UserPath;
+use webcyclone_core::{
+    SecretService, UserPath,
+    api::secrets::Secrets as _,
+    testing::{ThreadRuntime, secrets_in_memory, wait},
+};
 use webcyclone_ui::{
     projects::{
         clone::{
-            ADDRESS_ID, BROWSE_ID, CANCEL_ID, CARD_ID, CLONE_ID, COMMITS_ID, DIRECTORY_ID,
-            SHORT_ID, STATUS_ID,
+            ADDRESS_ID, BROWSE_ID, CANCEL_ID, CARD_ID, CLONE_ID, COMMITS_ID, DIRECTORY_ID, FIND_ID,
+            SHORT_ID, SSH_ID, STATUS_ID, own_key,
         },
         desk::{Desk, Directory, Making, Person},
         plugin::CLONE,
@@ -27,7 +32,10 @@ use webcyclone_ui::{
     testing::{WAIT, click, element, element_text, press_keys, settle, type_text},
 };
 
-use crate::git_views::kit::{FILE, HEAD, git};
+use crate::git_views::{
+    kit::{FILE, HEAD, git},
+    server::Server,
+};
 
 /// A repository of three commits.
 fn origin() -> Directory {
@@ -43,6 +51,10 @@ fn origin() -> Directory {
 
 /// The program without a project, with the window Clone Repository open.
 fn started(person: &Person) -> Desk {
+    started_with(person, None)
+}
+
+fn started_with(person: &Person, secrets: Option<SecretService>) -> Desk {
     let behind = ProgramStartup {
         user: Some(person.paths()),
         plugins: PluginStartup {
@@ -51,6 +63,7 @@ fn started(person: &Person) -> Desk {
         },
         control: None,
         runtime: None,
+        secrets,
     };
     let making = Making {
         behind: Some(Box::new(move |main| Program::start(main, behind))),
@@ -204,4 +217,62 @@ fn g50_gt170_cancel_ends_git() {
         assert!(Instant::now() < deadline, "git leaves its directory");
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// G50, GT-170: the repositories of the person on the servers they logged in to are beside the fields, without a project: a
+/// press writes the address, the name is looked for, and the addresses are the ones for ssh when the person wants. An
+/// account without its token says so, and nothing is sent for it.
+#[test]
+fn g50_gt170_the_repositories_of_the_person() {
+    let (person, server) = (Person::new(), Server::start());
+    let host = server.address().replace("http://", "");
+    let own = |name: &str| {
+        json!({
+            "path_with_namespace": name,
+            "http_url_to_repo": format!("http://{host}/{name}.git"),
+            "ssh_url_to_repo": format!("git@{host}:{name}.git"),
+        })
+    };
+    let page = "GET /api/v4/projects?membership=true";
+    let first = json!([own("team/shop"), own("team/site")]);
+    server.answer_with(page, 200, "X-Next-Page: 2\r\n", &first);
+    let rest = "&archived=false&simple=true&order_by=last_activity_at&per_page=100&page=2";
+    server.answer(&format!("{page}{rest}"), 200, &json!([own("anna/notes")]));
+    let account = |id: u32, login: &str| json!({"kind": "GitLab", "address": server.address(), "id": id, "login": login, "name": login});
+    let accounts: Value = json!([account(7, "anna"), account(8, "boris")]);
+    let kept = person.paths().plugin_data().join("git");
+    std::fs::create_dir_all(&kept).unwrap();
+    let kept_accounts = format!("[values]\nreview-accounts = '{accounts}'\n");
+    std::fs::write(kept.join("global.toml"), kept_accounts).unwrap();
+    let secrets = secrets_in_memory();
+    let of_git = secrets.of("git", Arc::new(ThreadRuntime));
+    wait(of_git.set(format!("review anna@{host}"), "t0k".into())).unwrap();
+
+    let mut desk = started_with(&person, Some(secrets));
+    let is_there = |desk: &mut Desk, name: &str| desk.front().rt.find(&own_key(name)).is_some();
+    desk.wait("the repositories", |desk| is_there(desk, "anna/notes"));
+    click(&mut desk.front().rt, &own_key("team/site"));
+    desk.settle(2);
+    let over_http = format!("http://{host}/team/site.git");
+    assert!(shown(&mut desk, ADDRESS_ID).contains(&over_http));
+    assert!(shown(&mut desk, DIRECTORY_ID).contains("/site"));
+    click(&mut desk.front().rt, SSH_ID);
+    desk.settle(2);
+    let over_ssh = format!("git@{host}:team/site.git");
+    assert!(shown(&mut desk, ADDRESS_ID).contains(&over_ssh));
+    write(&mut desk, FIND_ID, "ANNA no");
+    assert!(is_there(&mut desk, "anna/notes") && !is_there(&mut desk, "team/site"));
+
+    desk.wait("the account without a token", |desk| {
+        let elements = desk.front().rt.elements().into_iter();
+        let mut alerts = elements.filter(|it| it.role.as_deref() == Some("alert"));
+        alerts.any(|it| it.text.is_some_and(|text| text.contains("token")))
+    });
+    let asked = server.asked();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(
+        asked
+            .iter()
+            .all(|it| it.token == "t0k" && it.what.starts_with(page))
+    );
 }

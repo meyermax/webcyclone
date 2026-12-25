@@ -4,15 +4,25 @@
 //! ([`webcyclone_builtin_git::clone`]); the core starts it as every process of a plugin, with its group and an environment
 //! without the repository of somebody else.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rust_i18n::t;
-use webcyclone_builtin_git::{clone, failure::Failure, program, progress::Progress};
+use webcyclone_builtin_git::{
+    clone,
+    failure::Failure,
+    program,
+    progress::Progress,
+    review::{self, accounts::Accounts, own::OfAccount},
+};
 use webcyclone_core::{
-    Calls, Paths, ProjectPaths, ProjectTrust, Registry, Runtime, SystemProcesses, TrustLevel,
+    Calls, DataStores, Paths, ProjectPaths, ProjectTrust, Registry, Runtime, SecretService,
+    StorageService, SystemProcesses, TrustLevel, api::storage::Storage as _,
 };
 use webcyclone_ui::{
-    projects::clone::{Running, Said, Say, Wanted},
+    projects::clone::{OfServer, Own, Running, Said, Say, SayOwn, Wanted},
     settings_window::tested,
 };
 
@@ -39,6 +49,73 @@ pub(crate) fn start(
         futures_lite::future::or(cloning, stopped).await;
     }));
     running
+}
+
+/// Asks the servers that the person logged in to for their repositories, aside; the last word is that there are no more.
+/// `None`: nobody could have logged in, without a directory for the files of the person or without a keychain.
+pub(crate) fn own(
+    runtime: &Arc<dyn Runtime>,
+    user: Option<&Paths>,
+    secrets: Option<&SecretService>,
+    say: SayOwn,
+) -> Option<Running> {
+    let (data, secrets) = (user?.plugin_data(), secrets?.clone());
+    let (running, dropped) = Running::new();
+    let threads = runtime.clone();
+    runtime.spawn(Box::pin(async move {
+        let asking = async {
+            // Why there is nothing to ask with is said by the clone itself.
+            if let Ok((registry, accounts)) = accounts_of(&threads, data, &secrets).await {
+                let heard = |found: OfAccount| say(Some(in_words(&registry, found)));
+                review::own::all(&accounts, heard).await;
+            }
+            say(None);
+        };
+        let stopped = async {
+            let _ = dropped.recv().await;
+        };
+        futures_lite::future::or(asking, stopped).await;
+    }));
+    Some(running)
+}
+
+/// The accounts that the plugin `git` keeps for every project. They are only read here.
+async fn accounts_of(
+    runtime: &Arc<dyn Runtime>,
+    data: PathBuf,
+    secrets: &SecretService,
+) -> Result<(Registry, Accounts), String> {
+    let (registry, processes) = processes_of(runtime)?;
+    let home = ProjectPaths::new(&home()).map_err(|error| error.message)?;
+    let stores = DataStores::new(Some(data), Arc::new(|_| {}), runtime.clone());
+    let storage = StorageService::new(stores, Arc::new(home)).of("git");
+    // It answers from memory, once the disk was read.
+    storage.flush().await.map_err(|error| error.message)?;
+    let secrets = secrets.of("git", runtime.clone());
+    let accounts = Accounts::with(Arc::new(storage), Arc::new(secrets), processes);
+    Ok((registry, accounts))
+}
+
+fn in_words(registry: &Registry, of: OfAccount) -> OfServer {
+    let server = of.server.split_once("://");
+    let server = server.map_or(of.server.as_str(), |(_, server)| server);
+    let locale = rust_i18n::locale();
+    let found = of.found.map(|all| {
+        let all = all.into_iter().map(|own| Own {
+            name: own.name,
+            address: own.address,
+            ssh: own.ssh,
+        });
+        all.collect()
+    });
+    OfServer {
+        account: t!("clone.account", login = of.login, server = server).into_owned(),
+        repositories: found.map_err(|why| registry.message("git", &why, &locale)),
+    }
+}
+
+fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_else(|| "/".into())
 }
 
 async fn run(
@@ -81,8 +158,7 @@ fn processes_of(runtime: &Arc<dyn Runtime>) -> Result<(Registry, Arc<SystemProce
     registered.map_err(|error| error.message)?;
     let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
     trust.set(true);
-    let home = std::env::home_dir().unwrap_or_else(|| "/".into());
-    let paths = ProjectPaths::new(&home).map_err(|error| error.message)?;
+    let paths = ProjectPaths::new(&home()).map_err(|error| error.message)?;
     let processes = SystemProcesses::new(registry.clone(), Arc::new(paths), trust, &**runtime);
     Ok((registry, Arc::new(processes)))
 }
