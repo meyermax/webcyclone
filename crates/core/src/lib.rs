@@ -54,6 +54,7 @@ mod seen;
 mod services;
 mod settings;
 mod shown;
+pub mod spelling;
 mod status_items;
 mod storage;
 mod strings;
