@@ -27,10 +27,31 @@ pub trait Rules: Send + Sync + 'static {
     /// What may stand at a byte of the text of a file.
     fn offers<'a>(
         &'a self,
+        _path: &'a str,
+        _text: &'a str,
+        _at: usize,
+    ) -> BoxFuture<'a, Option<Offers>> {
+        Box::pin(std::future::ready(None))
+    }
+    /// The same as items of the list, for a language whose offers are more than names. What an item has as `data` is said
+    /// beside the list, in Markdown.
+    fn items<'a>(
+        &'a self,
         path: &'a str,
         text: &'a str,
         at: usize,
-    ) -> BoxFuture<'a, Option<Offers>>;
+    ) -> BoxFuture<'a, Vec<CompletionItem>> {
+        Box::pin(async move {
+            let found = self.offers(path, text, at).await;
+            found
+                .map(|found| items(text, at, found))
+                .unwrap_or_default()
+        })
+    }
+    /// What is said of the place under the pointer.
+    fn hover(&self, _path: &str, _text: &str, _at: usize) -> Option<HoverText> {
+        None
+    }
     /// What Structure and File Structure show, in the order of the text.
     fn symbols(&self, text: &str) -> Vec<DocumentSymbol>;
 }
@@ -102,9 +123,7 @@ impl<R: Rules> LanguageHandler for Simple<R> {
             let path = &place.document.path;
             if let Some(text) = self.0.text_of(path) {
                 let at = positions::offset(&text, place.position);
-                if let Some(found) = self.0.offers(path, &text, at).await {
-                    list.items = items(&text, at, found);
-                }
+                list.items = self.0.items(path, &text, at).await;
             }
             Ok(list)
         })
@@ -125,13 +144,12 @@ impl<R: Rules> LanguageHandler for Simple<R> {
         &self,
         _provider: String,
         _document: Document,
-        _data: String,
+        data: String,
     ) -> BoxFuture<'_, Result<CompletionDetails, ApiError>> {
-        // The list says everything.
-        Box::pin(async {
+        Box::pin(async move {
             Ok(CompletionDetails {
                 detail: None,
-                documentation: None,
+                documentation: (!data.is_empty()).then_some(data),
                 additional_edits: Vec::new(),
             })
         })
@@ -140,9 +158,16 @@ impl<R: Rules> LanguageHandler for Simple<R> {
     fn hover(
         &self,
         _provider: String,
-        _place: Place,
+        place: Place,
     ) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
-        nothing()
+        Box::pin(async move {
+            let path = &place.document.path;
+            let text = self.0.text_of(path);
+            Ok(text.and_then(|text| {
+                let at = positions::offset(&text, place.position);
+                self.0.hover(path, &text, at)
+            }))
+        })
     }
 
     fn signatures(

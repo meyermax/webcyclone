@@ -2,9 +2,11 @@
 //! two makes the tree, also of a text that is being typed, and says what is wrong in it; everything else — the structure,
 //! the path of a key, the schemas — is about the tree and does not know which of the two it is.
 
+pub mod complete;
 pub mod json;
 pub mod known;
 pub mod schema;
+pub mod store;
 
 use std::ops::Range;
 

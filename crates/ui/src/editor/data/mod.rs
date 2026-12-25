@@ -6,8 +6,11 @@
 mod languages;
 pub mod markup;
 pub mod own_type;
+pub mod plugin;
 #[cfg(test)]
 mod tests;
+pub mod view;
+mod words;
 
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
