@@ -144,6 +144,12 @@ fn ru3_ui18_every_icon_of_the_contract_has_a_picture_rune_draws() {
         branch(),
         close(),
         bell(),
+        step_over(),
+        step_into(),
+        step_out(),
+        resume(),
+        pause(),
+        mute_breakpoints(),
     ]);
     pictures.extend(
         [

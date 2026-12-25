@@ -699,6 +699,7 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(element) = panel.selected_element() {
         keys.set_element(element);
     }
+    crate::editor::debugger::add_the_row(id, panel.selected_element().as_deref(), &mut keys);
     let several = panel.several_selected();
     if !several.is_empty() {
         keys.add(key_contexts::SEVERAL_ELEMENTS);

@@ -4,23 +4,33 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::{Cursor, El, Mods, PointerPress, TextStyle, Tx, el, text};
+use rune::{Cursor, DragPayload, El, Mods, PointerEvent, PointerPress, TextStyle, Tx, el, text};
 use rust_i18n::t;
-use webcyclone_core::{api::themes::ColorRole, debugger::Set};
+use webcyclone_core::{
+    api::{text::Position, themes::ColorRole},
+    debugger::Set,
+};
 use webcyclone_view_api::Look;
 
-use super::{Button, model::Breakpoint, model::Turned};
+use super::{
+    Button,
+    model::{Breakpoint, Turned},
+    plugin, smart,
+};
 use crate::{
     editor::{
-        Tab,
+        Editor, Tab,
         bookmarks::margin::ByLine,
         code_view::{
             margin::open_menu,
-            menu::{Act, Item, Line},
+            menu::{Act, Item, Line, Menu, Place},
             rows::Rows,
+            settings::is_on,
         },
+        refactor::intentions::list::{Refactoring, Row},
         splits::view::enter_tab,
-        view::PAD_Y,
+        text::offset_near,
+        view::{PAD_X, PAD_Y},
         words,
     },
     window::State,
@@ -29,16 +39,38 @@ use crate::{
 /// The size of a mark and of the circle in it.
 pub const SIZE: f32 = 16.;
 const CIRCLE: f32 = 12.;
+/// The mark of a breakpoint inside of a line.
+const DOT: f32 = 6.;
 const SIGN: TextStyle = TextStyle::new(9., 700.);
 
 /// The breakpoints of a tab by their lines, and whether all of them are off for now.
 #[derive(Clone, Default)]
 pub struct Shown {
     pub by_line: Rc<BTreeMap<usize, Breakpoint>>,
+    /// The ones inside of the lines, which stand in the text too.
+    inside: Rc<Vec<Breakpoint>>,
     is_muted: bool,
     /// Where the running programs have them.
     set: Rc<BTreeMap<u64, Set>>,
     is_debugged: bool,
+    /// A click takes a breakpoint away.
+    click_removes: bool,
+    /// The window: the ones of the program share a drag, and the numbers of the breakpoints are of a project.
+    window: String,
+}
+
+/// A breakpoint that is dragged to the number of another line (RN-37).
+struct Dragged {
+    window: String,
+    id: u64,
+}
+
+/// The breakpoint that is dragged, when it is one of the file.
+fn dragged(s: &State, payload: &DragPayload, path: &str) -> Option<u64> {
+    let dragged = payload.downcast_ref::<Dragged>()?;
+    let breakpoints = s.project.as_ref()?.debugger.breakpoints.lock();
+    let breakpoint = breakpoints.get(dragged.id)?;
+    (dragged.window == s.projects.key && breakpoint.path == path).then_some(dragged.id)
 }
 
 pub fn mark_key(line: usize) -> String {
@@ -52,13 +84,21 @@ pub(crate) fn of(s: &State, tab: &Tab) -> Shown {
     let own = &s.editor.parts.debugger;
     let breakpoints = project.debugger.breakpoints.lock();
     let there = breakpoints.in_file(&tab.name);
-    let there = there.map(|breakpoint| (breakpoint.line as usize, breakpoint.clone()));
+    // The file may have become shorter while nobody looked.
+    let there = there.filter(|breakpoint| (breakpoint.line as usize) < tab.lines);
+    let mut there: Vec<Breakpoint> = there.cloned().collect();
+    // The number of a line has its own one, which comes after the ones inside of it.
+    there.sort_by_key(|breakpoint| std::cmp::Reverse(breakpoint.column));
+    let by_line = there.iter();
+    let by_line = by_line.map(|breakpoint| (breakpoint.line as usize, breakpoint.clone()));
     Shown {
-        // The file may have become shorter while nobody looked.
-        by_line: Rc::new(there.filter(|(line, _)| *line < tab.lines).collect()),
+        by_line: Rc::new(by_line.collect()),
+        inside: Rc::new(there.into_iter().filter(|it| it.column.is_some()).collect()),
         is_muted: breakpoints.is_muted(),
         set: own.set.clone(),
         is_debugged: own.is_debugged,
+        click_removes: is_on(&project.settings, plugin::CLICK_REMOVES),
+        window: s.projects.key.clone(),
     }
 }
 
@@ -151,7 +191,19 @@ pub(crate) fn pressed(number: El, tab: u64, path: &str, line: usize) -> El {
             super::press(s, button(path.clone(), line as u32));
         }
     };
+    let (takes, drops) = (path.to_owned(), path.to_owned());
     number
+        .accepts_payload(move |s: &State, payload| dragged(s, payload, &takes).is_some())
+        .on_payload_drop(
+            move |s: &mut State, payload: &DragPayload, _: PointerEvent, tx: &mut Tx| {
+                let id = dragged(s, payload, &drops);
+                if let (Some(id), Some(project)) = (id, &s.project) {
+                    // With Cmd it is a copy, as everywhere files and texts are dragged.
+                    let mut breakpoints = project.debugger.breakpoints.lock();
+                    breakpoints.put_at(id, line as u32, tx.mods().cmd);
+                }
+            },
+        )
         .cursor(Cursor::Pointer)
         .preserve_focus_on_press(true)
         .on_press(press(Button::Toggle))
@@ -204,7 +256,14 @@ pub(crate) fn view(
             .help(name)
             .cursor(Cursor::Pointer)
             .preserve_focus_on_press(true)
-            .on_press(press(Button::Remove(id)))
+            .drag_payload(Dragged {
+                window: shown.window.clone(),
+                id,
+            })
+            .on_press(press(match shown.click_removes {
+                true => Button::Remove(id),
+                false => Button::Turn(id, Turned::On),
+            }))
             .on_press_with(Mods::ALT, press(Button::Turn(id, Turned::On)))
             .on_secondary_press(move |s: &mut State, place: PointerPress, _: &mut Tx| {
                 enter_tab(&mut s.editor, tab);
@@ -215,18 +274,102 @@ pub(crate) fn view(
     marks.collect()
 }
 
+pub fn inside_key(id: u64) -> String {
+    format!("breakpoint-inside-{id}")
+}
+
+/// The marks of the breakpoints inside of the lines, at the first letter of their functions: `left` is where the field of
+/// the text begins.
+pub(crate) fn inside(
+    shown: &Shown,
+    tab: &Tab,
+    rows: &Rows,
+    look: &Look,
+    style: TextStyle,
+    left: f32,
+) -> Vec<El> {
+    let marks = shown.inside.iter().filter_map(|breakpoint| {
+        let line = breakpoint.line as usize;
+        if rows.is_hidden(line) {
+            return None;
+        }
+        let at = Position::new(breakpoint.line, breakpoint.column?);
+        let at = offset_near(&tab.snapshot, at, tab.anchor);
+        let (part, from_left) = tab.in_its_row(line, at, style);
+        let top = PAD_Y + (rows.of(line) + part) as f32 * style.line_px();
+        let (id, name) = (breakpoint.id, shown.tooltip_of(breakpoint));
+        let color = look.color(ColorRole::Error);
+        let color = match shown.kind_of(breakpoint) {
+            Kind::Off | Kind::Nowhere => color.alpha(0.4),
+            _ => color,
+        };
+        let dot = el().size(DOT, DOT).radius(DOT / 2.).fill(color);
+        Some(
+            el().key(inside_key(id))
+                .pin(Some(left + PAD_X + from_left - DOT), Some(top), None, None)
+                .size(DOT + 4., DOT + 4.)
+                .center()
+                .role("button")
+                .label(name.clone())
+                .help(name)
+                .cursor(Cursor::Pointer)
+                .preserve_focus_on_press(true)
+                .on_press(move |s: &mut State, _: &mut Tx| super::press(s, Button::Remove(id)))
+                .on_press_with(Mods::ALT, move |s: &mut State, _: &mut Tx| {
+                    super::press(s, Button::Turn(id, Turned::On));
+                })
+                .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
+                    let lines = s.project.as_ref().and_then(|project| {
+                        let breakpoints = project.debugger.breakpoints.lock();
+                        breakpoints.get(id).map(lines_of)
+                    });
+                    let menu = lines.map(|lines| Menu::new(Place::At(at.x, at.y), lines));
+                    s.editor.parts.code_view.menu = menu;
+                })
+                .child(dot.a11y_hidden()),
+        )
+    });
+    marks.collect()
+}
+
+/// What Alt+Enter offers on the line of a breakpoint (RN-45).
+pub(in crate::editor) fn rows(editor: &Editor) -> Vec<Row> {
+    let Some(tab) = editor.front() else {
+        return Vec::new();
+    };
+    let history = editor.history.borrow();
+    let breakpoints = history.breakpoints().lock();
+    let Some(breakpoint) = breakpoints.at(&tab.name, tab.caret_line as u32) else {
+        return Vec::new();
+    };
+    let turn = match breakpoint.is_on {
+        true => t!("editor.debugger.menu.disable"),
+        false => t!("editor.debugger.menu.enable"),
+    };
+    let rows = [
+        (t!("editor.debugger.menu.remove"), plugin::TOGGLE),
+        (turn, plugin::TURN),
+        (t!("editor.debugger.menu.edit"), plugin::CONDITIONAL),
+    ];
+    let rows = rows.map(|(title, command)| {
+        Row::Command(Refactoring::new(title.into_owned(), command, Vec::new()))
+    });
+    rows.into()
+}
+
+fn item(title: std::borrow::Cow<'_, str>, is_checked: bool, button: Button) -> Line {
+    Line::Item(Item {
+        title: title.into_owned(),
+        is_checked,
+        act: Act::Debugger(button),
+    })
+}
+
 /// The first lines of the menu of the right button on the number of a line: a new breakpoint, or what the one of the line
 /// does.
 pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
     let Some((project, tab)) = s.project.as_ref().zip(s.editor.front()) else {
         return Vec::new();
-    };
-    let item = |title: std::borrow::Cow<'_, str>, is_checked: bool, button: Button| {
-        Line::Item(Item {
-            title: title.into_owned(),
-            is_checked,
-            act: Act::Debugger(button),
-        })
     };
     let breakpoints = project.debugger.breakpoints.lock();
     let place = (tab.name.clone(), line as u32);
@@ -236,6 +379,18 @@ pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
         lines.push(item(t!("editor.debugger.menu.run_to_line"), false, to));
         lines.push(Line::Separator);
     }
+    // The functions inside of the line that have none yet.
+    let functions = smart::functions(&tab.language, &tab.snapshot, place.1).into_iter();
+    let functions = functions.filter(|function| {
+        let column = Some(function.at.character);
+        breakpoints.exactly(&place.0, place.1, column).is_none()
+    });
+    let functions = functions.map(|function| {
+        let title = t!("editor.debugger.menu.add_inside", function = function.title);
+        let add = Button::AddInside(place.0.clone(), place.1, function.at.character);
+        item(title, false, add)
+    });
+    let functions: Vec<Line> = functions.collect();
     let Some(breakpoint) = breakpoints.at(&place.0, place.1) else {
         let add = |title, button: fn(String, u32) -> Button| {
             item(title, false, button(place.0.clone(), place.1))
@@ -247,13 +402,24 @@ pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
                 Button::AddConditional,
             ),
             add(t!("editor.debugger.menu.add_logging"), Button::AddLogging),
-            Line::Separator,
         ]);
+        lines.extend(functions);
+        lines.push(Line::Separator);
         return lines;
     };
+    lines.extend(lines_of(breakpoint));
+    if !functions.is_empty() {
+        lines.extend(functions);
+        lines.push(Line::Separator);
+    }
+    lines
+}
+
+/// What a breakpoint does, and what can be done with it.
+fn lines_of(breakpoint: &Breakpoint) -> Vec<Line> {
     let id = breakpoint.id;
     let turn = |title, is_on: bool, what: Turned| item(title, is_on, Button::Turn(id, what));
-    lines.extend([
+    vec![
         turn(
             t!("editor.debugger.menu.enabled"),
             breakpoint.is_on,
@@ -293,6 +459,5 @@ pub(crate) fn lines(s: &State, line: usize) -> Vec<Line> {
         ),
         item(t!("editor.debugger.menu.remove"), false, Button::Remove(id)),
         Line::Separator,
-    ]);
-    lines
+    ]
 }
