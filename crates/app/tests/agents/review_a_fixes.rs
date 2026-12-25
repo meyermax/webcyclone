@@ -991,6 +991,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
         [
             "agent.claude-arguments",
             "agent.claude-path",
+            // The program docker (R31, docs/decisions/0205).
+            "docker.path",
             "git.path",
             "lsp.node",
             // Whether that program checks the whole project (docs/decisions/0184).

@@ -34,6 +34,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git, branch_list,
+    branch_options::TOGGLE_FAVORITE,
     branches::{self, LOCAL, NameProblem, REMOTE},
     history::Rewritten,
     operations::{self, Cancelled, Operation, short},
@@ -61,6 +62,10 @@ pub const CANCEL: &str = "git.cancel";
 /// Commands of the list and of the prompt, with the branch by its full name.
 pub const BRANCH_ACTIONS: &str = "git.branch-actions";
 pub const CREATE_BRANCH: &str = "git.create-branch";
+/// New Branch without Checkout… (G32).
+pub const NEW_BRANCH_ONLY: &str = "git.new-branch-only";
+/// The parameter of [`CREATE_BRANCH`] that leaves the person where they are, with any text.
+const STAY: &str = "stay";
 pub const CHECKOUT: &str = "git.checkout";
 pub const DELETE_BRANCH: &str = "git.delete-branch";
 pub const MERGE: &str = "git.merge";
@@ -135,6 +140,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         .into(),
         command(SHOW_BRANCHES, "commands.branches", Vec::new()),
         command(NEW_BRANCH, "commands.new-branch", vec![text("from", false)]),
+        command(
+            NEW_BRANCH_ONLY,
+            "commands.new-branch-only",
+            vec![text("from", false)],
+        ),
         command(FETCH, "commands.fetch", Vec::new()),
         command(PULL, "commands.pull", Vec::new()),
         command(PUSH, "commands.push", Vec::new()),
@@ -143,7 +153,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(
             CREATE_BRANCH,
             "commands.create-branch",
-            vec![text("text", true), text("from", false)],
+            vec![text("text", true), text("from", false), text(STAY, false)],
         ),
         command(CHECKOUT, "commands.checkout", branch()),
         command(DELETE_BRANCH, "commands.delete-branch", branch()),
@@ -567,13 +577,13 @@ impl Git {
     fn ask_name(
         &self,
         from: Option<String>,
+        stays: bool,
         initial: String,
         error: Option<Message>,
     ) -> Result<(), ApiError> {
-        let arguments = from
-            .into_iter()
-            .map(|from| Argument::new("from", from))
-            .collect();
+        let from = from.map(|from| Argument::new("from", from));
+        let stays = stays.then(|| Argument::new(STAY, "yes"));
+        let arguments = from.into_iter().chain(stays).collect();
         self.host
             .dialogs
             .ask_text(NEW_BRANCH_NAME.into(), initial, error, arguments)
@@ -582,6 +592,7 @@ impl Git {
     async fn create_branch(&self, arguments: &[Argument]) -> Result<(), ApiError> {
         let typed = text(arguments, "text").unwrap_or_default();
         let from = text(arguments, "from");
+        let stays = text(arguments, STAY).is_some();
         if !self.repository_now().await {
             return self.say("git.no-repository-new-branch");
         }
@@ -595,6 +606,14 @@ impl Git {
             }
         };
         let problem = branches::check_name(&name, &branches).err();
+        let cleaned = branches::cleaned(&name);
+        if problem == Some(NameProblem::Invalid)
+            && branches::check_name(&cleaned, &branches).is_ok()
+        {
+            // The nearest name is in the field: Enter takes it.
+            let error = Message::new("branches.errors.cleaned").with("name", name);
+            return self.ask_name(from, stays, cleaned, Some(error));
+        }
         let error = problem.map(|problem| match problem {
             NameProblem::Empty => Message::new("branches.errors.empty"),
             NameProblem::Invalid => {
@@ -604,9 +623,12 @@ impl Git {
         });
         if let Some(error) = error {
             // Asked again with what was typed, and why it is not taken.
-            return self.ask_name(from, typed, Some(error));
+            return self.ask_name(from, stays, typed, Some(error));
         }
-        self.enqueue(Operation::Create { name, from })
+        self.enqueue(match stays {
+            true => Operation::CreateOnly { name, from },
+            false => Operation::Create { name, from },
+        })
     }
 
     /// The items of the list: the actions and the branches, or the actions of one branch.
@@ -630,7 +652,10 @@ impl Git {
             }
         };
         Ok(match context {
-            Some(branch) => branch_actions(&branch, current.as_deref()),
+            Some(branch) => {
+                let is_favorite = shown.refs.favorites.contains(&branch);
+                branch_actions(&branch, current.as_deref(), is_favorite)
+            }
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
                 let waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
@@ -645,7 +670,7 @@ impl Git {
 
 /// What can be done with a branch: check it out, a new branch from it, merge it, rebase onto it, delete it.
 /// The current one has only the new branch from it.
-fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
+fn branch_actions(branch: &str, current: Option<&str>, is_favorite: bool) -> Vec<PickItem> {
     let name = short(branch).to_owned();
     let is_local = branch.starts_with(LOCAL);
     let is_current = is_local && Some(name.as_str()) == current;
@@ -668,10 +693,23 @@ fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
         command: target(NEW_BRANCH, vec![Argument::new("from", branch)]),
         ..item(with("branches.new-from"), NEW_BRANCH)
     };
+    let favorite = match is_favorite {
+        true => crate::branch_actions::NO_FAVORITE_KEY,
+        false => crate::branch_actions::FAVORITE_KEY,
+    };
+    let favorite = item(plain(favorite), TOGGLE_FAVORITE);
+    let new_only = PickItem {
+        command: target(NEW_BRANCH_ONLY, vec![Argument::new("from", branch)]),
+        ..item(with("branches.new-only"), NEW_BRANCH_ONLY)
+    };
     if is_current {
-        return vec![new_from];
+        return vec![new_from, new_only, favorite];
     }
-    let mut items = vec![item(plain("branches.checkout"), CHECKOUT), new_from];
+    let mut items = vec![
+        item(plain("branches.checkout"), CHECKOUT),
+        new_from,
+        new_only,
+    ];
     if current.is_some() {
         items.push(item(with("branches.merge"), MERGE));
         items.push(item(with("branches.rebase"), REBASE));
@@ -681,6 +719,7 @@ fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
     } else if branch.starts_with(REMOTE) {
         items.push(item(plain("branches.delete-on-server"), DELETE_BRANCH));
     }
+    items.push(favorite);
     items
 }
 
@@ -690,7 +729,7 @@ impl CommandHandler for Git {
             let branch = text(&args, "branch").unwrap_or_default();
             let without = match command.as_str() {
                 SHOW_BRANCHES => "git.no-repository-branches",
-                NEW_BRANCH => "git.no-repository-new-branch",
+                NEW_BRANCH | NEW_BRANCH_ONLY => "git.no-repository-new-branch",
                 FETCH => "git.no-repository-fetch",
                 PULL => "git.no-repository-pull",
                 PUSH | PUSH_NOW => "git.no-repository-push",
@@ -713,6 +752,10 @@ impl CommandHandler for Git {
                     }
                     // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
                     if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
+                    // The branches that nobody needs any more (G32, docs/decisions/0195).
+                    if let Some(done) = self.clean_up_command(&command, &args).await {
                         return done;
                     }
                     // What a branch tracks (G32, docs/decisions/0195).
@@ -805,7 +848,7 @@ impl CommandHandler for Git {
             match command.as_str() {
                 SHOW_BRANCHES => self.show_list(None),
                 BRANCH_ACTIONS => self.show_list(Some(branch)),
-                NEW_BRANCH => {
+                NEW_BRANCH | NEW_BRANCH_ONLY => {
                     let from = text(&args, "from");
                     // From a branch of a remote: the name of its branch there.
                     let initial = from
@@ -813,7 +856,7 @@ impl CommandHandler for Git {
                         .and_then(|from| from.strip_prefix(REMOTE))
                         .and_then(|from| from.split_once('/'))
                         .map_or(String::new(), |(_, name)| name.to_owned());
-                    self.ask_name(from, initial, None)
+                    self.ask_name(from, command == NEW_BRANCH_ONLY, initial, None)
                 }
                 FETCH => self.enqueue(Operation::Fetch),
                 PULL => self.enqueue(Operation::Pull),
@@ -857,6 +900,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
                         return Ok(items);
+                    }
+                    if let Some(items) = self.clean_up_items(&list).await {
+                        return items;
                     }
                     if let Some(items) = self.options_items(&list, context.as_deref()).await {
                         return items;
@@ -923,28 +969,38 @@ mod tests {
     #[test]
     fn git4_the_actions_of_a_branch_are_what_can_be_done_with_it() {
         assert_eq!(
-            labels(&branch_actions("refs/heads/a", Some("main"))),
+            labels(&branch_actions("refs/heads/a", Some("main"), false)),
             [
                 "branches.checkout() -> git.checkout",
                 "branches.new-from(branch=a,current=main) -> git.new-branch",
+                "branches.new-only(branch=a,current=main) -> git.new-branch-only",
                 "branches.merge(branch=a,current=main) -> git.merge",
                 "branches.rebase(branch=a,current=main) -> git.rebase",
                 "branches.delete() -> git.delete-branch",
+                "branches-panel.menu.favorite() -> git.toggle-favorite-branch",
             ]
         );
         assert_eq!(
-            labels(&branch_actions("refs/heads/main", Some("main"))),
-            ["branches.new-from(branch=main,current=main) -> git.new-branch"]
+            labels(&branch_actions("refs/heads/main", Some("main"), true)),
+            [
+                "branches.new-from(branch=main,current=main) -> git.new-branch",
+                "branches.new-only(branch=main,current=main) -> git.new-branch-only",
+                "branches-panel.menu.no-favorite() -> git.toggle-favorite-branch",
+            ]
         );
-        let remote = labels(&branch_actions("refs/remotes/origin/b", Some("main")));
-        assert_eq!(remote.len(), 5, "{remote:?}");
+        let remote = labels(&branch_actions(
+            "refs/remotes/origin/b",
+            Some("main"),
+            false,
+        ));
+        assert_eq!(remote.len(), 7, "{remote:?}");
         assert_eq!(
-            remote[4],
+            remote[5],
             "branches.delete-on-server() -> git.delete-branch"
         );
         // Not on a branch: nothing to merge into.
-        let detached = labels(&branch_actions("refs/heads/a", None));
-        assert_eq!(detached.len(), 3, "{detached:?}");
+        let detached = labels(&branch_actions("refs/heads/a", None, false));
+        assert_eq!(detached.len(), 5, "{detached:?}");
     }
 
     /// GIT-4: the upstream of a branch and the arrows.

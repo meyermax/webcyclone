@@ -36,6 +36,7 @@ pub fn lexer_of(language: &str) -> Option<&'static str> {
         "scss" => "scss",
         "html" => "html",
         "markdown" => "markdown",
+        "dockerfile" => "dockerfile",
         _ => return None,
     })
 }
