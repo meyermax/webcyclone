@@ -95,7 +95,7 @@ pub trait ViewHost {
 pub type FileRead = Box<dyn FnOnce(Result<Vec<u8>, String>) + Send>;
 
 /// A line of a menu that a view opens ([`ViewHost::open_menu`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum MenuLine {
     /// Between two groups of items.
     Separator,
