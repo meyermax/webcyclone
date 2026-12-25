@@ -675,6 +675,10 @@ impl Git {
     }
 
     pub(crate) fn tell(&self, told: Told) {
+        if told.is_a_push() {
+            // The server has other commits of the review of the branch.
+            self.read_the_mode_again();
+        }
         let _ = self
             .host
             .notifications

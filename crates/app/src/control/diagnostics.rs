@@ -30,6 +30,8 @@ use webcyclone_ui::State;
 /// How long the call waits for the language servers of its project to start: within the 5 s of the method, a second
 /// left for the answer.
 pub const SERVERS_WAIT: Duration = Duration::from_secs(4);
+/// The provider of the plugin git whose notes are the comments of a merge request (G52, docs/decisions/0200).
+const COMMENTS_OF_A_REVIEW: &str = "git.review-comments";
 
 use super::{inside, project};
 use crate::program;
@@ -138,6 +140,8 @@ fn answer(asked: Asked) -> DiagnosticsListAnswer {
             continue;
         }
         published.sort_by(|a, b| a.provider.cmp(&b.provider));
+        // What other people say in a review is for the person (G52): an agent would take it for a task.
+        published.retain(|published| published.provider != COMMENTS_OF_A_REVIEW);
         for published in published {
             let wanted = published
                 .diagnostics

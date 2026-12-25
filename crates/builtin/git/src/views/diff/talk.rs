@@ -261,8 +261,23 @@ impl Core {
         }
     }
 
+    /// Add a Review Comment of an editor (G52): the field under the line it asked for, once the file is shown.
+    fn begin_what_the_editor_asked(&self) {
+        let (key, is_shown) = {
+            let inner = self.inner.borrow();
+            (inner.key.clone(), inner.compared().is_some())
+        };
+        let reviews = self.source.reviews().filter(|_| is_shown);
+        let Some(line) = reviews.and_then(|reviews| reviews.take_comment(&key)) else {
+            return;
+        };
+        self.comment_on(false, line);
+        self.inner.borrow_mut().go_to_the_line(line);
+    }
+
     /// The rows have room for the conversations of the shown file, as high as they were drawn.
     pub(super) fn place_the_talk(&self) {
+        self.begin_what_the_editor_asked();
         let key = self.inner.borrow().key.clone();
         let line = self.line.get();
         let rooms: Vec<(Anchor, usize)> = {
