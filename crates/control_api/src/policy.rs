@@ -687,6 +687,7 @@ pub const CLOSED: &[Closed] = &[
     asks("debugger.set-value-to", DEBUGS, ASK),
     asks("debugger.evaluate-expression", TYPE, ASK),
     asks("debugger.quick-evaluate", DEBUGS, ASK),
+    asks("debugger.show-console", TYPE, ASK),
     asks("debugger.add-to-watches", WATCHES, ASK),
     asks("debugger.new-watch", TYPE, ASK),
     asks("debugger.add-inline-watch", TYPE, ASK),

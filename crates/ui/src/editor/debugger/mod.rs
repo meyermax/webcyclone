@@ -11,10 +11,13 @@
 //!   expression out, and the popup with a value over the code (R10, R11).
 //! - [`inline`]: the values after the lines of the code (R11).
 //! - [`watches`]: the expressions that every stop works out (R21).
+//! - [`console`]: what the programs write to their console, and the code that they run for the person (R21).
+//! - [`opened`]: a value that opens where it stands.
 //! - [`plugin`]: the commands with their keys, the settings, the fields.
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod console;
 pub mod evaluate;
 pub mod expression;
 pub mod frames;
@@ -22,6 +25,7 @@ pub mod inline;
 pub mod kept;
 pub mod margin;
 pub mod model;
+pub mod opened;
 pub mod plugin;
 pub mod quick;
 pub mod runs;
@@ -104,6 +108,7 @@ pub struct InWindow {
     pub quick: quick::Quick,
     /// The values after the lines of the code.
     pub inline: inline::Inline,
+    pub console: console::Console,
     /// The version of the watches that the tree has.
     watched: u64,
 }
@@ -360,6 +365,11 @@ pub fn run(s: &mut State, command: &str, args: &[Argument]) -> Option<Result<(),
         }
         plugin::QUICK_EVALUATE => {
             quick::ask(s);
+            None
+        }
+        plugin::SHOW_CONSOLE => {
+            s.editor.parts.debugger.console.is_shown = true;
+            evaluate::show(s);
             None
         }
         plugin::ADD_WATCH => {
@@ -818,7 +828,7 @@ fn newer() -> ApiError {
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     keep(s);
     follow_the_watches(s);
-    let changed = follow(s, tx) | quick::poll(s) | inline::poll(s);
+    let changed = follow(s, tx) | quick::poll(s) | inline::poll(s) | console::poll(s);
     evaluate::poll(s, tx);
     let Some(project) = &s.project else {
         return false;

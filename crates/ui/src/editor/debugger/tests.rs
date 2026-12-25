@@ -14,13 +14,13 @@ use webcyclone_core::{
 
 use super::{
     evaluate::FIELD,
-    frames::{NOTHING, button_key, frame_key},
+    frames::{NOTHING, button_key, frame_key, tab_key},
     inline,
     margin::mark_key,
     model::{Breakpoint, Turned},
+    opened::row_key as value_key,
     plugin::{self, ERRORS, WINDOW},
     point_key,
-    quick::row_key as value_key,
     variables::RESULT,
 };
 use crate::{
@@ -527,6 +527,9 @@ fn served(rt: &mut Runtime<State>, root: &Path) -> Served {
             }
             "Debugger.evaluateOnCallFrame" => {
                 r#"{"result": {"type": "number", "value": 7, "description": "7"}}"#
+            }
+            "Runtime.evaluate" => {
+                r#"{"result": {"type": "number", "value": 11, "description": "11"}}"#
             }
             _ => return None,
         };
@@ -1091,4 +1094,66 @@ fn r21_rn49_the_watches_of_a_stop() {
     assert!(crate::testing::tree_text(&rt).contains("not evaluated"));
     run(&mut rt, plugin::REMOVE_WATCHES, &[]);
     assert_eq!(watches(&rt), [""; 0]);
+}
+
+/// R21, RN-50: what the program writes is in the console with its line; an object opens there. The program runs the code
+/// of the field, in the call where it stands and while it runs.
+#[test]
+fn r21_rn50_the_console() {
+    let project = project();
+    let mut rt = window(&project);
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    let stack = r#""stackTrace": {"callFrames": [{"scriptId": "2", "url": "", "lineNumber": 3, "columnNumber": 0}]}"#;
+    let object = r#"{"type": "object", "description": "Order", "objectId": "the order"}"#;
+    inspector.event_of(
+        "Runtime.consoleAPICalled",
+        &format!(r#"{{"type": "warning", "args": [{{"type": "string", "value": "careful"}}, {object}], {stack}}}"#),
+    );
+    let lines = |s: &State| s.editor.parts.debugger.console.words();
+    wait_until(&mut rt, "the message", |s| !lines(s).is_empty());
+    assert_eq!(lines(&rt.state), ["careful Order"]);
+    settle(&mut rt, 2);
+    click(&mut rt, tab_key(true));
+    settle(&mut rt, 2);
+    let object = value_key("c1-1");
+    until_there(&mut rt, &object);
+    click(&mut rt, &object);
+    until_there(&mut rt, &value_key("c1-1/id"));
+    assert_eq!(words(&rt, &value_key("c1-1/id")), "id = 5");
+
+    run(&mut rt, plugin::SHOW_CONSOLE, &[]);
+    let field = |s: &State| s.editor.parts.debugger.evaluating.field.clone();
+    wait_until(&mut rt, "the focus is in the field", |s| field(s).focused);
+    type_text(&mut rt, "three");
+    press_keys(&mut rt, "enter");
+    assert_eq!(field(&rt.state).text, "");
+    wait_until(&mut rt, "the value", |s| lines(s).len() == 3);
+    assert_eq!(lines(&rt.state)[1..], ["three", "7"]);
+    assert!(inspector.asked("Runtime.evaluate").is_empty());
+
+    inspector.event_of("Debugger.resumed", "{}");
+    wait_until(&mut rt, "nothing stands", |s| {
+        s.editor.parts.debugger.standing.is_none()
+    });
+    type_text(&mut rt, "await 11");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the value", |s| lines(s).len() == 5);
+    assert_eq!(lines(&rt.state)[3..], ["await 11", "11"]);
+    let asked = inspector.asked("Runtime.evaluate").pop().unwrap();
+    assert!(asked.contains(r#""awaitPromise":true"#), "{asked}");
+
+    // The line of the message leads to the code.
+    let place = format!("{}-place", super::console::line_key(1));
+    assert_eq!(words(&rt, &place), "b.js:4");
+    click(&mut rt, &place);
+    wait_until(&mut rt, "the line", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.name == "b.js" && tab.caret_line == 3)
+    });
+    click(&mut rt, super::console::CLEAR);
+    settle(&mut rt, 2);
+    assert_eq!(lines(&rt.state), [""; 0]);
 }

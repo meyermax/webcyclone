@@ -14,7 +14,7 @@ use webcyclone_core::{
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    evaluate,
+    console, evaluate,
     plugin::{self, WINDOW},
 };
 use crate::{
@@ -62,18 +62,77 @@ pub(crate) fn beside(s: &State, window: &str, variables: El) -> El {
         .child(buttons(s))
         .children(threads(s))
         .child(calls(s));
-    let variables = col()
-        .grow(1.)
-        .min_w(0.)
-        .h_full()
-        .children(evaluate::field(s))
-        .child(variables.w_full().min_h(0.));
+    let content = col().grow(1.).min_w(0.).h_full().child(tabs(s));
+    let content = match s.editor.parts.debugger.console.is_shown {
+        true => content.child(console::view(s)).children(evaluate::field(s)),
+        false => content
+            .children(evaluate::field(s))
+            .child(variables.w_full().min_h(0.)),
+    };
     row()
         .w_full()
         .items_stretch()
         .child(calls)
         .child(edge)
-        .child(variables)
+        .child(content)
+}
+
+/// The key of the tab of the variables, and of the console.
+pub fn tab_key(is_of_the_console: bool) -> &'static str {
+    match is_of_the_console {
+        true => "debugger-tab-console",
+        false => "debugger-tab-variables",
+    }
+}
+
+/// What the place at the right of the calls shows: the variables or the console.
+fn tabs(s: &State) -> El {
+    let look = &s.look;
+    let is_shown = s.editor.parts.debugger.console.is_shown;
+    let tab = |is_of_the_console: bool| {
+        let title = match is_of_the_console {
+            true => t!("editor.debugger.console"),
+            false => t!("editor.debugger.variables"),
+        };
+        let is_on = is_of_the_console == is_shown;
+        let words = text(title.clone().into_owned()).font(TEXT).color(if is_on {
+            look.text()
+        } else {
+            look.muted()
+        });
+        let tab = row()
+            .key(tab_key(is_of_the_console))
+            .role("tab")
+            .label(title.into_owned())
+            .says_selected(is_on)
+            .h(22.)
+            .px(8.)
+            .center()
+            .radius(4.)
+            .cursor(Cursor::Pointer)
+            .preserve_focus_on_press(true)
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                s.editor.parts.debugger.console.is_shown = is_of_the_console;
+            })
+            .child(words);
+        match is_on {
+            true => tab.fill(look.selected_row()),
+            false => tab.hover(look.hover()),
+        }
+    };
+    let clear = is_shown.then(|| console::clear_button(look));
+    row()
+        .w_full()
+        .h(BAR)
+        .shrink_by(0.)
+        .px(6.)
+        .gap(2.)
+        .center_y()
+        .border_sides([0., 0., 1., 0.], look.border())
+        .child(tab(false))
+        .child(tab(true))
+        .child(el().grow(1.))
+        .children(clear)
 }
 
 /// The buttons: the ones that do not fit the state of the program are weaker and do nothing.

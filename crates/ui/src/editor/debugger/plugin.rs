@@ -72,6 +72,8 @@ pub const LIBRARIES: &str = "debugger.toggle-library-frames";
 /// Works out an expression that the person types, and the one at the caret (R10).
 pub const EVALUATE: &str = "debugger.evaluate-expression";
 pub const QUICK_EVALUATE: &str = "debugger.quick-evaluate";
+/// The console of the program in the window Debug (R21).
+pub const SHOW_CONSOLE: &str = "debugger.show-console";
 /// The watches (R21).
 pub const ADD_WATCH: &str = "debugger.add-to-watches";
 pub const NEW_WATCH: &str = "debugger.new-watch";
@@ -416,6 +418,12 @@ fn commands() -> Vec<(
                 key_contexts::EDITOR
             )),
             ["alt-cmd-f8", "ctrl-alt-f8"],
+        ),
+        (
+            SHOW_CONSOLE,
+            "editor.debugger.commands.console",
+            None,
+            ["", ""],
         ),
         (
             INLINE_WATCH,

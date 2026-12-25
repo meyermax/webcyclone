@@ -8,6 +8,7 @@ use webcyclone_core::{api::themes::ColorRole, debugger::inspect::Manner};
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{
+    console,
     expression::{self, without_types},
     plugin::WINDOW,
     variables::{self, RESULT},
@@ -99,7 +100,14 @@ pub(super) fn open(s: &mut State) {
         own.field.replace_text(code);
         own.field.set_selection(0, own.field.text.len());
     }
-    own.takes_focus = true;
+    show(s);
+}
+
+/// The window Debug comes with the focus in the field.
+pub(super) fn show(s: &mut State) {
+    let own = &mut s.editor.parts.debugger;
+    // Without a program there is no field.
+    own.evaluating.takes_focus = own.is_debugged;
     let Some(project) = &s.project else {
         return;
     };
@@ -131,7 +139,6 @@ fn of_the_text(s: &mut State) -> Option<String> {
 /// Gives the field the focus that it was asked for.
 pub(super) fn poll(s: &mut State, tx: &mut Tx) {
     let own = &s.editor.parts.debugger;
-    // Without a program there is no field.
     let is_there = own.is_debugged && s.shell.places.is_shown(WINDOW);
     if !own.evaluating.takes_focus || !is_there {
         return;
@@ -147,7 +154,15 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) {
 fn evaluate(s: &mut State) {
     let own = &mut s.editor.parts.debugger;
     let code = own.evaluating.field.text.trim().to_owned();
-    if code.is_empty() || !own.stands() {
+    if code.is_empty() {
+        return;
+    }
+    if own.console.is_shown {
+        own.evaluating.remember(&code);
+        own.evaluating.field.replace_text("");
+        return console::run_the_code(s, &code);
+    }
+    if !own.stands() {
         return;
     }
     own.evaluating.remember(&code);
@@ -209,9 +224,10 @@ pub(super) fn field(s: &State) -> Option<El> {
         return None;
     }
     let title = t!("editor.debugger.evaluate").into_owned();
-    let hint = match cfg!(target_os = "macos") {
-        true => t!("editor.debugger.evaluate_hint"),
-        false => t!("editor.debugger.evaluate_hint_others"),
+    let hint = match (own.console.is_shown, cfg!(target_os = "macos")) {
+        (true, _) => t!("editor.debugger.console_hint"),
+        (false, true) => t!("editor.debugger.evaluate_hint"),
+        (false, false) => t!("editor.debugger.evaluate_hint_others"),
     };
     let input = text_input(field, TEXT.lh(LINE))
         .key(FIELD)

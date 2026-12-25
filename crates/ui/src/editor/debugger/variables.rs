@@ -140,6 +140,26 @@ impl Looking {
         known.or_else(|| inside.worked_out.get(node)).cloned()
     }
 
+    /// A value that is of no stop has a node from now on, for as long as it is needed (R21).
+    pub fn hold(&self, node: &str, value: Remote) -> TreeNode {
+        let value = Value {
+            name: String::new(),
+            value,
+            path: String::new(),
+            place: None,
+        };
+        let root = root(node, &value);
+        self.lock().worked_out.insert(node.to_owned(), value);
+        root
+    }
+
+    pub fn let_go(&self, node: &str) {
+        let mut inside = self.lock();
+        let of_it = format!("{node}/");
+        inside.worked_out.remove(node);
+        inside.known.retain(|id, _| !id.starts_with(&of_it));
+    }
+
     /// The value of an expression has the node from now on, unless the program has gone on since.
     fn put(&self, at: &At, node: &str, value: Value) {
         let mut inside = self.lock();

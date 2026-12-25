@@ -2,23 +2,17 @@
 //! when the pointer rests on a name while a program stands. It is where the documentation of a name is and goes when it
 //! does; what the program says takes the place of what the language says. What is in an object opens in the popup.
 
-use std::{
-    collections::{BTreeSet, HashMap},
-    ops::Range,
-    time::Duration,
-};
+use std::{ops::Range, time::Duration};
 
-use rune::{
-    Align, Cursor, El, Key, KeyEvent, Mods, ScrollSpec, Side, TextStyle, Tx, col, row, text,
-};
+use rune::{Align, El, Key, KeyEvent, Mods, ScrollSpec, Side, Tx, col, text};
 use webcyclone_core::{
-    api::{texts::Label, themes::ColorRole, tool_windows::TreeNode},
+    api::{themes::ColorRole, tool_windows::TreeNode},
     debugger::inspect::Manner,
 };
-use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
     expression::{self, Expression},
+    opened::{self, Opened, TEXT, row_key},
     variables::{self, QUICK, Value},
 };
 use crate::{
@@ -30,14 +24,10 @@ use crate::{
             view::{GAP, HOVER, card},
         },
     },
-    icons, scroll_bars,
+    scroll_bars,
     window::State,
 };
 
-const TEXT: TextStyle = TextStyle::new(UI_TEXT_SIZE, 420.);
-const ROW: f32 = 22.;
-const INDENT: f32 = 16.;
-const ARROW: f32 = 16.;
 /// The program works on a value that nobody pressed for no longer than this.
 const BY_ITSELF: Duration = Duration::from_secs(1);
 /// The popup is as large as its value, up to this; more scrolls.
@@ -47,13 +37,6 @@ const HEIGHT: f32 = 280.;
 const IN_A_ROW: usize = 80;
 /// So much of a long text is in the popup.
 const LONGEST: usize = 10_000;
-
-pub fn row_key(node: &str) -> String {
-    format!(
-        "debugger-value-{}",
-        node.replace('%', "%25").replace('/', "%2F")
-    )
-}
 
 /// The popup of a window.
 #[derive(Default)]
@@ -99,11 +82,9 @@ enum What {
 
 /// The value in the popup.
 struct Shown {
-    root: TreeNode,
+    value: Opened,
     /// A text of several lines, or an error: there is nothing to open in it.
     text: Option<(String, bool)>,
-    parts: HashMap<String, Vec<TreeNode>>,
-    open: BTreeSet<String>,
     /// The row that the arrows are at.
     selected: usize,
 }
@@ -129,31 +110,10 @@ impl Shown {
             }
         };
         Self {
-            open: root
-                .expandable
-                .then(|| QUICK.to_owned())
-                .into_iter()
-                .collect(),
-            root,
+            value: Opened::new(root, true),
             text,
-            parts: HashMap::new(),
             selected: 0,
         }
-    }
-
-    /// The rows from top to bottom, with how deep each is.
-    fn rows(&self) -> Vec<(usize, &TreeNode)> {
-        let mut rows = Vec::new();
-        let mut waiting = vec![(0, &self.root)];
-        while let Some((depth, node)) = waiting.pop() {
-            rows.push((depth, node));
-            if self.open.contains(&node.id)
-                && let Some(parts) = self.parts.get(&node.id)
-            {
-                waiting.extend(parts.iter().rev().map(|part| (depth + 1, part)));
-            }
-        }
-        rows
     }
 }
 
@@ -267,7 +227,7 @@ fn heard(s: &mut State, what: What) -> bool {
     let value = match what {
         What::Parts(of, nodes) => {
             if let Some(shown) = &mut quick.shown {
-                shown.parts.insert(of, nodes);
+                shown.value.put(of, nodes);
             }
             return true;
         }
@@ -291,7 +251,7 @@ fn heard(s: &mut State, what: What) -> bool {
         return false;
     }
     let shown = Shown::of(&name, value);
-    let has_more = shown.root.expandable;
+    let has_more = shown.value.root.expandable;
     s.editor.parts.debugger.quick.shown = Some(shown);
     let language = &mut s.editor.language;
     language.show_a_value(asked.place, asked.is_asked);
@@ -316,11 +276,8 @@ fn toggle(s: &mut State, node: &str) {
     let Some(shown) = &mut s.editor.parts.debugger.quick.shown else {
         return;
     };
-    if !shown.open.remove(node) {
-        shown.open.insert(node.to_owned());
-        if !shown.parts.contains_key(node) {
-            ask_for_the_parts(s, node);
-        }
+    if shown.value.toggle(node) {
+        ask_for_the_parts(s, node);
     }
 }
 
@@ -337,11 +294,11 @@ pub(super) fn key(s: &mut State, event: &KeyEvent) -> bool {
     let Some(shown) = &mut s.editor.parts.debugger.quick.shown else {
         return false;
     };
-    let rows = shown.rows();
+    let rows = shown.value.rows();
     let last = rows.len() - 1;
     let at = shown.selected.min(last);
     let (depth, node) = rows[at];
-    let (id, is_open) = (node.id.clone(), shown.open.contains(&node.id));
+    let (id, is_open) = (node.id.clone(), shown.value.is_open(&node.id));
     let can_open = node.expandable;
     let parent = rows[..at].iter().rposition(|(above, _)| *above < depth);
     match event.key {
@@ -385,128 +342,22 @@ pub(in crate::editor) fn popup(s: &State, place: [f32; 4]) -> Option<El> {
             body.child(col().px(6.).py(2.).child(words))
         }
         None => {
-            let rows = shown.rows();
+            let rows = shown.value.rows();
             let selected = hover.is_asked.then_some(shown.selected.min(rows.len() - 1));
             let rows = rows.into_iter().enumerate();
             body.children(rows.map(|(at, (depth, node))| {
-                let is_open = shown.open.contains(&node.id);
-                line(node, depth, is_open, selected == Some(at), look)
+                let is_open = shown.value.is_open(&node.id);
+                opened::line(node, depth, is_open, selected == Some(at), look, toggle)
             }))
         }
     };
     let card = card(HOVER, look)
         .role("tooltip")
-        .label(words_of(&shown.root))
+        .label(opened::words_of(&shown.value.root))
         .max_w(WIDTH)
         .on_hover_change(|s: &mut State, over, tx: &mut Tx| {
             language::over_the_hover(&mut s.editor, over, tx);
         })
         .child(scroll_bars::down(body, look));
     Some(card.anchored_rect(place, Side::Bottom, Align::Start, GAP))
-}
-
-fn name_of(node: &TreeNode) -> &str {
-    match &node.label {
-        Label::Data(name) => name,
-        // The names of the values are data.
-        Label::Message(_) => "",
-    }
-}
-
-/// `total = 42`.
-fn words_of(node: &TreeNode) -> String {
-    let value = node.detail.as_deref().unwrap_or_default();
-    format!("{} = {value}", name_of(node))
-}
-
-fn line(node: &TreeNode, depth: usize, is_open: bool, is_selected: bool, look: &Look) -> El {
-    let arrow = row().w(ARROW).h_full().shrink_by(0.).center_y();
-    let arrow = match node.expandable {
-        true => arrow.child(icons::chevron(is_open).element(look.dark, ARROW, None)),
-        false => arrow,
-    };
-    let words = |words: &str, color| text(words.to_owned()).font(TEXT).color(color).nowrap();
-    let id = node.id.clone();
-    let line = row()
-        .key(row_key(&node.id))
-        .role("treeitem")
-        .label(words_of(node))
-        .says_selected(is_selected)
-        .w_full()
-        .h(ROW)
-        .shrink_by(0.)
-        .pl(INDENT * depth as f32)
-        .pr(8.)
-        .center_y()
-        .radius(3.)
-        .preserve_focus_on_press(true)
-        .child(arrow)
-        .child(words(name_of(node), look.color(ColorRole::Graph4)))
-        .child(words(" = ", look.muted()))
-        .child(
-            words(
-                node.detail.as_deref().unwrap_or_default(),
-                look.popup_text(),
-            )
-            .truncate(),
-        );
-    let line = match is_selected {
-        true => line.fill(look.selected_row()),
-        false => line,
-    };
-    match node.expandable {
-        true => line
-            .hover(look.hover())
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut State, _: &mut Tx| toggle(s, &id)),
-        false => line,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn node(id: &str, expandable: bool) -> TreeNode {
-        TreeNode {
-            id: id.into(),
-            label: Label::Data(id.into()),
-            matches: Vec::new(),
-            detail: Some("1".into()),
-            icon: None,
-            expandable,
-            expanded: false,
-            busy: false,
-            path: None,
-            check: None,
-        }
-    }
-
-    /// R10: the rows of the popup are the open nodes with their parts, each deeper than the one it is in.
-    #[test]
-    fn r10_the_rows_of_the_popup() {
-        let mut shown = Shown {
-            root: node("q", true),
-            text: None,
-            parts: HashMap::new(),
-            open: BTreeSet::from(["q".to_owned()]),
-            selected: 0,
-        };
-        let rows = |shown: &Shown| -> Vec<(usize, String)> {
-            let rows = shown.rows().into_iter();
-            rows.map(|(depth, node)| (depth, node.id.clone())).collect()
-        };
-        assert_eq!(rows(&shown), [(0, "q".to_owned())]);
-        shown
-            .parts
-            .insert("q".into(), vec![node("q/a", true), node("q/b", false)]);
-        shown.parts.insert("q/a".into(), vec![node("q/a/c", false)]);
-        let row = |depth, id: &str| (depth, id.to_owned());
-        assert_eq!(rows(&shown), [row(0, "q"), row(1, "q/a"), row(1, "q/b")]);
-        shown.open.insert("q/a".into());
-        let open = [row(0, "q"), row(1, "q/a"), row(2, "q/a/c"), row(1, "q/b")];
-        assert_eq!(rows(&shown), open);
-        assert_eq!(words_of(&node("total", false)), "total = 1");
-        assert_eq!(row_key("q/a%2F"), "debugger-value-q%2Fa%252F");
-    }
 }
