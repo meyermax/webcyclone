@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use async_channel::{Receiver, TryRecvError};
+use async_channel::Receiver;
 use rune::{El, TextStyle, Tx, text};
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
@@ -166,6 +166,24 @@ pub(super) fn line(open: &Open, found: &SettingRow, look: &Look) -> Option<El> {
     Some(line.wrap().font(SMALL).color(color))
 }
 
+/// Nobody says anything any more. An answer that is there stays for the next [`poll`]: the drawing takes none.
 fn is_over(said: &Receiver<Answer>) -> bool {
-    said.is_closed() && matches!(said.try_recv(), Err(TryRecvError::Closed))
+    said.is_closed() && said.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GT-205: an answer that came between two frames is not lost by the drawing between them.
+    #[test]
+    fn g56_gt205_the_drawing_takes_no_answer() {
+        let (says, said) = async_channel::bounded(1);
+        assert!(!is_over(&said));
+        says.try_send(Err("why".to_owned())).unwrap();
+        drop(says);
+        assert!(!is_over(&said));
+        assert!(said.try_recv().is_ok());
+        assert!(is_over(&said));
+    }
 }

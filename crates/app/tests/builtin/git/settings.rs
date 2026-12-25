@@ -208,15 +208,15 @@ fn g56_gt204_new_files_are_added_to_git() {
     running.host.settings.set(new_files::FROM_OUTSIDE, true);
     write(&root.join("g.txt"), "g\n");
     running.statuses_become(&[
-        "untracked .gitignore",
-        "added b*.txt",
-        "added d.txt",
-        "added dir/c.txt",
-        "untracked e.txt",
-        "untracked f.txt",
-        "added g.txt",
-        "ignored made.log",
-        "untracked old.txt",
+        ".gitignore untracked",
+        "b*.txt added",
+        "d.txt added",
+        "dir/c.txt added",
+        "e.txt untracked",
+        "f.txt untracked",
+        "g.txt added",
+        "made.log ignored",
+        "old.txt untracked",
     ]);
 }
 
