@@ -331,11 +331,14 @@ impl Inner {
 
     /// The title of the tab: the name of the file and what is compared with what (`diff.title`).
     fn title(&self) -> String {
-        if self.key.old == Revision::File {
-            let name = |path: &str| self.given.message(&name_of(path));
+        if self.key.is_of_two() {
+            let name = |revision: &Revision, path: &str| match revision {
+                Revision::Text => path.to_owned(),
+                _ => self.given.message(&name_of(path)),
+            };
             let message = Message::new("diff.title-of-files")
-                .with("old", name(self.key.old_path()))
-                .with("new", name(&self.key.path));
+                .with("old", name(&self.key.old, self.key.old_path()))
+                .with("new", name(&self.key.new, &self.key.path));
             return self.given.message(&message);
         }
         let name = self.key.path.rsplit('/').next().unwrap_or(&self.key.path);
@@ -351,7 +354,9 @@ impl Inner {
         match revision {
             Revision::Head => "HEAD".into(),
             Revision::Index => self.given.text("diff.short.index"),
-            Revision::WorkingTree | Revision::File => self.given.text("diff.short.working"),
+            Revision::WorkingTree | Revision::File | Revision::Text => {
+                self.given.text("diff.short.working")
+            }
             Revision::Commit(id) => short(id),
             Revision::ParentOf(id) => format!("{}^", short(id)),
         }

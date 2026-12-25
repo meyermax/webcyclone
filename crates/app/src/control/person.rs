@@ -70,6 +70,7 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
             against: it.against.map(Into::into),
             near: input.near.clone().map(Into::into),
             visit: visit.clone(),
+            is_single: false,
         });
         projects::open_from_outside(cx, paths.collect());
         Ok(OpenPathsAnswer { visit: number })
