@@ -341,6 +341,7 @@
                                                       "key": "tool-window-row-navigation.structure-Interface:Shape/plate"
                                                     }
                                                   ],
+                                                  "description": "export interface Shape",
                                                   "key": "tool-window-row-navigation.structure-Interface:Shape",
                                                   "level": 1,
                                                   "name": "Shape",
@@ -392,6 +393,7 @@
                                                       "key": "tool-window-row-navigation.structure-Class:Circle/plate"
                                                     }
                                                   ],
+                                                  "description": "export class Circle implements Shape",
                                                   "key": "tool-window-row-navigation.structure-Class:Circle",
                                                   "level": 1,
                                                   "name": "Circle",
@@ -541,6 +543,7 @@
                                                       "key": "tool-window-row-navigation.structure-Class:Square/plate"
                                                     }
                                                   ],
+                                                  "description": "export class Square implements Shape",
                                                   "key": "tool-window-row-navigation.structure-Class:Square",
                                                   "level": 1,
                                                   "name": "Square",
@@ -690,6 +693,7 @@
                                                       "key": "tool-window-row-navigation.structure-Function:largest/plate"
                                                     }
                                                   ],
+                                                  "description": "export function largest(shapes: readonly Shape[]): Shape | undefined",
                                                   "key": "tool-window-row-navigation.structure-Function:largest",
                                                   "level": 1,
                                                   "name": "largest",
@@ -731,6 +735,7 @@
                                                       "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted/plate"
                                                     }
                                                   ],
+                                                  "description": "const sorted",
                                                   "key": "tool-window-row-navigation.structure-Function:largest\u0000Constant:sorted",
                                                   "level": 2,
                                                   "name": "sorted",
@@ -772,6 +777,7 @@
                                                       "key": "tool-window-row-navigation.structure-Constant:unused/plate"
                                                     }
                                                   ],
+                                                  "description": "const unused",
                                                   "key": "tool-window-row-navigation.structure-Constant:unused",
                                                   "level": 1,
                                                   "name": "unused",

@@ -739,6 +739,14 @@
                   "name": "Replace in Files…"
                 },
                 {
+                  "states": [
+                    "disabled"
+                  ],
+                  "key": "tool-window-menu-item-project-tree.project-editor.import-hierarchy",
+                  "name": "Import Hierarchy",
+                  "role": "menu-item"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -901,6 +909,27 @@
                   "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-git.compare-with-editor",
                   "name": "Compare File with Editor"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "states": [
+                    "disabled"
+                  ],
+                  "children": [
+                    {
+                      "states": [
+                        "disabled"
+                      ],
+                      "name": "F3",
+                      "role": "label"
+                    }
+                  ],
+                  "description": "F3",
+                  "key": "tool-window-menu-item-project-tree.project-bookmarks.toggle-row",
+                  "name": "Toggle Bookmark",
+                  "role": "menu-item"
                 }
               ],
               "key": "tool-window-menu-project-tree.project"

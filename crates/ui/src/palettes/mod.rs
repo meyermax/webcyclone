@@ -313,6 +313,8 @@ pub struct Decor {
     pub is_on: Option<bool>,
     /// The code under the name of a place.
     pub code: Option<std::rc::Rc<locations::Piece>>,
+    /// The state, the lock and the declaration of a symbol (NV-86).
+    pub(crate) signs: Option<navigation::signs::Signs>,
 }
 
 /// What choosing a row does.
@@ -1125,6 +1127,9 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mut context = ContextKeys::default();
     if text_options::is_shown(s) {
         context.add(text_options::CONTEXT);
+    }
+    if is_open(s, Kind::FileStructure) {
+        context.add(navigation::file_structure::CONTEXT);
     }
     if keymap_key(s, event, &context, tx) {
         return true;

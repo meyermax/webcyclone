@@ -526,7 +526,9 @@ const PLACES: &[(&str, &[Group])] = &[
                 &[
                     "editor.inlay-hints",
                     "editor.inlay-hints-types",
+                    "editor.inlay-hints-values",
                     "editor.inlay-hints-parameters",
+                    "editor.inlay-hints-every-parameter",
                     "editor.inlay-hints-except",
                 ],
             ),
@@ -607,6 +609,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "navigation.structure-sort-by-visibility",
                     "navigation.structure-sort-alphabetically",
                     "navigation.structure-fields",
+                    "navigation.structure-inherited",
+                    "navigation.structure-group-inherited",
                     "navigation.structure-autoscroll-to-source",
                     "navigation.structure-autoscroll-from-source",
                 ],
@@ -615,6 +619,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 "file-structure",
                 &[
                     "navigation.file-structure-sort-alphabetically",
+                    "navigation.file-structure-inherited",
                     "navigation.file-structure-narrow-down",
                 ],
             ),

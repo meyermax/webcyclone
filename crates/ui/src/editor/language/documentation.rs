@@ -75,7 +75,7 @@ const EDGE: f32 = 5.;
 /// What the popup keeps between two documentations.
 #[derive(Default)]
 pub struct Documentation {
-    /// The size the person gave it, while the window is there.
+    /// The size the person gave it: the project keeps it.
     size: Option<[f32; 2]>,
     is_resized: bool,
     /// The link under the pointer and its place in the window.
@@ -94,6 +94,23 @@ impl Documentation {
     pub(super) fn is_resized(&self) -> bool {
         self.is_resized
     }
+}
+
+/// The size the person gave the popup, for the file of the projects.
+pub(crate) fn kept(editor: &Editor) -> Option<[f32; 2]> {
+    editor.language.documentation.size
+}
+
+/// The popup has the size it had in the project before; a file may say any.
+pub(crate) fn put_back(editor: &mut Editor, size: [f32; 2]) {
+    editor.language.documentation.size = Some(within(size));
+}
+
+fn within([width, height]: [f32; 2]) -> [f32; 2] {
+    [
+        width.clamp(SMALLEST[0], GREATEST[0]),
+        height.clamp(SMALLEST[1], GREATEST[1]),
+    ]
 }
 
 /// How long the pointer rests on a name before its documentation comes.
@@ -391,11 +408,7 @@ fn resize(
         return;
     }
     let by = travel(drag);
-    let size = |side: usize| {
-        let wanted = drag.data_xy[side] + by[side];
-        wanted.clamp(SMALLEST[side], GREATEST[side])
-    };
-    kept.size = Some([size(0), size(1)]);
+    kept.size = Some(within([drag.data_xy[0] + by[0], drag.data_xy[1] + by[1]]));
     kept.is_resized = drag.phase != Phase::Up;
     tx.instant();
 }
