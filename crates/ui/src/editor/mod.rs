@@ -254,6 +254,8 @@ enum News {
         name: String,
         trashed: Result<(), Option<ApiError>>,
     },
+    /// What went to the Trash together, for the undo (U34).
+    Deleted(Vec<files::deleted::Deleted>),
     /// A closed document of the history did not open again.
     NotOpened {
         target: history::places::Place,
@@ -309,6 +311,7 @@ impl News {
             | Self::Compared { tab, .. } => Some(tab),
             Self::Locked { .. }
             | Self::Trashed { .. }
+            | Self::Deleted(_)
             | Self::NotOpened { .. }
             | Self::Gone(_)
             | Self::MayGo { .. }
@@ -622,6 +625,7 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Refactored {
             change,
             done,
+            joins,
             answer,
         } => {
             let refactor::plan::Done {
@@ -629,11 +633,16 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
                 in_editors,
             } = done;
             let groups = &mut editor.groups;
-            groups.moved(&change.from, &change.to, on_disk, in_editors);
+            groups.moved(&change.from, &change.to, on_disk, in_editors, joins);
+            let _ = answer.try_send(Ok(()));
+        }
+        Request::Made { name, answer } => {
+            editor.groups.made(name);
             let _ = answer.try_send(Ok(()));
         }
         Request::AskToDelete { found, answer } => {
             editor.deleting = found;
+            editor.groups.keeps_what_was_made();
             let _ = answer.try_send(Ok(()));
         }
         Request::Command {
@@ -981,6 +990,10 @@ fn take_news(s: &mut State, mut news: News) -> bool {
                 }
             }
             true
+        }
+        News::Deleted(all) => {
+            editor.groups.deleted(all);
+            false
         }
         News::NotOpened {
             target,

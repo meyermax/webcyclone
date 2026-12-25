@@ -55,6 +55,7 @@ use super::{
 };
 use crate::messages::Messages;
 
+pub(in crate::editor) mod deleted;
 pub mod question;
 pub(in crate::editor) mod tabs;
 
@@ -170,17 +171,20 @@ impl Files {
             CREATE_FILE => {
                 let begins = text(args, BEGINS).unwrap_or_default();
                 let made = self.create(command, path, Made::File(begins)).await;
+                self.can_be_undone(&made).await;
                 made.map(Some)
             }
             CREATE_DIRECTORY => {
                 let made = self.create(command, path, Made::Directory).await;
+                self.can_be_undone(&made).await;
                 made.map(|_| None)
             }
             COPY_FILE => {
                 let to = text(args, TO).unwrap_or_default();
                 let is_on = |name| asked::said(args, name).unwrap_or_default();
                 let opens = is_on(OPENS).then(|| to.clone());
-                let made = self.copy(path, to, is_on(asked::REFERENCES)).await;
+                let made = self.copy(path, to.clone(), is_on(asked::REFERENCES)).await;
+                self.can_be_undone(&made.clone().map(|()| to)).await;
                 self.told_to_the_person(made).map(|_| opens)
             }
             COPY_TO => {
@@ -204,7 +208,7 @@ impl Files {
             MOVE_FILE => {
                 let to = text(args, TO).unwrap_or_default();
                 let made = match texts(args, OTHERS).is_empty() {
-                    true => self.move_with_its_names(path, to, args).await,
+                    true => self.move_with_its_names(path, to, args, false).await,
                     false => {
                         let (files, args) = (self.clone(), args.to_vec());
                         let work = async move { files.move_several(&path, &to, &args).await };
@@ -275,6 +279,20 @@ impl Files {
             }
             _ => return None,
         })
+    }
+
+    /// Undo in the window Project asks whether to delete what was made (U34). What an agent makes has an undo of its own.
+    async fn can_be_undone(&self, made: &Result<String, ApiError>) {
+        if let Ok(name) = made
+            && !is_for_agent()
+        {
+            let keep = |answer| Request::Made {
+                name: name.clone(),
+                answer,
+            };
+            // A window that is closed has no undo.
+            let _ = self.asker.ask("what undo takes back", keep).await;
+        }
     }
 
     /// What goes wrong is a card of the window as well: the project tree that runs these does not wait for them. The same
@@ -427,12 +445,13 @@ impl Files {
     }
 
     /// `editor.move-file` (UI-23, N17): the file goes, its tabs follow it, and what names it in the project is changed in
-    /// the same step of undo.
+    /// the same step of undo; `joins`: in the one of the file that moved right before (U34).
     async fn move_with_its_names(
         &self,
         path: String,
         to: String,
         args: &[Argument],
+        joins: bool,
     ) -> Result<(), ApiError> {
         let found = existing(&self.paths, MOVE_FILE, &path)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &to)?;
@@ -471,7 +490,7 @@ impl Files {
             };
             return self.asker.ask(&place, asked).await;
         }
-        self.make_the_move(found, name, file, plan).await
+        self.make_the_move(found, name, file, plan, joins).await
     }
 
     /// `editor.move-file` of several (U10): they keep their names and go to the directory of `to` one after another, so
@@ -517,8 +536,8 @@ impl Files {
             Argument::new(asked::REFERENCES, how.wanted.references),
             Argument::new(asked::MENTIONS, how.wanted.mentions),
         ];
-        for change in moves {
-            self.move_with_its_names(change.from, change.to, &args)
+        for (index, change) in moves.into_iter().enumerate() {
+            self.move_with_its_names(change.from, change.to, &args, index > 0)
                 .await?;
         }
         Ok(())
@@ -637,7 +656,7 @@ impl Files {
         };
         let found = existing(&self.paths, MOVE_FILE, &change.from)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;
-        self.make_the_move(found, name, file, plan).await
+        self.make_the_move(found, name, file, plan, false).await
     }
 
     /// The move of the file and the changes of the plan: all of it or, after an error, nothing.
@@ -647,6 +666,7 @@ impl Files {
         name: String,
         file: PathBuf,
         plan: Plan,
+        joins: bool,
     ) -> Result<(), ApiError> {
         let services = self.services();
         let (paths, calls, asker) = (self.paths.clone(), self.calls.clone(), self.asker.clone());
@@ -683,6 +703,7 @@ impl Files {
             let keep = |answer| Request::Refactored {
                 change,
                 done,
+                joins,
                 answer,
             };
             // A window that is closed has no undo.
@@ -1380,9 +1401,17 @@ fn under(path: &Path, relative: &Path) -> PathBuf {
 
 /// The steps of a copy of `from`: itself, then what it has, a directory before what is in it.
 fn steps(from: &Path) -> io::Result<Vec<Step>> {
+    steps_up_to(from, usize::MAX).map(Option::unwrap_or_default)
+}
+
+/// The same; `None` when there are more than `most`.
+fn steps_up_to(from: &Path, most: usize) -> io::Result<Option<Vec<Step>>> {
     let mut steps = Vec::new();
     let mut waiting = vec![PathBuf::new()];
     while let Some(relative) = waiting.pop() {
+        if steps.len() == most {
+            return Ok(None);
+        }
         let path = under(from, &relative);
         let metadata = path.symlink_metadata()?;
         if metadata.is_symlink() {
@@ -1399,7 +1428,7 @@ fn steps(from: &Path) -> io::Result<Vec<Step>> {
             steps.push(Step::File(relative));
         }
     }
-    Ok(steps)
+    Ok(Some(steps))
 }
 
 /// Makes `made`, the copy of a step of `from`.

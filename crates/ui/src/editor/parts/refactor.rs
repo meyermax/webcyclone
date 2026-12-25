@@ -84,10 +84,10 @@ pub(super) const PART: Part = Part {
             declarations::MOVE_SYMBOL => return Some(declarations::ask(s)),
             _ => {}
         }
-        // Undo in the window Project: the last move of a file goes back, never a text that nobody looks at.
+        // Undo in the window Project: what was done with the files goes back, never a text that nobody looks at.
         let is_in_a_tool_window = crate::tool_windows::focused_context_keys(s).is_some();
         (command == plugin::UNDO && is_in_a_tool_window).then(|| {
-            groups::undo_the_move(&mut s.editor);
+            groups::undo_of_the_files(&mut s.editor);
             Ok(())
         })
     },

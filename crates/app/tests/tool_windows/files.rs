@@ -213,6 +213,21 @@ impl Window {
         tab.edit.text.clone()
     }
 
+    fn until_gone(&mut self, path: &str) {
+        let file = self.project.root().join(path);
+        wait_until(&mut self.rt, &format!("{path} is gone"), |_| !file.exists());
+    }
+
+    /// The keys of Undo until they did it: the window hears of what was done with the files after the disk has it.
+    fn undo_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !done(self) {
+            assert!(Instant::now() < deadline, "waited in vain: {what}");
+            press_keys(&mut self.rt, "cmd-z");
+            settle(&mut self.rt, 5);
+        }
+    }
+
     /// What the applications of the system were asked to open so far.
     fn until_opened_outside(&mut self, expected: &[std::path::PathBuf]) {
         let deadline = Instant::now() + WAIT;
@@ -641,6 +656,95 @@ fn n17_undo_in_the_tree_moves_the_file_back() {
     press_keys(&mut window.rt, "cmd-z");
     settle(&mut window.rt, 5);
     assert_eq!(window.text_of("notes.txt"), "!n\n");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U34: Undo in the tree makes again what was deleted with one question, a directory with all that it has; what is there
+/// meanwhile is not written over.
+#[test]
+fn u34_undo_in_the_tree_brings_back_what_was_deleted() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let mut window = window();
+    std::fs::create_dir(window.project.root().join("src/a/empty")).unwrap();
+    let delete = |window: &mut Window| {
+        window.select("src");
+        window.press_with(also(), "notes.txt");
+        press_keys(&mut window.rt, "backspace");
+        window.until_question();
+        click(&mut window.rt, DELETE_ID);
+        window.until_gone("notes.txt");
+        window.until_gone("src");
+    };
+    delete(&mut window);
+    assert_eq!(trashed.trashed().len(), 2);
+    window.select("lib");
+    window.undo_until("the files are there", |window| {
+        window.exists("notes.txt") && window.exists("src/a/empty")
+    });
+    window.until_read("src/a/deep.ts", "let d;\n");
+    window.until_read("notes.txt", "n\n");
+    window.until_row("notes.txt");
+    window.until_row("src");
+    assert_eq!(window.cards(), [""; 0]);
+
+    delete(&mut window);
+    std::fs::write(window.project.root().join("notes.txt"), "mine\n").unwrap();
+    window.select("lib");
+    window.undo_until("the directory is there", |window| {
+        window.exists("src/a/empty")
+    });
+    window.until_card("nothing is written over");
+    assert_eq!(window.read("notes.txt"), "mine\n");
+}
+
+/// U34: files that moved at once go back at once, with the names of them in the others.
+#[test]
+fn u34_undo_moves_several_files_back_at_once() {
+    let import = "import '../src/a/deep';\nimport '../src/a/two';\n";
+    let project = support::project()
+        .file("src/a/two.ts", "let t;\n")
+        .file("lib/uses.ts", import);
+    let mut window = window_of(project);
+    window.select("src/a/deep.ts");
+    press_keys(&mut window.rt, "shift-down");
+    settle(&mut window.rt, 1);
+    assert_eq!(window.chosen(), ["src/a/deep.ts", "src/a/two.ts"]);
+    press_keys(&mut window.rt, "f6");
+    window.answer_the_dialog("lib");
+    window.until_read("lib/uses.ts", "import './deep';\nimport './two';\n");
+    window.until_row("deep.ts");
+    window.select("lib");
+    window.undo_until("both files are back", |window| {
+        window.exists("src/a/deep.ts") && window.exists("src/a/two.ts")
+    });
+    window.until_read("lib/uses.ts", import);
+    assert!(!window.exists("lib/deep.ts") && !window.exists("lib/two.ts"));
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U34: Undo after New asks whether to delete the file, for a person may have worked in it. Its deletion is not undone in
+/// its turn: the next Undo is about what was done before.
+#[test]
+fn u34_undo_of_new_asks_whether_to_delete() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let mut window = window();
+    window.choose("lib", "project-tree.new-typescript");
+    window.answer("fresh");
+    window.until_selected("lib/fresh.ts");
+    let is_asked = |window: &Window| window.question().is_some();
+    window.select("lib/fresh.ts");
+    window.undo_until("the question", is_asked);
+    assert_eq!(window.until_question().0, "Delete the file “fresh.ts”?");
+    assert!(window.exists("lib/fresh.ts"), "not yet");
+    click(&mut window.rt, DELETE_ID);
+    window.until_gone("lib/fresh.ts");
+    assert_eq!(trashed.trashed().len(), 1);
+    window.select("lib");
+    press_keys(&mut window.rt, "cmd-z");
+    settle(&mut window.rt, 20);
+    assert!(!window.exists("lib/fresh.ts"), "it stays deleted");
     assert_eq!(window.cards(), [""; 0]);
 }
 

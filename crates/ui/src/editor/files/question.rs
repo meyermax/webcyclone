@@ -5,7 +5,7 @@
 use rune::El;
 use rust_i18n::t;
 
-use super::{Found, tabs, to_the_trash};
+use super::{Found, deleted::Deleted, tabs, to_the_trash};
 use crate::{
     dialog::{self, Words},
     editor::{Editor, News, refactor::paths::last},
@@ -29,6 +29,7 @@ pub fn is_asked(s: &State) -> bool {
 
 fn keep(s: &mut State) {
     s.editor.deleting.clear();
+    s.editor.groups.keeps_what_was_made();
 }
 
 /// The person said Delete.
@@ -44,11 +45,15 @@ pub(in crate::editor) fn trash(editor: &Editor, all: Vec<Found>) {
     };
     let (paths, send) = (link.paths.clone(), link.send.clone());
     link.runtime.spawn(Box::pin(async move {
+        let mut went = Vec::new();
         for found in all {
+            let kept = Deleted::read(&found);
             let trashed = to_the_trash(paths.clone(), &found).await;
+            went.extend(trashed.is_ok().then_some(kept));
             let name = found.name;
             let _ = send.try_send(News::Trashed { name, trashed });
         }
+        let _ = send.try_send(News::Deleted(went));
     }));
 }
 

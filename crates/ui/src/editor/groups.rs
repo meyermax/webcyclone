@@ -6,6 +6,9 @@
 //! Nothing that was done since is lost: a file goes back only while it has the text the change left — the one of the disk
 //! is compared right before it is replaced —, and the person is told about the rest. Redo makes the change again in the
 //! one document it is pressed in: the group is gone.
+//!
+//! Undo in the window Project takes back what was done with the files last (N17, U34, docs/decisions/0187, 0189): moves
+//! them back, makes again what was deleted, and asks whether to delete what was made.
 
 use std::{path::Path, sync::Arc};
 
@@ -20,10 +23,18 @@ use webcyclone_core::{
     for_agent, is_for_agent,
 };
 
-use super::{Editor, News, files, follow_the_front, requests::ByteEdits, tab};
+use super::{
+    Editor, News,
+    files::{self, deleted::Deleted},
+    follow_the_front,
+    requests::ByteEdits,
+    tab,
+};
 
 /// How many changes of several files can be taken back as one.
 const KEPT: usize = 16;
+/// How much memory what was deleted may take.
+const MOST_BYTES: usize = 64 * 1024 * 1024;
 
 /// The changes of several files that Undo in one of them takes back in all.
 #[derive(Default)]
@@ -33,6 +44,8 @@ pub(super) struct Groups {
     single: Option<Group>,
     /// Closed when the last undo is over: the next one compares the files after they are written.
     writing: Option<Receiver<()>>,
+    /// What an undo asked to delete: its deletion is not undone in its turn, or the keys would go back and forth.
+    unmaking: Option<String>,
 }
 
 #[derive(Default)]
@@ -41,6 +54,19 @@ struct Group {
     on_disk: Vec<DiskChange>,
     /// The file or the directory that moved with it, from and to.
     moved: Option<(String, String)>,
+    /// What went to the Trash (U34).
+    deleted: Vec<Deleted>,
+    /// The file or the directory that was made.
+    made: Option<String>,
+    /// It is taken back together with the one before: several files that moved at once.
+    joins: bool,
+}
+
+impl Group {
+    /// Whether Undo in the window Project is about it.
+    fn is_of_the_files(&self) -> bool {
+        self.moved.is_some() || !self.deleted.is_empty() || self.made.is_some()
+    }
 }
 
 /// An open document of a change.
@@ -62,7 +88,7 @@ impl Groups {
         let group = Group {
             members,
             on_disk,
-            moved: None,
+            ..Group::default()
         };
         if group.members.len() + group.on_disk.len() < 2 {
             self.single = Some(group);
@@ -73,10 +99,47 @@ impl Groups {
     }
 
     fn push(&mut self, group: Group) {
-        if self.kept.len() == KEPT {
-            self.kept.remove(0);
-        }
         self.kept.push(group);
+        let steps = self.kept.iter().filter(|group| !group.joins).count();
+        if steps > KEPT {
+            self.kept.remove(0);
+            let joined = self.kept.iter().take_while(|group| group.joins).count();
+            self.kept.drain(..joined);
+        }
+    }
+
+    /// The question of the undo was answered otherwise.
+    pub(super) fn keeps_what_was_made(&mut self) {
+        self.unmaking = None;
+    }
+
+    /// Files and directories went to the Trash with one question.
+    pub(super) fn deleted(&mut self, all: Vec<Deleted>) {
+        let unmaking = self.unmaking.take();
+        if all.is_empty() || unmaking.is_some_and(|name| all.iter().all(|it| it.name == name)) {
+            return;
+        }
+        self.push(Group {
+            deleted: all,
+            ..Group::default()
+        });
+        // The older ones give way.
+        let mut size = 0;
+        let deleted = self.kept.iter_mut().rev();
+        for deleted in deleted.flat_map(|group| &mut group.deleted) {
+            size += deleted.size();
+            if size > MOST_BYTES {
+                deleted.forget();
+            }
+        }
+    }
+
+    /// A file or a directory was made, or copied.
+    pub(super) fn made(&mut self, name: String) {
+        self.push(Group {
+            made: Some(name),
+            ..Group::default()
+        });
     }
 
     /// A file or a directory moved, and the names of it were changed right before (N17): one undo takes both back.
@@ -86,6 +149,7 @@ impl Groups {
         to: &str,
         on_disk: Vec<DiskChange>,
         in_editors: usize,
+        joins: bool,
     ) {
         let last = match in_editors {
             // The documents that are not open are changed without the editors.
@@ -98,15 +162,28 @@ impl Groups {
         });
         self.push(Group {
             moved: Some((from.to_owned(), to.to_owned())),
+            joins,
             ..group
         });
     }
 
-    /// The last move, when nothing was refactored since; with `of`, only one that moved this document.
-    fn take_the_move(&mut self, of: Option<&str>) -> Option<Group> {
-        let (_, to) = self.kept.last()?.moved.as_ref()?;
-        let is_it = of.is_none_or(|name| files::tabs::is_in(name, to));
-        if is_it { self.kept.pop() } else { None }
+    /// What was done with the files last, the end of it first, when nothing was refactored since; with `of`, only a move of
+    /// this document.
+    fn take_the_files(&mut self, of: Option<&str>) -> Vec<Group> {
+        let is_it = self.kept.last().is_some_and(|last| match of {
+            None => last.is_of_the_files(),
+            Some(name) => {
+                let moved = last.moved.as_ref();
+                moved.is_some_and(|(_, to)| files::tabs::is_in(name, to))
+            }
+        });
+        let mut taken = Vec::new();
+        let mut goes_on = is_it;
+        while goes_on && let Some(group) = self.kept.pop() {
+            goes_on = group.joins;
+            taken.push(group);
+        }
+        taken
     }
 
     /// The document of the tab `from` is the one of the tab `to` now (E26).
@@ -125,10 +202,10 @@ impl Groups {
         self.writing.as_ref().is_none_or(Receiver::is_closed)
     }
 
-    /// Whether an undo would take back the move of a file: the window hears of it after the disk has it.
+    /// Whether an undo would take back what was done with a file: the window hears of it after the disk has it.
     #[cfg(test)]
-    pub(super) fn has_a_move(&self) -> bool {
-        self.kept.last().is_some_and(|group| group.moved.is_some())
+    pub(super) fn has_files(&self) -> bool {
+        self.kept.last().is_some_and(Group::is_of_the_files)
     }
 
     /// The change that an undo which made `now` of `was` in a tab took back.
@@ -150,24 +227,47 @@ pub(super) fn undone(editor: &mut Editor, id: u64) {
     let has_undone = *tab.snapshot != *tab.edit.text;
     let name = tab.name.clone();
     let group = editor.groups.take(id, &tab.snapshot, &tab.edit.text);
-    // Nothing of the text is left to undo: the file goes back to where it was.
-    let group = group.or_else(|| match has_undone {
-        true => None,
-        false => editor.groups.take_the_move(Some(&name)),
-    });
+    let groups = match group {
+        Some(group) => vec![group],
+        // Nothing of the text is left to undo: the file goes back to where it was.
+        None if !has_undone => editor.groups.take_the_files(Some(&name)),
+        None => Vec::new(),
+    };
     // Every undo is a version of its own, also when the next one comes in the same frame.
     follow_the_front(editor);
-    if let Some(group) = group {
+    for group in groups {
         take_back(editor, id, group);
     }
 }
 
-/// Undo in the window Project (N17): the last move of a file, if it was the last refactoring.
-pub(super) fn undo_the_move(editor: &mut Editor) {
-    if let Some(group) = editor.groups.take_the_move(None) {
+/// Undo in the window Project (N17, U34): what was done with the files last, if it was the last refactoring.
+pub(super) fn undo_of_the_files(editor: &mut Editor) {
+    for group in editor.groups.take_the_files(None) {
+        if let Some(name) = &group.made {
+            ask_to_unmake(editor, name);
+        }
         // No tab has this number.
         take_back(editor, 0, group);
     }
+}
+
+/// The question of Delete about what was made: the person may have worked in it since. What is gone is not asked about.
+fn ask_to_unmake(editor: &mut Editor, name: &str) {
+    let Some(link) = &editor.link else {
+        return;
+    };
+    let Ok(file) = link.paths.resolve(name) else {
+        return;
+    };
+    let Ok(metadata) = file.symlink_metadata() else {
+        return;
+    };
+    editor.deleting = vec![files::Found {
+        name: name.to_owned(),
+        is_directory: metadata.is_dir(),
+        file,
+    }];
+    editor.groups.unmaking = Some(name.to_owned());
 }
 
 /// The key of Undo in the text of a file that moved last (N17): the field takes the key also when it has nothing to undo
@@ -199,7 +299,7 @@ fn take_back(editor: &mut Editor, undone: u64, group: Group) {
     let (calls, messages) = (link.calls.clone(), link.messages.clone());
     let runtime = link.runtime.clone();
     let (paths, send) = (link.paths.clone(), link.send.clone());
-    let moved = group.moved;
+    let (moved, deleted) = (group.moved, group.deleted);
     let mut left = Vec::new();
     for member in group.members {
         if member.tab == undone {
@@ -252,6 +352,11 @@ fn take_back(editor: &mut Editor, undone: u64, group: Group) {
                     let _ = send.try_send(News::MovedBack { from: to, to: from });
                 }
                 Err(error) => messages.command_failed(error),
+            }
+        }
+        for deleted in deleted.into_iter().rev() {
+            if let Err(error) = deleted.put_back(&paths, &calls).await {
+                messages.command_failed(error);
             }
         }
         drop(done);
@@ -365,6 +470,56 @@ mod tests {
         assert_eq!(taken("16").as_deref(), Some("c.ts"));
         assert_eq!(taken("16").as_deref(), Some("b.ts"));
         assert_eq!(taken("16"), None);
+    }
+
+    /// U34: what several files did together is one step; the oldest steps go whole; an undo that deletes is no step.
+    #[test]
+    fn u34_the_files_that_moved_together_are_one_step() {
+        let moved = |groups: &mut Groups, name: &str, joins| {
+            groups.moved(name, &format!("to/{name}"), Vec::new(), 0, joins);
+        };
+        let taken = |groups: &mut Groups| {
+            let groups = groups.take_the_files(None).into_iter();
+            let names = groups.map(|group| group.moved.map_or_else(String::new, |(from, _)| from));
+            names.collect::<Vec<_>>()
+        };
+        let mut groups = Groups::default();
+        moved(&mut groups, "a", false);
+        moved(&mut groups, "b", true);
+        moved(&mut groups, "c", true);
+        moved(&mut groups, "d", false);
+        assert!(groups.take_the_files(Some("to/c")).is_empty(), "not last");
+        assert_eq!(taken(&mut groups), ["d"]);
+        assert_eq!(taken(&mut groups), ["c", "b", "a"]);
+        assert!(taken(&mut groups).is_empty());
+
+        moved(&mut groups, "a", false);
+        moved(&mut groups, "b", true);
+        for _ in 0..KEPT {
+            moved(&mut groups, "x", false);
+        }
+        assert_eq!(groups.kept.len(), KEPT, "a and b went together");
+
+        let deleted = |name: &str| {
+            vec![Deleted {
+                name: name.into(),
+                kept: None,
+            }]
+        };
+        let steps = |groups: &Groups| {
+            groups
+                .kept
+                .iter()
+                .filter(|it| !it.deleted.is_empty())
+                .count()
+        };
+        groups.unmaking = Some("new.ts".into());
+        groups.deleted(deleted("new.ts"));
+        assert_eq!(steps(&groups), 0);
+        groups.deleted(deleted("new.ts"));
+        assert_eq!(steps(&groups), 1, "the person deleted it");
+        groups.deleted(Vec::new());
+        assert_eq!(steps(&groups), 1, "nothing went");
     }
 
     /// RS-13, PL-7: the edits that take a change back make the text before it, also when insertions and a replacement

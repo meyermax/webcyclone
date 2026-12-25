@@ -70,8 +70,12 @@ pub enum Request {
     Refactored {
         change: refactor::paths::Move,
         done: refactor::plan::Done,
+        /// In the step of the one before: several went together (U34).
+        joins: bool,
         answer: Answer<()>,
     },
+    /// A file or a directory was made: Undo in the window Project asks whether to delete it (U34).
+    Made { name: String, answer: Answer<()> },
     /// `editor.open-file`, first step: the tab of the document comes to the front with the place selected, if there is
     /// one. The answer says whether there was.
     Select {
