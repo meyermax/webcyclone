@@ -657,6 +657,48 @@ fn r7_an_error_stops_the_program() {
     assert_eq!(params["state"], "uncaught");
 }
 
+/// R8, RN-42: only the errors of these names stop the program, by the class or by the name that they give themselves; a
+/// step goes on over the others.
+#[test]
+fn r8_rn42_an_error_by_its_name() {
+    let named = Wanted {
+        errors: Errors::All,
+        error_names: vec!["TypeError".into(), " NotFound ".into()],
+        ..wanted([])
+    };
+    let mut played = Played::new(named, Written::default());
+    played.starts();
+    played.loads("1", "file:///work/a.js", "");
+    let mut thrown = |class: &str, text: &str| {
+        let params = json!({
+            "reason": "exception", "hitBreakpoints": [], "callFrames": frames(&[("", "1", 4, 0)]),
+            "data": {"type": "object", "subtype": "error", "className": class, "description": text},
+        });
+        let news = played.event("Debugger.paused", params);
+        (!news.is_empty(), played.methods())
+    };
+    let resumed = || vec!["resume".to_owned()];
+    assert_eq!(thrown("RangeError", "RangeError: no"), (false, resumed()));
+    assert_eq!(thrown("Error", "Error: TypeError"), (false, resumed()));
+    assert_eq!(thrown("TypeError", "TypeError: no"), (true, Vec::new()));
+    assert_eq!(thrown("NotFound", "Error: no user"), (true, Vec::new()));
+    assert_eq!(thrown("Error", "NotFound\n    at a.js"), (true, Vec::new()));
+
+    let mut played = standing([]);
+    played.isolate.want(Wanted {
+        errors: Errors::All,
+        error_names: vec!["TypeError".into()],
+        ..wanted([])
+    });
+    played.isolate.go(Go::Over);
+    played.methods();
+    let params = json!({
+        "reason": "exception", "callFrames": frames(&[("", "1", 4, 0)]), "data": {"className": "Error"}
+    });
+    assert_eq!(played.event("Debugger.paused", params), []);
+    assert_eq!(played.methods(), ["stepOver"]);
+}
+
 /// R9: the frames of a stop: which are of others, the ones before `await`, the scopes with their objects.
 #[test]
 fn r9_the_frames_of_a_stop() {

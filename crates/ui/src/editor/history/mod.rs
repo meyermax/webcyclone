@@ -71,6 +71,8 @@ pub struct History {
     closed: Vec<String>,
     /// The bookmarks of the project go with the edits and the names of the files, as the places do (N39).
     bookmarks: Shared,
+    /// So do its breakpoints (R8).
+    breakpoints: crate::debugger::plugin::Shared,
 }
 
 /// The history before a step, for a closed file that does not open.
@@ -95,10 +97,11 @@ impl Told {
 }
 
 impl History {
-    /// The history of a project with these bookmarks.
-    pub(super) fn with(bookmarks: Shared) -> Self {
+    /// The history of a project with these bookmarks and breakpoints.
+    pub(super) fn with(bookmarks: Shared, breakpoints: crate::debugger::plugin::Shared) -> Self {
         Self {
             bookmarks,
+            breakpoints,
             ..Self::default()
         }
     }
@@ -124,6 +127,7 @@ impl History {
                 self.spots.edited(path, edits);
                 self.edits.edited(path, edits);
                 self.bookmarks.lock().edited(path, edits);
+                self.breakpoints.lock().edited(path, edits);
                 let here = self.here.iter_mut().map(|(place, _)| place);
                 for place in here.chain(&mut self.opening) {
                     for edit in edits.iter().filter(|_| place.path == path) {
@@ -262,6 +266,9 @@ impl History {
         self.bookmarks
             .lock()
             .renamed(|path| moved_name(path, from, to));
+        self.breakpoints
+            .lock()
+            .renamed(|path| moved_name(path, from, to));
         let places = self.places.back().iter().chain(self.places.forward());
         let here = self.here.iter().map(|(place, _)| place);
         let places = places.chain(here).chain(&self.seen).chain(&self.opening);
@@ -295,6 +302,7 @@ impl History {
     /// The person deleted a file or a directory: neither Reopen Closed Tab nor Back nor Recent Files opens it.
     pub fn deleted(&mut self, name: &str) {
         self.bookmarks.lock().deleted(|path| is_in(path, name));
+        self.breakpoints.lock().deleted(|path| is_in(path, name));
         self.closed.retain(|path| !is_in(path, name));
         let places = self.places.back().iter().chain(self.places.forward());
         let spots = self.spots.all().iter().map(|spot| &spot.place);

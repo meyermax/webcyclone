@@ -12,6 +12,7 @@ pub mod bell;
 pub mod code_preview;
 pub mod color_schemes;
 pub mod commands;
+pub mod debugger;
 mod dialog;
 pub mod editor;
 pub mod file_templates;

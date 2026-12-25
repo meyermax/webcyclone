@@ -26,6 +26,7 @@ use std::{
 use serde_json::Value;
 
 use super::{
+    breakpoints::Breakpoint,
     isolate::{Answer, Files, Go, Isolate, News, Set, Stop, Wanted},
     process::{Process, ThreadId},
     socket::{self, Address, Message, Reader, Writer},
@@ -103,6 +104,9 @@ struct Connected {
     pid: u32,
     process: Process,
     outbox: mpsc::Sender<Sent>,
+    /// Where the breakpoints were when the process heard of them first: it runs the text of then, whatever the person
+    /// writes over them now. A process that starts later has the new lines.
+    first: BTreeMap<u64, Breakpoint>,
 }
 
 enum Sent {
@@ -278,7 +282,8 @@ impl Session {
             return;
         }
         for connected in state.processes.values_mut() {
-            connected.process.want(&wanted);
+            let own = connected.wanted(&wanted);
+            connected.process.want(&own);
             connected.send();
         }
         state.wanted = wanted;
@@ -315,6 +320,19 @@ impl Session {
 }
 
 impl Connected {
+    /// What the person wants, with the lines that this process knows.
+    fn wanted(&mut self, wanted: &Wanted) -> Wanted {
+        let mut own = wanted.clone();
+        self.first
+            .retain(|id, _| own.breakpoints.iter().any(|it| it.id == *id));
+        for breakpoint in &mut own.breakpoints {
+            let first = self.first.entry(breakpoint.id);
+            let first = first.or_insert_with(|| breakpoint.clone());
+            breakpoint.at = first.at;
+        }
+        own
+    }
+
     /// Puts the messages of the process into the queue of its writer.
     fn send(&mut self) {
         for message in self.process.outgoing() {
@@ -417,7 +435,9 @@ fn connect(inner: &Arc<Inner>, announced: &Announced, stays_at_start: bool) -> i
             pid: announced.pid,
             process: Process::new(state.wanted.clone(), stays_at_start),
             outbox,
+            first: BTreeMap::new(),
         };
+        connected.wanted(&state.wanted);
         connected.send();
         state.processes.insert(number, connected);
         number

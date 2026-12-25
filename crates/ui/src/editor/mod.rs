@@ -347,7 +347,9 @@ impl Editor {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
         let bookmarks = project.bookmarks.bookmarks.clone();
-        let history = Rc::new(RefCell::new(history::History::with(bookmarks)));
+        let breakpoints = project.debugger.breakpoints.clone();
+        let history = history::History::with(bookmarks, breakpoints);
+        let history = Rc::new(RefCell::new(history));
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),

@@ -54,6 +54,8 @@ pub struct Wanted {
     /// All of them are off for now.
     pub is_muted: bool,
     pub errors: Errors,
+    /// The names of the errors that stop it; empty: every one.
+    pub error_names: Vec<String>,
     /// Regular expressions of the scripts that a step does not go into, besides [`LIBRARIES`].
     pub skipped: Vec<String>,
 }
@@ -777,6 +779,14 @@ impl Isolate {
             _ if is_target => Why::Asked,
             "exception" | "promiseRejection" => {
                 let error = Remote::of(&params["data"]);
+                if !self.is_wanted(&error) {
+                    let on = self
+                        .step
+                        .as_ref()
+                        .map_or("Debugger.resume", |step| step.go.method());
+                    self.tell(on, json!({}));
+                    return Vec::new();
+                }
                 Why::Error(error.text)
             }
             // `debugger;` has no reason of its own, nor has a pause.
@@ -788,6 +798,17 @@ impl Isolate {
             return Vec::new();
         }
         self.stands(&params, why)
+    }
+
+    /// Whether an error stops the program: by the name of its class, or the one that its text begins with.
+    fn is_wanted(&self, error: &Remote) -> bool {
+        let names = &self.wanted.error_names;
+        let of_the_text = error.text.split([':', '\n']).next().unwrap_or_default();
+        names.is_empty()
+            || names.iter().any(|name| {
+                let name = name.trim();
+                error.class.as_deref() == Some(name) || of_the_text == name
+            })
     }
 
     /// Whether a step into the code came to the first line of a file by itself.

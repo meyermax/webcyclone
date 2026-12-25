@@ -1,107 +1,13 @@
 //! A session over real connections of this computer, with an inspector that the test plays.
 
-use std::{
-    fs,
-    io::{Read as _, Write as _},
-    net::{TcpListener, TcpStream},
-    thread,
-    time::{Duration, Instant},
-};
+use std::fs;
 
 use futures_lite::future::block_on;
 
-use super::*;
-
-/// The other end of a connection.
-struct Inspector {
-    stream: TcpStream,
-}
-
-impl Inspector {
-    /// Tells of a process in the folder of the session, as `connector.cjs` does, and takes the connection.
-    fn announced(folder: &Path, pid: u32, program: &str) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let url = format!("ws://127.0.0.1:{port}/the-id");
-        let told = json!({"url": url, "pid": pid, "parent": 1, "program": program});
-        let part = folder.join(format!("{pid}.part"));
-        fs::write(&part, told.to_string()).unwrap();
-        fs::rename(&part, folder.join(format!("{pid}.json"))).unwrap();
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
-            .unwrap();
-        let mut hello = Vec::new();
-        while !hello.ends_with(b"\r\n\r\n") {
-            hello.push(byte(&mut stream).unwrap());
-        }
-        stream
-            .write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n")
-            .unwrap();
-        Self { stream }
-    }
-
-    /// The next message; `None`: the debugger has left.
-    fn next(&mut self) -> Option<Value> {
-        let kind = byte(&mut self.stream)? & 0x0f;
-        let length = match byte(&mut self.stream)? & 0x7f {
-            126 => usize::from(byte(&mut self.stream)?) << 8 | usize::from(byte(&mut self.stream)?),
-            127 => panic!("a long message"),
-            short => short.into(),
-        };
-        let mut data = vec![0; 4 + length];
-        self.stream.read_exact(&mut data).ok()?;
-        let (mask, data) = data.split_at(4);
-        let shown = data
-            .iter()
-            .zip(mask.iter().cycle())
-            .map(|(byte, mask)| byte ^ mask);
-        let shown: Vec<u8> = shown.collect();
-        (kind == 1).then(|| serde_json::from_slice(&shown).unwrap())
-    }
-
-    /// Answers the messages up to one of the method with nothing, and gives that one.
-    fn up_to(&mut self, method: &str) -> Value {
-        loop {
-            let message = self.next().unwrap_or_else(|| panic!("no {method}"));
-            let is_it = message["method"] == method;
-            if !is_it {
-                self.say(&json!({"id": message["id"], "result": {}}));
-                continue;
-            }
-            return message;
-        }
-    }
-
-    fn say(&mut self, message: &Value) {
-        let text = message.to_string();
-        let mut frame = vec![0x81, 126];
-        frame.extend((text.len() as u16).to_be_bytes());
-        frame.extend(text.as_bytes());
-        self.stream.write_all(&frame).unwrap();
-    }
-
-    fn event(&mut self, method: &str, params: Value) {
-        self.say(&json!({"method": method, "params": params}));
-    }
-}
-
-fn byte(stream: &mut TcpStream) -> Option<u8> {
-    let mut byte = [0];
-    stream.read_exact(&mut byte).ok()?;
-    Some(byte[0])
-}
-
-pub(super) fn wait_for<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
-    let until = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(found) = found() {
-            return found;
-        }
-        assert!(Instant::now() < until, "waited for {what}");
-        thread::sleep(Duration::from_millis(5));
-    }
-}
+use super::{
+    super::testing::{Inspector, wait_for},
+    *,
+};
 
 /// A session with a folder of its own, and what the program says.
 fn started(
@@ -254,4 +160,39 @@ fn r7_a_process_that_came_too_late_runs() {
     wait_for("the folder to go", || {
         (!folder.exists() && !gone.exists()).then_some(())
     });
+}
+
+/// R7: the person writes over a breakpoint while the program runs: the process keeps the line it has, the next one gets
+/// the new line.
+#[test]
+fn r7_a_process_runs_the_text_of_its_start() {
+    let (_place, folder, session, heard) = started(wanted([breakpoint(1, "/work/a.js", 3)]));
+    let start = |pid: u32| {
+        let mut inspector = Inspector::announced(&folder, pid, "/work/a.js");
+        inspector.up_to("Runtime.runIfWaitingForDebugger");
+        inspector.event(
+            "Debugger.scriptParsed",
+            json!({"scriptId": "1", "url": "file:///work/a.js"}),
+        );
+        // The debugger has taken the script when it answers what comes after it.
+        inspector.event("Runtime.consoleAPICalled", json!({"type": "log"}));
+        block_on(heard.recv()).unwrap();
+        inspector
+    };
+    let line = |message: Value| {
+        message["params"]["location"]["lineNumber"]
+            .as_u64()
+            .unwrap()
+    };
+    let mut first = start(1);
+    let conditional = |line: u32| Breakpoint {
+        condition: Some("x".into()),
+        ..breakpoint(1, "/work/a.js", line)
+    };
+    session.want(wanted([conditional(5)]));
+    assert_eq!(line(first.up_to("Debugger.setBreakpoint")), 3);
+    let mut second = start(2);
+    session.want(wanted([breakpoint(1, "/work/a.js", 6)]));
+    assert_eq!(line(first.up_to("Debugger.setBreakpoint")), 3);
+    assert_eq!(line(second.up_to("Debugger.setBreakpoint")), 5);
 }

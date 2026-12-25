@@ -1,0 +1,407 @@
+//! The breakpoints of a project (R8, RN-37, RN-38, RN-39, docs/decisions/0203): lines of files where a debugged program
+//! stops or writes something. Nothing here draws or asks anybody.
+
+use webcyclone_core::{
+    api::text::TextEdit,
+    debugger::{self, Spot},
+};
+
+use crate::editor::bookmarks::model::moved;
+
+/// How many breakpoints a project has at most.
+pub const LIMIT: usize = 2000;
+/// How many characters an expression has at most.
+pub const LENGTH: usize = 4000;
+
+/// A breakpoint of a line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Breakpoint {
+    pub id: u64,
+    /// As the documents name it.
+    pub path: String,
+    /// From zero.
+    pub line: u32,
+    /// It counts; one that is off stays for later.
+    pub is_on: bool,
+    /// The program stops at it. One that does not only writes.
+    pub suspends: bool,
+    /// Empty: it always counts.
+    pub condition: String,
+    /// It writes that the program came to it, and the stack of the calls.
+    pub says_hit: bool,
+    pub says_stack: bool,
+    /// Empty: no value is written.
+    pub expression: String,
+    /// It goes when the program has stopped at it.
+    pub is_once: bool,
+}
+
+impl Breakpoint {
+    pub fn new(path: &str, line: u32) -> Self {
+        Self {
+            path: path.to_owned(),
+            line,
+            is_on: true,
+            suspends: true,
+            ..Self::default()
+        }
+    }
+
+    /// One that writes and does not stop the program (RN-39).
+    pub fn logging(path: &str, line: u32, expression: &str) -> Self {
+        Self {
+            suspends: false,
+            // Without a value it says at least that the program was there.
+            says_hit: expression.trim().is_empty(),
+            expression: short(expression),
+            ..Self::new(path, line)
+        }
+    }
+
+    pub fn writes(&self) -> bool {
+        self.says_hit || self.says_stack || !self.expression.is_empty()
+    }
+
+    /// As the program gets it: the file from the root of the disk.
+    pub fn for_the_program(&self, root: &std::path::Path) -> debugger::Breakpoint {
+        let text = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+        debugger::Breakpoint {
+            id: self.id,
+            file: root.join(&self.path),
+            at: Spot::new(self.line, 0),
+            is_on: self.is_on,
+            condition: text(&self.condition),
+            log: self.writes().then(|| debugger::Log {
+                message: self.says_hit,
+                stack: self.says_stack,
+                expression: text(&self.expression),
+            }),
+            suspends: self.suspends,
+        }
+    }
+}
+
+fn short(text: &str) -> String {
+    text.trim().chars().take(LENGTH).collect()
+}
+
+/// What a person changes of a breakpoint by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turned {
+    On,
+    Suspends,
+    SaysHit,
+    SaysStack,
+    Once,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Breakpoints {
+    /// In the order the person set them.
+    all: Vec<Breakpoint>,
+    next_id: u64,
+    /// All of them are off for now, each keeps its own state (RN-45).
+    is_muted: bool,
+    /// Grows with each change of what is kept or shown.
+    version: u64,
+}
+
+impl Breakpoints {
+    /// The ones of the last run. Ids are given anew.
+    pub fn of(all: impl IntoIterator<Item = Breakpoint>) -> Self {
+        let mut breakpoints = Self::default();
+        for breakpoint in all {
+            breakpoints.add(breakpoint);
+        }
+        breakpoints
+    }
+
+    /// The ones of the last run come; what the person set in this one before that stays.
+    pub fn put_back(&mut self, kept: Self) {
+        let own = std::mem::replace(self, kept);
+        self.version += own.version + 1;
+        self.is_muted |= own.is_muted;
+        for breakpoint in own.all {
+            self.add(breakpoint);
+        }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    pub fn all(&self) -> &[Breakpoint] {
+        &self.all
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.is_muted
+    }
+
+    pub fn mute(&mut self, is_muted: bool) {
+        self.version += u64::from(self.is_muted != is_muted);
+        self.is_muted = is_muted;
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Breakpoint> {
+        self.all.iter().find(|breakpoint| breakpoint.id == id)
+    }
+
+    pub fn at(&self, path: &str, line: u32) -> Option<&Breakpoint> {
+        let mut there = self.in_file(path);
+        there.find(|breakpoint| breakpoint.line == line)
+    }
+
+    pub fn in_file(&self, path: &str) -> impl Iterator<Item = &Breakpoint> {
+        let all = self.all.iter();
+        all.filter(move |breakpoint| breakpoint.path == path)
+    }
+
+    /// A new breakpoint; `None`: the line has one, or there are too many.
+    pub fn add(&mut self, breakpoint: Breakpoint) -> Option<u64> {
+        let is_taken = self.at(&breakpoint.path, breakpoint.line).is_some();
+        if is_taken || self.all.len() >= LIMIT {
+            return None;
+        }
+        self.next_id += 1;
+        self.version += 1;
+        self.all.push(Breakpoint {
+            id: self.next_id,
+            ..breakpoint
+        });
+        Some(self.next_id)
+    }
+
+    /// Cmd+F8, a click: a line gets a breakpoint, or loses the one it has.
+    pub fn toggle(&mut self, path: &str, line: u32) {
+        match self.at(path, line).map(|breakpoint| breakpoint.id) {
+            Some(id) => self.remove(id),
+            None => drop(self.add(Breakpoint::new(path, line))),
+        }
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        let before = self.all.len();
+        self.all.retain(|breakpoint| breakpoint.id != id);
+        self.version += u64::from(self.all.len() != before);
+    }
+
+    /// All of them, or the ones of a file.
+    pub fn clear(&mut self, path: Option<&str>) {
+        let before = self.all.len();
+        self.all
+            .retain(|breakpoint| path.is_some_and(|path| breakpoint.path != path));
+        self.version += u64::from(self.all.len() != before);
+    }
+
+    fn change(&mut self, id: u64, change: impl FnOnce(&mut Breakpoint)) {
+        let there = self.all.iter_mut().find(|breakpoint| breakpoint.id == id);
+        if let Some(breakpoint) = there {
+            let before = breakpoint.clone();
+            change(breakpoint);
+            self.version += u64::from(*breakpoint != before);
+        }
+    }
+
+    pub fn turn(&mut self, id: u64, what: Turned) {
+        self.change(id, |breakpoint| {
+            let turned = match what {
+                Turned::On => &mut breakpoint.is_on,
+                Turned::Suspends => &mut breakpoint.suspends,
+                Turned::SaysHit => &mut breakpoint.says_hit,
+                Turned::SaysStack => &mut breakpoint.says_stack,
+                Turned::Once => &mut breakpoint.is_once,
+            };
+            *turned = !*turned;
+        });
+    }
+
+    pub fn set_condition(&mut self, id: u64, condition: &str) {
+        self.change(id, |breakpoint| breakpoint.condition = short(condition));
+    }
+
+    pub fn set_expression(&mut self, id: u64, expression: &str) {
+        self.change(id, |breakpoint| breakpoint.expression = short(expression));
+    }
+
+    /// The person moved it to another line, or put a copy there (RN-37). A line that has one keeps it. The moved one has
+    /// another id: for a program that runs it is another place, not the old one after an edit.
+    pub fn put_at(&mut self, id: u64, line: u32, is_copy: bool) {
+        let Some(breakpoint) = self.get(id).cloned() else {
+            return;
+        };
+        if self.at(&breakpoint.path, line).is_some() {
+            return;
+        }
+        if !is_copy {
+            self.remove(id);
+        }
+        self.add(Breakpoint { line, ..breakpoint });
+    }
+
+    // The files.
+
+    /// The text of a file changed: its breakpoints go with their lines. One whose line is deleted goes away; of two that
+    /// come to one line the older one stays.
+    pub fn edited(&mut self, path: &str, edits: &[TextEdit]) {
+        if edits.is_empty() || self.in_file(path).next().is_none() {
+            return;
+        }
+        let before = self.all.clone();
+        let mut taken = Vec::new();
+        self.all.retain_mut(|breakpoint| {
+            if breakpoint.path != path {
+                return true;
+            }
+            for edit in edits {
+                match moved(breakpoint.line, edit) {
+                    Some(line) => breakpoint.line = line,
+                    None => return false,
+                }
+            }
+            let is_new = !taken.contains(&breakpoint.line);
+            taken.push(breakpoint.line);
+            is_new
+        });
+        self.version += u64::from(self.all != before);
+    }
+
+    /// Files have other names; `new` says the one of a path that has one.
+    pub fn renamed(&mut self, new: impl Fn(&str) -> Option<String>) {
+        for breakpoint in &mut self.all {
+            if let Some(path) = new(&breakpoint.path) {
+                breakpoint.path = path;
+                self.version += 1;
+            }
+        }
+    }
+
+    pub fn deleted(&mut self, is_gone: impl Fn(&str) -> bool) {
+        let before = self.all.len();
+        self.all.retain(|breakpoint| !is_gone(&breakpoint.path));
+        self.version += u64::from(self.all.len() != before);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::api::text::{Position, Range};
+
+    use super::*;
+
+    fn lines(breakpoints: &Breakpoints) -> Vec<(&str, u32)> {
+        let all = breakpoints.all().iter();
+        all.map(|it| (it.path.as_str(), it.line)).collect()
+    }
+
+    /// R8, RN-37: a line has one breakpoint or none; the same command sets it and takes it away.
+    #[test]
+    fn r8_rn37_a_line_has_a_breakpoint_or_none() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("a.ts", 3);
+        breakpoints.toggle("a.ts", 5);
+        breakpoints.toggle("b.ts", 3);
+        assert_eq!(breakpoints.add(Breakpoint::new("a.ts", 5)), None);
+        breakpoints.toggle("a.ts", 3);
+        assert_eq!(lines(&breakpoints), [("a.ts", 5), ("b.ts", 3)]);
+        breakpoints.clear(Some("a.ts"));
+        assert_eq!(lines(&breakpoints), [("b.ts", 3)]);
+        let version = breakpoints.version();
+        breakpoints.clear(Some("a.ts"));
+        breakpoints.remove(99);
+        assert_eq!(breakpoints.version(), version, "nothing changed");
+        breakpoints.clear(None);
+        assert_eq!(lines(&breakpoints), []);
+        assert_ne!(breakpoints.version(), version);
+    }
+
+    /// R8: a breakpoint goes with its line and away with it; two never stand on one line.
+    #[test]
+    fn r8_a_breakpoint_follows_the_edits() {
+        let edit = |start: (u32, u32), end: (u32, u32), text: &str| {
+            let range = Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1));
+            TextEdit::new(range, text)
+        };
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("a.ts", 5);
+        breakpoints.toggle("a.ts", 8);
+        breakpoints.edited("a.ts", &[edit((0, 0), (0, 0), "x\n")]);
+        breakpoints.edited("b.ts", &[edit((0, 0), (0, 0), "x\n")]);
+        assert_eq!(lines(&breakpoints), [("a.ts", 6), ("a.ts", 9)]);
+        breakpoints.edited("a.ts", &[edit((6, 0), (7, 0), "")]);
+        assert_eq!(lines(&breakpoints), [("a.ts", 8)]);
+        breakpoints.toggle("a.ts", 9);
+        breakpoints.edited("a.ts", &[edit((8, 4), (9, 0), " ")]);
+        assert_eq!(lines(&breakpoints), [("a.ts", 8)]);
+        assert_eq!(breakpoints.all()[0].id, 2, "the older one stays");
+    }
+
+    #[test]
+    fn r8_a_breakpoint_follows_its_file() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("src/a.ts", 1);
+        breakpoints.toggle("b.ts", 1);
+        breakpoints.renamed(|path| path.strip_prefix("src/").map(|name| format!("lib/{name}")));
+        assert_eq!(lines(&breakpoints), [("lib/a.ts", 1), ("b.ts", 1)]);
+        breakpoints.deleted(|path| path.starts_with("lib/"));
+        assert_eq!(lines(&breakpoints), [("b.ts", 1)]);
+    }
+
+    /// R8, RN-37: moved to another line it is there with all it has, copied it is on both.
+    #[test]
+    fn r8_rn37_a_breakpoint_is_moved_and_copied() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("a.ts", 1);
+        breakpoints.set_condition(1, " x > 1 ");
+        breakpoints.put_at(1, 4, false);
+        assert_eq!(breakpoints.at("a.ts", 4).unwrap().id, 2);
+        breakpoints.put_at(2, 6, true);
+        let copy = breakpoints.at("a.ts", 6).unwrap();
+        assert_eq!((copy.id, copy.condition.as_str()), (3, "x > 1"));
+        breakpoints.put_at(2, 6, false);
+        assert_eq!(lines(&breakpoints), [("a.ts", 4), ("a.ts", 6)]);
+    }
+
+    /// R8, RN-38, RN-39: what the program gets of a breakpoint.
+    #[test]
+    fn r8_rn39_a_breakpoint_for_the_program() {
+        let root = std::path::Path::new("/work");
+        let plain = Breakpoint::new("src/a.ts", 4).for_the_program(root);
+        let mut expected = debugger::Breakpoint::new(0, "/work/src/a.ts".into(), Spot::new(4, 0));
+        assert_eq!(plain, expected);
+        let logging = Breakpoint::logging("src/a.ts", 4, " cart.total ").for_the_program(root);
+        expected.suspends = false;
+        expected.log = Some(debugger::Log {
+            expression: Some("cart.total".into()),
+            ..debugger::Log::default()
+        });
+        assert_eq!(logging, expected);
+        assert!(Breakpoint::logging("a.ts", 1, " ").says_hit);
+        let elsewhere = Breakpoint::new("/lib/i.js", 0).for_the_program(root);
+        assert_eq!(elsewhere.file, std::path::Path::new("/lib/i.js"));
+    }
+
+    /// R8: the ones of the last run come after what the person has set by then.
+    #[test]
+    fn r8_the_breakpoints_of_the_last_run_come_later() {
+        let mut breakpoints = Breakpoints::default();
+        breakpoints.toggle("a.ts", 1);
+        breakpoints.toggle("a.ts", 2);
+        let version = breakpoints.version();
+        let off = Breakpoint {
+            is_on: false,
+            ..Breakpoint::new("a.ts", 1)
+        };
+        breakpoints.put_back(Breakpoints::of([off, Breakpoint::new("b.ts", 7)]));
+        assert_eq!(lines(&breakpoints), [("a.ts", 1), ("b.ts", 7), ("a.ts", 2)]);
+        assert!(!breakpoints.all()[0].is_on, "the line had it already");
+        let ids: Vec<u64> = breakpoints.all().iter().map(|it| it.id).collect();
+        assert_eq!(ids, [1, 2, 3]);
+        assert!(breakpoints.version() > version);
+        breakpoints.turn(1, Turned::On);
+        breakpoints.turn(2, Turned::Suspends);
+        breakpoints.mute(true);
+        assert!(breakpoints.all()[0].is_on && !breakpoints.all()[1].suspends);
+        assert!(breakpoints.is_muted());
+    }
+}

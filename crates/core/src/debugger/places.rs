@@ -93,6 +93,36 @@ pub fn pattern_of<'a>(files: impl IntoIterator<Item = &'a Path>) -> String {
     format!("{START}(?:{})$", files.join("|"))
 }
 
+/// The regular expression of a mask of files, as a person writes it: `**/generated/**`, `*.spec.ts`. `None`: an empty one.
+pub fn pattern_of_a_mask(mask: &str) -> Option<String> {
+    let mask = mask.trim().trim_start_matches("./");
+    if mask.is_empty() {
+        return None;
+    }
+    let mut pattern = String::from("(?:^|/)");
+    let mut rest = mask;
+    while let Some(sign) = rest.chars().next() {
+        if let Some(after) = rest.strip_prefix("**/") {
+            pattern.push_str("(?:.*/)?");
+            rest = after;
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("**") {
+            pattern.push_str(".*");
+            rest = after;
+            continue;
+        }
+        match sign {
+            '*' => pattern.push_str("[^/]*"),
+            '?' => pattern.push_str("[^/]"),
+            sign => pattern.push_str(&self::pattern(Path::new(sign.encode_utf8(&mut [0; 4])))),
+        }
+        rest = &rest[sign.len_utf8()..];
+    }
+    pattern.push('$');
+    Some(pattern)
+}
+
 /// What the person does not step into: the libraries of the project and Node.js itself (RN-56).
 pub const LIBRARIES: [&str; 2] = ["/node_modules/", "^node:"];
 
@@ -147,6 +177,16 @@ mod tests {
             pattern_of_the_project(Path::new("/w/")),
             r"^(?:file://)?/w/(?!(?:.*/)?node_modules/).*\.[cm]?[jt]sx?$"
         );
+    }
+
+    /// R7, RN-56: a mask of the settings as an expression.
+    #[test]
+    fn r7_rn56_the_pattern_of_a_mask() {
+        let of = |mask: &str| pattern_of_a_mask(mask).unwrap();
+        assert_eq!(of("**/generated/**"), r"(?:^|/)(?:.*/)?generated/.*$");
+        assert_eq!(of("*.spec.ts"), r"(?:^|/)[^/]*(?:\.|%2E)spec(?:\.|%2E)ts$");
+        assert_eq!(of(" ./src/a?.ts"), r"(?:^|/)src/a[^/](?:\.|%2E)ts$");
+        assert_eq!(pattern_of_a_mask("  "), None);
     }
 
     #[test]

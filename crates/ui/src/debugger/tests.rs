@@ -1,0 +1,435 @@
+//! The debugger in the window (R7, R8, docs/decisions/0203): the breakpoints in the editors, and a program that a test
+//! plays (`webcyclone_core::debugger::testing`).
+
+use std::path::Path;
+
+use rune::{Mods, PhysicalInput, Runtime};
+use webcyclone_core::{
+    api::{commands::Argument, processes::ProcessCommand},
+    debugger::{
+        Session, Wanted,
+        testing::{Inspector, wait_for},
+    },
+};
+
+use super::{
+    margin::mark_key,
+    model::{Breakpoint, Turned},
+    plugin::{self, ERRORS},
+    point_key,
+};
+use crate::{
+    editor::{self, code_view::menu},
+    key_contexts::{DEBUGGER, STANDS},
+    palettes::Kind,
+    shell::context_keys,
+    testing::{
+        TestProject, click, headless, open_file, press_keys, rect, settle, type_text, wait_until,
+    },
+    window::{Done, State},
+};
+
+const TEXT: &str = "one\ntwo\nthree\nfour\nfive\n";
+
+fn project() -> TestProject {
+    TestProject::new().file("a.js", TEXT).file("b.js", TEXT)
+}
+
+fn window(project: &TestProject) -> Runtime<State> {
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    open_file(&mut rt, "a.js");
+    rt
+}
+
+fn run(rt: &mut Runtime<State>, command: &str, args: &[(&str, &str)]) {
+    let args = args
+        .iter()
+        .map(|(name, value)| Argument::new(*name, *value));
+    let args: Vec<Argument> = args.collect();
+    let command = command.to_owned();
+    rt.update(move |s, tx| {
+        let done = editor::run(s, &command, args, tx);
+        assert!(matches!(done, Done::Did(Ok(()))), "{command}");
+    });
+    settle(rt, 2);
+}
+
+fn all(rt: &Runtime<State>) -> Vec<Breakpoint> {
+    let project = rt.state.project.as_ref().unwrap();
+    project.debugger.breakpoints.lock().all().to_vec()
+}
+
+/// The breakpoints: the file and the line from one.
+fn places(rt: &Runtime<State>) -> Vec<String> {
+    let all = all(rt).into_iter();
+    all.map(|it| format!("{}:{}", it.path, it.line + 1))
+        .collect()
+}
+
+/// The caret goes to the start of a line, from one.
+fn caret(rt: &mut Runtime<State>, line: usize) {
+    rt.update(move |s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        let start = tab.start_of(line - 1);
+        tab.select(start, start);
+        editor::take_focus(&mut s.editor);
+        s.editor.touched();
+    });
+    settle(rt, 2);
+}
+
+fn caret_line(rt: &Runtime<State>) -> usize {
+    rt.state.editor.front().unwrap().caret_line + 1
+}
+
+/// The point of the number of a line, from one.
+fn number(rt: &Runtime<State>, line: usize) -> (f32, f32) {
+    let [x, y, w, h] = rect(rt, &format!("line-{}", line - 1));
+    (x + w - 30., y + h / 2.)
+}
+
+fn press_the_number(rt: &mut Runtime<State>, line: usize) {
+    let (x, y) = number(rt, line);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt, 2);
+}
+
+/// The titles of the open menu with their checks.
+fn menu(rt: &Runtime<State>) -> Vec<(String, bool)> {
+    let menu = menu::opened(&rt.state).expect("a menu");
+    let items = menu.items();
+    items
+        .map(|item| (item.title.clone(), item.is_checked))
+        .collect()
+}
+
+fn choose(rt: &mut Runtime<State>, title: &str) {
+    let at = menu(rt).iter().position(|(it, _)| it == title);
+    let at = at.unwrap_or_else(|| panic!("no {title} in {:?}", menu(rt)));
+    click(rt, &menu::item_key(at));
+    settle(rt, 2);
+}
+
+/// R8, RN-37: Cmd+F8 sets a breakpoint at the line of the caret, a press on a number at its line; a press on the mark
+/// takes it away, with Option it turns it off. The mark goes with its line.
+#[test]
+fn r8_rn37_a_breakpoint_before_the_text() {
+    let project = project();
+    let mut rt = window(&project);
+    caret(&mut rt, 2);
+    press_keys(&mut rt, "cmd-f8");
+    settle(&mut rt, 2);
+    assert_eq!(places(&rt), ["a.js:2"]);
+    assert!(rt.find(&mark_key(1)).is_some());
+    press_the_number(&mut rt, 4);
+    assert_eq!(places(&rt), ["a.js:2", "a.js:4"]);
+
+    let (x, y) = rt.find(&mark_key(3)).unwrap();
+    rt.physical_input(PhysicalInput::Modifiers(Mods::ALT));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    settle(&mut rt, 2);
+    let is_on: Vec<bool> = all(&rt).iter().map(|it| it.is_on).collect();
+    assert_eq!(is_on, [true, false]);
+    click(&mut rt, &mark_key(3));
+    settle(&mut rt, 2);
+    assert_eq!(places(&rt), ["a.js:2"]);
+    assert!(rt.find(&mark_key(3)).is_none());
+
+    caret(&mut rt, 1);
+    type_text(&mut rt, "zero");
+    press_keys(&mut rt, "enter");
+    settle(&mut rt, 2);
+    assert_eq!(places(&rt), ["a.js:3"]);
+    caret(&mut rt, 3);
+    press_keys(&mut rt, "cmd-f8");
+    settle(&mut rt, 2);
+    assert_eq!(places(&rt), [""; 0]);
+}
+
+/// R8, RN-38, RN-39: the menu of the right button on a number makes a breakpoint of each kind and changes the one that is
+/// there; what is asked for is typed into a field.
+#[test]
+fn r8_rn38_rn39_the_menu_of_a_line() {
+    let project = project();
+    let mut rt = window(&project);
+    let opens = |rt: &mut Runtime<State>, line: usize| {
+        let (x, y) = number(rt, line);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 2);
+    };
+    let types = |rt: &mut Runtime<State>, text: &str| {
+        let open = rt.state.palettes.open.as_ref().map(|palette| palette.kind);
+        assert_eq!(open, Some(Kind::Prompt));
+        type_text(rt, text);
+        press_keys(rt, "enter");
+        wait_until(rt, "the field closes", |s| s.palettes.open.is_none());
+        settle(rt, 2);
+    };
+    opens(&mut rt, 2);
+    choose(&mut rt, "Add Conditional Breakpoint…");
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    types(&mut rt, "id > 5");
+    opens(&mut rt, 4);
+    choose(&mut rt, "Add Logging Breakpoint…");
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    types(&mut rt, "user.name");
+    let made = all(&rt);
+    assert_eq!(places(&rt), ["a.js:2", "a.js:4"]);
+    assert_eq!(
+        (made[0].condition.as_str(), made[0].suspends),
+        ("id > 5", true)
+    );
+    assert_eq!(
+        (made[1].expression.as_str(), made[1].suspends),
+        ("user.name", false)
+    );
+
+    opens(&mut rt, 2);
+    let items = menu(&rt);
+    let of_the_breakpoint: Vec<(&str, bool)> = items
+        .iter()
+        .take(9)
+        .map(|(title, is_on)| (title.as_str(), *is_on))
+        .collect();
+    assert_eq!(
+        of_the_breakpoint,
+        [
+            ("Enabled", true),
+            ("Suspend the Program", true),
+            ("Condition…", true),
+            ("Log \"Breakpoint Hit\" Message", false),
+            ("Log Stack Trace", false),
+            ("Evaluate and Log…", false),
+            ("Remove Once Hit", false),
+            ("Remove Breakpoint", false),
+            ("Configure Gutter Icons…", false),
+        ]
+    );
+    choose(&mut rt, "Remove Once Hit");
+    assert!(all(&rt)[0].is_once);
+    opens(&mut rt, 2);
+    choose(&mut rt, "Remove Breakpoint");
+    assert_eq!(places(&rt), ["a.js:4"]);
+}
+
+/// R8: the next run has the breakpoints with all that the person said of them.
+#[test]
+fn r8_the_next_run_has_the_breakpoints() {
+    let project = project();
+    {
+        let mut rt = window(&project);
+        caret(&mut rt, 2);
+        run(&mut rt, plugin::TOGGLE_TEMPORARY, &[]);
+        let of = [(plugin::ELEMENT, "breakpoint-1"), (plugin::TEXT, "x")];
+        run(&mut rt, plugin::SET_CONDITION, &of);
+        assert_eq!(all(&rt)[0].condition, "x");
+        let opened = rt.state.project.as_ref().unwrap();
+        let storage = opened.debugger.host.storage.clone();
+        wait_until(&mut rt, "the breakpoint is kept", |_| {
+            let store = webcyclone_core::api::storage::Store::Project;
+            let kept = storage.get(store, super::kept::KEY.into());
+            matches!(kept, Ok(Some(text)) if text.contains("condition"))
+        });
+        let closing = rt.state.project.as_ref().unwrap().close();
+        futures_lite::future::block_on(closing);
+    }
+    let mut rt = window(&project);
+    wait_until(&mut rt, "the breakpoints of the last run", |s| {
+        let project = s.project.as_ref().unwrap();
+        !project.debugger.breakpoints.lock().all().is_empty()
+    });
+    let kept = &all(&rt)[0];
+    assert_eq!(
+        (kept.line, kept.condition.as_str(), kept.is_once),
+        (1, "x", true)
+    );
+}
+
+/// A program of the project that the test plays: it is started with the breakpoints that the window has.
+fn program(rt: &mut Runtime<State>, root: &Path) -> Inspector {
+    let place = root.join("a session");
+    let opened = rt.state.project.as_ref().unwrap();
+    let (said, heard) = async_channel::unbounded();
+    let bell = rt.state.bell.clone();
+    let session = Session::start(place.clone(), Wanted::default(), said, move || bell.ring());
+    let runs = opened.debugger.runs.clone();
+    runs.add("a.js".into(), session.unwrap(), heard);
+    settle(rt, 2);
+    let mut inspector = Inspector::announced(&place, 7, "/a.js");
+    inspector.up_to("Runtime.runIfWaitingForDebugger");
+    let real = opened_root(rt);
+    let url = format!(
+        r#"{{"scriptId": "1", "url": "file://{}/a.js"}}"#,
+        real.display()
+    );
+    inspector.event_of("Debugger.scriptParsed", &url);
+    let url = format!(
+        r#"{{"scriptId": "2", "url": "file://{}/b.js"}}"#,
+        real.display()
+    );
+    inspector.event_of("Debugger.scriptParsed", &url);
+    inspector
+}
+
+fn opened_root(rt: &Runtime<State>) -> std::path::PathBuf {
+    rt.state.project.as_ref().unwrap().debugger.root()
+}
+
+/// The program stops in the script at a line, from one, in a function that was called from the line 5 of `a.js`.
+fn stops(inspector: &mut Inspector, script: u32, line: u32, hits: &str) {
+    let frame = |id: &str, script: u32, line: u32| {
+        format!(
+            r#"{{"callFrameId": "{id}", "functionName": "{id}", "functionLocation": {{"scriptId": "{script}"}},
+                "location": {{"scriptId": "{script}", "lineNumber": {line}, "columnNumber": 0}}, "scopeChain": []}}"#
+        )
+    };
+    let frames = format!(
+        "[{}, {}]",
+        frame("inner", script, line - 1),
+        frame("outer", 1, 4)
+    );
+    let stop =
+        format!(r#"{{"reason": "other", "hitBreakpoints": [{hits}], "callFrames": {frames}}}"#);
+    inspector.event_of("Debugger.paused", &stop);
+}
+
+fn until_it_stands(rt: &mut Runtime<State>, stands: bool) {
+    let what = if stands { "the stop" } else { "the run" };
+    wait_until(rt, what, |s| s.editor.parts.debugger.stands() == stands);
+    settle(rt, 2);
+}
+
+/// R7, RN-53: a program that stops brings its line in sight, in another file too; the keys of the steps work then, and the
+/// line is not marked any more when the program runs.
+#[test]
+fn r7_rn53_a_program_stops_in_the_window() {
+    let project = project();
+    let mut rt = window(&project);
+    let mut inspector = program(&mut rt, project.root());
+    let debugger = |rt: &Runtime<State>| {
+        let keys = context_keys(&rt.state);
+        keys.values(DEBUGGER).next().map(str::to_owned)
+    };
+    wait_until(&mut rt, "the program", |s| {
+        s.editor.parts.debugger.is_debugged
+    });
+    assert_eq!(debugger(&rt).as_deref(), Some("runs"));
+
+    stops(&mut inspector, 2, 3, "");
+    until_it_stands(&mut rt, true);
+    assert_eq!(debugger(&rt).as_deref(), Some(STANDS));
+    wait_until(&mut rt, "the file", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == "b.js")
+    });
+    settle(&mut rt, 2);
+    assert_eq!(caret_line(&rt), 3);
+    let id = rt.state.editor.front().unwrap().id;
+    let band = rect(&rt, &point_key(id));
+    let (_, y) = number(&rt, 3);
+    assert!(band[1] < y && y < band[1] + band[3], "{band:?} {y}");
+
+    for (keys, method) in [
+        ("f8", "Debugger.stepOver"),
+        ("f7", "Debugger.stepInto"),
+        ("shift-f8", "Debugger.stepOut"),
+        ("alt-cmd-r", "Debugger.resume"),
+    ] {
+        press_keys(&mut rt, keys);
+        inspector.up_to(method);
+        inspector.event_of("Debugger.resumed", "{}");
+        until_it_stands(&mut rt, false);
+        if method != "Debugger.resume" {
+            stops(&mut inspector, 2, 4, "");
+            until_it_stands(&mut rt, true);
+            assert_eq!(caret_line(&rt), 4);
+        }
+    }
+    wait_until(&mut rt, "the mark goes", |s| {
+        s.editor.parts.debugger.standing.is_none()
+    });
+    assert!(rt.find(&point_key(id)).is_none());
+
+    let runs = rt.state.project.as_ref().unwrap().debugger.runs.clone();
+    runs.end(1);
+    wait_until(&mut rt, "the end", |s| !s.editor.parts.debugger.is_debugged);
+    assert_eq!(debugger(&rt), None);
+}
+
+/// R7, R8: the program gets a breakpoint that the person sets while it runs; one for a single stop goes with it. Alt+F9
+/// runs to the line of the caret, and the line of the program comes back in sight with Alt+F10.
+#[test]
+fn r7_r8_a_running_program_gets_the_breakpoints() {
+    let project = project();
+    let mut rt = window(&project);
+    let mut inspector = program(&mut rt, project.root());
+    wait_until(&mut rt, "the program", |s| {
+        s.editor.parts.debugger.is_debugged
+    });
+    caret(&mut rt, 2);
+    run(&mut rt, plugin::TOGGLE_TEMPORARY, &[]);
+    let asked = inspector.up_to("Debugger.setBreakpoint");
+    assert_eq!(asked["params"]["location"]["lineNumber"], 1);
+    let answer = format!(
+        r#"{{"id": {}, "result": {{"breakpointId": "one", "actualLocation": {{"scriptId": "1", "lineNumber": 1, "columnNumber": 0}}}}}}"#,
+        asked["id"]
+    );
+    inspector.say_text(&answer);
+    stops(&mut inspector, 1, 2, r#""one""#);
+    until_it_stands(&mut rt, true);
+    assert_eq!(places(&rt), [""; 0], "it was for one stop");
+    inspector.up_to("Debugger.removeBreakpoint");
+
+    caret(&mut rt, 4);
+    press_keys(&mut rt, "alt-f10");
+    settle(&mut rt, 2);
+    assert_eq!(caret_line(&rt), 2);
+    caret(&mut rt, 4);
+    press_keys(&mut rt, "alt-f9");
+    let asked = inspector.up_to("Debugger.setBreakpoint");
+    assert_eq!(asked["params"]["location"]["lineNumber"], 3);
+    inspector.up_to("Debugger.resume");
+}
+
+/// R7: a run without a terminal is said in the window, and nothing of it is left.
+#[test]
+fn r7_a_run_that_does_not_start() {
+    let project = project();
+    let mut rt = window(&project);
+    rt.update(|s, _| {
+        let command = ProcessCommand::new("node", ["a.js"]);
+        super::start(s, "a.js".into(), command).unwrap();
+    });
+    wait_until(&mut rt, "the refusal", |s| {
+        !s.shell.cards.notifications.is_empty()
+    });
+    let runs = rt.state.project.as_ref().unwrap().debugger.runs.clone();
+    wait_for("the end of the run", || runs.is_empty().then_some(()));
+}
+
+/// R8, RN-42: the settings say which errors stop the program.
+#[test]
+fn r8_rn42_the_errors_of_the_settings() {
+    let settings = format!(
+        "[debugger]\n{} = \"uncaught\"\nstop-on-errors-named = [\"TypeError\"]\nskipped-files = [\"*.gen.ts\", \"\"]\n",
+        ERRORS.trim_start_matches("debugger.")
+    );
+    let project = project().settings(&settings);
+    let mut rt = window(&project);
+    caret(&mut rt, 2);
+    run(&mut rt, plugin::TOGGLE, &[]);
+    let opened = rt.state.project.as_ref().unwrap();
+    opened.debugger.breakpoints.lock().turn(1, Turned::On);
+    let wanted = super::wanted(&opened.debugger, &opened.settings);
+    assert_eq!(wanted.errors, webcyclone_core::debugger::Errors::Uncaught);
+    assert_eq!(wanted.error_names, ["TypeError"]);
+    assert_eq!(wanted.skipped.len(), 1);
+    assert!(!wanted.breakpoints[0].is_on);
+    assert_eq!(
+        wanted.breakpoints[0].file,
+        opened.debugger.root().join("a.js")
+    );
+}

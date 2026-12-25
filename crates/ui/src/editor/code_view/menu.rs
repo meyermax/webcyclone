@@ -44,6 +44,8 @@ pub enum Act {
     Documentation(documentation::Button),
     /// What an item of the window Hierarchy does.
     Hierarchy(hierarchy::Button),
+    /// What an item about a breakpoint does (R8).
+    Debugger(crate::debugger::Button),
     /// Inspect Code looks through a scope with this name (U50).
     Inspect(String),
     /// What an item of the menu of the button of a tool window does.
@@ -188,6 +190,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
+        Some(Act::Debugger(button)) => crate::debugger::press(s, button),
         Some(Act::Inspect(name)) => inspection::scope(s, &name),
         Some(Act::ToolWindow(press)) => moving::press(s, press, tx),
         None => {}

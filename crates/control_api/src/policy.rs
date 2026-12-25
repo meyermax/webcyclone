@@ -178,6 +178,8 @@ const RUN_IT_YOURSELF: &str =
 const BROWSER: &str = "opens a page in the browser of the person";
 const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
+const BREAKPOINTS: &str = "changes the breakpoints of the person";
+const DEBUGS: &str = "works with the program that the person debugs";
 const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
@@ -649,6 +651,25 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The breakpoints of the person and the program that they debug (docs/decisions/0203).
+    asks("debugger.toggle-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-temporary-breakpoint", BREAKPOINTS, ASK),
+    asks("debugger.toggle-breakpoint-enabled", BREAKPOINTS, ASK),
+    asks("debugger.add-conditional-breakpoint", TYPE, ASK),
+    asks("debugger.add-logging-breakpoint", TYPE, ASK),
+    asks("debugger.mute-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-all-breakpoints", BREAKPOINTS, ASK),
+    asks("debugger.remove-breakpoints-in-file", BREAKPOINTS, ASK),
+    asks("debugger.set-condition", BREAKPOINTS, ASK),
+    asks("debugger.set-expression", BREAKPOINTS, ASK),
+    asks("debugger.debug-file", DEBUGS, RUN_IT_YOURSELF),
+    asks("debugger.stop", DEBUGS, ASK),
+    asks("debugger.resume", DEBUGS, ASK),
+    asks("debugger.pause", DEBUGS, ASK),
+    asks("debugger.step-over", DEBUGS, ASK),
+    asks("debugger.step-into", DEBUGS, ASK),
+    asks("debugger.step-out", DEBUGS, ASK),
+    asks("debugger.run-to-cursor", DEBUGS, ASK),
     // The scratch files of the person (docs/decisions/0193).
     asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
     asks(

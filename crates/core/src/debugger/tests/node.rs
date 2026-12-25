@@ -8,7 +8,7 @@ use std::{
 
 use futures_lite::future::block_on;
 
-use super::{session::wait_for, *};
+use super::{super::testing::wait_for, *};
 
 struct Run {
     place: tempfile::TempDir,

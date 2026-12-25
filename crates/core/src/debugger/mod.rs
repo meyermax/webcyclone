@@ -15,6 +15,8 @@ pub mod process;
 pub mod session;
 pub mod socket;
 pub mod source_map;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod values;
 
 #[cfg(test)]
