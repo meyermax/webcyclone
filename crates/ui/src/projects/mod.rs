@@ -37,6 +37,7 @@ use crate::{
     bell::Bell,
     editor::visits::Visit,
     jobs::{self, Jobs, MainThread},
+    palettes::actions,
     program::{Program as Behind, Starting},
     project::{Project, Shared, Startup},
     shell::recent::RecentFile,
@@ -359,6 +360,8 @@ struct Set {
     /// The projects the person opened, the last one first.
     recent: Vec<PathBuf>,
     recent_problem: Option<String>,
+    /// The commands the person ran from the lists of actions, the last one first (U16).
+    actions: Vec<String>,
     /// How many times the file of the recent projects was asked and did not answer yet.
     recent_asked: usize,
     recent_was_told: bool,
@@ -437,6 +440,7 @@ impl Set {
                 .cloned()
                 .collect(),
             open: roots,
+            actions: self.actions.clone(),
         }
     }
 
@@ -670,6 +674,12 @@ impl Program {
             set.owner = owner;
             set.keeps_file = keeps_file;
             set.closed = saved.projects.clone();
+            // The person may have run one while the file was read.
+            let ran = std::mem::take(&mut set.actions);
+            set.actions = saved.actions;
+            for command in ran.iter().rev() {
+                actions::put_first(&mut set.actions, command);
+            }
             set.untold = untold;
         }
         let opens = session::to_open(
@@ -1127,6 +1137,16 @@ impl Program {
     pub fn recent(&self) -> (Vec<PathBuf>, Option<String>) {
         let set = self.0.set.borrow();
         (set.recent.clone(), set.recent_problem.clone())
+    }
+
+    /// The commands the person ran from the lists of actions, the last one first.
+    pub(crate) fn actions(&self) -> Vec<String> {
+        self.0.set.borrow().actions.clone()
+    }
+
+    /// The person ran a command from a list.
+    pub(crate) fn ran_action(&self, command: &str) {
+        actions::put_first(&mut self.0.set.borrow_mut().actions, command);
     }
 
     /// The title of the window of a project.

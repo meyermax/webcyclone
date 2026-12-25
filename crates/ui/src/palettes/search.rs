@@ -25,8 +25,11 @@ use webcyclone_core::{
 };
 
 use super::{
-    Kind, Palette, Row, Target, calculator, filter::Filter, find_actions, groups, recent, refresh,
-    text_options,
+    Kind, Palette, Row, Target,
+    actions::{self, Known},
+    calculator,
+    filter::Filter,
+    groups, recent, refresh, text_options,
 };
 use crate::{
     bell::{Bell, Inbox, forward},
@@ -540,6 +543,7 @@ pub fn rows(
     tab: Tab,
     query: &str,
     filter: &Filter,
+    known: &Known,
 ) -> Vec<Row> {
     let is_taken = |row: &Row| filter.takes(tab, path_of(&row.target).as_deref(), project);
     let has_recent = match tab {
@@ -556,8 +560,8 @@ pub fn rows(
         }
         return rows;
     }
-    let actions = match tab.shows_actions() {
-        true => find_actions(query, project, &palette.context),
+    let own = match tab.shows_actions() {
+        true => actions::rows(query, project, &palette.context, known),
         false => Vec::new(),
     };
     let empty = Found::default();
@@ -576,7 +580,7 @@ pub fn rows(
             Tab::Symbols if tab == Tab::All => symbols(false).collect(),
             Tab::Actions => {
                 let found = results(SearchKind::Actions);
-                actions.iter().cloned().chain(found).collect()
+                own.iter().cloned().chain(found).collect()
             }
             shown => results(shown.kinds()[0]).collect(),
         }
@@ -599,6 +603,8 @@ pub fn rows(
     ];
     for group in groups.into_iter().filter(|group| filter.has(*group)) {
         let mut shown = palette.groups.cut(group, of(group));
+        // The parts of the actions have no headings among the other groups.
+        shown.iter_mut().for_each(|row| row.group = None);
         if let Some(first) = shown.first_mut() {
             first.group = Some(group.title());
         }

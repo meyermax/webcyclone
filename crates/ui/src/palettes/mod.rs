@@ -32,9 +32,11 @@ use crate::{
     navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
+    settings_window,
     window::{Done, Scene, State},
 };
 
+pub(crate) mod actions;
 mod calculator;
 pub mod double_tap;
 pub mod extras;
@@ -89,6 +91,8 @@ pub struct Palettes {
     pub filter: filter::Filter,
     /// The code under the list of Search Everywhere.
     code: extras::Code,
+    /// The actions the person ran, in a window without a program behind it.
+    ran: Vec<String>,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
@@ -342,6 +346,8 @@ pub enum Target {
     Group(String),
     /// Turns a setting, or shows it in its window (NV-66).
     Setting(String),
+    /// Shows a page of the window of the settings (U16).
+    Page(settings_window::Page),
 }
 
 impl Row {
@@ -817,6 +823,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 /// The rows of the palette for its query anew. `fresh`: the query changed, so the first row that can be chosen is
 /// highlighted; else the same row as before stays highlighted.
 pub fn refresh(s: &mut State, fresh: bool) {
+    let known = actions::Known::of(s);
     let Some(project) = s.project.as_ref() else {
         return;
     };
@@ -835,7 +842,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
     // The row to highlight, for a list that has one of its own.
     let mut wanted = None;
     let rows = match palette.kind {
-        Kind::FindAction => find_actions(&query, project, &palette.context),
+        Kind::FindAction => actions::rows(&query, project, &palette.context, &known),
         Kind::Everywhere(tab) => {
             // `/` asks for a group of commands, and nothing else is looked for.
             let commands = (tab == Tab::All)
@@ -856,7 +863,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
                         };
                         search::start(palette, project, bell, tab, &query, &options, filter);
                     }
-                    search::rows(palette, project, tab, &query, filter)
+                    search::rows(palette, project, tab, &query, filter, &known)
                 }
             }
         }
@@ -1104,6 +1111,10 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if keymap_key(s, event, &context, tx) {
         return true;
     }
+    let is_alone = event.mods.alt && !(event.mods.cmd || event.mods.ctrl || event.mods.shift);
+    if event.key == Key::Enter && is_alone && actions::give_keys(s, tx) {
+        return true;
+    }
     let Some(palette) = s.palettes.open.as_mut() else {
         return false;
     };
@@ -1257,6 +1268,7 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         Target::More(group) => return groups::show_all(s, *group, index, tx),
         Target::Group(group) => return slash::choose_group(s, group),
         Target::Setting(key) => return slash::choose_setting(s, key, tx),
+        Target::Page(page) => return settings_window::open_at(s, page.clone(), tx),
         Target::Copy(text) => {
             tx.copy(text.clone());
             return close(s, tx);
@@ -1293,9 +1305,18 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         | Target::More(_)
         | Target::Copy(_)
         | Target::Group(_)
-        | Target::Setting(_) => None,
+        | Target::Setting(_)
+        | Target::Page(_) => None,
     };
     if let Some(action) = action {
+        if matches!(row.target, Target::Action(_)) {
+            actions::remember(s, &action);
+        }
+        // What it turned is seen in the list, which stays.
+        if row.decor.is_on.is_some() {
+            run_bound(s, &action, &context, tx);
+            return;
+        }
         // Where the focus was, the action runs; a palette it opens gives the focus back there too.
         let closed = s.palettes.open.take();
         run_bound(s, &action, &context, tx);
@@ -1341,7 +1362,8 @@ fn open_target(s: &mut State, target: &Target, tx: &mut Tx) {
         | Target::More(_)
         | Target::Copy(_)
         | Target::Group(_)
-        | Target::Setting(_) => Ok(()),
+        | Target::Setting(_)
+        | Target::Page(_) => Ok(()),
     };
     match opened {
         Ok(()) => close(s, tx),

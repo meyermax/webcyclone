@@ -119,6 +119,20 @@ fn marks(s: &State, now: [bool; 5]) -> HashMap<&'static str, bool> {
     marks
 }
 
+/// The commands that turn something the person goes on to work with, and whether it is on: not the modes, which change the
+/// whole window.
+pub(crate) fn of_commands(s: &State) -> HashMap<&'static str, bool> {
+    let mut marks = marks(s, now(s));
+    for mode in [
+        view_modes::PRESENTATION,
+        view_modes::DISTRACTION_FREE,
+        view_modes::ZEN,
+    ] {
+        marks.remove(mode);
+    }
+    marks
+}
+
 /// Gives the system the menu of this window when it is not the one it has.
 pub(in crate::projects) fn follow(s: &mut State, program: &Program, tx: &Tx) {
     let is_new = hear(s);

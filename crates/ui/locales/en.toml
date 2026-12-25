@@ -442,6 +442,11 @@ cancel = "Cancel"
 [find_action]
 placeholder = "Type the name of an action"
 nothing = "There is no such action"
+# U16, docs/decisions/0191: the headings before anything is typed, what a command of a tool window is, the line below.
+recent = "Recent"
+all = "All Actions"
+tool_window = "Tool Window"
+assign_keys = "%{keys} assigns keys to the action"
 
 [search_everywhere]
 outside = "Non-Project Items"

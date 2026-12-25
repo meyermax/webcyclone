@@ -192,7 +192,7 @@ where
 }
 
 /// What the system calls a menu; Rune finds the ones that are there by it.
-fn id_of(place: Place) -> &'static str {
+pub(super) fn id_of(place: Place) -> &'static str {
     match place {
         Place::Application => "Application",
         Place::File => "File",

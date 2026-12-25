@@ -6,7 +6,7 @@ use std::borrow::Cow;
 
 use rust_i18n::t;
 
-use super::{Act, Place};
+use super::{super::native, Act, Place};
 
 /// A title of the menu itself, in the language of the program.
 pub type Title = fn() -> Cow<'static, str>;
@@ -462,4 +462,28 @@ pub fn commands() -> Vec<&'static str> {
         add(entries, &mut all);
     }
     all
+}
+
+/// Where a command is in the menus, as a person reads it: `Edit > Find`. `None`: in none of them, or right in the menu of
+/// the application.
+pub(crate) fn place_of(command: &str) -> Option<String> {
+    MENUS.iter().find_map(|(place, entries)| {
+        let within = way(entries, command)?;
+        let menu = (*place != Place::Application).then(|| native::id_of(*place).to_owned());
+        let titles: Vec<String> = menu.into_iter().chain(within).collect();
+        (!titles.is_empty()).then(|| titles.join(" > "))
+    })
+}
+
+/// The titles of the menus inside of `entries` that lead to a command.
+fn way(entries: &[Entry], command: &str) -> Option<Vec<String>> {
+    entries.iter().find_map(|entry| match entry {
+        Do(id) | Named(id, _) => (*id == command).then(Vec::new),
+        Under(title, entries) => {
+            let mut inside = way(entries, command)?;
+            inside.insert(0, title().into_owned());
+            Some(inside)
+        }
+        Line | OfWindow(_) | ToolWindows | RecentProjects => None,
+    })
 }

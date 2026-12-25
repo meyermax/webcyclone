@@ -264,6 +264,7 @@ mod tests {
             open: vec!["/work/a".into(), "/work/b".into()],
             active: Some("/work/b".into()),
             projects: Vec::new(),
+            ..Saved::default()
         };
         let roots = looking.take(Looked::Set(Read::Saved(saved), file::Owner::Mine(None)));
         assert_eq!(roots, [(0, "/work/a".into()), (1, "/work/b".into())]);

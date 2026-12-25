@@ -29,6 +29,8 @@ use crate::{
     window::State,
 };
 
+mod actions;
+
 /// What the commands of the test plugin were called with, in order: `run test.one`.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<String>>>);

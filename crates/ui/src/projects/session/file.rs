@@ -5,6 +5,7 @@
 //! version = 1
 //! open = ["/work/a", "/work/b"]
 //! active = "/work/b"
+//! actions = ["editor.reload-from-disk"]
 //!
 //! [[project]]
 //! root = "/work/a"
@@ -56,6 +57,7 @@ use crate::{
         },
         splits::layout::{Axis, Kept},
     },
+    palettes::actions::KEPT,
     shell::places::{KNOWN_WINDOWS, PlaceState},
     tool_windows::{KEPT_NODES, KeptTree},
 };
@@ -85,6 +87,9 @@ pub(crate) const FILE_TYPES: usize = 200;
 /// How deep the splits in splits are that are remembered: deeper ones are read and written as if there were none.
 pub(crate) const DEPTH: usize = 16;
 
+/// A longer one is no id of a command.
+const LONGEST_COMMAND: usize = 200;
+
 const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
 itself; it holds no text of the documents.\n";
 
@@ -97,6 +102,8 @@ pub(crate) struct Saved {
     pub active: Option<PathBuf>,
     /// How the projects were left, the open ones and the closed ones, the most recent first; one for a root.
     pub projects: Vec<ProjectState>,
+    /// The commands the person ran from the lists of actions, the last one first (U16, docs/decisions/0191).
+    pub actions: Vec<String>,
 }
 
 /// How a project was left.
@@ -287,7 +294,21 @@ pub(crate) fn parse(text: &str) -> Read {
         open,
         active: table.get("active").and_then(absolute),
         projects,
+        actions: actions(table.get("actions")),
     })
+}
+
+/// The commands of a list, each of them once.
+fn actions(value: Option<&Value>) -> Vec<String> {
+    let list = value.and_then(Value::as_array).map(Vec::as_slice);
+    let mut actions: Vec<String> = Vec::new();
+    for command in list.unwrap_or_default().iter().filter_map(Value::as_str) {
+        let is_known = actions.iter().any(|known| known == command);
+        if actions.len() < KEPT && !is_known && command.len() <= LONGEST_COMMAND {
+            actions.push(command.to_owned());
+        }
+    }
+    actions
 }
 
 /// Whether this process keeps the set (docs/decisions/0044).
@@ -389,6 +410,10 @@ fn whole_text(saved: &Saved) -> String {
     table.insert("open".into(), Value::Array(open.collect()));
     if let Some(active) = saved.active.as_deref().and_then(path_value) {
         table.insert("active".into(), active);
+    }
+    if !saved.actions.is_empty() {
+        let actions = saved.actions.iter().cloned().map(Value::String);
+        table.insert("actions".into(), Value::Array(actions.collect()));
     }
     let projects = saved.projects.iter().take(REMEMBERED);
     let projects = projects.filter_map(|state| project_table(state).map(Value::Table));
@@ -1054,6 +1079,7 @@ mod tests {
             open: vec![with(0).root, with(1).root],
             active: None,
             projects: (0..REMEMBERED).map(with).collect(),
+            ..Saved::default()
         };
         assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
         let Read::Saved(read) = parse(&text(&saved)) else {
@@ -1110,6 +1136,7 @@ mod tests {
             open: projects.iter().map(|state| state.root.clone()).collect(),
             active: None,
             projects,
+            ..Saved::default()
         };
         assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
         assert!(text(&saved).len() as u64 <= LARGEST);
@@ -1278,6 +1305,7 @@ mod tests {
             open: vec!["/work/a".into(), "/work/b".into()],
             active: Some("/work/b".into()),
             projects: vec![state("/work/a"), ProjectState::new("/work/b".into())],
+            ..Saved::default()
         };
         let text = text(&saved);
         assert_eq!(parse(&text), Read::Saved(saved), "{text}");
@@ -1351,6 +1379,7 @@ mod tests {
                     open: Vec::new(),
                     active: None,
                     projects: projects.collect(),
+                    ..Saved::default()
                 })
             })
             .collect();
@@ -1400,6 +1429,7 @@ mod tests {
             open: many.iter().map(|state| state.root.clone()).collect(),
             active: None,
             projects: many,
+            ..Saved::default()
         };
         let Read::Saved(read) = parse(&text(&saved)) else {
             panic!("read");
@@ -1433,6 +1463,7 @@ mod tests {
             open: (0..3).map(|n| project(n).root).collect(),
             active: Some(project(0).root),
             projects: (0..REMEMBERED).map(project).collect(),
+            ..Saved::default()
         };
         let text = text(&saved);
         assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
@@ -1462,6 +1493,7 @@ mod tests {
             open: (0..REMEMBERED).map(|n| project(n).root).collect(),
             active: Some(project(0).root),
             projects: (0..REMEMBERED).map(project).collect(),
+            ..Saved::default()
         };
         let text = super::text(&open);
         assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
@@ -1490,5 +1522,24 @@ mod tests {
             matches!(own(&file), Owner::Mine(Some(_))),
             "a lock that is let go does not count"
         );
+    }
+
+    /// U16: the last actions are read as they were written, without the same one twice, and not more than are kept.
+    #[test]
+    fn u16_rel3_the_last_actions_are_read() {
+        let saved = Saved {
+            actions: vec!["editor.reload-from-disk".into(), "git.commit".into()],
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&saved)), Read::Saved(saved));
+        let of = |actions: &str| match parse(&format!("version = 1\nactions = {actions}")) {
+            Read::Saved(saved) => saved.actions,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(of("[\"a.b\", 3, \"a.b\", \"c.d\"]"), ["a.b", "c.d"]);
+        assert!(of("\"a.b\"").is_empty());
+        assert!(of(&format!("[\"{}\"]", "a".repeat(LONGEST_COMMAND + 1))).is_empty());
+        let many: Vec<String> = (0..KEPT + 5).map(|at| format!("\"a.b{at}\"")).collect();
+        assert_eq!(of(&format!("[{}]", many.join(", "))).len(), KEPT);
     }
 }
