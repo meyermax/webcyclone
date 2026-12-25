@@ -343,6 +343,12 @@ mod tests {
         );
         assert_eq!(whole.take_marks(), []);
 
+        // One that was taken back leaves nothing to the next one.
+        let mut again = OutputFilter::default();
+        again.filter(b"\x1b]133;C;cmdline_url=ls\x18\x1b]133;A\x07");
+        let texts = again.take_marks().into_iter().map(|mark| mark.text);
+        assert_eq!(texts.collect::<Vec<_>>(), [b"A".to_vec()]);
+
         // Byte by byte: a mark ends in the part of its last byte.
         let mut cut = OutputFilter::default();
         let mut found = Vec::new();

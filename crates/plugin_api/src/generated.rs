@@ -1795,6 +1795,9 @@ pub mod menus {
         /// The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting
         /// that does not exist gives no mark.
         pub setting: Option<String>,
+        /// The item is one of several to choose from: it has the mark while the setting, which is a text, is this value, and
+        /// the command sets it.
+        pub value: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2397,6 +2400,14 @@ pub mod project {
         pub symbolic_link: bool,
     }
 
+    /// When an entry of a directory was changed.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EntryTime {
+        pub name: String,
+        /// Milliseconds since the beginning of 1970, UTC. For a symbolic link it is the time of what the link points to.
+        pub modified: u64,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum ChangeKind {
         /// For a directory its contents are new too.
@@ -2440,6 +2451,13 @@ pub mod project {
             &self,
             path: String,
         ) -> crate::BoxFuture<'_, Result<Vec<DirectoryEntry>, super::errors::ApiError>>;
+        /// When the entries of a directory were changed, in no particular order: a question of its own, since the disk is asked
+        /// about each entry. An entry whose time the disk does not tell is left out. The path and the permission are the ones of
+        /// `read-directory`. Added in 0.4.2.
+        fn read_times(
+            &self,
+            path: String,
+        ) -> crate::BoxFuture<'_, Result<Vec<EntryTime>, super::errors::ApiError>>;
         /// Whether the user said that the project is trusted. A plugin runs nothing that the project
         /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
         /// all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
