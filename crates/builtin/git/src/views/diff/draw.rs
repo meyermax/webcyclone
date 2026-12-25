@@ -407,6 +407,9 @@ fn side_header(
         .gap(6.)
         .center_y()
         .clip_x();
+    if let Some(about) = &side.about {
+        header = header.help(given.message(about));
+    }
     if is_new && let Some(check) = core.file_check() {
         header = header.child(file_flag(core, given, check, look));
     }

@@ -413,6 +413,8 @@ index = "Index"
 working = "Working Tree"
 commit = "Commit %{revision}"
 parent = "Parent of %{revision}"
+# Under the pointer.
+about = "%{revision}\n%{author}, %{date}\n\n%{message}"
 file = "%{name}"
 no-file = "No file"
 text = "%{title}"

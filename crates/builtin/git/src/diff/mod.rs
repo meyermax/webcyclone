@@ -66,6 +66,8 @@ pub struct Side {
     /// What the user reads about this side, `HEAD 1a2b3c4` or `Working Tree`: a text of the resources of the
     /// plugin (QA-4) with the revision as data.
     pub label: Message,
+    /// Whose the revision is, when and why, under the pointer (GT-142); nothing for a side that is no commit.
+    pub about: Option<Message>,
     pub content: Content,
 }
 
@@ -74,6 +76,7 @@ impl Side {
         Self {
             path: path.into(),
             label,
+            about: None,
             content,
         }
     }

@@ -489,3 +489,33 @@ fn ui28_the_lists_of_the_differences_and_jump_to_source() {
         "not in the working tree"
     );
 }
+
+/// GT-142: a side that is a commit says whose it is, when it was made and its whole message; the parent of a commit is
+/// another commit; the index and the working file say nothing.
+#[test]
+fn g48_gt142_a_side_says_whose_commit_it_is() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("about");
+    write(&root.join("a.txt"), "one\n2\nthree\n");
+    fixture.git(&root, &["commit", "-qam", "Second\n\nWith the reason."]);
+    let head = fixture.git(&root, &["rev-parse", "HEAD"]);
+    let parent = fixture.git(&root, &["rev-parse", "HEAD^"]);
+    let running = start(&root, Start::default());
+    running.settled();
+    running.host.documents.add_file("a.txt", "one\n2\nthree\n");
+    let sides = read(&running, &DiffKey::in_commit(&head, "a.txt", None)).unwrap();
+    let said = |side: &diff::Side, name: &str| {
+        let about = side.about.as_ref().expect("a commit");
+        let mut arguments = about.arguments.iter();
+        let argument = arguments.find(|argument| argument.name == name);
+        argument.unwrap().value.clone()
+    };
+    assert_eq!(said(&sides.new, "revision"), head);
+    assert_eq!(said(&sides.old, "revision"), parent);
+    assert_eq!(said(&sides.new, "message"), "Second\n\nWith the reason.");
+    assert!(!said(&sides.new, "author").is_empty());
+    assert_eq!(said(&sides.new, "date").len(), "2026-12-25 12:00".len());
+    let working = read(&running, &DiffKey::working("a.txt")).unwrap();
+    assert_eq!(said(&working.old, "revision"), head);
+    assert_eq!(working.new.about, None);
+}

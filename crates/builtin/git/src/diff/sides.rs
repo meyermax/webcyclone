@@ -152,6 +152,8 @@ struct Read2 {
     old_path: String,
     old_label: Message,
     new_label: Option<Message>,
+    old_about: Option<Message>,
+    new_about: Option<Message>,
     /// Not in HEAD and not in the index.
     untracked: bool,
 }
@@ -203,7 +205,8 @@ impl Git {
             Ok(Err(error)) => return Err(Problem::Unreadable(error.0)),
             Err(worker::Gone) => return Err(Problem::Unreadable("reading git panicked".into())),
         };
-        let old = side(&read.old_path, read.old_label, read.old)?;
+        let mut old = side(&read.old_path, read.old_label, read.old)?;
+        old.about = read.old_about;
         let (new, version, language) = match (working, read.new, read.new_label) {
             (Some((content, version, language)), _, _) => {
                 let label = Message::new("diff.side.working");
@@ -211,7 +214,9 @@ impl Git {
             }
             (None, Some(found), Some(label)) => {
                 let language = self.host.documents.language_of(path.clone());
-                (side(&path, label, found)?, None, language)
+                let mut new = side(&path, label, found)?;
+                new.about = read.new_about;
+                (new, None, language)
             }
             (None, _, _) => return Err(Problem::Unreadable("no new side".into())),
         };
@@ -364,6 +369,8 @@ fn read_revisions(opened: &Opened, key: &DiffKey, path: &str, old_path: &str) ->
     Ok(Read2 {
         old,
         new,
+        old_about: about(&repository, &key.old),
+        new_about: about(&repository, &key.new),
         old_label: label(&repository, &key.old),
         new_label: (!key.is_working()).then(|| label(&repository, &key.new)),
         old_path,
@@ -491,6 +498,31 @@ fn label(repository: &gix::Repository, revision: &Revision) -> Message {
         Revision::Commit(id) => Message::new("diff.side.commit").with("revision", short(id)),
         Revision::ParentOf(id) => Message::new("diff.side.parent").with("revision", short(id)),
     }
+}
+
+/// The commit of a side, as a person reads it: the whole id, the author, the date and the message.
+fn about(repository: &gix::Repository, revision: &Revision) -> Option<Message> {
+    let id = match revision {
+        Revision::Head => repository.head_id().ok()?.detach(),
+        Revision::Commit(id) => commit_of(repository, id)?.id,
+        Revision::ParentOf(id) => {
+            let parent = commit_of(repository, id)?.parent_ids().next()?;
+            parent.detach()
+        }
+        Revision::Index | Revision::WorkingTree | Revision::File | Revision::Text => return None,
+    };
+    let commit = repository.find_commit(id).ok()?;
+    let decoded = commit.decode().ok()?;
+    let author = repository.open_mailmap().resolve(decoded.author().ok()?);
+    let time = jiff::Timestamp::from_second(author.time.seconds).ok()?;
+    let time = jiff::tz::TimeZone::system().to_datetime(time);
+    let message = decoded.message.to_str_lossy().trim().to_owned();
+    let message = Message::new("diff.side.about")
+        .with("revision", id.to_string())
+        .with("author", author.name.to_str_lossy().trim())
+        .with("date", time.strftime("%Y-%m-%d %H:%M").to_string())
+        .with("message", message);
+    Some(message)
 }
 
 /// The bytes of a text as the core has a document: without a byte order mark, UTF-16 as UTF-8, `\n` for
