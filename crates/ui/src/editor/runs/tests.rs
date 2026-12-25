@@ -1,0 +1,277 @@
+//! What a person runs, in the window (R1, R2, R16, R17, docs/decisions/0201), with a terminal and programs that the tests play.
+
+use std::{fs, path::Path};
+
+use rune::Runtime;
+use webcyclone_core::{
+    api::{commands::Argument, storage::Store},
+    run_configurations::{Configuration, Kind, Step, kept::FOLDER},
+};
+
+use super::{launch::Phase, plugin};
+use crate::{
+    editor::{
+        self,
+        test_runs::tests::{plays_at, with_a_terminal},
+    },
+    testing::{TestProject, headless, open_file, press_keys, settle, wait_until},
+    window::{Done, State},
+};
+
+const MANIFEST: &str =
+    "{\n  \"scripts\": {\n    \"build\": \"x\",\n    \"start:dev\": \"y\"\n  }\n}\n";
+
+/// A project whose `npm` and `node` write down what they are asked.
+fn project() -> TestProject {
+    let project = TestProject::new()
+        .file("package.json", MANIFEST)
+        .file("main.js", "1;\n")
+        .with_plugins(with_a_terminal, |_, _| Default::default());
+    for name in ["npm", "node"] {
+        plays_at(&project.root().join("bin").join(name), &[], "exit 0\n");
+    }
+    project
+}
+
+fn window(project: &TestProject, file: &str) -> Runtime<State> {
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    open_file(&mut rt, file);
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    wait_until(&mut rt, "the runs of the last time", |s| {
+        matches!(s.editor.parts.runs.reading, super::Reading::Done)
+    });
+    settle(&mut rt, 2);
+    rt
+}
+
+fn run(rt: &mut Runtime<State>, command: &'static str, args: Vec<Argument>) {
+    rt.update(move |s, tx| {
+        let done = editor::run(s, command, args, tx);
+        assert!(matches!(done, Done::Did(Ok(()))), "{command}");
+    });
+    settle(rt, 2);
+}
+
+fn start(rt: &mut Runtime<State>, name: &str) {
+    run(rt, plugin::START, vec![Argument::new(plugin::NAME, name)]);
+}
+
+fn caret(rt: &mut Runtime<State>, word: &'static str) {
+    rt.update(move |s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        let at = tab.snapshot.find(word).unwrap();
+        tab.select(at, at);
+        editor::take_focus(&mut s.editor);
+        s.editor.touched();
+    });
+    settle(rt, 2);
+}
+
+/// The starts so far: the name of the run and how it goes.
+fn launches(s: &State) -> Vec<(String, Phase)> {
+    let launches = s.project.as_ref().unwrap().runs.launches.lock();
+    let all = launches.all().iter();
+    all.map(|it| (it.name.clone(), it.phase)).collect()
+}
+
+/// Waits until `count` runs were started and all of them are over.
+fn until_over(rt: &mut Runtime<State>, count: usize) {
+    wait_until(rt, "the end of the runs", move |s| {
+        let all = launches(s);
+        let over = all.iter().filter(|(_, it)| matches!(it, Phase::Over(_)));
+        all.len() == count && over.count() == count
+    });
+    settle(rt, 2);
+}
+
+/// What a program of the project was asked, a line for each time.
+fn asked(directory: &Path) -> Vec<String> {
+    let log = fs::read_to_string(directory.join("arguments.log")).unwrap_or_default();
+    log.lines().map(str::to_owned).collect()
+}
+
+fn names(s: &State) -> Vec<String> {
+    let runs = s.project.as_ref().unwrap().runs.runs.lock();
+    runs.list.all.iter().map(|it| it.name.clone()).collect()
+}
+
+fn selected(s: &State) -> Option<String> {
+    let runs = s.project.as_ref().unwrap().runs.runs.lock();
+    runs.list.selected.clone()
+}
+
+fn add(rt: &mut Runtime<State>, runs: Vec<Configuration>) {
+    rt.update(|s, _| {
+        let parts = &s.project.as_ref().unwrap().runs;
+        parts.runs.change(|list| list.all.extend(runs));
+    });
+    settle(rt, 2);
+}
+
+fn command(name: &str, line: &str) -> Configuration {
+    Configuration::new(name, Kind::Command { line: line.into() })
+}
+
+/// RN-02, RN-04, RN-05: the script at the caret runs with its keys and is the selected run then, which Ctrl+R runs again; with
+/// none selected Ctrl+R runs the file in front, which is no run of the list.
+#[test]
+fn r2_rn05_the_code_at_the_caret_runs() {
+    let project = project();
+    let mut rt = window(&project, "package.json");
+    caret(&mut rt, "start:dev");
+    press_keys(&mut rt, "ctrl-shift-r");
+    until_over(&mut rt, 1);
+    assert_eq!(
+        launches(&rt.state),
+        [("start:dev".to_owned(), Phase::Over(Some(0)))]
+    );
+    assert_eq!(names(&rt.state), ["start:dev"]);
+    press_keys(&mut rt, "ctrl-r");
+    until_over(&mut rt, 2);
+    assert_eq!(asked(project.root()), ["run start:dev", "run start:dev"]);
+
+    rt.update(|s, _| {
+        let parts = &s.project.as_ref().unwrap().runs;
+        parts.runs.change(|list| list.selected = None);
+    });
+    open_file(&mut rt, "main.js");
+    press_keys(&mut rt, "ctrl-r");
+    until_over(&mut rt, 3);
+    assert!(asked(project.root())[2].ends_with("/main.js"));
+    assert_eq!(names(&rt.state), ["start:dev"]);
+    assert_eq!(selected(&rt.state), None);
+}
+
+/// RN-06, RN-29: a run that is started again ends the one that goes on, another one runs beside it; Stop ends the last one.
+#[test]
+fn r1_rn06_a_run_is_stopped() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    add(
+        &mut rt,
+        vec![
+            command("long", "exec sleep 60"),
+            command("other", "exec sleep 61"),
+        ],
+    );
+    let phases = |s: &State| -> Vec<bool> {
+        let all = launches(s).into_iter();
+        all.map(|(_, phase)| phase == Phase::Running).collect()
+    };
+    start(&mut rt, "long");
+    wait_until(&mut rt, "the first one", |s| phases(s) == [true]);
+    start(&mut rt, "long");
+    wait_until(&mut rt, "the second one", |s| phases(s) == [false, true]);
+    start(&mut rt, "other");
+    wait_until(&mut rt, "both", |s| phases(s) == [false, true, true]);
+    press_keys(&mut rt, "cmd-f2");
+    wait_until(&mut rt, "the end", |s| phases(s) == [false, true, false]);
+    press_keys(&mut rt, "cmd-f2");
+    until_over(&mut rt, 3);
+    let stopped = {
+        let launches = rt.state.project.as_ref().unwrap().runs.launches.lock();
+        launches.all().iter().all(|it| it.is_stopped)
+    };
+    assert!(stopped);
+}
+
+/// RN-16, RN-17: the steps come first, one after another, and a step that fails keeps the run from starting; a compound starts
+/// its runs side by side.
+#[test]
+fn r17_rn16_rn17_the_steps_and_the_compound() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    let step = |name: &str| Step::Run(name.to_owned());
+    let script = Step::Script {
+        package: String::new(),
+        script: "build".into(),
+    };
+    add(
+        &mut rt,
+        vec![
+            command("one", "echo one >> order"),
+            command("bad", "exit 3"),
+            Configuration {
+                before: vec![step("one"), script],
+                ..command("two", "echo two >> order")
+            },
+            Configuration {
+                before: vec![step("bad")],
+                ..command("never", "echo never >> order")
+            },
+            Configuration::new(
+                "both",
+                Kind::Compound {
+                    runs: vec!["one".into(), "two".into()],
+                },
+            ),
+        ],
+    );
+    start(&mut rt, "two");
+    until_over(&mut rt, 3);
+    let order = || fs::read_to_string(project.root().join("order")).unwrap();
+    assert_eq!(order(), "one\ntwo\n");
+    assert_eq!(asked(project.root()), ["run build"]);
+    start(&mut rt, "never");
+    until_over(&mut rt, 5);
+    assert_eq!(order(), "one\ntwo\n");
+    let last = launches(&rt.state).pop().unwrap();
+    assert_eq!(last, ("bad".to_owned(), Phase::Over(Some(3))));
+    start(&mut rt, "both");
+    until_over(&mut rt, 9);
+    assert_eq!(order().matches("two").count(), 2);
+}
+
+/// RN-07, RN-14: the runs are there the next time; a shared one is a file of the project, and what somebody else writes there
+/// comes into the list.
+#[test]
+fn r16_rn14_the_runs_are_there_the_next_time() {
+    let project = project();
+    let file = project.root().join(FOLDER).join("shared.toml");
+    {
+        let mut rt = window(&project, "main.js");
+        let shared = Configuration {
+            is_shared: true,
+            ..command("shared", "ls")
+        };
+        add(&mut rt, vec![command("own", "pwd"), shared]);
+        rt.update(|s, _| {
+            let parts = &s.project.as_ref().unwrap().runs;
+            parts.runs.change(|list| list.selected = Some("own".into()));
+        });
+        let there = file.clone();
+        wait_until(&mut rt, "the file", move |_| there.is_file());
+        settle(&mut rt, 5);
+        let storage = rt.state.project.as_ref().unwrap().runs.host.storage.clone();
+        wait_until(&mut rt, "the runs are kept", |_| {
+            let kept = storage.get(Store::Project, super::kept::KEY.into());
+            matches!(kept, Ok(Some(text)) if text.contains("selected"))
+        });
+        let closing = rt.state.project.as_ref().unwrap().close();
+        futures_lite::future::block_on(closing);
+    }
+    let mut rt = window(&project, "main.js");
+    assert_eq!(names(&rt.state), ["own", "shared"]);
+    assert_eq!(selected(&rt.state).as_deref(), Some("own"));
+
+    let new = project.root().join(FOLDER).join("new.toml");
+    fs::write(&new, "name = \"new\"\nkind = \"npm\"\nscript = \"build\"\n").unwrap();
+    fs::remove_file(&file).unwrap();
+    let watcher = &rt.state.project.as_ref().unwrap().watcher;
+    watcher.saw(&new, true);
+    watcher.saw(&file, true);
+    wait_until(&mut rt, "the new run", |s| names(s) == ["own", "new"]);
+}
+
+/// SEC-2: in a project that is not trusted nothing runs.
+#[test]
+fn r1_sec2_an_untrusted_project_runs_nothing() {
+    let project = project();
+    let mut rt = window(&project, "package.json");
+    rt.state.project.as_ref().unwrap().trust.set(false);
+    caret(&mut rt, "build");
+    press_keys(&mut rt, "ctrl-shift-r");
+    until_over(&mut rt, 1);
+    assert_eq!(launches(&rt.state)[0].1, Phase::Over(None));
+    assert!(asked(project.root()).is_empty());
+}

@@ -142,6 +142,10 @@ pub mod regexp;
 
 pub mod injected;
 
+// --- The part `runs`.
+
+pub mod runs;
+
 // --- The part `tabs`.
 
 // --- The part `source`.
