@@ -172,9 +172,13 @@ const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
 const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
+const SENDS: &str = "sends commits to the server, where other people see them";
+const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
+const BROWSER: &str = "opens a page in the browser of the person";
+const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
 const LAYOUTS: &str = "changes the layouts of the tool windows the person made";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
@@ -450,6 +454,11 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    clipboard("git.copy-hosting-link"),
+    clipboard("git.log-copy-link"),
+    asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -966,6 +975,20 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // What is pushed other people see (G24, docs/decisions/0199): the person looks at the commits in the window Push Commits
+    // and sends them; an agent shows it with git.push.
+    asks("git.push-now", SENDS, SHOW_THE_PUSH),
+    asks("git.push-commits", SENDS, SHOW_THE_PUSH),
+    asks(
+        "git.commit-and-push",
+        SENDS,
+        "git.commit, then git.push, which shows the window where the person sends the commits",
+    ),
+    asks("git.push-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-rebase", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
+    asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
+    asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(
