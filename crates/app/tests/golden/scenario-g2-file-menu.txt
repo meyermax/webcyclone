@@ -1062,8 +1062,40 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-with-revision",
+                  "name": "Compare with Revision…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.compare-with-branch",
+                  "name": "Compare with Branch or Tag…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.get-from-branch",
+                  "name": "Get from Branch…"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-git.show-history",
                   "name": "Show History"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-current-revision",
+                  "name": "Show Current Revision"
                 },
                 {
                   "actions": [
