@@ -223,7 +223,8 @@ fn threads(s: &State) -> Vec<El> {
 
 /// `main.js (4711)`.
 fn name_of(thread: &ThreadShown) -> String {
-    match thread.key.thread.is_empty() {
+    // Of a program that ran already nobody has said the number.
+    match thread.key.thread.is_empty() && thread.pid != 0 {
         true => format!("{} ({})", thread.name, thread.pid),
         false => thread.name.clone(),
     }
@@ -244,9 +245,16 @@ fn calls(s: &State) -> El {
         .py(2.)
         .scroll(ScrollSpec::default());
     let Some(standing) = own.standing.as_ref().filter(|_| own.stands()) else {
-        let words = match own.is_debugged {
-            true => t!("editor.debugger.program_runs"),
-            false => t!("editor.debugger.nothing_runs"),
+        let runs = s
+            .project
+            .as_ref()
+            .map(|project| project.debugger.runs.all());
+        let mut runs = runs.unwrap_or_default().into_iter();
+        let waits = runs.find_map(|run| run.session.waits_at());
+        let words = match (own.is_debugged, waits) {
+            (true, Some(port)) => t!("editor.debugger.waits_at", port = port),
+            (true, None) => t!("editor.debugger.program_runs"),
+            (false, _) => t!("editor.debugger.nothing_runs"),
         };
         let words = text(words.into_owned())
             .key(NOTHING)

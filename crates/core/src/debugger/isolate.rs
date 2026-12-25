@@ -65,6 +65,17 @@ pub struct Wanted {
     pub skipped: Vec<String>,
 }
 
+/// How a thread is when the debugger comes to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    /// The program runs already, with the files that it has loaded (R12).
+    pub is_attached: bool,
+    /// The stop at its first line is one like others: it waits there for the person (`--inspect-brk`).
+    pub stays: bool,
+    /// Where the root of the project is for the program, when it sees other files, as in a container.
+    pub root: Option<PathBuf>,
+}
+
 /// How the person goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Go {
@@ -184,6 +195,8 @@ struct Script {
 /// What an answer is for.
 enum Asked {
     Nothing,
+    /// The debugger is on.
+    Enabled,
     /// The breakpoint of the person in a script.
     Breakpoint {
         of: u64,
@@ -303,8 +316,7 @@ pub struct Isolate {
     stop: Option<Stop>,
     standing: Option<Standing>,
     stops: u64,
-    /// The first line is a stop like others: the person attached to a program that waits there.
-    stays_at_start: bool,
+    start: Start,
     console: Console,
 }
 
@@ -334,7 +346,7 @@ const ASYNC_DEPTH: u32 = 32;
 
 impl Isolate {
     /// The machine of a thread that waits for the debugger, with the first messages to send.
-    pub fn new(wanted: Wanted, is_a_worker: bool, stays_at_start: bool) -> Self {
+    pub fn new(wanted: Wanted, is_a_worker: bool, start: Start) -> Self {
         let mut isolate = Self {
             wanted,
             next: 0,
@@ -356,11 +368,12 @@ impl Isolate {
             stop: None,
             standing: None,
             stops: 0,
-            stays_at_start,
+            start,
             console: Console::default(),
         };
         isolate.tell("Runtime.enable", json!({}));
-        isolate.tell("Debugger.enable", json!({}));
+        // The answer comes after all the files that the program has loaded.
+        isolate.send("Debugger.enable", json!({}), Asked::Enabled);
         let depth = json!({"maxDepth": ASYNC_DEPTH});
         isolate.tell("Debugger.setAsyncCallStackDepth", depth);
         isolate.tell_the_skipped();
@@ -555,6 +568,10 @@ impl Isolate {
                 Some(error) => Err(text_of(error, "message").unwrap_or_default().to_owned()),
                 None => Ok(message["result"].take()),
             };
+            if let Asked::Enabled = asked {
+                self.look_at_what_is_loaded(files);
+                return Vec::new();
+            }
             return self.answered(asked, answer);
         }
         let params = message["params"].take();
@@ -598,7 +615,7 @@ impl Isolate {
 
     fn answered(&mut self, asked: Asked, answer: Answer) -> Vec<News> {
         match asked {
-            Asked::Nothing => Vec::new(),
+            Asked::Nothing | Asked::Enabled => Vec::new(),
             Asked::Reply(reply) => {
                 let _ = reply.try_send(answer);
                 Vec::new()
@@ -735,7 +752,7 @@ impl Isolate {
         };
         let url = text_of(params, "url").unwrap_or_default().to_owned();
         let script = Script {
-            path: path_of(&url),
+            path: path_of(&url).map(|path| self.here(path)),
             url,
             map_url: text_of(params, "sourceMapURL")
                 .unwrap_or_default()
@@ -743,6 +760,41 @@ impl Isolate {
             map: None,
         };
         self.scripts.insert(id.to_owned(), script);
+    }
+
+    /// The file of this computer that the program sees at a path.
+    fn here(&self, path: PathBuf) -> PathBuf {
+        let root = self.start.root.as_ref();
+        match root.and_then(|root| path.strip_prefix(root).ok()) {
+            Some(rest) => self.wanted.root.join(rest),
+            None => path,
+        }
+    }
+
+    /// The path at which the program sees a file of this computer.
+    fn there(&self, path: &Path) -> PathBuf {
+        let rest = path.strip_prefix(&self.wanted.root).ok();
+        match self.start.root.as_ref().zip(rest) {
+            Some((root, rest)) => root.join(rest),
+            None => path.to_owned(),
+        }
+    }
+
+    /// A program that runs already has loaded its files: the ones of the project get their breakpoints at once.
+    fn look_at_what_is_loaded(&mut self, files: &dyn Files) {
+        if !self.start.is_attached {
+            return;
+        }
+        let root = &self.wanted.root;
+        let own = self.scripts.iter().filter(|(_, script)| {
+            let path = script.path.as_deref();
+            path.is_some_and(|path| path.starts_with(root) && !is_of_a_library(path))
+        });
+        let own: Vec<String> = own.map(|(id, _)| id.clone()).collect();
+        for id in own {
+            self.read_map(&id, files);
+            self.set_in(&id);
+        }
     }
 
     // The breakpoints.
@@ -763,15 +815,22 @@ impl Isolate {
             matches!(extension, Some("js" | "cjs" | "mjs"))
         };
         Some(match files.iter().all(is_plain) {
-            true => places::pattern_of(files),
+            true => {
+                let files: Vec<PathBuf> = files.into_iter().map(|it| self.there(it)).collect();
+                places::pattern_of(files.iter().map(PathBuf::as_path))
+            }
             false => {
                 // A library that the person marked is not among the files of the project.
                 let libraries = files.into_iter().filter(|file| is_of_a_library(file));
-                let libraries: Vec<&Path> = libraries.collect();
-                let project = places::pattern_of_the_project(&self.wanted.root);
+                let libraries: Vec<PathBuf> = libraries.map(|file| self.there(file)).collect();
+                let root = self.start.root.as_ref().unwrap_or(&self.wanted.root);
+                let project = places::pattern_of_the_project(root);
                 match libraries.is_empty() {
                     true => project,
-                    false => format!("{project}|{}", places::pattern_of(libraries)),
+                    false => format!(
+                        "{project}|{}",
+                        places::pattern_of(libraries.iter().map(PathBuf::as_path))
+                    ),
                 }
             }
         })
@@ -868,6 +927,7 @@ impl Isolate {
     /// Reads the map of a script, once.
     fn read_map(&mut self, id: &str, files: &dyn Files) {
         let root = self.wanted.root.clone();
+        let there = self.start.root.clone();
         let Some(script) = self.scripts.get_mut(id) else {
             return;
         };
@@ -885,6 +945,10 @@ impl Isolate {
             SourceMap::read(&json, &folder, &root)
         };
         script.map = Some(read().map(|mut map| {
+            // The compiler ran in the container and wrote the paths of there.
+            if let Some(there) = &there {
+                map.relocate(|source| Some(root.join(source.strip_prefix(there).ok()?)));
+            }
             // What was built elsewhere leads to files that are not here: then the script itself is shown.
             map.retain(|source| files.is_there(source));
             Arc::new(map)
@@ -916,7 +980,7 @@ impl Isolate {
             .collect();
         let is_of_an_entry = |hit: &&str| self.entries.iter().any(|entry| entry == hit);
         let reason = text_of(&params, "reason").unwrap_or_default();
-        let is_start = reason == "Break on start" && !self.stays_at_start;
+        let is_start = reason == "Break on start" && !self.start.stays;
         let is_entry = is_start || !hits.is_empty() && hits.iter().all(is_of_an_entry);
         let waiting = match is_entry {
             true => usize::from(self.set_target_in(&script)) + self.set_in(&script),

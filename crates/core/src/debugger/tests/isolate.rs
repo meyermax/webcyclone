@@ -12,8 +12,12 @@ struct Played {
 
 impl Played {
     fn new(wanted: Wanted, files: Written) -> Self {
+        Self::at(wanted, files, Start::default())
+    }
+
+    fn at(wanted: Wanted, files: Written, start: Start) -> Self {
         let mut played = Self {
-            isolate: Isolate::new(wanted, false, false),
+            isolate: Isolate::new(wanted, false, start),
             files,
             sent: Vec::new(),
         };
@@ -879,7 +883,8 @@ fn r7_a_question_has_its_answer() {
 #[test]
 fn r12_rn63_a_worker_of_a_process() {
     let files = Written::default();
-    let mut process = process::Process::new(wanted([breakpoint(1, "/work/w.js", 3)]), false);
+    let of_the_worker = wanted([breakpoint(1, "/work/w.js", 3)]);
+    let mut process = process::Process::new(of_the_worker, Start::default());
     process.outgoing();
     let attached = json!({"method": "NodeWorker.attachedToWorker", "params": {
         "sessionId": "1", "waitingForDebugger": true,
@@ -1054,4 +1059,52 @@ fn r22_rn55_the_forced_steps() {
     let mut played = standing([]);
     played.isolate.go(Go::Over);
     assert_eq!(played.pauses("other", &[], &called), [News::State]);
+}
+
+/// R12, RN-61, RN-64: a program that runs already, in a container with the project at `/app`: the files that it has loaded get
+/// their breakpoints at once, the ones that come later stop it for a moment, and a stop is at the file of this computer.
+#[test]
+fn r12_rn64_a_program_that_runs_in_a_container() {
+    let start = Start {
+        is_attached: true,
+        stays: true,
+        root: Some("/app".into()),
+    };
+    let breakpoints = [
+        breakpoint(1, "/work/a.js", 4),
+        breakpoint(2, "/work/later.js", 0),
+    ];
+    let mut played = Played::at(wanted(breakpoints), Written::default(), start);
+    played.loads("1", "file:///app/a.js", "");
+    played.loads("2", "file:///app/node_modules/lib/a.js", "");
+    played.loads("3", "file:///other/a.js", "");
+    let (entry, _) = played.answer(ENTRY, json!({"breakpointId": "entry", "locations": []}));
+    let pattern = entry["urlRegex"].as_str().unwrap();
+    assert!(
+        pattern.contains("/app/a") && !pattern.contains("/work/"),
+        "{pattern}"
+    );
+    assert!(!played.sent.iter().any(|(_, method, _)| method == SET));
+    played.answer("Debugger.enable", json!({}));
+    let (set, _) = played.sets("one", (4, 2));
+    assert_eq!(set["location"]["scriptId"], "1");
+    assert!(
+        !played.sent.iter().any(|(_, method, _)| method == SET),
+        "only the file of the project"
+    );
+    played.pauses("other", &["one"], &[("tick", "1", 4, 2)]);
+    let expected = ("/work/a.js:5:2".to_owned(), Why::Breakpoints(vec![1]));
+    assert_eq!(played.stands(), Some(expected));
+
+    // It waited for the person at its first line.
+    let start = Start {
+        is_attached: true,
+        stays: true,
+        root: None,
+    };
+    let mut played = Played::at(wanted([]), Written::default(), start);
+    played.loads("1", "file:///work/a.js", "");
+    played.answer("Debugger.enable", json!({}));
+    let news = played.pauses("Break on start", &[], &[("", "1", 0, 0)]);
+    assert_eq!(news, [News::State]);
 }

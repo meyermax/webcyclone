@@ -20,6 +20,8 @@ use webcyclone_core::{
         keymap::{KeyBinding, Platform},
         manifest::{Contribution, Manifest, StringResource},
         menus::{Menu, MenuItem},
+        pick_list_handler::PickListHandler,
+        pick_lists::{PickAnchor, PickItem, PickList},
         settings::{Setting, SettingChoice},
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
@@ -32,6 +34,7 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use super::{
+    attach,
     model::Breakpoints,
     runs::Runs,
     variables::{self, Looking},
@@ -55,6 +58,12 @@ pub const RESTORE: &str = "debugger.restore-breakpoint";
 /// Runs the file in front under the debugger.
 pub const DEBUG_FILE: &str = "debugger.debug-file";
 pub const STOP: &str = "debugger.stop";
+/// The list of the programs that run already, another port, and the one that a person chose (R12).
+pub const ATTACH: &str = "debugger.attach-to-process";
+pub const ANOTHER_PORT: &str = "debugger.attach-to-another-port";
+pub const ATTACH_TO: &str = "debugger.attach-to";
+pub const PROCESSES: &str = "debugger.processes";
+pub const PORT_FIELD: &str = "debugger.port";
 pub const RESUME: &str = "debugger.resume";
 pub const PAUSE: &str = "debugger.pause";
 pub const OVER: &str = "debugger.step-over";
@@ -184,7 +193,8 @@ pub fn plugin(
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(handler.clone()),
-            tool_window_handler: Some(handler),
+            tool_window_handler: Some(handler.clone()),
+            pick_list_handler: Some(handler),
             ..Handlers::default()
         },
     };
@@ -201,6 +211,10 @@ impl CommandHandler for Handler {
         Box::pin(async move {
             match command.as_str() {
                 TOGGLE_WINDOW => self.parts.host.tool_windows.toggle(WINDOW.into()),
+                ATTACH => {
+                    let lists = &self.parts.host.pick_lists;
+                    lists.show(PROCESSES.into(), None, PickAnchor::Center)
+                }
                 _ => self.main_thread.run(command, args).await,
             }
         })
@@ -262,6 +276,21 @@ impl ToolWindowHandler for Handler {
     }
 }
 
+impl PickListHandler for Handler {
+    fn items(
+        &self,
+        list: String,
+        _context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        Box::pin(async move {
+            match list.as_str() {
+                PROCESSES => Ok(attach::items().await),
+                _ => Err(unexpected(&list)),
+            }
+        })
+    }
+}
+
 fn unexpected(window: &str) -> ApiError {
     ApiError {
         code: "debugger.unexpected-call".into(),
@@ -275,7 +304,7 @@ fn unexpected(window: &str) -> ApiError {
 
 /// Whether the window does the command itself, in the keystroke that runs it.
 pub fn is_window_command(command: &str) -> bool {
-    command.starts_with("debugger.") && command != TOGGLE_WINDOW
+    command.starts_with("debugger.") && !matches!(command, TOGGLE_WINDOW | ATTACH)
 }
 
 /// The title of a button of the window Debug.
@@ -366,6 +395,18 @@ fn commands() -> Vec<(
             "editor.debugger.commands.debug_file",
             editor(),
             ["ctrl-shift-d", "ctrl-shift-f9"],
+        ),
+        (
+            ATTACH,
+            "editor.debugger.commands.attach",
+            None,
+            ["alt-shift-f5", "ctrl-alt-f5"],
+        ),
+        (
+            ANOTHER_PORT,
+            "editor.debugger.commands.another_port",
+            None,
+            ["", ""],
         ),
         (
             STOP,
@@ -665,6 +706,27 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
     );
+    all.push(
+        PickList {
+            id: PROCESSES.into(),
+            title_key: "editor.debugger.commands.attach".into(),
+            placeholder_key: Some("editor.debugger.processes_hint".into()),
+        }
+        .into(),
+    );
+    all.push(
+        Command {
+            id: ATTACH_TO.into(),
+            title_key: "editor.debugger.commands.attach".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: TEXT.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+    );
     // Only the fields run them: required parameters keep them out of Find Action.
     let typed = [
         (SET_VALUE_TO, "editor.debugger.commands.set_value"),
@@ -709,6 +771,12 @@ fn contributions() -> Vec<Contribution> {
             "editor.debugger.watch",
             "editor.debugger.watch_hint",
             SET_WATCH,
+        ),
+        (
+            PORT_FIELD,
+            "editor.debugger.port",
+            "editor.debugger.port_hint",
+            ATTACH_TO,
         ),
     ];
     all.extend(fields.map(|(id, title, hint, runs)| {

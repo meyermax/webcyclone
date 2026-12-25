@@ -4,6 +4,7 @@
 use std::{
     fs,
     process::{Child, Command, Stdio},
+    thread,
 };
 
 use futures_lite::future::block_on;
@@ -509,4 +510,67 @@ console.log(run(0));
     assert_eq!(run.stands(6).1, "main.js:8", "past `debugger;`");
     session.go(&thread, Go::Resume);
     assert_eq!(run.ends(), "6\n");
+}
+
+/// R12, RN-61: a program that runs with `--inspect`: the debugger comes to it, stops it in a file that is loaded already, leaves
+/// it running, and comes to the next one at the same port by itself.
+#[test]
+#[ignore = "needs Node.js"]
+fn r12_real_a_program_that_runs_already() {
+    let place = tempfile::tempdir().unwrap();
+    let root = place.path().canonicalize().unwrap();
+    let main = "'use strict';
+let n = 0;
+function tick() {
+  n += 1;
+  return n;
+}
+setInterval(tick, 20);
+";
+    fs::write(root.join("main.js"), main).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let start = || {
+        let program = Command::new("node")
+            .arg(format!("--inspect=127.0.0.1:{port}"))
+            .arg("main.js")
+            .current_dir(&root)
+            .stderr(Stdio::null())
+            .spawn();
+        program.expect("Node.js in PATH")
+    };
+    let mut program = start();
+    let wanted = Wanted {
+        root: root.clone(),
+        breakpoints: vec![Breakpoint::new(1, root.join("main.js"), Spot::new(3, 0))],
+        ..Wanted::default()
+    };
+    let (said, _heard) = async_channel::unbounded();
+    let session = Session::attach(port, None, wanted.clone(), said, || {}).unwrap();
+    let stands = || {
+        wait_for("a stop", || {
+            let thread = session.threads().into_iter().next()?;
+            let place = thread.stop?.frames[0].place.clone();
+            Some((thread.key, place))
+        })
+    };
+    let (first, at) = stands();
+    assert_eq!(at, Place::File(root.join("main.js"), Spot::new(3, 2)));
+    assert_eq!(session.waits_at(), None);
+    program.kill().unwrap();
+    program.wait().unwrap();
+    wait_for("the end of it", || {
+        (session.waits_at() == Some(port)).then_some(())
+    });
+    let mut program = start();
+    let (second, _) = stands();
+    assert_ne!(first, second);
+    session.end();
+    thread::sleep(std::time::Duration::from_millis(200));
+    assert!(program.try_wait().unwrap().is_none(), "it runs on");
+    let there = super::super::attach::ask(port).unwrap();
+    assert_eq!(there[0].title, "main.js");
+    program.kill().unwrap();
+    program.wait().unwrap();
 }

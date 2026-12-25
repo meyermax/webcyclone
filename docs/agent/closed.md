@@ -246,6 +246,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.move-watch-down` | changes the watches of the person | ask the person to do it in WebCyclone |
 | `debugger.pause-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
 | `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
+| `debugger.attach-to-process` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `debugger.attach-to-another-port` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.attach-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.pause` | works with the program that the person debugs | ask the person to do it in WebCyclone |

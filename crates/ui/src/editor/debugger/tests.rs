@@ -1327,3 +1327,55 @@ fn r22_rn40_a_breakpoint_in_a_function_of_a_line() {
     click(&mut rt, &inside_key(1));
     assert_eq!(places(&rt), [""; 0]);
 }
+
+/// R12, RN-61, RN-62: Attach to Process lists what listens, with another port over it; the debugger waits at the port for a
+/// program, and Stop leaves it.
+#[test]
+fn r12_rn61_the_debugger_waits_for_a_program() {
+    let project = project();
+    let mut rt = window(&project);
+    let shown = |s: &State| s.palettes.open.as_ref().map(|open| open.kind);
+    press_keys(&mut rt, "alt-shift-f5");
+    wait_until(&mut rt, "the list", |s| shown(s) == Some(Kind::PickList));
+    let texts = |rt: &Runtime<State>| crate::testing::tree_text(rt);
+    for _ in 0..2_000 {
+        settle(&mut rt, 1);
+        if texts(&rt).contains("Attach to Another Port…") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        texts(&rt).contains("Attach to Another Port…"),
+        "{}",
+        texts(&rt)
+    );
+    press_keys(&mut rt, "escape");
+    run(&mut rt, plugin::ANOTHER_PORT, &[]);
+    wait_until(&mut rt, "the field", |s| shown(s) == Some(Kind::Prompt));
+    type_text(&mut rt, "example.com:9229");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "why not", |s| {
+        s.palettes
+            .open
+            .as_ref()
+            .is_some_and(|open| open.note.is_some())
+    });
+    // A port where nobody is: the system gave it a moment ago.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    press_keys(&mut rt, "cmd-a");
+    type_text(&mut rt, &port.to_string());
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the debugger waits", |s| {
+        s.editor.parts.debugger.is_debugged
+    });
+    until_there(&mut rt, NOTHING);
+    let said = format!("Waiting for a program at port {port}");
+    assert_eq!(element(&rt, NOTHING).text.as_deref(), Some(said.as_str()));
+    run(&mut rt, plugin::STOP, &[]);
+    wait_until(&mut rt, "it is over", |s| {
+        !s.editor.parts.debugger.is_debugged
+    });
+}

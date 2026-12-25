@@ -5,6 +5,7 @@
 //!   the bookmarks do (`editor::history`).
 //! - [`margin`]: the breakpoints before the text and their menu.
 //! - [`runs`]: a program in a tab of the terminal with its session of the debugger.
+//! - [`attach`]: a program that runs already (R12).
 //! - [`variables`], [`frames`]: the window Debug (R9): the tree of the values of a call, and beside it the calls, the
 //!   threads and the buttons.
 //! - [`expression`], [`evaluate`], [`quick`]: what the code at a place is for the program, the field that works an
@@ -19,6 +20,7 @@
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod attach;
 pub mod console;
 pub mod evaluate;
 pub mod expression;
@@ -375,6 +377,12 @@ pub fn run(
         }
         plugin::DEBUG_FILE => return Some(debug_the_file(s)),
         plugin::STOP => return Some(stop(s)),
+        plugin::ANOTHER_PORT => return Some(attach::ask(&parts, None)),
+        plugin::ATTACH_TO => {
+            let typed = text_of(args, plugin::TEXT).unwrap_or_default();
+            let project = s.project.as_ref()?;
+            return Some(attach::attach_to(project, &s.bell, typed));
+        }
         plugin::SHOW_POINT => return Some(show_the_point(s)),
         plugin::ONLY_TO_CURSOR => {
             if let Some((path, line)) = here(&mut s.editor) {
@@ -795,6 +803,11 @@ fn stop(s: &State) -> Result<(), ApiError> {
     let looked_at = s.editor.parts.debugger.standing.as_ref();
     let looked_at = looked_at.and_then(|standing| runs.iter().find(|run| run.id == standing.run));
     let run = looked_at.or(runs.last());
+    if let Some(run) = run.filter(|run| run.is_attached) {
+        project.debugger.runs.end(run.id);
+        s.bell.ring();
+        return Ok(());
+    }
     match run.and_then(|run| run.terminal) {
         Some(terminal) => project.debugger.host.terminals.stop(terminal),
         None => Ok(()),
