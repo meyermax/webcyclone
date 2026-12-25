@@ -37,6 +37,7 @@ use crate::{
             generate::{self, create::Create},
             go_to_test,
         },
+        spelling,
     },
     find_window,
 };
@@ -679,6 +680,7 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
     let ours = (wanted == Wanted::List && is_here)
         .then(|| list::asked_at(editor))
         .flatten();
+    let typos = (wanted == Wanted::List && is_here).then(|| spelling::rows(editor));
     let such = (wanted == Wanted::List)
         .then(|| intentions::such_places(editor, range))
         .flatten();
@@ -688,7 +690,8 @@ pub(in crate::editor) fn ask_actions(editor: &mut Editor, wanted: Wanted, range:
             Some(unknown) => unknown.offers(&services).await,
             None => Vec::new(),
         };
-        let ours = ours.map_or_else(Vec::new, list::Asked::rows);
+        let mut ours = ours.map_or_else(Vec::new, list::Asked::rows);
+        ours.extend(typos.into_iter().flatten());
         let answer = match request {
             Ok(request) => request.await,
             Err(error) => Err(error),

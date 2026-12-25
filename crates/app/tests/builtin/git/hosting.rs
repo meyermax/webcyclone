@@ -4,7 +4,10 @@
 
 use std::path::Path;
 
-use webcyclone_builtin_git::hosting::{COPY, COPY_COMMIT, OPEN, OPEN_COMMIT};
+use webcyclone_builtin_git::{
+    blame::options::{OPEN_ISSUE, OPEN_PAGE},
+    hosting::{COPY, COPY_COMMIT, OPEN, OPEN_COMMIT},
+};
 use webcyclone_core::{api::commands::Argument, testing::take};
 
 use super::{
@@ -186,4 +189,43 @@ fn g31_gt191_there_is_no_page() {
         done(&running, OPEN, Some("a.txt")),
         ["git.no-repository-page"]
     );
+}
+
+/// G13, G31, GT-201: a line of the annotations leads to the issue that the whole message of its commit names, and to the
+/// page of the commit; a commit without an issue is told of, and what is no commit does nothing.
+#[test]
+fn g13_g31_gt201_the_issue_and_the_page_of_an_annotated_line() {
+    let fixture = Fixture::new();
+    let (root, without) = hosted(&fixture, "annotated", REMOTE);
+    write(&root.join("src/shop.ts"), "one\ntwo\nfour\n");
+    let message = "The last line\n\nCloses PDU-12, see PDU-13";
+    fixture.git(&root, &["commit", "-q", "-am", message]);
+    let with = fixture.git(&root, &["rev-parse", "HEAD"]);
+    pushed(&fixture, &root);
+    let running = start_in(&fixture, &root, Start::default());
+    let of = |command: &str, revision: &str| {
+        let arguments = vec![
+            Argument::new("path", "src/shop.ts"),
+            Argument::new("revision", revision),
+        ];
+        done_with(&running, command, arguments)
+    };
+    let told = |commit: &str| [format!("git.no-issue-of-revision commit={}", &commit[..8])];
+    assert_eq!(
+        of(OPEN_ISSUE, &with),
+        told(&with),
+        "nobody said what an issue is"
+    );
+    let links = vec![r"[A-Z]+-\d+ ;; https://jira.example.com/browse/$0".to_owned()];
+    running.host.settings.set("git.issue-links", links);
+    let issue = "open-url https://jira.example.com/browse/PDU-12";
+    assert_eq!(of(OPEN_ISSUE, &with), [issue]);
+    assert_eq!(of(OPEN_ISSUE, &without), told(&without));
+    assert_eq!(
+        of(OPEN_PAGE, &with),
+        [format!("open-url {PAGE}/commit/{with}")]
+    );
+    for command in [OPEN_ISSUE, OPEN_PAGE] {
+        assert_eq!(of(command, "--all"), [""; 0]);
+    }
 }

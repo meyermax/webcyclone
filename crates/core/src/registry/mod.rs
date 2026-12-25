@@ -511,8 +511,8 @@ impl Registry {
     /// person presses something, such as a result of a search or the item of a list (PL-14, AG-5,
     /// docs/decisions/0084). A built-in plugin may name any; a third-party one its own commands, the ones of
     /// [`SHOWING_COMMANDS`](crate::SHOWING_COMMANDS) and the ones a person allowed in `commands`, never one of
-    /// [`PERSON_ONLY_COMMANDS`](crate::PERSON_ONLY_COMMANDS) nor the answer of a confirmation, whatever it is
-    /// allowed. `function` names the call in the error; a plugin that is not registered may name none.
+    /// the commands of a person ([`is_for_a_person`](crate::is_for_a_person)) nor the answer of a confirmation, whatever
+    /// it is allowed. `function` names the call in the error; a plugin that is not registered may name none.
     pub fn may_name_command(
         &self,
         plugin: &str,
@@ -525,7 +525,7 @@ impl Registry {
             None => (Arc::default(), Arc::default()),
         };
         let named = format!("command {command}");
-        if crate::permissions::PERSON_ONLY_COMMANDS.contains(&command) {
+        if crate::permissions::is_for_a_person(command) {
             return Err(ErrorCode::PermissionsNotGranted.error(
                 format!("plugin {plugin}, {function}, {named}"),
                 format!(
