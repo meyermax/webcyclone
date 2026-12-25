@@ -86,10 +86,11 @@ impl Coverage {
         coverage
     }
 
-    /// The lines that ran, and all the lines with code.
-    pub fn share(lines: &Lines) -> (usize, usize) {
-        let ran = lines.values().filter(|hits| hits.count > 0);
-        (ran.count(), lines.len())
+    /// How many of the lines with code ran, of a hundred; `None`: no line has code.
+    pub fn percent(&self) -> Option<usize> {
+        let lines = || self.0.values().flat_map(BTreeMap::values);
+        let ran = lines().filter(|hits| hits.count > 0).count();
+        (ran * 100).checked_div(lines().count())
     }
 }
 
@@ -155,7 +156,8 @@ mod tests {
         let lines = &coverage.0[Path::new("/p/a.ts")];
         let expected = Lines::from([(0, hits(5, true)), (3, hits(0, false))]);
         assert_eq!(*lines, expected);
-        assert_eq!(Coverage::share(lines), (1, 2));
+        assert_eq!(coverage.percent(), Some(50));
+        assert_eq!(Coverage::default().percent(), None);
         assert_eq!(Coverage::of_istanbul(b"["), None);
     }
 

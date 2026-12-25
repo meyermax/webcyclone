@@ -26,6 +26,7 @@ pub mod spelling;
 pub mod splits;
 pub mod status;
 pub mod tabs;
+pub mod test_runs;
 pub mod todo;
 pub mod typing;
 
@@ -147,6 +148,7 @@ pub const PARTS: &[Part] = &[
     todo::PART,
     packages::PART,
     spelling::PART,
+    test_runs::PART,
     autosave::PART,
     blame::PART,
     beside::PART,
@@ -176,6 +178,7 @@ pub struct OfWindow {
     pub splits: splits::InWindow,
     pub status: status::InWindow,
     pub tabs: tabs::InWindow,
+    pub test_runs: test_runs::InWindow,
     pub todo: todo::InWindow,
     pub typing: typing::InWindow,
 }
@@ -200,6 +203,7 @@ pub struct OfTab {
     pub splits: splits::InTab,
     pub status: status::InTab,
     pub tabs: tabs::InTab,
+    pub test_runs: test_runs::InTab,
     pub todo: todo::InTab,
     pub typing: typing::InTab,
     /// Who waits until the tab closes (U49).

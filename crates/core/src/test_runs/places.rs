@@ -42,7 +42,9 @@ fn place_at(text: &str, colon: usize) -> Option<Place> {
     let (stem, extension) = name.rsplit_once('.')?;
     let is_a_file = !stem.is_empty()
         && !extension.is_empty()
-        && extension.chars().all(|letter| letter.is_ascii_alphanumeric())
+        && extension
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric())
         && extension.chars().any(|letter| letter.is_ascii_alphabetic());
     (is_a_file && line > 0 && !path.contains("://")).then(|| Place {
         path: PathBuf::from(path),
@@ -134,13 +136,22 @@ mod tests {
     fn r14_rn75_the_places_of_a_stack() {
         let place = |path: &str, line, column| Some((path.to_owned(), line, column));
         for (line, expected) in [
-            ("    at Object.<anonymous> (/p/a b/x.test.ts:12:5)", place("/p/a b/x.test.ts", 12, Some(5))),
+            (
+                "    at Object.<anonymous> (/p/a b/x.test.ts:12:5)",
+                place("/p/a b/x.test.ts", 12, Some(5)),
+            ),
             ("    at /p/a b/x.js:3:1", place("/p/a b/x.js", 3, Some(1))),
-            ("    at async file:///p/a%20b/x.mjs:7:30", place("/p/a b/x.mjs", 7, Some(30))),
+            (
+                "    at async file:///p/a%20b/x.mjs:7:30",
+                place("/p/a b/x.mjs", 7, Some(30)),
+            ),
             (" ❯ src/x.test.ts:7:3", place("src/x.test.ts", 7, Some(3))),
             ("src/x.ts:9 - error", place("src/x.ts", 9, None)),
             ("see 'test/x.ts:4'", place("test/x.ts", 4, None)),
-            ("    at Test.run (node:internal/test_runner/test:1125:12)", None),
+            (
+                "    at Test.run (node:internal/test_runner/test:1125:12)",
+                None,
+            ),
             ("at 12:30 http://localhost:3000/a.b:1", None),
             ("Time: 1.5 s: 20", None),
             ("", None),
@@ -155,7 +166,10 @@ mod tests {
         let stack = "Error: no\n    at expect (/p/node_modules/x/i.js:1:1)\n    at read (/other/b.js:2:1)\n    \
                      at Object.<anonymous> (/p/src/a.test.ts:5:7)\n    at main (/p/src/b.ts:1:1)";
         let place = own_place(stack, Path::new("/p")).unwrap();
-        assert_eq!((place.path.as_path(), place.line), (Path::new("/p/src/a.test.ts"), 5));
+        assert_eq!(
+            (place.path.as_path(), place.line),
+            (Path::new("/p/src/a.test.ts"), 5)
+        );
         assert_eq!(own_place("Error: no", Path::new("/p")), None);
     }
 }

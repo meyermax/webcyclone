@@ -26,7 +26,7 @@ use super::{
     },
     grey, guides, parts,
     splits::view::enter_tab,
-    words,
+    test_runs, words,
 };
 use crate::{color_schemes, scroll_bars, window::State};
 
@@ -121,6 +121,8 @@ pub(super) struct Gutter {
     lead: f32,
     /// Who last changed the lines (G16).
     blame: f32,
+    /// The arrows of the tests (R13).
+    tests: f32,
     /// The marks of inheritance have their place before all of it.
     marks: f32,
     /// The marks of the changes.
@@ -142,6 +144,7 @@ impl Gutter {
         Self {
             lead: centered.map_or(0., |centered| centered.lead),
             blame: blame::column::width(&tab.parts.blame, style),
+            tests: when(tab.parts.test_runs.has_marks(), test_runs::margin::LANE),
             marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
             strip: when(
                 tab.changes.is_on() && changes_view::Marks::of(settings).is_some(),
@@ -155,8 +158,12 @@ impl Gutter {
         self.before_the_marks() + self.marks + self.strip + self.numbers
     }
 
-    fn before_the_marks(&self) -> f32 {
+    fn before_the_tests(&self) -> f32 {
         self.lead + self.blame + GUTTER_LEFT
+    }
+
+    fn before_the_marks(&self) -> f32 {
+        self.before_the_tests() + self.tests
     }
 
     /// The numbers the lines have; a text in the middle of its place has none.
@@ -245,6 +252,11 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
             .a11y_hidden()
     };
     let caret_band = band(format!("editor-caret-line-{id}"));
+    let lane_of_tests = test_runs::margin::Lane {
+        left: gutter.before_the_tests(),
+        line,
+        height: s.editor.height.points_of(id),
+    };
     // What stands before the text stays when the text is scrolled sideways, over it; the line of the caret goes through.
     let margin = row()
         .key(format!("editor-margin-{id}"))
@@ -274,6 +286,11 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 line,
                 s.editor.height.points_of(id),
             )
+        }))
+        .children(test_runs::margin::view(tab, rows, look, &lane_of_tests))
+        .children(s.project.iter().flat_map(|project| {
+            let root = project.tests.root();
+            test_runs::margin::coverage(tab, rows, look, &root, gutter_width, &lane_of_tests)
         }))
         .children(bookmarks::margin::view(
             &bookmarks,

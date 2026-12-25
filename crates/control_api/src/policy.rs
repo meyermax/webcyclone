@@ -180,6 +180,9 @@ const CHANGES_AN_ISSUE: &str =
 const SET_A_TASK: &str = "git.task-set with `what`, which is from or step, and `value`";
 const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
+/// The commands of the plugin `tests`: an agent has the terminal, where it reads the output too.
+const RUNS_TESTS: &str = "runs the tests of the project in the window of the person";
+const RUN_THE_TESTS: &str = "run the tests yourself, with the framework that package.json names";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const BROWSER: &str = "opens a page in the browser of the person";
@@ -813,6 +816,19 @@ pub const CLOSED: &[Closed] = &[
         "runs the package manager of the project in a terminal of the person, and with it the scripts of the packages",
         "run the package manager yourself",
     ),
+    // The tests of the project in the window of the person (docs/decisions/0204).
+    person("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.run-row", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.cover-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.cover-row", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.rerun", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.rerun-failed", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.rerun-selected", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.update-snapshots", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.toggle-auto-test", RUNS_TESTS, RUN_THE_TESTS),
+    person("tests.stop", "stops the tests that the person runs", ASK),
     asks("editor.open-file-path", CHOOSE, ASK),
     asks(
         "editor.new-in-project",

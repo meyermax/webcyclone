@@ -1,0 +1,375 @@
+//! The tests of the project in the window (R13, R14, R23, R25, docs/decisions/0204), with a program that plays Jest: it says
+//! through the file of the reporter what a test gives it, and keeps the arguments it got.
+
+use std::{fs, os::unix::fs::PermissionsExt as _, path::Path};
+
+use rune::Runtime;
+use webcyclone_core::{
+    api::{commands::Argument, values::Value},
+    test_runs::{Counts, State as Went},
+};
+
+use super::{
+    margin::{coverage_key, mark_key},
+    plugin::{self, WINDOW},
+    runs::Run,
+    shown::Line,
+    view::{STATUS, TREE, line_key, row_key},
+};
+use crate::{
+    editor::{self, code_view::menu},
+    testing::{
+        TestProject, click, element, element_text, headless, open_file, press_keys, settle,
+        wait_until,
+    },
+    window::{Done, State},
+};
+
+const TEXT: &str = "describe('Shop', () => {\n  it('adds', () => {});\n  it('fails', () => {\n    \
+                    expect(1).toBe(2);\n  });\n});\nit('alone', () => {});\n";
+
+/// Plays Jest: `events` with `ROOT` for the directory of the run, then the lines that it writes itself.
+fn jest(root: &Path, events: &[&str], rest: &str) {
+    let mut script = String::from(
+        "#!/bin/sh\necho \"$@\" >> arguments.log\nsay() { printf '%s\\n' \"$1\" | sed \"s#ROOT#$PWD#g\" >> \"$WEBCYCLONE_TESTS\"; }\n",
+    );
+    for event in events {
+        script += &format!("say '{event}'\n");
+    }
+    script += rest;
+    let program = root.join("node_modules/.bin/jest");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+const EVENTS: [&str; 5] = [
+    r#"{"is":"file","file":"ROOT/shop.test.ts","state":"running"}"#,
+    r#"{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","adds"],"state":"passed","ms":3,"line":2}"#,
+    r#"{"is":"test","file":"ROOT/shop.test.ts","names":["Shop","fails"],"state":"failed","ms":5,"line":3,"failures":[{"message":"expected 2","stack":"Error: expected 2\n    at Object.<anonymous> (ROOT/shop.test.ts:4:15)","expected":"2","actual":"1"}]}"#,
+    r#"{"is":"test","file":"ROOT/shop.test.ts","names":["alone"],"state":"skipped","line":7}"#,
+    r#"{"is":"file","file":"ROOT/shop.test.ts","state":"failed","ms":20,"output":"from the file"}"#,
+];
+
+fn project() -> TestProject {
+    let project = TestProject::new()
+        .file("package.json", r#"{ "devDependencies": { "jest": "29" } }"#)
+        .file("shop.test.ts", TEXT);
+    jest(project.root(), &EVENTS, "echo written\nexit 1\n");
+    project
+}
+
+/// The window with the file of the tests in front, trusted or not.
+fn window(project: &TestProject, is_trusted: bool) -> Runtime<State> {
+    let mut rt = headless(State::opening(project.startup(), None), false);
+    open_file(&mut rt, "shop.test.ts");
+    wait_until(&mut rt, "the real root", |s| {
+        s.project.as_ref().unwrap().paths.real_root().is_some()
+    });
+    rt.state.project.as_ref().unwrap().trust.set(is_trusted);
+    wait_until(&mut rt, "the tests of the text", |s| {
+        s.editor.front().unwrap().parts.test_runs.has_marks()
+    });
+    settle(&mut rt, 2);
+    rt
+}
+
+fn run(rt: &mut Runtime<State>, command: &'static str) {
+    run_with(rt, command, Vec::new());
+}
+
+fn run_with(rt: &mut Runtime<State>, command: &'static str, args: Vec<Argument>) {
+    rt.update(move |s, tx| {
+        let done = editor::run(s, command, args, tx);
+        assert!(matches!(done, Done::Did(Ok(()))), "{command}");
+    });
+    settle(rt, 2);
+}
+
+fn shown(s: &State) -> Option<Run> {
+    let list = s.project.as_ref()?.tests.runs.lock();
+    list.shown().cloned()
+}
+
+/// Waits until the run that is newer than `after` is over, and draws it.
+fn until_over(rt: &mut Runtime<State>, after: u64) -> Run {
+    wait_until(rt, "the end of the run", move |s| {
+        shown(s).is_some_and(|run| run.id > after && run.is_over())
+    });
+    settle(rt, 3);
+    shown(&rt.state).unwrap()
+}
+
+/// The arguments of each run so far.
+fn asked(project: &TestProject) -> Vec<String> {
+    let log = fs::read_to_string(project.root().join("arguments.log")).unwrap_or_default();
+    log.lines().map(str::to_owned).collect()
+}
+
+/// The names in the rows of the tree, with how they went.
+fn rows(rt: &Runtime<State>) -> Vec<String> {
+    let run = shown(&rt.state).unwrap();
+    let own = rt.state.editor.parts.test_runs.shown.borrow();
+    let rows = own.rows.iter().map(|row| {
+        let node = run.results.node(row.node).unwrap();
+        let name = node.names.last().map_or("the file", String::as_str);
+        format!("{name} {:?}", run.results.state(row.node))
+    });
+    rows.collect()
+}
+
+fn selected(rt: &Runtime<State>) -> Option<String> {
+    let run = shown(&rt.state)?;
+    let own = rt.state.editor.parts.test_runs.shown.borrow();
+    let node = run.results.node(own.selected?)?;
+    Some(node.names.join(" "))
+}
+
+/// RN-68: a press on the arrow of a test runs it alone, by its names; then the arrows say how the tests went. The keys run
+/// the one at the caret.
+#[test]
+fn r13_rn68_the_arrow_of_a_test_runs_it() {
+    let project = project();
+    let mut rt = window(&project, true);
+    for line in [0, 1, 2, 6] {
+        assert!(rt.find(&mark_key(line)).is_some(), "{line}");
+    }
+    assert!(rt.find(&mark_key(3)).is_none());
+    click(&mut rt, &mark_key(1));
+    let first = until_over(&mut rt, 0);
+    assert_eq!(first.title, "adds");
+    let expected = "--testNamePattern=^Shop adds$ --runTestsByPath";
+    assert!(
+        asked(&project)[0].contains(expected),
+        "{:?}",
+        asked(&project)
+    );
+    let counts = Counts {
+        passed: 1,
+        failed: 1,
+        ignored: 1,
+        ..Counts::default()
+    };
+    assert_eq!(first.results.counts(None), counts);
+    let went = |rt: &Runtime<State>| {
+        let tab = rt.state.editor.front().unwrap();
+        tab.parts.test_runs.went.to_vec()
+    };
+    let states = [Went::Failed, Went::Passed, Went::Failed, Went::Skipped];
+    assert_eq!(went(&rt), states.map(Some));
+
+    rt.update(|s, _| {
+        let tab = s.editor.front_mut().unwrap();
+        let start = TEXT.find("expect").unwrap();
+        tab.edit.set_selection(start, start);
+        editor::take_focus(&mut s.editor);
+        s.editor.touched();
+    });
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "ctrl-shift-r");
+    let second = until_over(&mut rt, first.id);
+    assert_eq!(second.title, "fails");
+    assert!(asked(&project)[1].contains("^Shop fails$"));
+}
+
+/// SEC-2: in a project that is not trusted nothing runs, whoever asks.
+#[test]
+fn r13_sec2_an_untrusted_project_runs_no_tests() {
+    let project = project();
+    let mut rt = window(&project, false);
+    click(&mut rt, &mark_key(1));
+    run(&mut rt, plugin::RUN_ALL);
+    settle(&mut rt, 30);
+    assert!(shown(&rt.state).is_none());
+    assert!(asked(&project).is_empty());
+}
+
+/// RN-73, RN-75, RN-76: when the run is over the first failed test is selected with what it says; the keys go through the
+/// tree, a group closes, the passed tests go out of sight; without a choice there is what the program wrote.
+#[test]
+fn r14_rn73_the_window_of_a_run() {
+    let project = project();
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::RUN_FILE);
+    let over = until_over(&mut rt, 0);
+    assert_eq!(over.title, "shop.test.ts");
+    assert!(
+        asked(&project)[0].ends_with("shop.test.ts") && !asked(&project)[0].contains("Pattern")
+    );
+    assert_eq!(
+        rows(&rt),
+        [
+            "the file Failed",
+            "Shop Failed",
+            "adds Passed",
+            "fails Failed",
+            "alone Skipped"
+        ]
+    );
+    let status = element(&rt, STATUS).text.unwrap_or_default();
+    assert!(
+        status.starts_with("Tests failed: 1, passed: 1, left out: 1 · "),
+        "{status}"
+    );
+    assert_eq!(selected(&rt).as_deref(), Some("Shop fails"));
+    let lines = |rt: &Runtime<State>| {
+        let own = rt.state.editor.parts.test_runs.shown.borrow();
+        own.lines.to_vec()
+    };
+    assert_eq!(lines(&rt)[0], Line::Message("expected 2".into()));
+    let at = lines(&rt)
+        .iter()
+        .position(|line| matches!(line, Line::Difference(..)));
+    assert!(
+        rt.find(&line_key(at.unwrap())).is_some(),
+        "the link of the difference"
+    );
+    // The frame of the stack is a link: it leads to the line.
+    let frame = lines(&rt).len() - 1;
+    click(&mut rt, &line_key(frame));
+    wait_until(&mut rt, "the failed line", |s| {
+        s.editor.front().is_some_and(|tab| tab.caret_line == 3)
+    });
+
+    let node = |rt: &Runtime<State>, at: usize| {
+        let own = rt.state.editor.parts.test_runs.shown.borrow();
+        own.rows[at].node
+    };
+    click(&mut rt, &row_key(node(&rt, 1)));
+    assert_eq!(selected(&rt).as_deref(), Some("Shop"));
+    assert_eq!(lines(&rt)[0], Line::Title("Shop › fails".into()));
+    press_keys(&mut rt, "left");
+    settle(&mut rt, 2);
+    assert_eq!(rows(&rt).len(), 3);
+    press_keys(&mut rt, "down");
+    settle(&mut rt, 2);
+    assert_eq!(selected(&rt).as_deref(), Some("alone"));
+    run(&mut rt, plugin::NEXT_FAILED);
+    assert_eq!(
+        selected(&rt).as_deref(),
+        Some("Shop fails"),
+        "its group is open again"
+    );
+    run(&mut rt, plugin::SHOW_PASSED);
+    wait_until(&mut rt, "without the passed ones", |s| {
+        s.editor.parts.test_runs.shown.borrow().rows.len() == 4
+    });
+    rt.update(|s, _| s.editor.parts.test_runs.shown.borrow_mut().select(None));
+    settle(&mut rt, 3);
+    assert_eq!(lines(&rt), [Line::Plain("written".into())]);
+    assert!(element_text(&rt, TREE).is_some());
+}
+
+/// RN-74: only the failed tests run again, in the tab of the whole run, which Rerun runs whole again; a run is stopped, and
+/// its program ends.
+#[test]
+fn r14_rn74_the_failed_tests_run_again() {
+    let project = project();
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::RUN_ALL);
+    let whole = until_over(&mut rt, 0);
+    run(&mut rt, plugin::RERUN_FAILED);
+    let failed = until_over(&mut rt, whole.id);
+    assert_eq!(failed.title, whole.title);
+    assert!(asked(&project)[1].contains("--testNamePattern=^(Shop fails)$ --runTestsByPath"));
+    run(&mut rt, plugin::RERUN);
+    let again = until_over(&mut rt, failed.id);
+    assert_eq!(asked(&project)[2], asked(&project)[0]);
+
+    jest(project.root(), &EVENTS[..2], "sleep 60\n");
+    run(&mut rt, plugin::RERUN);
+    wait_until(&mut rt, "a test of the run", move |s| {
+        shown(s).is_some_and(|run| run.id > again.id && run.results.counts(None).passed == 1)
+    });
+    run(&mut rt, plugin::STOP);
+    let stopped = until_over(&mut rt, again.id);
+    assert!(stopped.is_stopped);
+    run(&mut rt, plugin::CLOSE_TAB);
+    assert!(shown(&rt.state).is_none());
+}
+
+/// RN-77, RN-78: with auto-test a run is made again after a file of the project changes, but not after one that a run
+/// writes; the snapshots of the selected test are made anew.
+#[test]
+fn r23_rn77_a_run_is_made_again_after_a_change() {
+    let project = project().settings("\"tests.auto-test-delay\" = 0\n");
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::RUN_FILE);
+    let first = until_over(&mut rt, 0);
+    run(&mut rt, plugin::REPEAT);
+    let change = |rt: &mut Runtime<State>, name: &str| {
+        let file = project.root().join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "export const one = 1;\n").unwrap();
+        rt.state.project.as_ref().unwrap().watcher.saw(&file, true);
+    };
+    change(&mut rt, "coverage/a.js");
+    settle(&mut rt, 30);
+    assert_eq!(shown(&rt.state).unwrap().id, first.id);
+    change(&mut rt, "shop.ts");
+    let second = until_over(&mut rt, first.id);
+    assert!(second.repeats);
+    run(&mut rt, plugin::REPEAT);
+
+    run(&mut rt, plugin::UPDATE_SNAPSHOTS);
+    until_over(&mut rt, second.id);
+    let last = asked(&project).pop().unwrap();
+    assert!(
+        last.contains("--updateSnapshot --testNamePattern=^Shop fails$"),
+        "{last}"
+    );
+}
+
+/// RN-82: the lines have a strip each after a run with coverage; an edit takes them away, as nobody knows them any more.
+#[test]
+fn r25_rn82_the_lines_that_the_tests_ran() {
+    let project = project();
+    let report = r#"{"ROOT/shop.test.ts":{"statementMap":{"0":{"start":{"line":1}},"1":{"start":{"line":4}}},"s":{"0":2,"1":0},"branchMap":{},"b":{}}}"#;
+    let rest = format!(
+        "for it in \"$@\"; do case \"$it\" in --coverageDirectory=*) d=\"${{it#*=}}\"; mkdir -p \"$d\"; \
+         printf '%s' '{report}' | sed \"s#ROOT#$PWD#g\" > \"$d/coverage-final.json\";; esac; done\n"
+    );
+    jest(project.root(), &EVENTS, &rest);
+    let mut rt = window(&project, true);
+    run(&mut rt, plugin::COVER_HERE);
+    let over = until_over(&mut rt, 0);
+    assert_eq!(over.coverage.unwrap().percent(), Some(50));
+    let says = |rt: &Runtime<State>, line: usize| rt.find(&coverage_key(line)).is_some();
+    assert!(says(&rt, 0) && says(&rt, 3) && !says(&rt, 1));
+    let status = element(&rt, STATUS).text.unwrap_or_default();
+    assert!(status.ends_with("50% of the lines covered"), "{status}");
+    rt.update(|s, _| editor::take_focus(&mut s.editor));
+    settle(&mut rt, 1);
+    crate::testing::type_text(&mut rt, "x");
+    settle(&mut rt, 3);
+    assert!(!says(&rt, 0));
+}
+
+/// R13: a file and a directory of the window Project; the setting takes the arrows away.
+#[test]
+fn r13_a_row_of_the_window_project() {
+    let project = project().file("src/a.spec.ts", "it('a', () => {});\n");
+    let mut rt = window(&project, true);
+    let row = |path: &str| vec![Argument::new(plugin::ELEMENT, path)];
+    run_with(&mut rt, plugin::RUN_ROW, row("src"));
+    let first = until_over(&mut rt, 0);
+    assert_eq!(first.title, "src");
+    assert!(asked(&project)[0].ends_with("/src/"));
+    run_with(&mut rt, plugin::RUN_ROW, row("src/a.spec.ts"));
+    until_over(&mut rt, first.id);
+    assert!(
+        asked(&project)[1].contains("--runTestsByPath")
+            && asked(&project)[1].ends_with("a.spec.ts")
+    );
+    assert!(rt.state.shell.places.is_shown(WINDOW));
+
+    rt.update(|s, _| {
+        editor::code_view::settings::set(s, plugin::MARKS, Value::Boolean(false));
+    });
+    wait_until(&mut rt, "no arrows", |s| {
+        !s.editor.front().unwrap().parts.test_runs.has_marks()
+    });
+    settle(&mut rt, 2);
+    assert!(rt.find(&mark_key(1)).is_none());
+    assert!(menu::opened(&rt.state).is_none());
+}
