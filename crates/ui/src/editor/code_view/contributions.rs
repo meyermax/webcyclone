@@ -574,7 +574,7 @@ pub fn contributions() -> Vec<Contribution> {
         command: hierarchy::IMPORTS.into(),
         menu: Menu::ToolWindow(definition::PROJECT.into()),
         group: 30,
-        order: 10,
+        order: 30,
     };
     commands
         .chain(switches)

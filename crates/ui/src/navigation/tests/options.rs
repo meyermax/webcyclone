@@ -233,7 +233,7 @@ fn n37_nv87_the_refactorings_of_a_row() {
     let lines = rt.state.tool_windows.menu(STRUCTURE).expect("the menu");
     let shown = crate::testing::shown_in_menu(&lines);
     assert!(
-        shown.contains(&"Refactor ▸ Refactor This…, Rename…, Safe Delete…".to_owned()),
+        shown.contains(&"Refactor ▸ This…, Rename…, Safe Delete…".to_owned()),
         "{shown:?}"
     );
     press_keys(&mut rt, "escape");
