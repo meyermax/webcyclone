@@ -88,7 +88,13 @@ const BAR: f32 = 32.;
 /// The height of the field of the message: four lines.
 const FIELD: f32 = 88.;
 
-pub(super) fn view(core: &Rc<Core>, message: &TextEdit, look: &Look) -> El {
+/// The fields of the page, which the view keeps.
+pub(super) struct Fields<'a> {
+    pub(super) message: &'a TextEdit,
+    pub(super) comment: &'a TextEdit,
+}
+
+pub(super) fn view(core: &Rc<Core>, fields: &Fields<'_>, look: &Look) -> El {
     let given = &core.given.borrow();
     let model = &*core.model.borrow();
     let page = col()
@@ -105,12 +111,18 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, look: &Look) -> El {
     };
     let mut page = page.child(head(core, given, model, detail, look));
     if let Some(merging) = model.merging {
-        page = page.child(fields_of_the_merge(core, given, merging, message, look));
+        page = page.child(fields_of_the_merge(
+            core,
+            given,
+            merging,
+            fields.message,
+            look,
+        ));
     }
     page.child(bar(core, given, model, look))
         .child(match model.half {
             Half::Files => files(core, given, model, look),
-            Half::Timeline => timeline::view(core, given, model, detail, look),
+            Half::Timeline => timeline::view(core, given, model, detail, fields.comment, look),
         })
 }
 
@@ -147,7 +159,7 @@ fn the_files<'a>(core: &'a Core, given: &Given) -> List<'a> {
 }
 
 /// A button that runs a command of the page; `title`: the key of its text.
-fn act(
+pub(super) fn act(
     core: &Rc<Core>,
     given: &Given,
     look: &Look,
@@ -519,8 +531,7 @@ fn fields_of_the_merge(
 }
 
 fn merge_now(core: &Core) {
-    core.wants_to_merge.set(true);
-    core.alarm.ring();
+    core.ask(super::Wants::Merge);
 }
 
 fn leave_the_merge(core: &Core) {
@@ -581,7 +592,7 @@ fn bar(core: &Rc<Core>, given: &Given, model: &Model, look: &Look) -> El {
         .child(tab(core, given, look, Half::Timeline, entries))
         .child(el().grow(1.));
     if model.half == Half::Timeline {
-        return bar;
+        return bar.children(timeline::bar(core, given, model, look));
     }
     let all = model.all_files().len();
     if all > 0 {

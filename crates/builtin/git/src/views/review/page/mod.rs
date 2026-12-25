@@ -22,27 +22,35 @@ use crate::{
     review::{
         ReviewSource,
         commands::{
-            APPROVE, ASK_AGAIN, BROWSE, CHECKOUT, CHOOSE_COMMIT, CLOSE, COMMIT, COPY_ADDRESS,
-            MERGE, OPEN_PIPELINE, PAGE, PERSON, POST, REBASE, REFRESH, REOPEN, REQUEST, RESOLVE,
-            REVIEW_MYSELF, SHOW_COMMIT, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TOGGLE_REVIEWER,
-            TOGGLE_VIEWED,
+            APPROVE, ASK_AGAIN, ATTACH, ATTACH_FILE, BROWSE, CHECKOUT, CHOOSE_COMMIT, CLOSE,
+            COMMIT, COPY_ADDRESS, MERGE, OPEN_PIPELINE, PAGE, PERSON, POST, REBASE, REFRESH,
+            REOPEN, REQUEST, RESOLVE, REVIEW_MYSELF, SEND_DRAFTS, SHOW_COMMIT, SHOW_IN_LOG,
+            TAKE_APPROVAL_BACK, TEXT, TOGGLE_REVIEWER, TOGGLE_VIEWED, WRITE,
         },
-        detail::Act,
+        detail::{Act, Say},
     },
 };
 
 mod draw;
 mod model;
+mod talk;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod writing;
 
 pub use draw::{
     CANCEL_MERGE, FILES, MERGE_NOW, MESSAGE, REFUSAL, REMOVE_SOURCE, SQUASH, STATE, STATUS,
     button_key, file_key, files_tab, reviewer_key, timeline_tab, viewed_key,
 };
 use model::{Half, Model};
-pub use timeline::{EARLIER, TIMELINE};
+pub use talk::Shows;
+use talk::{What, Writing};
+pub use timeline::{
+    ADD, EARLIER, TIMELINE, answer_key, delete_key, edit_key, note_key, react_key, react_menu_key,
+    resolve_key, shows_key, spot_key,
+};
+pub use writing::{COMMENT, LEAVE, SAY, SAY_LATER, offer_key};
 
 /// The factory of the page: for the plugin and for the tests, which give a source of their own. The key of a tab is the
 /// number of the merge request.
@@ -55,6 +63,19 @@ pub fn add_review_with(views: &mut NativeViews, source: Arc<dyn ReviewSource>) {
 /// So many letters of the title are in the tab.
 const IN_THE_TAB: usize = 40;
 
+/// What a handler asks of the view, which has the fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wants {
+    Merge,
+    /// What is in the field of the comment, at once or for later.
+    Say {
+        is_draft: bool,
+    },
+    /// The picked one of the offered people goes into the field.
+    Mention,
+    Leave,
+}
+
 /// What the handlers of the page hold.
 struct Core {
     source: Arc<dyn ReviewSource>,
@@ -64,8 +85,7 @@ struct Core {
     files: Rc<Scrolled>,
     timeline: Rc<Scrolled>,
     zone: Option<Zone>,
-    /// The person pressed the button of the fields of the merge: the view has the message.
-    wants_to_merge: Cell<bool>,
+    wants: Cell<Option<Wants>>,
     /// The element that gets the focus in the next frame.
     focus: Cell<Option<&'static str>>,
     /// When the state of the review is asked for again.
@@ -80,6 +100,9 @@ pub struct ReviewPage {
     core: Rc<Core>,
     /// The message of the merge.
     message: RefCell<TextEdit>,
+    comment: RefCell<TextEdit>,
+    /// What the field of the comment was filled for.
+    filled: RefCell<Option<What>>,
 }
 
 impl ReviewPage {
@@ -93,7 +116,7 @@ impl ReviewPage {
             files: Rc::default(),
             timeline: Rc::default(),
             zone: Zone::try_system().ok(),
-            wants_to_merge: Cell::new(false),
+            wants: Cell::new(None),
             focus: Cell::new(None),
             again: Cell::new(None),
             asked: Cell::new(None),
@@ -101,13 +124,52 @@ impl ReviewPage {
         Self {
             core: Rc::new(core),
             message: RefCell::default(),
+            comment: RefCell::default(),
+            filled: RefCell::default(),
         }
     }
 
-    fn merge(&self) {
+    /// What the handlers asked for since the last frame.
+    fn do_what_is_wanted(&self) {
         let core = &self.core;
-        let act = core.model.borrow().merge(&self.message.borrow().text);
-        core.act(act);
+        match core.wants.take() {
+            Some(Wants::Merge) => {
+                let act = core.model.borrow().merge(&self.message.borrow().text);
+                core.act(act);
+            }
+            Some(Wants::Say { is_draft }) => {
+                let text = &self.comment.borrow().text;
+                let mut model = core.model.borrow_mut();
+                model.say_what_is_written(&*core.source, text, is_draft);
+                core.alarm.ring();
+            }
+            Some(Wants::Mention) => {
+                let taken = core.model.borrow_mut().take_the_mention();
+                if let Some((from, to, login)) = taken {
+                    let mut field = self.comment.borrow_mut();
+                    field.set_selection(from, to);
+                    field.insert(&login);
+                }
+            }
+            Some(Wants::Leave) => core.leave_the_field(),
+            None => {}
+        }
+    }
+
+    /// The field has the text of the note that is edited, and nothing else when another thing is written.
+    fn fill_the_field(&self) {
+        let mut model = self.core.model.borrow_mut();
+        let what = model.writing.as_ref().map(|writing| writing.what.clone());
+        let mut filled = self.filled.borrow_mut();
+        if *filled != what {
+            let text = model.text_to_edit().unwrap_or_default();
+            *self.comment.borrow_mut() = TextEdit::new(text);
+            *filled = what;
+        }
+        // The Markdown of a file that was sent goes where the caret is.
+        if let Some(markdown) = model.take_the_upload() {
+            self.comment.borrow_mut().insert(&markdown);
+        }
     }
 }
 
@@ -145,6 +207,50 @@ impl Core {
             self.model.borrow_mut().act(&*self.source, act);
             self.alarm.ring();
         }
+    }
+
+    fn ask(&self, wants: Wants) {
+        self.wants.set(Some(wants));
+        self.alarm.ring();
+    }
+
+    // The conversations.
+
+    /// The field for a note, with the focus.
+    fn write(&self, what: What) {
+        self.model.borrow_mut().writing = Some(Writing::new(what));
+        self.focus.set(Some(COMMENT));
+        self.alarm.ring();
+    }
+
+    fn leave_the_field(&self) {
+        self.model.borrow_mut().writing = None;
+        self.focus.set(Some(TIMELINE));
+        self.alarm.ring();
+    }
+
+    fn pick(&self, forward: bool) {
+        self.model.borrow_mut().pick(forward);
+    }
+
+    fn take_offer(&self, at: usize) {
+        let writing = &mut self.model.borrow_mut().writing;
+        let mention = writing.as_mut().and_then(|own| own.mention.as_mut());
+        if let Some(mention) = mention {
+            mention.picked = at;
+        }
+        self.focus.set(Some(COMMENT));
+        self.ask(Wants::Mention);
+    }
+
+    fn hide_the_offers(&self) {
+        if let Some(writing) = &mut self.model.borrow_mut().writing {
+            writing.mention = None;
+        }
+    }
+
+    fn say(&self, say: Say) {
+        self.act(Some(Act::Say(say)));
     }
 
     fn show(&self, half: Half) {
@@ -212,7 +318,11 @@ impl NativeView for ReviewPage {
     }
 
     fn view(&self, look: &Look) -> El {
-        draw::view(&self.core, &self.message.borrow(), look)
+        let fields = draw::Fields {
+            message: &self.message.borrow(),
+            comment: &self.comment.borrow(),
+        };
+        draw::view(&self.core, &fields, look)
     }
 
     fn poll(&self, now: f64) -> bool {
@@ -225,9 +335,7 @@ impl NativeView for ReviewPage {
         if !core.alarm.take() && !is_time {
             return false;
         }
-        if core.wants_to_merge.take() {
-            self.merge();
-        }
+        self.do_what_is_wanted();
         let number = core.model.borrow().number();
         core.take_news(number);
         let mut model = core.model.borrow_mut();
@@ -235,6 +343,8 @@ impl NativeView for ReviewPage {
         if let Some(pause) = model.again_after() {
             core.again.set(Some(now + pause));
         }
+        drop(model);
+        self.fill_the_field();
         true
     }
 
@@ -283,12 +393,13 @@ impl NativeView for ReviewPage {
                 REVIEW_MYSELF => model.review_myself(),
                 TOGGLE_REVIEWER => person().and_then(|person| model.toggle_reviewer(person)),
                 ASK_AGAIN => person().and_then(|person| model.ask_again(person)),
+                SEND_DRAFTS => (model.drafts() > 0).then_some(Act::Say(Say::SendDrafts)),
                 _ => None,
             }
         };
         match command {
             APPROVE | TAKE_APPROVAL_BACK | REBASE | CLOSE | REOPEN | POST | REVIEW_MYSELF
-            | TOGGLE_REVIEWER | ASK_AGAIN => core.act(act),
+            | TOGGLE_REVIEWER | ASK_AGAIN | SEND_DRAFTS => core.act(act),
             MERGE => {
                 let mut model = core.model.borrow_mut();
                 model.begin_to_merge();
@@ -318,6 +429,18 @@ impl NativeView for ReviewPage {
                 core.focus.set(Some(FILES));
             }
             TOGGLE_VIEWED => core.model.borrow_mut().toggle_the_mark(source),
+            WRITE => {
+                core.show(Half::Timeline);
+                core.write(What::New);
+            }
+            // The plugin asks for the file, and the answer comes with the other command.
+            ATTACH => {}
+            ATTACH_FILE => {
+                if let Some(file) = text(TEXT) {
+                    core.model.borrow_mut().upload(source, &file);
+                    core.focus.set(Some(COMMENT));
+                }
+            }
             _ => return Err(not_open(command)),
         }
         core.alarm.ring();
@@ -344,6 +467,19 @@ impl NativeView for ReviewPage {
     }
 
     fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
-        (key == MESSAGE).then(|| self.message.get_mut())
+        match key {
+            MESSAGE => Some(self.message.get_mut()),
+            COMMENT => Some(self.comment.get_mut()),
+            _ => None,
+        }
+    }
+
+    fn typed(&self, key: &str) {
+        if key == COMMENT {
+            let field = self.comment.borrow();
+            let mut model = self.core.model.borrow_mut();
+            model.typed(&*self.core.source, &field.text, field.focus);
+            self.core.alarm.ring();
+        }
     }
 }

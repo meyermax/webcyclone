@@ -11,16 +11,17 @@ use super::{
         log::tree::{TreeRow, tree_of, visible_rows},
     },
     FILES, TIMELINE,
+    talk::{Mention, Shows, What, Writing, id_of},
 };
 use crate::{
     log::ChangedFile,
     review::{
         Offered, Place, Project, ReviewSource, Selected,
         detail::{
-            Act, Detail, Entry, Merge, Obstacle, Progress, ReviewCommit, ReviewFile, Revisions,
-            Verdict,
+            Act, Detail, Entry, Merge, Note, NoteId, Obstacle, Progress, ReviewCommit, ReviewFile,
+            Revisions, Say, Verdict,
         },
-        model::{Stage, prefix},
+        model::{Person, Stage, prefix},
         server::Trouble,
     },
 };
@@ -131,6 +132,19 @@ pub(super) struct Model {
 
     pub(super) merging: Option<Merging>,
     acting: Option<BoxFuture<'static, Result<(), Trouble>>>,
+    // The conversations (G29).
+    pub(super) shows: Shows,
+    pub(super) writing: Option<Writing>,
+    /// What is asked of the server now is what was written: the field goes with the answer.
+    is_saying: bool,
+    /// The note that goes once the person says so again.
+    pub(super) deleting: Option<NoteId>,
+    /// The note under which the reactions are offered.
+    pub(super) reacting: Option<u64>,
+    people: Part<Vec<Person>>,
+    uploading: Waits<String>,
+    /// The Markdown of a file that the server took, for the field.
+    uploaded: Option<String>,
     /// Why the server did not do what the person asked for last.
     pub(super) refusal: Option<Trouble>,
     /// The state of the review came since the last call of [`Model::again_after`].
@@ -213,11 +227,27 @@ impl Model {
         {
             self.acting = None;
             // What changed is read again by the news of the source.
+            let is_said = std::mem::take(&mut self.is_saying);
             match acted {
-                Ok(()) => self.merging = None,
+                Ok(()) => {
+                    (self.merging, self.deleting, self.reacting) = (None, None, None);
+                    if is_said {
+                        self.writing = None;
+                    }
+                }
                 Err(trouble) => self.refusal = Some(trouble),
             }
         }
+        if let Some(uploading) = &mut self.uploading
+            && let Some(uploaded) = alarm.look(uploading.as_mut())
+        {
+            self.uploading = None;
+            match uploaded {
+                Ok(markdown) => self.uploaded = Some(markdown),
+                Err(trouble) => self.refusal = Some(trouble),
+            }
+        }
+        self.people.look(alarm);
         if self.detail.look(alarm) {
             // The person has opened it as it is now.
             if let Some((detail, project)) = self.detail.get().zip(self.project()) {
@@ -286,6 +316,143 @@ impl Model {
         if let Some(project) = self.project().cloned() {
             self.refusal = None;
             self.acting = Some(source.act(&project, self.number, act));
+        }
+    }
+
+    // The conversations.
+
+    pub(super) fn say(&mut self, source: &dyn ReviewSource, say: Say) {
+        self.act(source, Act::Say(say));
+    }
+
+    /// Says what is in the field.
+    pub(super) fn say_what_is_written(
+        &mut self,
+        source: &dyn ReviewSource,
+        text: &str,
+        is_draft: bool,
+    ) {
+        let say = self
+            .writing
+            .as_ref()
+            .and_then(|own| own.say(text, is_draft));
+        if let Some(say) = say.filter(|_| !self.is_acting()) {
+            self.say(source, say);
+            self.is_saying = self.is_acting();
+        }
+    }
+
+    /// The caret or the text of the field is another: the people whom `@` offers may be too.
+    pub(super) fn typed(&mut self, source: &dyn ReviewSource, text: &str, caret: usize) {
+        let mention = Mention::at(text, caret);
+        let wants_people = mention.is_some() && self.people.read.is_none();
+        if let Some(writing) = &mut self.writing {
+            writing.mention = mention;
+        }
+        if wants_people
+            && self.people.waits.is_none()
+            && let Some(project) = self.project().cloned()
+        {
+            self.people.ask(source.people(&project));
+        }
+    }
+
+    pub(super) fn offered_people(&self) -> Vec<&Person> {
+        let mention = self.writing.as_ref().and_then(|own| own.mention.as_ref());
+        match (mention, self.people.get()) {
+            (Some(mention), Some(people)) => mention.offers(people),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The next one of the offered people, or the one before.
+    pub(super) fn pick(&mut self, forward: bool) {
+        let count = self.offered_people().len();
+        let mention = self.writing.as_mut().and_then(|own| own.mention.as_mut());
+        if let Some(mention) = mention.filter(|_| count > 0) {
+            let step = if forward { 1 } else { count - 1 };
+            mention.picked = (mention.picked + step) % count;
+        }
+    }
+
+    /// Where the name goes into the text and what goes there.
+    pub(super) fn take_the_mention(&mut self) -> Option<(usize, usize, String)> {
+        let mention = self.writing.as_ref()?.mention.clone()?;
+        let offered = self.offered_people();
+        let login = format!("@{} ", offered.get(mention.picked)?.login);
+        self.writing.as_mut()?.mention = None;
+        Some((mention.from, mention.to, login))
+    }
+
+    /// Sends a file to the server; its Markdown goes into the field.
+    pub(super) fn upload(&mut self, source: &dyn ReviewSource, file: &str) {
+        if let Some(project) = self.project().filter(|_| self.writing.is_some()) {
+            self.uploading = Some(source.upload(project, file));
+            self.refusal = None;
+        }
+    }
+
+    /// The text of the note that is edited.
+    pub(super) fn text_to_edit(&self) -> Option<String> {
+        let What::Edit(wanted) = &self.writing.as_ref()?.what else {
+            return None;
+        };
+        let entries = self.timeline.get()?.iter();
+        let mut conversations = entries.filter_map(|entry| match entry {
+            Entry::Conversation(conversation) => Some(conversation),
+            _ => None,
+        });
+        conversations.find_map(|one| {
+            let mut notes = one.notes.iter();
+            let note = notes.find(|note| id_of(one, note) == *wanted)?;
+            Some(note.body.clone())
+        })
+    }
+
+    pub(super) fn is_uploading(&self) -> bool {
+        self.uploading.is_some()
+    }
+
+    pub(super) fn take_the_upload(&mut self) -> Option<String> {
+        self.uploaded.take()
+    }
+
+    /// How many drafts nobody but the person sees.
+    pub(super) fn drafts(&self) -> usize {
+        let entries = self.timeline.get().into_iter().flatten();
+        let notes = entries.filter_map(|entry| match entry {
+            Entry::Conversation(conversation) => Some(&conversation.notes),
+            _ => None,
+        });
+        notes.flatten().filter(|note| note.is_draft).count()
+    }
+
+    /// The reaction of the person comes, or goes when it is there.
+    pub(super) fn react(&self, note: &Note, name: &str) -> Option<Say> {
+        let me = self.project()?.account.person.id;
+        let own = note.reactions.iter().find(|one| one.name == name);
+        let is_there = own.is_some_and(|one| one.by.iter().any(|by| by.id == me));
+        Some(Say::React {
+            note: note.id,
+            name: name.to_owned(),
+            me,
+            is_there: !is_there,
+        })
+    }
+
+    /// Opens the difference of the file that a conversation is about.
+    pub(super) fn open_the_file(&mut self, source: &dyn ReviewSource, path: &str) {
+        let files = self.all_files().iter();
+        let file = files
+            .map(|file| file.changed.path.as_str())
+            .position(|own| own == path);
+        let row = self.visible.iter().position(|at| {
+            let row = self.tree.get(*at).and_then(|row| row.file);
+            row.is_some() && row == file
+        });
+        if let Some(row) = row {
+            self.row = row;
+            self.open_diff(source);
         }
     }
 

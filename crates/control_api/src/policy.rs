@@ -978,6 +978,11 @@ pub const CLOSED: &[Closed] = &[
         "says what the person has read",
         ASK,
     ),
+    // What the person says there (G29).
+    asks("git.review-comment", TYPE, ASK),
+    asks("git.review-send-drafts", OTHERS_SEE, ASK),
+    asks("git.review-attach", TYPE, ASK),
+    asks("git.review-attach-file", OTHERS_SEE, ASK),
     asks("git.review-accounts", CHOOSE, ASK),
     asks("git.review-use-account", ACCOUNTS, ASK),
     asks("git.review-log-in", TYPE, ASK),

@@ -119,6 +119,12 @@ pub trait ReviewSource: Send + Sync {
         act: Act,
     ) -> BoxFuture<'static, Result<(), Trouble>>;
 
+    /// The people of the project, for `@`.
+    fn people(&self, project: &Project) -> BoxFuture<'static, Result<Vec<Person>, Trouble>>;
+
+    /// Gives a file of the person to the project on the server: the Markdown that shows it.
+    fn upload(&self, project: &Project, file: &str) -> BoxFuture<'static, Result<String, Trouble>>;
+
     /// Shows the difference of a file between two commits; `files`: the ones the tab goes through.
     fn open_diff(&self, revisions: &Revisions, files: &[ReviewFile], at: usize);
 

@@ -6,7 +6,7 @@ use std::{fmt, future::poll_fn, pin::pin, sync::Arc, task::Poll};
 use serde_json::Value;
 use webcyclone_plugin_api::{hosting::Kind, processes::Processes};
 
-use super::http::{self, Method, NoAnswer, Request, Response};
+use super::http::{self, Body, Method, NoAnswer, Request, Response};
 
 /// What proves who the person is. It is written nowhere: not in the journal, not in a file, not in an answer to an agent.
 #[derive(Clone, PartialEq, Eq)]
@@ -114,6 +114,18 @@ impl Server {
         }
     }
 
+    /// Sends a file; `path`: as in [`Self::ask`].
+    pub(super) async fn upload(&self, path: &str, file: &str) -> Result<Value, Trouble> {
+        let (api, headers) = self.programs();
+        let request = Request {
+            method: Method::Post,
+            address: format!("{api}/{path}"),
+            headers,
+            body: Body::File(file.to_owned()),
+        };
+        Ok(answer(http::send(&self.processes, request).await?)?.value)
+    }
+
     /// Asks the server in GraphQL, whose address is beside the ones of the other requests.
     pub(super) async fn graph(&self, question: &Value) -> Result<Value, Trouble> {
         let (api, headers) = self.programs();
@@ -125,7 +137,7 @@ impl Server {
             method: Method::Post,
             address,
             headers,
-            body: Some(question.to_string()),
+            body: Body::Json(question.to_string()),
         };
         Ok(answer(http::send(&self.processes, request).await?)?.value)
     }
@@ -141,7 +153,7 @@ impl Server {
             method,
             address: format!("{api}/{path}"),
             headers,
-            body: body.map(Value::to_string),
+            body: body.map_or(Body::Nothing, |body| Body::Json(body.to_string())),
         };
         Ok(http::send(&self.processes, request).await?)
     }

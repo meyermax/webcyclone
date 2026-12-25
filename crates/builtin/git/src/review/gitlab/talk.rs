@@ -7,9 +7,7 @@ use serde_json::{Value, json};
 
 use super::{
     super::{
-        detail::{
-            Conversation, Entry, Line, LineKind, Lines, Note, NoteId, Reaction, Say, Spot,
-        },
+        detail::{Conversation, Entry, Line, LineKind, Lines, Note, NoteId, Reaction, Say, Spot},
         http::Method,
         model::{Person, Time},
         server::{Server, Trouble, escaped},
@@ -356,22 +354,32 @@ mod tests {
         );
         let removed = line(4, 5, LineKind::Removed);
         let place = position(&at(removed, removed));
-        assert_eq!((&place["old_line"], &place["new_line"]), (&json!(5), &Value::Null));
+        assert_eq!(
+            (&place["old_line"], &place["new_line"]),
+            (&json!(5), &Value::Null)
+        );
         let same = line(4, 5, LineKind::Same);
         let place = position(&at(same, same));
-        assert_eq!((&place["old_line"], &place["new_line"]), (&json!(5), &json!(6)));
+        assert_eq!(
+            (&place["old_line"], &place["new_line"]),
+            (&json!(5), &json!(6))
+        );
 
         let several = position(&at(line(2, 2, LineKind::Same), added));
-        // `printf a.ts | shasum`.
-        let sum = "0f4fdd0f1c0bd4b8c9c3a2d7a1d1c3a7d6c7a0a5";
-        let _ = sum;
         let range = &several["line_range"];
-        let code = range["end"]["line_code"].as_str().unwrap();
-        assert!(code.ends_with("_5_6") && code.len() == 40 + 4, "{code}");
-        assert_eq!((&range["end"]["type"], &range["end"]["new_line"]), (&json!("new"), &json!(6)));
+        // As `printf a.ts | shasum` says it.
+        let code = "02699cd6ca65aa6819d7e387678d8ea5359b5e59_5_6";
+        assert_eq!(range["end"]["line_code"], code);
+        assert_eq!(
+            (&range["end"]["type"], &range["end"]["new_line"]),
+            (&json!("new"), &json!(6))
+        );
         assert_eq!(range["end"]["old_line"], Value::Null);
         assert_eq!(range["start"]["type"], Value::Null, "a line of both sides");
-        assert_eq!((&range["start"]["old_line"], &range["start"]["new_line"]), (&json!(3), &json!(3)));
+        assert_eq!(
+            (&range["start"]["old_line"], &range["start"]["new_line"]),
+            (&json!(3), &json!(3))
+        );
     }
 
     #[test]
@@ -392,7 +400,10 @@ mod tests {
             is_draft,
         };
         let (_, rest, body) = request(&answer(false));
-        assert_eq!((&*rest, body), ("/discussions/d1/notes", json!({"body": "So"})));
+        assert_eq!(
+            (&*rest, body),
+            ("/discussions/d1/notes", json!({"body": "So"}))
+        );
         let (_, rest, body) = request(&answer(true));
         let draft = json!({"note": "So", "in_reply_to_discussion_id": "d1"});
         assert_eq!((&*rest, body), ("/draft_notes", draft));
@@ -411,7 +422,10 @@ mod tests {
         let (_, rest, body) = request(&edit(NoteId::Draft(5)));
         assert_eq!((&*rest, body), ("/draft_notes/5", json!({"note": "Other"})));
         let (method, rest, _) = request(&Say::Delete(said));
-        assert_eq!((method, &*rest), (Method::Delete, "/discussions/d1/notes/7"));
+        assert_eq!(
+            (method, &*rest),
+            (Method::Delete, "/discussions/d1/notes/7")
+        );
         let (method, rest, body) = request(&Say::Resolve {
             conversation: "d1".into(),
             is_resolved: true,
@@ -424,7 +438,10 @@ mod tests {
             me: 1,
             is_there: true,
         });
-        assert_eq!((&*rest, body), ("/notes/7/award_emoji", json!({"name": "heart"})));
+        assert_eq!(
+            (&*rest, body),
+            ("/notes/7/award_emoji", json!({"name": "heart"}))
+        );
         let (_, rest, _) = request(&Say::SendDrafts);
         assert_eq!(rest, "/draft_notes/bulk_publish");
     }
@@ -459,7 +476,11 @@ mod tests {
         assert!(of(1).is_draft());
         assert_eq!(of(1).spot.as_ref().unwrap().new_line, Some(2));
         assert_eq!(of(2).spot, None);
-        assert_eq!(entries[1].time(), Time::MAX, "after everything that was said");
+        assert_eq!(
+            entries[1].time(),
+            Time::MAX,
+            "after everything that was said"
+        );
     }
 
     #[test]

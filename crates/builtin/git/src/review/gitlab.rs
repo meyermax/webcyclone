@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 pub(super) mod page;
-mod talk;
+pub(super) mod talk;
 
 use super::{
     http::Method,

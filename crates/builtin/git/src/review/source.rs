@@ -14,7 +14,7 @@ use super::{
     accounts::{self, Account},
     detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
     gitlab::{self, page as of_gitlab},
-    model::{Filter, Page, Time},
+    model::{Filter, Page, Person, Time},
     seen::Seen,
     server::{Server, Token, Trouble},
     viewed::Viewed,
@@ -266,6 +266,27 @@ impl ReviewSource for GitReviews {
             git.reviews.changed(number);
             git.look_for_the_review(true);
             Ok(())
+        })
+    }
+
+    fn people(&self, project: &Project) -> BoxFuture<'static, Result<Vec<Person>, Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            gitlab::people(&server, &project.path).await
+        })
+    }
+
+    fn upload(&self, project: &Project, file: &str) -> BoxFuture<'static, Result<String, Trouble>> {
+        let (git, project, file) = (self.0.clone(), project.clone(), file.trim().to_owned());
+        Box::pin(async move {
+            // A path without a beginning is of the project.
+            let file = match file.starts_with('/') {
+                true => file,
+                false => format!("{}/{file}", git.host.project.root().await),
+            };
+            let server = git.server_of(&project.account).await?;
+            gitlab::talk::upload(&server, &project.path, &file).await
         })
     }
 

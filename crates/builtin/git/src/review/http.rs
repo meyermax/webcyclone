@@ -53,8 +53,15 @@ pub struct Request {
     pub method: Method,
     pub address: String,
     pub headers: Vec<(&'static str, String)>,
-    /// JSON.
-    pub body: Option<String>,
+    pub body: Body,
+}
+
+#[derive(Clone)]
+pub enum Body {
+    Nothing,
+    Json(String),
+    /// The file with this path, as the field `file` of a form.
+    File(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,10 +190,19 @@ fn configuration(request: &Request) -> Option<String> {
         format!("header = {}", quoted(&header))
     };
     lines.extend(headers.iter().map(|(name, value)| header(name, value)));
-    if let Some(body) = &request.body {
-        lines.push(header("Content-Type", "application/json"));
-        // `data-raw`: a body that begins with `@` names no file.
-        lines.push(format!("data-raw = {}", quoted(body)));
+    match &request.body {
+        Body::Nothing => {}
+        Body::Json(body) => {
+            lines.push(header("Content-Type", "application/json"));
+            // `data-raw`: a body that begins with `@` names no file.
+            lines.push(format!("data-raw = {}", quoted(body)));
+        }
+        Body::File(path) if has_a_line(path) => return None,
+        Body::File(path) => {
+            // In quotes of its own: a comma or a semicolon would end the name.
+            let form = format!("file=@{}", quoted(path));
+            lines.push(format!("form = {}", quoted(&form)));
+        }
     }
     lines.push(String::new());
     Some(lines.join("\n"))
@@ -256,7 +272,7 @@ mod tests {
             method: Method::Post,
             address: address.into(),
             headers: vec![("PRIVATE-TOKEN", token.into())],
-            body: body.map(str::to_owned),
+            body: body.map_or(Body::Nothing, |body| Body::Json(body.to_owned())),
         }
     }
 
@@ -271,6 +287,18 @@ mod tests {
         assert_eq!(input.as_deref(), Some(expected));
         assert!(configuration(&request("https://a.example", "a\nurl = b", None)).is_none());
         assert!(configuration(&request("https://a.example\r\nX: y", "a", None)).is_none());
+        // G29: a name with a quote or a comma in it is still one file.
+        let mut upload = request("https://a.example/uploads", "secret", None);
+        upload.body = Body::File("/tmp/a \"b\", c.png".into());
+        let input = configuration(&upload).unwrap();
+        let form = r#"form = "file=@\"/tmp/a \\\"b\\\", c.png\"""#;
+        assert!(input.ends_with(&format!("{form}\n")), "{input}");
+        assert!(
+            !input.contains("Content-Type"),
+            "curl says it with the boundary"
+        );
+        upload.body = Body::File("/tmp/a\nurl = b".into());
+        assert!(configuration(&upload).is_none());
         assert_eq!(arguments().first().map(String::as_str), Some("--disable"));
         assert!(!arguments().iter().any(|one| one.contains("location")));
     }

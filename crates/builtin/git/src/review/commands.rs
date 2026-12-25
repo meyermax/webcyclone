@@ -19,6 +19,7 @@
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::Contribution,
@@ -82,6 +83,15 @@ const REVIEWERS: &str = "git.review-reviewers";
 pub const FILES_KEY: &str = "git-review-files";
 /// The person becomes a reviewer themself.
 pub const REVIEW_MYSELF: &str = "git.review-myself";
+/// Begins a comment about the whole merge request, and sends all the drafts (G29).
+pub const WRITE: &str = "git.review-comment";
+pub const SEND_DRAFTS: &str = "git.review-send-drafts";
+/// Asks for the path of a file; the answer runs the second one, which gives the file to the project on the server.
+pub const ATTACH: &str = "git.review-attach";
+pub const ATTACH_FILE: &str = "git.review-attach-file";
+const ATTACH_PROMPT: &str = "git.review-attach-path";
+/// What a prompt gives its command.
+pub const TEXT: &str = "text";
 /// Asks a reviewer who said something to look again.
 pub const ASK_AGAIN: &str = "git.review-ask-again";
 /// Checks the branch out and merges the target into it: the conflicts are resolved in the window of the conflicts.
@@ -112,7 +122,7 @@ const ON_THE_PAGE: &str = "view == git.review";
 const IN_EITHER: &str = "tool-window == git.merge-requests || view == git.review";
 
 /// What a view does on the main thread, or first says which merge request it is about.
-const OF_THE_VIEW: [&str; 23] = [
+const OF_THE_VIEW: [&str; 27] = [
     FOCUS_SEARCH,
     REFRESH,
     BROWSE,
@@ -136,6 +146,10 @@ const OF_THE_VIEW: [&str; 23] = [
     REVIEW_MYSELF,
     ASK_AGAIN,
     RESOLVE,
+    WRITE,
+    SEND_DRAFTS,
+    ATTACH,
+    ATTACH_FILE,
 ];
 
 /// What the list is filtered by with a list of its own.
@@ -340,6 +354,17 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(REVIEW_MYSELF, "commands.review-myself", on_the_page),
         with_one(ASK_AGAIN, "commands.review-ask-again", on_the_page, PERSON),
         command(RESOLVE, "commands.review-resolve-conflicts", on_the_page),
+        command(WRITE, "commands.review-comment", on_the_page),
+        command(SEND_DRAFTS, "commands.review-send-drafts", on_the_page),
+        command(ATTACH, "commands.review-attach", on_the_page),
+        with_one(ATTACH_FILE, "commands.review-attach-file", None, TEXT),
+        TextPrompt {
+            id: ATTACH_PROMPT.into(),
+            title_key: "review.attach-title".into(),
+            placeholder_key: Some("review.attach-placeholder".into()),
+            command: ATTACH_FILE.into(),
+        }
+        .into(),
         command(ACCOUNTS, "commands.review-accounts", there),
         command(LOG_IN, "commands.review-log-in", Some(IN_EITHER)),
         command(LOG_OUT, "commands.review-log-out", there),
@@ -482,6 +507,10 @@ impl Git {
             REQUEST => {
                 let lists = &self.host.pick_lists;
                 return lists.show(REVIEWERS.into(), None, PickAnchor::Center);
+            }
+            ATTACH => {
+                let dialogs = &self.host.dialogs;
+                return dialogs.ask_text(ATTACH_PROMPT.into(), String::new(), None, Vec::new());
             }
             OPEN_PIPELINE => {
                 return match self.reviews.take_the_page() {

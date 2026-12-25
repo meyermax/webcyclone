@@ -263,6 +263,8 @@ pub enum Say {
     React {
         note: u64,
         name: String,
+        /// The person, by the id on the server.
+        me: u64,
         is_there: bool,
     },
     /// All the drafts become comments that everybody sees.

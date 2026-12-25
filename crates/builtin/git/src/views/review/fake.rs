@@ -90,6 +90,7 @@ pub(super) struct Fake {
     pub(super) diffs: Mutex<Vec<(String, Vec<String>, usize)>>,
     pub(super) opened: Mutex<Vec<(u64, Time)>>,
     pub(super) viewed: Mutex<Viewed>,
+    pub(super) people: Mutex<Vec<Person>>,
 }
 
 impl Fake {
@@ -114,6 +115,7 @@ impl Fake {
             diffs: Mutex::default(),
             opened: Mutex::default(),
             viewed: Mutex::default(),
+            people: Mutex::default(),
         }
     }
 
@@ -220,6 +222,20 @@ impl ReviewSource for Fake {
             self.state.changed(number);
         }
         self.answered(refusal.map_or(Ok(()), Err))
+    }
+
+    fn people(&self, _project: &Project) -> BoxFuture<'static, Result<Vec<Person>, Trouble>> {
+        self.answered(Ok(self.people.lock().unwrap().clone()))
+    }
+
+    fn upload(
+        &self,
+        _project: &Project,
+        file: &str,
+    ) -> BoxFuture<'static, Result<String, Trouble>> {
+        let refusal = self.refusal.lock().unwrap().take();
+        let markdown = format!("![{file}](/uploads/{file})");
+        self.answered(refusal.map_or(Ok(markdown), Err))
     }
 
     fn open_diff(&self, revisions: &Revisions, files: &[ReviewFile], at: usize) {
