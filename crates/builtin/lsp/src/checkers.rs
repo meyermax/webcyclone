@@ -109,7 +109,8 @@ impl Tool {
                 when: live::OLD_LINTERS,
                 package: None,
                 config: None,
-                files: None,
+                // Whoever leaves a file out for ESLint does not want another one there.
+                files: Some(live::FILES),
                 page: "eslint",
             },
             Self::Prettier => Keys {

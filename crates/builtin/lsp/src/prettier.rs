@@ -100,12 +100,11 @@ impl Lsp {
         }
         let formatted = answer["output"].as_str();
         let formatted = formatted.ok_or_else(|| failed(path, "it said nothing"))?;
-        let mut edits = edits(&text, formatted);
-        // A language that Prettier formats only as a whole: of its edits the ones of the part are made.
-        if let (Some(part), true) = (part, answer["whole"] == true) {
-            edits.retain(|edit| is_in(edit.range, part));
-        }
-        Ok(Ok(edits))
+        Ok(Ok(match part.filter(|_| answer["whole"] == true) {
+            // A language that Prettier formats only as a whole: of its edits the ones of the part are made.
+            Some(part) => edits_of_a_part(&text, formatted, part),
+            None => edits(&text, formatted),
+        }))
     }
 
     /// Whether a file is of the masks of a setting; without masks every file is.
@@ -180,6 +179,9 @@ fn failed(path: &str, reason: &str) -> ApiError {
     }
 }
 
+/// Runs of lines: the start and the end of the old ones, then of the new ones.
+type Hunk = (usize, usize, usize, usize);
+
 /// The edits that make `formatted` of `text`, line by line: the lines that stay are not touched, so the
 /// caret and the view stay where they were.
 pub(crate) fn edits(text: &str, formatted: &str) -> Vec<TextEdit> {
@@ -196,29 +198,106 @@ pub(crate) fn edits(text: &str, formatted: &str) -> Vec<TextEdit> {
         &old[prefix..old.len() - suffix],
         &new[prefix..new.len() - suffix],
     );
-    // Hunks: (old start, old end, new start, new end) in lines of the middle.
+    // In lines of the middle.
     let hunks = if old_middle.len().max(new_middle.len()) > MOST_DIFF_LINES {
         vec![(0, old_middle.len(), 0, new_middle.len())]
     } else {
         hunks(old_middle, new_middle)
     };
+    let of_all = |(a, b, c, d): Hunk| (prefix + a, prefix + b, prefix + c, prefix + d);
+    edits_of(text, &old, &new, hunks.into_iter().map(of_all))
+}
+
+fn edits_of(
+    text: &str,
+    old: &[&str],
+    new: &[&str],
+    hunks: impl Iterator<Item = Hunk>,
+) -> Vec<TextEdit> {
     let lines = Lines::new(text);
     let offset_of_line = |line: usize| old[..line].iter().map(|line| line.len()).sum::<usize>();
-    let edits = hunks
-        .into_iter()
-        .map(|(old_start, old_end, new_start, new_end)| {
-            let start = offset_of_line(prefix + old_start);
-            let end = offset_of_line(prefix + old_end);
-            TextEdit::new(
-                lines.range(text, start..end),
-                new_middle[new_start..new_end].concat(),
-            )
-        });
+    let edits = hunks.map(|(old_start, old_end, new_start, new_end)| {
+        let (start, end) = (offset_of_line(old_start), offset_of_line(old_end));
+        TextEdit::new(
+            lines.range(text, start..end),
+            new[new_start..new_end].concat(),
+        )
+    });
     edits.collect()
 }
 
+/// The edits for the lines of a part. The ones of [`edits`] do only together: a bracket that stayed may be another one than
+/// the one it was, and some of them without the others would lose code or write it twice.
+fn edits_of_a_part(text: &str, formatted: &str, part: Range) -> Vec<TextEdit> {
+    let old: Vec<&str> = text.split_inclusive('\n').collect();
+    let new: Vec<&str> = formatted.split_inclusive('\n').collect();
+    let mut edits = edits_of(text, &old, &new, parts(&old, &new).into_iter());
+    edits.retain(|edit| is_in(edit.range, part));
+    edits
+}
+
+/// The runs of lines that say the same on both sides, whatever the blanks, the quotes and the separators are, without the
+/// ones that did not change: each may be put in the place of the old one alone. Where Prettier writes something else, the
+/// lines between the ones that say the same are one run.
+fn parts(old: &[&str], new: &[&str]) -> Vec<Hunk> {
+    let is_said = |sign: &char| !sign.is_whitespace() && !";,'\"`".contains(*sign);
+    let said = |lines: &[&str]| -> Vec<String> {
+        let lines = lines.iter();
+        lines
+            .map(|line| line.chars().filter(is_said).collect())
+            .collect()
+    };
+    let (old_said, new_said) = (said(old), said(new));
+    let mut cuts = vec![(0, 0)];
+    cuts.extend(same_ends(&old_said, &new_said));
+    let (i, j) = cuts[cuts.len() - 1];
+    // The same from the end, in the lines that are left.
+    let turned = |lines: &[String]| -> Vec<String> {
+        let lines = lines.iter().rev();
+        lines.map(|line| line.chars().rev().collect()).collect()
+    };
+    let from_the_end = same_ends(&turned(&old_said[i..]), &turned(&new_said[j..]));
+    let from_the_end = from_the_end.into_iter().rev();
+    cuts.extend(from_the_end.map(|(a, b)| (old.len() - a, new.len() - b)));
+    cuts.push((old.len(), new.len()));
+    let runs = cuts.windows(2);
+    let runs = runs.map(|cut| (cut[0].0, cut[1].0, cut[0].1, cut[1].1));
+    runs.filter(|(a, b, c, d)| old[*a..*b] != new[*c..*d])
+        .collect()
+}
+
+/// How many lines of each side say the same from the start: every place where both have a line that ends.
+fn same_ends(old: &[String], new: &[String]) -> Vec<(usize, usize)> {
+    let ends = |lines: &[String]| -> Vec<usize> {
+        let lengths = lines.iter().scan(0, |all, line| {
+            *all += line.len();
+            Some(*all)
+        });
+        lengths.collect()
+    };
+    let (old_ends, new_ends) = (ends(old), ends(new));
+    let (old_said, new_said) = (old.concat(), new.concat());
+    let both = old_said.bytes().zip(new_said.bytes());
+    let same = both.take_while(|(a, b)| a == b).count();
+    let mut found = Vec::new();
+    for (at, end) in old_ends.iter().enumerate() {
+        if *end > same {
+            break;
+        }
+        // A line that says nothing goes with the one before.
+        if old_ends.get(at + 1) == Some(end) {
+            continue;
+        }
+        let next = new_ends.partition_point(|other| other <= end);
+        if next.checked_sub(1).map_or(0, |last| new_ends[last]) == *end {
+            found.push((at + 1, next));
+        }
+    }
+    found
+}
+
 /// The changed runs of lines, by the longest common subsequence.
-fn hunks(old: &[&str], new: &[&str]) -> Vec<(usize, usize, usize, usize)> {
+fn hunks(old: &[&str], new: &[&str]) -> Vec<Hunk> {
     let (n, m) = (old.len(), new.len());
     // `common[i][j]`: the length of the longest common subsequence of `old[i..]` and `new[j..]`.
     let mut common = vec![vec![0u32; m + 1]; n + 1];
@@ -299,6 +378,40 @@ mod tests {
         assert_eq!(text[..first].encode_utf16().count(), 13);
         assert_eq!(part((1, 0), (1, 9)), [13, 22]);
         assert_eq!(part((0, 0), (0, 0)), [0, 0]);
+    }
+
+    /// L8: the lines of a part get their own edits out of a longer run, and what is around them stays whole: no line is lost
+    /// or said twice, also when the lines do not match one to one.
+    #[test]
+    fn l8_a_part_of_a_longer_change() {
+        let of = |text: &str, formatted: &str, line: u32| {
+            let part = Range::new(Position::new(line, 0), Position::new(line, 1));
+            apply(text, &edits_of_a_part(text, formatted, part))
+        };
+        let css = "a{b:c}\nd{e:f}\ng{h:i}\n";
+        let formatted = "a {\n  b: c;\n}\n\nd {\n  e: f;\n}\n\ng {\n  h: i;\n}\n";
+        assert_eq!(of(css, formatted, 1), "a{b:c}\nd {\n  e: f;\n}\n\ng{h:i}\n");
+        assert_eq!(of(css, formatted, 2), "a{b:c}\nd{e:f}\ng {\n  h: i;\n}\n");
+        // The bracket of the first line went to the next one: they are one part.
+        let (text, formatted) = ("a\n{ b:c }\nd{e:f}\n", "a {\n  b: c;\n}\nd {\n  e: f;\n}\n");
+        assert_eq!(of(text, formatted, 0), "a {\n  b: c;\n}\nd{e:f}\n");
+        assert_eq!(of(text, formatted, 2), "a\n{ b:c }\nd {\n  e: f;\n}\n");
+        // Something else was written in a line: the others are still told apart from both ends.
+        let (text, formatted) = ("a:1\nb:#FFF\nc:2\n", "a: 1\nb: #fff\nc: 2\n");
+        assert_eq!(of(text, formatted, 0), "a: 1\nb:#FFF\nc:2\n");
+        assert_eq!(of(text, formatted, 2), "a:1\nb:#FFF\nc: 2\n");
+        assert_eq!(of(text, formatted, 1), "a:1\nb: #fff\nc:2\n");
+        // The bracket in a line of its own is the one of the first rule, not of the last one.
+        let (text, formatted) = ("a{b:c\n}\nd{e:f}\n", "a {\n  b: c;\n}\nd {\n  e: f;\n}\n");
+        assert_eq!(of(text, formatted, 2), "a{b:c\n}\nd {\n  e: f;\n}\n");
+        assert_eq!(of(text, formatted, 0), "a {\n  b: c;\n}\nd{e:f}\n");
+        for (text, formatted) in [("", "a\n"), ("a", "a\n"), ("\n\na:1", "a: 1\n")] {
+            let whole = Range::new(Position::new(0, 0), Position::new(9, 0));
+            assert_eq!(
+                apply(text, &edits_of_a_part(text, formatted, whole)),
+                formatted
+            );
+        }
     }
 
     /// L8: of a language that is formatted as a whole the edits of the selected lines are made.

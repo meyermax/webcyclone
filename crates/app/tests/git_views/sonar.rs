@@ -124,7 +124,9 @@ fn issues(rt: &Runtime<State>) -> Vec<(u32, u32, String, Severity)> {
             one.severity,
         )
     });
-    all.collect()
+    let mut all: Vec<_> = all.collect();
+    all.sort_by_key(|(line, ..)| *line);
+    all
 }
 
 fn one(line: u32, rule: &str, severity: Severity) -> (u32, u32, String, Severity) {
