@@ -223,6 +223,11 @@ pub(super) fn contributions() -> impl Iterator<Item = Contribution> {
     commands.chain(items).chain(settings)
 }
 
+/// Whether the item of a command is in the menu of a row: the marks are not in the one of a file.
+pub fn is_shown(command: &str, is_available: bool) -> bool {
+    is_available || Mark::of_command(command).is_none()
+}
+
 /// What the item of a command says for the directories that are selected, and whether it does something: what a mask or
 /// a directory above leaves out is not taken back here. `None`: it is another command.
 pub fn item(marks: &Marks, command: &str, directories: &[String]) -> Option<(String, bool)> {

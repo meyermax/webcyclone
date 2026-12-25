@@ -380,6 +380,7 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
         .into_iter()
         .filter(|entry| {
             open_in::is_shown(s, &entry.command, context.element().unwrap_or_default())
+                && marks::is_shown(&entry.command, entry.is_available)
         });
     let element = context.element().map(|element| vec![element.to_owned()]);
     let selected = match context.elements() {

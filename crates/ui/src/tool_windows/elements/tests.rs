@@ -786,6 +786,30 @@ fn ru4_pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
     assert!(window.rows().contains(&"  a/x*".to_owned()));
 }
 
+/// U31, PL-9: an element that the core never had comes under one that the plugin says is expanded: that one is expanded
+/// also when the person collapsed it. What the person collapses after that stays so.
+#[test]
+fn u31_pl9_the_way_to_a_new_element_is_expanded() {
+    let mut window = Window::new(&[(TOP, &["a+/", "b/"]), ("a+/", &["a+/x"])]);
+    window.toggle("a+/");
+    window.set("a+/", &["a+/new", "a+/x"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["+a+/", "+b/"]);
+    window.act(|elements| {
+        elements.select_id("a+/new");
+        elements.refresh();
+        None
+    });
+    assert_eq!(window.rows(), ["-a+/", "  a+/new*", "  a+/x", "+b/"]);
+
+    window.elements.select_id("nowhere");
+    window.toggle("a+/");
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["+a+/", "+b/"]);
+}
+
 /// PL-9: the check box of a tree node or a list item (`tree-node.check`).
 #[test]
 fn ru4_pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
