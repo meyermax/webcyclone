@@ -58,6 +58,7 @@ pub mod spelling;
 mod status_items;
 mod storage;
 mod strings;
+pub mod suggestions;
 mod syntax;
 mod system;
 mod system_programs;
