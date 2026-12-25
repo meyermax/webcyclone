@@ -275,3 +275,33 @@ fn n54_nv04_the_related_files() {
         Some("No file belongs together with other.ts")
     );
 }
+
+/// N26, NV-05: F4 leads to the code a package was built from, a name without such code to its declaration; a place that is
+/// the caret's own is none.
+#[test]
+fn n26_nv05_the_source_of_a_name() {
+    let (_project, mut rt, language) = started();
+    let is_at = |rt: &mut Runtime<State>, path: &'static str| {
+        press_keys(rt, "f4");
+        answered(rt);
+        wait_until(rt, path, |s| {
+            s.editor.front().is_some_and(|tab| tab.name == path)
+        });
+    };
+    language.says(|answers| answers.sources = vec![implemented()]);
+    is_at(&mut rt, "src/c.ts");
+    open_file(&mut rt, FILE);
+    put_caret(&mut rt, TEXT.find("un(").unwrap());
+    language.says(|answers| answers.sources.clear());
+    is_at(&mut rt, "src/b.ts");
+
+    open_file(&mut rt, FILE);
+    put_caret(&mut rt, TEXT.find("un(").unwrap());
+    let own = place(FILE, (2, 0), (2, 3));
+    finds(&language, Target::Declaration, vec![own.clone()]);
+    language.says(|answers| answers.sources = vec![own]);
+    press_keys(&mut rt, "f4");
+    answered(&mut rt);
+    let note = rt.state.editor.language.tools.note().map(str::to_owned);
+    assert_eq!(note.as_deref(), Some("No source definition of run found"));
+}

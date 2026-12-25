@@ -1,9 +1,11 @@
 //! The trees of the window Hierarchy, without the window and the provider (N28, NV-38, NV-39, NV-41, NV-191,
 //! docs/decisions/0186): what is known of each, one level at a time, what of it is shown and what is to be asked.
 
+use std::collections::HashMap;
+
 use rust_i18n::t;
 use webcyclone_core::api::{
-    code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection},
+    code_insight::{CallDirection, Hierarchy, HierarchyItem, TypeDirection, TypeMethod},
     icons::Icon,
     languages::{Location, SymbolKind},
     positions,
@@ -33,6 +35,8 @@ pub enum View {
     Callees,
     /// The classes above a class in one line, and everything below it.
     Class,
+    /// The same, with what each class does with a method (NV-40).
+    Method,
     /// What a type extends and implements.
     Supertypes,
     /// What extends and implements it.
@@ -61,7 +65,9 @@ impl View {
     pub fn hierarchy(self) -> Option<Hierarchy> {
         match self {
             Self::Callers | Self::Callees => Some(Hierarchy::Calls),
-            Self::Class | Self::Supertypes | Self::Subtypes => Some(Hierarchy::Types),
+            Self::Class | Self::Method | Self::Supertypes | Self::Subtypes => {
+                Some(Hierarchy::Types)
+            }
             Self::Imports | Self::Importers => None,
         }
     }
@@ -75,6 +81,7 @@ impl View {
             Self::Callers => t!("editor.code_view.hierarchy.callers"),
             Self::Callees => t!("editor.code_view.hierarchy.callees"),
             Self::Class => t!("editor.code_view.hierarchy.class"),
+            Self::Method => t!("editor.code_view.hierarchy.method"),
             Self::Supertypes => t!("editor.code_view.hierarchy.supertypes"),
             Self::Subtypes => t!("editor.code_view.hierarchy.subtypes"),
             Self::Imports => t!("editor.code_view.hierarchy.imports"),
@@ -89,6 +96,7 @@ impl View {
             Self::Callers => t!("editor.code_view.hierarchy.callers_of", name = name),
             Self::Callees => t!("editor.code_view.hierarchy.callees_of", name = name),
             Self::Class => t!("editor.code_view.hierarchy.class_of", name = name),
+            Self::Method => t!("editor.code_view.hierarchy.method_of", name = name),
             Self::Supertypes => t!("editor.code_view.hierarchy.supertypes_of", name = name),
             Self::Subtypes => t!("editor.code_view.hierarchy.subtypes_of", name = name),
             Self::Imports => t!("editor.code_view.hierarchy.imports_of", name = name),
@@ -190,6 +198,20 @@ pub struct Ask {
     /// With the first question of a tree: where what it is about is. The class around it is looked for in the text
     /// ([`class_around`]) and told with [`Trees::is_in_a_class`].
     pub base: Option<Location>,
+    /// The types that come are asked what they do with this method ([`Trees::does`]).
+    pub method: Option<String>,
+}
+
+/// What a type does with the method that a tree is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Does {
+    Declares,
+    /// A type above it has the body.
+    Inherits,
+    /// It is no abstract class, and there is no body for it.
+    Lacks,
+    /// It is abstract and says nothing of it.
+    Nothing,
 }
 
 /// A function or a type of a level, with the places of the calls.
@@ -226,6 +248,9 @@ pub struct Tree {
     pub view: View,
     /// What a person asked about.
     pub base: HierarchyItem,
+    /// The method of the base, for [`View::Method`], and what each type does with it, by the data of the type.
+    pub method: Option<String>,
+    methods: HashMap<String, TypeMethod>,
     pub is_pinned: bool,
     /// Expand All: the levels are expanded as they come.
     unfolds: bool,
@@ -244,6 +269,8 @@ impl Tree {
             provider,
             view,
             base,
+            method: None,
+            methods: HashMap::new(),
             is_pinned: false,
             unfolds: false,
             round: 0,
@@ -257,14 +284,55 @@ impl Tree {
 
     /// The first level: what the tree is about, or what is above it is asked first.
     fn begin(&mut self) {
-        if self.view != View::Class {
+        if !self.is_a_line() {
             let base = (self.base.clone(), Vec::new());
             self.put(0, vec![base]);
         }
     }
 
+    /// Whether the classes above the base are over it: they are asked for first.
+    fn is_a_line(&self) -> bool {
+        matches!(self.view, View::Class | View::Method)
+    }
+
     pub fn views(&self) -> &'static [View] {
-        View::of(self.view.hierarchy(), &self.base)
+        match self.view {
+            View::Method => &[View::Method],
+            view => View::of(view.hierarchy(), &self.base),
+        }
+    }
+
+    /// What the tab says the tree is about.
+    fn title(&self) -> String {
+        let name = match &self.method {
+            Some(method) => format!("{}.{method}", self.base.name),
+            None => self.base.name.clone(),
+        };
+        self.view.title(&name)
+    }
+
+    /// What the type of a row does with the method of the tree.
+    fn does(&self, at: usize) -> Option<Does> {
+        self.method.as_ref()?;
+        let of = |at: usize| {
+            let item = self.nodes[at].item.as_ref();
+            item.and_then(|item| self.methods.get(&item.data))
+        };
+        let own = of(at)?;
+        if own.location.is_some() {
+            return Some(Does::Declares);
+        }
+        let mut above = self.nodes[at].parent;
+        while above != 0 {
+            if of(above).is_some_and(|above| above.has_body) {
+                return Some(Does::Inherits);
+            }
+            above = self.nodes[above].parent;
+        }
+        Some(match own.is_concrete {
+            true => Does::Lacks,
+            false => Does::Nothing,
+        })
     }
 
     /// Everything is asked for again, maybe about a name that is elsewhere by now.
@@ -274,6 +342,7 @@ impl Tree {
         }
         self.round += 1;
         (self.is_placed, self.class) = (false, None);
+        self.methods.clear();
         for node in &mut self.nodes {
             node.below = Below::Unknown;
         }
@@ -300,7 +369,7 @@ impl Tree {
             (None, _) => return None,
             (Some(item), View::Callers) => What::Calls(item.data.clone(), CallDirection::Incoming),
             (Some(item), View::Callees) => What::Calls(item.data.clone(), CallDirection::Outgoing),
-            (Some(item), View::Class | View::Subtypes) => {
+            (Some(item), View::Class | View::Method | View::Subtypes) => {
                 What::Types(item.data.clone(), TypeDirection::Subtypes)
             }
             (Some(item), View::Supertypes) => {
@@ -319,6 +388,7 @@ impl Tree {
             node,
             provider: self.provider.clone(),
             what,
+            method: self.method.clone(),
         })
     }
 
@@ -487,7 +557,7 @@ impl Tree {
         let is_empty = matches!(node.below, Below::Known(_)) && self.shown(at, options).is_empty();
         let expandable = !is_empty && !self.is_repeated(at);
         let is_wanted = self.leads_to_the_base(at) || self.unfolds && self.nodes.len() < UNFOLDED;
-        let is_marked = self.view == View::Class && at == self.base_node();
+        let is_marked = self.is_a_line() && at == self.base_node();
         let whole = Span {
             start: 0,
             end: positions::utf16_len(&item.name),
@@ -508,7 +578,17 @@ impl Tree {
     /// What stands beside the name of a row.
     fn detail(&self, at: usize, item: &HierarchyItem) -> String {
         if !self.view.is_of_files() {
-            return detail(item, self.nodes[at].places.len());
+            let detail = detail(item, self.nodes[at].places.len());
+            let does = self.does(at).map(|does| match does {
+                Does::Declares => t!("editor.code_view.hierarchy.declares"),
+                Does::Inherits => t!("editor.code_view.hierarchy.inherits"),
+                Does::Lacks => t!("editor.code_view.hierarchy.lacks"),
+                Does::Nothing => t!("editor.code_view.hierarchy.says_nothing"),
+            });
+            return match does {
+                Some(does) => format!("{does}  {detail}"),
+                None => detail,
+            };
         }
         let place = match &item.detail {
             Some(said) => said.clone(),
@@ -520,11 +600,15 @@ impl Tree {
         }
     }
 
-    /// Where a row leads: a caller to its first call, a file to where it imports the one above it, everything else to its
-    /// declaration.
+    /// Where a row leads: a caller to its first call, a file to where it imports the one above it, a type to the method the
+    /// tree is about, everything else to its declaration.
     fn place_of(&self, node: usize) -> Option<Location> {
         let node = self.nodes.get(node)?;
         let item = node.item.as_ref()?;
+        let method = self.methods.get(&item.data);
+        if let Some(method) = method.and_then(|method| method.location.clone()) {
+            return Some(method);
+        }
         let is_a_user = matches!(self.view, View::Callers | View::Importers);
         let call = node.places.first().filter(|_| is_a_user);
         Some(match call {
@@ -608,6 +692,14 @@ impl Trees {
         }
     }
 
+    /// A tree of what the types around `base` do with its method.
+    pub fn open_method(&mut self, provider: String, base: HierarchyItem, method: String) {
+        self.open(provider, View::Method, base);
+        if let Some(tree) = self.shown_mut() {
+            tree.method = Some(method);
+        }
+    }
+
     /// The same function or type from another side.
     pub fn look(&mut self, view: View) {
         if let Some(at) = self.place()
@@ -643,7 +735,7 @@ impl Trees {
     pub fn tabs(&self) -> ContentTabs {
         let tabs = self.trees.iter().map(|tree| ContentTab {
             id: tree.id.to_string(),
-            label: tree.view.title(&tree.base.name),
+            label: tree.title(),
         });
         ContentTabs {
             tabs: tabs.collect(),
@@ -729,6 +821,15 @@ impl Trees {
             again.push(row(ask.node));
         }
         again
+    }
+
+    /// What the types of an answer do with the method, before the answer comes: each by its data.
+    pub fn does(&mut self, ask: &Ask, methods: Vec<(String, TypeMethod)>) {
+        let mut trees = self.trees.iter_mut();
+        let tree = trees.find(|tree| tree.id == ask.tree && tree.round == ask.round);
+        if let Some(tree) = tree {
+            tree.methods.extend(methods);
+        }
     }
 
     /// The class around what the tree is about, before the answer to the same question comes.
@@ -1121,5 +1222,77 @@ interface Place {
         assert_eq!((at.path.as_str(), at.range), ("b.ts", place));
         let base = trees.place_of(&first).unwrap();
         assert_eq!(base.range, Range::at(Position::new(0, 0)));
+    }
+
+    /// N28, NV-40: a type declares the method, has it from a type above, lacks it, or is abstract and says nothing; a row
+    /// leads to the method where there is one, else to the type.
+    #[test]
+    fn n28_nv40_what_the_types_do_with_a_method() {
+        let class = |name: &str, line| item(name, SymbolKind::Class, "src/a.ts", line);
+        let found = |names: &[&str]| -> Vec<Found> {
+            let names = names.iter().enumerate();
+            names
+                .map(|(at, name)| (class(name, at as u32), Vec::new()))
+                .collect()
+        };
+        let own = |name: &str| Location {
+            range: Range::at(Position::new(40, 2)),
+            ..class(name, 0).location
+        };
+        let method = |name: &str, is_own: bool, has_body, is_concrete| {
+            let location = is_own.then(|| own(name));
+            let method = TypeMethod {
+                location,
+                has_body,
+                is_concrete,
+            };
+            (class(name, 0).data, method)
+        };
+        let mut trees = Trees::default();
+        trees.open_method("ts".into(), class("Shop", 1), "open".into());
+        assert_eq!(trees.tabs().tabs[0].label, "Method Hierarchy of Shop.open");
+        let ask = trees.ask(None).unwrap();
+        assert_eq!(ask.method.as_deref(), Some("open"));
+        assert!(matches!(ask.what, What::Line(_)));
+        let above = vec![
+            method("Place", true, false, false),
+            method("Shop", true, true, true),
+        ];
+        trees.does(&ask, above);
+        trees.came(&ask, Ok(found(&["Place", "Shop"])));
+        let ask = trees.ask(Some("1:2")).unwrap();
+        let below = vec![method("Kiosk", false, false, true)];
+        trees.does(&ask, below);
+        trees.came(&ask, Ok(found(&["Kiosk"])));
+        let does = |trees: &mut Trees, row: Option<&str>| {
+            let level = trees.level(row).into_iter();
+            let detail = level.map(|row| row.detail.unwrap_or_default());
+            detail
+                .map(|detail| detail.split("  ").next().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(does(&mut trees, None), ["declares it"]);
+        assert_eq!(does(&mut trees, Some("1:1")), ["declares it"]);
+        assert_eq!(does(&mut trees, Some("1:2")), ["inherits it"]);
+        assert_eq!(trees.place_of("1:2"), Some(own("Shop")));
+        assert_eq!(trees.place_of("1:3"), Some(class("Kiosk", 0).location));
+
+        // Without a body above it a class has to have one, unless it is abstract.
+        let mut trees = Trees::default();
+        trees.open_method("ts".into(), class("Place", 0), "open".into());
+        let ask = trees.ask(None).unwrap();
+        trees.does(&ask, vec![method("Place", true, false, false)]);
+        trees.came(&ask, Ok(found(&["Place"])));
+        let ask = trees.ask(Some("1:1")).unwrap();
+        let below = vec![
+            method("Shop", false, false, true),
+            method("Hall", false, false, false),
+        ];
+        trees.does(&ask, below);
+        trees.came(&ask, Ok(found(&["Shop", "Hall"])));
+        assert_eq!(
+            does(&mut trees, Some("1:1")),
+            ["has to have it", "says nothing of it"]
+        );
     }
 }

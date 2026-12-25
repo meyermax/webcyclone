@@ -43,8 +43,10 @@ impl Signs {
     pub fn of(tree: &SymbolTree, index: usize, groups: &[Group]) -> Self {
         let range = tree.symbol(index).range;
         let lines = range.start.line as usize..range.end.line as usize + 1;
+        // The lines of a member from above are of another document.
+        let is_own = index < tree.own();
         Self {
-            change: change_of(groups, lines),
+            change: is_own.then(|| change_of(groups, lines)).flatten(),
             visibility: tree.visibility(index),
             declaration: tree.declaration(index).to_owned(),
         }

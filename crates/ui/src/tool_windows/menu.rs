@@ -16,8 +16,6 @@ use webcyclone_core::{
         commands::Command,
         manifest::Contribution,
         menus::{Menu, TitleItem},
-        settings::Settings as _,
-        values::Value,
     },
 };
 use webcyclone_view_api::MenuLine as ViewMenuLine;
@@ -226,6 +224,7 @@ fn of_title(window: &str) -> Menu {
     Menu::ToolWindowTitle(TitleItem {
         window: window.to_owned(),
         setting: None,
+        value: None,
     })
 }
 
@@ -412,16 +411,12 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
             entry.title = title;
             entry.is_available &= does;
         }
-        let mark = entry.setting.map(|setting| project.settings.get(setting));
         Added {
             group: entry.group,
             item: Item {
                 keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
                 is_available: entry.is_available && !lacks_element,
-                is_checked: match mark {
-                    Some(Ok(Value::Boolean(is_on))) => Some(is_on),
-                    _ => None,
-                },
+                is_checked: entry.mark.and_then(|mark| mark.is_on(&project.settings)),
                 ..Item::new(entry.command, entry.title)
             },
         }
@@ -438,7 +433,7 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<Line> {
 
 /// What every tool window has in the menu of its title (U1, UI-28, docs/decisions/0188): where it stands, how big it is, and
 /// Hide.
-fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 4] {
+fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 5] {
     let item = |command: &str, title: String, is_checked| {
         Line::Item(Item {
             keys: keymap.shortcuts(command).first().map(shown_keys),
@@ -448,6 +443,8 @@ fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 4] {
     };
     let places = crate::shell::moving::places_of(s, window).into_iter();
     let places = places.map(|(command, title, is_there)| item(command, title, Some(is_there)));
+    let modes = crate::shell::away::modes_of(s, window).into_iter();
+    let modes = modes.map(|(command, title, is_it)| item(command, title, Some(is_it)));
     let stretch = t!("commands.stretch_tool_window").into_owned();
     let shrink = t!("commands.shrink_tool_window").into_owned();
     let maximize = t!("commands.maximize_tool_window").into_owned();
@@ -457,6 +454,11 @@ fn about_the_place(s: &State, window: &str, keymap: &Keymap) -> [Line; 4] {
             name: MOVE_TO.into(),
             title: t!("move_tool_window.title").into_owned(),
             lines: places.collect(),
+        },
+        Line::Submenu {
+            name: "view-mode".into(),
+            title: t!("tool_window_mode.title").into_owned(),
+            lines: modes.collect(),
         },
         Line::Submenu {
             name: "resize".into(),
@@ -564,7 +566,7 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
     };
     match open.is_in_the_editors {
         true => s.editor.give_the_view_the_focus(),
-        false => tx.focus(content_key(&open.window), false),
+        false => crate::shell::away::focus(s, &open.window, content_key(&open.window), tx),
     }
     if open_in::chosen(s, command) {
         return;

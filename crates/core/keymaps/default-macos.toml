@@ -847,6 +847,11 @@ keys = "ctrl-h"
 context = "editor"
 
 [[bindings]]
+command = "editor.method-hierarchy"
+keys = "cmd-shift-h"
+context = "editor"
+
+[[bindings]]
 command = "editor.hierarchy-jump-to-source"
 keys = "f4"
 context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !find-in-files"
@@ -854,6 +859,11 @@ context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !
 [[bindings]]
 command = "editor.go-to-related-symbol"
 keys = "ctrl-cmd-up"
+context = "editor"
+
+[[bindings]]
+command = "editor.go-to-source-definition"
+keys = "f4"
 context = "editor"
 
 # The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.

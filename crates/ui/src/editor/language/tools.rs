@@ -47,6 +47,8 @@ pub(in crate::editor) mod definition;
 pub(in crate::editor) mod hierarchy;
 /// Go to Related Symbol (N54).
 pub(in crate::editor) mod related;
+/// Go to Source Definition (N26).
+pub(in crate::editor) mod source;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 

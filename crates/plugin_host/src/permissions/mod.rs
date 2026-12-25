@@ -749,6 +749,10 @@ impl Checks for Caller {
         self.files_of("project.read-directory", vec![path.to_owned()])
     }
 
+    fn project_read_times(&self, path: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.files_of("project.read-times", vec![path.to_owned()])
+    }
+
     fn project_is_trusted(&self, answer: bool) -> bool {
         self.nothing("project.is-trusted") && answer
     }
