@@ -1,0 +1,59 @@
+# The texts of the part `docker` of the editors, and of the plugin `docker` (docs/decisions/0175, 0205): only the table below and the ones in it.
+[editor.docker]
+title = "Docker"
+dockerfile = "Dockerfile"
+build = "Build Image"
+build_stage = "Build Stage %{name}"
+# The tab of the terminal.
+build_tab = "docker build"
+compose_tab = "docker compose"
+start_services = "Start All Services"
+start_service = "Start %{name}"
+service_is = "%{name}: %{status}"
+# The rows of the tool window.
+containers = "Containers"
+images = "Images"
+volumes = "Volumes"
+networks = "Networks"
+running_of = "%{count} of %{all} running"
+asking = "Asking Docker…"
+not_trusted = "Docker is asked only in a project that you trust"
+not_for_it = "This cannot be done with it"
+no_port = "No port of this computer leads into it"
+no_answer = "docker did not answer within %{count} s"
+failed = "docker failed and did not say why"
+
+[editor.docker.commands]
+build_image = "Build Docker Image"
+compose_up = "Compose Up"
+toggle_window = "Docker"
+start = "Start"
+stop = "Stop"
+restart = "Restart"
+show_log = "Show Log"
+open_terminal = "Open Terminal in the Container"
+open_in_browser = "Open in Browser"
+inspect = "Inspect"
+copy_name = "Copy Name"
+delete = "Delete…"
+refresh = "Ask Docker Again"
+
+[editor.docker.delete]
+title = "Delete from Docker"
+text = "%{name} will be deleted from Docker. A container is stopped first; a project of Compose loses its containers and networks, its volumes stay."
+confirm = "Delete"
+
+[editor.docker.settings]
+path = "The program docker: a path or a name. Empty: docker of the PATH."
+
+[editor.docker.wrong]
+unknown = "There is no instruction %{name}"
+before_from = "Only ARG may stand before the first FROM"
+empty = "%{name} says nothing"
+not_the_last = "Only the last %{name} of a stage counts"
+single_quotes = "The list needs double quotes: with single ones it is a line for the shell"
+same_name = "Another stage has the name %{name} already"
+no_such_stage = "There is no stage %{name} before this one"
+port = "%{name} is no port"
+relative_directory = "The directory depends on the one of the image: write a path from /"
+maintainer = "MAINTAINER is given up: write LABEL org.opencontainers.image.authors=…"
