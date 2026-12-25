@@ -221,10 +221,10 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "!New Branch…",
             "!Checkout Tag or Revision…",
             "!Fetch",
-            "[Local] main (current) — origin/main ↑1",
+            "[Local] main (current) — ★ origin/main ↑1",
             "[Local] alpha",
             "[Local] zeta",
-            "[Remote] origin/main",
+            "[Remote] origin/main — ★",
             "[Remote] origin/zeta",
         ]
     );
@@ -246,6 +246,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "Merge origin/zeta into main",
             "Rebase main onto origin/zeta",
             "Delete on the Server…",
+            "Mark as Favorite",
         ]
     );
     assert_eq!(
@@ -256,11 +257,12 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "Merge alpha into main",
             "Rebase main onto alpha",
             "Delete",
+            "Mark as Favorite",
         ]
     );
     assert_eq!(
         running.picks(Some("refs/heads/main")),
-        ["New Branch from main…"]
+        ["New Branch from main…", "Unmark as Favorite"]
     );
 }
 

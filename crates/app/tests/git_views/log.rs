@@ -223,6 +223,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Rename…",
         "Delete",
         "—",
+        "Mark as Favorite",
         "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
@@ -241,6 +242,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Rename…",
         "Delete (gray)",
         "—",
+        "Unmark as Favorite",
         "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
@@ -258,6 +260,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "—",
         "Delete on the Server…",
         "—",
+        "Unmark as Favorite",
         "Copy Name",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);

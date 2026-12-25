@@ -5,7 +5,8 @@
 //! - Recent: the branches the person was on, the last one first, as the log of HEAD has them; not the current one and not
 //!   the ones that are gone.
 //! - In every group the branches of a folder (`feature/a`, `feature/b`) stand together, the folders before the branches
-//!   without one, as in the tree of the window Git ([`crate::branch_tree`]). The tags are the newest version first.
+//!   without one, as in the tree of the window Git ([`crate::branch_tree`]). The tags are the newest version first. The
+//!   favorite ones of a group come before the others and have a star (G32).
 //! - A tag and a commit are checked out without a branch; a name of a branch is checked out as the branch.
 
 use std::cmp::{Ordering, Reverse};
@@ -42,6 +43,8 @@ pub const CHECKOUT_REVISION_NAMED: &str = "git.checkout-revision-named";
 /// The field.
 pub const REVISION_PROMPT: &str = "git.checkout-revision-name";
 
+/// The mark of a favorite branch.
+pub(crate) const STAR: &str = "★";
 /// How many branches Recent has.
 const RECENT: usize = 5;
 /// How far back the log of HEAD is read for them.
@@ -163,8 +166,17 @@ pub(crate) fn items(shown: &Shown, actions: Vec<PickItem>) -> Vec<PickItem> {
         pinned: false,
         command: target(BRANCH_ACTIONS, vec![Argument::new("branch", full)]),
     };
-    let detail_of =
-        |branch: &Local| upstream_detail(branch.upstream.as_deref(), branch.ahead_behind);
+    let is_favorite = |full: &str| refs.favorites.contains(full);
+    // The contract has no picture of a star.
+    let starred = |full: &str, detail: Option<String>| match (is_favorite(full), detail) {
+        (true, Some(detail)) => Some(format!("{STAR} {detail}")),
+        (true, None) => Some(STAR.to_owned()),
+        (false, detail) => detail,
+    };
+    let detail_of = |branch: &Local| {
+        let detail = upstream_detail(branch.upstream.as_deref(), branch.ahead_behind);
+        starred(&format!("{LOCAL}{}", branch.name), detail)
+    };
     for name in &shown.recent {
         let branch = refs.local.iter().find(|branch| branch.name == *name);
         let label = Label::Data(name.clone());
@@ -178,8 +190,14 @@ pub(crate) fn items(shown: &Shown, actions: Vec<PickItem>) -> Vec<PickItem> {
     let mut local: Vec<&Local> = refs.local.iter().collect();
     // The current one first.
     local.sort_by(|a, b| {
-        let is_not_current = |branch: &Local| Some(branch.name.as_str()) != current;
-        let order = is_not_current(a).cmp(&is_not_current(b));
+        let place = |branch: &Local| {
+            let is_current = Some(branch.name.as_str()) == current;
+            (
+                !is_current,
+                !is_favorite(&format!("{LOCAL}{}", branch.name)),
+            )
+        };
+        let order = place(a).cmp(&place(b));
         order.then_with(|| by_folders(&a.name, &b.name))
     });
     for branch in local {
@@ -197,20 +215,20 @@ pub(crate) fn items(shown: &Shown, actions: Vec<PickItem>) -> Vec<PickItem> {
         .map(|branch| branch.name.as_str())
         .collect();
     remote.sort_by(|a, b| by_folders(a, b));
+    // Stable: in each half they stay in that order.
+    remote.sort_by_cached_key(|name| !is_favorite(&format!("{REMOTE}{name}")));
     for name in remote {
-        let label = Label::Data(name.to_owned());
-        items.push(item(
-            format!("{REMOTE}{name}"),
-            label,
-            None,
-            "branches.remote",
-        ));
+        let (label, full) = (Label::Data(name.to_owned()), format!("{REMOTE}{name}"));
+        let star = starred(&full, None);
+        items.push(item(full, label, star, "branches.remote"));
     }
     let mut tags: Vec<&str> = refs.tags.iter().map(String::as_str).collect();
     tags.sort_by_cached_key(|name| Reverse(version(name)));
+    tags.sort_by_cached_key(|name| !is_favorite(&format!("{TAG}{name}")));
     for name in tags {
-        let label = Label::Data(name.to_owned());
-        items.push(item(format!("{TAG}{name}"), label, None, "branches.tags"));
+        let (label, full) = (Label::Data(name.to_owned()), format!("{TAG}{name}"));
+        let star = starred(&full, None);
+        items.push(item(full, label, star, "branches.tags"));
     }
     items
 }
@@ -294,7 +312,10 @@ impl Git {
             .read
             .run(move |_| read(&opened.repository.to_thread_local()));
         match read.await {
-            Ok(Ok(shown)) => Ok(shown),
+            Ok(Ok(Shown { refs, recent })) => Ok(Shown {
+                refs: self.with_favorites(refs),
+                recent,
+            }),
             Ok(Err(error)) => Err(error.0),
             Err(crate::worker::Gone) => Err("reading the branches panicked".into()),
         }
@@ -389,12 +410,20 @@ mod tests {
                 remote: vec![remote("alpha"), remote("feature/login")],
                 remotes: vec!["origin".into()],
                 tags: vec!["v1.10".into(), "v1.9".into()],
+                favorites: [
+                    "refs/heads/zeta",
+                    "refs/remotes/origin/alpha",
+                    "refs/tags/v1.9",
+                ]
+                .map(str::to_owned)
+                .into(),
             },
             recent: vec!["zeta".into(), "feature/login".into()],
         }
     }
 
-    /// G1: the actions first; then the groups, each branch with its upstream; the tags at the end.
+    /// G1, G32: the actions first; then the groups, each branch with its upstream; the tags at the end. The favorite ones
+    /// are the first of their groups, after the current branch.
     #[test]
     fn g1_the_list_has_the_actions_the_recent_branches_all_of_them_and_the_tags() {
         let items = items(&shown(), Vec::new());
@@ -421,16 +450,16 @@ mod tests {
                 "! branches.new  -> git.new-branch",
                 "! branches.checkout-revision  -> git.checkout-revision",
                 "! branches.fetch  -> git.fetch",
-                "branches.recent zeta  -> refs/heads/zeta",
+                "branches.recent zeta ★ -> refs/heads/zeta",
                 "branches.recent feature/login origin/feature/login ↑2 ↓1 -> refs/heads/feature/login",
                 "branches.local branches.current origin/main ↑2 ↓1 -> refs/heads/main",
+                "branches.local zeta ★ -> refs/heads/zeta",
                 "branches.local feature/login origin/feature/login ↑2 ↓1 -> refs/heads/feature/login",
                 "branches.local alpha  -> refs/heads/alpha",
-                "branches.local zeta  -> refs/heads/zeta",
+                "branches.remote origin/alpha ★ -> refs/remotes/origin/alpha",
                 "branches.remote origin/feature/login  -> refs/remotes/origin/feature/login",
-                "branches.remote origin/alpha  -> refs/remotes/origin/alpha",
+                "branches.tags v1.9 ★ -> refs/tags/v1.9",
                 "branches.tags v1.10  -> refs/tags/v1.10",
-                "branches.tags v1.9  -> refs/tags/v1.9",
             ]
         );
     }

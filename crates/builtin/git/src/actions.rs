@@ -34,6 +34,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git, branch_list,
+    branch_options::TOGGLE_FAVORITE,
     branches::{self, LOCAL, NameProblem, REMOTE},
     history::Rewritten,
     operations::{self, Cancelled, Operation, short},
@@ -630,7 +631,10 @@ impl Git {
             }
         };
         Ok(match context {
-            Some(branch) => branch_actions(&branch, current.as_deref()),
+            Some(branch) => {
+                let is_favorite = shown.refs.favorites.contains(&branch);
+                branch_actions(&branch, current.as_deref(), is_favorite)
+            }
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
                 let waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
@@ -645,7 +649,7 @@ impl Git {
 
 /// What can be done with a branch: check it out, a new branch from it, merge it, rebase onto it, delete it.
 /// The current one has only the new branch from it.
-fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
+fn branch_actions(branch: &str, current: Option<&str>, is_favorite: bool) -> Vec<PickItem> {
     let name = short(branch).to_owned();
     let is_local = branch.starts_with(LOCAL);
     let is_current = is_local && Some(name.as_str()) == current;
@@ -668,8 +672,13 @@ fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
         command: target(NEW_BRANCH, vec![Argument::new("from", branch)]),
         ..item(with("branches.new-from"), NEW_BRANCH)
     };
+    let favorite = match is_favorite {
+        true => crate::branch_actions::NO_FAVORITE_KEY,
+        false => crate::branch_actions::FAVORITE_KEY,
+    };
+    let favorite = item(plain(favorite), TOGGLE_FAVORITE);
     if is_current {
-        return vec![new_from];
+        return vec![new_from, favorite];
     }
     let mut items = vec![item(plain("branches.checkout"), CHECKOUT), new_from];
     if current.is_some() {
@@ -681,6 +690,7 @@ fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
     } else if branch.starts_with(REMOTE) {
         items.push(item(plain("branches.delete-on-server"), DELETE_BRANCH));
     }
+    items.push(favorite);
     items
 }
 
@@ -910,28 +920,36 @@ mod tests {
     #[test]
     fn git4_the_actions_of_a_branch_are_what_can_be_done_with_it() {
         assert_eq!(
-            labels(&branch_actions("refs/heads/a", Some("main"))),
+            labels(&branch_actions("refs/heads/a", Some("main"), false)),
             [
                 "branches.checkout() -> git.checkout",
                 "branches.new-from(branch=a,current=main) -> git.new-branch",
                 "branches.merge(branch=a,current=main) -> git.merge",
                 "branches.rebase(branch=a,current=main) -> git.rebase",
                 "branches.delete() -> git.delete-branch",
+                "branches-panel.menu.favorite() -> git.toggle-favorite-branch",
             ]
         );
         assert_eq!(
-            labels(&branch_actions("refs/heads/main", Some("main"))),
-            ["branches.new-from(branch=main,current=main) -> git.new-branch"]
+            labels(&branch_actions("refs/heads/main", Some("main"), true)),
+            [
+                "branches.new-from(branch=main,current=main) -> git.new-branch",
+                "branches-panel.menu.no-favorite() -> git.toggle-favorite-branch",
+            ]
         );
-        let remote = labels(&branch_actions("refs/remotes/origin/b", Some("main")));
-        assert_eq!(remote.len(), 5, "{remote:?}");
+        let remote = labels(&branch_actions(
+            "refs/remotes/origin/b",
+            Some("main"),
+            false,
+        ));
+        assert_eq!(remote.len(), 6, "{remote:?}");
         assert_eq!(
             remote[4],
             "branches.delete-on-server() -> git.delete-branch"
         );
         // Not on a branch: nothing to merge into.
-        let detached = labels(&branch_actions("refs/heads/a", None));
-        assert_eq!(detached.len(), 3, "{detached:?}");
+        let detached = labels(&branch_actions("refs/heads/a", None, false));
+        assert_eq!(detached.len(), 4, "{detached:?}");
     }
 
     /// GIT-4: the upstream of a branch and the arrows.

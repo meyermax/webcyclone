@@ -48,6 +48,7 @@ pub const RENAME: &str = "git.branch-rename";
 pub const DELETE: &str = "git.branch-delete";
 pub const COPY_NAME: &str = "git.branch-copy-name";
 pub const TRACKED: &str = "git.branch-tracked";
+pub const FAVORITE: &str = "git.branch-favorite";
 
 /// The actions of the tree itself.
 pub const EXPAND_ALL: &str = "git.branches-expand-all";
@@ -62,7 +63,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 14] = [
+pub const BRANCH_ACTIONS: [&str; 15] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -77,6 +78,7 @@ pub const BRANCH_ACTIONS: [&str; 14] = [
     RENAME,
     DELETE,
     COPY_NAME,
+    FAVORITE,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -93,6 +95,10 @@ pub const IN_THE_WINDOW: &str = "tool-window == git.log";
 
 /// The parameter of the actions of a branch.
 const ELEMENT: &str = "element";
+
+/// The title of [`FAVORITE`] in a menu, and the one for a branch that is a favorite one already.
+pub const FAVORITE_KEY: &str = "branches-panel.menu.favorite";
+pub const NO_FAVORITE_KEY: &str = "branches-panel.menu.no-favorite";
 
 /// What the menu of a row is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,8 +224,14 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![item(DIFF, "branches-panel.menu.diff")],
         ],
     };
-    let copy = (of != MenuOf::Detached).then(|| item(COPY_NAME, "branches-panel.menu.copy-name"));
-    let groups = groups.into_iter().chain([copy.into_iter().collect()]);
+    let of_every_name = match of {
+        MenuOf::Detached => Vec::new(),
+        _ => vec![
+            item(FAVORITE, FAVORITE_KEY),
+            item(COPY_NAME, "branches-panel.menu.copy-name"),
+        ],
+    };
+    let groups = groups.into_iter().chain([of_every_name]);
     let mut lines = Vec::new();
     for group in groups.filter(|group| !group.is_empty()) {
         if !lines.is_empty() {
@@ -260,6 +272,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (DELETE, "commands.branch-delete"),
         (COPY_NAME, "commands.branch-copy-name"),
         (TRACKED, "commands.branch-tracked"),
+        (FAVORITE, "commands.branch-favorite"),
     ];
     let mut contributions: Vec<Contribution> = titles
         .into_iter()
@@ -557,6 +570,8 @@ impl Git {
                 Some((name, _)) => self.ask_new_name(name, name.to_owned(), None),
             },
             COPY_NAME => self.copy_the_name(&full).await,
+            FAVORITE if matches!(chosen, Chosen::Detached) => self.say("git.no-branch-selected"),
+            FAVORITE => self.toggle_favorite(&full),
             TRACKED => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
                 Some((name, _)) => self.ask_what_to_track(name),
@@ -841,6 +856,7 @@ mod tests {
                 "rename git.branch-rename",
                 "delete git.branch-delete",
                 "—",
+                "favorite git.branch-favorite",
                 "copy-name git.branch-copy-name",
             ]
         );
@@ -858,6 +874,7 @@ mod tests {
                 "rename git.branch-rename",
                 "delete git.branch-delete (gray)",
                 "—",
+                "favorite git.branch-favorite",
                 "copy-name git.branch-copy-name",
             ]
         );
@@ -890,12 +907,13 @@ mod tests {
                 "—",
                 "delete-on-server git.branch-delete",
                 "—",
+                "favorite git.branch-favorite",
                 "copy-name git.branch-copy-name",
             ]
         );
         let tag = shown(&menu(MenuOf::Tag, "v1.0", "main"));
         assert_eq!(tag[0], "new-from git.branch-new");
-        assert_eq!(tag.len(), 9, "{tag:?}");
+        assert_eq!(tag.len(), 10, "{tag:?}");
         assert_eq!(
             shown(&menu(MenuOf::Detached, "HEAD", "HEAD")),
             ["new-from git.branch-new", "—", "diff git.branch-diff"]
