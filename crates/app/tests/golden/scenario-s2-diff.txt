@@ -336,6 +336,30 @@
                                                 "click",
                                                 "focus"
                                               ],
+                                              "states": [
+                                                "unchecked"
+                                              ],
+                                              "key": "git.show-ignored-files",
+                                              "name": "Show Ignored Files",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
+                                              "states": [
+                                                "unchecked"
+                                              ],
+                                              "key": "git.preview-diff",
+                                              "name": "Preview Diff",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click",
+                                                "focus"
+                                              ],
                                               "role": "button",
                                               "key": "git.select-opened-file-in-changes",
                                               "name": "Select Opened File"
@@ -548,6 +572,49 @@
                                           "key": "commit-amend",
                                           "name": "Amend",
                                           "role": "check-box"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "git.amend-earlier",
+                                          "name": "Amend an Earlier Commit…"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "states": [
+                                            "checked"
+                                          ],
+                                          "description": "Turned off, a commit does not run the hooks that check it (git commit --no-verify)",
+                                          "key": "commit-hooks",
+                                          "name": "Run Git hooks",
+                                          "role": "check-box"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "states": [
+                                            "unchecked"
+                                          ],
+                                          "key": "git.show-commit-checks",
+                                          "name": "Show Commit Checks",
+                                          "role": "button"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click",
+                                            "focus"
+                                          ],
+                                          "role": "button",
+                                          "key": "git.message-history",
+                                          "name": "Commit Message History"
                                         },
                                         {
                                           "role": "group",
