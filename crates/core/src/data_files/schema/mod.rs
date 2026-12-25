@@ -135,7 +135,7 @@ impl<'a> At<'a> {
     /// The types it says, one or several.
     fn types(self) -> Vec<&'a str> {
         match self.value.get("type") {
-            Some(Json::String(one)) => vec![one],
+            Some(Json::String(one)) => vec![one.as_str()],
             Some(Json::Array(several)) => several.iter().filter_map(Json::as_str).collect(),
             _ => Vec::new(),
         }
@@ -197,7 +197,7 @@ fn unescaped(fragment: &str) -> String {
             .get(..2)
             .and_then(|digits| std::str::from_utf8(digits).ok());
         let code = code.and_then(|digits| u8::from_str_radix(digits, 16).ok());
-        match (first, code) {
+        match (*first, code) {
             (b'%', Some(code)) => {
                 bytes.push(code);
                 rest = &others[2..];
