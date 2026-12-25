@@ -151,7 +151,7 @@ impl SampleLanguage {
         let provider = LanguageProvider {
             id: prettier::PROVIDER.into(),
             languages: Vec::new(),
-            features: vec![Feature::Formatting],
+            features: Vec::new(),
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
         };

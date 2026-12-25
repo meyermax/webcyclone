@@ -22,7 +22,8 @@ pub(crate) enum Tool {
 pub(crate) struct Keys {
     /// Whether it runs.
     pub(crate) when: &'static str,
-    pub(crate) package: &'static str,
+    /// Its package, when it can be named.
+    pub(crate) package: Option<&'static str>,
     /// Its configuration, when it can be named.
     pub(crate) config: Option<&'static str>,
     /// The masks of its files.
@@ -91,14 +92,14 @@ impl Tool {
         match self {
             Self::Eslint => Keys {
                 when: live::ESLINT,
-                package: live::PACKAGE,
+                package: Some(live::PACKAGE),
                 config: Some(live::CONFIG),
                 files: Some(live::FILES),
                 page: "eslint",
             },
             Self::Stylelint => Keys {
                 when: live::STYLELINT,
-                package: live::STYLELINT_PACKAGE,
+                package: Some(live::STYLELINT_PACKAGE),
                 config: Some(live::STYLELINT_CONFIG),
                 files: Some(live::STYLELINT_FILES),
                 page: "stylelint",
@@ -106,14 +107,14 @@ impl Tool {
             // They have one switch; whoever needs more has ESLint.
             Self::Standard | Self::Tslint | Self::Jshint => Keys {
                 when: live::OLD_LINTERS,
-                package: "",
+                package: None,
                 config: None,
                 files: None,
                 page: "eslint",
             },
             Self::Prettier => Keys {
                 when: prettier::WHEN,
-                package: prettier::PACKAGE,
+                package: Some(prettier::PACKAGE),
                 config: None,
                 files: Some(prettier::FILES),
                 page: "prettier",

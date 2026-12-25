@@ -80,24 +80,9 @@ use glob::Glob;
 const PROVIDER: &str = "lsp.typescript";
 /// The formatting of Prettier of the project, asked before the server (ED-6).
 const PRETTIER: &str = "lsp.prettier";
-/// The same when a person asks for Prettier by its name (L8): it says why it does not format. It is of no language, so
-/// nobody else asks it.
+/// The same when a person asks for Prettier by its name (L8): it says why it does not format. It has no feature, so nobody
+/// asks it who looks for one that formats.
 pub const PRETTIER_ASKED: &str = "lsp.prettier-asked";
-/// The languages of Prettier are the ones it knows itself, so it is asked about every file, also of a language that the
-/// editor has no name for, such as YAML.
-const FORMATTED: [&str; 11] = [
-    "typescript",
-    "typescriptreact",
-    "javascript",
-    "javascriptreact",
-    "json",
-    "jsonc",
-    "css",
-    "scss",
-    "html",
-    "markdown",
-    "plaintext",
-];
 /// The symbols of the project for Search Everywhere (NAV-6).
 const SYMBOLS: &str = "lsp.symbols";
 const STATUS: &str = "lsp.status";
@@ -306,7 +291,8 @@ fn contributions() -> Vec<Contribution> {
         // Asked first: Prettier of a trusted project formats, otherwise the server (docs/decisions/0033).
         LanguageProvider {
             id: PRETTIER.into(),
-            languages: FORMATTED.map(str::to_owned).to_vec(),
+            // Of every language: which ones it knows Prettier says itself.
+            languages: Vec::new(),
             features: vec![Feature::Formatting],
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
@@ -315,7 +301,7 @@ fn contributions() -> Vec<Contribution> {
         LanguageProvider {
             id: PRETTIER_ASKED.into(),
             languages: Vec::new(),
-            features: vec![Feature::Formatting],
+            features: Vec::new(),
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
         }

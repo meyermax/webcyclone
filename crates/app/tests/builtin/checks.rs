@@ -551,8 +551,7 @@ fn l8_a_project_without_the_packages_runs_nothing() {
     assert!(host.processes.started().is_empty());
 }
 
-/// L8: every language that the editor knows by itself is one that Prettier is asked about: a new one goes into the list of
-/// the plugin (`FORMATTED` in crates/builtin/lsp/src/lib.rs).
+/// L8: Prettier is asked about every language that the editor knows by itself, also about a new one.
 #[test]
 fn l8_prettier_is_asked_about_every_language() {
     let played = Played::new(formats);
@@ -612,8 +611,8 @@ fn l17_the_services_of_the_status_bar() {
         }
     });
     let trouble = || {
-        let items = played.host.services.status_items.items("en").into_iter();
-        let item = items.filter(|item| item.id == "lsp.status").last();
+        let mut items = played.host.services.status_items.items("en").into_iter();
+        let item = items.find(|item| item.id == "lsp.status");
         item.filter(|item| item.level == StatusLevel::Warning)
             .and_then(|item| item.tooltip)
     };

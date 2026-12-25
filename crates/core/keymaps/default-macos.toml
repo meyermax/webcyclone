@@ -1055,7 +1055,7 @@ command = "editor.reformat-file"
 keys = "alt-shift-cmd-l"
 context = "editor"
 
-# The key of Reformat with Prettier in WebStorm, by its documentation (docs/decisions/0209).
+# The key that people know from the reference (docs/decisions/0209).
 [[bindings]]
 command = "editor.reformat-with-prettier"
 keys = "alt-shift-cmd-p"

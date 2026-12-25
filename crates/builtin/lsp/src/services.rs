@@ -252,7 +252,7 @@ impl SettingsHandler for Lsp {
                     files,
                     ..
                 } = tool.keys();
-                [Some(when), Some(package), config, files].contains(&Some(key))
+                [Some(when), package, config, files].contains(&Some(key))
             };
             let tool = Tool::ALL.into_iter().find(is_of);
             let is_of_files = tool.is_some_and(|tool| tool.keys().files == Some(key));

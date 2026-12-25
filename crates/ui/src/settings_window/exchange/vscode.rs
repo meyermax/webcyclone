@@ -493,7 +493,7 @@ fn on_save(settings: &Json, names: &[&str]) -> Option<Value> {
             actions.find(|action| names.contains(action))?;
             true
         }
-        None => match names.iter().find_map(|name| actions.get(*name))? {
+        None => match names.iter().find_map(|name| actions.get(name))? {
             Json::Bool(is_on) => *is_on,
             action => action.as_str()? != "never",
         },

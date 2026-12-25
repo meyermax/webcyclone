@@ -149,10 +149,15 @@ impl Lsp {
         }
     }
 
-    /// The folder of the package `name` for a file: the one that the setting `own` says, or the one of the nearest
+    /// The folder of the package `name` for a file: the one that the setting `own` says, if there is one, or the one of the nearest
     /// `node_modules` of the project. Nothing runs to find it: most projects have none of these packages.
-    pub(crate) async fn package(&self, name: &str, path: &str, own: &str) -> Option<String> {
-        if let Some(named) = self.text_setting(own) {
+    pub(crate) async fn package(
+        &self,
+        name: &str,
+        path: &str,
+        own: Option<&str>,
+    ) -> Option<String> {
+        if let Some(named) = own.and_then(|own| self.text_setting(own)) {
             return Some(self.absolute(&named).await);
         }
         if path.starts_with('/') {

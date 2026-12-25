@@ -258,13 +258,16 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
     })
 }
 
+/// The edits that a provider is asked for, or why nobody can be asked. `None`: nobody formats the document.
+type Asked<T> = Result<BoxFuture<'static, Result<T, ApiError>>, ApiError>;
+
 /// The formatting of a document by whoever does it, or by the one that the step names.
 pub(super) fn formatted(
     calls: &Calls,
     record: &Record,
     step: &Step,
     place: Option<Place>,
-) -> Result<BoxFuture<'static, Result<Option<Vec<Edit>>, ApiError>>, ApiError> {
+) -> Asked<Option<Vec<Edit>>> {
     if let Step::Prettier(_) = step {
         let request = calls.format_by(prettier::PROVIDER, record, place)?;
         return Ok(Box::pin(request));
@@ -276,11 +279,7 @@ pub(super) fn formatted(
 }
 
 /// The edits of the action that puts the imports in order, or of the one that corrects the document.
-pub(super) fn acted(
-    services: &tools::Services,
-    record: &Record,
-    step: &Step,
-) -> Result<BoxFuture<'static, Result<Vec<Edit>, ApiError>>, ApiError> {
+pub(super) fn acted(services: &tools::Services, record: &Record, step: &Step) -> Asked<Vec<Edit>> {
     let start = Place::at(Position::new(0, 0));
     let is_fix = matches!(step, Step::Fixes);
     let kind = match is_fix {

@@ -71,7 +71,7 @@ impl Lsp {
         if !is_wanted {
             return Ok(Err(NotFor::Unwanted));
         }
-        let Some(package) = self.package("prettier", path, PACKAGE).await else {
+        let Some(package) = self.package("prettier", path, Some(PACKAGE)).await else {
             return Ok(Err(NotFor::NoPackage));
         };
         let text = self.host.documents.text(path.clone());
