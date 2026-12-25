@@ -7,13 +7,14 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::UNIX_EPOCH,
 };
 
 use crate::{
     api::{
         BoxFuture,
         errors::ApiError,
-        project::{DirectoryEntry, EntryKind, Project},
+        project::{DirectoryEntry, EntryKind, EntryTime, Project},
     },
     error::ErrorCode,
     project_paths::ProjectPaths,
@@ -113,29 +114,47 @@ impl Project for LocalProject {
     }
 
     fn read_directory(&self, path: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {
-        Box::pin(async move {
-            let directory = self.resolve(&path)?;
-            let (result, receiver) = async_channel::bounded(1);
-            self.runtime.spawn(Box::pin(async move {
-                let entries = list(&directory, || !result.is_closed());
-                // Whoever asked may be gone.
-                let _ = result.try_send(entries);
-            }));
-            match receiver.recv().await {
-                Ok(entries) => entries.map_err(|error| self.read_error(&path, &error)),
-                Err(_) => Err(ErrorCode::CallCancelled.error(
-                    self.place(&path),
-                    "the reading was cancelled before it ended",
-                    "a runtime that runs its tasks to the end",
-                    "repeat the call; nothing to do if the application is quitting",
-                )),
-            }
-        })
+        Box::pin(self.read(path, describe))
+    }
+
+    fn read_times(&self, path: String) -> BoxFuture<'_, Result<Vec<EntryTime>, ApiError>> {
+        Box::pin(self.read(path, time_of))
     }
 }
 
-/// The entries of a directory; stops early, with some of them, when they are not needed any more.
-fn list(directory: &Path, is_needed: impl Fn() -> bool) -> io::Result<Vec<DirectoryEntry>> {
+impl LocalProject {
+    /// What `describe` says about each entry of a directory, read in the background.
+    async fn read<T: Send + 'static>(
+        &self,
+        path: String,
+        describe: fn(&fs::DirEntry) -> Option<T>,
+    ) -> Result<Vec<T>, ApiError> {
+        let directory = self.resolve(&path)?;
+        let (result, receiver) = async_channel::bounded(1);
+        self.runtime.spawn(Box::pin(async move {
+            let entries = list(&directory, describe, || !result.is_closed());
+            // Whoever asked may be gone.
+            let _ = result.try_send(entries);
+        }));
+        match receiver.recv().await {
+            Ok(entries) => entries.map_err(|error| self.read_error(&path, &error)),
+            Err(_) => Err(ErrorCode::CallCancelled.error(
+                self.place(&path),
+                "the reading was cancelled before it ended",
+                "a runtime that runs its tasks to the end",
+                "repeat the call; nothing to do if the application is quitting",
+            )),
+        }
+    }
+}
+
+/// What `describe` says about the entries of a directory; stops early, with some of them, when they are not needed any
+/// more.
+fn list<T>(
+    directory: &Path,
+    describe: fn(&fs::DirEntry) -> Option<T>,
+    is_needed: impl Fn() -> bool,
+) -> io::Result<Vec<T>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(directory)? {
         if !is_needed() {
@@ -144,6 +163,17 @@ fn list(directory: &Path, is_needed: impl Fn() -> bool) -> io::Result<Vec<Direct
         entries.extend(describe(&entry?));
     }
     Ok(entries)
+}
+
+/// `None` if the name is not Unicode, or the disk does not tell the time.
+fn time_of(entry: &fs::DirEntry) -> Option<EntryTime> {
+    let name = entry.file_name().into_string().ok()?;
+    // Follows a link; one that leads nowhere has a time of its own.
+    let metadata = fs::metadata(entry.path()).or_else(|_| entry.metadata());
+    let modified = metadata.ok()?.modified().ok()?;
+    let since = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let modified = u64::try_from(since.as_millis()).unwrap_or(u64::MAX);
+    Some(EntryTime { name, modified })
 }
 
 /// `None` if the name is not Unicode.
@@ -175,13 +205,59 @@ mod tests {
     #[test]
     fn ar4_a_reading_nobody_waits_for_stops() {
         let directory = Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert!(list(directory, || true).unwrap().len() > 1);
-        assert_eq!(list(directory, || false).unwrap(), []);
+        assert!(list(directory, describe, || true).unwrap().len() > 1);
+        assert_eq!(list(directory, describe, || false).unwrap(), []);
 
         let asked = std::cell::Cell::new(0);
-        let one = list(directory, || asked.replace(asked.get() + 1) == 0);
+        let one = list(directory, describe, || asked.replace(asked.get() + 1) == 0);
         assert_eq!(one.unwrap().len(), 1);
         assert_eq!(asked.get(), 2, "once per entry");
+    }
+
+    /// U7: the times of the entries are the ones of the disk; a link has the time of what it points to.
+    #[cfg(unix)]
+    #[test]
+    fn u7_the_times_of_a_directory_are_the_ones_of_the_disk() {
+        use std::time::Duration;
+
+        use crate::testing::ManualRuntime;
+
+        let dir = tempfile::tempdir().unwrap();
+        let set = |name: &str, time: std::time::SystemTime| {
+            let file = fs::File::create(dir.path().join(name)).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        set("old.ts", UNIX_EPOCH + Duration::from_millis(1_500));
+        set("new.ts", UNIX_EPOCH + Duration::from_millis(7_000_250));
+        set("ancient.ts", UNIX_EPOCH - Duration::from_secs(5));
+        std::os::unix::fs::symlink("old.ts", dir.path().join("link.ts")).unwrap();
+        std::os::unix::fs::symlink("nowhere", dir.path().join("lost.ts")).unwrap();
+        let runtime = ManualRuntime::new();
+        let project = LocalProject::new(dir.path(), runtime.clone()).unwrap();
+
+        let mut reading = project.read_times(String::new());
+        assert!(runtime.result(&mut reading).is_none(), "a task of its own");
+        let times = runtime.result(&mut reading).expect("the times").unwrap();
+        let mut times: Vec<_> = times
+            .into_iter()
+            .map(|entry| (entry.name, entry.modified))
+            .collect();
+        times.sort_unstable();
+        let lost = times.remove(3);
+        assert!(lost.0 == "lost.ts" && lost.1 > 7_000_250, "its own time");
+        assert_eq!(
+            times,
+            [
+                ("ancient.ts".to_owned(), 0),
+                ("link.ts".to_owned(), 1_500),
+                ("new.ts".to_owned(), 7_000_250),
+                ("old.ts".to_owned(), 1_500),
+            ]
+        );
+        let mut absent = project.read_times("nowhere".into());
+        assert!(runtime.result(&mut absent).is_none());
+        let error = runtime.result(&mut absent).expect("an answer").unwrap_err();
+        assert_eq!(error.code, "project.not-found");
     }
 
     /// A language server finds a file by its real path and takes another one for another file.

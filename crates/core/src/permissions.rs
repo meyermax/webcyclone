@@ -170,6 +170,7 @@ pub const RULES: [(&str, Need); 73] = [
     ("tool-windows.select", Need::Own),
     ("project.root", Need::Nothing),
     ("project.read-directory", Need::ReadFiles),
+    ("project.read-times", Need::ReadFiles),
     ("project.is-trusted", Need::Nothing),
     // The list and the events are about the files that the plugin may read.
     ("documents.open-documents", Need::ReadFiles),

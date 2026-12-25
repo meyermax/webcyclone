@@ -211,6 +211,7 @@ fn contributions() -> Vec<Contribution> {
             menu: Menu::ToolWindowTitle(TitleItem {
                 window: WINDOW.into(),
                 setting: Some(PREVIEW.into()),
+                value: None,
             }),
             group: 30,
             order: 0,
@@ -293,6 +294,7 @@ fn options() -> impl Iterator<Item = Contribution> {
                 menu: Menu::ToolWindowTitle(TitleItem {
                     window: WINDOW.into(),
                     setting: Some(setting.into()),
+                    value: None,
                 }),
                 group,
                 order,
@@ -323,6 +325,7 @@ fn options() -> impl Iterator<Item = Contribution> {
         menu: Menu::ToolWindowTitle(TitleItem {
             window: WINDOW.into(),
             setting: None,
+            value: None,
         }),
         group: 50,
         order: 1,
