@@ -392,7 +392,7 @@ mod tests {
             let sheet = read(text, true);
             let wrong = sheet.wrong.into_iter();
             wrong
-                .map(|(range, wrong)| (format!("{}:{}", range.start, &text[range]), wrong))
+                .map(|(range, wrong)| (format!("{}:{}", range.start, &text[range.clone()]), wrong))
                 .collect()
         };
         assert_eq!(wrong("a { b: c; }"), []);
