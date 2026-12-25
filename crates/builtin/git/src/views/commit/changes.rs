@@ -607,6 +607,7 @@ impl Drawing {
                 press: TxHandler::any(move |_tx: &mut Tx| core.commit.set_expanded(&id, !expanded)),
             }
         });
+        let is_of_the_conflicts = shown.what == RowKind::Section(Section::Conflicts);
         let drawn = Drawn {
             spoken: label.clone(),
             description,
@@ -623,12 +624,11 @@ impl Drawing {
                     .at(&shown.id)
                     .is_none_or(|list| self.lists.is_active(list.id)),
             detail,
+            act: is_of_the_conflicts.then(|| self.resolve()),
             selected: self.cursor.as_deref() == Some(shown.id.as_str()),
             ..Drawn::default()
         };
-        let is_of_the_conflicts = shown.what == RowKind::Section(Section::Conflicts);
         let drawn = drawn.draw(given, look, focused);
-        let drawn = drawn.children(is_of_the_conflicts.then(|| self.resolve()));
         let (core, id) = (self.core.clone(), shown.id.clone());
         let (menu_core, menu_id) = (self.core.clone(), shown.id.clone());
         drawn
