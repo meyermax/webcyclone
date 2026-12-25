@@ -82,9 +82,11 @@ fn r19_rn125_a_trace_from_the_clipboard() {
 
     webcyclone_ui::testing::quit(&mut rt.state);
     drop(rt);
-    let mut rt = webcyclone_ui::testing::headless(State::opening(project.startup(), None), false);
-    webcyclone_ui::testing::until_open(&mut rt);
-    until(&mut rt, "the kept tabs", |rt| rt.find(SCREEN).is_some());
-    settle(&mut rt, 10);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !played().running().is_empty() {
+        assert!(Instant::now() < deadline, "a shell goes on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let rt = window(&project);
     assert!(!tabs(&rt).iter().any(|tab| tab.starts_with("Stack Trace")));
 }
