@@ -383,6 +383,7 @@ mod tests {
     use webcyclone_view_api::Look as ThemeLook;
 
     use super::*;
+    use crate::views::palette::hex;
 
     /// RUN-1, RU-7: the grid takes as many whole cells as fit, at least two columns and a line.
     #[test]
