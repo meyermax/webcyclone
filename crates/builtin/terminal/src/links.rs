@@ -45,7 +45,8 @@ pub struct Place {
 }
 
 static URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\b(?:https?://|file://|mailto:)[^\s<>"'`{}|\\^]+"#).expect("the pattern of a URL")
+    Regex::new(r#"\b(?:https?://|file://|mailto:|ws://)[^\s<>"'`{}|\\^]+"#)
+        .expect("the pattern of a URL")
 });
 
 /// A path: absolute, `~/`, `./`, `../`, with directories, or a file name with an extension; then a line
@@ -71,6 +72,19 @@ static PATH: LazyLock<Regex> = LazyLock::new(|| {
 static ESLINT_ROW: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\s+(?P<line>\d+):(?P<column>\d+)\s+(?:error|warning)\s").expect("the pattern")
 });
+
+/// Whether a URL is the address that Node.js writes when it lets a debugger in: `Debugger listening on
+/// ws://127.0.0.1:9229/04e8be6a-…`. The debugger attaches to it (R12, RN-34).
+pub fn is_an_inspector(url: &str) -> bool {
+    let place = url
+        .strip_prefix("ws://")
+        .and_then(|rest| rest.split_once('/'));
+    let host = place.and_then(|(place, _)| place.rsplit_once(':'));
+    host.is_some_and(|(host, port)| {
+        let is_here = matches!(host, "127.0.0.1" | "localhost" | "0.0.0.0" | "[::1]");
+        is_here && port.parse::<u16>().is_ok()
+    })
+}
 
 /// Everything that looks like a link or a path in `line`. URLs win over paths inside them.
 pub fn find(line: &str) -> Vec<Found> {
@@ -370,6 +384,19 @@ mod tests {
             targets("write to mailto:a@example.org."),
             [Target::Url("mailto:a@example.org".into())]
         );
+        let inspector = "ws://127.0.0.1:9229/04e8be6a-88d6-415d";
+        assert_eq!(
+            targets(&format!("Debugger listening on {inspector}")),
+            [Target::Url(inspector.into())]
+        );
+        assert!(is_an_inspector(inspector));
+        for other in [
+            "ws://example.com:9229/a",
+            "http://127.0.0.1:9229/a",
+            "ws://localhost/a",
+        ] {
+            assert!(!is_an_inspector(other), "{other}");
+        }
         assert_eq!(targets("version 1.2.3 is out"), []);
         assert_eq!(targets("added 12 packages in 1.5s"), []);
         assert_eq!(

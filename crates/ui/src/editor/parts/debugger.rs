@@ -15,7 +15,12 @@ pub struct InTab;
 pub(super) const PART: Part = Part {
     name: "debugger",
     strings: include_str!("../../../locales/editor/debugger.en.toml"),
-    run: |s, command, args, _| debugger::run(s, command, args),
+    run: debugger::run,
+    key: |s, event, _| debugger::quick::key(s, event),
     poll: |s, _, tx| debugger::poll(s, tx),
+    overlay: |s, cx| {
+        let list = debugger::list::view(s).into_iter();
+        list.chain(debugger::complete::view(s, cx)).collect()
+    },
     ..Part::NONE
 };

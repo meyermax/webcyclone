@@ -164,6 +164,15 @@ impl SourceMap {
         Some((path, spot))
     }
 
+    /// The sources that `to` knows another place of are there.
+    pub fn relocate(&mut self, to: impl Fn(&Path) -> Option<PathBuf>) {
+        for source in self.sources.iter_mut().flatten() {
+            if let Some(path) = to(source) {
+                *source = path;
+            }
+        }
+    }
+
     /// Where the script has the line of the file, or the first one after it that is there: what the program stops at when
     /// the person marks the line. `column`: the first place of the line from it on.
     pub fn made_of(&self, file: &Path, wanted: Spot) -> Option<(Spot, Spot)> {

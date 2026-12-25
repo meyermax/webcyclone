@@ -26,8 +26,10 @@ use std::{
 use serde_json::Value;
 
 use super::{
+    attach,
     breakpoints::Breakpoint,
-    isolate::{Answer, Files, Go, Isolate, News, Set, Stop, Wanted},
+    console,
+    isolate::{Answer, Files, Go, Isolate, News, Set, Start, Stop, Wanted},
     process::{Process, ThreadId},
     socket::{self, Address, Message, Reader, Writer},
     values::text_of,
@@ -36,6 +38,8 @@ use crate::{lock, writes};
 
 const CONNECTOR: &str = include_str!("connector.cjs");
 const CONNECTOR_NAME: &str = "connector.cjs";
+/// How often a port is looked at for the next program.
+const AT_A_PORT: Duration = Duration::from_millis(250);
 /// How often the folder of the session is looked at: soon after a process began, and later, when a server runs.
 const OFTEN: Duration = Duration::from_millis(20);
 const SELDOM: Duration = Duration::from_millis(150);
@@ -63,15 +67,7 @@ pub struct ThreadShown {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
     pub thread: ThreadKey,
-    pub what: SaidWhat,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum SaidWhat {
-    /// The parameters of `Runtime.consoleAPICalled`.
-    Console(Value),
-    /// The ones of `Runtime.exceptionThrown`.
-    Thrown(Value),
+    pub message: console::Message,
 }
 
 /// A clone is the same session.
@@ -82,6 +78,8 @@ pub struct Session {
 
 struct Inner {
     folder: Option<PathBuf>,
+    /// The port of the program that the person attached to.
+    port: Option<u16>,
     files: Box<dyn Files>,
     state: Mutex<State>,
     /// Grows with every change that a person sees.
@@ -169,15 +167,39 @@ impl Session {
         writes::write_once(&connector, writes::Place::Data, || {
             writes::create(&connector)?.write_all(CONNECTOR.as_bytes())
         })?;
-        let session = Self::of(Some(folder.clone()), wanted, said, wake);
+        let session = Self::of(Some(folder.clone()), None, wanted, said, wake);
         let watched = Arc::downgrade(&session.inner);
         let watching = thread::Builder::new().name("debugger".into());
         watching.spawn(move || watch(&watched, &folder))?;
         Ok(session)
     }
 
+    /// A session with the program that listens at a port of this computer, and with the next one there when it is over: a
+    /// tool such as `nest start --watch` starts it again at each change. `root`: where the root of the project is for the
+    /// program; without it the file that it runs says it. The program runs on when the session ends.
+    pub fn attach(
+        port: u16,
+        root: Option<PathBuf>,
+        wanted: Wanted,
+        said: async_channel::Sender<Said>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let session = Self::of(None, Some(port), wanted, said, wake);
+        let watched = Arc::downgrade(&session.inner);
+        let watching = thread::Builder::new().name("debugger".into());
+        watching.spawn(move || stay_at(&watched, port, root.as_deref()))?;
+        Ok(session)
+    }
+
+    /// The port where the session waits for a program; `None`: it has one, or it is not attached.
+    pub fn waits_at(&self) -> Option<u16> {
+        let is_empty = lock(&self.inner.state).processes.is_empty();
+        self.inner.port.filter(|_| is_empty)
+    }
+
     fn of(
         folder: Option<PathBuf>,
+        port: Option<u16>,
         wanted: Wanted,
         said: async_channel::Sender<Said>,
         wake: impl Fn() + Send + Sync + 'static,
@@ -188,6 +210,7 @@ impl Session {
         };
         let inner = Arc::new(Inner {
             folder,
+            port,
             files: Box::new(Disk),
             state: Mutex::new(state),
             version: AtomicU64::new(0),
@@ -380,7 +403,7 @@ fn watch(session: &Weak<Inner>, folder: &Path) {
         for announced in announced(folder) {
             last = Instant::now();
             // A process that ended meanwhile, or whose inspector refuses, runs without the debugger.
-            let _ = connect(&inner, &announced, false);
+            let _ = connect(&inner, &announced, Start::default());
         }
         let often = last.elapsed() < OFTEN_FOR;
         drop(inner);
@@ -393,6 +416,48 @@ fn watch(session: &Weak<Inner>, folder: &Path) {
             let _ = let_go(&announced.address);
         }
         let _ = fs::remove_dir_all(&gone);
+    }
+}
+
+/// Connects to the program at a port whenever there is none, until the session ends.
+fn stay_at(session: &Weak<Inner>, port: u16, root: Option<&Path>) {
+    let mut last: Option<Address> = None;
+    loop {
+        let Some(inner) = session.upgrade() else {
+            return;
+        };
+        if inner.is_over.load(Ordering::Acquire) {
+            return;
+        }
+        let (is_empty, project) = {
+            let state = lock(&inner.state);
+            (state.processes.is_empty(), state.wanted.root.clone())
+        };
+        let found = match is_empty {
+            true => attach::ask(port).unwrap_or_default().into_iter().next(),
+            false => None,
+        };
+        // The one that has just ended may still answer.
+        if let Some(found) = found.filter(|found| last.as_ref() != Some(&found.address)) {
+            let program = found.program.unwrap_or_default();
+            let guessed = || attach::root_there(&program, &project, |path| path.is_file());
+            let start = Start {
+                is_attached: true,
+                stays: true,
+                root: root.map(Path::to_owned).or_else(guessed),
+            };
+            last = Some(found.address.clone());
+            let announced = Announced {
+                address: found.address,
+                pid: 0,
+                program: program.to_string_lossy().into_owned(),
+            };
+            if connect(&inner, &announced, start).is_err() {
+                last = None;
+            }
+        }
+        drop(inner);
+        thread::sleep(AT_A_PORT);
     }
 }
 
@@ -421,7 +486,7 @@ fn let_go(address: &Address) -> io::Result<()> {
 }
 
 /// Connects to a process and starts its threads.
-fn connect(inner: &Arc<Inner>, announced: &Announced, stays_at_start: bool) -> io::Result<()> {
+fn connect(inner: &Arc<Inner>, announced: &Announced, start: Start) -> io::Result<()> {
     let (reader, writer) = socket::connect(&announced.address)?;
     let (outbox, inbox) = mpsc::channel();
     let write = thread::Builder::new().name("debugger writes".into());
@@ -433,7 +498,7 @@ fn connect(inner: &Arc<Inner>, announced: &Announced, stays_at_start: bool) -> i
         let mut connected = Connected {
             name: announced.name(),
             pid: announced.pid,
-            process: Process::new(state.wanted.clone(), stays_at_start),
+            process: Process::new(state.wanted.clone(), start),
             outbox,
             first: BTreeMap::new(),
         };
@@ -485,19 +550,18 @@ fn read_all(session: &Weak<Inner>, number: u32, mut reader: Reader) {
         };
         let news = connected.process.receive(&text, &*inner.files);
         connected.send();
-        let mut is_seen = false;
+        let (mut is_seen, mut is_said) = (false, false);
         let mut has_ended = false;
         for (thread, news) in news {
-            let said = |what: SaidWhat| Said {
-                thread: ThreadKey {
-                    process: number,
-                    thread: thread.clone(),
-                },
-                what,
-            };
             match news {
-                News::Console(params) => drop(inner.said.try_send(said(SaidWhat::Console(params)))),
-                News::Thrown(params) => drop(inner.said.try_send(said(SaidWhat::Thrown(params)))),
+                News::Console(message) => {
+                    let thread = ThreadKey {
+                        process: number,
+                        thread,
+                    };
+                    let _ = inner.said.try_send(Said { thread, message });
+                    is_said = true;
+                }
                 News::Ended => has_ended = true,
                 _ => is_seen = true,
             }
@@ -508,6 +572,8 @@ fn read_all(session: &Weak<Inner>, number: u32, mut reader: Reader) {
         drop(state);
         if is_seen {
             inner.changed();
+        } else if is_said {
+            (inner.wake)();
         }
     }
     if let Some(inner) = session.upgrade() {
