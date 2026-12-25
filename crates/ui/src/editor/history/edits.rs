@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn n27_nv11_the_places_follow_their_file() {
         let mut edits = three();
-        edits.changed(at("b.ts", 7));
+        edits.changed(at("b.ts", 30));
         edits.changed(at("a.ts", 130));
         let edit = TextEdit {
             range: Range::at(Position::new(20, 0)),
@@ -135,7 +135,7 @@ mod tests {
         };
         edits.edited("a.ts", &[edit]);
         edits.renamed("a.ts", "c.ts");
-        for (path, line) in [("c.ts", 132), ("b.ts", 7), ("c.ts", 92)] {
+        for (path, line) in [("c.ts", 132), ("b.ts", 30), ("c.ts", 92)] {
             assert_eq!(edits.go_back(), Some(at(path, line)));
         }
         edits.forget("b.ts");
@@ -143,6 +143,16 @@ mod tests {
         assert_eq!(edits.go_back(), Some(at("c.ts", 10)));
         let paths: Vec<&String> = edits.paths().collect();
         assert_eq!(paths, ["c.ts"; 4]);
+
+        // A file that is gone stood before the place where the person is.
+        let mut edits = Edits::default();
+        for place in [at("b.ts", 1), at("a.ts", 10), at("a.ts", 50)] {
+            edits.changed(place);
+        }
+        assert_eq!(edits.go_back(), Some(at("a.ts", 50)));
+        assert_eq!(edits.go_back(), Some(at("a.ts", 10)));
+        edits.forget("b.ts");
+        assert_eq!(edits.go_forward(), Some(at("a.ts", 50)));
     }
 
     /// N27, NV-11: the places of the run before are older than the ones of this run.

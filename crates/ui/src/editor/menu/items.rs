@@ -12,12 +12,13 @@ use super::{
     super::{
         language, plugin,
         refactor::{
-            asked::MOVE,
             copying::COPY_TO,
+            declarations::MOVE_SYMBOL,
             delete::SAFE_DELETE,
             extract,
             inline::INLINE,
             introduce::{CONSTANT, FIELD, INTERFACE, PARAMETER, TYPE_ALIAS, VARIABLE},
+            signature::changing::CHANGE_SIGNATURE,
             this::REFACTOR_THIS,
         },
         splits::commands::SHOW_IN_RIGHT_SPLIT,
@@ -94,7 +95,8 @@ pub static THEMES: [Theme; 4] = [
         name: "refactor",
         commands: &[
             REFACTOR_THIS,
-            MOVE,
+            CHANGE_SIGNATURE,
+            MOVE_SYMBOL,
             COPY_TO,
             VARIABLE,
             CONSTANT,

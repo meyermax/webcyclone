@@ -21,6 +21,7 @@ use crate::editor::{
         asked,
         code::Code,
         conversions,
+        declarations::{MOVE_SYMBOL, taken::movable_at},
         file_names::called_after,
         paths::{directory, last},
     },
@@ -103,8 +104,29 @@ impl Asked {
             command,
             args: Vec::new(),
         });
-        let commands = conversions.chain(self.file_after_the_class(&code));
+        let commands = conversions
+            .chain(self.file_after_the_class(&code))
+            .chain(self.to_another_file(&code));
         edits.chain(commands.map(Row::Command)).collect()
+    }
+
+    /// The declaration whose name is at the caret goes to another file (N19, NV-140).
+    fn to_another_file(&self, code: &Code) -> Option<Refactoring> {
+        let movable = movable_at(code, self.caret)?;
+        let mut names = code.names.declarations().filter(|(_, declaration)| {
+            let own = code.syntax.range(declaration.name);
+            own.start <= self.caret && self.caret <= own.end
+        });
+        let name = names.find_map(|(_, declaration)| {
+            let name = code.of(declaration.name);
+            movable.names.iter().any(|own| own == name).then_some(name)
+        })?;
+        let title = t!("editor.refactor.intentions.move_to_file", name = name).into_owned();
+        Some(Refactoring {
+            title,
+            command: MOVE_SYMBOL,
+            args: Vec::new(),
+        })
     }
 
     /// The file gets the name of the class whose name is at the caret (NV-140).
@@ -206,6 +228,25 @@ mod tests {
             none
         );
         assert_eq!(commands("src/a.ts", "class Cart { ‸b() {} }\n"), none);
+    }
+
+    /// Only on the name of something at the top of the file.
+    #[test]
+    fn n19_nv140_a_declaration_goes_to_another_file() {
+        for (marked, title) in [
+            ("export class C‸art {}\n", Some("Move 'Cart' to File…")),
+            ("const a = 1, ‸b = 2;\n", None),
+            ("const ‸a = 1;\n", Some("Move 'a' to File…")),
+            ("exp‸ort class Cart {}\n", None),
+            ("function f() { const ‸a = 1; }\n", None),
+        ] {
+            let rows = rows("src/cart.ts", marked).into_iter();
+            let mut moves = rows.filter_map(|row| match row {
+                Row::Command(it) if it.command == MOVE_SYMBOL => Some(it.title),
+                _ => None,
+            });
+            assert_eq!(moves.next().as_deref(), title, "{marked}");
+        }
     }
 
     /// What Refactor This converts is in this list too.

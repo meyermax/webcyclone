@@ -41,12 +41,14 @@ use crate::{
     bell::{Inbox, answer_of},
     code_preview::beside,
     editor::{
+        bookmarks,
         language::{
             tools,
             windows::{FIND_WINDOW, PROBLEMS_WINDOW, open_arguments},
         },
         plugin::OPEN_FILE,
         refactor::asked,
+        todo,
     },
     find_in_files::{
         self,
@@ -100,6 +102,12 @@ pub const PREVIOUS_OCCURRENCE: &str = "editor.previous-occurrence";
 /// The commands of the tabs work in the window.
 const IN_WINDOW: &str = "tool-window == editor.find-results && !refactoring-preview";
 
+/// The code is beside the lists of `code_preview::beside::LISTS`.
+const BESIDE_A_LIST: &str = "(tool-window == editor.find-results && !refactoring-preview) || tool-window == \
+    bookmarks.window || tool-window == todo.window";
+/// The editors follow the ones of them that have no Autoscroll to Source of their own.
+const FOLLOWED: &str = "(tool-window == editor.find-results && !refactoring-preview) || tool-window == bookmarks.window";
+
 /// The commands with the keys of their titles, and where they work.
 const COMMANDS: [(&str, &str, &str); 22] = [
     (RERUN, "editor.find.window_rerun", IN_WINDOW),
@@ -122,8 +130,12 @@ const COMMANDS: [(&str, &str, &str); 22] = [
         IN_WINDOW,
     ),
     // A list that gets the code beside it (`code_preview::beside::LISTS`) has its window here too.
-    (beside::SHOW, "editor.find.preview_beside_list", IN_WINDOW),
-    (beside::AUTOSCROLL, "editor.find.autoscroll", IN_WINDOW),
+    (
+        beside::SHOW,
+        "editor.find.preview_beside_list",
+        BESIDE_A_LIST,
+    ),
+    (beside::AUTOSCROLL, "editor.find.autoscroll", FOLLOWED),
     (
         USAGES_SETTINGS,
         "editor.find.usages_settings",
@@ -164,7 +176,12 @@ pub fn setting_contributions() -> impl Iterator<Item = Contribution> {
 }
 
 /// The lists of places that Next Occurrence goes through.
-const LISTS: [&str; 2] = [FIND_WINDOW, PROBLEMS_WINDOW];
+const LISTS: [&str; 4] = [
+    FIND_WINDOW,
+    PROBLEMS_WINDOW,
+    bookmarks::plugin::WINDOW,
+    todo::plugin::WINDOW,
+];
 
 /// The title of a command, for its button and its item.
 fn title(command: &str) -> String {

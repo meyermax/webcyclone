@@ -14,6 +14,7 @@
 //! happened and wake the window with the waker the window gave the view (`NativeView::connect`); the window asks the
 //! view whether it changed when it polls.
 
+mod find;
 mod grid;
 mod history;
 pub mod keys;
@@ -38,7 +39,7 @@ use alacritty_terminal::{
 };
 use rune::{
     Drag, El, Ime, ImePurpose, Key, KeyEvent, Mods, Phase, PointerButton, PointerEvent, ScrollPos,
-    ScrollSpec, TextStyle, Tx, TxHandler, WheelEvent, col, el, row, text,
+    ScrollSpec, TextEdit, TextStyle, Tx, TxHandler, WheelEvent, col, el, row, text,
 };
 use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
@@ -48,6 +49,8 @@ use webcyclone_view_api::{
     Look, NativeView, NativeViews, Says as _, UI_TEXT_SIZE, ViewHost, not_open,
 };
 
+use find::Find;
+pub use find::{FIND_BAR, FIND_CLOSE, FIND_COUNT, FIND_FIELD, find_button_key};
 pub use grid::{Font, Metrics};
 use grid::{MEASURE_TEXT, MEASURED, Rows};
 use history::History;
@@ -55,8 +58,8 @@ use palette::{Palette, color};
 use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 
 use crate::{
-    CLEAR, CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL,
-    Shared, WINDOW,
+    CLEAR, CLOSE_TAB, COPY, FIND, FIND_MATCH_CASE, FIND_NEXT, FIND_PREVIOUS, NEW_TAB, NEXT_TAB,
+    PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL, Shared, WINDOW,
     links::{self, Target},
     session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
     settings::Settings,
@@ -217,6 +220,8 @@ impl Background {
 /// The window Terminal: the native view the factory makes.
 pub struct TerminalView {
     state: Rc<RefCell<Terminal>>,
+    /// The field of the search: Rune types into it ([`NativeView::field`]).
+    query: RefCell<TextEdit>,
 }
 
 /// A button of the mouse that is down, whose press a program heard.
@@ -257,6 +262,8 @@ struct Terminal {
     wheel: f32,
     /// Where the bar of the scrollback stands.
     history: History,
+    /// The bar of the search in the output.
+    find: Find,
     /// The root of the project, for the paths of the links (RUN-3).
     root: Option<PathBuf>,
     /// The last link the core was asked about, and the file it found.
@@ -315,6 +322,7 @@ impl TerminalView {
             held: Vec::new(),
             wheel: 0.,
             history: History::default(),
+            find: Find::default(),
             root: None,
             checked: None,
             marked: None,
@@ -336,6 +344,7 @@ impl TerminalView {
         }
         Self {
             state: Rc::new(RefCell::new(terminal)),
+            query: RefCell::default(),
         }
     }
 
@@ -373,7 +382,10 @@ impl NativeView for TerminalView {
 
     fn view(&self, look: &Look) -> El {
         let started = Instant::now();
-        let built = self.guarded(None, |terminal| Some(terminal.view(look, &self.state)));
+        let query = self.query.borrow();
+        let built = self.guarded(None, |terminal| {
+            Some(terminal.view(look, &query, &self.state))
+        });
         let view = built.unwrap_or_else(|| failed_view(look));
         if let Ok(mut terminal) = self.state.try_borrow_mut() {
             if terminal.builds.len() >= 1000 {
@@ -399,6 +411,20 @@ impl NativeView for TerminalView {
         if let Some(offset) = self.guarded(None, Terminal::bar_behind) {
             tx.scroll_to_instant(HISTORY, 0., offset);
         }
+        if self.guarded(false, Terminal::field_takes_focus) {
+            tx.focus_when_shown(FIND_FIELD, false);
+        }
+    }
+
+    fn field(&mut self, key: &str) -> Option<&mut TextEdit> {
+        (key == FIND_FIELD).then(|| self.query.get_mut())
+    }
+
+    fn typed(&self, key: &str) {
+        if key == FIND_FIELD {
+            let text = self.query.borrow().text.clone();
+            self.guarded((), |terminal| terminal.find_typed(text));
+        }
     }
 
     fn host(&self, window: Rc<dyn ViewHost>) {
@@ -414,10 +440,15 @@ impl NativeView for TerminalView {
             COPY,
             PASTE,
             CLEAR,
+            FIND,
+            FIND_NEXT,
+            FIND_PREVIOUS,
+            FIND_MATCH_CASE,
         ];
         if !known.contains(&command) {
             return Err(not_open(command));
         }
+        let mut query = self.query.borrow_mut();
         self.guarded((), |terminal| {
             match command {
                 NEW_TAB => terminal.new_tab(),
@@ -426,6 +457,10 @@ impl NativeView for TerminalView {
                 PREVIOUS_TAB => terminal.step(-1),
                 COPY => terminal.copy(),
                 PASTE => terminal.paste(),
+                FIND => terminal.open_find(&mut query),
+                FIND_NEXT => terminal.find_next(true, &mut query),
+                FIND_PREVIOUS => terminal.find_next(false, &mut query),
+                FIND_MATCH_CASE => terminal.toggle_match_case(),
                 _ => terminal.clear(),
             }
             terminal.changed = true;
@@ -635,6 +670,7 @@ impl Terminal {
         let tab = &mut self.tabs[index];
         tab.session = session;
         tab.waiting = false;
+        self.find_again();
         self.look_again();
         self.changed = true;
     }
@@ -938,6 +974,7 @@ impl Terminal {
                 }
             }
         }
+        self.follow_the_tab();
         if let Some(tab) = self.tabs.get_mut(self.active)
             && tab.fresh
         {
@@ -1121,6 +1158,10 @@ impl Terminal {
 
     /// The input method: a composition is shown at the cursor, what it made goes to the program.
     fn ime(&mut self, ime: &Ime) -> bool {
+        // The field of the search composes for itself.
+        if !self.focused {
+            return false;
+        }
         match ime {
             Ime::Preedit(text, ..) => {
                 self.marked = (!text.is_empty()).then(|| text.clone());
@@ -1586,7 +1627,7 @@ impl Terminal {
     }
 
     /// The element tree of the window: the tabs, the screen, the line under it.
-    fn view(&mut self, look: &Look, state: &Rc<RefCell<Terminal>>) -> El {
+    fn view(&mut self, look: &Look, query: &TextEdit, state: &Rc<RefCell<Terminal>>) -> El {
         let palette = Palette::of(look);
         if self.palette != Some(palette) {
             for tab in &self.tabs {
@@ -1610,7 +1651,10 @@ impl Terminal {
             .fill(background)
             .child(self.tab_strip(look, state))
             .child(el().h(1.).w_full().fill(look.border()))
-            .child(self.scrollback(look, &palette, state));
+            .child(
+                self.scrollback(look, &palette, state)
+                    .children(self.find_bar(query, look, state)),
+            );
         if let Some(status) = self.status_line() {
             window = window.child(
                 text(status.clone())
