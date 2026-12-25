@@ -99,7 +99,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command: COPY.into(),
         menu: Menu::ToolWindow(PROJECT.into()),
         group: 20,
-        order: 3,
+        order: 35,
     }
     .into();
     let notifications = NOTIFICATIONS.map(|(id, text_key, severity)| -> Contribution {
