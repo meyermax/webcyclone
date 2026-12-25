@@ -261,6 +261,13 @@ impl InWindow {
     }
 }
 
+/// Whether a field of a plugin has a text for people, whose typos Rune marks itself, with the dictionaries of the system:
+/// the message of a commit. The tests see none: their words do not depend on a computer.
+pub fn is_for_people(settings: &SettingsStore, key: &str) -> bool {
+    const MESSAGE: &str = "commit-message";
+    !cfg!(any(test, feature = "testing")) && key == MESSAGE && is_on(settings, SPELLING)
+}
+
 /// A path of the settings: from the home of the person, from the root of the project, or a whole one.
 fn whole(root: &std::path::Path, path: &str) -> PathBuf {
     let home = path.strip_prefix("~/").zip(std::env::home_dir());
