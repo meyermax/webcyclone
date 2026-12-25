@@ -82,6 +82,7 @@ structure_rename = "Rename…"
 structure_safe_delete = "Safe Delete…"
 structure_refactor_this = "Refactor This…"
 structure_toggle_bookmark = "Toggle Bookmark"
+structure_run = "Run Test"
 switcher = "Switcher"
 reopen_closed_tab = "Reopen Closed Tab"
 

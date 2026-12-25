@@ -15,10 +15,12 @@ use webcyclone_core::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         commands::Argument,
         errors::ApiError,
+        languages::{DocumentSymbol, SymbolKind},
         manifest::{Manifest, StringResource},
         processes::ProcessCommand,
         terminal_handler::TerminalHandler,
         terminals::TerminalProvider,
+        text::{Position, Range},
         values::Value,
     },
     test_runs::{Counts, State as Went},
@@ -32,10 +34,16 @@ use super::{
     view::{OUTPUT, STATUS, TREE, line_key, row_key},
 };
 use crate::{
-    editor::{self, code_view::menu},
+    editor::{
+        self,
+        code_view::menu,
+        language::sample::{Answers, SampleLanguage},
+    },
+    navigation::{STRUCTURE, STRUCTURE_RUN},
     testing::{
         TestProject, click, element, headless, open_file, press_keys, rect, settle, wait_until,
     },
+    tool_windows,
     window::{Done, State},
 };
 
@@ -189,6 +197,47 @@ fn r13_rn68_the_arrow_of_a_test_runs_it() {
     let second = until_over(&mut rt, first.id);
     assert_eq!(second.title, "fails");
     assert!(asked(&project)[1].contains("^Shop fails$"));
+}
+
+/// N37, NV-87: the menu of a row of the window Structure runs the test that its symbol is.
+#[test]
+fn n37_nv87_a_test_runs_from_its_row_in_structure() {
+    let project = project();
+    let mut rt = window(&project, true);
+    let symbol = |name: &str, depth: u32, line: u32, end: u32| DocumentSymbol {
+        name: name.into(),
+        detail: None,
+        kind: SymbolKind::Function,
+        depth,
+        range: Range::new(Position::new(line, depth * 2), Position::new(end, 2)),
+        selection: Range::at(Position::new(line, depth * 2)),
+    };
+    let symbols = vec![symbol("Shop", 0, 0, 5), symbol("fails", 1, 2, 4)];
+    let language = SampleLanguage::new(Answers {
+        symbols: [("shop.test.ts".to_owned(), symbols)].into(),
+        ..Answers::default()
+    });
+    let registry = rt.state.project.as_ref().unwrap().registry.clone();
+    language.register(&registry).expect("the provider");
+    press_keys(&mut rt, "cmd-7");
+    let fails = tool_windows::row_key(STRUCTURE, "Function:Shop\0Function:fails");
+    let deadline = std::time::Instant::now() + crate::testing::WAIT;
+    while rt.find(&fails).is_none() && std::time::Instant::now() < deadline {
+        settle(&mut rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    let (x, y) = rt.find(&fails).expect("the row");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(&mut rt, 6);
+    click(
+        &mut rt,
+        &tool_windows::menu_item_key(STRUCTURE, STRUCTURE_RUN),
+    );
+    until_over(&mut rt, 0);
+    let asked = asked(&project);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("^Shop fails$"), "{asked:?}");
 }
 
 /// R13: the program reads the disk, so what was typed is there before it starts.

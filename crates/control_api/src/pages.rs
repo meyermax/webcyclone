@@ -160,6 +160,7 @@ fn area_title(area: &str) -> &'static str {
         "status-bar" => "The status bar",
         "storage" => "The storage of a plugin",
         "strings" => "Texts of plugins",
+        "styles" => "Style sheets",
         "system" => "The system",
         "terminal" => "The built-in terminal",
         "terminals" => "Terminals for plugins",
