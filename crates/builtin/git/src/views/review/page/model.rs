@@ -140,8 +140,11 @@ pub(super) struct Model {
     // The conversations (G29).
     pub(super) shows: Shows,
     pub(super) writing: Option<Writing>,
-    /// What is asked of the server now is what was written: the field goes with the answer.
-    is_saying: bool,
+    /// What was written and is asked of the server now: the field goes with the answer, unless the person writes something
+    /// else by then.
+    saying: Option<String>,
+    /// What is asked of the server now leaves nothing to merge as the fields of Merge… say it.
+    ends_the_merging: bool,
     /// The note that goes once the person says so again.
     pub(super) deleting: Option<NoteId>,
     /// The note under which the reactions are offered.
@@ -247,10 +250,13 @@ impl Model {
         {
             self.acting = None;
             // What changed is read again by the news of the source.
-            let is_said = std::mem::take(&mut self.is_saying);
+            let is_said = self.saying.take().is_some();
             match acted {
                 Ok(()) => {
-                    (self.merging, self.deleting, self.reacting) = (None, None, None);
+                    (self.deleting, self.reacting) = (None, None);
+                    if self.ends_the_merging {
+                        self.merging = None;
+                    }
                     if is_said {
                         self.writing = None;
                     }
@@ -343,6 +349,9 @@ impl Model {
         }
         if let Some(project) = self.project().cloned() {
             self.refusal = None;
+            // A comment or a reaction does not take the message that is written for the merge.
+            self.ends_the_merging =
+                matches!(act, Act::Merge(_) | Act::Close | Act::Reopen | Act::Rebase);
             self.acting = Some(source.act(&project, self.number, act));
         }
     }
@@ -351,6 +360,12 @@ impl Model {
 
     pub(super) fn say(&mut self, source: &dyn ReviewSource, say: Say) {
         self.act(source, Act::Say(say));
+    }
+
+    /// The field for a note. The answer to what was said before does not take it away.
+    pub(super) fn write(&mut self, what: What) {
+        self.writing = Some(Writing::new(what));
+        self.saying = None;
     }
 
     /// Says what is in the field.
@@ -366,7 +381,7 @@ impl Model {
             .and_then(|own| own.say(text, is_draft));
         if let Some(say) = say.filter(|_| !self.is_acting()) {
             self.say(source, say);
-            self.is_saying = self.is_acting();
+            self.saying = self.is_acting().then(|| text.to_owned());
         }
     }
 
@@ -374,6 +389,7 @@ impl Model {
     pub(super) fn typed(&mut self, source: &dyn ReviewSource, text: &str, caret: usize) {
         let mention = Mention::at(text, caret);
         let wants_people = mention.is_some() && self.people.read.is_none();
+        self.saying = self.saying.take().filter(|said| said == text);
         if let Some(writing) = &mut self.writing {
             writing.mention = mention;
         }

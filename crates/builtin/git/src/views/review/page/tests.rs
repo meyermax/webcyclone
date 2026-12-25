@@ -772,6 +772,48 @@ fn g29_gt185_a_comment_an_answer_and_a_draft() {
     assert!(element(&window.rt, TIMELINE).focused);
 }
 
+/// GT-185: the server is slow: what the person writes before it answers stays, and so do the fields of the merge.
+#[test]
+fn g29_gt185_an_answer_takes_only_what_was_said() {
+    let said = conversation("d1", vec![note(1, somebody(1, "Ann"), "Why?")], Some(false));
+    let mut window = talking(vec![said]);
+    click(&mut window.rt, ADD);
+    run(&mut window.rt, WRITE);
+    window.type_text("Good");
+    window.source.is_held.store(true, Ordering::SeqCst);
+    click(&mut window.rt, SAY);
+    settle(&mut window.rt, 3);
+    assert_eq!(window.says().len(), 1);
+    click(&mut window.rt, &answer_key("d1"));
+    settle(&mut window.rt, 60);
+    window.type_text("So");
+    window.source.is_held.store(false, Ordering::SeqCst);
+    window.source.gate.repository_changed();
+    settle(&mut window.rt, 60);
+    assert_eq!(element(&window.rt, COMMENT).text.as_deref(), Some("So"));
+
+    // The same field with more in it.
+    window.source.is_held.store(true, Ordering::SeqCst);
+    click(&mut window.rt, SAY);
+    settle(&mut window.rt, 3);
+    window.type_text("!");
+    window.source.is_held.store(false, Ordering::SeqCst);
+    window.source.gate.repository_changed();
+    settle(&mut window.rt, 60);
+    assert_eq!(element(&window.rt, COMMENT).text.as_deref(), Some("So!"));
+    assert_eq!(window.says().len(), 1);
+
+    run(&mut window.rt, MERGE);
+    settle(&mut window.rt, 60);
+    assert!(found(&window.rt, MESSAGE).is_some());
+    click(&mut window.rt, SAY);
+    settle(&mut window.rt, 60);
+    assert_eq!(window.says().len(), 1);
+    assert!(found(&window.rt, COMMENT).is_none(), "it is said");
+    let merge = found(&window.rt, MESSAGE);
+    assert!(merge.is_some(), "the merge waits for the person");
+}
+
 /// GT-185: the person edits and deletes their own notes only; a deletion is asked for twice.
 #[test]
 fn g29_gt185_the_notes_of_the_person() {

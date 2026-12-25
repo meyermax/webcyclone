@@ -48,7 +48,7 @@ pub use draw::{
 pub(in crate::views::review) use model::Part;
 use model::{Half, Model};
 pub use talk::Shows;
-use talk::{What, Writing};
+use talk::What;
 pub use timeline::{
     ADD, EARLIER, TIMELINE, answer_key, delete_key, edit_key, note_key, react_key, react_menu_key,
     resolve_key, shows_key, spot_key,
@@ -227,7 +227,7 @@ impl Core {
 
     /// The field for a note, with the focus.
     fn write(&self, what: What) {
-        self.model.borrow_mut().writing = Some(Writing::new(what));
+        self.model.borrow_mut().write(what);
         self.focus.set(Some(COMMENT));
         self.alarm.ring();
     }
