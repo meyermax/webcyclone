@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
-    diff::commands as diff, log::commands as log, stash,
+    diff::commands as diff, files, log::commands as log, stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -28,6 +28,8 @@ const IN_THE_COMMIT_WINDOW: &str =
 
 /// The list of the changes of the tab Commit (UI-27): the keys of its rows, not in the field of the message.
 const IN_THE_CHANGES: &str = "tool-window == git.commit-window && tool-window-tab == commit && git-changes && !editor && !view";
+/// The rows of the window Project.
+const IN_THE_PROJECT: &str = "tool-window == project-tree.project && !editor && !view";
 /// The tab Commit, the field of the message too.
 const IN_THE_COMMIT_TAB: &str =
     "tool-window == git.commit-window && tool-window-tab == commit && !editor && !view";
@@ -44,7 +46,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 40] = [
+pub const WRITES: [&str; 42] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -87,6 +89,9 @@ pub const WRITES: [&str; 40] = [
     commit::UNSHELVE,
     commit::UNSHELVE_AND_DROP,
     commit::DROP_SHELVED,
+    // Git ▸ of a file (G4, docs/decisions/0196).
+    files::ADD,
+    files::ROLLBACK,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -134,7 +139,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 28] = [
+pub(crate) const KEYS: [Keys; 29] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -217,6 +222,14 @@ pub(crate) const KEYS: [Keys; 28] = [
         &["alt-cmd-z"],
         &["ctrl-alt-z"],
         Some(IN_THE_CHANGES),
+    ),
+    // The same keys on the rows of the window Project (G4, docs/decisions/0196).
+    keys(
+        files::ROLLBACK,
+        "vcs.rollback",
+        &["alt-cmd-z"],
+        &["ctrl-alt-z"],
+        Some(IN_THE_PROJECT),
     ),
     // `vcs.shelveSilently`: in the window Commit, not in its shelf.
     keys(

@@ -947,6 +947,12 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the changes of files go back to the last commit",
         ASK,
     ),
+    // The same for the files of a menu (G4, docs/decisions/0196).
+    asks(
+        "git.rollback-file",
+        "asks the person to confirm that the changes of files go back to the last commit",
+        ASK,
+    ),
     asks(
         "git.drop-shelved",
         "asks the person to confirm that shelved changes are dropped for good",
