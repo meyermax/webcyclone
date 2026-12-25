@@ -993,6 +993,14 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-tests.debug-row",
+                  "name": "Debug Tests"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-tests.cover-row",
                   "name": "Run Tests with Coverage"
                 },
