@@ -737,7 +737,7 @@ fn branch_actions(branch: &str, current: Option<&str>, is_favorite: bool) -> Vec
         items.push(item(plain("branches.delete"), DELETE_BRANCH));
     } else if branch.starts_with(REMOTE) {
         items.push(item(plain("branches.delete-on-server"), DELETE_BRANCH));
-    } else {
+    } else if branch.starts_with(TAG) {
         let of_the_tag = |key: &str, command: &str| PickItem {
             command: target(command, vec![Argument::new("tag", branch)]),
             ..item(plain(key), command)

@@ -655,7 +655,7 @@ impl Git {
                 let ran = self.run_words(operation, Access::Network, &run).await;
                 ran.map(|_| {
                     let mut deleted = self.tags_deleted();
-                    deleted.on_server.take_if(|(_, last, _)| last == gone);
+                    deleted.on_server.take_if(|(_, last, _)| *last == *gone);
                     about(&gone.name, "git.tag-restored")
                 })
             }
@@ -756,7 +756,7 @@ impl Git {
         let words = ["update-ref", name.as_str(), was.as_str()];
         self.run_words(operation, Access::Write, &words).await?;
         let mut deleted = self.tags_deleted();
-        deleted.here.take_if(|(_, last)| last == gone);
+        deleted.here.take_if(|(_, last)| *last == *gone);
         Ok(about(&gone.name, "git.tag-restored"))
     }
 
