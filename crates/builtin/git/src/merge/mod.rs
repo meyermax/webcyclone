@@ -30,9 +30,14 @@ use crate::{
 
 pub mod chunks;
 pub mod commands;
+pub mod commits;
 pub mod model;
 
 pub use chunks::Side;
+pub use commits::SideCommit;
+
+/// The commits of the two sides that changed a file, the newest first: yours, theirs (GT-153).
+pub type SideCommits = [Vec<SideCommit>; 2];
 
 /// What a side did to a file with a conflict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -96,6 +101,12 @@ pub trait MergeSource: Send + Sync + 'static {
     fn conflicts(&self) -> BoxFuture<'static, Result<Conflicts, Problem>>;
 
     fn versions(&self, path: &str) -> BoxFuture<'static, Result<Versions, Problem>>;
+
+    /// The commits of both sides that changed the file; none where there is nothing to tell.
+    fn commits(&self, of: &Versions) -> BoxFuture<'static, SideCommits>;
+
+    /// Shows a commit in the log.
+    fn show(&self, revision: &str) -> Result<(), ApiError>;
 
     /// What tells that the conflicts may be others.
     fn changes(&self) -> &Arc<Changes>;
@@ -185,6 +196,15 @@ impl MergeSource for GitMerges {
     fn versions(&self, path: &str) -> BoxFuture<'static, Result<Versions, Problem>> {
         let (git, path) = (self.0.clone(), path.to_owned());
         Box::pin(async move { git.versions(path).await })
+    }
+
+    fn commits(&self, of: &Versions) -> BoxFuture<'static, SideCommits> {
+        let (git, path, waits) = (self.0.clone(), of.path.clone(), of.waits);
+        Box::pin(async move { git.commits_of_sides(&path, waits).await })
+    }
+
+    fn show(&self, revision: &str) -> Result<(), ApiError> {
+        self.0.show_in_the_log(revision)
     }
 
     fn changes(&self) -> &Arc<Changes> {
