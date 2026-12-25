@@ -49,6 +49,12 @@ const OWN: &[(&str, &str)] = &[
     ),
     (PIN, include_str!("../assets/icons/pin.svg")),
     (EYE, include_str!("../assets/icons/eye.svg")),
+    (LAYOUT_TEXT, include_str!("../assets/icons/layout-text.svg")),
+    (LAYOUT_BOTH, include_str!("../assets/icons/layout-both.svg")),
+    (
+        LAYOUT_PREVIEW,
+        include_str!("../assets/icons/layout-preview.svg"),
+    ),
     (BULB, include_str!("../assets/icons/bulb.svg")),
     (CLOCK, include_str!("../assets/icons/clock.svg")),
     (FUNNEL, include_str!("../assets/icons/funnel.svg")),
@@ -96,6 +102,10 @@ const MUTE_BREAKPOINTS: &str = "webcyclone/icons/mute-breakpoints.svg";
 const PIN: &str = "webcyclone/icons/pin.svg";
 // A text nobody has looked at yet (docs/decisions/0180).
 const EYE: &str = "webcyclone/icons/eye.svg";
+// Only a text, a text with its preview, only the preview (docs/decisions/0208).
+const LAYOUT_TEXT: &str = "webcyclone/icons/layout-text.svg";
+const LAYOUT_BOTH: &str = "webcyclone/icons/layout-both.svg";
+const LAYOUT_PREVIEW: &str = "webcyclone/icons/layout-preview.svg";
 // Something can be done at the caret (docs/decisions/0184).
 const BULB: &str = "webcyclone/icons/bulb.svg";
 // What was looked for before (docs/decisions/0182).
@@ -725,6 +735,19 @@ pub fn pin() -> Picture {
 /// The eye in the corner of an editor whose text is not analyzed yet (ED-109).
 pub fn eye() -> Picture {
     Picture::mask(EYE, Tone::Plain)
+}
+
+/// Only the text of a Markdown file, the text with its preview, only the preview (L5).
+pub fn layout_text() -> Picture {
+    Picture::mask(LAYOUT_TEXT, Tone::Plain)
+}
+
+pub fn layout_both() -> Picture {
+    Picture::mask(LAYOUT_BOTH, Tone::Plain)
+}
+
+pub fn layout_preview() -> Picture {
+    Picture::mask(LAYOUT_PREVIEW, Tone::Plain)
 }
 
 /// The bulb beside the line of the caret: something can be done there (NV-129).

@@ -55,7 +55,7 @@ fn shown_part(markdown: &str) -> Cow<'_, str> {
     format!("{part}\n\n…").into()
 }
 
-fn style(look: &Look, size: f32) -> MarkdownStyle {
+pub(in crate::editor) fn style(look: &Look, size: f32) -> MarkdownStyle {
     let body = TextStyle::new(size, 420.);
     let code_size = look.code_size.min(UI_TEXT_SIZE) + size - UI_TEXT_SIZE;
     let mono = TextStyle::new(code_size, 400.).mono();

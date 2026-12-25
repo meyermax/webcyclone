@@ -1,0 +1,30 @@
+# The preview of a Markdown text (L5, docs/decisions/0208).
+[editor.markdown]
+bar = "What is shown"
+preview = "Preview of %{name}"
+edge = "Edge between the text and its preview"
+too_long = "The text is too long for a preview: %{size} MB, and up to 1 MB is shown"
+no_place = "The link leads nowhere: %{link}"
+
+[editor.markdown.commands]
+text = "Show Markdown Editor Only"
+both = "Show Markdown Editor and Preview"
+preview = "Show Markdown Preview Only"
+turn = "Put Markdown Preview Below or Beside"
+
+# The buttons, as the reference calls them.
+[editor.markdown.buttons]
+text = "Editor"
+both = "Editor and Preview"
+preview = "Preview"
+
+[editor.markdown.layouts]
+text = "Editor"
+both = "Editor and Preview"
+preview = "Preview"
+
+[editor.markdown.settings]
+layout = "What a Markdown file opens with"
+below = "Whether the preview of a Markdown file is under its text, not beside it"
+together = "Whether a Markdown text and its preview are scrolled together"
+size = "How big the text of the preview is, in points"

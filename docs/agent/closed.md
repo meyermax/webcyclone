@@ -349,6 +349,15 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
 | `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
+| `git.compare-with-revision` | opens a list where a person chooses | git.compare-file-against with `path` and `revision`, any name git knows |
+| `git.compare-with-branch` | opens a list where a person chooses | git.compare-file-against with `path` and `revision`, any name git knows |
+| `git.get-from-branch` | opens a list where a person chooses | git.take-file-from with `path` and `revision`: the person is asked when changes would be lost |
+| `git.branch-files-diff` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
+| `git.merge-with-options` | opens a list where a person chooses | git.join-branch with `branch`, `kind` merge and `way`: merge, no-ff, ff-only, squash or no-commit |
+| `git.rebase-with-options` | opens a list where a person chooses | git.join-branch with `branch`, `kind` rebase and `way`: rebase, rebase-merges, update-refs or autosquash |
+| `git.pull-with-options` | opens a list where a person chooses | git.join-branch with `branch`, `kind` pull and `way`: merge, rebase, no-ff, ff-only, squash or no-commit |
+| `git.reset-to-remote-branch` | asks the person to confirm that local commits are dropped | ask the person to do it in WebCyclone |
+| `git.branch-reset-to-tracked` | asks the person to confirm that local commits are dropped | ask the person to do it in WebCyclone |
 | `git.new-branch-only` | opens a field where a person types | git.create-branch with `text`, the name, and `stay`, any text |
 | `git.clean-up-branches` | opens a list where a person chooses | git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones |
 | `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | git.delete-branch with `branch`, one after another |
