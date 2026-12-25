@@ -24,7 +24,7 @@ use super::{
         settings::is_on,
         sticky, stripe, vision, whitespaces, wraps, zoom,
     },
-    guides, parts,
+    grey, guides, parts,
     splits::view::enter_tab,
     words,
 };
@@ -426,6 +426,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .children(hints::view(tab, rows, look, style, gutter_width, height))
                 .children(wraps::signs(tab, rows, look, style, gutter_width))
                 .children(vision::view(tab, rows, look, style, gutter_width, height))
+                .children(grey::view(s, tab, rows, style, gutter_width))
                 .children(sticky),
         );
     let viewport = zoom::by_the_wheel(viewport, settings);

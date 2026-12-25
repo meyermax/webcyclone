@@ -110,6 +110,10 @@ pub mod problems;
 
 pub mod splits;
 
+// --- The part `grey`.
+
+pub mod grey;
+
 // --- The part `spelling`.
 
 pub mod spelling;
