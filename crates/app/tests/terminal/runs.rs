@@ -49,7 +49,6 @@ fn r5_rn28_rn29_the_window_run() {
     open_file(&mut rt, "main.js");
     execute(&rt, "runs.run", Vec::new());
     until_runs(&mut rt, &["main.js*"], shells + 1);
-    assert_eq!(tabs(&rt).len(), 1, "the shell alone");
     assert!(rt.state.shell.shown.iter().any(|id| id == RUN_WINDOW));
     let (command, _) = played().running().pop().unwrap();
     let is_marked = command
@@ -96,4 +95,10 @@ fn r5_rn28_rn29_the_window_run() {
     until(&mut rt, "the window is hidden", |rt| {
         !rt.state.shell.shown.iter().any(|id| id == RUN_WINDOW)
     });
+    // Both windows are at the bottom, one at a time.
+    execute(&rt, TOGGLE, Vec::new());
+    until(&mut rt, "the window Terminal", |rt| {
+        rt.find("terminal-tabs").is_some()
+    });
+    assert_eq!(tabs(&rt).len(), 1, "the shell alone");
 }
