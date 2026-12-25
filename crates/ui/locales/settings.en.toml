@@ -249,9 +249,12 @@ editor_hierarchy_autoscroll_to_source = "Navigate with single click"
 navigation_structure_sort_by_visibility = "Sort by visibility"
 navigation_structure_sort_alphabetically = "Sort alphabetically"
 navigation_structure_fields = "Show fields"
+navigation_structure_inherited = "Show inherited members"
+navigation_structure_group_inherited = "Group inherited members by defining type"
 navigation_structure_autoscroll_to_source = "Navigate with single click"
 navigation_structure_autoscroll_from_source = "Always select opened element"
 navigation_file_structure_sort_alphabetically = "Sort alphabetically"
+navigation_file_structure_inherited = "Show inherited members"
 navigation_file_structure_narrow_down = "Narrow down on typing"
 
 # The page Editor | Color Scheme (U44).

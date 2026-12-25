@@ -216,6 +216,13 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.navigation_structure_sort_alphabetically")
         }
         "navigation.structure-fields" => t!("settings_names.navigation_structure_fields"),
+        "navigation.structure-inherited" => t!("settings_names.navigation_structure_inherited"),
+        "navigation.structure-group-inherited" => {
+            t!("settings_names.navigation_structure_group_inherited")
+        }
+        "navigation.file-structure-inherited" => {
+            t!("settings_names.navigation_file_structure_inherited")
+        }
         "navigation.structure-autoscroll-to-source" => {
             t!("settings_names.navigation_structure_autoscroll_to_source")
         }

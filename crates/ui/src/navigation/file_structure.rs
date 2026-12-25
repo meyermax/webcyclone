@@ -2,6 +2,8 @@
 //! the ones that match and the ones they are inside of; Enter puts the caret on the name. It opens at once and shows the
 //! symbols when the provider answers (AR-4); the ones the window Structure has are not asked for again.
 
+use std::sync::Arc;
+
 use rune::{El, TextStyle, Tx, TxHandler, text};
 use rust_i18n::t;
 use webcyclone_core::{
@@ -14,10 +16,10 @@ use webcyclone_view_api::{Says as _, UI_TEXT_SIZE};
 
 use super::{
     UserPlace, icon_of,
-    options::{LIST_BY_NAME, ListOptions, NARROW},
+    options::{LIST_BY_NAME, LIST_INHERITED, ListOptions, NARROW},
     signs::{self, Signs},
-    structure::Symbols,
-    symbols::SymbolTree,
+    structure::{Symbols, detail_of},
+    symbols::{Above, SymbolTree},
 };
 use crate::{
     editor::{code_view::settings, language::ask::Question},
@@ -38,10 +40,11 @@ pub struct FileStructure {
     asking: Option<Question>,
 }
 
-/// Opens File Structure for the document in front; one that is open stays as it is.
+/// Opens File Structure for the document in front. The keys of one that is open bring what the types have from above, or
+/// take it away (NV-83).
 pub fn open(s: &mut State, tx: &mut Tx) {
     if palettes::is_open(s, Kind::FileStructure) {
-        return;
+        return switch(s, LIST_INHERITED);
     }
     let place = super::user_place(s);
     let options = ListOptions::read(s);
@@ -55,13 +58,17 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     let (symbols, asking) = match &place {
         None => (Symbols::Nothing, None),
         Some(place) => match structure.symbols_of(&place.document) {
-            Some(tree) => {
+            Some(tree) if tree.above() == options.above() => {
                 let version = place.document.version;
                 (Symbols::Found { version, tree }, None)
             }
-            None => {
-                let asking = structure.ask_once(&place.document);
-                (Symbols::Asking, Some(asking))
+            tree => {
+                let asking = structure.ask_once(&place.document, options.above());
+                let version = place.document.version;
+                // Its own symbols are known, or on their way too.
+                let own = tree.map(|tree| Arc::new(tree.with_members(Vec::new(), Above::Hidden)));
+                let own = own.map(|tree| Symbols::Found { version, tree });
+                (own.unwrap_or(Symbols::Asking), Some(asking))
             }
         },
     };
@@ -91,7 +98,9 @@ pub(super) fn take(s: &mut State, answers: Vec<(u64, Symbols)>) -> bool {
             .as_ref()
             .is_some_and(|asking| asking.is(id))
         {
-            structure.asking = None;
+            if symbols.is_whole(structure.options.above()) {
+                structure.asking = None;
+            }
             structure.symbols = symbols;
             changed = true;
         }
@@ -162,20 +171,22 @@ fn row(
     is_around: bool,
 ) -> Row {
     let symbol = tree.symbol(index);
+    let own = (place.document.path.clone(), symbol.selection.start);
+    let (path, start) = tree.place(index, &place.document.path).unwrap_or(own);
     Row {
         label: symbol.name.clone(),
         matches: match is_around {
             true => Vec::new(),
             false => matched(query, &symbol.name),
         },
-        detail: symbol.detail.clone(),
+        detail: detail_of(tree, index),
         keys: None,
         available: true,
         group: None,
         // The start of the name: the editor remembers where the caret was (NAV-7).
         target: Target::Found(SearchTarget::Location(Location {
-            path: place.document.path.clone(),
-            range: Range::at(symbol.selection.start),
+            path,
+            range: Range::at(start),
         })),
         decor: Decor {
             depth: tree.depth(index),
@@ -211,6 +222,12 @@ pub(crate) fn options_row(s: &State) -> El {
         ))
         .child(option(
             s,
+            LIST_INHERITED,
+            t!("file_structure.inherited").into_owned(),
+            now.inherited,
+        ))
+        .child(option(
+            s,
             NARROW,
             t!("file_structure.narrow_down").into_owned(),
             !now.keeps_all,
@@ -242,7 +259,15 @@ fn switch(s: &mut State, setting: &'static str) {
     settings::toggle(s, setting);
     let options = ListOptions::read(s);
     if let Some(palette) = &mut s.palettes.open {
-        palette.structure.options = options;
+        let open = &mut palette.structure;
+        let is_another = open.options.above() != options.above();
+        open.options = options;
+        if is_another
+            && let Some(place) = &open.place
+            && let Some(structure) = &mut s.navigation.structure
+        {
+            open.asking = Some(structure.ask_once(&place.document, options.above()));
+        }
     }
     palettes::refresh(s, true);
 }

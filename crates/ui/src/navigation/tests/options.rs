@@ -1,14 +1,19 @@
 //! What the window Structure and File Structure show and in which order, and the menu of a row (N37, NV-83, NV-84, NV-85,
 //! NV-87, docs/decisions/0186).
 
-use webcyclone_core::api::{languages::DocumentSymbol, text::Range, vcs::FileState};
+use webcyclone_core::api::{
+    code_insight::{Member, Visibility},
+    languages::DocumentSymbol,
+    text::Range,
+    vcs::FileState,
+};
 
 use super::{
     super::{
         STRUCTURE_BOOKMARK, STRUCTURE_EXPAND_ALL, STRUCTURE_FIND_USAGES, STRUCTURE_IMPLEMENTATIONS,
         STRUCTURE_JUMP, STRUCTURE_OPTIONS, STRUCTURE_RENAME,
         file_structure::option_key,
-        options::{BY_NAME, FIELDS, LIST_BY_NAME, NARROW, TO_SOURCE},
+        options::{BY_NAME, FIELDS, INHERITED, LIST_BY_NAME, LIST_INHERITED, NARROW, TO_SOURCE},
     },
     *,
 };
@@ -83,7 +88,11 @@ fn n37_nv84_the_menu_sorts_and_hides_the_fields() {
     opens(&mut rt);
     let menu = menu::opened(&rt.state).unwrap();
     let checked: Vec<bool> = menu.items().map(|item| item.is_checked).collect();
-    assert_eq!(checked, [false, false, true, false, true], "as at first");
+    assert_eq!(
+        checked,
+        [false, false, true, false, false, false, true],
+        "as at first"
+    );
     click(&mut rt, &item_key(1));
     wait_for_rows(&mut rt, &["Shop", "  add", "  items", "  open"]);
     assert!(setting(&rt, BY_NAME));
@@ -344,4 +353,110 @@ fn n37_nv83_file_structure_is_sorted_and_keeps_all_when_a_person_wants_it() {
     press_keys(&mut rt, "escape");
     file_structure(&mut rt);
     assert_eq!(names(&rt), all, "the next time too");
+}
+
+/// What [`SHOP`] has from two types of [`OTHER`].
+fn from_above(language: &SampleLanguage) {
+    let member = |name: &str, of_type: &str, visibility, line| Member {
+        name: name.into(),
+        kind: SymbolKind::Method,
+        location: Location {
+            path: OTHER.into(),
+            range: Range::at(Position::new(line, 2)),
+        },
+        of_type: of_type.into(),
+        visibility,
+        is_static: false,
+        is_abstract: false,
+        signature: format!("{name}(): void"),
+    };
+    language.says(|answers| {
+        answers.inherited = vec![
+            member("close", "Place", Visibility::Public, 1),
+            member("count", "Base", Visibility::Protected, 0),
+        ];
+    });
+}
+
+/// NV-84: the window has what a class gets from above when a person wants it, after its own members or under the types that
+/// declare them; Enter goes to the file of the type. An edit takes them away for no moment.
+#[test]
+fn n37_nv84_the_members_from_above_are_in_the_window() {
+    let (_project, mut rt, language) = window_of("");
+    from_above(&language);
+    show_structure(&mut rt, &SHOP_ROWS);
+    assert!(
+        !language
+            .asked()
+            .iter()
+            .any(|asked| asked.starts_with("inherited "))
+    );
+    let turn = |rt: &mut Runtime<State>, item: usize| {
+        click(rt, &action_key(STRUCTURE, STRUCTURE_OPTIONS));
+        wait_until(rt, "the menu is open", |s| menu::opened(s).is_some());
+        settle(rt, 2);
+        click(rt, &item_key(item));
+    };
+    turn(&mut rt, 3);
+    let own = ["Shop", "  add", "  open", "  items"];
+    let all = [&own[..], &["  close", "  count"]].concat();
+    wait_for_rows(&mut rt, &all);
+    assert!(setting(&rt, INHERITED));
+
+    // The answers of the next text are kept back: the rows stay.
+    language.hold();
+    to_the_editor(&mut rt);
+    type_text(&mut rt, " ");
+    settle(&mut rt, 40);
+    assert_eq!(rt.state.tool_windows.rows(STRUCTURE), all);
+    language.release();
+    settle(&mut rt, 40);
+    assert_eq!(rt.state.tool_windows.rows(STRUCTURE), all);
+
+    turn(&mut rt, 4);
+    let grouped = ["  Place", "    close", "  Base", "    count"];
+    wait_for_rows(&mut rt, &[&own[..], &grouped].concat());
+    click(
+        &mut rt,
+        &row_key(STRUCTURE, "Class:Shop\0Class:Place\0Method:close"),
+    );
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the file of the type is in front", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == OTHER)
+    });
+    settle(&mut rt, 2);
+    assert_eq!(caret(&rt), (OTHER.into(), 1, 2));
+}
+
+/// NV-83: the keys of File Structure bring the members from above while it is open, and take them away again; the check
+/// box says so, and the next time it opens with them.
+#[test]
+fn n37_nv83_the_keys_of_file_structure_bring_the_members_from_above() {
+    let (_project, mut rt, language) = window_of("");
+    from_above(&language);
+    file_structure(&mut rt);
+    let names = |s: &State| palettes::labels(s);
+    let own = ["Shop", "add", "open", "items"].map(str::to_owned).to_vec();
+    let all = ["Shop", "add", "open", "items", "close", "count"];
+    let all = all.map(str::to_owned).to_vec();
+    assert_eq!(names(&rt.state), own);
+    press_keys(&mut rt, "cmd-f12");
+    wait_until(&mut rt, "the members from above", |s| names(s) == all);
+    assert!(setting(&rt, LIST_INHERITED));
+    let palette = rt.state.palettes.open.as_ref().unwrap();
+    assert_eq!(palette.rows[4].detail.as_deref(), Some("Place"));
+    press_keys(&mut rt, "cmd-f12");
+    wait_until(&mut rt, "its own members", |s| names(s) == own);
+    press_keys(&mut rt, "cmd-f12");
+    wait_until(&mut rt, "the members from above", |s| names(s) == all);
+    press_keys(&mut rt, "escape");
+    file_structure(&mut rt);
+    wait_until(&mut rt, "the next time too", |s| names(s) == all);
+    type_text(&mut rt, "count");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the file of the type is in front", |s| {
+        s.editor.front().is_some_and(|tab| tab.name == OTHER)
+    });
+    settle(&mut rt, 2);
+    assert_eq!(caret(&rt), (OTHER.into(), 0, 2));
 }

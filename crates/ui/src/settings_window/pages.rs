@@ -597,6 +597,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "navigation.structure-sort-by-visibility",
                     "navigation.structure-sort-alphabetically",
                     "navigation.structure-fields",
+                    "navigation.structure-inherited",
+                    "navigation.structure-group-inherited",
                     "navigation.structure-autoscroll-to-source",
                     "navigation.structure-autoscroll-from-source",
                 ],
@@ -605,6 +607,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 "file-structure",
                 &[
                     "navigation.file-structure-sort-alphabetically",
+                    "navigation.file-structure-inherited",
                     "navigation.file-structure-narrow-down",
                 ],
             ),
