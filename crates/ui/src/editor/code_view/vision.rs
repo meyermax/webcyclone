@@ -407,7 +407,7 @@ class E {
   f() { return () => {}; }
 }
 const g = () => {};
-if (a) { b(); }
+if (a) { function h() {} }
 [1].map(function () {});
 ";
         let structure = Structure::of("typescript", content);

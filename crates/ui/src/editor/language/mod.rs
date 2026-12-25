@@ -10,6 +10,7 @@
 pub mod ask;
 pub mod completion;
 pub mod documentation;
+pub mod hierarchy;
 pub mod link;
 mod package;
 pub mod parameters;
@@ -34,8 +35,8 @@ use webcyclone_core::{
         documents::Document as Record,
         errors::ApiError,
         languages::{
-            CodeActionKind, CompletionDetails, CompletionList, Feature, HoverText, SignatureHelp,
-            SignatureReason, Target,
+            CompletionDetails, CompletionList, Feature, HoverText, SignatureHelp, SignatureReason,
+            Target,
         },
         positions,
         settings::Settings as _,
@@ -141,8 +142,8 @@ pub(super) fn run(editor: &mut Editor, command: &str) -> bool {
         RENAME => tools::start_rename(editor),
         // The hint over an unknown name has the same keys (N24).
         SHOW_INTENTIONS if source::imports::take(editor) => {}
-        SHOW_INTENTIONS => tools::ask_actions(editor, None),
-        OPTIMIZE_IMPORTS => tools::ask_actions(editor, Some(CodeActionKind::OrganizeImports)),
+        SHOW_INTENTIONS => tools::show_actions(editor),
+        OPTIMIZE_IMPORTS => tools::optimize_imports(editor),
         REFORMAT => super::source::reformat_file::reformat(editor),
         NEXT_ERROR => problems::next(editor, true),
         PREVIOUS_ERROR => problems::next(editor, false),
@@ -291,6 +292,17 @@ impl Language {
             .map_or_else(Vec::new, Questions::drain)
     }
 
+    /// The hint of what is wrong at a place, as the pointer that rests there shows it.
+    #[cfg(test)]
+    pub(in crate::editor) fn show_hover(&mut self, range: Offsets<usize>, problems: Vec<String>) {
+        self.hover = Some(Hover {
+            range,
+            problems,
+            markdown: String::new(),
+            is_asked: false,
+        });
+    }
+
     pub fn hover(&self) -> Option<&Hover> {
         self.hover.as_ref()
     }
@@ -387,7 +399,7 @@ impl Language {
         self.reading = None;
     }
 
-    pub(super) fn close_hover(&mut self) -> bool {
+    pub(in crate::editor) fn close_hover(&mut self) -> bool {
         self.asking_hover = None;
         self.rests = None;
         self.leaves = None;
@@ -547,7 +559,7 @@ fn completes_while_typing(editor: &Editor) -> bool {
 }
 
 /// Whether a setting of the editor that is yes or no is on.
-pub(super) fn is_on(editor: &Editor, setting: &str) -> bool {
+pub(in crate::editor) fn is_on(editor: &Editor, setting: &str) -> bool {
     let link = editor.link.as_ref();
     let value = link.map(|link| link.settings.get(setting.into()));
     matches!(value, Some(Ok(Value::Boolean(true))))

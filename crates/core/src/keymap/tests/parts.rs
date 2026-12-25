@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 14] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, SOURCE,
-    RECENT, SCHEMES, ROWS,
+pub(super) const PARTS: [Part; 15] = [
+    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
+    SOURCE, RECENT, SCHEMES, ROWS,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -23,7 +23,7 @@ pub(super) const PARTS: [Part; 14] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 12] = [
+pub(super) const CLASHES: [Clashes; 13] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -34,6 +34,7 @@ pub(super) const CLASHES: [Clashes; 12] = [
     REFACTOR_CLASHES,
     SPLITS_CLASHES,
     TABS_CLASHES,
+    PROBLEMS_CLASHES,
     SOURCE_CLASHES,
     RECENT_CLASHES,
 ];
@@ -143,6 +144,12 @@ const REFACTOR_CLASHES: Clashes = &[
 
 /// The part `tabs`.
 const TABS_CLASHES: Clashes = &[];
+
+/// The part `problems`.
+const PROBLEMS_CLASHES: Clashes = &[
+    // Apply the First Quick-Fix (N13, docs/decisions/0184).
+    (Platform::Macos, "alt-shift-enter Typing"),
+];
 
 /// The part `source`.
 const SOURCE_CLASHES: Clashes = &[];
@@ -329,20 +336,26 @@ const TYPING: Part = Part {
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
     commands: &[
+        "editor.call-hierarchy",
         "editor.decrease-font-size",
         "editor.go-to-related-symbol",
+        "editor.hierarchy-jump-to-source",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
         "editor.quick-definition",
         "editor.quick-definition-of-file",
+        "editor.type-hierarchy",
     ],
     macos: &[
         "alt-space editor.quick-definition",
         "cmd-y editor.quick-definition",
         "alt-space editor.quick-definition-of-file",
         "cmd-y editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
         "ctrl-cmd-up editor.go-to-related-symbol",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
@@ -353,6 +366,9 @@ const CODE_VIEW: Part = Part {
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
         "ctrl-shift-i editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
         "ctrl-alt-home editor.go-to-related-symbol",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
@@ -461,6 +477,21 @@ const TABS: Part = Part {
     commands: &[],
     macos: &[],
     windows_linux: &[],
+};
+
+/// The part `problems`.
+const PROBLEMS: Part = Part {
+    commands: &["editor.apply-first-fix"],
+    macos: &[
+        "alt-enter editor.show-problem-fixes",
+        "cmd-c editor.copy-problems",
+        "alt-shift-enter editor.apply-first-fix",
+    ],
+    windows_linux: &[
+        "alt-enter editor.show-problem-fixes",
+        "ctrl-c editor.copy-problems",
+        "alt-shift-enter editor.apply-first-fix",
+    ],
 };
 
 /// The part `source`.

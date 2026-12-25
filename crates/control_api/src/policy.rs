@@ -945,6 +945,11 @@ pub const CLOSED: &[Closed] = &[
         "settings.list and settings.set",
     ),
     asks(
+        "editor.hierarchy-view-options",
+        CHOOSE,
+        "settings.set for the order and the scope of the window Hierarchy",
+    ),
+    asks(
         "editor.configure-inlay-hints",
         "opens the window Settings for a person",
         "settings.list and settings.set",
@@ -991,6 +996,24 @@ pub const CLOSED: &[Closed] = &[
         "editor.show-hidden-tabs",
         "opens a list where a person chooses a tab",
         "editor.open-file with the `path` of the file",
+    ),
+    // --- The part `problems`.
+    asks(
+        "editor.show-problem-fixes",
+        "opens a list where a person chooses a fix",
+        "edit the file yourself",
+    ),
+    clipboard("editor.copy-problems"),
+    asks(
+        "editor.inspect-code",
+        "opens a menu where a person chooses what is inspected",
+        "editor.inspect-project, editor.inspect-uncommitted, editor.inspect-directory or editor.inspect-file",
+    ),
+    asks(
+        "editor.problems-view-options",
+        "opens a menu where a person chooses what the window Problems shows",
+        "settings.set changes the settings editor.problems-errors, editor.problems-warnings, editor.problems-notes, \
+         editor.problems-by-severity, editor.problems-order and editor.problems-autoscroll",
     ),
     // --- The part `source`.
     asks("editor.generate", CHOOSE, "edit the file yourself"),

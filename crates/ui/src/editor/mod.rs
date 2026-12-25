@@ -100,6 +100,10 @@ pub mod syntax;
 
 pub mod menu;
 
+// --- The part `problems`.
+
+pub mod problems;
+
 // --- The part `splits`.
 
 pub mod splits;

@@ -189,6 +189,13 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.project_tree_open_directories_on_click")
         }
         "project-tree.follow-editor" => t!("settings_names.project_tree_follow_editor"),
+        "editor.hierarchy-scope" => t!("settings_names.editor_hierarchy_scope"),
+        "editor.hierarchy-sort-alphabetically" => {
+            t!("settings_names.editor_hierarchy_sort_alphabetically")
+        }
+        "editor.hierarchy-autoscroll-to-source" => {
+            t!("settings_names.editor_hierarchy_autoscroll_to_source")
+        }
         "navigation.structure-sort-by-visibility" => {
             t!("settings_names.navigation_structure_sort_by_visibility")
         }
@@ -243,6 +250,7 @@ const CLEAR: &[&str] = &[
     "editor.optimize-imports-on-save",
     "editor.remove-trailing-blank-lines",
     "editor.final-newline",
+    "editor.hierarchy-sort-alphabetically",
     "navigation.structure-sort-alphabetically",
     "navigation.structure-fields",
     "navigation.file-structure-sort-alphabetically",

@@ -10,7 +10,7 @@ use super::{definition, settings};
 use crate::{
     editor::{
         kinds::level::{self, Level},
-        language::documentation,
+        language::{documentation, hierarchy},
     },
     icons,
     shell::frame::EDITORS_KEY,
@@ -41,6 +41,8 @@ pub enum Act {
     Definition(usize),
     /// What a button of Quick Documentation does.
     Documentation(documentation::Button),
+    /// What an item of the window Hierarchy does.
+    Hierarchy(hierarchy::Button),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +182,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Highlight(level)) => level::set(&mut s.editor, level),
         Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
+        Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
         None => {}
     }
 }

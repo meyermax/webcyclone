@@ -1299,7 +1299,7 @@ fn u11_files_are_dropped_on_an_editor() {
     let project = window.rt.state.project.clone().expect("the project");
     let split = project
         .calls
-        .run_command_by_person("editor.split-and-move-right", Vec::new())
+        .run_command_by_person("ui.split-and-move-right", Vec::new())
         .expect("the command");
     split.detach();
     wait_until(&mut window.rt, "two splits", |s| {
@@ -1315,10 +1315,10 @@ fn u11_files_are_dropped_on_an_editor() {
         let front = s.editor.front();
         front.is_some_and(|tab| tab.name == "lib/util.ts" && tab.edit.focused)
     });
-    let shown = shown(&window);
-    assert!(
-        shown.contains("[notes.txt src/a/deep.ts") || shown.contains("[notes.txt lib/util.ts*!]"),
-        "{shown}"
+    // Behind the tab of that split, though the other one had the focus.
+    assert_eq!(
+        shown(&window),
+        "[notes.txt lib/util.ts*!] | [src/a/deep.ts*]"
     );
     assert_eq!(window.cards(), [""; 0]);
 }

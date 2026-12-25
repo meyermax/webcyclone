@@ -282,6 +282,7 @@ pub(super) fn popup(s: &State, hover: &Hover, name: [f32; 4], drawn: Option<[f32
         .gap(6.)
         .scroll(ScrollSpec::default())
         .children(problems.map(|problem| view::said(problem, look)))
+        .children(crate::editor::problems::fixes::of_the_hint(s, look))
         .child(prose::with_links(
             &hover.markdown,
             text_size(settings),

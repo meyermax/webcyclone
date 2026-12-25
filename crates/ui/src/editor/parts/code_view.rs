@@ -37,7 +37,7 @@ use crate::{
         follow_the_front,
         language::{
             ask::Question,
-            documentation,
+            documentation, hierarchy,
             tools::{related, super_method},
         },
         no_editor, sight,
@@ -67,6 +67,7 @@ pub struct InWindow {
     pub(in crate::editor) definition: Option<Definition>,
     /// The keys that show the inlay hints are held down.
     pub(in crate::editor) hints_held: bool,
+    pub(in crate::editor) hierarchy: hierarchy::Kept,
 }
 
 /// What the part keeps for the tab of a document.
@@ -133,6 +134,9 @@ fn run(
     }
     if let Some(is_done) = encoding::run(s, command) {
         return Some(is_done.then_some(()).ok_or_else(|| no_editor(command)));
+    }
+    if let Some(done) = hierarchy::run(s, command, args, tx) {
+        return Some(done);
     }
     // The keys typed into the bar of Go to Line are not about the text behind it (ED-3).
     let bar = s.editor.go_to_line.as_ref();
@@ -247,7 +251,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.editor.dirty && front.is_some_and(|tab| tab.parts.code_view.wraps.is_on()) {
         s.bell.ring();
     }
-    let is_shown = definition::poll(s, tx) | documentation::window::poll(s);
+    let is_shown = definition::poll(s, tx) | documentation::window::poll(s) | hierarchy::poll(s);
     let is_marked = trust::poll(s);
     // Before the wrapping, which is as wide as the text in the middle.
     let is_moved = centered::follow(s);
