@@ -87,6 +87,12 @@ const KEYWORDS: [&str; 46] = [
 /// edits only to show them (docs/decisions/0184).
 pub(crate) const ONLY_EDITS: &str = "edits:";
 
+/// Whether an action is its edits and nothing more.
+fn is_only_edits(action: &Value) -> bool {
+    let has = |part: &str| action.get(part).is_some_and(|part| !part.is_null());
+    has("edit") && !has("command")
+}
+
 /// How many answers to `code-actions` are remembered: the editor asks by itself about the unknown names while a person
 /// looks at a list (N24, docs/decisions/0183).
 const KEPT_ANSWERS: usize = 32;
@@ -121,7 +127,7 @@ impl Actions {
                 title: action["title"].as_str()?.to_owned(),
                 kind,
                 preferred: action["isPreferred"].as_bool() == Some(true),
-                data: match action.get("edit").is_some() && action.get("command").is_none() {
+                data: match is_only_edits(action) {
                     true => format!("{ONLY_EDITS}{number}:{index}"),
                     false => format!("{number}:{index}"),
                 },
@@ -530,14 +536,16 @@ impl Lsp {
         Ok(self.state().actions.keep(found, versions))
     }
 
-    pub(crate) async fn resolve_action(
+    /// An action of the last answers by its `data`, with its edits if the server can tell them, and the versions of the
+    /// documents they are of. Nothing is done.
+    async fn known_action(
         &self,
-        document: Document,
-        data: String,
-    ) -> Result<Vec<DocumentEdits>, ApiError> {
+        document: &Document,
+        data: &str,
+    ) -> Result<(Value, BTreeMap<String, u32>), ApiError> {
         let data = data
             .strip_prefix(ONLY_EDITS)
-            .unwrap_or(&data)
+            .unwrap_or(data)
             .split_once(':')
             .and_then(|(number, index)| {
                 Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))
@@ -554,14 +562,45 @@ impl Lsp {
             && action.get("data").is_some()
         {
             action = self
-                .ask(Some(&document), "codeAction/resolve", |_| action.clone())
+                .ask(Some(document), "codeAction/resolve", |_| action.clone())
                 .await?;
         }
+        Ok((action, versions))
+    }
+
+    fn edits_of_action(
+        &self,
+        action: &Value,
+        versions: &BTreeMap<String, u32>,
+    ) -> Result<Vec<DocumentEdits>, ApiError> {
         let edits = match action.get("edit") {
-            Some(edit) => self.document_edits(edit, Some(&versions)),
+            Some(edit) => self.document_edits(edit, Some(versions)),
             None => Ok(Vec::new()),
         };
-        let edits = edits.map_err(|reason| answer_error("code action", &reason))?;
+        edits.map_err(|reason| answer_error("code action", &reason))
+    }
+
+    /// What an action would change (docs/decisions/0194). A command of the server says its edits only when it runs, so an
+    /// action with one has no preview.
+    pub(crate) async fn preview_of_action(
+        &self,
+        document: Document,
+        data: String,
+    ) -> Result<Option<Vec<DocumentEdits>>, ApiError> {
+        let (action, versions) = self.known_action(&document, &data).await?;
+        if !is_only_edits(&action) {
+            return Ok(None);
+        }
+        self.edits_of_action(&action, &versions).map(Some)
+    }
+
+    pub(crate) async fn resolve_action(
+        &self,
+        document: Document,
+        data: String,
+    ) -> Result<Vec<DocumentEdits>, ApiError> {
+        let (action, versions) = self.known_action(&document, &data).await?;
+        let edits = self.edits_of_action(&action, &versions)?;
         // A command runs at the server, which applies its edits with `workspace/applyEdit`.
         let command = match &action["command"] {
             Value::String(command) => {

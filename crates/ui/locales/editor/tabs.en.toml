@@ -16,6 +16,7 @@ show_hidden = "Show Hidden Tabs"
 keep_open = "Keep Tab Open"
 pin = "Pin or Unpin the Tab"
 preview_file = "Show a file in the preview tab"
+toggle_preview = "Enable Preview Tab"
 
 [editor.tab.settings]
 layout = "Tabs that do not fit into the bar of an editor"

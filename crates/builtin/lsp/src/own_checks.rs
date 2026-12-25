@@ -218,8 +218,7 @@ impl Lsp {
         let path = &document.path;
         let generation = self.state().marks.generation();
         let asked = Asked {
-            document,
-            text: text.clone(),
+            document: Some((document, text.clone())),
             generation,
         };
         let symbols = self.symbols_in(&asked, path).await?;
