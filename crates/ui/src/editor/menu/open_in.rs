@@ -87,7 +87,7 @@ const COMMANDS: [(&str, &str, &str, Option<i32>); 6] = [
     (
         HOSTING,
         "editor.menu.commands.open_on_hosting",
-        ON_A_FILE,
+        ON_A_ROW,
         Some(22),
     ),
 ];
