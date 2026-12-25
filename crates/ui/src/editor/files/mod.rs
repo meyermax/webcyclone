@@ -44,6 +44,7 @@ use super::{
         delete::{self, Deletes, FIND_FILE_USAGES, SAFE_DELETE_FILE, Used},
         deleting::DELETE_SYMBOL,
         exports::CHANGE_EXPORT,
+        interface_usages::EXTRACT_AN_INTERFACE,
         moving::{Services, Wanted},
         paths::{Move, directory, last},
         plan::{self, Plan},
@@ -255,6 +256,12 @@ impl Files {
                 let (files, args) = (self.clone(), args.to_vec());
                 let work = async move { files.change_a_function(&args).await };
                 let done = self.to_the_end(CHANGE_FUNCTION, Box::pin(work)).await;
+                self.told_to_the_person(done)
+            }
+            EXTRACT_AN_INTERFACE => {
+                let (files, args) = (self.clone(), args.to_vec());
+                let work = async move { files.extract_an_interface(&args).await };
+                let done = self.to_the_end(EXTRACT_AN_INTERFACE, Box::pin(work)).await;
                 self.told_to_the_person(done)
             }
             MOVE_DECLARATIONS => {
@@ -594,18 +601,41 @@ impl Files {
 
     /// `editor.change-function` (N49).
     async fn change_a_function(&self, args: &[Argument]) -> Result<(), ApiError> {
-        let Some((services, shared)) = self.services().zip(self.windows.shared()) else {
+        let Some(services) = self.services() else {
             return Ok(());
         };
-        let pending = services.changing_a_function(&self.calls, args).await?;
-        match pending {
-            Some(pending) if asked::said(args, asked::PREVIEW) == Some(true) => {
-                shared.show_preview(pending);
-                Ok(())
-            }
-            Some(pending) => self.do_or_ask(CHANGE_FUNCTION, pending).await,
-            None => Ok(()),
+        if let Some(question) = services.who_passes(&self.calls, args).await? {
+            let asked = Asked::Callers(Box::new(question));
+            return self.ask(CHANGE_FUNCTION, asked).await;
         }
+        let pending = services.changing_a_function(&self.calls, args).await?;
+        self.show_or_do(CHANGE_FUNCTION, pending, args).await
+    }
+
+    /// `editor.extract-class-interface` (N47).
+    async fn extract_an_interface(&self, args: &[Argument]) -> Result<(), ApiError> {
+        let Some(services) = self.services() else {
+            return Ok(());
+        };
+        let pending = services.extracting_an_interface(&self.calls, args).await?;
+        self.show_or_do(EXTRACT_AN_INTERFACE, pending, args).await
+    }
+
+    /// Shows a refactoring when its arguments ask for the preview, or does it.
+    async fn show_or_do(
+        &self,
+        command: &'static str,
+        pending: Option<Pending>,
+        args: &[Argument],
+    ) -> Result<(), ApiError> {
+        let Some((pending, shared)) = pending.zip(self.windows.shared()) else {
+            return Ok(());
+        };
+        if asked::said(args, asked::PREVIEW) == Some(true) {
+            shared.show_preview(pending);
+            return Ok(());
+        }
+        self.do_or_ask(command, pending).await
     }
 
     /// `editor.move-declarations` (N19). Returns the file they went to when it has to open.
@@ -654,7 +684,10 @@ impl Files {
                 let file_of = |name: &str| services.file_of(name);
                 plan::apply(&services.documents, file_of, &plan, str::to_owned).await
             };
-            return self.to_the_end(DO_REFACTOR, Box::pin(work)).await.map(drop);
+            self.to_the_end(DO_REFACTOR, Box::pin(work)).await?;
+            // A window that is closed keeps nothing.
+            let _ = self.ask(DO_REFACTOR, Asked::IsDone).await;
+            return Ok(());
         };
         let found = existing(&self.paths, MOVE_FILE, &change.from)?;
         let (name, file) = target(&self.paths, MOVE_FILE, &found, &change.to)?;

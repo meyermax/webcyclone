@@ -2,7 +2,11 @@
 //! TypeScript. The compiler is a program of the test in the place of TypeScript 7 of the project: it writes the errors of
 //! a file and keeps what it was started with.
 
-use std::{os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use rune::Runtime;
 use webcyclone_core::api::{
@@ -161,8 +165,9 @@ fn n12_the_project_is_checked_while_its_tab_is_shown() {
     std::fs::write(project.root().join("README.md"), "Read me.\n").expect("written");
     click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
     wait_until(&mut rt, "the errors again", |s| rows(s) == found);
-    // A check that begins after all would be seen by now.
-    for _ in 0..200 {
+    // A check that begins after all waits for a pause of a second and a half before it starts the compiler.
+    let seen_by = Instant::now() + Duration::from_millis(2_500);
+    while Instant::now() < seen_by {
         settle(&mut rt, 1);
         std::thread::sleep(Duration::from_millis(5));
     }

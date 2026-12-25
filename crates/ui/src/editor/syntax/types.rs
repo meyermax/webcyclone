@@ -116,9 +116,7 @@ impl Parser<'_> {
             return Some(found);
         }
         let checked = self.joined("|", |parser| parser.joined("&", Self::prefixed))?;
-        let is_a_condition =
-            self.is("extends") && !self.token.is_on_a_new_line && !self.around.is_a_condition;
-        if !is_a_condition {
+        if !self.is("extends") || self.token.is_on_a_new_line {
             return Some(checked);
         }
         self.advance();
@@ -185,6 +183,7 @@ impl Parser<'_> {
             self.advance();
             let at = self.start();
             let mut parts = vec![self.binding(Role::Name)?];
+            let is_in_a_condition = self.around.is_a_condition;
             let extended = self.attempt(|parser| {
                 parser.expect("extends")?;
                 let condition = Around {
@@ -192,8 +191,8 @@ impl Parser<'_> {
                     ..Around::default()
                 };
                 let extended = parser.with(condition, Self::type_expression)?;
-                // `infer U extends V ? …` is a condition.
-                (!parser.is("?")).then_some(extended)
+                // `infer U extends V ? …` is a condition, unless the `?` is the one of a condition around it.
+                (is_in_a_condition || !parser.is("?")).then_some(extended)
             });
             parts.extend(extended.map(|extended| (Role::Extends, extended)));
             let id = self.node(Kind::TypeParameter, at, parts);

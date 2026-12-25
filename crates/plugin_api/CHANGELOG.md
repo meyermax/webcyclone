@@ -16,8 +16,12 @@
 | `code-insight-handler.inlay-hints(provider, document, lines)` и запись `code-insight.inlay-hint`: имена параметров и типы, которые редактор может показать между словами | То же с возможностью `inlay-hints` |
 | `code-insight-handler.prepare-hierarchy(provider, place, hierarchy)`, `calls(provider, data, direction)`, `types(provider, data, direction)` и записи `code-insight.hierarchy-item`, `hierarchy-call`: дерево вызовов и дерево типов по уровням | То же с возможностями `call-hierarchy`, `type-hierarchy` |
 | `code-insight-handler.preview-code-action(provider, document, data)`: что изменит действие из `code-actions`, без самого действия | То же с возможностью `code-action-previews` |
+| `code-insight-handler.method(provider, data, name)` и запись `code-insight.type-method`: что тип из дерева типов делает с методом (`api-2`) | То же с возможностью `type-hierarchy` |
+| `code-insight-handler.members(provider, document)`, `inherited-members(provider, place)` и записи `code-insight.member`, `visibility`: члены типов документа и те, что тип получил сверху (`api-2`) | То же с возможностью `members` |
+| `code-insight-handler.sources(provider, place)`: код имени, у которого в объявлении его нет (`api-2`) | То же с возможностью `source-definitions` |
+| `code-insight.inlay-hint-kind`: случаи `parameter-of-expression`, `enum-value` (`api-2`) | Встроенному: `match` по виду добавляет случаи |
 | `menus.menu`: случай `tool-window-title` с записью `title-item` (окно и настройка, чьё значение — отметка пункта): меню кнопки «⋮» в заголовке окна инструментов | Плагину ничего. `match` по меню в Rust добавляет случай или `_`; в `plugin.toml` — `menu = { tool-window-title = { window = "…" } }` |
-| `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
+| `languages.feature`: случаи `document-highlights`, `completion-stops`, `inlay-hints`, `call-hierarchy`, `type-hierarchy`, `code-action-previews`, `members`, `source-definitions` | `match` по нему в Rust добавляет случаи или `_`. В `language-server` манифеста их нет (`language-servers.invalid-server`) |
 
 ## 0.4.2 — 2026-12-15
 
