@@ -335,7 +335,7 @@ keys = "ctrl-shift-m"
 command = "navigation.recent-files"
 keys = "ctrl-e"
 
-# OpenIDEA, navigate.back (see NOTICE); the mouse buttons and gestures of the source are left out. On Linux
+# OpenIDEA, navigate.back (see NOTICE); the gestures of the source are left out, its mouse buttons are at the end of this file. On Linux
 # several desktops switch the workspace with these keys: the Keymap page of the settings window says so
 # (docs/decisions/0031).
 [[bindings]]
@@ -1166,6 +1166,20 @@ keys = "alt-shift--"
 command = "ui.zoom-reset"
 keys = "alt-shift-0"
 
+# --- The scratch files (docs/decisions/0193).
+
+# OpenIDEA, NewScratchFile (see NOTICE).
+[[bindings]]
+command = "scratches.new"
+keys = "ctrl-alt-shift-insert"
+
+# --- The local history (docs/decisions/0193).
+
+# OpenIDEA, RecentChanges (see NOTICE).
+[[bindings]]
+command = "local-history.show-project"
+keys = "alt-shift-c"
+
 # --- The tool windows (docs/decisions/0188).
 
 # OpenIDEA, MaximizeToolWindow (see NOTICE).
@@ -1197,3 +1211,35 @@ context = "tool-window == project-tree.project"
 command = "editor.speed-search"
 keys = "ctrl-f"
 context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+
+# --- The mouse (docs/decisions/0191): a click with modifiers in a text of the editor, and the buttons at the side.
+
+# OpenIDEA, navigate.declaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "ctrl-click"
+context = "editor"
+
+# OpenIDEA, navigate.implementation (see NOTICE).
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "ctrl-alt-click"
+context = "editor"
+
+# OpenIDEA, navigate.back (see NOTICE).
+[[bindings]]
+command = "navigation.back"
+keys = "button4"
+
+# OpenIDEA, navigate.forward (see NOTICE).
+[[bindings]]
+command = "navigation.forward"
+keys = "button5"
+
+# --- The navigation bar (docs/decisions/0191): not in a field, where the keys move the caret.
+
+# OpenIDEA, ShowNavBar (see NOTICE).
+[[bindings]]
+command = "ui.navigation-bar"
+keys = "alt-home"
+context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"

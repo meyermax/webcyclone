@@ -16,8 +16,10 @@ pub mod kinds;
 pub mod menu;
 pub mod problems;
 pub mod refactor;
+pub mod scopes;
 pub mod source;
 pub mod splits;
+pub mod status;
 pub mod tabs;
 pub mod todo;
 pub mod typing;
@@ -120,7 +122,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 15] = [
+pub const PARTS: [Part; 17] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -134,9 +136,11 @@ pub const PARTS: [Part; 15] = [
     tabs::PART,
     problems::PART,
     source::PART,
+    status::PART,
     bookmarks::PART,
     todo::PART,
     autosave::PART,
+    scopes::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
@@ -152,8 +156,10 @@ pub struct OfWindow {
     pub menu: menu::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
+    pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub splits: splits::InWindow,
+    pub status: status::InWindow,
     pub tabs: tabs::InWindow,
     pub todo: todo::InWindow,
     pub typing: typing::InWindow,
@@ -174,6 +180,7 @@ pub struct OfTab {
     pub refactor: refactor::InTab,
     pub source: source::InTab,
     pub splits: splits::InTab,
+    pub status: status::InTab,
     pub tabs: tabs::InTab,
     pub todo: todo::InTab,
     pub typing: typing::InTab,

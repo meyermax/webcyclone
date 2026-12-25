@@ -92,6 +92,8 @@ pub struct FindInFiles {
     pub is_flat: bool,
     pub scope: Scope,
     pub file_set: FileSet,
+    /// The name of the scope, for [`FileSet::Named`].
+    pub named: Option<String>,
     /// What of a text counts.
     pub context: Context,
     /// The file that was in front when the window opened: its package is the module, and it is the current one.
@@ -152,6 +154,7 @@ impl Default for FindInFiles {
             is_flat: false,
             scope: Scope::Project,
             file_set: FileSet::default(),
+            named: None,
             context: Context::default(),
             front: None,
             choosing: None,
@@ -217,9 +220,12 @@ impl FindInFiles {
             Scope::Project | Scope::Directory => Area::All,
             Scope::Module => Area::Module(self.front.clone()),
             Scope::FileSet => {
-                let is_current = self.file_set == FileSet::Current;
-                let file = self.front.clone().filter(|_| is_current);
-                Area::Set(self.file_set, file)
+                let of = match self.file_set {
+                    FileSet::Current => self.front.clone(),
+                    FileSet::Named => self.named.clone(),
+                    _ => None,
+                };
+                Area::Set(self.file_set, of)
             }
         }
     }
@@ -375,6 +381,8 @@ pub fn open(s: &mut State, directory: Option<String>, replaces: bool, tx: &mut T
     let all = dialog.query.text.len();
     dialog.query.set_selection(0, all);
     dialog.focus(Field::Query);
+    // A pinned one is no modal one: the field of the editor would keep the focus.
+    tx.focus(QUERY, false);
     dialog.history = None;
     dialog.choosing = None;
     let is_the_same = dialog.asked().as_ref() == dialog.live.asked();
@@ -415,6 +423,10 @@ pub fn open_with(s: &mut State, asked: &Asked, replacement: Option<Replacement>,
         Area::Module(file) => {
             dialog.scope = Scope::Module;
             dialog.front.clone_from(file);
+        }
+        Area::Set(FileSet::Named, name) => {
+            (dialog.scope, dialog.file_set) = (Scope::FileSet, FileSet::Named);
+            dialog.named.clone_from(name);
         }
         Area::Set(files, file) => {
             (dialog.scope, dialog.file_set) = (Scope::FileSet, *files);

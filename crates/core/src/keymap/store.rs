@@ -15,14 +15,15 @@ use std::{
 use async_channel::{Receiver, Sender};
 
 use super::{
-    Keymap, Keys,
+    Keymap, Keys, Trial,
     edit::{self, Edit, NewBinding},
     file::{self, KeymapFile, ParsedFile},
     resolve::{self, Layers, default_keymap},
 };
 use crate::{
-    api::{BoxFuture, errors::ApiError, keymap::Platform},
+    api::{BoxFuture, commands::Command, errors::ApiError, keymap::Platform},
     call::Call,
+    condition::Condition,
     error::ErrorCode,
     lock,
     point::ExtensionPoint,
@@ -198,16 +199,68 @@ impl KeymapStore {
     /// binding of the default keymap or of a plugin in force is taken away by an entry `[[unbind]]`. Keys that do not
     /// run the command are `keymap.invalid-keys`. The call ends with the text written, as [`KeymapStore::bind_written`].
     pub fn unbind_written(&self, command: &str, keys: &Keys) -> Result<Call<String>, ApiError> {
-        let keymap = self.keymap();
-        let lower = keymap.bindings().iter().any(|binding| {
-            binding.command == command
-                && binding.keys == *keys
-                && !matches!(binding.source, super::Source::User { .. })
+        self.edit_written(unbind(&self.keymap(), command, keys))
+    }
+
+    /// What `keys` would do for `command`, bound in the file of the user (U15): nothing is written.
+    pub fn trial(&self, command: &str, keys: &Keys) -> Trial {
+        let commands = self.0.registry.all::<Command>().into_iter();
+        let mut commands = commands.filter(|entry| entry.value.id == command);
+        let condition = commands.next().and_then(|entry| {
+            let condition = entry.value.condition.as_deref()?;
+            Condition::parse(condition).ok()
         });
-        self.edit_written(Edit::Unbind {
-            command: command.to_owned(),
-            keys: keys.clone(),
-            lower,
+        self.keymap()
+            .trial(command, keys, condition, self.0.platform)
+    }
+
+    /// Binds `keys` to `command` in the keymap file of the user, where its bindings of the lower layers work, and takes
+    /// them away from the commands of `from`, all with one write (U15). Keys of a lower layer that the file took away
+    /// from the command are given back instead of bound again.
+    pub fn assign_written(
+        &self,
+        command: &str,
+        keys: &Keys,
+        from: &[(String, Keys)],
+    ) -> Result<Call<String>, ApiError> {
+        let keymap = self.keymap();
+        let mut edits: Vec<Edit> = from
+            .iter()
+            .map(|(command, keys)| unbind(&keymap, command, keys))
+            .collect();
+        let loses = self.trial(command, keys).loses;
+        let is_free = loses.iter().all(|other| {
+            from.iter()
+                .any(|(command, keys)| *command == other.command && *keys == other.keys)
+        });
+        let (command, keys) = (command.to_owned(), keys.clone());
+        edits.push(if is_free && keymap.is_below(&command, &keys) {
+            Edit::GiveBack { command, keys }
+        } else {
+            let context = keymap.context_of(&command);
+            Edit::Bind(NewBinding {
+                context: context.map(|context| context.to_string()),
+                command,
+                keys,
+                platforms: Vec::new(),
+            })
+        });
+        self.edit_written(Edit::All(edits))
+    }
+
+    /// Takes everything the keymap file of the user says of `command` out of it: the default keymap and the plugins bind
+    /// it again (U15).
+    pub fn reset_written(&self, command: &str) -> Result<Call<String>, ApiError> {
+        let command = command.to_owned();
+        self.edit_written(Edit::Reset { command })
+    }
+
+    /// Whether the keymap file of the user says something of `command`.
+    pub fn is_changed(&self, command: &str) -> bool {
+        let user = lock(&self.0.user);
+        user.file.as_ref().is_some_and(|file| {
+            file.bindings.iter().any(|entry| entry.command == command)
+                || file.unbind.iter().any(|entry| entry.command == command)
         })
     }
 
@@ -274,6 +327,20 @@ impl KeymapStore {
         subscribers.retain(|subscriber| !subscriber.is_closed());
         subscribers.push(sender);
         KeymapChanges(receiver)
+    }
+}
+
+/// The edit that takes keys away from a command: an entry `[[unbind]]` when a lower layer binds them in force.
+fn unbind(keymap: &Keymap, command: &str, keys: &Keys) -> Edit {
+    let lower = keymap.bindings().iter().any(|binding| {
+        binding.command == command
+            && binding.keys == *keys
+            && !matches!(binding.source, super::Source::User { .. })
+    });
+    Edit::Unbind {
+        command: command.to_owned(),
+        keys: keys.clone(),
+        lower,
     }
 }
 

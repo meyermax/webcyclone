@@ -262,7 +262,7 @@ webcyclone ctl keymap.bind --json '{"command": "acme.stamp.stamp", "keys": "ctrl
     "data": {
       "code": "keymap.invalid-keys",
       "expected": "modifiers (`ctrl`, `alt`, `shift`, `fn`, `cmd`) and a key joined with dashes, all lowercase; several keystrokes are separated with spaces; a modifier alone is given twice",
-      "fix": "use a single character, `f1` to `f35` or one of: backspace, back, delete, down, end, enter, escape, forward, home, insert, left, menu, pagedown, pageup, right, space, tab, up",
+      "fix": "use a single character, `f1` to `f35` or one of: backspace, back, delete, down, end, enter, escape, forward, home, insert, left, menu, pagedown, pageup, right, space, tab, up, click, doubleclick, tripleclick, button4, button5",
       "message": "`banana` is not a key",
       "place": "keymap.bind: keys, column 6"
     },

@@ -15,6 +15,7 @@
 //! - [`moving`]: Move To, the place of a tool window that the person chooses (U1);
 //! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
 //!   recent projects;
+//! - [`title_menu`]: the menus of that row (U24);
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
 //! - [`status_widgets`]: which of them the person sees (U57);
 //! - [`cards`]: the notifications of plugins and the messages of the window (PL-9, REL-1);
@@ -41,6 +42,7 @@ pub mod status_bar;
 pub mod status_widgets;
 pub mod stripes;
 pub mod title_bar;
+pub mod title_menu;
 
 use std::{
     cell::{Cell, RefCell},
@@ -92,6 +94,8 @@ pub struct Shell {
     pub status: status_bar::StatusBar,
     /// The cards over the corner of the window.
     pub cards: cards::Cards,
+    /// The menu of the title bar while it is open.
+    pub(crate) title_menu: Option<title_menu::Opened>,
     /// What the window Notifications shows; its view has the same.
     pub history: Rc<RefCell<history::History>>,
     /// What the commands of the layouts wait for.
@@ -222,10 +226,12 @@ pub fn window(s: &State, cx: &mut Cx<State>, editors: El) -> El {
 
 /// The layers over the window: the cards, the list of operations.
 pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
-    let layers: Vec<El> = [cards::overlay(s, cx), status_bar::overlay(s, cx)]
-        .into_iter()
-        .flatten()
-        .collect();
+    let layers = [
+        cards::overlay(s, cx),
+        status_bar::overlay(s, cx),
+        title_menu::overlay(s),
+    ];
+    let layers: Vec<El> = layers.into_iter().flatten().collect();
     if layers.is_empty() {
         return None;
     }
@@ -242,6 +248,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
 pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
     let now = tx.clock();
     for message in messages {
+        crate::projects::logs::said(&message);
         s.shell.messages.push(message.clone());
         s.shell.history.borrow_mut().hear(&message);
         s.shell.cards.message(message, now);
@@ -478,6 +485,18 @@ pub fn run_command(s: &State, command: &str) {
     if let Some(project) = &s.project {
         project.runner.run(command, &context_keys(s));
     }
+}
+
+/// Runs the command of an item of the status bar. The place of the caret is the one of the text in front, whatever has the
+/// focus.
+fn run_of_the_bar(s: &State, command: &str) {
+    let (Some(project), true) = (&s.project, command == crate::editor::plugin::GO_TO_LINE) else {
+        return run_command(s, command);
+    };
+    let mut keys = ContextKeys::new();
+    keys.add(key_contexts::MAIN_WINDOW);
+    keys.add(key_contexts::EDITOR);
+    project.runner.run(command, &keys);
 }
 
 /// The context keys of the place with the focus: the main window, and the tool window with what is selected in it, or the

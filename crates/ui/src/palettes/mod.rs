@@ -12,9 +12,9 @@
 
 use std::ops::Range;
 
-use rune::{Cx, El, Key, KeyEvent, Mods, TextEdit, Tx};
+use rune::{Cx, El, Key, KeyEvent, Mods, PointerButton, TextEdit, Tx};
 use webcyclone_core::{
-    Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, PickRequest,
+    Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, Keystroke, PickRequest,
     api::{
         commands::Argument,
         errors::ApiError,
@@ -32,9 +32,11 @@ use crate::{
     navigation::{self, file_structure::FileStructure, select_in, switcher::Switcher},
     plugin,
     project::Project,
+    settings_window,
     window::{Done, Scene, State},
 };
 
+pub(crate) mod actions;
 mod calculator;
 pub mod double_tap;
 pub mod extras;
@@ -89,6 +91,10 @@ pub struct Palettes {
     pub filter: filter::Filter,
     /// The code under the list of Search Everywhere.
     code: extras::Code,
+    /// The actions the person ran, in a window without a program behind it.
+    ran: Vec<String>,
+    /// The clicks in the text of an editor with Shift held.
+    pub(crate) clicks: keys::Clicks,
     keys: Option<Bindings>,
     follow: Option<Following>,
 }
@@ -344,6 +350,8 @@ pub enum Target {
     Group(String),
     /// Turns a setting, or shows it in its window (NV-66).
     Setting(String),
+    /// Shows a page of the window of the settings (U16).
+    Page(settings_window::Page),
 }
 
 impl Row {
@@ -577,14 +585,36 @@ pub fn modifier_of_the_pair(s: &mut State) -> Option<double_tap::Modifier> {
 
 /// A button of the pointer went down somewhere in the window: two taps of a modifier around it are no double tap, such
 /// as two presses with Shift that extend a selection (NAV-6).
-pub fn pressed(s: &mut State, tx: &Tx) {
+///
+/// A button at the side of the mouse runs what the keymap binds it to where the focus is (U46).
+pub fn pressed(s: &mut State, button: PointerButton, tx: &mut Tx) {
     let Some(project) = &s.project else {
         return;
     };
     let interval = double_tap_interval(project);
-    if let Some(keys) = s.palettes.keys.as_mut() {
-        keys.interrupt(tx.clock(), interval);
+    let Some(keys) = s.palettes.keys.as_mut() else {
+        return;
+    };
+    keys.interrupt(tx.clock(), interval);
+    if let Some(did) = keys::side_button(button, tx.mods()) {
+        let context = place_keys(s, tx);
+        if let Some(command) = of_the_mouse(s, &did, &context) {
+            run_bound(s, &command, &context, tx);
+        }
     }
+}
+
+/// The command the keymap binds to what the mouse did.
+pub(crate) fn of_the_mouse(s: &State, did: &Keystroke, context: &ContextKeys) -> Option<String> {
+    let bindings = s.palettes.bindings()?;
+    bindings.of_the_mouse(did, context).map(str::to_owned)
+}
+
+/// The setting of the double tap in the project of the window, in seconds.
+pub(crate) fn double_tap_in_seconds(s: &State) -> f64 {
+    let default = webcyclone_core::DOUBLE_TAP_INTERVAL_DEFAULT.into();
+    let default = webcyclone_core::double_tap_interval(&default).as_secs_f64();
+    s.project.as_ref().map_or(default, double_tap_interval)
 }
 
 /// The setting of the double tap, in seconds.
@@ -639,6 +669,8 @@ pub fn is_window_command(command: &str) -> bool {
         || navigation::is_window_command(command)
         || crate::editor::bookmarks::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
+        // It is about the text that is selected in the keystroke (U47).
+        || command == crate::scratches::NEW
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
         // They change the text between the letters that are typed.
@@ -842,6 +874,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 /// The rows of the palette for its query anew. `fresh`: the query changed, so the first row that can be chosen is
 /// highlighted; else the same row as before stays highlighted.
 pub fn refresh(s: &mut State, fresh: bool) {
+    let known = actions::Known::of(s);
     let Some(project) = s.project.as_ref() else {
         return;
     };
@@ -860,7 +893,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
     // The row to highlight, for a list that has one of its own.
     let mut wanted = None;
     let rows = match palette.kind {
-        Kind::FindAction => find_actions(&query, project, &palette.context),
+        Kind::FindAction => actions::rows(&query, project, &palette.context, &known),
         Kind::Everywhere(tab) => {
             // `/` asks for a group of commands, and nothing else is looked for.
             let commands = (tab == Tab::All)
@@ -881,7 +914,7 @@ pub fn refresh(s: &mut State, fresh: bool) {
                         };
                         search::start(palette, project, bell, tab, &query, &options, filter);
                     }
-                    search::rows(palette, project, tab, &query, filter)
+                    search::rows(palette, project, tab, &query, filter, &known)
                 }
             }
         }
@@ -1132,6 +1165,10 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if keymap_key(s, event, &context, tx) {
         return true;
     }
+    let is_alone = event.mods.alt && !(event.mods.cmd || event.mods.ctrl || event.mods.shift);
+    if event.key == Key::Enter && is_alone && actions::give_keys(s, tx) {
+        return true;
+    }
     let Some(palette) = s.palettes.open.as_mut() else {
         return false;
     };
@@ -1285,6 +1322,7 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         Target::More(group) => return groups::show_all(s, *group, index, tx),
         Target::Group(group) => return slash::choose_group(s, group),
         Target::Setting(key) => return slash::choose_setting(s, key, tx),
+        Target::Page(page) => return settings_window::open_at(s, page.clone(), tx),
         Target::Copy(text) => {
             tx.copy(text.clone());
             return close(s, tx);
@@ -1321,9 +1359,18 @@ pub fn choose(s: &mut State, index: usize, tx: &mut Tx) {
         | Target::More(_)
         | Target::Copy(_)
         | Target::Group(_)
-        | Target::Setting(_) => None,
+        | Target::Setting(_)
+        | Target::Page(_) => None,
     };
     if let Some(action) = action {
+        if matches!(row.target, Target::Action(_)) {
+            actions::remember(s, &action);
+        }
+        // What it turned is seen in the list, which stays.
+        if row.decor.is_on.is_some() {
+            run_bound(s, &action, &context, tx);
+            return;
+        }
         // Where the focus was, the action runs; a palette it opens gives the focus back there too.
         let closed = s.palettes.open.take();
         run_bound(s, &action, &context, tx);
@@ -1369,7 +1416,8 @@ fn open_target(s: &mut State, target: &Target, tx: &mut Tx) {
         | Target::More(_)
         | Target::Copy(_)
         | Target::Group(_)
-        | Target::Setting(_) => Ok(()),
+        | Target::Setting(_)
+        | Target::Page(_) => Ok(()),
     };
     match opened {
         Ok(()) => close(s, tx),

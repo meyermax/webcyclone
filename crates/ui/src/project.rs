@@ -30,6 +30,7 @@ use webcyclone_core::{
     },
     current_platform,
     documents::{DocumentService, DocumentStore},
+    local_history::LocalHistory,
 };
 use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
@@ -210,6 +211,8 @@ pub struct Project {
     pub bookmarks: editor::bookmarks::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// What the files were before every change (U18).
+    pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -506,9 +509,36 @@ pub fn open(
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
-        window,
+        window.clone(),
         &name.to_string_lossy(),
     );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::scratches::plugin(crate::scratches::Parts {
+        host: registry.host_of(&host, crate::scratches::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+        window,
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
+        host: registry.host_of(&host, crate::file_templates::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, local_history) = crate::local_history::plugin(crate::local_history::Parts {
+        host: registry.host_of(&host, crate::local_history::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        user: paths.clone(),
+    });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
@@ -553,6 +583,17 @@ pub fn open(
         signal,
     ));
     keymap.watch(WATCH_INTERVAL);
+    // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
+    let of_the_program = paths.as_ref().map(Paths::data_dir);
+    if !of_the_program.is_some_and(|directory| root.starts_with(directory)) {
+        crate::local_history::start(
+            &local_history,
+            &watcher,
+            &settings,
+            &configuration_read,
+            &runtime,
+        );
+    }
     let mut project = Project {
         root,
         registry,
@@ -574,6 +615,7 @@ pub fn open(
         navigation,
         bookmarks,
         todo,
+        local_history,
         watcher,
         paths: project_paths,
         messages,

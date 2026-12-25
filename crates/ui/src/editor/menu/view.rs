@@ -155,7 +155,7 @@ pub(in crate::editor) fn open_list(s: &mut State, list: List) {
 
 /// The keys of the place for the conditions of the commands: the text of the tab, whatever has the focus while the button
 /// is down.
-pub(super) fn context(tab: &Tab) -> ContextKeys {
+pub(in crate::editor) fn context(tab: &Tab) -> ContextKeys {
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
     keys.add(key_contexts::EDITOR);

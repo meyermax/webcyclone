@@ -5,6 +5,8 @@
 //! version = 1
 //! open = ["/work/a", "/work/b"]
 //! active = "/work/b"
+//! actions = ["editor.reload-from-disk"]
+//! mark = [{ root = "/work/a", color = "teal", picture = "/pictures/a.svg" }]
 //!
 //! [[project]]
 //! root = "/work/a"
@@ -58,7 +60,9 @@ use crate::{
         },
         splits::layout::{Axis, Kept},
     },
+    palettes::actions::KEPT,
     shell::places::{Arrangement, KNOWN_WINDOWS, PlaceState, kept},
+    switcher::mark::Mark,
     tool_windows::{KEPT_NODES, KeptTree},
 };
 
@@ -87,6 +91,9 @@ pub(crate) const FILE_TYPES: usize = 200;
 /// How deep the splits in splits are that are remembered: deeper ones are read and written as if there were none.
 pub(crate) const DEPTH: usize = 16;
 
+/// A longer one is no id of a command.
+const LONGEST_COMMAND: usize = 200;
+
 const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
 itself; it holds no text of the documents.\n";
 
@@ -99,6 +106,10 @@ pub(crate) struct Saved {
     pub active: Option<PathBuf>,
     /// How the projects were left, the open ones and the closed ones, the most recent first; one for a root.
     pub projects: Vec<ProjectState>,
+    /// The commands the person ran from the lists of actions, the last one first (U16, docs/decisions/0191).
+    pub actions: Vec<String>,
+    /// How the person marked the projects, open or not, the last marked first (U24).
+    pub marks: Vec<(PathBuf, Mark)>,
 }
 
 /// How a project was left.
@@ -295,7 +306,43 @@ pub(crate) fn parse(text: &str) -> Read {
         open,
         active: table.get("active").and_then(absolute),
         projects,
+        actions: actions(table.get("actions")),
+        marks: marks(table.get("mark")),
     })
+}
+
+/// The marks of the projects, one for a root.
+fn marks(value: Option<&Value>) -> Vec<(PathBuf, Mark)> {
+    let list = value.and_then(Value::as_array).map(Vec::as_slice);
+    let mut marks: Vec<(PathBuf, Mark)> = Vec::new();
+    for table in list.unwrap_or_default().iter().filter_map(Value::as_table) {
+        let Some(root) = table.get("root").and_then(absolute) else {
+            continue;
+        };
+        let color = table.get("color").and_then(Value::as_str);
+        let mark = Mark {
+            color: color.and_then(Mark::color_named),
+            picture: table.get("picture").and_then(absolute),
+        };
+        let is_known = marks.iter().any(|(known, _)| *known == root);
+        if marks.len() < REMEMBERED && !is_known && !mark.is_empty() {
+            marks.push((root, mark));
+        }
+    }
+    marks
+}
+
+/// The commands of a list, each of them once.
+fn actions(value: Option<&Value>) -> Vec<String> {
+    let list = value.and_then(Value::as_array).map(Vec::as_slice);
+    let mut actions: Vec<String> = Vec::new();
+    for command in list.unwrap_or_default().iter().filter_map(Value::as_str) {
+        let is_known = actions.iter().any(|known| known == command);
+        if actions.len() < KEPT && !is_known && command.len() <= LONGEST_COMMAND {
+            actions.push(command.to_owned());
+        }
+    }
+    actions
 }
 
 /// Whether this process keeps the set (docs/decisions/0044).
@@ -397,6 +444,29 @@ fn whole_text(saved: &Saved) -> String {
     table.insert("open".into(), Value::Array(open.collect()));
     if let Some(active) = saved.active.as_deref().and_then(path_value) {
         table.insert("active".into(), active);
+    }
+    if !saved.actions.is_empty() {
+        let actions = saved.actions.iter().cloned().map(Value::String);
+        table.insert("actions".into(), Value::Array(actions.collect()));
+    }
+    let marks = saved
+        .marks
+        .iter()
+        .take(REMEMBERED)
+        .filter_map(|(root, mark)| {
+            let mut table = Table::new();
+            table.insert("root".into(), path_value(root)?);
+            if let Some(color) = mark.color {
+                table.insert("color".into(), Value::String(color.into()));
+            }
+            if let Some(picture) = mark.picture.as_deref().and_then(path_value) {
+                table.insert("picture".into(), picture);
+            }
+            Some(Value::Table(table))
+        });
+    let marks: Vec<Value> = marks.collect();
+    if !marks.is_empty() {
+        table.insert("mark".into(), Value::Array(marks));
     }
     let projects = saved.projects.iter().take(REMEMBERED);
     let projects = projects.filter_map(|state| project_table(state).map(Value::Table));
@@ -1086,6 +1156,7 @@ mod tests {
             open: vec![with(0).root, with(1).root],
             active: None,
             projects: (0..REMEMBERED).map(with).collect(),
+            ..Saved::default()
         };
         assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
         let Read::Saved(read) = parse(&text(&saved)) else {
@@ -1142,6 +1213,7 @@ mod tests {
             open: projects.iter().map(|state| state.root.clone()).collect(),
             active: None,
             projects,
+            ..Saved::default()
         };
         assert!(whole_text(&saved).len() as u64 > LARGEST, "it is too big");
         assert!(text(&saved).len() as u64 <= LARGEST);
@@ -1310,6 +1382,7 @@ mod tests {
             open: vec!["/work/a".into(), "/work/b".into()],
             active: Some("/work/b".into()),
             projects: vec![state("/work/a"), ProjectState::new("/work/b".into())],
+            ..Saved::default()
         };
         let text = text(&saved);
         assert_eq!(parse(&text), Read::Saved(saved), "{text}");
@@ -1383,6 +1456,7 @@ mod tests {
                     open: Vec::new(),
                     active: None,
                     projects: projects.collect(),
+                    ..Saved::default()
                 })
             })
             .collect();
@@ -1432,6 +1506,7 @@ mod tests {
             open: many.iter().map(|state| state.root.clone()).collect(),
             active: None,
             projects: many,
+            ..Saved::default()
         };
         let Read::Saved(read) = parse(&text(&saved)) else {
             panic!("read");
@@ -1465,6 +1540,7 @@ mod tests {
             open: (0..3).map(|n| project(n).root).collect(),
             active: Some(project(0).root),
             projects: (0..REMEMBERED).map(project).collect(),
+            ..Saved::default()
         };
         let text = text(&saved);
         assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
@@ -1494,6 +1570,7 @@ mod tests {
             open: (0..REMEMBERED).map(|n| project(n).root).collect(),
             active: Some(project(0).root),
             projects: (0..REMEMBERED).map(project).collect(),
+            ..Saved::default()
         };
         let text = super::text(&open);
         assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
@@ -1522,5 +1599,61 @@ mod tests {
             matches!(own(&file), Owner::Mine(Some(_))),
             "a lock that is let go does not count"
         );
+    }
+
+    /// U24: the marks of the projects are read as they were written, one for a root; a color nobody knows and a mark
+    /// that says nothing are left out.
+    #[test]
+    fn u24_rel3_the_marks_of_the_projects_are_read() {
+        let mark = |color: Option<&str>, picture: Option<&str>| Mark {
+            color: color.and_then(Mark::color_named),
+            picture: picture.map(PathBuf::from),
+        };
+        let marks = vec![
+            (
+                "/work/a".into(),
+                mark(Some("teal"), Some("/pictures/a.svg")),
+            ),
+            ("/work/b".into(), mark(None, Some("/pictures/b.png"))),
+        ];
+        let saved = Saved {
+            marks: marks.clone(),
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&saved)), Read::Saved(saved));
+        let of = |marks: &str| match parse(&format!("version = 1\nmark = {marks}")) {
+            Read::Saved(saved) => saved.marks,
+            other => panic!("{other:?}"),
+        };
+        let forgiven = r#"[
+            { root = "/work/a", color = "teal", picture = "/pictures/a.svg" },
+            { root = "/work/a", color = "red" },
+            { root = "/work/b", color = "beige", picture = "/pictures/b.png" },
+            { root = "/work/c", color = "beige", picture = "c.png" },
+            { root = "work/d", color = "red" },
+            { color = "red" },
+            "red",
+        ]"#;
+        assert_eq!(of(forgiven), marks);
+        assert!(of("3").is_empty());
+    }
+
+    /// U16: the last actions are read as they were written, without the same one twice, and not more than are kept.
+    #[test]
+    fn u16_rel3_the_last_actions_are_read() {
+        let saved = Saved {
+            actions: vec!["editor.reload-from-disk".into(), "git.commit".into()],
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&saved)), Read::Saved(saved));
+        let of = |actions: &str| match parse(&format!("version = 1\nactions = {actions}")) {
+            Read::Saved(saved) => saved.actions,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(of("[\"a.b\", 3, \"a.b\", \"c.d\"]"), ["a.b", "c.d"]);
+        assert!(of("\"a.b\"").is_empty());
+        assert!(of(&format!("[\"{}\"]", "a".repeat(LONGEST_COMMAND + 1))).is_empty());
+        let many: Vec<String> = (0..KEPT + 5).map(|at| format!("\"a.b{at}\"")).collect();
+        assert_eq!(of(&format!("[{}]", many.join(", "))).len(), KEPT);
     }
 }

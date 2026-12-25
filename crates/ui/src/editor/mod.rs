@@ -43,6 +43,7 @@ mod autosave;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
+pub mod clicks;
 pub mod code;
 pub mod find;
 mod flash;
@@ -52,6 +53,7 @@ pub mod guides;
 pub mod history;
 pub mod language;
 mod on_disk;
+pub(crate) mod own_files;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
@@ -109,6 +111,7 @@ pub mod problems;
 // --- The part `splits`.
 
 pub mod splits;
+pub mod status;
 
 // --- The part `tabs`.
 
@@ -396,6 +399,8 @@ impl Editor {
             ..Self::default()
         };
         editor.parts.kinds.open_outside = project.open_file.clone();
+        crate::scratches::are_own(&mut editor, project.user.as_ref());
+        crate::file_templates::are_own(&mut editor, project.user.as_ref());
         editor
     }
 
@@ -862,7 +867,7 @@ pub fn save(editor: &mut Editor, id: u64, answer: Option<Answer<()>>) {
     tab.saving = true;
     let text = tab.snapshot.clone();
     let bytes = tab.bytes();
-    tab.format.encoding_of_the_write = tab.format.encoding;
+    tab.format.goes_to_the_disk();
     let hash = disk::hash(&bytes);
     tab.writing = Some(hash);
     let known = tab.on_disk.known();

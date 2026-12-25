@@ -5617,6 +5617,7 @@ dependencies = [
  "flate2",
  "futures-lite",
  "gix-imara-diff",
+ "ignore",
  "keyring-core",
  "notify",
  "pty-process",
