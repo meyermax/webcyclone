@@ -9,6 +9,7 @@
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod menu;
+mod nesting;
 mod new;
 mod order;
 
@@ -42,6 +43,8 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+use nesting::{DEFAULT_RULES, NESTING, Nested, RULES, Rules};
+
 const TOGGLE: &str = "project-tree.toggle";
 const WINDOW: &str = "project-tree.project";
 /// New File or Directory… (UI-13): asks for the name, in the selected directory or the one of the selected file, else in
@@ -70,6 +73,8 @@ const TOGGLE_PREVIEW: &str = "editor.toggle-tabs-preview";
 const FOLDERS_FIRST: &str = "project-tree.folders-first";
 const SORT_BY_TYPE: &str = "project-tree.sort-by-type";
 const FOLLOW_EDITOR: &str = "project-tree.follow-editor";
+/// Opens the settings at the rules of [`nesting`]: a command of the core.
+const FILE_NESTING: &str = "editor.file-nesting";
 const OPTIONS: [(i32, &str, &str); 7] = [
     (10, "editor.toggle-tree-folders-first", FOLDERS_FIRST),
     (10, "editor.toggle-tree-sort-by-type", SORT_BY_TYPE),
@@ -87,7 +92,7 @@ const OPTIONS: [(i32, &str, &str); 7] = [
     ),
     (40, "editor.toggle-tree-follows-editor", FOLLOW_EDITOR),
 ];
-const SETTINGS: [(&str, bool, &str); 5] = [
+const SETTINGS: [(&str, bool, &str); 6] = [
     (FOLDERS_FIRST, true, "settings.folders-first"),
     (SORT_BY_TYPE, false, "settings.sort-by-type"),
     (
@@ -101,6 +106,7 @@ const SETTINGS: [(&str, bool, &str); 5] = [
         "settings.open-directories-on-click",
     ),
     (FOLLOW_EDITOR, false, "settings.follow-editor"),
+    (NESTING, true, "settings.file-nesting"),
 ];
 /// Of a tree in the tool window with the focus: the buttons give it the focus first.
 const EXPAND_SELECTED: &str = "ui.expand-selected";
@@ -130,6 +136,7 @@ pub fn plugin(host: Host) -> Plugin {
     let tree = Arc::new(ProjectTree {
         host,
         not_files: Mutex::default(),
+        nested: Mutex::default(),
         revealing: Mutex::default(),
         copied: Mutex::default(),
         renaming: Mutex::default(),
@@ -303,7 +310,26 @@ fn options() -> impl Iterator<Item = Contribution> {
         }
         .into()
     });
-    items.chain(settings)
+    let rules = Setting {
+        key: RULES.into(),
+        kind: ValueKind::Texts,
+        default: Value::Texts(DEFAULT_RULES.map(str::to_owned).to_vec()),
+        description_key: "settings.nesting-rules".into(),
+        choices: Vec::new(),
+        program: false,
+    };
+    let nesting = MenuItem {
+        command: FILE_NESTING.into(),
+        menu: Menu::ToolWindowTitle(TitleItem {
+            window: WINDOW.into(),
+            setting: None,
+        }),
+        group: 50,
+        order: 1,
+    };
+    items
+        .chain(settings)
+        .chain([rules.into(), nesting.into()])
 }
 
 fn parameter(name: &str, required: bool) -> Parameter {
@@ -319,6 +345,8 @@ struct ProjectTree {
     /// What cannot be opened in an editor, by the directory it is in: an event names only the node.
     /// Directories are fewer than files, so this is the shorter of the two lists.
     not_files: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    /// The files that stand under others, by the directory they are in (U31).
+    nested: Mutex<BTreeMap<String, Nested>>,
     /// The node that Select Opened File or a new file selects, and the directories above it: shown expanded as they
     /// come, until the core asks for the directory of the node.
     revealing: Mutex<Option<Revealing>>,
@@ -368,6 +396,8 @@ impl Followed {
 struct Revealing {
     node: String,
     above: BTreeSet<String>,
+    /// The file that the node stands under, once its directory is read (U31).
+    holder: Option<String>,
 }
 
 impl ProjectTree {
@@ -390,45 +420,112 @@ impl ProjectTree {
     async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
         let mut entries = self.host.project.read_directory(directory.clone()).await?;
         entries.retain(|entry| !HIDDEN.contains(&entry.name.as_str()));
-        let order = order::Order {
-            folders_first: self.is_on(FOLDERS_FIRST),
-            by_type: self.is_on(SORT_BY_TYPE),
+        let mut nested = match self.is_on(NESTING) {
+            true => self.rules().nest(&mut entries),
+            false => Nested::new(),
         };
+        let order = self.order();
         order.sort(&mut entries);
+        nested.values_mut().for_each(|files| order.sort(files));
 
         let not_files = entries.iter().filter(|entry| entry.kind != EntryKind::File);
         let not_files = not_files.map(|entry| entry.name.clone()).collect();
-        // The directories on the way to a node to select are expanded. Each level on the way selects the node again:
-        // the core expands what it knows above it, also what the person collapsed. In the directory of the node it is
-        // the last time.
-        let mut revealing = self.revealing();
-        let above = revealing.as_ref().map(|revealing| revealing.above.clone());
-        let again = revealing
-            .as_ref()
-            .filter(|revealing| directory == ROOT || revealing.above.contains(&directory));
-        let again = again.map(|revealing| revealing.node.clone());
-        if revealing
-            .as_ref()
-            .is_some_and(|revealing| parent(&revealing.node) == directory)
-        {
-            *revealing = None;
-        }
-        drop(revealing);
-        if let Some(node) = again {
-            self.host.tool_windows.select(WINDOW.into(), node)?;
-        }
-        let above = above.unwrap_or_default();
+        let above = self.on_the_way(&directory, |node| {
+            let mut files = nested.iter();
+            let holder = files.find(|(_, files)| files.iter().any(|file| file.name == node));
+            holder.map(|(name, _)| join(&directory, name))
+        })?;
         let nodes = entries
             .into_iter()
-            .map(|entry| node(&directory, entry))
-            .map(|node| TreeNode {
+            .map(|entry| {
+                let has_files = nested.contains_key(&entry.name);
+                (has_files, node(&directory, entry))
+            })
+            .map(|(has_files, node)| TreeNode {
+                expandable: node.expandable || has_files,
                 expanded: above.contains(&node.id),
                 ..node
             })
             .collect();
-        let previous = self.not_files().insert(directory, not_files);
+        let previous = self.not_files().insert(directory.clone(), not_files);
         drop(previous); // may be big: not under the lock
+        let previous = self.nested().insert(directory.clone(), nested.clone());
+        // The core asks by itself for the files under a file only when it did not have them.
+        let changed = nested.iter().filter(|(name, files)| {
+            let is_changed = |before: &Nested| before.get(*name) != Some(*files);
+            above.contains(&join(&directory, name)) || previous.as_ref().is_some_and(is_changed)
+        });
+        for (name, _) in changed {
+            let file = Some(join(&directory, name));
+            self.host.tool_windows.refresh(WINDOW.into(), file)?;
+        }
         Ok(nodes)
+    }
+
+    /// The files under a file (U31); `None`: the node is no file.
+    fn files_under(&self, file: &str) -> Result<Option<Vec<TreeNode>>, ApiError> {
+        let (directory, name) = file.rsplit_once('/').unwrap_or((ROOT, file));
+        let nested = self.nested();
+        let files = nested.get(directory).and_then(|files| files.get(name));
+        let files = files.cloned();
+        drop(nested);
+        let Some(files) = files else {
+            // Nothing is under it any more, and the core has not heard of it yet.
+            let not_files = self.not_files();
+            let siblings = not_files.get(directory);
+            let is_file = siblings.is_some_and(|siblings| !siblings.contains(name));
+            return Ok((file != ROOT && is_file).then(Vec::new));
+        };
+        self.on_the_way(file, |_| None)?;
+        let nodes = files.into_iter().map(|entry| node(directory, entry));
+        Ok(Some(nodes.collect()))
+    }
+
+    /// The nodes above the one to select, when one is: they are expanded. `level` is the node whose children the core asks
+    /// for; `holder` says which of them a file of it stands under. Each level on the way selects the node again: the core
+    /// expands what it knows above it, also what the person collapsed. In the level of the node it is the last time.
+    fn on_the_way(
+        &self,
+        level: &str,
+        holder: impl FnOnce(&str) -> Option<String>,
+    ) -> Result<BTreeSet<String>, ApiError> {
+        let mut revealing = self.revealing();
+        let Some(way) = revealing.as_mut() else {
+            return Ok(BTreeSet::new());
+        };
+        let is_on_it = level == ROOT || way.above.contains(level);
+        if parent(&way.node) == level {
+            let name = way.node.rsplit('/').next().unwrap_or_default();
+            way.holder = holder(name);
+            way.above.extend(way.holder.clone());
+        }
+        let (node, above) = (way.node.clone(), way.above.clone());
+        let is_last = match &way.holder {
+            Some(holder) => holder == level,
+            None => parent(&way.node) == level,
+        };
+        if is_last {
+            *revealing = None;
+        }
+        drop(revealing);
+        if is_on_it {
+            self.host.tool_windows.select(WINDOW.into(), node)?;
+        }
+        Ok(above)
+    }
+
+    fn order(&self) -> order::Order {
+        order::Order {
+            folders_first: self.is_on(FOLDERS_FIRST),
+            by_type: self.is_on(SORT_BY_TYPE),
+        }
+    }
+
+    fn rules(&self) -> Rules {
+        match self.host.settings.get(RULES.into()) {
+            Ok(Value::Texts(lines)) => Rules::read(&lines),
+            _ => Rules::default(),
+        }
     }
 
     /// Whether a setting that is on or off is on.
@@ -468,6 +565,10 @@ impl ProjectTree {
         self.not_files
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn nested(&self) -> MutexGuard<'_, BTreeMap<String, Nested>> {
+        self.nested.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn copied(&self) -> MutexGuard<'_, Option<menu::Copied>> {
@@ -535,6 +636,7 @@ impl ProjectTree {
         *self.revealing() = Some(Revealing {
             node: path.to_owned(),
             above: above.iter().cloned().collect(),
+            holder: None,
         });
         self.host.tool_windows.select(WINDOW.into(), first)?;
         // The levels the core has are asked again, to say that they are expanded.
@@ -654,7 +756,10 @@ impl ToolWindowHandler for ProjectTree {
                     self.host.project.read_directory(ROOT.into()).await?;
                     Ok(vec![self.root().await])
                 }
-                Some(directory) => self.children(directory).await,
+                Some(node) => match self.files_under(&node)? {
+                    Some(files) => Ok(files),
+                    None => self.children(node).await,
+                },
             }
         })
     }
@@ -757,7 +862,9 @@ impl SettingsHandler for ProjectTree {
     fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match key.as_str() {
-                FOLDERS_FIRST | SORT_BY_TYPE => self.host.tool_windows.refresh(WINDOW.into(), None),
+                FOLDERS_FIRST | SORT_BY_TYPE | NESTING | RULES => {
+                    self.host.tool_windows.refresh(WINDOW.into(), None)
+                }
                 FOLLOW_EDITOR if value == Value::Boolean(true) => {
                     let active = self.host.documents.active();
                     let active = active.filter(|active| !active.path.starts_with('/'));

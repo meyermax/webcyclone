@@ -55,7 +55,6 @@ pub fn submenu_key(window: &str, name: &str) -> String {
 /// Opens the kinds of files of New ▸ as a list: the keys and the button "+" of the window Project (U9,
 /// docs/decisions/0189).
 pub const NEW_IN_PROJECT: &str = "editor.new-in-project";
-const PROJECT: &str = "project-tree.project";
 /// The name of its submenu.
 const NEW: &str = "new";
 

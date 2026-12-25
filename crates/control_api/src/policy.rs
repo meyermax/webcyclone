@@ -687,6 +687,11 @@ pub const CLOSED: &[Closed] = &[
         "editor.create-file with `path` makes a file, editor.create-directory a directory",
     ),
     asks(
+        "editor.file-nesting",
+        "opens the window Settings for a person",
+        "settings.set of `project-tree.file-nesting` and `project-tree.nesting-rules`",
+    ),
+    asks(
         "editor.speed-search",
         TYPE,
         "tool-windows.content reads the rows of a tool window",

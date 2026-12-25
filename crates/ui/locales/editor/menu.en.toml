@@ -31,6 +31,7 @@ tree_compact = "Use Smaller Indents in Trees"
 tree_files_on_click = "Open Files with Single Click"
 tree_directories_on_click = "Open Folders with Single Click"
 tree_follows_editor = "Always Select Opened File"
+file_nesting = "File Nesting…"
 
 [editor.menu.references]
 absolute_path = "Absolute Path"

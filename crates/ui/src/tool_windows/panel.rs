@@ -22,7 +22,8 @@ use webcyclone_core::{
 use webcyclone_view_api::{ContentTabs, NativeView};
 
 use super::{
-    elements::{Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
+    elements::{Element, Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
+    options::PROJECT,
     form::{Form, Input},
     load::Load,
     service::Refresh,
@@ -524,6 +525,12 @@ impl Panel {
         self.changed(requester);
     }
 
+    /// Whether Enter and a double click expand and collapse an element. A file of the window Project that has others under
+    /// it only opens (U31).
+    fn is_toggled(&self, element: &Element) -> bool {
+        element.expandable && (self.entry.value.id != PROJECT || element.is_directory())
+    }
+
     /// Enter or a double click: the plugin decides what it means, an expandable element is expanded or collapsed too.
     pub(crate) fn activate(&mut self, row: usize, requester: &Requester) {
         let Content::Elements(elements) = &self.content else {
@@ -532,12 +539,12 @@ impl Panel {
         let Some(element) = elements.element_at(row) else {
             return;
         };
-        let expandable = element.expandable;
+        let is_toggled = self.is_toggled(element);
         requester.send(
             &self.entry.value.id,
             ToolWindowEvent::Activated(element.id.to_string()),
         );
-        if expandable {
+        if is_toggled {
             self.act(requester, |elements| elements.toggle(row));
         }
     }
@@ -547,8 +554,10 @@ impl Panel {
         match &self.content {
             Content::Elements(elements) if !elements.several_selected().is_empty() => {
                 let rows = (0..elements.row_count()).filter(|row| elements.is_selected(*row));
-                let is_leaf =
-                    |row: &usize| elements.element_at(*row).is_some_and(|it| !it.expandable);
+                let is_leaf = |row: &usize| {
+                    let element = elements.element_at(*row);
+                    element.is_some_and(|it| !self.is_toggled(it))
+                };
                 let rows: Vec<usize> = rows.filter(is_leaf).collect();
                 for row in rows {
                     self.activate(row, requester);

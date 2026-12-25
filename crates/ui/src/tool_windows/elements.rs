@@ -48,6 +48,13 @@ pub(super) struct Element {
     pub(super) check: Option<bool>,
 }
 
+impl Element {
+    /// Whether the node with a path is a directory. A file may have others under it: its icon tells it (U31).
+    pub(super) fn is_directory(&self) -> bool {
+        self.expandable && !matches!(self.icon, Some(Icon::File(_)))
+    }
+}
+
 /// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
 /// off the main thread.
 #[derive(Debug, Default)]
@@ -452,7 +459,7 @@ impl Elements {
         }
         let paths = rows.into_iter().filter_map(|row| {
             let element = self.element_at(row)?;
-            Some((element.path.as_ref()?.to_string(), element.expandable))
+            Some((element.path.as_ref()?.to_string(), element.is_directory()))
         });
         paths.collect()
     }
@@ -466,7 +473,7 @@ impl Elements {
             let path = element.path.as_deref()?;
             Some(crate::key_contexts::ProjectElement::of(
                 path,
-                element.expandable,
+                element.is_directory(),
             ))
         });
         kinds.collect()
@@ -475,7 +482,7 @@ impl Elements {
     /// The path of the selected directory, empty for the root of the project (UI-68).
     pub(super) fn selected_directory(&self) -> Option<String> {
         let element = self.element_at(self.selected_row?)?;
-        let path = element.path.as_ref().filter(|_| element.expandable)?;
+        let path = element.path.as_ref().filter(|_| element.is_directory())?;
         Some(path.to_string())
     }
 

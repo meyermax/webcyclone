@@ -505,7 +505,7 @@ pub(crate) fn run_for_the_rows(s: &mut State, command: &str, tx: &mut Tx) -> boo
                 take_focus(s, &id, tx);
             }
         }
-        command => return options::run(s, command),
+        command => return options::run(s, command, tx),
     }
     true
 }

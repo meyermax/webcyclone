@@ -577,7 +577,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 window,
                 id: &element.id,
                 path,
-                is_directory: element.expandable,
+                is_directory: element.is_directory(),
                 count: elements.count_with(index),
             };
             dragged::row(s, &of, row)
@@ -625,7 +625,7 @@ fn element_row(
     let key = row_key(window, &element.id);
     let path = element.path.as_deref();
     let state = statuses::state(statuses, path);
-    let outside = statuses::outside(statuses, path, element.expandable);
+    let outside = statuses::outside(statuses, path, element.is_directory());
     let is_cut = cut.is_some_and(|cut| cut.lines().any(|cut| path == Some(cut)));
     let mut plate = row()
         .key(format!("{key}/{PLATE_ID}"))
@@ -930,7 +930,7 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     let Some(row) = elements.row_of(id) else {
         return;
     };
-    let is_directory = elements.element_at(row).is_some_and(|it| it.expandable);
+    let is_directory = elements.element_at(row).is_some_and(|it| it.is_directory());
     let opens_at = match is_directory {
         true if at_once.0 => 1,
         false if at_once.1 => 1,

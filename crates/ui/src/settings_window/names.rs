@@ -189,6 +189,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.project_tree_open_directories_on_click")
         }
         "project-tree.follow-editor" => t!("settings_names.project_tree_follow_editor"),
+        "project-tree.file-nesting" => t!("settings_names.project_tree_file_nesting"),
+        "project-tree.nesting-rules" => t!("settings_names.project_tree_nesting_rules"),
         "editor.hierarchy-scope" => t!("settings_names.editor_hierarchy_scope"),
         "editor.hierarchy-sort-alphabetically" => {
             t!("settings_names.editor_hierarchy_sort_alphabetically")

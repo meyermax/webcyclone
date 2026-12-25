@@ -185,6 +185,8 @@ const PLACES: &[(&str, &[Group])] = &[
                     "project-tree.open-files-on-click",
                     "project-tree.open-directories-on-click",
                     "project-tree.follow-editor",
+                    "project-tree.file-nesting",
+                    "project-tree.nesting-rules",
                 ],
             ),
         ],

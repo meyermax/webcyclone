@@ -42,6 +42,8 @@ sort-by-type = "Whether the files with one extension stand together, else all of
 open-files-on-click = "Whether one press opens a file, else a double one does"
 open-directories-on-click = "Whether one press on a folder expands it, else a double one does"
 follow-editor = "Whether the tree selects the file of the editor whenever another one comes to the front"
+file-nesting = "Whether a file that is made from another one, or is its test, stands under that one"
+nesting-rules = "Which files stand under which: a line for the end of a name, a colon and the ends of the names under it, such as “.ts: .js .spec.ts”"
 
 [notifications]
 no-opened-file = "Open a file to select it in the tree."

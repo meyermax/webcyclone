@@ -3,6 +3,8 @@
 //! their order is of the plugin of the tree, which declares those settings; a press on a row and the looks of the rows are
 //! of the window, for which they are here.
 
+use rune::Tx;
+use rust_i18n::t;
 use webcyclone_core::api::{
     commands::Command,
     manifest::Contribution,
@@ -10,10 +12,12 @@ use webcyclone_core::api::{
     values::{Value, ValueKind},
 };
 
-use crate::{editor::code_view::settings, look::INDENT, project::Project, window::State};
+use crate::{
+    editor::code_view::settings, look::INDENT, project::Project, settings_window, window::State,
+};
 
 /// The window Project of the plugin of the tree.
-const PROJECT: &str = "project-tree.project";
+pub(super) const PROJECT: &str = "project-tree.project";
 const IN_PROJECT: &str = "tool-window == project-tree.project";
 
 /// A press on a file opens it, and one on a directory expands it: no double click is needed.
@@ -23,6 +27,9 @@ pub const DIRECTORIES_ON_CLICK: &str = "project-tree.open-directories-on-click";
 pub const GUIDES: &str = "editor.tree-guides";
 /// The levels of every tree stand closer to each other.
 pub const COMPACT: &str = "editor.tree-compact";
+
+/// File Nesting… (U31): opens the settings at what stands under what, which the plugin of the tree reads.
+const FILE_NESTING: &str = "editor.file-nesting";
 
 /// How much further right a level is in a tree whose levels stand close.
 const COMPACT_INDENT: f32 = 10.;
@@ -96,11 +103,22 @@ pub(crate) fn contributions() -> impl Iterator<Item = Contribution> {
         }
         .into()
     });
-    commands.chain(settings)
+    let nesting = Command {
+        id: FILE_NESTING.into(),
+        title_key: "editor.menu.commands.file_nesting".into(),
+        condition: Some(IN_PROJECT.into()),
+        parameters: Vec::new(),
+    };
+    commands.chain(settings).chain([nesting.into()])
 }
 
-/// Turns the setting of a command of the menu; `false`: it is not one of them.
-pub(super) fn run(s: &mut State, command: &str) -> bool {
+/// Turns the setting of a command of the menu, or opens the window of the settings; `false`: it is not one of them.
+pub(super) fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
+    if command == FILE_NESTING {
+        let name = t!("settings_names.project_tree_file_nesting");
+        settings_window::open_with(s, &name, tx);
+        return true;
+    }
     let found = TOGGLES.iter().find(|(id, _, _)| *id == command);
     if let Some((_, _, setting)) = found {
         settings::toggle(s, setting);
