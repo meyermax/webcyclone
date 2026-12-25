@@ -91,7 +91,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The first subjects, and `…` when there are more.
-fn named(subjects: &[String]) -> String {
+pub(crate) fn named(subjects: &[String]) -> String {
     let mut named: Vec<&str> = subjects.iter().take(NAMED).map(String::as_str).collect();
     if subjects.len() > NAMED {
         named.push("…");
