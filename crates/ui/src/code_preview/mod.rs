@@ -19,15 +19,19 @@ use std::{cell::Cell, ops::Range, rc::Rc, sync::Arc};
 
 use rune::{TextEdit, Tx};
 use rust_i18n::t;
-use webcyclone_core::{
-    api::{documents::Documents as _, errors::ApiError, languages::Location, positions::Lines},
-    language_of,
+use webcyclone_core::api::{
+    documents::Documents as _, errors::ApiError, languages::Location, positions::Lines,
 };
 
 pub use editing::{Shift, follow};
 pub use view::view;
 
-use crate::{bell::Bell, editor::kinds::lock, project::Project, window::State};
+use crate::{
+    bell::Bell,
+    editor::{data::language_of, kinds::lock},
+    project::Project,
+    window::State,
+};
 
 #[cfg(test)]
 mod tests;
@@ -93,7 +97,7 @@ enum Shown {
 /// The file that is shown.
 struct File {
     path: String,
-    language: &'static str,
+    language: String,
     edit: TextEdit,
     text: Arc<str>,
     lines: Lines,

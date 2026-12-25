@@ -13,7 +13,7 @@ use webcyclone_core::api::{
 };
 
 use super::super::{
-    Editor, Link, Tab, close, follow_the_front, kinds::types::language_of, language,
+    Editor, Link, Tab, close, follow_the_front, kinds::types::language_of_text, language,
     look_at_the_file, splits,
 };
 
@@ -52,14 +52,16 @@ pub(in crate::editor) fn follow_the_move(editor: &mut Editor, from: &str, to: &s
     chosen.moved(|name| moved_name(name, from, to));
     let mut names = HashMap::new();
     for id in moved {
-        let name = editor.tab(id).map(|tab| tab.name.clone());
-        let Some((name, new)) =
-            name.and_then(|name| moved_name(&name, from, to).map(|new| (name, new)))
+        let tab = editor
+            .tab(id)
+            .map(|tab| (tab.name.clone(), tab.snapshot.clone()));
+        let Some((name, new, text)) =
+            tab.and_then(|(name, text)| moved_name(&name, from, to).map(|new| (name, new, text)))
         else {
             continue;
         };
         editor.parts.kinds.levels.moved(&name, &new);
-        let language = language_of(editor, &new);
+        let language = language_of_text(editor, &new, &text);
         names.insert(id, (new, language));
     }
     let Some(link) = &editor.link else {

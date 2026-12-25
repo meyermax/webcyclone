@@ -14,6 +14,7 @@ use crate::{
         texts::Message,
     },
     error::ErrorCode,
+    file_types::Associations,
     guard::guarded,
     id::{ContributionId, PluginId},
     lock,
@@ -70,6 +71,8 @@ pub struct Registry {
     agent_rule: Arc<Mutex<Option<AgentRule>>>,
     /// Where the operations of the plugins of this registry go, once the application says (UI-10).
     operations: Arc<OnceLock<crate::operations::Operations>>,
+    /// The languages the person gives files by their names ([`Registry::set_associations`]).
+    associations: Arc<Mutex<Arc<Associations>>>,
 }
 
 /// Whether an agent of the control API may run a command, and why not (AG-5, docs/decisions/0097): the rule of the
@@ -121,6 +124,7 @@ impl Registry {
             granted_changed: Arc::default(),
             agent_rule: Arc::default(),
             operations: Arc::default(),
+            associations: Arc::default(),
         }
     }
 
@@ -669,17 +673,48 @@ impl Registry {
         check::text(&record, place, &message.key)
     }
 
-    /// The language of a file by its name (`documents.language-of`): a built-in one, else one that a plugin
-    /// contributes, else `plaintext`.
+    /// The files the person gives languages by patterns of their names (L14): from now on they come before the names
+    /// that the languages bring themselves.
+    pub fn set_associations(&self, associations: Associations) {
+        *lock(&self.associations) = Arc::new(associations);
+    }
+
+    /// Whether files may be in a language: a built-in one, or one that a plugin contributes.
+    fn has_language(&self, language: &str) -> bool {
+        crate::LANGUAGES.contains(&language) || self.find::<Language>(language).is_some()
+    }
+
+    /// The language of a file by its name and, when that says nothing, by its text: the program of the first line of a
+    /// script, the settings of a tool in JSON or YAML (L14).
+    pub fn language_of_text(&self, path: &str, text: &str) -> String {
+        let language = self.language_of(path);
+        if language != crate::languages::PLAIN_TEXT {
+            return language;
+        }
+        let of_text = crate::file_types::of_text(path, text);
+        let of_text = of_text.filter(|known| self.has_language(known));
+        of_text.map_or(language, str::to_owned)
+    }
+
+    /// The language of a file by its name (`documents.language-of`): the one the person gives it, a built-in one, one that
+    /// a plugin contributes, else `plaintext`.
     pub fn language_of(&self, path: &str) -> String {
+        let associations = lock(&self.associations).clone();
+        let of_the_person = associations.language_of(path);
+        if let Some(language) = of_the_person.filter(|language| self.has_language(language)) {
+            return language.to_owned();
+        }
         let built_in = crate::language_of(path);
         if built_in != crate::languages::PLAIN_TEXT {
             return built_in.to_owned();
         }
-        let languages = self.all::<Language>();
+        let mut languages = self.all::<Language>();
+        // The ones of the program give way to the ones of the person.
+        languages.sort_by_key(|entry| !entry.plugin.as_str().contains('.'));
         let of_plugins = languages.iter().map(|entry| &entry.value);
         let found = crate::languages::language_of_plugins(path, of_plugins);
-        found.unwrap_or(built_in).to_owned()
+        let usual = || crate::file_types::usual(path).filter(|usual| self.has_language(usual));
+        found.or_else(usual).unwrap_or(built_in).to_owned()
     }
 
     /// The changes from now on.

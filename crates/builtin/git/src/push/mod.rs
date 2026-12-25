@@ -97,6 +97,12 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The name of the repository: the one of its directory.
+    pub fn name(&self) -> String {
+        let name = self.repository.as_ref().and_then(|root| root.file_name());
+        name.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+    }
+
     /// Whether there is something to send: a commit, a new branch, or what git itself decides.
     pub fn can_push(&self) -> bool {
         self.goes.as_ref().is_some_and(|goes| {
@@ -140,6 +146,15 @@ pub trait PushSource: Send + Sync {
 
     /// Sends the commits, in the queue of the operations.
     fn push(&self, order: Order);
+
+    /// What a push of the current branch sends in each of the other repositories of the project that has something to send
+    /// (G51).
+    fn beside(&self) -> BoxFuture<'static, Vec<Plan>> {
+        Box::pin(async { Vec::new() })
+    }
+
+    /// Sends the commits of several repositories, one after another.
+    fn push_each(&self, orders: Vec<Order>);
 
     /// Force Push: fetches, asks what may go, then sends; the tab of `key` closes with the push.
     fn push_by_force(&self, order: Order, key: &str);

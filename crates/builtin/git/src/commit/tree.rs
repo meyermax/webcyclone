@@ -7,7 +7,7 @@
 //! stage 3. The tree is made when the statuses come, on the task of the plugin; the rows are made again when the
 //! choice, what is collapsed or the grouping changes, in one walk over the files (`docs/decisions/0058`, 0153).
 
-use std::{collections::BTreeSet, ops::Range};
+use std::{cmp::Ordering, collections::BTreeSet, ops::Range};
 
 use super::{Change, Kind, choice::Check, choice::Choice, lists::Lists};
 
@@ -109,12 +109,24 @@ pub enum RowKind {
     Ignored {
         path: String,
     },
+    /// Another repository of the project with its changes; `waits`: a merge or a rebase waits there (G51).
+    Repository {
+        name: String,
+        waits: bool,
+    },
+    /// A file of another repository.
+    Elsewhere {
+        change: Change,
+    },
 }
 
 impl RowKind {
     /// Nothing is under the row.
     pub fn is_leaf(&self) -> bool {
-        !matches!(self, Self::Section(_) | Self::Directory { .. })
+        !matches!(
+            self,
+            Self::Section(_) | Self::Directory { .. } | Self::Repository { .. }
+        )
     }
 }
 
@@ -254,8 +266,7 @@ impl Tree {
         positions.sort_by(|a, b| {
             let path =
                 |position: &usize| self.changes[section.files[*position]].in_project.as_str();
-            let (a, b) = (path(a), path(b));
-            split(a).1.cmp(split(b).1).then_with(|| a.cmp(b))
+            by_name(path(a), path(b))
         });
         for position in positions {
             let change = section.files[position];
@@ -373,8 +384,14 @@ fn split(path: &str) -> (Vec<&str>, &str) {
     }
 }
 
+/// The order of a list: by name, then by directory.
+pub(super) fn by_name(one: &str, other: &str) -> Ordering {
+    let name = |path| split(path).1;
+    name(one).cmp(name(other)).then_with(|| one.cmp(other))
+}
+
 /// The check of the files at `positions` and how many of them are chosen.
-fn summed(checks: &[Check], positions: Range<usize>) -> (Check, usize) {
+pub(super) fn summed(checks: &[Check], positions: Range<usize>) -> (Check, usize) {
     let checks = &checks[positions];
     let chosen = checks
         .iter()
@@ -508,6 +525,8 @@ mod tests {
                     }
                     RowKind::Directory { name } => format!("{name}/ {}/{}", row.chosen, row.files),
                     RowKind::File { change } => format!("{}", change),
+                    RowKind::Repository { name, .. } => name.clone(),
+                    RowKind::Elsewhere { change } => change.in_project.clone(),
                 };
                 format!("{}{check} {what}", "  ".repeat(row.depth))
             })
@@ -646,6 +665,8 @@ mod tests {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }
                     RowKind::Directory { name } => format!("{name}/"),
+                    RowKind::Repository { name, .. } => name.clone(),
+                    RowKind::Elsewhere { change } => change.in_project.clone(),
                 };
                 format!("{}{what}", "  ".repeat(row.depth))
             })

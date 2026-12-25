@@ -9,16 +9,13 @@ use std::ops::Range;
 
 use rune::Caret;
 
+use crate::editor::data::markup;
+
 use super::{
     change::{Change, Edit, indentation_at, line_start, moved, range_of},
     scan::{self, Code, Family, Place},
 };
 
-/// The tags of HTML that have no words and no closing tag.
-const EMPTY: [&str; 14] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
-    "track", "wbr",
-];
 /// The ones whose words are not read for tags.
 const RAW: [&str; 4] = ["script", "style", "textarea", "title"];
 /// What is in them is not moved to the right, as in the reference.
@@ -44,14 +41,24 @@ struct Tag {
 /// How the tags at a place are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Written {
-    Html,
+    /// HTML, XML and the components of Vue, Svelte and Astro, with the language of the document.
+    Markup(&'static str),
     Jsx,
+}
+
+/// The size of the letters of a name says nothing in it.
+const HTML: Written = Written::Markup("html");
+
+fn known_markup(language: &str) -> Option<&'static str> {
+    ["html", "xml", "vue", "svelte", "astro"]
+        .into_iter()
+        .find(|known| *known == language)
 }
 
 fn written(text: &str, language: &str, at: usize) -> Option<Written> {
     let language = Place::of(text, language, at).language;
     match Family::of(language) {
-        _ if language == "html" => Some(Written::Html),
+        _ if markup::is_markup(language) => known_markup(language).map(Written::Markup),
         Some(Family::Script { jsx: true }) => Some(Written::Jsx),
         _ => None,
     }
@@ -59,7 +66,7 @@ fn written(text: &str, language: &str, at: usize) -> Option<Written> {
 
 /// Whether the language of a document has tags at all: the first thing that is asked about a key.
 pub fn has_tags(language: &str) -> bool {
-    language == "html" || Family::of(language) == Some(Family::Script { jsx: true })
+    markup::is_markup(language) || Family::of(language) == Some(Family::Script { jsx: true })
 }
 
 fn is_of_a_name(sign: char) -> bool {
@@ -76,7 +83,7 @@ fn end_of_name(text: &str, from: usize) -> usize {
 /// The tags around a place, in the order of the text.
 fn tags(text: &str, written: Written, at: usize) -> Vec<Tag> {
     match written {
-        Written::Html => of_html(text, at),
+        Written::Markup(language) => of_markup(text, language, at),
         Written::Jsx => {
             let family = Family::Script { jsx: true };
             of_jsx(&scan::around(text, at..at, scan::NEAR, family))
@@ -128,7 +135,7 @@ fn of_jsx(code: &Code<'_>) -> Vec<Tag> {
 /// How much of a page is read before and after the place.
 const REACH: usize = scan::FAR;
 
-fn of_html(text: &str, at: usize) -> Vec<Tag> {
+fn of_markup(text: &str, language: &str, at: usize) -> Vec<Tag> {
     let from = text.floor_char_boundary(at.saturating_sub(REACH));
     let to = text.floor_char_boundary(at.saturating_add(REACH).min(text.len()));
     let mut tags = Vec::new();
@@ -154,13 +161,14 @@ fn of_html(text: &str, at: usize) -> Vec<Tag> {
         };
         next = end;
         let of = text[name.clone()].to_ascii_lowercase();
-        let is_whole = EMPTY.contains(&of.as_str()) || text[..end].ends_with("/>");
+        let is_whole =
+            markup::is_empty(language, &text[name.clone()]) || text[..end].ends_with("/>");
         let kind = match (is_closing, is_whole) {
             (true, _) => Kind::Closing,
             (false, true) => Kind::Whole,
             (false, false) => Kind::Opening,
         };
-        if kind == Kind::Opening && RAW.contains(&of.as_str()) {
+        if kind == Kind::Opening && language != "xml" && RAW.contains(&of.as_str()) {
             let words = &text[end..to];
             let closing = words.match_indices("</").find(|(at, _)| {
                 let name = words[at + 2..].get(..of.len());
@@ -223,14 +231,10 @@ fn pairs(names: &[&str], tags: &[Tag]) -> (Vec<(usize, usize)>, usize) {
 
 /// The names of the tags as they are compared: in HTML the size of the letters says nothing.
 fn names<'a>(text: &'a str, tags: &[Tag], written: Written, small: &'a mut String) -> Vec<&'a str> {
-    if written == Written::Html {
+    if written == HTML {
         *small = text.to_ascii_lowercase();
     }
-    let text: &'a str = if written == Written::Html {
-        small
-    } else {
-        text
-    };
+    let text: &'a str = if written == HTML { small } else { text };
     tags.iter().map(|tag| &text[tag.name.clone()]).collect()
 }
 
@@ -255,7 +259,7 @@ pub fn ends_a_tag(text: &str, caret: &Caret, language: &str) -> Option<Change> {
         .iter()
         .find(|tag| tag.kind == Kind::Opening && tag.range.end == at + 1)?;
     // `<>` is a tag of JSX only.
-    if own.name.is_empty() && written == Written::Html {
+    if own.name.is_empty() && written != Written::Jsx {
         return None;
     }
     let closing = format!("</{}>", &ended[own.name.clone()]);
@@ -330,7 +334,7 @@ fn is_after_an_attribute(text: &str, at: usize, written: Written) -> bool {
             let around = code.bracket_around(at);
             is_code && around.is_some_and(|open| code.tokens[open].kind == scan::Kind::Open(b'<'))
         }
-        Written::Html => {
+        Written::Markup(_) => {
             let Some(start) = text[..name].rfind('<') else {
                 return false;
             };
@@ -382,7 +386,7 @@ pub fn enter(text: &str, caret: &Caret, language: &str, unit: &str) -> Option<Ch
     let mut small = String::new();
     let names = names(text, &found, written, &mut small);
     let indent = indentation_at(text, found[own].range.start);
-    let unit = match written == Written::Html && NOT_INDENTED.contains(&names[own]) {
+    let unit = match written == HTML && NOT_INDENTED.contains(&names[own]) {
         true => "",
         false => unit,
     };
@@ -494,6 +498,24 @@ mod tests {
             let found = after(|text, caret| rule(text, caret, language), text);
             assert_eq!(found.as_deref(), *expected, "{language}: {text}");
         }
+    }
+
+    /// L1: the components of Vue and XML are written in tags too. `<Link>` is a component, `<link>` is an element without
+    /// an end, and in XML every one has an end.
+    #[test]
+    fn l1_the_tags_of_components_and_of_xml_are_closed() {
+        for (language, text, expected) in [
+            ("vue", "<Link‸", Some("<Link>‸</Link>")),
+            ("vue", "<link‸", None),
+            ("svelte", "<Input‸", Some("<Input>‸</Input>")),
+            ("astro", "<p‸", Some("<p>‸</p>")),
+            ("xml", "<link‸", Some("<link>‸</link>")),
+            ("xml", "<Note></note‸", None),
+            ("yaml", "<p‸", None),
+        ] {
+            check(ends_a_tag, language, &[(text, expected)]);
+        }
+        check(closes, "xml", &[("<a><br><‸", Some("<a><br></br>‸"))]);
     }
 
     /// L20, LG-035, ED-49: `>` writes the closing tag where one is missing.

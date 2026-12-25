@@ -180,7 +180,7 @@ fn rs3_rel3_sec2_names_out_of_the_project_open_nothing() {
         is_pinned: false,
     };
     let read = session::read_tabs(&paths, vec![place]);
-    assert!(matches!(read[..], [session::Tab::Gone]));
+    assert!(matches!(read[..], [session::Tab::Gone(_)]));
 }
 
 /// REL-3: a file outside of the project that the person looks at is not among the tabs of the next run.

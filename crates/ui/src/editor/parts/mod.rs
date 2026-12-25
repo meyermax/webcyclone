@@ -13,6 +13,7 @@ pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
 pub mod completion;
+pub mod data;
 pub mod debugger;
 pub mod docker;
 pub mod endpoints;
@@ -28,6 +29,7 @@ pub mod packages;
 pub mod problems;
 pub mod refactor;
 pub mod regexp;
+pub mod runs;
 pub mod scopes;
 pub mod source;
 pub mod spelling;
@@ -160,11 +162,13 @@ pub const PARTS: &[Part] = &[
     http::PART,
     endpoints::PART,
     docker::PART,
+    data::PART,
     packages::PART,
     spelling::PART,
     regexp::PART,
     injected::PART,
     test_runs::PART,
+    runs::PART,
     autosave::PART,
     blame::PART,
     beside::PART,
@@ -196,6 +200,7 @@ pub struct OfWindow {
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub regexp: regexp::InWindow,
+    pub runs: runs::InWindow,
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub spelling: spelling::InWindow,

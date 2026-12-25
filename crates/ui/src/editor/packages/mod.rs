@@ -5,8 +5,8 @@
 //! [`list`] reads the file, [`range`] says what a range allows, [`installed`] looks into `node_modules`; [`plugin`] is the
 //! plugin `packages`.
 
-mod installed;
-mod list;
+pub(in crate::editor) mod installed;
+pub(in crate::editor) mod list;
 pub mod plugin;
 mod range;
 pub mod types;

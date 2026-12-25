@@ -280,6 +280,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "runs.newer",
+        from: From::BuiltIn,
+        meaning: "a newer version of the program wrote the runs of the project: this one neither shows nor changes them",
+        fix: "open the project with the newer version",
+    },
+    OtherCode {
         code: "terminal.not-one-line",
         from: From::BuiltIn,
         meaning: "the text for the program of a tab has a line break or another control character, which would do more than write",

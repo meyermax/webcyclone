@@ -408,6 +408,17 @@ fn u36_excluded_directories_are_not_searched_and_marked_ones_have_tests() {
     window.until_files(&[GUIDE, SHOP, long, MAIN]);
 }
 
+/// L14, UI-170: what the tree of the project does not show is not found either, once somebody looks again.
+#[test]
+fn l14_ui170_what_is_ignored_is_not_found() {
+    let mut window = window_with_a_package();
+    window.open();
+    let (menu, long) = ("src/components/MainMenu.tsx", "src/long.ts");
+    let test = "src/__tests__/main.ts";
+    window.set("project-tree.ignored", &[".git", "packages", "*.md"]);
+    window.until_files(&[test, menu, long, MAIN]);
+}
+
 /// N35: the scope and the filter of a tab of the tool window Find are in the window again from its settings.
 #[test]
 fn n35_the_settings_of_a_tab_have_the_scope() {

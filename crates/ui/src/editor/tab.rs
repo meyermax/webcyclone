@@ -256,7 +256,12 @@ impl Tab {
 
     /// Whether the text has changes that are not on the disk, or its file is gone.
     pub fn is_modified(&self) -> bool {
-        self.is_deleted() || self.format.is_changed() || *self.snapshot != *self.saved
+        self.is_deleted() || self.has_edits()
+    }
+
+    /// Whether the person changed something that is not on the disk; a file that is only gone from it has none.
+    pub(crate) fn has_edits(&self) -> bool {
+        self.format.is_changed() || *self.snapshot != *self.saved
     }
 
     pub fn is_deleted(&self) -> bool {

@@ -151,6 +151,8 @@ impl Can {
             .as_deref()
             .and_then(|cursor| cursor.strip_prefix("file:"))
             .and_then(|path| at_cursor.iter().find(|change| change.in_project == path));
+        let cursor = state.cursor.as_deref();
+        let file = file.or_else(|| state.change_elsewhere(cursor?));
         let is_tracked = |change: &Change| change.kind != Kind::Untracked;
         let has_tracked = state
             .tree
@@ -173,7 +175,7 @@ impl Can {
                 .is_some_and(|change| change.kind != Kind::Deleted),
             shelve: (has_tracked || has_chosen) && !locked,
             has_chosen: has_chosen && !locked,
-            changes: has_changes,
+            changes: has_changes || !state.elsewhere().is_empty(),
             grouped: state.grouped,
             ignored: state.show_ignored,
             previews: state.previews,
@@ -278,6 +280,14 @@ pub(super) fn label_of(
             (given.text(key), files(row.files))
         }
         RowKind::Directory { name } => (format!("{name}/"), files(row.files)),
+        RowKind::Repository { name, waits } => {
+            let detail = match waits {
+                true => Some(given.text("repositories.waits")),
+                false => files(row.files),
+            };
+            (name.clone(), detail)
+        }
+        RowKind::Elsewhere { change } => label_of_change(given, change, false),
         RowKind::Ignored { path } => {
             let (name, directory) = name_and_directory(path);
             (name, (!directory.is_empty()).then(|| directory.to_owned()))
@@ -416,10 +426,12 @@ impl Core {
         match &row.what {
             // The merge of the file, where both sides are.
             RowKind::File { change } if self.has_a_conflict(*change) => self.run(RESOLVE, tx),
-            RowKind::File { .. } => match self.source.opens_the_source() {
-                true => self.run(JUMP_TO_SOURCE, tx),
-                false => self.run(SHOW_COMMIT_DIFF, tx),
-            },
+            RowKind::File { .. } | RowKind::Elsewhere { .. } => {
+                match self.source.opens_the_source() {
+                    true => self.run(JUMP_TO_SOURCE, tx),
+                    false => self.run(SHOW_COMMIT_DIFF, tx),
+                }
+            }
             RowKind::Ignored { .. } => {}
             RowKind::Amended { change } => {
                 let last = self.commit.lock().last_commit.clone();
@@ -552,6 +564,8 @@ struct Drawing {
     cursor: Option<String>,
     grouped: bool,
     locked: bool,
+    /// The repository of the window, while there are changes of others.
+    here: Option<String>,
 }
 
 impl Drawing {
@@ -561,6 +575,14 @@ impl Drawing {
         };
         let (given, look) = (&self.given, &self.look);
         let (label, detail) = label_of(given, shown, (&self.tree, &self.lists), self.grouped);
+        // The sections of the repository of the window say which one it is, as the others do.
+        let detail = match (&shown.what, &self.here) {
+            (
+                RowKind::Section(Section::Conflicts | Section::Changes | Section::Untracked),
+                Some(here),
+            ) => detail.map(|detail| format!("{detail}, {here}")),
+            _ => detail,
+        };
         let (icon, color, description, locked) = match &shown.what {
             RowKind::Section(section) => {
                 let of_git = matches!(section, Section::Changes | Section::Conflicts);
@@ -571,6 +593,7 @@ impl Drawing {
                 let color = look.panel_text();
                 (Some(Icon::Directory), color, None, self.locked)
             }
+            RowKind::Repository { .. } => (None, look.panel_text(), None, false),
             RowKind::Ignored { path } => {
                 let icon = match path.ends_with('/') {
                     true => Icon::Directory,
@@ -580,9 +603,9 @@ impl Drawing {
                 let color = look.color(ColorRole::VcsIgnored);
                 (Some(icon), color, Some(kind), true)
             }
-            RowKind::File { .. } | RowKind::Amended { .. } => {
-                let (change, is_of_the_last) = match &shown.what {
-                    RowKind::Amended { change } => (change, true),
+            RowKind::File { .. } | RowKind::Amended { .. } | RowKind::Elsewhere { .. } => {
+                let (change, is_of_another) = match &shown.what {
+                    RowKind::Amended { change } | RowKind::Elsewhere { change } => (change, true),
                     RowKind::File { change } => (&self.tree.changes()[*change], false),
                     _ => return row(),
                 };
@@ -595,14 +618,16 @@ impl Drawing {
                     Some(detail) => format!("{kind}, {detail}"),
                     None => kind,
                 };
-                let locked = self.locked && change.kind != Kind::Untracked && !is_of_the_last;
+                let locked = self.locked && change.kind != Kind::Untracked && !is_of_another;
                 let color = kind_color(&change.kind, look);
                 (Some(icon), color, Some(description), locked)
             }
         };
         let has_flag = !matches!(
             shown.what,
-            RowKind::Ignored { .. } | RowKind::Section(Section::Ignored)
+            RowKind::Ignored { .. }
+                | RowKind::Section(Section::Ignored)
+                | RowKind::Repository { waits: true, .. }
         );
         let arrow = (!shown.what.is_leaf()).then(|| {
             let (core, id, expanded) = (self.core.clone(), shown.id.clone(), shown.expanded);
@@ -623,7 +648,7 @@ impl Drawing {
             label,
             color,
             // The active one of several lists stands out.
-            strong: matches!(shown.what, RowKind::Section(_))
+            strong: matches!(shown.what, RowKind::Section(_) | RowKind::Repository { .. })
                 && self
                     .lists
                     .at(&shown.id)
@@ -847,7 +872,9 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         let empty = match (state.repository, &state.tree) {
             (Some(false), _) => Some("commit.no-repository"),
             (_, None) => Some("commit.loading"),
-            (_, Some(tree)) if tree.is_empty() && !state.shows_ignored() => {
+            (_, Some(tree))
+                if tree.is_empty() && state.elsewhere().is_empty() && !state.shows_ignored() =>
+            {
                 Some("commit.no-changes")
             }
             _ => None,
@@ -865,6 +892,7 @@ fn list(core: &Rc<Core>, given: &Given, look: &Look) -> El {
             cursor: state.cursor.clone(),
             grouped: state.grouped,
             locked: state.is_locked(),
+            here: state.here().map(str::to_owned),
         };
         (Rc::new(drawing), core.commit.signal().seen())
     };

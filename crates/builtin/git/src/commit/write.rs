@@ -37,6 +37,7 @@ use crate::{
     Git,
     diff::{DiffKey, Difference, Side, Takes},
     failure::{Failure, Reason},
+    repository::{Opened, Snapshot},
     run::{Access, GitRun, Output, Target, WriteTurn},
 };
 
@@ -108,14 +109,22 @@ pub(crate) fn subject(message: &str) -> String {
 }
 
 impl Git {
-    /// Makes the commit of the plan; the window says why not.
+    /// Makes the commit of the plan in the repository the window works with; the window says why not.
     pub(crate) async fn commit_plan(&self, plan: &Plan) -> Result<Committed, Failure> {
-        let target = self
-            .target()
-            .ok_or_else(|| other("the project is not in a repository"))?;
-        let location = self
-            .location()
-            .ok_or_else(|| other("the project is not in a repository"))?;
+        let opened = self.state().repository.clone();
+        let opened = opened.ok_or_else(|| other("the project is not in a repository"))?;
+        let snapshot = self.snapshot();
+        self.commit_plan_in(&opened, snapshot.as_ref(), plan).await
+    }
+
+    /// The same in one of the repositories of the project, as its last snapshot has it (G51).
+    pub(super) async fn commit_plan_in(
+        &self,
+        opened: &Opened,
+        snapshot: Option<&Snapshot>,
+        plan: &Plan,
+    ) -> Result<Committed, Failure> {
+        let target = opened.target();
         if !self.host.project.is_trusted() {
             return Err(Failure::untrusted());
         }
@@ -140,12 +149,12 @@ impl Git {
             Some(_) => self.head_now(&target, "HEAD^").await.ok().flatten(),
             None => None,
         };
-        let found = self.found_before(plan).await;
+        let found = self.found_before(plan, snapshot).await;
         if plan.operation.is_some() && !found.is_empty() {
             return Err(refused_by_checks(found, plan));
         }
         let turn = self.queue.write_turn(&target).await;
-        let in_index = location.git_dir.join(TEMPORARY_INDEX);
+        let in_index = opened.location.git_dir.join(TEMPORARY_INDEX);
         let in_index = in_index.to_string_lossy().into_owned();
         let (paths, parent) = match plan.operation {
             Some(_) => {
@@ -749,7 +758,7 @@ impl Git {
 }
 
 /// Nothing is committed for what the checks found, until the person says so (G40).
-fn refused_by_checks(found: Vec<Finding>, plan: &Plan) -> Failure {
+pub(super) fn refused_by_checks(found: Vec<Finding>, plan: &Plan) -> Failure {
     let push = plan.push;
     Failure::new(Reason::Checks { found, push }, "")
 }

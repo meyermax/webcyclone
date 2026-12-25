@@ -4,10 +4,7 @@
 use std::{collections::BTreeMap, ops::Range};
 
 use rust_i18n::t;
-use webcyclone_core::{
-    LANGUAGES,
-    api::{documents::Indentation, languages::Language},
-};
+use webcyclone_core::api::documents::Indentation;
 
 use super::{indents, types};
 use crate::{
@@ -137,19 +134,10 @@ fn indent_by(editor: &mut Editor, id: u64, indentation: Indentation) {
     editor.dirty = true;
 }
 
-/// Every language with its name for a person, by the names: the built-in ones and the ones of plugins.
 fn languages(editor: &Editor) -> Vec<(String, String)> {
-    let built_in = LANGUAGES.map(|id| (id.to_owned(), types::title(id).to_owned()));
-    let mut languages = built_in.to_vec();
-    if let Some(link) = &editor.link {
-        let of_plugins = link.calls.registry().all::<Language>();
-        languages.extend(of_plugins.iter().map(|entry| {
-            let id = entry.value.id.clone();
-            (id.clone(), id)
-        }));
-    }
-    languages.sort_by_key(|(_, title)| title.to_lowercase());
-    languages
+    let link = editor.link.as_ref();
+    link.map(|link| types::all(link.calls.registry()))
+        .unwrap_or_default()
 }
 
 /// The list of the types: for the file in front, or for every file like it.

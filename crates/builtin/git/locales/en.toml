@@ -47,6 +47,9 @@ push-rejected-update = "When the server has commits that the branch does not, a 
 new-files = "What to do with a file that you create in WebCyclone and that Git does not have"
 deleted-files = "What to do when you delete a file that Git has. A commit has the deletion either way"
 new-files-from-outside = "Do the same with the files that other programs create in the project, such as an agent or a terminal"
+fetch-every = "How often the commits of the servers are fetched by themselves, so that a branch shows what it can be updated with. Nothing in the files changes"
+fetch-tags = "Which tags come with Fetch"
+push-tags = "Which tags go to the server with a push of a branch"
 update-method = "How Update Project brings the commits of the server into the current branch"
 repositories-inside = "Submodules and repositories in the directories of the project have statuses, marks and annotations of their own"
 task-query = "Which issues of Jira the list Open Task has, in the language of its search (JQL)"
@@ -235,6 +238,21 @@ checkout = "Checkout Branch"
 delete-branch = "Delete Branch"
 merge = "Merge Branch"
 rebase = "Rebase onto Branch"
+show-updated-commits = "Show Commits of the Last Update"
+# Tags (G46, docs/decisions/0195).
+new-tag = "New Tag…"
+new-tag-named = "New Tag with a Name"
+new-tag-at = "New Tag at a Commit"
+make-tag = "Make Tag"
+push-tag = "Push Tag"
+delete-tag-on-server = "Delete Tag on Server…"
+delete-tag-on-server-confirmed = "Delete Tag on Server"
+delete-last-tag-on-server = "Delete the Last Deleted Tag on Server…"
+restore-tag = "Restore Deleted Tag"
+restore-tag-on-server = "Restore Deleted Tag on Server"
+move-tag-confirmed = "Move Tag"
+branch-push-tag = "Push Selected Tag"
+branch-delete-tag-on-server = "Delete Selected Tag on Server…"
 # The differences (step 5 of stage 3, docs/decisions/0056).
 show-diff = "Show Diff"
 show-file-diff = "Show Diff of Selected File"
@@ -683,6 +701,7 @@ bisecting = "Bisecting %{branch}"
 applying = "Applying patches to %{branch}"
 tooltip = "Git branch %{branch}, without an upstream. Click to see the branches"
 tooltip-upstream = "Git branch %{branch}, upstream %{upstream}: %{ahead} commits to push, %{behind} to pull. Click to see the branches"
+tooltip-fetched = "Git branch %{branch}, upstream %{upstream}: %{ahead} commits to push, %{behind} to pull. Last fetch: %{time}. Click to see the branches"
 tooltip-detached = "HEAD is not on a branch: it is the commit %{commit}. Click to see the branches"
 tooltip-merging = "A merge into %{branch} waits: resolve the conflicts, then Continue Merge or Rebase, or Abort Merge or Rebase to go back. Click to see the files with conflicts"
 tooltip-rebasing = "A rebase of %{branch} waits: resolve the conflicts, then Continue Merge or Rebase, or Abort Merge or Rebase to go back. Click to see the files with conflicts"
@@ -698,6 +717,23 @@ nothing = "Do not add"
 ask = "Ask"
 remove = "Remove from the index silently"
 nothing = "Do not remove"
+
+[choices.fetch-every]
+off = "Never"
+five = "Every 5 minutes"
+ten = "Every 10 minutes"
+twenty = "Every 20 minutes"
+hour = "Every hour"
+
+[choices.fetch-tags]
+auto = "As git decides: the tags of the commits that are fetched"
+always = "Fetch every tag"
+never = "Fetch no tags"
+
+[choices.push-tags]
+none = "None"
+current = "The ones with a message at the pushed commits"
+all = "All tags"
 
 [choices.update-method]
 configured = "As the branch is configured"
@@ -838,7 +874,7 @@ pushed-upstream = "Pushed %{branch} to %{upstream}, which is its upstream from n
 push-up-to-date = "Nothing to push: %{upstream} has every commit of %{branch}"
 fetched = "Fetched from %{remotes}. References updated: %{count}"
 fetch-up-to-date = "Fetched from %{remotes}: nothing new"
-pulled = "The project is updated from %{upstream}"
+pulled = "The project is updated from %{upstream}. Commits: %{count}, files: %{files}"
 pull-up-to-date = "The project is up to date with %{upstream}"
 merged = "Merged %{branch} into %{current}"
 merge-up-to-date = "%{current} has every commit of %{branch} already"
@@ -1535,6 +1571,49 @@ changes-wait = "Your changes that are not committed are put away. Git brings the
 nothing-refused = "There is no checkout or merge that your changes kept from happening"
 nothing-thrown-away = "There are no changes that Force Checkout threw away"
 
+# What comes from the servers (G22, G23, docs/decisions/0195).
+[incoming]
+nothing-updated = "Nothing came with an update since the project is open"
+
+# Tags (G46, docs/decisions/0195).
+[tags]
+name = "Name of the new tag"
+name-placeholder = "v1.0"
+cleaned = "Git does not take %{name} as the name of a tag. Enter takes this one"
+commit = "Commit of the new tag"
+commit-placeholder = "The last commit; or a branch, a tag, a hash, main~2"
+no-commit = "Git knows no commit %{revision}"
+message = "Message of the new tag"
+message-placeholder = "Empty: a tag without a message"
+remotes = "On which server"
+push = "Push to Server"
+delete-there = "Delete on Server…"
+move-title = "Move the tag?"
+move-question = "The tag %{tag} is there already: %{from}. Move it to %{to}? On a server it stays where it is"
+move-button = "Move Tag"
+delete-there-title = "Delete the tag on the server?"
+delete-there-question = "The tag %{tag} is deleted on %{remote}. Others may use it, such as a release"
+moved = "Moved the tag %{tag} to %{commit}"
+deleted = "Deleted the tag %{tag}"
+restored = "Restored the tag %{tag}"
+pushed = "Pushed the tag %{tag} to %{remote}"
+is-there = "%{remote} has the tag %{tag} already"
+differs = "%{remote} has another tag %{tag}: it stays as it is. Delete it there first when nobody uses it, then push this one"
+not-there = "%{remote} has no tag %{tag}"
+deleted-there = "Deleted the tag %{tag} on %{remote}"
+nothing = "There is no deleted tag to bring back"
+changed = "The tag %{tag} is another one by now. Nothing was done"
+not-a-tag = "This action is about a tag"
+pushed-too = "Pushed tags to %{remote}: %{count}"
+not-pushed = "The branch is on %{remote}, its tags are not. Git says: %{git}"
+
+[tags.progress]
+delete = "Deleting the tag %{tag}…"
+restore = "Restoring the tag %{tag}…"
+push = "Pushing the tag %{tag}…"
+delete-there = "Deleting the tag %{tag} on the server…"
+restore-there = "Restoring the tag %{tag} on the server…"
+
 # A file against a branch, a tag or an earlier version (G34, docs/decisions/0195).
 [against]
 revisions = "Compare with Revision"
@@ -1706,6 +1785,15 @@ busy = "Git still works in the repository of now. Choose another one when it is 
 updated = "Updated as well: %{repositories}"
 not-updated = "Not updated: %{repositories}. Git says: %{git}"
 not-fetched = "Not downloaded for %{repositories}. Git says: %{git}"
+pushed = "Pushed: %{repositories}"
+not-pushed = "Not pushed: %{repositories}. Git says: %{git}"
+nowhere-to-push = "Not pushed: %{repositories}. There is no branch there, or no remote to push it to"
+committed = "Committed in %{repositories}: %{subject}"
+committed-in-part = "Committed in %{made}, and not in %{repository}. The window Commit says why"
+committed-nowhere = "Nothing is committed: not in %{repository}. The window Commit says why"
+waits = "Conflicts or an unfinished operation: choose this repository to end it"
+to-push = "Repositories to push"
+goes = "Push the commits of this repository"
 
 # What the signatures of the commits are worth, and the key that signs (G56, GT-174).
 [signatures]

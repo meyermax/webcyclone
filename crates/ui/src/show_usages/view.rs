@@ -6,12 +6,9 @@ use rune::{
     el, rich, row, text,
 };
 use rust_i18n::t;
-use webcyclone_core::{
-    api::{
-        icons::{ActionIcon, Icon},
-        themes::ColorRole,
-    },
-    language_of,
+use webcyclone_core::api::{
+    icons::{ActionIcon, Icon},
+    themes::ColorRole,
 };
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
@@ -22,6 +19,7 @@ use super::{
 use crate::{
     editor::{
         code,
+        data::language_of,
         find::{
             history,
             view::{keys_of, picture_button},
@@ -250,7 +248,7 @@ fn rows(list: &ShowUsages, look: &Look) -> El {
 fn usage(s: &State, index: usize, usage: &Row, is_on: bool) -> El {
     let look = &s.look;
     let ground = look.color(ColorRole::Warning).alpha(MATCH_SHARE);
-    let mut spans = code::spans_of(language_of(&usage.path), &usage.code, look);
+    let mut spans = code::spans_of(&language_of(&usage.path), &usage.code, look);
     let mark = usage.mark.clone();
     if !mark.is_empty() && mark.end <= usage.code.len() {
         spans.push(Span::new(mark.start, mark.end).bg(ground, 0.));
