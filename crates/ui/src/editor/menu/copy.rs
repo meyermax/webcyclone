@@ -37,6 +37,8 @@ enum What {
     List,
     Written(Kind),
     Link,
+    /// The page opens in the browser, nothing is copied (U35).
+    Page,
 }
 
 /// The commands in the order of the list, with their titles for Find Action.
@@ -97,7 +99,8 @@ struct Here {
     name: String,
     /// The line of the caret, and the first and the last line of the selection, from one.
     line: usize,
-    lines: (usize, usize),
+    /// `None`: it is about the whole file.
+    lines: Option<(usize, usize)>,
 }
 
 impl Here {
@@ -113,7 +116,7 @@ impl Here {
             file: tab.file.clone(),
             name: tab.name.clone(),
             line: line(edit.focus),
-            lines: (first, last.max(first)),
+            lines: Some((first, last.max(first))),
         }
     }
 
@@ -133,8 +136,7 @@ impl Here {
         let hosting = Hosting::of(repository.remote.as_deref()?)?;
         let revision = repository.revision.as_deref()?;
         let path = self.written(Kind::RepositoryRoot, Some(repository))?;
-        let (first, last) = self.lines;
-        let link = hosting.link(revision, &path, first, last);
+        let link = hosting.link(revision, &path, self.lines);
         Some((hosting.kind.name(), link))
     }
 
@@ -143,7 +145,7 @@ impl Here {
         match what {
             What::List => None,
             What::Written(kind) => self.written(kind, repository),
-            What::Link => self.link(repository).map(|(_, link)| link),
+            What::Link | What::Page => self.link(repository).map(|(_, link)| link),
         }
     }
 }
@@ -167,6 +169,29 @@ pub(in crate::editor) fn run(
         return Some(Err(no_editor(command)));
     };
     let here = Here::of(tab);
+    starts(s, what, here, tx);
+    Some(Ok(()))
+}
+
+/// Opens the page of a file on the hosting of its repository, of the lines of the caret when the text is in front.
+pub(super) fn open_the_page(
+    s: &mut State,
+    file: PathBuf,
+    name: String,
+    of_the_text: bool,
+    tx: &mut Tx,
+) {
+    let front = s.editor.front().filter(|_| of_the_text);
+    let here = front.map(Here::of).unwrap_or(Here {
+        file,
+        name,
+        line: 1,
+        lines: None,
+    });
+    starts(s, What::Page, here, tx);
+}
+
+fn starts(s: &mut State, what: What, here: Here, tx: &mut Tx) {
     let needs_the_repository = !matches!(
         what,
         What::Written(Kind::AbsolutePath | Kind::FileName | Kind::ContentRoot | Kind::Reference)
@@ -185,7 +210,6 @@ pub(in crate::editor) fn run(
         }
         _ => ends(s, what, &here, None, tx),
     }
-    Some(Ok(()))
 }
 
 /// What was read of the repository ends the command that waits for it. Whether the window looks another way.
@@ -211,10 +235,11 @@ fn ends(s: &mut State, what: What, here: &Here, repository: Option<&Repository>,
         return;
     }
     match here.text(what, repository) {
+        Some(page) if what == What::Page => language::link::open_address(s, &page, tx),
         Some(text) => tx.copy(text),
         None => {
             let why = match what {
-                What::Link => t!("editor.menu.references.no_hosting"),
+                What::Link | What::Page => t!("editor.menu.references.no_hosting"),
                 _ => t!("editor.menu.references.not_there"),
             };
             language::tools::say(&mut s.editor, why.into_owned());
@@ -227,7 +252,7 @@ fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
     let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
     let ways = COMMANDS.iter().filter_map(|(command, _, what)| {
         let title = match what {
-            What::List => return None,
+            What::List | What::Page => return None,
             What::Written(kind) => kind.title(),
             What::Link => {
                 let (name, _) = here.link(repository)?;

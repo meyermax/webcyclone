@@ -88,7 +88,8 @@ pub use clipboard::{
     clipboard,
 };
 pub use commands::{
-    CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action, is_available, takes_element,
+    CommandCatalog, CommandInfo, ELEMENT, ELEMENTS, MenuEntry, is_action, is_available,
+    takes_element, takes_elements,
 };
 pub use condition::{Condition, ContextKeys};
 pub use decorations::{

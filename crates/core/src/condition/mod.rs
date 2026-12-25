@@ -35,11 +35,14 @@ pub(crate) const CORE_CONTEXT_KEYS: [&str; 6] = [
 ///
 /// Besides the keys it carries the node or the list item that is selected in the tool window where the
 /// focus is: no condition sees it, a command with the parameter `element` gets it (`menus.wit`,
-/// [`crate::ELEMENT`]).
+/// [`crate::ELEMENT`]). Where several are selected, a command with the parameter `elements` gets them all
+/// ([`crate::ELEMENTS`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContextKeys {
     keys: BTreeMap<String, BTreeSet<String>>,
     element: Option<String>,
+    /// All that are selected, in their order, when there is more than one.
+    elements: Vec<String>,
 }
 
 impl ContextKeys {
@@ -54,6 +57,15 @@ impl ContextKeys {
 
     pub fn element(&self) -> Option<&str> {
         self.element.as_deref()
+    }
+
+    /// The ids of all that are selected there, the one of [`Self::set_element`] among them, when they are several.
+    pub fn set_elements(&mut self, elements: Vec<String>) {
+        self.elements = elements;
+    }
+
+    pub fn elements(&self) -> &[String] {
+        &self.elements
     }
 
     /// The values of a key, such as the id of the tool window that has the focus.

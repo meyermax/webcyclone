@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     editor::{
-        files::{COPY_FILE, TO},
+        files::{COPY_FILE, OTHERS, TO},
         language::{
             sample::Answers,
             tests::{press, put_caret, text, typed, window_of},
@@ -340,4 +340,48 @@ fn n50_nv151_a_directory_is_copied_with_its_names() {
     assert_eq!(ran(&mut rt, COPY_FILE, args), Ok(()));
     let changed = "import '../lib/b';\nimport '../c';\n";
     assert_eq!(disk(&project, "in/d.ts"), changed);
+}
+
+/// U10: Safe Delete of several: what names them from the others that go does not hold them, what names them from elsewhere
+/// does.
+#[test]
+fn u10_files_that_only_name_each_other_are_deleted_together() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let project = project();
+    let mut rt = window(&project);
+    let several = |others: &[&str]| {
+        let others: Vec<String> = others.iter().map(ToString::to_string).collect();
+        vec![
+            Argument::new(PATH, "src/user.ts"),
+            Argument::new(OTHERS, others),
+        ]
+    };
+    assert_eq!(
+        ran(&mut rt, SAFE_DELETE_FILE, several(&["src/alone.ts"])),
+        Ok(())
+    );
+    until_asked(&mut rt, "Safe Delete");
+    let words = element_text(&rt, FORM).unwrap_or_default();
+    assert!(words.contains("2 files and directories"), "{words}");
+    click(&mut rt, CONFIRM_ID);
+    until_asked(&mut rt, "Usages Detected");
+    let lines = element_text(&rt, LINES_ID).unwrap_or_default();
+    assert!(lines.contains("src/main.ts:1"), "{lines}");
+    assert!(!lines.contains("src/alone.ts"), "it goes too: {lines}");
+    press_keys(&mut rt, "escape");
+    until_no_dialog(&mut rt);
+    assert!(trashed.trashed().is_empty());
+
+    let all = several(&["src/alone.ts", "src/main.ts"]);
+    assert_eq!(ran(&mut rt, SAFE_DELETE_FILE, all), Ok(()));
+    until_asked(&mut rt, "Safe Delete");
+    click(&mut rt, CONFIRM_ID);
+    wait_until(&mut rt, "the files are in the Trash", |_| {
+        trashed.trashed().len() == 3
+    });
+    until_no_dialog(&mut rt);
+    for path in ["src/user.ts", "src/alone.ts", "src/main.ts"] {
+        assert_eq!(disk(&project, path), format!("no {path}"));
+    }
 }

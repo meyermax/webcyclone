@@ -5,7 +5,10 @@
 use rune::{Align, Cx, El, KeyEvent, Side, Tx};
 use webcyclone_core::{ContextKeys, api::menus::Menu};
 
-use super::items::{THEMES, title_of};
+use super::{
+    items::{THEMES, title_of},
+    open_in,
+};
 use crate::{
     editor::{
         Tab,
@@ -134,10 +137,11 @@ pub(in crate::editor) fn put_the_caret(tab: u64, (x, y): (f32, f32), tx: &mut Tx
 /// The list of a command opens, with a line chosen already.
 pub(in crate::editor) fn open_list(s: &mut State, list: List) {
     s.editor.language.close();
-    let Some(front) = s.editor.front() else {
+    // Nothing draws it without a tab. A picture has no text for the commands.
+    if s.editor.front.is_none() {
         return;
-    };
-    let context = context(front);
+    }
+    let context = s.editor.front().map_or_else(ContextKeys::new, context);
     let menu = view::Open::new(list.lines, Place::line(list.line));
     s.editor.parts.menu.open = menu.map(|menu| Open {
         at: None,
@@ -179,9 +183,11 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
         .editor
         .front()
         .is_some_and(|tab| picture::is_picture(&tab.name));
+    let name = s.editor.front().map_or("", |tab| &*tab.name);
     let entries = entries
         .into_iter()
-        .filter(|entry| is_picture || entry.command != SHOW_PICTURE);
+        .filter(|entry| is_picture || entry.command != SHOW_PICTURE)
+        .filter(|entry| open_in::is_shown(s, &entry.command, name));
     let added = entries.map(|entry| Added {
         group: entry.group,
         item: Item {
@@ -238,6 +244,11 @@ pub(in crate::editor) fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
 }
 
 impl Open {
+    /// The list stands where the menu was that asked for it.
+    pub(in crate::editor) fn stands_at(&mut self, at: (f32, f32)) {
+        self.at = Some(at);
+    }
+
     pub fn lines(&self) -> &[Line] {
         self.menu.lines()
     }

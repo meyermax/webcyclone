@@ -22,10 +22,12 @@ use webcyclone_core::{
 use webcyclone_view_api::{ContentTabs, NativeView};
 
 use super::{
-    elements::{Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
+    elements::{Element, Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
     form::{Form, Input},
     load::Load,
+    options::PROJECT,
     service::Refresh,
+    speed_search::Search,
     table::{Column, PAGE, Page, PageRequest, Table},
     text::SharedString,
 };
@@ -264,6 +266,8 @@ pub(crate) struct Panel {
     kept_tab: Option<String>,
     /// The tabs of a tree.
     pub(super) tabs: Option<Arc<dyn TabsOfTree>>,
+    /// What a person types to find a row, while they do (U6).
+    pub(super) search: Option<Search>,
 }
 
 impl Panel {
@@ -301,6 +305,7 @@ impl Panel {
             viewport: None,
             kept_tab: None,
             tabs: None,
+            search: None,
         }
     }
 
@@ -396,6 +401,7 @@ impl Panel {
     /// Asks for what has to be shown and is not there; the rows that follow from it are new.
     pub(crate) fn changed(&mut self, requester: &Requester) {
         self.version = self.version.wrapping_add(1);
+        self.look_for_rows();
         let window = self.entry.value.id.clone();
         match &mut self.content {
             Content::Elements(elements) => {
@@ -519,6 +525,12 @@ impl Panel {
         self.changed(requester);
     }
 
+    /// Whether Enter and a double click expand and collapse an element. A file of the window Project that has others under
+    /// it only opens (U31).
+    fn is_toggled(&self, element: &Element) -> bool {
+        element.expandable && (self.entry.value.id != PROJECT || element.is_directory())
+    }
+
     /// Enter or a double click: the plugin decides what it means, an expandable element is expanded or collapsed too.
     pub(crate) fn activate(&mut self, row: usize, requester: &Requester) {
         let Content::Elements(elements) = &self.content else {
@@ -527,19 +539,31 @@ impl Panel {
         let Some(element) = elements.element_at(row) else {
             return;
         };
-        let expandable = element.expandable;
+        let is_toggled = self.is_toggled(element);
         requester.send(
             &self.entry.value.id,
             ToolWindowEvent::Activated(element.id.to_string()),
         );
-        if expandable {
+        if is_toggled {
             self.act(requester, |elements| elements.toggle(row));
         }
     }
 
-    /// Enter on the selected element or row.
+    /// Enter on the selected element or row; when several are selected, on each that does not expand (U10).
     pub(crate) fn confirm(&mut self, requester: &Requester) -> bool {
         match &self.content {
+            Content::Elements(elements) if !elements.several_selected().is_empty() => {
+                let rows = (0..elements.row_count()).filter(|row| elements.is_selected(*row));
+                let is_leaf = |row: &usize| {
+                    let element = elements.element_at(*row);
+                    element.is_some_and(|it| !self.is_toggled(it))
+                };
+                let rows: Vec<usize> = rows.filter(is_leaf).collect();
+                for row in rows {
+                    self.activate(row, requester);
+                }
+                true
+            }
             Content::Elements(elements) => match elements.selected_row() {
                 Some(row) => {
                     self.activate(row, requester);
@@ -626,11 +650,19 @@ impl Panel {
         }
     }
 
-    /// What the selected node is in the project, when it has a path (UI-23).
-    pub(crate) fn selected_kind(&self) -> Option<crate::key_contexts::ProjectElement> {
+    /// The ids of all the selected nodes when a person selected several (U10).
+    pub(crate) fn several_selected(&self) -> Vec<String> {
         match &self.content {
-            Content::Elements(elements) => elements.selected_kind(),
-            _ => None,
+            Content::Elements(elements) => elements.several_selected(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What the selected nodes that have a path are in the project (UI-23, U10).
+    pub(crate) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_kinds(),
+            _ => Vec::new(),
         }
     }
 

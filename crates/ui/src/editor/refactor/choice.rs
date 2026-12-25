@@ -5,8 +5,8 @@
 use std::ops::Range;
 
 use rune::{
-    Align, Cx, El, Key, KeyEvent, PointerButton, PointerEvent, ScrollSpec, Side, TextHighlight,
-    TextStyle, Tx, row, text,
+    Align, Cx, El, Key, KeyEvent, PointerButton, PointerEvent, PointerPress, ScrollSpec, Side,
+    TextHighlight, TextStyle, Tx, row, text,
 };
 use webcyclone_view_api::{Look, Says as _, UI_TEXT_SIZE};
 
@@ -239,10 +239,9 @@ fn view(choice: &Choice, look: &Look) -> El {
             .center_y()
             .radius(CONTROL_RADIUS)
             .fill(row_ground(is_on, look))
-            .on_hover_change(move |s: &mut State, is_over: bool, _: &mut Tx| {
-                if let Some(choice) = &mut s.editor.parts.refactor.choice
-                    && is_over
-                {
+            // A list that opens under a pointer that rests keeps its first line.
+            .on_pointer_move(move |s: &mut State, _: PointerPress| {
+                if let Some(choice) = &mut s.editor.parts.refactor.choice {
                     choice.at = at;
                 }
             })

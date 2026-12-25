@@ -10,18 +10,19 @@ pub mod line_breaks;
 mod tests;
 
 use rune::Tx;
-use webcyclone_core::api::{
-    commands::{Argument, Command, Parameter},
-    errors::ApiError,
-    manifest::Contribution,
-    values::{Value, ValueKind},
+use webcyclone_core::{
+    ELEMENT, ELEMENTS,
+    api::{
+        commands::{Argument, Command, Parameter},
+        errors::ApiError,
+        manifest::Contribution,
+        values::{Value, ValueKind},
+    },
 };
 
 use super::no_editor;
 use crate::window::{Scene, State};
 
-/// The row of the tree of the project that has the focus.
-const ELEMENT: &str = "element";
 /// The line breaks are the ones of the text in front, or of the selected row of the tree of the project.
 const IN_A_TEXT_OR_THE_TREE: &str = "editor || tool-window == project-tree.project";
 
@@ -43,12 +44,13 @@ pub(super) fn contributions() -> Vec<Contribution> {
         Vec::new(),
     );
     let of_the_breaks = line_breaks::COMMANDS.map(|(id, title, _)| {
-        let element = Parameter {
-            name: ELEMENT.into(),
-            kind: ValueKind::Text,
+        let rows = [(ELEMENT, ValueKind::Text), (ELEMENTS, ValueKind::Texts)];
+        let rows = rows.map(|(name, kind)| Parameter {
+            name: name.into(),
+            kind,
             required: false,
-        };
-        command(id, title, Some(IN_A_TEXT_OR_THE_TREE), vec![element])
+        });
+        command(id, title, Some(IN_A_TEXT_OR_THE_TREE), rows.into())
     });
     let of_the_indents = indents::COMMANDS.map(|(id, title)| command(id, title, None, Vec::new()));
     let all = std::iter::once(choose).chain(of_the_breaks);
@@ -61,13 +63,28 @@ pub(super) fn run(
     args: &[Argument],
     tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
-    let element = args.iter().find_map(|argument| match &argument.value {
-        Value::Text(path) if argument.name == ELEMENT => Some(path.clone()),
-        _ => None,
-    });
-    let is_done = match (element, line_breaks::of(command)) {
-        (Some(path), Some(to)) => {
-            directory::ask(s, path, to);
+    // The selected rows of the tree, or the one that has the focus.
+    let given = |name: &str| args.iter().find(|argument| argument.name == name);
+    let rows = match (given(ELEMENTS), given(ELEMENT)) {
+        (
+            Some(Argument {
+                value: Value::Texts(paths),
+                ..
+            }),
+            _,
+        ) => paths.clone(),
+        (
+            _,
+            Some(Argument {
+                value: Value::Text(path),
+                ..
+            }),
+        ) => vec![path.clone()],
+        _ => Vec::new(),
+    };
+    let is_done = match line_breaks::of(command) {
+        Some(to) if !rows.is_empty() => {
+            directory::ask(s, rows, to);
             true
         }
         _ => line_breaks::run(s, command).or_else(|| indents::run(s, command, tx))?,

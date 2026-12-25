@@ -99,6 +99,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("plugins", None),
     ("version-control", None),
     ("git", Some("version-control")),
+    ("directories", None),
     ("languages", None),
     ("typescript", Some("languages")),
     ("tools", None),
@@ -150,6 +151,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "plugins" => t!("settings_pages.plugins"),
         "version-control" => t!("settings_pages.version_control"),
         "git" => t!("settings_pages.git"),
+        "directories" => t!("settings_pages.directories"),
         "languages" => t!("settings_pages.languages"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
@@ -180,6 +182,20 @@ const PLACES: &[(&str, &[Group])] = &[
                     "ui.status-bar",
                     "ui.hidden-status-widgets",
                     "ui.navigation-bar",
+                ],
+            ),
+            // The trees of the tool windows, and the one of the project (U7).
+            ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
+            (
+                "project-tree",
+                &[
+                    "project-tree.folders-first",
+                    "project-tree.sort-by-type",
+                    "project-tree.open-files-on-click",
+                    "project-tree.open-directories-on-click",
+                    "project-tree.follow-editor",
+                    "project-tree.file-nesting",
+                    "project-tree.nesting-rules",
                 ],
             ),
         ],
@@ -528,6 +544,17 @@ const PLACES: &[(&str, &[Group])] = &[
     ("plugins", &[("", &["plugins.port-threshold"])]),
     ("git", &[("", &["git.path"])]),
     (
+        "directories",
+        &[(
+            "",
+            &[
+                "search.excluded",
+                "editor.test-directories",
+                "editor.resource-directories",
+            ],
+        )],
+    ),
+    (
         "typescript",
         &[(
             "",
@@ -619,6 +646,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "agents" => t!("settings_groups.agents"),
         "status-bar" => t!("settings_groups.status_bar"),
         "presentation" => t!("settings_groups.presentation"),
+        "tree-views" => t!("settings_groups.tree_views"),
+        "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),

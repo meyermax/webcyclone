@@ -59,6 +59,8 @@ fn is_of(item: &Menu, menu: &Menu) -> bool {
 
 /// The argument with the node or the list item that the menu of a tool window was opened for.
 pub const ELEMENT: &str = "element";
+/// The parameter that gets the ids of all the selected nodes when a person selected several (U10).
+pub const ELEMENTS: &str = "elements";
 
 /// The commands of a [`Registry`]. A clone is the same catalog.
 ///
@@ -227,7 +229,15 @@ pub fn takes_element(command: &Command) -> bool {
     parameters.any(|parameter| parameter.name == ELEMENT && parameter.kind == ValueKind::Text)
 }
 
-/// The arguments with the element of the context, for a command that takes one and was not given one.
+/// Whether a command gets all that is selected in a tool window where several can be: it has the parameter
+/// [`ELEMENTS`] of the kind `texts` (U10, docs/decisions/0189).
+pub fn takes_elements(command: &Command) -> bool {
+    let mut parameters = command.parameters.iter();
+    parameters.any(|parameter| parameter.name == ELEMENTS && parameter.kind == ValueKind::Texts)
+}
+
+/// The arguments with the element of the context, for a command that takes one and was not given one; with all the
+/// selected ones when there are several and the command takes them.
 fn with_element(
     entry: &Entry<Command>,
     mut args: Vec<Argument>,
@@ -239,6 +249,9 @@ fn with_element(
         && takes_element(&entry.value)
     {
         args.push(Argument::new(ELEMENT, element));
+        if takes_elements(&entry.value) && !context.elements().is_empty() {
+            args.push(Argument::new(ELEMENTS, context.elements().to_vec()));
+        }
     }
     args
 }

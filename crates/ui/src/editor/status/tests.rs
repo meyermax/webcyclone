@@ -3,10 +3,12 @@
 use std::fs;
 
 use rune::Runtime;
-use webcyclone_core::api::{commands::Argument, documents::Documents as _};
+use webcyclone_core::{
+    ELEMENT, ELEMENTS,
+    api::{commands::Argument, documents::Documents as _},
+};
 
 use super::{
-    ELEMENT,
     directory::{CHANGE, CLOSE, of_the_tab},
     indents::{CONFIGURE, From, OPEN, TOGGLE_DETECTION, TOGGLE_EDITORCONFIG},
     line_breaks::{CHOOSE, CR, CRLF, LF},
@@ -232,6 +234,25 @@ fn u39_ui82_the_line_breaks_of_a_directory_change_after_a_question() {
     press_keys(&mut rt, "escape");
     settle(&mut rt, 30);
     assert!(rt.state.editor.parts.status.directory.said().is_none());
+    // Of several rows each file counts once.
+    let rows = ["src/in", "src/in/b.txt", "src/lf.txt"].map(str::to_owned);
+    let rows = vec![
+        Argument::new(ELEMENT, "src/in"),
+        Argument::new(ELEMENTS, Vec::from(rows)),
+    ];
+    runs(&mut rt, CRLF, rows);
+    wait_until(&mut rt, "the card", |s| {
+        s.editor.parts.status.directory.said().is_some()
+    });
+    settle(&mut rt, 30);
+    let (_, detail) = rt.state.editor.parts.status.directory.said().unwrap();
+    assert_eq!(
+        detail,
+        "2 files of 3 selected items change on the disk. Undo does not take it back."
+    );
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 30);
+    assert_eq!(on_disk(&project, "src/lf.txt"), "a\n");
     // One file is asked for by its name: no question.
     runs(&mut rt, LF, vec![Argument::new(ELEMENT, "other.txt")]);
     wait_until(&mut rt, "the file", |_| {

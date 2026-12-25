@@ -11,7 +11,7 @@ use super::{
     shows::{Shows, Switch},
     tree::Key,
 };
-use crate::find_in_files::within;
+use crate::find_in_files::within::Tests;
 
 /// The directories with a `package.json` around a file, the innermost first; the one of the whole project is empty.
 pub type Modules = Vec<String>;
@@ -38,10 +38,16 @@ fn directory(id: &str, label: &str) -> Key {
 }
 
 /// The groups of a place in the file `path`. `modules`, `fact`: as far as they are known already.
-pub fn keys(shows: Shows, path: &str, modules: Option<&Modules>, fact: Option<&Fact>) -> Vec<Key> {
+pub fn keys(
+    shows: Shows,
+    tests: &Tests,
+    path: &str,
+    modules: Option<&Modules>,
+    fact: Option<&Fact>,
+) -> Vec<Key> {
     let mut keys = Vec::new();
     if shows.has(Switch::Tests) {
-        let is_of_tests = within::is_of_tests(path);
+        let is_of_tests = tests.have(path);
         keys.push(Key {
             id: format!("tests:{}", u8::from(is_of_tests)),
             label: match is_of_tests {
@@ -125,8 +131,21 @@ mod tests {
                 icon: None,
             }],
         };
-        let keys = keys(shows, path, Some(&modules), Some(&fact)).into_iter();
+        let keys = keys(shows, &Tests::default(), path, Some(&modules), Some(&fact)).into_iter();
         keys.map(|key| key.label).collect()
+    }
+
+    /// U36: a file of a directory that is marked as one of tests is among the tests.
+    #[test]
+    fn u36_the_files_of_a_marked_directory_are_tests() {
+        let shows = Shows::default().with(Switch::Tests, true);
+        let first = |tests: &Tests| {
+            keys(shows, tests, "checks/a.ts", None, None)
+                .remove(0)
+                .label
+        };
+        assert_eq!(first(&Tests::default()), "Production");
+        assert_eq!(first(&Tests::with(&["/checks/".to_owned()])), "Tests");
     }
 
     /// N32: each switch adds its level; the path of a file is said from the group it is in.

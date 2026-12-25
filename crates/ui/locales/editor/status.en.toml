@@ -33,6 +33,8 @@ enable_detection = "Enable Indent Detection"
 asks = "Change the line breaks to %{to}?"
 one = "1 file of %{name} changes on the disk. Undo does not take it back."
 many = "%{count} files of %{name} change on the disk. Undo does not take it back."
+# Instead of the name of a directory.
+selected = "%{count} selected items"
 nothing = "Nothing to change"
 all_have_them = "Every text of %{name} has %{to} already, or only one line."
 failed = "These files were not changed"

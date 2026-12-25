@@ -369,7 +369,7 @@ pub(in crate::editor) fn open_page(s: &mut State, at: usize, tx: &mut Tx) -> boo
 }
 
 /// A person opens a page.
-pub(super) fn open_address(s: &mut State, page: &str, tx: &mut Tx) {
+pub(in crate::editor) fn open_address(s: &mut State, page: &str, tx: &mut Tx) {
     let failed = |s: &mut State, error: OpenUrlError| {
         let said = t!("editor.code_view.link.not_opened", error = error);
         tools::say(&mut s.editor, said.into_owned());

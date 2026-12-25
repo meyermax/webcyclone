@@ -182,6 +182,22 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         }
         "editor.keep-spaces-at-caret" => t!("settings_names.editor_keep_spaces_at_caret"),
         "editor.final-newline" => t!("settings_names.editor_final_newline"),
+        "editor.tree-guides" => t!("settings_names.editor_tree_guides"),
+        "editor.tree-compact" => t!("settings_names.editor_tree_compact"),
+        "project-tree.folders-first" => t!("settings_names.project_tree_folders_first"),
+        "project-tree.sort-by-type" => t!("settings_names.project_tree_sort_by_type"),
+        "project-tree.open-files-on-click" => {
+            t!("settings_names.project_tree_open_files_on_click")
+        }
+        "project-tree.open-directories-on-click" => {
+            t!("settings_names.project_tree_open_directories_on_click")
+        }
+        "project-tree.follow-editor" => t!("settings_names.project_tree_follow_editor"),
+        "project-tree.file-nesting" => t!("settings_names.project_tree_file_nesting"),
+        "project-tree.nesting-rules" => t!("settings_names.project_tree_nesting_rules"),
+        "search.excluded" => t!("settings_names.search_excluded"),
+        "editor.test-directories" => t!("settings_names.editor_test_directories"),
+        "editor.resource-directories" => t!("settings_names.editor_resource_directories"),
         "editor.hierarchy-scope" => t!("settings_names.editor_hierarchy_scope"),
         "editor.hierarchy-sort-alphabetically" => {
             t!("settings_names.editor_hierarchy_sort_alphabetically")
@@ -248,6 +264,8 @@ const CLEAR: &[&str] = &[
     "navigation.structure-sort-alphabetically",
     "navigation.structure-fields",
     "navigation.file-structure-sort-alphabetically",
+    "project-tree.folders-first",
+    "project-tree.follow-editor",
 ];
 
 pub fn is_clear(key: &str) -> bool {

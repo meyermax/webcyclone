@@ -295,8 +295,11 @@ cancel = "Cancel"
 [editor.delete]
 file_title = "Delete the file “%{name}”?"
 directory_title = "Delete the directory “%{name}”?"
+several_title = "Delete %{count} files and directories?"
 file_detail = "It goes to the Trash."
 directory_detail = "It goes to the Trash with all that it has."
+several_detail = "To the Trash, the directories with all that they have: %{names}."
+more = "and %{count} more"
 unsaved_one = "The changes that are not saved in its open file are lost."
 unsaved_many = "The changes that are not saved in %{count} of its open files are lost."
 delete = "Delete"
@@ -428,6 +431,8 @@ library_root = "library root"
 hide = "Hide"
 # The button “⋮” before it, which opens the menu of the window (docs/decisions/0194).
 options = "Options"
+# Of a file with errors, or of a directory with such a file, for whoever does not see the line under its name (U37).
+has_errors = "has errors"
 # After the name of a file or a directory that Cut took and Paste has not moved yet (UI-23).
 cut = "cut"
 

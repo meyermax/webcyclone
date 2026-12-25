@@ -1,14 +1,14 @@
-//! The line breaks of the files of a directory (U39, UI-82): the command of a row of the tree of the project. The files
+//! The line breaks of the files of a directory (U39, UI-82): the command of the selected rows of the tree of the project. The files
 //! are read in the background; the person is told how many of them change and says Change, as Undo does not take it back.
 //! A file with a tab changes in its tab, the others on the disk, each only if it is still the one that was read.
 
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 use async_channel::{Receiver, Sender};
 use rune::{El, Tx, TxHandler};
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, LocalProject, ProjectPaths, Statuses,
+    Calls, LocalProject, ProjectPaths,
     api::project::{ChangeKind, FileChange, ProjectEvent},
     documents::{
         disk,
@@ -73,7 +73,7 @@ enum Card {
 
 /// The files that change.
 struct Wanted {
-    /// Of the directory, for the person.
+    /// Of the directory, for the person; how many rows there are when they are several.
     name: String,
     to: LineBreak,
     files: Vec<String>,
@@ -87,8 +87,8 @@ enum Came {
     Written(Vec<String>),
 }
 
-/// The command on a row of the tree: finds the files whose line breaks are other ones.
-pub(super) fn ask(s: &mut State, path: String, to: LineBreak) {
+/// The command on rows of the tree: finds the files in them whose line breaks are other ones.
+pub(super) fn ask(s: &mut State, rows: Vec<String>, to: LineBreak) {
     let (Some(project), Some(link)) = (&s.project, &s.editor.link) else {
         return;
     };
@@ -98,18 +98,25 @@ pub(super) fn ask(s: &mut State, path: String, to: LineBreak) {
     let window = &mut s.editor.parts.status.directory;
     window.asked += 1;
     let (asked, send) = (window.asked, window.came.0.clone());
-    let name = match path.rsplit('/').next() {
-        Some(name) if !name.is_empty() => name.to_owned(),
-        _ => crate::projects::titles::name_of(&root),
+    let name = match rows.as_slice() {
+        [row] if row.is_empty() => crate::projects::titles::name_of(&root),
+        [row] => row.rsplit('/').next().unwrap_or(row).to_owned(),
+        several => t!("editor.status.directory.selected", count = several.len()).into_owned(),
     };
     let local = LocalProject::new(&root, runtime.clone());
     runtime.spawn(Box::pin(async move {
-        let is_one = paths.absolute(&path).is_ok_and(|path| path.is_file());
-        let files = match (is_one, local) {
-            (true, _) => vec![path],
-            (false, Ok(local)) => files(&local, statuses, path).await,
-            (false, Err(_)) => Vec::new(),
-        };
+        let is_file = |row: &String| paths.absolute(row).is_ok_and(|path| path.is_file());
+        let (mut files, directories): (Vec<String>, Vec<String>) =
+            rows.into_iter().partition(is_file);
+        let is_one = files.len() == 1 && directories.is_empty();
+        if let Ok(local) = local {
+            for directory in directories {
+                files.extend(files_of(&local, statuses.clone(), directory).await);
+            }
+        }
+        // A row may be in another one.
+        files.sort();
+        files.dedup();
         let changes = |file: &String| {
             let file = paths.absolute(file).ok();
             file.and_then(|file| other_bytes(&file, to)).is_some()
@@ -125,12 +132,6 @@ pub(super) fn ask(s: &mut State, path: String, to: LineBreak) {
             bell.ring();
         }
     }));
-}
-
-async fn files(project: &LocalProject, statuses: Arc<Statuses>, directory: String) -> Vec<String> {
-    let mut files = files_of(project, statuses, directory).await;
-    files.sort();
-    files
 }
 
 /// The bytes a file has and the ones it gets; `None` when it stays: it is no text, has one line or has the line breaks.

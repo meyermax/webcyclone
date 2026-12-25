@@ -17,6 +17,8 @@ use webcyclone_view_api::Look;
 pub(crate) enum Outside {
     /// A directory that version control ignores, or what is in one.
     Ignored,
+    /// What the person leaves out of the search (U36).
+    Excluded,
     /// What is in a library: below a directory `node_modules`.
     Library,
     /// A directory `node_modules`: it says so after its name, as the reference does.

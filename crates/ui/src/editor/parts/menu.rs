@@ -1,10 +1,10 @@
-//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177). What they are is in
+//! The menu of the right button in the text, Copy Path/Reference… (E9, E19, docs/decisions/0177), Open In (U35, 0189), Mark Directory As (U36). What they are is in
 //! `crate::editor::menu`.
 
 use rune::{PointerPress, Tx};
 
 use super::Part;
-use crate::{editor::menu, window::State};
+use crate::{editor::menu, tool_windows, window::State};
 
 /// What the part keeps for the window.
 #[derive(Default)]
@@ -23,7 +23,12 @@ pub(super) const PART: Part = Part {
     name: "menu",
     strings: include_str!("../../../locales/editor/menu.en.toml"),
     contributions: menu::items::contributions,
-    run: |s, command, _, tx| menu::copy::run(s, command, tx),
+    run: |s, command, args, tx| {
+        menu::copy::run(s, command, tx)
+            .or_else(|| menu::open_in::run(s, command, args, tx))
+            .or_else(|| menu::marks::run(s, command, args))
+            .or_else(|| tool_windows::run_for_the_rows(s, command, tx).then_some(Ok(())))
+    },
     key: menu::view::key,
     poll: menu::copy::poll,
     came_to_the_front: |editor, _| editor.parts.menu.open = None,
