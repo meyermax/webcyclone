@@ -142,7 +142,7 @@ impl Commit {
     }
 
     /// Another message in the field.
-    pub fn put_message(&self, message: String) {
+    pub fn replace_message(&self, message: String) {
         let mut state = self.lock();
         state.message = message;
         state.message_caret = None;
@@ -221,7 +221,7 @@ impl Git {
                     self.remember_message(&typed);
                 }
                 self.commit
-                    .put_message(text(args, TEXT).unwrap_or_default());
+                    .replace_message(text(args, TEXT).unwrap_or_default());
                 self.commit.ask_for_the_message();
                 self.host.tool_windows.show(WINDOW.into(), true)
             }

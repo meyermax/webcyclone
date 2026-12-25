@@ -93,13 +93,13 @@ fn g39_gt43_the_remarks_under_the_message() {
         Some(words_of(&window.rt, &block))
     };
     assert_eq!(said(&window), None, "it only begins");
-    commit.put_message(long.trim_end().to_owned() + "s");
+    commit.replace_message(long.trim_end().to_owned() + "s");
     window.settle();
     let subject = "The subject has 100 characters, more than 72".to_owned();
     assert_eq!(said(&window), Some(vec![subject]));
     assert!(found(&window.rt, REFORMAT).is_none());
 
-    commit.put_message(format!("Fix it\n{long}\nfine\n{long}"));
+    commit.replace_message(format!("Fix it\n{long}\nfine\n{long}"));
     window.settle();
     let form = [
         "There is no empty line after the subject",

@@ -212,7 +212,7 @@ impl Commit {
         let message = self.lock().message.clone();
         let made = reformatted(&message, limits);
         if made != message {
-            self.put_message(made);
+            self.replace_message(made);
         }
     }
 }
