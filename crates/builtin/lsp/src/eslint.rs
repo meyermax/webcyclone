@@ -35,7 +35,7 @@ pub(crate) const TASK: &str = "lsp.inspection";
 pub(crate) const PROCESS: &str = "lsp.eslint-run";
 
 const PACKAGE: &str = "node_modules/eslint/package.json";
-pub(crate) const SOURCE: &str = "eslint";
+const SOURCE: &str = "eslint";
 /// How long the files stay unchanged before the ones that were saved are looked at again, in milliseconds.
 const PAUSE: u32 = 1_000;
 /// The longest run, in milliseconds.
@@ -72,6 +72,8 @@ pub(crate) struct Inspection {
 pub(crate) struct Problem {
     pub(crate) of: Diagnostic,
     fix: Option<Fix>,
+    /// The checker corrects it with the whole file only.
+    fixed_with_the_file: bool,
     suggestions: Vec<(String, Fix)>,
 }
 
@@ -80,12 +82,13 @@ impl Problem {
         Self {
             of,
             fix: None,
+            fixed_with_the_file: false,
             suggestions: Vec::new(),
         }
     }
 
-    pub(crate) fn has_a_fix(&self) -> bool {
-        self.fix.is_some()
+    pub(crate) fn is_fixable(&self) -> bool {
+        self.fix.is_some() || self.fixed_with_the_file
     }
 
     pub(crate) fn is_at(&self, at: Range) -> bool {
@@ -440,6 +443,7 @@ impl Lsp {
     /// The fixes of ESLint for a place: each is an edit of the text it read, which is the one of the document.
     pub(crate) fn fixes_at(&self, path: &str, at: Range) -> Vec<CodeAction> {
         let state = self.state();
+        let checker = state.live.checker_of(path);
         let problems = state.inspection.of(path).iter().enumerate();
         let mut actions = Vec::new();
         for (number, problem) in problems.filter(|(_, problem)| problem.is_at(at)) {
@@ -450,14 +454,14 @@ impl Lsp {
                 data,
             };
             let rule = problem.of.code.as_deref().unwrap_or_default();
-            if problem.has_a_fix() {
-                let title = format!("ESLint: fix '{rule}'");
+            if problem.fix.is_some() {
+                let title = format!("{checker}: fix '{rule}'");
                 actions.push(action(title, true, number.to_string()));
             }
             let suggestions = problem.suggestions.iter().enumerate();
             actions.extend(suggestions.map(|(which, (title, _))| {
                 action(
-                    format!("ESLint: {title}"),
+                    format!("{checker}: {title}"),
                     false,
                     format!("{number}.{which}"),
                 )
@@ -581,13 +585,15 @@ fn read(output: &[u8], root: &str) -> Option<BTreeMap<String, Vec<Problem>>> {
             continue;
         };
         let messages = file["messages"].as_array().into_iter().flatten();
-        let problems: Vec<Problem> = messages.filter_map(problem).collect();
+        let problems = messages.filter_map(|message| problem(message, SOURCE));
+        let problems: Vec<Problem> = problems.collect();
         found.insert(path.to_owned(), problems);
     }
     Some(found)
 }
 
-pub(crate) fn problem(message: &Value) -> Option<Problem> {
+/// A message in the form of ESLint, which the script gives the ones of the other checkers too. `source`: whose it is.
+pub(crate) fn problem(message: &Value, source: &str) -> Option<Problem> {
     let rule = message["ruleId"].as_str();
     let line = message["line"].as_u64();
     // «File ignored because …» has no rule and no place: it is about the question and not about the file.
@@ -605,6 +611,7 @@ pub(crate) fn problem(message: &Value) -> Option<Problem> {
         suggestions.filter_map(|it| Some((it["desc"].as_str()?.to_owned(), fix_in(&it["fix"])?)));
     Some(Problem {
         fix: fix_in(&message["fix"]),
+        fixed_with_the_file: message["fixable"] == true,
         suggestions: suggestions.collect(),
         of: Diagnostic {
             range: Range::new(start, end.unwrap_or(start)),
@@ -614,7 +621,7 @@ pub(crate) fn problem(message: &Value) -> Option<Problem> {
             },
             message: message["message"].as_str()?.to_owned(),
             code: rule.map(str::to_owned),
-            source: Some(SOURCE.into()),
+            source: Some(source.into()),
             tags: Vec::new(),
             related: Vec::new(),
         },
@@ -673,7 +680,7 @@ mod tests {
         assert_eq!(of_a[1].fix, None);
         let offered = r#"{"ruleId": "eqeqeq", "severity": 2, "message": "Use ===.", "line": 1, "column": 1, "suggestions": [
             {"desc": "Use '===' instead of '=='.", "fix": {"range": [2, 4], "text": "==="}}, {"desc": "no fix"}]}"#;
-        let offered = problem(&serde_json::from_str(offered).unwrap()).unwrap();
+        let offered = problem(&serde_json::from_str(offered).unwrap(), SOURCE).unwrap();
         assert_eq!(offered.suggestions.len(), 1);
         assert_eq!(offered.suggestions[0].0, "Use '===' instead of '=='.");
         assert_eq!(read(b"Oops!", "/work/app"), None);

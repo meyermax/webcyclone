@@ -541,7 +541,7 @@ impl LanguageHandler for Lsp {
         Box::pin(async move {
             if self.is_eslint(&provider) {
                 if kind == Some(CodeActionKind::Source) {
-                    return Ok(self.fixes_of_the_file(&document.path).into_iter().collect());
+                    return Ok(self.fixes_of_the_file(&document).into_iter().collect());
                 }
                 let mut fixes = self.fixes_at(&document.path, range);
                 fixes.retain(|fix| kind.is_none_or(|kind| kind == fix.kind));

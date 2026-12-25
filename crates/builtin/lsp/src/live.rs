@@ -1,7 +1,8 @@
 //! ESLint of the project while a person types (L6, LG-090, LG-091, LG-093, NV-110, docs/decisions/0209): every open document
 //! is looked at after a pause by the [`crate::service`], with the package and the configuration that are the nearest to
 //! its file. What it finds goes where the problems of an inspection go ([`crate::eslint`]), for the text of its version.
-//! A project without ESLint, or without a configuration of it, has none: nobody is told of it.
+//! A project without ESLint, or without a configuration of it, has none: nobody is told of it. Stylelint looks at the
+//! style sheets the same way, and where there is no ESLint, the linters of the time before it (L46, [`Tool`]).
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -12,7 +13,7 @@ use std::{
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     diagnostics::{Diagnostic, Severity},
-    documents::{Document, DocumentEdits},
+    documents::{Document, DocumentEdits, DocumentEvent},
     errors::ApiError,
     languages::{CodeAction, CodeActionKind},
     project::FileChange,
@@ -21,10 +22,10 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    LANGUAGES, Lsp,
-    eslint::{self, Problem, SOURCE},
+    Lsp,
+    checkers::{Tool, is_of_styles},
+    eslint::{self, Problem},
     prettier,
-    services::Name,
 };
 
 pub(crate) const TASK: &str = "lsp.eslint-live";
@@ -38,23 +39,32 @@ pub const PACKAGE: &str = "lsp.eslint-package";
 pub const CONFIG: &str = "lsp.eslint-config";
 pub const FILES: &str = "lsp.eslint-files";
 pub const SEVERITY: &str = "lsp.eslint-severity";
+pub const STYLELINT: &str = "lsp.stylelint";
+pub const STYLELINT_PACKAGE: &str = "lsp.stylelint-package";
+pub const STYLELINT_CONFIG: &str = "lsp.stylelint-config";
+pub const STYLELINT_FILES: &str = "lsp.stylelint-files";
+/// Standard, TSLint and JSHint, of a project without ESLint.
+pub const OLD_LINTERS: &str = "lsp.old-linters";
 pub const OF_THE_RULE: &str = "rule";
 pub const ALWAYS_WARNING: &str = "warning";
 
 /// How long nothing is typed before ESLint is asked, in milliseconds.
 const PAUSE: u32 = 350;
 /// The files whose change is another configuration.
-const CONFIGURATIONS: [&str; 5] = [
+const CONFIGURATIONS: [&str; 9] = [
     "eslint.config.",
     ".eslintrc",
     ".eslintignore",
     ".prettier",
     "prettier.config.",
+    ".stylelint",
+    "stylelint.config.",
+    "tslint.json",
+    ".jshint",
 ];
 
 /// The data of the actions that are not about one problem.
 const WHOLE_FILE: &str = "file";
-const FIX_THE_FILE: &str = "ESLint: Fix current file";
 const ABOUT: &str = "about:";
 
 #[derive(Default)]
@@ -67,8 +77,18 @@ pub(crate) struct Live {
     is_running: bool,
     /// The version of the text that the problems of a document are of.
     pub(crate) versions: BTreeMap<String, u32>,
+    /// Who found them.
+    tools: BTreeMap<String, Tool>,
     /// Where a rule is described, by its name.
     urls: HashMap<String, String>,
+}
+
+impl Live {
+    /// Whose problems a document has: of an inspection they are the ones of ESLint.
+    pub(crate) fn checker_of(&self, path: &str) -> &'static str {
+        let tool = self.tools.get(path).copied();
+        tool.unwrap_or(Tool::Eslint).title()
+    }
 }
 
 impl Lsp {
@@ -82,9 +102,22 @@ impl Lsp {
     }
 
     fn is_live(&self) -> bool {
-        self.described().is_none()
-            && self.text_setting(ESLINT).as_deref() != Some(OFF)
-            && self.host.project.is_trusted()
+        self.described().is_none() && self.host.project.is_trusted()
+    }
+
+    /// The checkers that may look at a file, the first one first.
+    fn checkers_of(&self, path: &str, language: &str) -> Vec<Tool> {
+        // The declarations of others have no style of the project.
+        if !self.is_live() || path.contains("node_modules/") {
+            return Vec::new();
+        }
+        let is_wanted = |tool: &Tool| {
+            let keys = tool.keys();
+            self.text_setting(keys.when).as_deref() != Some(OFF)
+                && keys.files.is_none_or(|files| self.is_among(files, path))
+        };
+        let checkers = Tool::of(language).iter().copied();
+        checkers.filter(is_wanted).collect()
     }
 
     /// Whether ESLint looks at an open document by itself: an inspection says nothing about it then.
@@ -92,7 +125,34 @@ impl Lsp {
         self.state().live.versions.contains_key(path)
     }
 
-    /// A document was opened or changed: ESLint looks at it after a pause.
+    /// Whether an event is of a style sheet: only the checkers look at it, TypeScript does not know it.
+    pub(crate) fn takes(&self, event: &DocumentEvent) -> bool {
+        if self.described().is_some() {
+            return false;
+        }
+        let language = |path: &String| self.host.documents.language_of(path.clone());
+        let (path, language) = match event {
+            DocumentEvent::Opened(document)
+            | DocumentEvent::Saved(document)
+            | DocumentEvent::IndentationChanged(document) => {
+                (&document.path, document.language.clone())
+            }
+            DocumentEvent::Changed(change) => (&change.path, language(&change.path)),
+            DocumentEvent::Closed(path) => (path, language(path)),
+            DocumentEvent::SelectionChanged(_) | DocumentEvent::Lost => return false,
+        };
+        if !is_of_styles(&language) {
+            return false;
+        }
+        match event {
+            DocumentEvent::Opened(_) | DocumentEvent::Changed(_) => self.check_soon([path.clone()]),
+            DocumentEvent::Closed(path) => self.forget_the_check(path),
+            _ => {}
+        }
+        true
+    }
+
+    /// A document was opened or changed: its checker looks at it after a pause.
     pub(crate) fn check_soon(&self, paths: impl IntoIterator<Item = String>) {
         if !self.is_live() {
             return;
@@ -117,19 +177,8 @@ impl Lsp {
     /// Everything that is open is looked at again: the configuration is another one, or the project is trusted now.
     pub(crate) fn check_everything(&self) {
         let open = self.host.documents.open_documents().into_iter();
-        let open = open.filter(|document| LANGUAGES.contains(&document.language.as_str()));
+        let open = open.filter(|document| !Tool::of(&document.language).is_empty());
         self.check_soon(open.map(|document| document.path));
-    }
-
-    /// The person chose another setting of ESLint: what it said before does not count.
-    pub(crate) fn eslint_is_another(&self) {
-        if self.is_live() {
-            return self.check_everything();
-        }
-        let known: Vec<String> = self.state().live.versions.keys().cloned().collect();
-        for path in known {
-            self.forget_the_check(&path);
-        }
     }
 
     /// Files were written, some of them may be a configuration or the package itself.
@@ -148,6 +197,7 @@ impl Lsp {
         let was_there = {
             let live = &mut self.state().live;
             live.wanted.remove(path);
+            live.tools.remove(path);
             live.versions.remove(path).is_some()
         };
         if was_there {
@@ -195,15 +245,20 @@ impl Lsp {
             // It has changed since, and is asked for again.
             return;
         };
-        if !self.is_of_eslint(path) {
-            return self.forget_the_check(path);
+        let mut found = None;
+        for tool in self.checkers_of(path, &document.language) {
+            let answer = self.ask_the_checker(tool, path, &text.text, false).await;
+            let problems = match answer {
+                Ok(Some(answer)) => self.problems_of(tool, &answer),
+                // Neither a package nor a configuration: the project does not use it.
+                Ok(None) => continue,
+                Err(why) => vec![Problem::new(whole(tool, &why))],
+            };
+            found = Some((tool, problems));
+            break;
         }
-        let answer = self.ask_eslint(path, &text.text, false).await;
-        let problems = match self.said(answer) {
-            Ok(Some(answer)) => self.problems_of(&answer),
-            // Neither a package nor a configuration: the project does not use it.
-            Ok(None) => return self.forget_the_check(path),
-            Err(why) => vec![Problem::new(whole(&why))],
+        let Some((tool, problems)) = found else {
+            return self.forget_the_check(path);
         };
         // The person has typed on: the next look says it for the new text.
         let now = self.host.documents.text(path.clone());
@@ -213,33 +268,33 @@ impl Lsp {
         {
             let state = &mut *self.state();
             state.live.versions.insert(path.clone(), document.version);
+            state.live.tools.insert(path.clone(), tool);
             state.inspection.put(path, problems.clone());
         }
         self.publish_problems(path, Some(document.version), &problems);
     }
 
-    fn is_of_eslint(&self, path: &str) -> bool {
-        // The declarations of others have no style of the project.
-        !path.contains("node_modules/") && self.is_among(FILES, path)
-    }
-
-    async fn ask_eslint(&self, path: &str, text: &str, fixes: bool) -> Result<Value, ApiError> {
-        let Some(package) = self.package("eslint", path, PACKAGE).await else {
-            return Ok(json!({"code": "no-package"}));
+    /// `None`: the project has no such checker, or no configuration of it.
+    async fn ask_the_checker(
+        &self,
+        tool: Tool,
+        path: &str,
+        text: &str,
+        fixes: bool,
+    ) -> Result<Option<Value>, String> {
+        let keys = tool.keys();
+        let Some(package) = self.package(tool.package(), path, keys.package).await else {
+            return Ok(None);
         };
-        let config = match self.text_setting(CONFIG) {
+        let config = match keys.config.and_then(|key| self.text_setting(key)) {
             Some(config) => Some(self.absolute(&config).await),
             None => None,
         };
-        self.ask_the_service(json!({
-            "tool": "eslint", "file": self.absolute(path).await, "text": text, "fix": fixes,
+        let answer = self.ask_the_service(json!({
+            "tool": tool.package(), "file": self.absolute(path).await, "text": text, "fix": fixes,
             "package": package, "config": config,
-        }))
-        .await
-    }
-
-    /// `None`: the project has no ESLint, or no configuration of it.
-    fn said(&self, answer: Result<Value, ApiError>) -> Result<Option<Value>, String> {
+        }));
+        let answer = answer.await;
         let said = match answer {
             Err(error) => Err(error.message),
             Ok(answer) => match (answer["code"].as_str(), answer["error"].as_str()) {
@@ -249,21 +304,22 @@ impl Lsp {
             },
         };
         match &said {
-            Ok(Some(answer)) => self.heard_of(Name::Eslint, Ok(answer)),
+            Ok(Some(answer)) => self.heard_of(tool, Ok(answer)),
             Ok(None) => {}
-            Err(why) => self.heard_of(Name::Eslint, Err(why.as_str())),
+            Err(why) => self.heard_of(tool, Err(why.as_str())),
         }
         said
     }
 
-    fn problems_of(&self, answer: &Value) -> Vec<Problem> {
+    fn problems_of(&self, tool: Tool, answer: &Value) -> Vec<Problem> {
         let urls = answer["urls"].as_object().into_iter().flatten();
         let urls = urls.filter_map(|(rule, url)| Some((rule.clone(), url.as_str()?.to_owned())));
         self.state().live.urls.extend(urls);
         let is_weak = self.text_setting(SEVERITY).as_deref() == Some(ALWAYS_WARNING);
         let messages = answer["messages"].as_array().into_iter().flatten();
-        let mut problems: Vec<Problem> = messages.filter_map(eslint::problem).collect();
-        if is_weak {
+        let problems = messages.filter_map(|message| eslint::problem(message, tool.package()));
+        let mut problems: Vec<Problem> = problems.collect();
+        if is_weak && tool == Tool::Eslint {
             for problem in &mut problems {
                 problem.of.severity = Severity::Warning;
             }
@@ -272,9 +328,10 @@ impl Lsp {
     }
 
     /// What a save does with a file (L7, LG-092): its fixes, also of a text that ESLint has not looked at yet.
-    pub(crate) fn fixes_of_the_file(&self, path: &str) -> Option<CodeAction> {
-        (self.is_live() && self.is_of_eslint(path)).then(|| CodeAction {
-            title: FIX_THE_FILE.into(),
+    pub(crate) fn fixes_of_the_file(&self, document: &Document) -> Option<CodeAction> {
+        let checkers = self.checkers_of(&document.path, &document.language);
+        checkers.first().map(|tool| CodeAction {
+            title: fix_the_file(*tool),
             kind: CodeActionKind::Source,
             preferred: true,
             data: WHOLE_FILE.into(),
@@ -284,9 +341,9 @@ impl Lsp {
     /// What is done with the whole file and with the rules at a place, besides the fixes of the problems.
     pub(crate) fn actions_about(&self, path: &str, at: Range) -> Vec<CodeAction> {
         let state = self.state();
-        if !state.live.versions.contains_key(path) {
+        let Some(tool) = state.live.tools.get(path).copied() else {
             return Vec::new();
-        }
+        };
         let problems = state.inspection.of(path);
         let action = |title: String, kind: CodeActionKind, data: String| CodeAction {
             title,
@@ -295,9 +352,9 @@ impl Lsp {
             data,
         };
         let mut actions = Vec::new();
-        if problems.iter().any(Problem::has_a_fix) {
+        if problems.iter().any(Problem::is_fixable) {
             actions.push(action(
-                FIX_THE_FILE.into(),
+                fix_the_file(tool),
                 CodeActionKind::Source,
                 WHOLE_FILE.into(),
             ));
@@ -309,7 +366,7 @@ impl Lsp {
             .filter(|rule| state.live.urls.contains_key(*rule))
         {
             actions.push(action(
-                format!("ESLint: Show the description of '{rule}'"),
+                format!("{}: Show the description of '{rule}'", tool.title()),
                 CodeActionKind::QuickFix,
                 format!("{ABOUT}{rule}"),
             ));
@@ -347,10 +404,18 @@ impl Lsp {
         let text = self.host.documents.text(path.clone());
         let text = text.filter(|text| text.version == document.version);
         let text = text.ok_or_else(|| self.stale(path))?.text;
-        let answer = self.ask_eslint(path, &text, true).await?;
-        let answer = self
-            .said(Ok(answer))
-            .map_err(|why| eslint::not_inspected(why, "ESLint that fixes the file"))?;
+        let mut answer = None;
+        for tool in self.checkers_of(path, &document.language) {
+            let said = self.ask_the_checker(tool, path, &text, true).await;
+            let said = said.map_err(|why| {
+                let why = format!("{}: {why}", tool.title());
+                eslint::not_inspected(why, "a checker that corrects the file")
+            })?;
+            if said.is_some() {
+                answer = said;
+                break;
+            }
+        }
         let fixed = answer.as_ref().and_then(|answer| answer["output"].as_str());
         let edits = fixed.map(|fixed| prettier::edits(&text, fixed));
         Ok(vec![DocumentEdits {
@@ -361,15 +426,19 @@ impl Lsp {
     }
 }
 
-/// A failure of ESLint itself, such as over its configuration, stands at the start of the file.
-fn whole(why: &str) -> Diagnostic {
+fn fix_the_file(tool: Tool) -> String {
+    format!("{}: Fix current file", tool.title())
+}
+
+/// A failure of a checker itself, such as over its configuration, stands at the start of the file.
+fn whole(tool: Tool, why: &str) -> Diagnostic {
     let first = why.lines().next().unwrap_or_default();
     Diagnostic {
         range: Range::at(Position::new(0, 0)),
         severity: Severity::Warning,
-        message: format!("ESLint failed: {first}"),
+        message: format!("{} failed: {first}", tool.title()),
         code: None,
-        source: Some(SOURCE.into()),
+        source: Some(tool.package().into()),
         tags: Vec::new(),
         related: Vec::new(),
     }

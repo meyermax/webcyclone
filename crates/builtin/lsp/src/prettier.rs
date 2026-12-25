@@ -12,7 +12,7 @@ use webcyclone_plugin_api::{
     values::Value as SettingValue,
 };
 
-use crate::{Lsp, PRETTIER_ASKED, services::Name};
+use crate::{Lsp, PRETTIER_ASKED, checkers::Tool};
 
 /// The setting: the program `node` for the programs of the project; empty means the one of `PATH`.
 pub(crate) const NODE: &str = "lsp.node";
@@ -82,12 +82,12 @@ impl Lsp {
             "range": part.map(|part| units(&text, part)),
         });
         let answer = self.ask_the_service(question).await.inspect_err(|error| {
-            self.heard_of(Name::Prettier, Err(error.message.as_str()));
+            self.heard_of(Tool::Prettier, Err(error.message.as_str()));
         })?;
         let refused = answer["error"].as_str();
         // A mistake in the file is not a trouble of Prettier.
         let trouble = refused.filter(|_| answer["code"] != "syntax");
-        self.heard_of(Name::Prettier, trouble.map_or(Ok(&answer), Err));
+        self.heard_of(Tool::Prettier, trouble.map_or(Ok(&answer), Err));
         if let Some(why) = refused {
             let lines: Vec<&str> = why.lines().take(ERROR_LINES).collect();
             return Err(failed(path, &lines.join("\n")));

@@ -208,6 +208,53 @@ fn l6_lg090_the_open_files_have_the_problems_of_eslint() {
     assert_eq!(played.host.processes.started().len(), 1);
 }
 
+/// L46, LG-100, LG-102, NV-114: Stylelint looks at the style sheets, and in a project without ESLint the older linters look at
+/// the code; the first one that has a configuration is the one that checks.
+#[test]
+fn l46_the_other_linters() {
+    let played = Played::new(|question| {
+        let found = |rule: &str| {
+            json!({"version": "1.0.0", "urls": {}, "messages": [
+                {"ruleId": rule, "severity": 1, "message": "No.", "line": 1, "column": 1, "fixable": true}
+            ]})
+        };
+        match (question["tool"].as_str().unwrap(), question["fix"] == true) {
+            ("stylelint", false) => found("color-hex-length"),
+            ("stylelint", true) => json!({"messages": [], "output": "a {}\n", "version": "1.0.0"}),
+            ("jshint", _) => found("W117"),
+            _ => json!({"error": "no configuration", "code": "no-config"}),
+        }
+    });
+    for package in ["stylelint", "standard", "jshint", "tslint"] {
+        let package = format!("node_modules/{package}/package.json");
+        played.host.documents.add_file(&package, "{}");
+    }
+    played.host.trust.set(true);
+    let css = "web/a.css";
+    played.host.documents.add_file(css, "a{}\n");
+    played.host.documents.add_file("web/a.js", "x\n");
+    let document = played.host.documents.open(css);
+    eventually(|| played.problems(css) == ["1:color-hex-length No."]);
+    let actions = played.actions(&document, 0);
+    let titles: Vec<&str> = actions.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(titles, ["Stylelint: Fix current file"]);
+    assert_eq!(played.choose(&document, &actions[0].1), "a {}\n");
+    let asked: Vec<Value> = played.asked();
+    let tools: Vec<&str> = asked.iter().filter_map(|it| it["tool"].as_str()).collect();
+    assert!(tools.iter().all(|tool| *tool == "stylelint"), "{tools:?}");
+    played.host.documents.close(css);
+    eventually(|| played.problems(css).is_empty());
+
+    played.host.documents.open("web/a.js");
+    eventually(|| played.problems("web/a.js") == ["1:W117 No."]);
+    let asked = played.asked().into_iter();
+    let asked = asked.filter(|it| it["file"] == "/project/web/a.js");
+    let tools: Vec<Value> = asked.map(|it| it["tool"].clone()).collect();
+    assert_eq!(tools[..3], ["eslint", "standard", "jshint"]);
+    played.host.settings.set("lsp.old-linters", "off");
+    eventually(|| played.problems("web/a.js").is_empty());
+}
+
 /// L6, LG-091: a problem is corrected, a suggestion of the rule is chosen, everything of the file is corrected at once, the
 /// description of the rule opens in the browser.
 #[test]

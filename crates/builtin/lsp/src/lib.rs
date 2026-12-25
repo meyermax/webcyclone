@@ -47,6 +47,7 @@ use webcyclone_plugin_api::{
     values::{Value as SettingValue, ValueKind},
 };
 
+mod checkers;
 mod conversation;
 mod described;
 mod diagnostics;
@@ -266,6 +267,15 @@ fn choice((value, title): (&str, &str)) -> SettingChoice {
     }
 }
 
+/// Whether a checker of the project runs.
+fn on_or_off() -> Vec<SettingChoice> {
+    let choices = [
+        (live::AUTOMATIC, "choices.eslint.automatic"),
+        (live::OFF, "choices.eslint.off"),
+    ];
+    choices.map(choice).into()
+}
+
 /// A setting that names a program, or a file with code: only a person says it (docs/decisions/0102).
 fn own_program(key: &str, description_key: &str) -> Contribution {
     Setting {
@@ -281,9 +291,14 @@ fn own_program(key: &str, description_key: &str) -> Contribution {
 
 fn contributions() -> Vec<Contribution> {
     let languages = || LANGUAGES.map(str::to_owned).to_vec();
+    // The ones of TypeScript and the style sheets, which have a checker too (L46).
+    let checked = || -> Vec<String> {
+        let all = LANGUAGES.iter().chain(&checkers::STYLES);
+        all.map(|language| (*language).to_owned()).collect()
+    };
     let mut contributions: Vec<Contribution> = vec![
         DocumentListener {
-            languages: languages(),
+            languages: checked(),
             selections: false,
         }
         .into(),
@@ -308,7 +323,7 @@ fn contributions() -> Vec<Contribution> {
         // The problems of an inspection and their fixes.
         LanguageProvider {
             id: eslint::PROVIDER.into(),
-            languages: languages(),
+            languages: checked(),
             features: vec![Feature::CodeActions, Feature::CodeActionPreviews],
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
@@ -339,12 +354,7 @@ fn contributions() -> Vec<Contribution> {
             kind: ValueKind::Text,
             default: SettingValue::Text(live::AUTOMATIC.into()),
             description_key: "settings.eslint".into(),
-            choices: [
-                (live::AUTOMATIC, "choices.eslint.automatic"),
-                (live::OFF, "choices.eslint.off"),
-            ]
-            .map(choice)
-            .into(),
+            choices: on_or_off(),
             // Whether a program of the project runs: only a person says it (docs/decisions/0102, 0209).
             program: true,
         }
@@ -372,6 +382,35 @@ fn contributions() -> Vec<Contribution> {
             .map(choice)
             .into(),
             program: false,
+        }
+        .into(),
+        Setting {
+            key: live::STYLELINT.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::AUTOMATIC.into()),
+            description_key: "settings.stylelint".into(),
+            choices: on_or_off(),
+            program: true,
+        }
+        .into(),
+        own_program(live::STYLELINT_PACKAGE, "settings.stylelint-package"),
+        own_program(live::STYLELINT_CONFIG, "settings.stylelint-config"),
+        Setting {
+            key: live::STYLELINT_FILES.into(),
+            kind: ValueKind::Texts,
+            default: SettingValue::Texts(Vec::new()),
+            description_key: "settings.stylelint-files".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: live::OLD_LINTERS.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(live::AUTOMATIC.into()),
+            description_key: "settings.old-linters".into(),
+            choices: on_or_off(),
+            program: true,
         }
         .into(),
         Setting {
@@ -1061,6 +1100,9 @@ impl State {
 impl DocumentHandler for Lsp {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            if self.takes(&event) {
+                return Ok(());
+            }
             // The types below and above may be other ones now (NAV-8).
             let changed = match &event {
                 DocumentEvent::Opened(document) => Some(document.path.clone()),

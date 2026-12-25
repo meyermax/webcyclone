@@ -1,7 +1,9 @@
 //! The list Language Services over the item of the status bar (L17, LG-006, LG-098, NV-169, NV-189,
-//! docs/decisions/0209): TypeScript, ESLint and Prettier of the file in front with their versions, what is wrong with
-//! them, their restart, their configuration and their page of the settings. A trouble of ESLint or of Prettier shows at
+//! docs/decisions/0209): TypeScript and the checkers and formatters of the file in front with their versions, what is wrong with
+//! them, their restart, their configuration and their page of the settings. A trouble of one of them shows at
 //! the item itself.
+
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 use webcyclone_plugin_api::{
@@ -17,13 +19,15 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    Lsp, RESTART, STATUS, live, prettier, project_errors,
+    Lsp, RESTART, STATUS,
+    checkers::{Keys, Tool},
+    live, prettier, project_errors,
     status::{Shown, shorten},
 };
 
 /// The command and the list have one name.
 pub const SERVICES: &str = "lsp.services";
-/// Starts the process of ESLint and Prettier anew.
+/// Starts the process of the checkers and Prettier anew.
 pub const RESTART_CHECKS: &str = "lsp.restart-checks";
 /// The commands of the core.
 const OPEN_SETTINGS: &str = "ui.open-settings";
@@ -33,8 +37,8 @@ const PATH: &str = "path";
 
 /// What a tool of the project said last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Tool {
-    pub(crate) version: Option<String>,
+struct Said {
+    version: Option<String>,
     /// The file of its configuration, absolute.
     config: Option<String>,
     /// Why it did not answer.
@@ -42,84 +46,38 @@ pub(crate) struct Tool {
 }
 
 #[derive(Default)]
-pub(crate) struct Tools {
-    eslint: Tool,
-    prettier: Tool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Name {
-    Eslint,
-    Prettier,
-}
-
-impl Name {
-    pub(crate) const ALL: [Self; 2] = [Self::Eslint, Self::Prettier];
-
-    pub(crate) fn title(self) -> &'static str {
-        match self {
-            Self::Eslint => "ESLint",
-            Self::Prettier => "Prettier",
-        }
-    }
-
-    /// The name of its package, and of its page in the settings.
-    fn package(self) -> &'static str {
-        match self {
-            Self::Eslint => "eslint",
-            Self::Prettier => "prettier",
-        }
-    }
-
-    /// The settings: whether it runs, and its package.
-    fn settings(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Eslint => (live::ESLINT, live::PACKAGE),
-            Self::Prettier => (prettier::WHEN, prettier::PACKAGE),
-        }
-    }
-}
+pub(crate) struct Tools(BTreeMap<Tool, Said>);
 
 impl Tools {
-    fn of(&mut self, name: Name) -> &mut Tool {
-        match name {
-            Name::Eslint => &mut self.eslint,
-            Name::Prettier => &mut self.prettier,
-        }
-    }
-
     /// The trouble that the item shows.
-    pub(crate) fn trouble(&self) -> Option<(Name, &str)> {
-        let eslint = self.eslint.failed.as_deref().map(|why| (Name::Eslint, why));
-        let of_prettier = || self.prettier.failed.as_deref();
-        eslint.or_else(|| of_prettier().map(|why| (Name::Prettier, why)))
+    pub(crate) fn trouble(&self) -> Option<(Tool, &str)> {
+        let mut said = self.0.iter();
+        said.find_map(|(tool, said)| Some((*tool, said.failed.as_deref()?)))
     }
 
     /// Whether the project uses any of them.
     pub(crate) fn is_any(&self) -> bool {
-        [&self.eslint, &self.prettier]
-            .into_iter()
-            .any(|tool| *tool != Tool::default())
+        !self.0.is_empty()
     }
 }
 
 impl Lsp {
     /// Remembers an answer of the service, or why there is none.
-    pub(crate) fn heard_of(&self, name: Name, answer: Result<&Value, &str>) {
+    pub(crate) fn heard_of(&self, tool: Tool, answer: Result<&Value, &str>) {
         let is_other = {
             let mut state = self.state();
             let before = (state.tools.is_any(), state.tools.trouble().map(owned));
-            let tool = state.tools.of(name);
+            let said = state.tools.0.entry(tool).or_default();
             match answer {
                 Ok(answer) => {
                     let text = |key: &str| answer[key].as_str().map(str::to_owned);
-                    *tool = Tool {
-                        version: text("version").or_else(|| tool.version.take()),
+                    *said = Said {
+                        version: text("version").or_else(|| said.version.take()),
                         config: text("config"),
                         failed: None,
                     };
                 }
-                Err(why) => tool.failed = Some(why.to_owned()),
+                Err(why) => said.failed = Some(why.to_owned()),
             }
             before != (state.tools.is_any(), state.tools.trouble().map(owned))
         };
@@ -146,8 +104,8 @@ impl Lsp {
         let mut items = self.typescript();
         let active = self.host.documents.active();
         let path = active.map(|active| active.path).unwrap_or_default();
-        for name in Name::ALL {
-            items.extend(self.tool(name, &path).await);
+        for tool in Tool::ALL {
+            items.extend(self.items_of(tool, &path).await);
         }
         items
     }
@@ -178,28 +136,27 @@ impl Lsp {
         ]
     }
 
-    /// Nothing about a tool that the project does not have.
-    async fn tool(&self, name: Name, path: &str) -> Vec<PickItem> {
-        let (when, own) = name.settings();
-        let is_off = self.text_setting(when).as_deref() == Some(live::OFF);
-        let package = self.package(name.package(), path, own).await;
-        let tool = self.state().tools.of(name).clone();
-        let Some(package) = package else {
+    /// Nothing about a tool that the project does not have, or that it has for another one, as ESLint is for Standard.
+    async fn items_of(&self, tool: Tool, path: &str) -> Vec<PickItem> {
+        let keys = tool.keys();
+        let is_off = self.text_setting(keys.when).as_deref() == Some(live::OFF);
+        let package = self.package(tool.package(), path, keys.package).await;
+        let said = self.state().tools.0.get(&tool).cloned();
+        let is_old = keys.config.is_none() && tool != Tool::Prettier;
+        let (Some(package), true) = (package, !is_old || said.is_some()) else {
             return Vec::new();
         };
-        let group = match name {
-            Name::Eslint => "services.eslint",
-            Name::Prettier => "services.prettier",
-        };
+        let said = said.unwrap_or_default();
+        let group = tool.group();
         let mut items = Vec::new();
         let root = self.host.project.root().await;
         let in_project = |path: &str| {
             let inside = path.strip_prefix(root.as_str())?.strip_prefix('/')?;
             Some(inside.to_owned())
         };
-        let config = tool.config.as_deref().and_then(in_project);
+        let config = said.config.as_deref().and_then(in_project);
         let open = |config: &String| vec![Argument::new(PATH, config.clone())];
-        if let Some(why) = &tool.failed {
+        if let Some(why) = &said.failed {
             let why = Message::new("services.failed").with("reason", shorten(why));
             // The configuration is what a person corrects then.
             items.push(match &config {
@@ -208,7 +165,7 @@ impl Lsp {
             });
         }
         if !is_off && self.host.project.is_trusted() {
-            let version = match tool.version {
+            let version = match said.version {
                 Some(version) => Some(version),
                 None => self.version_of(&package).await,
             };
@@ -227,7 +184,7 @@ impl Lsp {
             row.detail = Some(config.clone()).filter(|config| config != name);
             items.push(row);
         }
-        items.push(settings(group, name.package(), is_off));
+        items.push(settings(group, keys.page, is_off));
         items
     }
 
@@ -240,8 +197,8 @@ impl Lsp {
     }
 }
 
-fn owned((name, why): (Name, &str)) -> (Name, String) {
-    (name, why.to_owned())
+fn owned((tool, why): (Tool, &str)) -> (Tool, String) {
+    (tool, why.to_owned())
 }
 
 fn item(group: &str, words: Message, command: &str, arguments: Vec<Argument>) -> PickItem {
@@ -286,19 +243,24 @@ impl SettingsHandler for Lsp {
     /// Another setting of ESLint or of Prettier is one from now on, not after the next letter.
     fn changed(&self, key: String, _value: SettingValue) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let of_eslint = [
-                live::ESLINT,
-                live::PACKAGE,
-                live::CONFIG,
-                live::FILES,
-                live::SEVERITY,
-            ];
-            let of_both = [prettier::NODE, prettier::WHEN, prettier::PACKAGE];
-            if of_eslint.contains(&key.as_str()) {
-                self.eslint_is_another();
-            }
-            if of_both.contains(&key.as_str()) || of_eslint[..3].contains(&key.as_str()) {
+            let key = key.as_str();
+            let is_of = |tool: &Tool| {
+                let Keys {
+                    when,
+                    package,
+                    config,
+                    files,
+                    ..
+                } = tool.keys();
+                [Some(when), Some(package), config, files].contains(&Some(key))
+            };
+            let tool = Tool::ALL.into_iter().find(is_of);
+            let is_of_files = tool.is_some_and(|tool| tool.keys().files == Some(key));
+            if (tool.is_some() && !is_of_files) || key == prettier::NODE {
+                // What the tools said before is of other programs.
                 self.restart_the_checks()?;
+            } else if (is_of_files && tool != Some(Tool::Prettier)) || key == live::SEVERITY {
+                self.check_everything();
             }
             Ok(())
         })

@@ -49,28 +49,44 @@ function once(key, make) {
   return kept.get(key);
 }
 
-const FLAT = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `eslint.config.${extension}`);
-const OLD = ['', '.js', '.cjs', '.yaml', '.yml', '.json'].map((extension) => `.eslintrc${extension}`);
+const entryOf = (it) => (typeof it === 'string' ? it : it && (entryOf(it.import) ?? entryOf(it.node) ?? entryOf(it.default)));
+const OF_A_MODULE = ['ERR_REQUIRE_ESM', 'ERR_REQUIRE_ASYNC_MODULE', 'ERR_PACKAGE_PATH_NOT_EXPORTED', 'MODULE_NOT_FOUND'];
 
-// Where ESLint works for a file: the nearest directory with a configuration.
-function configured({ file, root }) {
-  for (const at of above(file, root)) {
-    const flat = FLAT.find((name) => is(at, name));
-    if (flat) return { at, isFlat: true, config: path.join(at, flat) };
-    const old = OLD.find((name) => is(at, name));
-    if (old) return { at, isFlat: false, config: path.join(at, old) };
-    const config = path.join(at, 'package.json');
-    if (is(config) && read(config).eslintConfig) return { at, isFlat: false, config };
+// What a package gives, whether it is written with `require` or with `import`.
+async function bring({ found, load }) {
+  try {
+    return load(found);
+  } catch (error) {
+    if (!OF_A_MODULE.includes(error?.code)) throw error;
+    const { exports, module, main } = read(path.join(found, 'package.json'));
+    const entry = entryOf(exports?.['.'] ?? exports) ?? module ?? main ?? 'index.js';
+    const loaded = await import(pathToFileURL(path.join(found, entry)).href);
+    return loaded.default ?? loaded;
   }
 }
 
+// The nearest file with one of the names, or a package.json that has what is looked for.
+function configuration({ file, root }, names, has) {
+  for (const at of above(file, root)) {
+    const name = names.find((name) => is(at, name));
+    if (name) return path.join(at, name);
+    const own = path.join(at, 'package.json');
+    if (has && is(own) && has(read(own))) return own;
+  }
+}
+
+const FLAT = ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map((extension) => `eslint.config.${extension}`);
+const OLD = ['', '.js', '.cjs', '.yaml', '.yml', '.json'].map((extension) => `.eslintrc${extension}`);
+
 async function eslint(asked) {
   const { found, version, major, load } = packageOf('eslint', asked);
-  const own = configured(asked);
+  // It works in the directory of its configuration.
+  const own = configuration(asked, [...FLAT, ...OLD], (project) => project.eslintConfig);
   if (!own && !asked.config) throw failed('no-config', 'the project has no configuration of ESLint');
-  const directory = own?.at || asked.root;
-  const config = asked.config || own.config;
-  const isFlat = major >= 9 ? major >= 10 || process.env.ESLINT_USE_FLAT_CONFIG !== 'false' : own?.isFlat ?? false;
+  const directory = own ? path.dirname(own) : asked.root;
+  const config = asked.config || own;
+  const isNew = path.basename(config).startsWith('eslint.config.');
+  const isFlat = major >= 9 ? major >= 10 || process.env.ESLINT_USE_FLAT_CONFIG !== 'false' : isNew;
   const key = JSON.stringify([found, directory, isFlat, asked.config, asked.fix]);
   const checker = await once(key, async () => {
     const api = load(found);
@@ -99,16 +115,9 @@ async function eslint(asked) {
 const PARTS = /^(babel|flow|typescript|acorn|espree|meriyah|oxc|json|graphql|vue)/;
 
 async function prettier(asked) {
-  const { found, version, load } = packageOf('prettier', asked);
-  const key = JSON.stringify(['prettier', found]);
-  const api = await once(key, async () => {
-    try {
-      return load(found);
-    } catch {
-      const main = await import(pathToFileURL(path.join(found, 'index.mjs')).href);
-      return main.default ?? main;
-    }
-  });
+  const own = packageOf('prettier', asked);
+  const { found, version } = own;
+  const api = await once(found, () => bring(own));
   const ignored = [...above(asked.file, asked.root)].map((at) => path.join(at, '.prettierignore')).filter((file) => is(file));
   const major = Number.parseInt(version, 10);
   // Before 3 one file is taken.
@@ -137,7 +146,133 @@ async function prettier(asked) {
   return { output, version, config, whole };
 }
 
-const tools = { eslint, prettier };
+// The other checkers say what they found in the form of ESLint: `ruleId`, `severity` 1 or 2, `message`, the places from 1.
+
+const STYLE = [
+  ...['', '.js', '.cjs', '.mjs', '.json', '.yaml', '.yml'].map((extension) => `.stylelintrc${extension}`),
+  ...['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].map((extension) => `stylelint.config.${extension}`),
+];
+
+async function stylelint(asked) {
+  const own = packageOf('stylelint', asked);
+  const { found, version } = own;
+  const config = asked.config || configuration(asked, STYLE, (project) => project.stylelint);
+  if (!config) throw failed('no-config', 'the project has no configuration of Stylelint');
+  const api = await once(found, () => bring(own));
+  // Where its .stylelintignore is.
+  const cwd = path.dirname(path.dirname(found));
+  process.chdir(cwd);
+  const said = await api
+    .lint({
+      code: asked.text,
+      codeFilename: asked.file,
+      cwd,
+      fix: Boolean(asked.fix),
+      computeEditInfo: !asked.fix,
+      quietDeprecationWarnings: true,
+      ...(asked.config ? { configFile: asked.config } : {}),
+    })
+    .catch((error) => {
+      throw failed(error?.code === 78 ? 'no-config' : 'failed', String(error?.message ?? error), { version, config });
+    });
+  const [result] = said.results;
+  if (!result || result.ignored) return { messages: [], version, config };
+  const [unknown] = result.invalidOptionWarnings ?? [];
+  if (unknown) throw failed('failed', unknown.text, { version, config });
+  const known = said.ruleMetadata ?? {};
+  const urls = {};
+  const messages = result.warnings.map((warning) => {
+    const { rule } = warning;
+    if (known[rule]?.url) urls[rule] = known[rule].url;
+    return {
+      ruleId: rule,
+      severity: warning.severity === 'warning' ? 1 : 2,
+      message: String(warning.text).replace(` (${rule})`, ''),
+      line: warning.line,
+      column: warning.column,
+      endLine: warning.endLine,
+      endColumn: warning.endColumn,
+      fix: warning.fix,
+      fixable: known[rule]?.fixable === true,
+    };
+  });
+  // Before 16 the corrected text is the output.
+  return { messages, urls, version, config, output: asked.fix ? said.code ?? said.output : undefined };
+}
+
+// Standard has no file of its own: a project that uses it names it in its package.json.
+async function standard(asked) {
+  const own = packageOf('standard', asked);
+  const { found, version } = own;
+  const isNamed = (project) => project.standard ?? project.devDependencies?.standard ?? project.dependencies?.standard;
+  const config = configuration(asked, [], isNamed);
+  if (!config) throw failed('no-config', 'the project does not name standard in its package.json');
+  const api = await once(found, () => bring(own));
+  const cwd = path.dirname(config);
+  process.chdir(cwd);
+  const options = { filename: asked.file, cwd, fix: Boolean(asked.fix) };
+  const said =
+    api.lintText.length > 2
+      ? await new Promise((done, fail) => api.lintText(asked.text, options, (error, said) => (error ? fail(error) : done(said))))
+      : await api.lintText(asked.text, options);
+  const results = Array.isArray(said) ? said : said.results;
+  return { messages: results.flatMap((result) => result.messages), output: results[0]?.output, version, config };
+}
+
+async function tslint(asked) {
+  const own = packageOf('tslint', asked);
+  const { found, version } = own;
+  const config = configuration(asked, ['tslint.json', 'tslint.yaml', 'tslint.js']);
+  if (!config) throw failed('no-config', 'the project has no tslint.json');
+  const { Linter, Configuration, Replacement } = await once(found, () => bring(own));
+  process.chdir(path.dirname(config));
+  // `fix` of it writes to the disk.
+  const linter = new Linter({ fix: false });
+  linter.lint(asked.file, asked.text, Configuration.findConfiguration(config, asked.file).results);
+  const { failures } = linter.getResult();
+  const fixes = failures.map((failure) => failure.getFix()).filter(Boolean);
+  if (asked.fix) return { messages: [], output: Replacement.applyFixes(asked.text, fixes), version, config };
+  const messages = failures.map((failure) => {
+    const start = failure.getStartPosition().getLineAndCharacter();
+    const end = failure.getEndPosition().getLineAndCharacter();
+    const parts = [failure.getFix() ?? []].flat();
+    const [only] = parts;
+    return {
+      ruleId: failure.getRuleName(),
+      severity: failure.getRuleSeverity() === 'warning' ? 1 : 2,
+      message: failure.getFailure(),
+      line: start.line + 1,
+      column: start.character + 1,
+      endLine: end.line + 1,
+      endColumn: end.character + 1,
+      fix: parts.length === 1 ? { range: [only.start, only.start + only.length], text: only.text } : undefined,
+      fixable: parts.length > 0,
+    };
+  });
+  return { messages, version, config };
+}
+
+async function jshint(asked) {
+  const own = packageOf('jshint', asked);
+  const { found, version, load } = own;
+  const config = configuration(asked, ['.jshintrc'], (project) => project.jshintConfig);
+  if (!config) throw failed('no-config', 'the project has no .jshintrc');
+  if (asked.fix) return { messages: [], version, config };
+  const { JSHINT } = await once(found, () => bring(own));
+  const { dirname, globals, overrides, ...options } = load(path.join(found, 'src', 'cli.js')).getConfig(asked.file);
+  JSHINT(asked.text, options, globals);
+  // The last one is empty when it gave up.
+  const messages = JSHINT.errors.filter(Boolean).map((error) => ({
+    ruleId: error.code,
+    severity: String(error.code).startsWith('E') ? 2 : 1,
+    message: error.reason,
+    line: error.line || 1,
+    column: error.character || 1,
+  }));
+  return { messages, version, config };
+}
+
+const tools = { eslint, prettier, stylelint, standard, tslint, jshint };
 
 async function answer(line) {
   const asked = JSON.parse(line);
