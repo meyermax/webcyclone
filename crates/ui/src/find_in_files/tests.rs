@@ -326,7 +326,7 @@ fn n35_a_source_that_stopped_is_not_the_end() {
     assert!(shown.lines.is_empty() && shown.is_cut);
 }
 
-/// N9: Escape gives the focus back to the tool window that had it.
+/// N9, N36: Escape gives the focus back to the tool window that had it, also from a pinned window.
 #[test]
 fn n9_the_tool_window_gets_its_focus_back() {
     let mut window = window();
@@ -343,11 +343,18 @@ fn n9_the_tool_window_gets_its_focus_back() {
     settle(&mut window.rt, 2);
     let list = Some(crate::tool_windows::content_key(FIND_WINDOW));
     assert_eq!(focused(&mut window.rt), list);
-    window.open();
-    press_keys(&mut window.rt, "escape");
-    settle(&mut window.rt, 2);
-    assert!(!window.dialog().is_open);
-    assert_eq!(focused(&mut window.rt), list);
+    for is_pinned in [false, true] {
+        window.open();
+        if is_pinned {
+            crate::testing::click(&mut window.rt, view::PIN);
+            settle(&mut window.rt, 2);
+        }
+        assert_eq!(window.dialog().is_pinned(), is_pinned);
+        press_keys(&mut window.rt, "escape");
+        settle(&mut window.rt, 2);
+        assert!(!window.dialog().is_open);
+        assert_eq!(focused(&mut window.rt), list, "pinned: {is_pinned}");
+    }
 }
 
 /// N9: a window that closes cancels its search, gives the focus back and keeps its texts; opened again it looks for the

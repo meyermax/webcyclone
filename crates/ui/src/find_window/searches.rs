@@ -611,10 +611,22 @@ mod tests {
         assert_eq!(searches.to_select(), Some(format!("{second}/usage:0")));
     }
 
+    /// N33: a text that the window wrote itself does not make the search outdated, the one of somebody else does.
+    #[test]
+    fn n33_what_the_window_wrote_is_no_news() {
+        let mut searches = Searches::default();
+        let id = searches.add(found("a"));
+        let search = searches.get_mut(id).unwrap();
+        search.rewritten("a.ts", 7, false, Clone::clone);
+        assert!(!search.changed("a.ts", Some(7)) && !search.is_outdated());
+        assert!(search.changed("a.ts", Some(8)) && search.is_outdated());
+    }
+
     /// N32: more places of a file may come after it was read: it is read again for them.
     #[test]
     fn n32_a_file_with_new_places_is_read_again() {
         let mut searches = Searches::default();
+        searches.show_so(Shows::default().with(Switch::UsageType, true));
         let id = searches.add(found("a"));
         let search = searches.get_mut(id).unwrap();
         assert_eq!(search.unknown().files, ["a.ts"]);

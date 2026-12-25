@@ -216,7 +216,10 @@ fn n6_the_next_place_opens_from_the_editor() {
         press_keys(&mut window.rt, "alt-cmd-down");
         until(&mut window, at);
     }
-    window.execute(NEXT_OCCURRENCE, Vec::new());
+    // At once: a command that comes by a thread of the core might be late and go on from a place on the way back.
+    window
+        .rt
+        .update(|s, tx| run(s, NEXT_OCCURRENCE, tx).unwrap().unwrap());
     settle(&mut window.rt, 10);
     assert_eq!(window.place().as_ref(), places.last(), "the end");
     for at in places.iter().rev().skip(1) {

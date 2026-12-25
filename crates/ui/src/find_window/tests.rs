@@ -560,6 +560,8 @@ fn n32_the_texts_alone() {
     window.open_the_settings();
     window.press(dialog::USAGES);
     window.press(dialog::TEXTS);
+    // The libraries are asked about with a question of their own, and this source answers each one alike.
+    window.choose_the_scope(Files::Project);
     window.press_find();
     window.until_rows(&[
         "2 usages of user in 2 files",
