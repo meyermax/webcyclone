@@ -174,6 +174,9 @@ const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const REMOTE_ADDRESS: &str = "changes where the commits of the person go";
 const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the project";
+const OF_THE_WINDOW: &str = "says what the person did in the window";
+const ANSWERS_FOR: &str = "answers a question that WebCyclone asked the person";
+const ADD_IT_YOURSELF: &str = "run `git add` or `git rm --cached` in the directory of the project";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
@@ -954,6 +957,18 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a remote is removed",
         ASK,
     ),
+    // The signatures of the commits, new files and the way of an update are the person's to say (G56).
+    asks("git.configure-gpg-key", CHOOSE, ASK),
+    asks(
+        "git.gpg-key-chosen",
+        "changes who the commits of the person are signed by",
+        ASK,
+    ),
+    asks("git.files-made", OF_THE_WINDOW, ADD_IT_YOURSELF),
+    asks("git.files-deleted", OF_THE_WINDOW, ADD_IT_YOURSELF),
+    asks("git.add-new-files", ANSWERS_FOR, ADD_IT_YOURSELF),
+    asks("git.remove-deleted-files", ANSWERS_FOR, ADD_IT_YOURSELF),
+    asks("git.update-by", ANSWERS_FOR, "git.pull"),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(

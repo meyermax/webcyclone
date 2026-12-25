@@ -255,6 +255,13 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.remote-set-address` | changes where the commits of the person go | ask the person to do it in WebCyclone |
 | `git.remote-rename` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `git.remote-remove` | asks the person to confirm that a remote is removed | ask the person to do it in WebCyclone |
+| `git.configure-gpg-key` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.gpg-key-chosen` | changes who the commits of the person are signed by | ask the person to do it in WebCyclone |
+| `git.files-made` | says what the person did in the window | run `git add` or `git rm --cached` in the directory of the project |
+| `git.files-deleted` | says what the person did in the window | run `git add` or `git rm --cached` in the directory of the project |
+| `git.add-new-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
+| `git.remove-deleted-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
+| `git.update-by` | answers a question that WebCyclone asked the person | git.pull |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |

@@ -28,6 +28,16 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "agent.claude-path" => t!("settings_names.agent_claude_path"),
         "agent.claude-arguments" => t!("settings_names.agent_claude_arguments"),
         "git.path" => t!("settings_names.git_path"),
+        "git.new-files" => t!("settings_names.git_new_files"),
+        "git.new-files-from-outside" => t!("settings_names.git_new_files_from_outside"),
+        "git.deleted-files" => t!("settings_names.git_deleted_files"),
+        "git.push-window-after-commit" => t!("settings_names.git_push_window_after_commit"),
+        "git.push-window-only-for-protected" => {
+            t!("settings_names.git_push_window_only_for_protected")
+        }
+        "git.protected-branches" => t!("settings_names.git_protected_branches"),
+        "git.push-rejected-update" => t!("settings_names.git_push_rejected_update"),
+        "git.update-method" => t!("settings_names.git_update_method"),
         "lsp.typescript-server" => t!("settings_names.lsp_typescript_server"),
         "lsp.typescript-server-python" => t!("settings_names.lsp_typescript_server_python"),
         "lsp.node" => t!("settings_names.lsp_node"),

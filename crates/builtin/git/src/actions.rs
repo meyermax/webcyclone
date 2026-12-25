@@ -780,6 +780,13 @@ impl CommandHandler for Git {
                     if let Some(done) = self.signature_command(&command, &args).await {
                         return done;
                     }
+                    // New and deleted files, and how Update Project brings the commits in (G56).
+                    if let Some(done) = self.new_files_command(&command, &args) {
+                        return done;
+                    }
+                    if let Some(done) = self.update_command(&command, &args) {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;
@@ -804,7 +811,7 @@ impl CommandHandler for Git {
                     self.ask_name(from, initial, None)
                 }
                 FETCH => self.enqueue(Operation::Fetch),
-                PULL => self.enqueue(Operation::Pull),
+                PULL => self.update_project(),
                 PUSH => self.show_push(None),
                 PUSH_NOW => self.enqueue(Operation::Push),
                 CHECKOUT => self.enqueue(Operation::Checkout { branch }),
@@ -836,6 +843,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.remotes_items(&list, context.clone()).await {
                         return items;
+                    }
+                    if let Some(items) = self.update_items(&list) {
+                        return Ok(items);
                     }
                     if let Some(items) = self.signature_items(&list).await {
                         return items;

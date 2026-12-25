@@ -59,6 +59,7 @@ pub(in crate::editor) mod deleted;
 pub mod outside;
 pub mod question;
 pub(in crate::editor) mod tabs;
+pub(in crate::editor) mod to_git;
 
 /// Makes a file (`path`) with the text [`BEGINS`], or an empty one, with the directories above it, and opens it.
 pub const CREATE_FILE: &str = "editor.create-file";

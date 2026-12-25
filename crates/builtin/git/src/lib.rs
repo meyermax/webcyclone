@@ -78,6 +78,8 @@ pub mod keys;
 pub mod log;
 mod markers;
 mod names;
+// What becomes of new and deleted files (G56, docs/decisions/0199).
+pub mod new_files;
 mod operations;
 pub mod program;
 pub mod progress;
@@ -95,6 +97,8 @@ pub mod shelf;
 pub mod signatures;
 pub mod stash;
 mod status;
+// How Update Project brings the commits in (G56).
+pub mod update;
 pub mod views;
 mod worker;
 
@@ -180,6 +184,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
         pushing: Mutex::default(),
+        waiting: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         diff_tabs: diff::DiffTabs::new(),
@@ -297,6 +302,8 @@ fn contributions() -> Vec<Contribution> {
     // The remotes, a new repository, the rest of a short history (G50).
     contributions.extend(remotes::contributions());
     contributions.extend(signatures::contributions());
+    contributions.extend(new_files::contributions());
+    contributions.extend(update::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -321,6 +328,8 @@ pub struct Git {
     diff_lines: Mutex<HashMap<String, usize>>,
     /// The push that the server refused, and the one the person is asked about (G25).
     pushing: Mutex<push::rejected::Pushing>,
+    /// The files that were made and deleted, until a status says what they are to git (G56).
+    waiting: Mutex<new_files::Waiting>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
@@ -622,6 +631,7 @@ impl Git {
             self.set_statuses(Vec::new());
         }
         self.commit.no_repository();
+        self.forget_the_files();
         if had_repository {
             self.bases_changed();
         }
@@ -732,6 +742,7 @@ impl Git {
         };
         let statuses = self.names_of_the_disk(statuses).await;
         self.set_statuses(statuses.files);
+        self.look_at_the_files(&statuses.changes);
         // The same walk for the window Commit (step 6).
         self.commit.set_changes(statuses.changes);
     }

@@ -1,4 +1,5 @@
-//! The clone of the window Clone Repository (G50, docs/decisions/0199), in the program behind the windows: there may be no
+//! Git without the plugin of a project (docs/decisions/0199): the clone of the window Clone Repository (G50) and the test of
+//! the path to git (G56). They are of the program behind the windows: there may be no
 //! project, and the plugin `git` is one of a project. What runs `git` is of the plugin
 //! ([`webcyclone_builtin_git::clone`]); the core starts it as every process of a plugin, with its group and an environment
 //! without the repository of somebody else.
@@ -6,11 +7,14 @@
 use std::{path::Path, sync::Arc};
 
 use rust_i18n::t;
-use webcyclone_builtin_git::{clone, progress::Progress};
+use webcyclone_builtin_git::{clone, failure::Failure, program, progress::Progress};
 use webcyclone_core::{
     Calls, Paths, ProjectPaths, ProjectTrust, Registry, Runtime, SystemProcesses, TrustLevel,
 };
-use webcyclone_ui::projects::clone::{Running, Said, Say, Wanted};
+use webcyclone_ui::{
+    projects::clone::{Running, Said, Say, Wanted},
+    settings_window::tested,
+};
 
 /// Runs the clone aside, says how far it is and how it ended. Nothing of it goes on once the answer is dropped.
 pub(crate) fn start(
@@ -47,13 +51,7 @@ async fn run(
         let directory = wanted.directory.display();
         return Err(t!("clone.taken", directory = directory).into_owned());
     }
-    let registry = Registry::new();
-    let registered = registry.register(clone::plugin(), TrustLevel::BuiltIn);
-    registered.map_err(|error| error.message)?;
-    let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
-    // The project is the one that is made: no program is in it yet, so that nothing asks for its trust.
-    let paths = ProjectPaths::new(&wanted.directory).map_err(|error| error.message)?;
-    let processes = SystemProcesses::new(registry.clone(), Arc::new(paths), trust, &*runtime);
+    let (registry, processes) = processes_of(&runtime, &wanted.directory)?;
     let git = settings.map(path_of_git).unwrap_or_default();
     let wanted = clone::Wanted {
         address: wanted.address.clone(),
@@ -71,11 +69,48 @@ async fn run(
             last = Some(step);
         }
     };
-    let ran = clone::run(Arc::new(processes), git, Vec::new(), &wanted, &mut progress);
-    ran.await.map_err(|failure| {
-        let why = registry.message("git", &failure.message(), &rust_i18n::locale());
-        format!("{why}\n{}", failure.text.trim()).trim().to_owned()
-    })
+    let ran = clone::run(processes, git, Vec::new(), &wanted, &mut progress);
+    ran.await.map_err(|failure| words_of(&registry, &failure))
+}
+
+/// What starts git without the plugin of a project. The project is the directory that is made: no program is in it yet, so
+/// that nothing asks for its trust.
+fn processes_of(
+    runtime: &Arc<dyn Runtime>,
+    directory: &Path,
+) -> Result<(Registry, Arc<SystemProcesses>), String> {
+    let registry = Registry::new();
+    let registered = registry.register(clone::plugin(), TrustLevel::BuiltIn);
+    registered.map_err(|error| error.message)?;
+    let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
+    let paths = ProjectPaths::new(directory).map_err(|error| error.message)?;
+    let processes = SystemProcesses::new(registry.clone(), Arc::new(paths), trust, &**runtime);
+    Ok((registry, Arc::new(processes)))
+}
+
+fn words_of(registry: &Registry, failure: &Failure) -> String {
+    let why = registry.message("git", &failure.message(), &rust_i18n::locale());
+    format!("{why}\n{}", failure.text.trim()).trim().to_owned()
+}
+
+/// Starts git as the setting `git.path` names it, for the settings window (G56): the version and the place, or why not.
+pub(crate) fn test(runtime: &Arc<dyn Runtime>, path: String, say: tested::Say) {
+    let threads = runtime.clone();
+    runtime.spawn(Box::pin(async move {
+        // The setting is one of the person, never of a project, and there is no project here.
+        let nowhere = std::env::temp_dir().join("webcyclone-no-project");
+        let tested = match processes_of(&threads, &nowhere) {
+            Ok((registry, processes)) => {
+                let tested = program::test(processes, path).await;
+                tested.map_err(|failure| words_of(&registry, &failure))
+            }
+            Err(why) => Err(why),
+        };
+        say(tested.map(|program| tested::Found {
+            version: program.version.to_string(),
+            path: program.path,
+        }));
+    }));
 }
 
 /// Whether something is there already: git takes an empty directory.

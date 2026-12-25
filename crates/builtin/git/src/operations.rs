@@ -41,7 +41,7 @@ use crate::{
     failure::{Failure, Reason},
     log::ObjectId,
     progress::Progress,
-    push::Order,
+    push::{Order, rejected::How},
     report::{self, Pushed},
     repository::{Head, Operation as InProgress, Read},
     run::{Access, GitRun, Output},
@@ -97,7 +97,8 @@ pub enum Operation {
     },
     Fetch,
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
-    Pull,
+    /// Update Project; with no answer the configuration of the branch says how (G56, `crate::update`).
+    Pull(Option<How>),
     Push,
     /// The push of Commit and Push after an amend (UI-27): a push as any, which the remote refuses where it has the
     /// commit before the amend — said in its own words, with Force Push beside them (G25).
@@ -123,6 +124,11 @@ pub enum Operation {
     Remote(crate::remotes::Step),
     /// The commits are signed with this key from now on, or are not signed (G56, `crate::signatures`).
     Sign(Option<String>),
+    /// New files go into the index, deleted ones out of it: the paths of the repository (G56, `crate::new_files`).
+    Index {
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -135,7 +141,7 @@ impl Operation {
         matches!(
             self,
             Self::Fetch
-                | Self::Pull
+                | Self::Pull(_)
                 | Self::Push
                 | Self::PushAmended
                 | Self::PushTo(_)
@@ -158,7 +164,7 @@ impl Operation {
                 | Self::PushTo(_)
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
-                | Self::Pull
+                | Self::Pull(_)
                 | Self::Remote(crate::remotes::Step::Unshallow)
         )
     }
@@ -173,7 +179,7 @@ impl Operation {
             | Self::Rebase { .. }
             | Self::CheckoutAndRebase { .. }
             | Self::CheckoutAndUpdate { .. }
-            | Self::Pull
+            | Self::Pull(_)
             | Self::UpdateAndPush(_)
             | Self::Rollback { .. }
             | Self::Conflict(_) => true,
@@ -191,6 +197,7 @@ impl Operation {
             | Self::Commit(_)
             | Self::Remote(_)
             | Self::Sign(_)
+            | Self::Index { .. }
             | Self::RepairIndex => false,
         }
     }
@@ -211,7 +218,7 @@ impl Operation {
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
             Self::Fetch => Message::new("progress.fetch"),
-            Self::Pull | Self::UpdateAndPush(_) => Message::new("progress.pull"),
+            Self::Pull(_) | Self::UpdateAndPush(_) => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
             Self::PushTo(order) => with_branch("progress.push-branch", &order.branch),
             Self::ForcePush(force) => with_branch("progress.force-push", &force.order.branch),
@@ -221,6 +228,7 @@ impl Operation {
             Self::Conflict(step) => step.message(),
             Self::Remote(step) => step.message(),
             Self::Sign(_) => Message::new("progress.sign"),
+            Self::Index { .. } => Message::new("progress.index"),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
@@ -231,7 +239,7 @@ impl Operation {
             Self::Fetch
             | Self::UpdateBranch { .. }
             | Self::Remote(crate::remotes::Step::Unshallow) => "progress.fetch-phase",
-            Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
+            Self::Pull(_) | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
                 "progress.pull-phase"
             }
             Self::Push | Self::PushAmended | Self::PushTo(_) | Self::ForcePush(_) => {
@@ -747,7 +755,7 @@ impl Git {
                 }
             }
             Operation::Fetch => self.fetch(operation).await,
-            Operation::Pull => self.pull(operation, before.as_ref()).await,
+            Operation::Pull(how) => self.pull(operation, *how, before.as_ref()).await,
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
             // What the person saw and confirmed.
             Operation::PushTo(order) => self.send(operation, order, None).await,
@@ -762,6 +770,7 @@ impl Git {
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::Remote(step) => self.remote_operate(operation, step).await,
             Operation::Sign(key) => self.sign_with(operation, key.as_deref()).await,
+            Operation::Index { add, remove } => self.index_files(operation, add, remove).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
     }
@@ -858,6 +867,7 @@ impl Git {
     async fn pull(
         &self,
         operation: &Operation,
+        how: Option<How>,
         before: Option<&crate::repository::Snapshot>,
     ) -> Option<Told> {
         let Some(before) = before else {
@@ -888,7 +898,13 @@ impl Git {
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
                 self.show_progress(operation, operation.message());
-                let arguments = match self.rebase_mode(&branch).await {
+                let configured = self.rebase_mode(&branch).await;
+                let mode = match how {
+                    None => configured,
+                    Some(How::Merge) => None,
+                    Some(How::Rebase) => Some(configured.unwrap_or(RebaseMode::Rebase)),
+                };
+                let arguments = match mode {
                     // What `git pull --rebase` runs: onto the upstream, from the fork point that the journal of the
                     // tracking branch knows, so that the commits the upstream dropped by a force push stay out
                     // (review C of stage 3, finding 4). `git pull . <tracking>` does not look for it, and
@@ -898,9 +914,13 @@ impl Git {
                         self.rebase_onto(operation, mode, &tracking, head).await
                     }
                     // A merge, a fast-forward or the refusal of diverged branches, as `git pull` decides.
-                    None => ["pull", "--no-edit", "--progress", ".", tracking.as_str()]
-                        .map(str::to_owned)
-                        .to_vec(),
+                    None => {
+                        let mut arguments = vec!["pull", "--no-edit", "--progress"];
+                        // Diverged branches that nothing is configured for are merged when the person said so.
+                        arguments.extend(how.map(|_| "--no-rebase"));
+                        arguments.extend([".", tracking.as_str()]);
+                        arguments.into_iter().map(str::to_owned).collect()
+                    }
                 };
                 self.run_git(operation, Access::Write, arguments).await
             }
@@ -908,9 +928,12 @@ impl Git {
                 self.branching.operations.set_cancellable(false);
                 self.finishing(Some(operation.message()));
                 self.show_progress(operation, operation.message());
-                let arguments = ["pull", "--no-edit", "--progress"]
-                    .map(str::to_owned)
-                    .to_vec();
+                let mut arguments = vec!["pull", "--no-edit", "--progress"];
+                arguments.extend(how.map(|how| match how {
+                    How::Merge => "--no-rebase",
+                    How::Rebase => "--rebase",
+                }));
+                let arguments = arguments.into_iter().map(str::to_owned).collect();
                 self.run_git(operation, Access::Network, arguments).await
             }
         };
@@ -1384,7 +1407,7 @@ mod tests {
             Operation::Checkout { branch: branch() },
             Operation::Merge { branch: branch() },
             Operation::Rebase { branch: branch() },
-            Operation::Pull,
+            Operation::Pull(None),
             Operation::Create {
                 name: "b".into(),
                 from: Some(branch()),

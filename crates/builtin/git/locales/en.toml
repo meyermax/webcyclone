@@ -9,6 +9,10 @@ push-window-after-commit = "Commit and Push shows the window Push Commits before
 push-window-only-for-protected = "Commit and Push shows the window Push Commits only when the commits go to a protected branch"
 protected-branches = "The protected branches of the remotes, a name or a pattern on a line: * is any text, as in release/*"
 push-rejected-update = "When the server has commits that the branch does not, a rejected push"
+new-files = "What to do with a file that you create in WebCyclone and that Git does not have"
+deleted-files = "What to do when you delete a file that Git has. A commit has the deletion either way"
+new-files-from-outside = "Do the same with the files that other programs create in the project, such as an agent or a terminal"
+update-method = "How Update Project brings the commits of the server into the current branch"
 
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
@@ -81,6 +85,11 @@ push-rejected-force = "Force Push the Rejected Commits…"
 create-repository = "Create Git Repository"
 configure-gpg-key = "Configure GPG Key…"
 gpg-key-chosen = "Sign the Commits with a Key"
+files-made = "Files Were Created"
+files-deleted = "Files Were Deleted"
+add-new-files = "Add the New Files to Git"
+remove-deleted-files = "Remove the Deleted Files from Git"
+update-by = "Update Project in This Way"
 unshallow = "Get the Whole History"
 manage-remotes = "Manage Remotes…"
 remote-add = "Add Remote…"
@@ -292,6 +301,22 @@ tooltip-rebasing = "A rebase of %{branch} waits: resolve the conflicts, then Con
 tooltip-operation = "An operation of git on %{branch} waits: Continue Merge or Rebase finishes it, Abort Merge or Rebase goes back. Click to see the files with conflicts"
 
 # The status item of the operation that runs.
+[choices.new-files]
+ask = "Ask"
+add = "Add silently"
+nothing = "Do not add"
+
+[choices.deleted-files]
+ask = "Ask"
+remove = "Remove from the index silently"
+nothing = "Do not remove"
+
+[choices.update-method]
+configured = "As the branch is configured"
+merge = "Merge the incoming changes into the current branch"
+rebase = "Rebase the current branch on top of the incoming changes"
+ask = "Ask each time"
+
 [choices.push-rejected]
 ask = "Asks what to do"
 rebase = "Rebases the branch and pushes again"
@@ -334,6 +359,7 @@ remote-add = "Adding the remote %{remote}…"
 remote-change = "Changing the remote %{remote}…"
 remote-remove = "Removing the remote %{remote}…"
 sign = "Changing how the commits are signed…"
+index = "Updating the index…"
 rename = "Renaming %{branch}…"
 
 # What came of an operation.
@@ -785,6 +811,19 @@ rename = "Rename…"
 delete = "Delete"
 
 # The tab Log of the window Git (GIT-6): the list of the commits, its bar and the panel of the selected commit.
+# What becomes of new and deleted files (G56, GT-204).
+[new-files]
+new-file = "%{file} is not in Git yet"
+new-files = "%{count} new files are not in Git yet"
+deleted-file = "%{file} is deleted and still in the index of Git"
+deleted-files = "%{count} deleted files are still in the index of Git"
+add = "Add to Git"
+remove = "Remove from Git"
+settings = "Settings…"
+
+[update]
+title = "Update Project"
+
 # What the signatures of the commits are worth, and the key that signs (G56, GT-174).
 [signatures]
 verified = "Verified"

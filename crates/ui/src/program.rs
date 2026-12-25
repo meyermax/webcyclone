@@ -20,6 +20,7 @@ use crate::{
     messages::Messages,
     project::Project,
     projects::clone::{Running, Say, Wanted},
+    settings_window::tested,
     window::State,
 };
 
@@ -52,6 +53,13 @@ pub trait Program: Any + Send + Sync {
     fn clone_repository(&self, wanted: Wanted, say: Say) -> Option<Running> {
         let _ = (wanted, say);
         None
+    }
+
+    /// Starts the program of a setting to see what it is, for the button Test beside its field (G56). `false`: this build
+    /// does not know the program.
+    fn test_program(&self, setting: &str, path: String, say: tested::Say) -> bool {
+        let _ = (setting, path, say);
+        false
     }
 
     /// The projects a person trusts, as this process knows them (docs/decisions/0108).
