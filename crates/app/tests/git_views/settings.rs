@@ -38,6 +38,7 @@ fn g56_gt205_the_page_says_which_git_it_is() {
         },
         control: None,
         runtime: None,
+        secrets: None,
     };
     let making = Making {
         behind: Some(Box::new(move |main| Program::start(main, behind))),

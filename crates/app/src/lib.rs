@@ -33,7 +33,7 @@ pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
 };
-use webcyclone_core::{Paths, Registry, api::errors::ApiError, program_log};
+use webcyclone_core::{Paths, Registry, SecretService, api::errors::ApiError, program_log};
 use webcyclone_ui::{
     Startup,
     projects::{Setup, native},
@@ -70,6 +70,7 @@ pub fn setup(safe_mode: bool) -> Setup {
         },
         control,
         runtime: None,
+        secrets: Some(SecretService::of_the_system()),
     };
     Setup {
         opening: startup,
