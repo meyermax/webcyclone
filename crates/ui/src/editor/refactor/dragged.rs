@@ -91,12 +91,13 @@ fn of_this_window<'a>(s: &State, payload: &'a DragPayload) -> Option<&'a Dragged
     (dragged.window == s.projects.key).then_some(dragged)
 }
 
-/// The files that are dragged, for the places that take their paths as a text, such as the terminal (UI-152): the rows of
-/// the window Project, or the file of a tab. Empty when it is something else.
-pub fn paths(s: &State, payload: &DragPayload) -> Vec<PathBuf> {
+/// The files that are dragged, for the places that take their paths, such as the terminal (UI-152): the rows of the window
+/// Project, or the file of a tab where a tab is not moved to. Empty when it is something else.
+pub fn paths(s: &State, payload: &DragPayload, takes_tabs: bool) -> Vec<PathBuf> {
     match of_this_window(s, payload) {
         Some(dragged) => on_the_disk(s, &dragged.paths),
-        None => tabs::drag::file(s, payload).into_iter().collect(),
+        None if takes_tabs => tabs::drag::file(s, payload).into_iter().collect(),
+        None => Vec::new(),
     }
 }
 

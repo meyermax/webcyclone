@@ -72,12 +72,14 @@ const TOGGLE_PREVIEW: &str = "editor.toggle-tabs-preview";
 /// settings, and the texts of the ones that are of this plugin. The core looks at the ones of a press on a row.
 const FOLDERS_FIRST: &str = "project-tree.folders-first";
 const SORT_BY_TYPE: &str = "project-tree.sort-by-type";
+const EXCLUDED: &str = "project-tree.excluded-files";
 const FOLLOW_EDITOR: &str = "project-tree.follow-editor";
 /// Opens the settings at the rules of [`nesting`]: a command of the core.
 const FILE_NESTING: &str = "editor.file-nesting";
-const OPTIONS: [(i32, &str, &str); 7] = [
+const OPTIONS: [(i32, &str, &str); 8] = [
     (10, "editor.toggle-tree-folders-first", FOLDERS_FIRST),
     (10, "editor.toggle-tree-sort-by-type", SORT_BY_TYPE),
+    (15, "editor.toggle-tree-excluded", EXCLUDED),
     (20, "editor.toggle-tree-guides", "editor.tree-guides"),
     (20, "editor.toggle-tree-compact", "editor.tree-compact"),
     (
@@ -92,9 +94,10 @@ const OPTIONS: [(i32, &str, &str); 7] = [
     ),
     (40, "editor.toggle-tree-follows-editor", FOLLOW_EDITOR),
 ];
-const SETTINGS: [(&str, bool, &str); 6] = [
+const SETTINGS: [(&str, bool, &str); 7] = [
     (FOLDERS_FIRST, true, "settings.folders-first"),
     (SORT_BY_TYPE, false, "settings.sort-by-type"),
+    (EXCLUDED, true, "settings.excluded-files"),
     (
         "project-tree.open-files-on-click",
         false,
