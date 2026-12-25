@@ -103,7 +103,7 @@ fn r29_rn106_the_window_has_the_routes_of_the_project() {
 fn r29_rn106_the_window_follows_the_files() {
     let project = project();
     let mut rt = shown(&project);
-    go_to(&mut rt, "src/users.ts", 9);
+    go_to(&mut rt, "src/users.ts", 10);
     change(&mut rt, "@Controller('b') class B { @Get() b() {} }\n");
     until_rows(
         &mut rt,
