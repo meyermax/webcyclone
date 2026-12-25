@@ -661,6 +661,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
             refactor::asked::open(editor, asked);
             let _ = answer.try_send(Ok(()));
         }
+        Request::Moving { answer } => {
+            let _ = answer.try_send(Ok(editor.groups.moving()));
+        }
         Request::Refactored {
             change,
             done,

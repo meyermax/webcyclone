@@ -7,6 +7,7 @@ mod create;
 mod generate;
 mod go_to_test;
 mod imports;
+mod prepared;
 mod tidy;
 
 use rune::Runtime;

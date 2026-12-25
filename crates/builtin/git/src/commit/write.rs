@@ -17,6 +17,7 @@
 //!    - a file with some of its groups, or of their lines: its text in HEAD and on the disk in the form of git, the same
 //!      groups there as in the tab, or the commit is refused for it; HEAD with what is chosen is written as an
 //!      object (`hash-object --no-filters`) and put into the temporary index (`update-index --index-info`);
+//!    - what is seldom meant to be in git is looked for in that index (`checks`, G40): nothing is committed then;
 //!    - `git commit -F -` with the temporary index: the hooks run as in a terminal;
 //!    - `git reset -q` of the committed paths in the real index: it gets what the new HEAD has there, so
 //!      `git status` shows no change backwards; what the user put there of other files stays.
@@ -29,7 +30,9 @@ use std::{collections::BTreeSet, ops::Range};
 
 use webcyclone_plugin_api::texts::Message;
 
-use super::{Change, GroupKey, Kind, Plan, Planned, Resolved, group_keys, resolve};
+use super::{
+    Change, GroupKey, Kind, Plan, Planned, Resolved, checks::Finding, group_keys, resolve,
+};
 use crate::{
     Git,
     diff::{DiffKey, Difference, Side, Takes},
@@ -137,6 +140,10 @@ impl Git {
             Some(_) => self.head_now(&target, "HEAD^").await.ok().flatten(),
             None => None,
         };
+        let found = self.found_before(plan).await;
+        if plan.operation.is_some() && !found.is_empty() {
+            return Err(refused_by_checks(found, plan));
+        }
         let turn = self.queue.write_turn(&target).await;
         let in_index = location.git_dir.join(TEMPORARY_INDEX);
         let in_index = in_index.to_string_lossy().into_owned();
@@ -155,7 +162,17 @@ impl Git {
                     return Err(Failure::new(Reason::HeadMoved, ""));
                 }
                 let paths = self
-                    .commit_through(&turn, &target, &in_index, plan, &whole, &partly, &parent)
+                    .commit_through(
+                        &turn,
+                        &target,
+                        &in_index,
+                        plan,
+                        &whole,
+                        &partly,
+                        &parent,
+                        &amended_parent,
+                        found,
+                    )
                     .await?;
                 (paths, Some(parent))
             }
@@ -451,6 +468,8 @@ impl Git {
         whole: &[Planned],
         partly: &[Partly],
         parent: &Option<String>,
+        amended_parent: &Option<String>,
+        mut found: Vec<Finding>,
     ) -> Result<Vec<String>, Failure> {
         let temporary = |run: GitRun| GitRun {
             environment: vec![
@@ -483,6 +502,18 @@ impl Git {
             self.put_partly(turn, target, &temporary, partly, parent)
                 .await?;
         }
+        if !plan.without.is_empty() {
+            self.leave_out(turn, target, &temporary, plan, amended_parent)
+                .await?;
+        }
+        // The index is the commit now: what git would keep is seen in it (G40).
+        let in_the_index = self
+            .found_in_the_index(turn, target, &temporary, plan, &paths, parent)
+            .await?;
+        found.extend(in_the_index);
+        if !found.is_empty() {
+            return Err(refused_by_checks(found, plan));
+        }
         // A commit made meanwhile, as in a terminal, would be undone by this one, whose files are of `parent`.
         // `git commit` itself refuses when HEAD moves after it read it.
         if self.head_now(target, "HEAD").await? != *parent {
@@ -493,12 +524,7 @@ impl Git {
         // an earlier commit whose index was not set is not replaced before that index is set.
         self.repair_before_a_commit(turn, target).await?;
         self.mark_commit(turn, target, parent).await?;
-        let mut arguments = vec!["commit", "-F", "-"];
-        // UI-27: the last commit is replaced; the hooks run as for any commit.
-        if plan.amend.is_some() {
-            arguments.push("--amend");
-        }
-        let commit = GitRun::new(Access::Write, arguments).with_input(plan.message.clone());
+        let commit = GitRun::new(Access::Write, plan.arguments()).with_input(plan.message.clone());
         if let Err(failure) = self
             .queue
             .run_in_turn(turn, target, temporary(commit))
@@ -512,6 +538,31 @@ impl Git {
         }
         self.mark_committed(turn, target).await;
         Ok(paths)
+    }
+
+    /// The files of the last commit that its amend does not take, into the temporary index as they were before it (GT-47).
+    async fn leave_out(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        temporary: &(dyn Fn(GitRun) -> GitRun + Sync),
+        plan: &Plan,
+        before: &Option<String>,
+    ) -> Result<(), Failure> {
+        let list = ["--pathspec-from-file=-", "--pathspec-file-nul"].map(str::to_owned);
+        let mut arguments: Vec<String> = match before {
+            Some(before) => ["restore", "--staged"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain([format!("--source={before}")])
+                .collect(),
+            // The first commit: nothing was there before it.
+            None => ["rm", "--cached", "-q"].map(str::to_owned).to_vec(),
+        };
+        arguments.extend(list);
+        let run = GitRun::new(Access::Write, arguments).with_input(nul_separated(&plan.without));
+        self.queue.run_in_turn(turn, target, temporary(run)).await?;
+        Ok(())
     }
 
     /// HEAD with the chosen groups of each file, into the temporary index, in the form of git.
@@ -626,7 +677,7 @@ impl Git {
     }
 
     /// The bytes of an object of the repository, as git stores them.
-    async fn blob(&self, target: &Target, id: &str) -> Result<Vec<u8>, Failure> {
+    pub(super) async fn blob(&self, target: &Target, id: &str) -> Result<Vec<u8>, Failure> {
         let run = GitRun::new(Access::Read, ["cat-file", "blob", id]);
         Ok(self.queue.run(target, run).await?.stdout)
     }
@@ -657,8 +708,7 @@ impl Git {
             .with_input(nul_separated(&paths))
         };
         self.queue.run_in_turn(turn, target, add).await?;
-        let commit =
-            GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
+        let commit = GitRun::new(Access::Write, plan.arguments()).with_input(plan.message.clone());
         self.queue.run_in_turn(turn, target, commit).await?;
         Ok(Vec::new())
     }
@@ -696,6 +746,12 @@ impl Git {
         }
         Err(last.unwrap_or_else(|| other("the index was not updated")))
     }
+}
+
+/// Nothing is committed for what the checks found, until the person says so (G40).
+fn refused_by_checks(found: Vec<Finding>, plan: &Plan) -> Failure {
+    let push = plan.push;
+    Failure::new(Reason::Checks { found, push }, "")
 }
 
 /// The short form of a full id, as `git rev-parse --short` writes it at least.

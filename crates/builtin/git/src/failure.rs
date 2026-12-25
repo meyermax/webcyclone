@@ -93,6 +93,11 @@ pub enum Reason {
     GroupsChanged { files: Vec<String> },
     /// Amend is on, and there is no commit to replace now: the branch has none yet, or a merge waits (UI-27).
     NothingToAmend,
+    /// The checks before a commit found something (G40); `push`: it was to be pushed.
+    Checks {
+        found: Vec<crate::commit::checks::Finding>,
+        push: bool,
+    },
     /// Anything else: the text says what.
     Other,
 }
@@ -145,6 +150,7 @@ impl Reason {
             Self::HeadMoved => "failures.head-moved",
             Self::GroupsChanged { .. } => "failures.groups-changed",
             Self::NothingToAmend => "failures.nothing-to-amend",
+            Self::Checks { .. } => "failures.checks",
             Self::Other => "failures.other",
         }
     }
@@ -152,7 +158,7 @@ impl Reason {
 
 /// The keys of [`Reason::key`], for the tests of the resources.
 #[cfg(test)]
-pub(crate) const ALL_KEYS: [&str; 35] = [
+pub(crate) const ALL_KEYS: [&str; 36] = [
     "failures.no-git",
     "failures.too-old",
     "failures.untrusted",
@@ -187,6 +193,7 @@ pub(crate) const ALL_KEYS: [&str; 35] = [
     "failures.head-moved",
     "failures.groups-changed",
     "failures.nothing-to-amend",
+    "failures.checks",
     "failures.other",
 ];
 
@@ -211,6 +218,7 @@ impl Failure {
             Reason::Unresolved { files: unresolved } => vec![files(unresolved)],
             Reason::PartialNotPossible { files: whole } => vec![files(whole)],
             Reason::GroupsChanged { files: changed } => vec![files(changed)],
+            Reason::Checks { found, .. } => vec![argument("count", found.len().to_string())],
             Reason::NotFullyMerged { branch } => vec![argument("branch", branch.clone())],
             Reason::BranchInWorktree { branch, worktree } => vec![
                 argument("branch", branch.clone()),

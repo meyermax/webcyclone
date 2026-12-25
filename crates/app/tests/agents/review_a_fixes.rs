@@ -864,6 +864,14 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "what a person asks an agent about the code (L35)",
     ),
     (
+        "git.task-pattern",
+        "the pattern of the number of a task in a branch (G39)",
+    ),
+    (
+        "git.task-prefix",
+        "how the number of a task stands in a message (G39)",
+    ),
+    (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
     ),

@@ -15,6 +15,9 @@ use std::{
 
 use super::DiffKey;
 
+/// The tab of the preview of the window Commit: no key of a file is written so.
+pub const PREVIEW: &str = "preview";
+
 /// The open tabs of differences, by the keys the core knows them by. One for the plugin.
 #[derive(Default)]
 pub struct DiffTabs {
@@ -93,6 +96,26 @@ impl DiffTabs {
             wake(inner);
         }
         own
+    }
+
+    /// The key of the tab to open for the preview of `key` (G38): a tab of its own that shows it already, else the one of
+    /// the preview, which goes from file to file.
+    pub fn preview_for(&self, key: &DiffKey) -> String {
+        let mut inner = self.lock();
+        let own = key.encode();
+        if inner.tabs.get(&own).is_some_and(|tab| tab.shown == *key) {
+            return own;
+        }
+        let tab = inner.tabs.entry(PREVIEW.to_owned()).or_insert(Tab {
+            shown: key.clone(),
+            wanted: None,
+        });
+        if tab.shown != *key || tab.wanted.is_some() {
+            tab.wanted = Some(key.clone());
+            inner.generation += 1;
+            wake(inner);
+        }
+        PREVIEW.to_owned()
     }
 
     /// Whether a tab shows `key`, or is about to.

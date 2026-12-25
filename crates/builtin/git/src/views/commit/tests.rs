@@ -2,6 +2,14 @@
 //! what `main` checks of the views of GPUI (`crates/app/tests/builtin/git/commit_window.rs` and `commit_view.rs`), and
 //! what the rows of this one draw.
 
+mod checks;
+mod lists;
+mod message;
+mod new_files;
+mod patch;
+mod rollback;
+mod shelved;
+
 use std::{collections::BTreeMap, sync::Mutex};
 
 use jiff::{Timestamp, tz::TimeZone};
@@ -13,13 +21,13 @@ use crate::{
     commit::{
         COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, DROP_SHELVED, EXPAND_ALL,
         GROUP_BY_DIRECTORY, JUMP_TO_SOURCE, Kind, LastCommit, REFRESH, ROLLBACK,
-        SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_SHELVED_DIFF, ShelfRequest,
-        TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
+        SELECT_OPENED_FILE, SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, SHOW_SHELVED_DIFF,
+        ShelfRequest, TOGGLE_AMEND, UNSHELVE, UNSHELVE_AND_DROP,
         commands::{CHANGES_KEY, SHELF_KEY},
     },
     failure::{Failure, Reason},
     repository::Operation,
-    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind},
+    shelf::{ShelvedEntry, ShelvedFile, ShelvedKind, ShelvedState},
     views::testing::{
         FakeHost, SIZE, Stage, click, double_click, element, focus, found, is_checked, is_off,
         is_selected, label, pictures_in, press, right_click, rows_of, settle, stage_of, wait_until,
@@ -59,6 +67,7 @@ fn shelved(id: &str, message: &str, branch: &str, time: i64) -> ShelvedEntry {
         message: message.into(),
         branch: Some(branch.into()),
         time,
+        state: ShelvedState::Shelved,
     }
 }
 
@@ -448,7 +457,7 @@ fn rs12_ui27_the_strips_have_the_pictures_of_main() {
         let drawn = pictures_in(&window.rt, "shelf-toolbar");
         let names: Vec<&str> = drawn.iter().map(|(name, ..)| name.as_str()).collect();
         assert_eq!(
-            names[1..5],
+            names[2..6],
             ["TakeOut", "TakeOutAndDrop", "Drop", "Compare"]
         );
     }
@@ -533,9 +542,9 @@ fn rs12_ui27_the_words_have_the_color_of_a_tool_window() {
     assert_eq!(text_color(&window.rt, "Before the release"), of_the_window);
 }
 
-/// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve and Refresh, gray
-/// where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its own. The row
-/// is selected and the focus is in the list, where the commands of the menu look for it.
+/// UI-27: the menu of the right button of a row has Show Diff, Jump to Source, Rollback, Shelve, Show Ignored Files and
+/// Refresh, gray where they do nothing for the row: a deleted file is not on the disk; a section has no difference of its
+/// own. The row is selected and the focus is in the list, where the commands of the menu look for it.
 #[test]
 fn rs2_ui27_the_menu_of_a_row() {
     let commit = Commit::new();
@@ -547,10 +556,36 @@ fn rs2_ui27_the_menu_of_a_row() {
         right_click(&mut window.rt, &change_key(id));
         assert_eq!(window.cursor().as_deref(), Some(id));
         assert!(element(&window.rt, CHANGES).focused);
-        window.host.take_menu()
+        let mut menu = window.host.take_menu();
+        // What git does with new files has a test of its own.
+        let own = [
+            "git.add-selected",
+            "git.ignore-selected",
+            "git.exclude-selected",
+            "git.delete-selected",
+            "git.save-to-shelf",
+            "git.create-patch",
+            "git.copy-as-patch",
+            "git.set-active-changelist",
+            "git.edit-changelist",
+            "git.delete-changelist",
+            "git.move-to-changelist",
+            "git.new-changelist",
+            "git.preview-diff",
+        ];
+        menu.retain(|(command, _)| !own.contains(&command.as_str()));
+        menu
     };
     let of = |on: [bool; 5]| -> Vec<(String, bool)> {
-        let commands = [SHOW_COMMIT_DIFF, JUMP_TO_SOURCE, ROLLBACK, SHELVE, REFRESH];
+        let on = [on[0], on[1], on[2], on[3], true, on[4]];
+        let commands = [
+            SHOW_COMMIT_DIFF,
+            JUMP_TO_SOURCE,
+            ROLLBACK,
+            SHELVE,
+            SHOW_IGNORED,
+            REFRESH,
+        ];
         let commands = commands.iter().map(|command| (*command).to_owned());
         commands.zip(on).collect()
     };
@@ -685,7 +720,14 @@ fn rs2_ui27_the_shelf_lists_the_entries_and_their_files() {
             (DROP_SHELVED.to_owned(), true),
         ]
     };
-    assert_eq!(window.host.take_menu(), menu(false));
+    // What came with G41 has a test of its own.
+    let menu_of_the_row = |window: &Opened| {
+        let mut lines = window.host.take_menu();
+        let known = [UNSHELVE, UNSHELVE_AND_DROP, SHOW_SHELVED_DIFF, DROP_SHELVED];
+        lines.retain(|(command, _)| known.contains(&command.as_str()));
+        lines
+    };
+    assert_eq!(menu_of_the_row(&window), menu(false));
     for command in actions {
         click(&mut window.rt, command);
     }
@@ -696,7 +738,7 @@ fn rs2_ui27_the_shelf_lists_the_entries_and_their_files() {
     window.press(Key::Enter);
     assert_eq!(window.host.take_ran(), [SHOW_SHELVED_DIFF]);
     right_click(&mut window.rt, &shelf_key("aaaa:src/core/a.ts"));
-    assert_eq!(window.host.take_menu(), menu(true));
+    assert_eq!(menu_of_the_row(&window), menu(true));
     // The readers of the screen hear the state of a file.
     let spoken = window.rows(SHELF).swap_remove(1).label;
     assert_eq!(spoken.as_deref(), Some("a.ts, Modified, src/core"));
@@ -918,8 +960,9 @@ fn rs2_git2_ui2_the_keys_the_flags_and_the_buttons_of_the_window() {
     }
     // Tab goes from the list to what is under it, not through the flags of every row.
     window.press(Key::Tab);
-    let under = [AMEND, WRITE, MESSAGE];
-    assert!(under.iter().any(|key| element(&window.rt, key).focused));
+    // Amend is gray before the first commit: the flag of the hooks is the next one.
+    let under = [AMEND, HOOKS, MESSAGE].map(|key| element(&window.rt, key).focused);
+    assert_eq!(under, [false, true, false]);
     click(&mut window.rt, COMMIT_BUTTON);
     click(&mut window.rt, AND_PUSH);
     assert_eq!(window.host.take_ran(), [COMMIT, COMMIT_AND_PUSH]);

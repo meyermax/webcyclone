@@ -1,167 +1,232 @@
-//! What Claude Code is given for the message of a commit (L36, LG-127, docs/decisions/0212) on real repositories, with a
-//! program of the test in its place. The button and the field are in `crates/app/tests/git_views/commit.rs`.
+//! The message of a commit and its hooks (G7, GT-40, GT-41, GT-46, GT-50, docs/decisions/0196) on real repositories.
 
-use std::time::{Duration, Instant};
+use std::path::Path;
+
+use webcyclone_builtin_git::{commit::Said, failure::Reason};
+use webcyclone_core::{
+    api::{commands::Argument, pick_lists::PickItem, texts::Label, values::Value},
+    testing::wait,
+};
 
 use super::{
-    commit::{changes_become, start_on},
-    support::{Fixture, Running, executable, write},
-};
-use webcyclone_builtin_git::{
-    commit::group_keys,
-    diff::{self, DiffKey, Difference},
-};
-use webcyclone_core::{
-    TrustLevel,
-    api::{
-        settings::Setting,
-        values::{Value, ValueKind},
-    },
-    testing::{plugin, wait},
+    commit::{changes_become, commit, refused, start_on, start_with},
+    support::{Fixture, Running, Start, write},
 };
 
-/// The setting with the program of Claude Code.
-const PROGRAM: &str = "agent.claude-path";
+const COMMIT: &str = "git.commit";
+const HOOKS: &str = "git.toggle-hooks";
 
-/// The program answers with `Written` and keeps what it was given.
-fn with_an_agent(fixture: &Fixture, running: &Running) {
-    let (program, input) = (fixture.path("claude"), fixture.path("input"));
-    let script = format!("#!/bin/sh\ncat > '{}'\nprintf Written\n", input.display());
-    executable(&program, &script);
-    // The plugin `agent` has the setting; here only its setting is there.
-    let setting = Setting {
-        key: PROGRAM.into(),
-        kind: ValueKind::Text,
-        default: Value::Text("claude".into()),
-        description_key: "title".into(),
-        choices: Vec::new(),
-        program: true,
-    };
-    let agent = plugin("agent", vec![setting.into()]);
-    let registry = &running.host.registry;
-    registry.register(agent, TrustLevel::BuiltIn).unwrap();
-    let program = program.display().to_string();
-    running.host.settings.set(PROGRAM, program);
+fn message(running: &Running) -> String {
+    running.git.commit().lock().message.clone()
 }
 
-fn until(what: &str, is_so: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !is_so() {
-        assert!(Instant::now() < deadline, "waited in vain: {what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+fn subjects(fixture: &Fixture, root: &Path) -> Vec<String> {
+    let log = fixture.git(root, &["log", "--format=%s"]);
+    log.lines().map(str::to_owned).collect()
 }
 
-/// Runs the command; what the program was given.
-fn given(fixture: &Fixture, running: &Running) -> String {
-    running
-        .command("git.write-commit-message", Vec::new())
-        .unwrap();
-    until("the message", || {
-        let state = running.git.commit().lock();
-        state.message == "Written" && !state.writing
+fn history(running: &Running) -> Vec<PickItem> {
+    let items = running.host.calls.pick_list_items("git.messages", None);
+    wait(items.unwrap()).unwrap()
+}
+
+fn first_lines(items: &[PickItem]) -> Vec<String> {
+    let lines = items.iter().map(|item| match &item.label {
+        Label::Data(line) => line.clone(),
+        Label::Message(message) => panic!("a message is data, not {}", message.key),
     });
-    std::fs::read_to_string(fixture.path("input")).unwrap()
+    lines.collect()
 }
 
-fn choose(running: &Running, path: &str) {
-    let mut state = running.git.commit().lock();
-    let tree = state.tree.clone().unwrap();
-    state.choice.set(tree.change(path).unwrap(), true);
-}
-
-/// The groups of a file that the person left out are not in what the agent is given, nor is a file left out whole, even
-/// when the name of a chosen one is a pattern for it.
+/// GT-50: the flag of the hooks turned off, a commit does not run the hook that refuses it, an amend neither; the flag
+/// stays as it is after the commit, and turned on the hook refuses again.
 #[test]
-fn l36_lg127_the_agent_is_given_the_chosen_lines() {
+fn g7_gt50_a_commit_without_the_hooks() {
     let fixture = Fixture::new();
-    let root = fixture.repository("chosen");
-    let ten = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
-    fixture.commit(&root, "ten.txt", ten, "ten");
-    fixture.commit(&root, "[ab]b.txt", "b\n", "a pattern");
-    fixture.commit(&root, "bb.txt", "b\n", "b");
-    write(
-        &root.join("ten.txt"),
-        &ten.replace("2\n", "two\n").replace("9\n", "nine\n"),
-    );
-    write(&root.join("[ab]b.txt"), "chosen\n");
-    write(&root.join("bb.txt"), "left out\n");
+    let root = fixture.repository("hooks");
+    fixture.hook(&root, "pre-commit", "echo 'not today' >&2\nexit 1\n");
+    write(&root.join("a.txt"), "changed\n");
     let running = start_on(&fixture, &root);
-    with_an_agent(&fixture, &running);
-    changes_become(
-        &running,
-        &["[ab]b.txt Modified", "bb.txt Modified", "ten.txt Modified"],
-    );
-    let sides = wait(diff::source(&running.git).read(&DiffKey::for_commit("ten.txt"))).unwrap();
-    let keys = group_keys(&Difference::new(sides.old, sides.new));
-    running
-        .git
-        .commit()
-        .set_group("ten.txt", &keys, keys[1], false);
-    running.git.commit().toggle("file:bb.txt");
-
-    let input = given(&fixture, &running);
-    for words in ["\n-2\n", "\n+two\n", "\n+chosen\n", "a pattern\n"] {
-        assert!(input.contains(words), "{words}: {input}");
-    }
-    for words in ["nine", "left out"] {
-        assert!(!input.contains(words), "{words}: {input}");
-    }
-}
-
-/// Before the first commit there is nothing to compare with: the files are given as they are.
-#[test]
-fn l36_lg127_the_message_of_the_first_commit() {
-    let fixture = Fixture::new();
-    let root = fixture.path("first");
-    std::fs::create_dir_all(&root).unwrap();
-    fixture.git(&root, &["init", "-q", "-b", "main"]);
-    write(&root.join("a.txt"), "added\n");
-    write(&root.join("new.txt"), "not in git yet\n");
-    fixture.git(&root, &["add", "a.txt"]);
-    let running = start_on(&fixture, &root);
-    with_an_agent(&fixture, &running);
-    changes_become(&running, &["a.txt Added", "new.txt Untracked"]);
-    choose(&running, "new.txt");
-    let input = given(&fixture, &running);
-    assert!(input.contains("New file a.txt\nadded\n"), "{input}");
-    assert!(
-        input.contains("New file new.txt\nnot in git yet\n"),
-        "{input}"
-    );
-}
-
-/// With Amend on the agent knows that the changes go into the last commit, and what it says.
-#[test]
-fn l36_lg127_the_message_of_an_amended_commit() {
-    let fixture = Fixture::new();
-    let root = fixture.repository("amended");
-    fixture.commit(&root, "b.txt", "b\n", "Add b");
-    write(&root.join("b.txt"), "B\n");
-    let running = start_on(&fixture, &root);
-    with_an_agent(&fixture, &running);
-    changes_become(&running, &["b.txt Modified"]);
-    until("the last commit", || running.git.commit().set_amend(true));
-    let input = given(&fixture, &running);
-    let words =
-        "The changes go into the last commit, write the message for both. It has now:\n\nAdd b\n";
-    assert!(input.contains(words), "{input}");
-}
-
-/// Nothing is chosen: the window says so, as for a commit, and no program runs.
-#[test]
-fn l36_lg127_there_is_nothing_to_give() {
-    let fixture = Fixture::new();
-    let root = fixture.repository("nothing");
-    write(&root.join("a.txt"), "ONE\ntwo\nthree\n");
-    let running = start_on(&fixture, &root);
-    with_an_agent(&fixture, &running);
     changes_become(&running, &["a.txt Modified"]);
-    running.git.commit().toggle("file:a.txt");
+    let failure = refused(commit(&running, "Checked", COMMIT));
+    assert_ne!(failure.reason, Reason::EmptyMessage);
+    assert!(failure.text.contains("not today"), "{failure:?}");
+
+    running.command(HOOKS, Vec::new()).unwrap();
+    let said = commit(&running, "Unchecked", COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    running.command("git.toggle-amend", Vec::new()).unwrap();
+    let said = commit(&running, "Unchecked again", COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    assert_eq!(subjects(&fixture, &root), ["Unchecked again", "first"]);
+    assert!(running.git.commit().lock().without_hooks, "it stays off");
+
+    running.command(HOOKS, Vec::new()).unwrap();
+    write(&root.join("a.txt"), "changed again\n");
     running
-        .command("git.write-commit-message", Vec::new())
+        .command("git.refresh-commit-window", Vec::new())
         .unwrap();
-    let state = running.git.commit().lock();
-    assert!(state.said.is_some() && !state.writing);
-    assert!(!fixture.path("input").exists());
+    changes_become(&running, &["a.txt Modified"]);
+    let failure = refused(commit(&running, "Checked", COMMIT));
+    assert!(failure.text.contains("not today"), "{failure:?}");
+}
+
+/// GT-46: a merge that waits has the message of git in the field, without what git says there to the person; the commit
+/// ends the merge with it, and the field is empty then. Neither does the hook run when it is turned off.
+#[test]
+fn g7_gt46_a_merge_has_the_message_of_git() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("message");
+    fixture.git(&root, &["switch", "-q", "-c", "topic"]);
+    write(&root.join("a.txt"), "one\nTOPIC\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "topic"]);
+    fixture.git(&root, &["switch", "-q", "main"]);
+    write(&root.join("a.txt"), "one\nMAIN\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "main"]);
+    fixture.hook(&root, "commit-msg", "exit 1\n");
+    let merging = fixture.git_output(&root, &["merge", "topic"]);
+    assert!(!merging.status.success());
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Conflicted"]);
+    running.settled();
+    assert_eq!(message(&running), "Merge branch 'topic'");
+
+    write(&root.join("a.txt"), "one\nBOTH\nthree\n");
+    running.command(HOOKS, Vec::new()).unwrap();
+    let of_git = message(&running);
+    let said = commit(&running, &of_git, COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    assert_eq!(subjects(&fixture, &root)[0], "Merge branch 'topic'");
+    running.settled();
+    assert_eq!(message(&running), "");
+}
+
+/// GT-46: a merge that is aborted takes its message with it.
+#[test]
+fn g7_gt46_an_aborted_cherry_pick_takes_its_message() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("aborted");
+    fixture.git(&root, &["switch", "-q", "-c", "topic"]);
+    write(&root.join("a.txt"), "one\nTOPIC\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "Picked"]);
+    fixture.git(&root, &["switch", "-q", "main"]);
+    write(&root.join("a.txt"), "one\nMAIN\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "main"]);
+    assert!(
+        !fixture
+            .git_output(&root, &["cherry-pick", "topic"])
+            .status
+            .success()
+    );
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Conflicted"]);
+    running.settled();
+    assert_eq!(message(&running), "Picked");
+    fixture.git(&root, &["cherry-pick", "--abort"]);
+    running
+        .command("git.refresh-commit-window", Vec::new())
+        .unwrap();
+    changes_become(&running, &[]);
+    running.settled();
+    assert_eq!(message(&running), "");
+}
+
+/// GT-41: the history has the messages of the commits, the latest first, with the last commit of the branch at its end;
+/// one that is chosen goes into the field whole, and what was typed there goes into the history.
+#[test]
+fn g7_gt41_an_earlier_message_comes_back() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("history");
+    let running = start_on(&fixture, &root);
+    running.settled();
+    assert_eq!(first_lines(&history(&running)), ["first"], "of the branch");
+    for (text, words) in [("1\n", "One"), ("2\n", "Two\n\nIn two\nlines")] {
+        write(&root.join("a.txt"), text);
+        running
+            .command("git.refresh-commit-window", Vec::new())
+            .unwrap();
+        changes_become(&running, &["a.txt Modified"]);
+        let said = commit(&running, words, COMMIT);
+        assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+        running.settled();
+    }
+    let items = history(&running);
+    assert_eq!(first_lines(&items), ["Two", "One"]);
+    assert_eq!(items[0].detail.as_deref(), Some("In two lines"));
+
+    running.git.commit().set_message("Half a thought".into());
+    let chosen = items[0].command.clone();
+    assert_eq!(
+        chosen.arguments,
+        [Argument::new(
+            "text",
+            Value::Text("Two\n\nIn two\nlines".into())
+        )]
+    );
+    running.host.take_log();
+    running.command(&chosen.command, chosen.arguments).unwrap();
+    assert_eq!(message(&running), "Two\n\nIn two\nlines");
+    assert_eq!(
+        first_lines(&history(&running)),
+        ["Half a thought", "Two", "One"]
+    );
+    let shown = "show git.commit-window with focus";
+    assert_eq!(running.host.take_log(), [shown]);
+    assert!(running.git.commit().take_message_request());
+}
+
+/// G39, GT-42, GT-44: on a branch of a task the message begins with its number and the template of git; nothing is
+/// committed while the person adds nothing, and the hints of the template are not in the commit. The next message begins
+/// so too, and on another branch without the number.
+#[test]
+fn g39_the_message_begins_with_the_task_and_the_template() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("task");
+    write(&root.join("template"), "\n# Say why\n");
+    fixture.git(&root, &["config", "commit.template", "template"]);
+    fixture.git(&root, &["add", "template"]);
+    fixture.git(&root, &["commit", "-q", "-m", "template"]);
+    fixture.git(&root, &["switch", "-q", "-c", "feature/ABC-12-parser"]);
+    write(&root.join("a.txt"), "changed\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    running.settled();
+    let begins = "ABC-12: \n# Say why";
+    assert_eq!(message(&running), begins);
+    let failure = refused(commit(&running, begins, COMMIT));
+    assert_eq!(failure.reason, Reason::EmptyMessage);
+
+    let typed = "ABC-12: Fix\n# Say why\n\n# 1 is mine";
+    let said = commit(&running, typed, COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    let whole = fixture.git(&root, &["log", "-1", "--format=%B"]);
+    assert_eq!(whole, "ABC-12: Fix\n\n# 1 is mine");
+    assert_eq!(message(&running), begins, "the next one");
+
+    fixture.git(&root, &["switch", "-q", "main"]);
+    running
+        .command("git.refresh-commit-window", Vec::new())
+        .unwrap();
+    running.settled();
+    assert_eq!(message(&running), "\n# Say why");
+}
+
+/// G39, SEC-2: a project that nobody trusts does not say which file of the person stands in the message.
+#[test]
+fn g39_sec2_an_untrusted_project_has_no_template() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("untrusted");
+    write(&fixture.path("secret"), "of the person\n");
+    let secret = fixture.path("secret").to_string_lossy().into_owned();
+    fixture.git(&root, &["config", "commit.template", &secret]);
+    let running = start_with(
+        &fixture,
+        &root,
+        Start {
+            trusted: false,
+            ..Start::default()
+        },
+    );
+    running.settled();
+    assert_eq!(message(&running), "");
 }

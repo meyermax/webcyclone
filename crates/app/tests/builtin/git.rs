@@ -4,11 +4,13 @@
 //! The files are the ones of `main`. Its tests of the views (`commit_view`, `commit_window`, `log_view`, `view`) are on
 //! Rune now: `crates/builtin/git/src/views` and `tests/git_views`.
 
+mod agent_message;
 mod base;
 mod blame;
 mod branch_list;
 mod branch_tree;
 mod branching;
+mod checks;
 mod commit;
 mod commit_files;
 mod compare;
@@ -20,19 +22,23 @@ mod files;
 mod history;
 mod history_changes;
 mod hosting;
+mod lists;
 mod log;
 mod log_filters;
 mod look_c;
 mod merge;
 mod message;
 mod network;
+mod new_files;
 mod part;
 mod partly;
+mod patch;
 mod push;
 mod repository;
 mod review;
 mod review_c;
 mod rewrite;
+mod rollback;
 mod run;
 mod scale;
 mod shelve;
