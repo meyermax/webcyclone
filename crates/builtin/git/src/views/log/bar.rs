@@ -26,8 +26,9 @@ use crate::{
     log::{
         DateFilter, Filter,
         commands::{
-            CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
-            RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX, VIEW_OPTIONS,
+            CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_ROOT, CHOOSE_USER, REFRESH,
+            RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_ROOT, RESET_USER, TOGGLE_MATCH_CASE,
+            TOGGLE_REGEX, VIEW_OPTIONS,
         },
         select::shown_values,
     },
@@ -66,6 +67,22 @@ pub(super) fn view(
 ) -> El {
     let branch = filter.branch.as_deref().map(shown_filter);
     let date = filter.date.map(|date| date_label(given, date));
+    // Only a project with several repositories has something to choose (G51).
+    let of_the_roots = {
+        let model = log.model.borrow();
+        let roots = model.rows.roots();
+        let chosen = filter.root.as_ref().map(|place| {
+            let root = roots.iter().find(|root| root.place == *place);
+            root.map_or_else(|| place.clone(), |root| root.name.clone())
+        });
+        (roots.len() > 1 && !log.is_of_a_file()).then_some(Chosen {
+            title: "log.filter.root-button",
+            with_value: "log.filter.root",
+            value: chosen,
+            choose: CHOOSE_ROOT,
+            reset: RESET_ROOT,
+        })
+    };
     let filters = [
         Chosen {
             title: "log.filter.branch-button",
@@ -110,6 +127,7 @@ pub(super) fn view(
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border())
         .child(field(log, given, search, look))
+        .children(of_the_roots.map(|filter| filter.draw(log, given, look)))
         .children(filters.map(|filter| filter.draw(log, given, look)))
         .child(el().grow(1.).min_w(4.))
         .child(button(

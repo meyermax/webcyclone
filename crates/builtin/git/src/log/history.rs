@@ -8,6 +8,7 @@
 //! stops when nobody waits for it.
 
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, PoisonError,
@@ -16,10 +17,10 @@ use std::{
     time::Instant,
 };
 
-use gix::bstr::ByteSlice as _;
+use gix::{bstr::ByteSlice as _, revision::walk::Info};
 
 use super::{
-    ChangeKind, Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References,
+    ChangeKind, Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, RootOf,
     TextFilter, details::changed_files, graph::Layout, select,
 };
 use crate::{
@@ -102,6 +103,51 @@ pub fn refs(repository: &gix::Repository) -> Read<References> {
     Ok(refs)
 }
 
+/// A repository that a reading goes through, and its number among the ones of the project (G51).
+pub struct Root {
+    pub number: u8,
+    pub repository: gix::Repository,
+}
+
+/// The references of the repositories of `roots` together (G51), the one the window works with first; `all` are the ones
+/// of the project by their numbers, none of them for the only one. A repository that cannot be read has nothing, unless it
+/// is the first one.
+pub fn refs_of(roots: &[Root], all: Vec<RootOf>) -> Read<(References, Vec<References>)> {
+    let mut each = Vec::new();
+    for (at, root) in roots.iter().enumerate() {
+        each.push(match refs(&root.repository) {
+            Ok(refs) => refs,
+            Err(error) if at == 0 => return Err(error),
+            Err(_) => References::default(),
+        });
+    }
+    if all.is_empty() {
+        return Ok((each.first().cloned().unwrap_or_default(), each));
+    }
+    let mut together = References {
+        head: each.first().and_then(|refs| refs.head),
+        roots: all,
+        ..References::default()
+    };
+    for (root, refs) in roots.iter().zip(&each) {
+        if let Some(of) = together.roots.get_mut(usize::from(root.number)) {
+            let mut labels = refs.labels.values().flatten();
+            let current = labels.find(|label| label.kind == LabelKind::Current);
+            of.current = current.map(|label| label.name.clone());
+            of.head = refs.head;
+        }
+        together.names.extend(refs.names.iter().cloned());
+        for (id, labels) in &refs.labels {
+            let known = together.labels.entry(*id).or_default();
+            // Two clones of one repository have the same commits.
+            let new = labels.iter().filter(|label| !known.contains(label));
+            let new: Vec<Label> = new.cloned().collect();
+            known.extend(new);
+        }
+    }
+    Ok((together, each))
+}
+
 /// Reads the log of `filter` into `feed` by parts until it ends or `stop` is set. Gives [`Fed::Start`] first. `now` is
 /// the time of the reading in seconds since 1970-01-01 UTC: the last days of the filter of the date count from it.
 pub fn read(
@@ -112,22 +158,122 @@ pub fn read(
     feed: &Feed,
     stop: &AtomicBool,
 ) -> Read<Vec<String>> {
-    read_from(repository, filter, None, zone, now, feed, stop)
+    let roots = vec![Root {
+        number: 0,
+        repository,
+    }];
+    read_roots(roots, Vec::new(), filter, None, (zone, now), feed, stop)
 }
 
-/// The same; with `file` it is the history of one file (G15): the path of the filter is followed through its renames.
-pub(crate) fn read_from(
-    mut repository: gix::Repository,
+/// The walk through the commits of one repository.
+struct Walk<'a> {
+    number: u8,
+    repository: &'a gix::Repository,
+    commits: Box<dyn Iterator<Item = Read<Info<'a>>> + 'a>,
+    /// The commits of the current branch that come next (G45).
+    of_the_branch: HashSet<ObjectId>,
+    paths: Option<Paths<'a>>,
+    /// The commit that is next, and when it was made: of several walks the one with the newest commit goes on.
+    next: Option<(i64, Info<'a>)>,
+}
+
+impl<'a> Walk<'a> {
+    /// `None`: the filter Branch names nothing of this repository.
+    fn new(
+        root: &'a Root,
+        refs: &References,
+        filter: &Filter,
+        file: Option<&'a FileHistory>,
+    ) -> Read<Option<Self>> {
+        let repository = &root.repository;
+        let tips = match file.and_then(|file| file.from) {
+            Some(from) => vec![from],
+            None => refs.tips(filter.branch.as_deref()),
+        };
+        if tips.is_empty() {
+            return Ok(None);
+        }
+        let mut walk = repository
+            .rev_walk(tips)
+            .sorting(gix::revision::walk::Sorting::TopoOrder)
+            .with_hidden(hidden(repository, refs, filter.branch.as_deref()));
+        if filter.first_parent {
+            walk = walk.first_parent_only();
+        }
+        let commits = walk.all().map_err(ReadError::of)?;
+        Ok(Some(Self {
+            number: root.number,
+            repository,
+            commits: Box::new(commits.map(|info| info.map_err(ReadError::of))),
+            of_the_branch: refs.head.into_iter().collect(),
+            paths: filter.path.as_deref().map(|path| match file {
+                Some(file) => Paths::Followed(FileChanges::new(path, file)),
+                None => Paths::Named(select::values(path).map(PathChanges::new).collect()),
+            }),
+            next: None,
+        }))
+    }
+
+    /// The next commit is looked up, with its time unless the walk is `alone`.
+    fn go_on(&mut self, alone: bool) -> Read<()> {
+        self.next = match self.commits.next().transpose()? {
+            Some(info) if alone => Some((0, info)),
+            Some(info) => Some((made_at(&info)?, info)),
+            None => None,
+        };
+        Ok(())
+    }
+
+    /// Whether the commit changed what the filter Paths names.
+    fn takes(&mut self, id: ObjectId, tree: ObjectId, parents: &[ObjectId]) -> Read<bool> {
+        match &mut self.paths {
+            Some(Paths::Named(paths)) => {
+                // Each of them is asked: it keeps what it finds for the parents.
+                let mut is_changed = false;
+                for path in paths {
+                    is_changed |= path.changed(self.repository, id, tree, parents)?;
+                }
+                Ok(is_changed)
+            }
+            Some(Paths::Followed(file)) => file.changed(self.repository, id, tree, parents),
+            None => Ok(true),
+        }
+    }
+}
+
+/// When a commit was made, in seconds since 1970-01-01 UTC.
+fn made_at(info: &Info<'_>) -> Read<i64> {
+    let commit = info.object().map_err(ReadError::of)?;
+    let decoded = commit.decode().map_err(ReadError::of)?;
+    let committer = decoded.committer().map_err(ReadError::of)?;
+    Ok(committer.time().map_or(0, |time| time.seconds))
+}
+
+/// The walk whose next commit is the newest one; of equal ones the first.
+fn newest(walks: &[Walk<'_>]) -> Option<usize> {
+    let waiting = walks.iter().enumerate();
+    let waiting = waiting.filter_map(|(at, walk)| Some((walk.next.as_ref()?.0, Reverse(at))));
+    waiting.max().map(|(_, Reverse(at))| at)
+}
+
+/// The same for every repository of `roots`, the one the window works with first, as one list (G51): a commit stands
+/// before the ones it was made after, whichever repository has them, and after its children. `all` are the repositories of
+/// the project. With `file` it is the history of one file (G15): the path of the filter is followed through its renames.
+pub(crate) fn read_roots(
+    mut roots: Vec<Root>,
+    all: Vec<RootOf>,
     filter: &Filter,
     file: Option<&FileHistory>,
-    zone: jiff::tz::TimeZone,
-    now: i64,
+    (zone, now): (jiff::tz::TimeZone, i64),
     feed: &Feed,
     stop: &AtomicBool,
 ) -> Read<Vec<String>> {
     let began = Instant::now();
-    repository.object_cache_size_if_unset(OBJECT_CACHE);
-    let refs = Arc::new(refs(&repository)?);
+    for root in &mut roots {
+        root.repository.object_cache_size_if_unset(OBJECT_CACHE);
+    }
+    let (refs, each) = refs_of(&roots, all)?;
+    let refs = Arc::new(refs);
     let tips = match file.and_then(|file| file.from) {
         Some(from) => vec![from],
         None => refs.tips(filter.branch.as_deref()),
@@ -142,93 +288,85 @@ pub(crate) fn read_from(
             return Ok(Vec::new());
         }
     };
-    feed.send(Fed::Start {
-        refs: refs.clone(),
-        tips: tips.clone(),
-        zone,
-    });
+    feed.send(Fed::Start { refs, tips, zone });
     let mut reader = Reader::new(file.is_some());
-    let mut paths = filter.path.as_deref().map(|path| match file {
-        Some(file) => Paths::Followed(FileChanges::new(path, file)),
-        None => Paths::Named(select::values(path).map(PathChanges::new).collect()),
-    });
-    // The commits the walk went through.
-    let mut walked = 0_usize;
-    if !tips.is_empty() {
-        let mailmap = repository.open_mailmap();
-        let hidden = hidden(&repository, &refs, filter.branch.as_deref());
-        let mut walk = repository
-            .rev_walk(tips)
-            .sorting(gix::revision::walk::Sorting::TopoOrder)
-            .with_hidden(hidden);
-        if filter.first_parent {
-            walk = walk.first_parent_only();
+    let first = roots.first().map_or(0, |root| root.number);
+    let mut walks = Vec::new();
+    let mut mailmaps = Vec::new();
+    for (root, refs) in roots.iter().zip(&each) {
+        match Walk::new(root, refs, filter, file) {
+            Ok(Some(walk)) => {
+                walks.push(walk);
+                mailmaps.push(root.repository.open_mailmap());
+            }
+            Ok(None) => {}
+            Err(error) if root.number == first => return Err(error),
+            Err(_) => {}
         }
-        let walk = walk.all().map_err(ReadError::of)?;
-        // The commits of the current branch that come next (G45).
-        let mut of_the_branch: HashSet<ObjectId> = refs.head.into_iter().collect();
-        for info in walk {
-            if stop.load(Ordering::Relaxed) {
-                return Ok(Vec::new());
-            }
-            let info = info.map_err(ReadError::of)?;
-            let mut parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
-            if filter.first_parent {
-                parents.truncate(1);
-            }
-            let is_current = of_the_branch.remove(&info.id);
-            if is_current {
-                of_the_branch.extend(&parents);
-            }
-            let commit = info.object().map_err(ReadError::of)?;
-            let decoded = commit.decode().map_err(ReadError::of)?;
-            // By the commit itself: the walk may give the first parent alone.
-            let is_merge = decoded.parents.len() > 1;
-            let author = decoded.author().map_err(ReadError::of)?;
-            let name = match mailmap.try_resolve_ref(author).and_then(|found| found.name) {
-                Some(name) => name.to_str_lossy().into_owned(),
-                None => author.name.trim().to_str_lossy().into_owned(),
-            };
-            let time = author.time().map_or(0, |time| time.seconds);
-            reader.saw(&name);
-            let shown = !(filter.no_merges && is_merge)
-                && selection.takes(&info.id, &name, time, decoded.message)
-                && match &mut paths {
-                    Some(Paths::Named(paths)) => {
-                        // Each of them is asked: it keeps what it finds for the parents.
-                        let mut is_changed = false;
-                        for path in paths {
-                            is_changed |=
-                                path.changed(&repository, info.id, decoded.tree(), &parents)?;
-                        }
-                        is_changed
-                    }
-                    Some(Paths::Followed(file)) => {
-                        file.changed(&repository, info.id, decoded.tree(), &parents)?
-                    }
-                    None => true,
-                };
-            walked += 1;
-            if !filter.has_graph()
-                && walked.is_multiple_of(FOUND_EVERY)
-                && let Some(part) = reader.rest()
-            {
-                feed.send(Fed::Part(part));
-            }
-            if !shown {
-                reader.leave_out(info.id, &parents);
-                continue;
-            }
-            let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
-            let subject = subject.to_str_lossy().into_owned().into_boxed_str();
-            let marks = Marks {
-                is_merge,
-                is_current,
-                is_signed: is_signed(&decoded),
-            };
-            if let Some(part) = reader.take(info.id, &parents, name, time, subject, marks) {
-                feed.send(Fed::Part(part));
-            }
+    }
+    // A repository inside of the project that cannot be read has no more commits; without the first one there is no log.
+    let alone = walks.len() == 1;
+    let go_on = |walk: &mut Walk<'_>| match walk.go_on(alone) {
+        Err(error) if walk.number == first => Err(error),
+        _ => Ok(()),
+    };
+    for walk in &mut walks {
+        go_on(walk)?;
+    }
+    // The commits the walks went through.
+    let mut walked = 0_usize;
+    while let Some(at) = newest(&walks) {
+        if stop.load(Ordering::Relaxed) {
+            return Ok(Vec::new());
+        }
+        let (walk, mailmap) = (&mut walks[at], &mailmaps[at]);
+        let Some((_, info)) = walk.next.take() else {
+            break;
+        };
+        go_on(walk)?;
+        let mut parents: Vec<ObjectId> = info.parent_ids().map(|id| id.detach()).collect();
+        if filter.first_parent {
+            parents.truncate(1);
+        }
+        let is_current = walk.of_the_branch.remove(&info.id);
+        if is_current {
+            walk.of_the_branch.extend(&parents);
+        }
+        let commit = info.object().map_err(ReadError::of)?;
+        let decoded = commit.decode().map_err(ReadError::of)?;
+        // By the commit itself: the walk may give the first parent alone.
+        let is_merge = decoded.parents.len() > 1;
+        let author = decoded.author().map_err(ReadError::of)?;
+        let name = match mailmap.try_resolve_ref(author).and_then(|found| found.name) {
+            Some(name) => name.to_str_lossy().into_owned(),
+            None => author.name.trim().to_str_lossy().into_owned(),
+        };
+        let time = author.time().map_or(0, |time| time.seconds);
+        reader.saw(&name);
+        let shown = !(filter.no_merges && is_merge)
+            && selection.takes(&info.id, &name, time, decoded.message)
+            && walk.takes(info.id, decoded.tree(), &parents)?;
+        walked += 1;
+        if !filter.has_graph()
+            && walked.is_multiple_of(FOUND_EVERY)
+            && let Some(part) = reader.rest()
+        {
+            feed.send(Fed::Part(part));
+        }
+        let id = (walk.number, info.id);
+        if !shown {
+            reader.leave_out(id, &parents);
+            continue;
+        }
+        let subject = gix::objs::commit::MessageRef::from_bytes(decoded.message).summary();
+        let subject = subject.to_str_lossy().into_owned().into_boxed_str();
+        let marks = Marks {
+            is_merge,
+            is_current,
+            is_signed: is_signed(&decoded),
+        };
+        if let Some(part) = reader.take(id, &parents, name, time, subject, marks) {
+            feed.send(Fed::Part(part));
         }
     }
     if let Some(part) = reader.rest() {
@@ -534,6 +672,9 @@ struct Marks {
     is_signed: bool,
 }
 
+/// A commit of the repository with this number: two clones of one repository have the same commits (G51).
+type Key = (u8, ObjectId);
+
 /// Makes the rows and the parts of the commits as they come.
 struct Reader {
     /// The history of one file: a flat list without a graph.
@@ -541,7 +682,7 @@ struct Reader {
     layout: Layout,
     /// The keys of the commits the layout knows and waits for: a commit is named by its key from the time a
     /// commit above it names it as a parent, until its own row; then nothing names it again.
-    keys: HashMap<ObjectId, u32>,
+    keys: HashMap<Key, u32>,
     next_key: u32,
     /// The authors by name, the number of each in the order they came.
     authors: HashMap<String, u32>,
@@ -574,7 +715,7 @@ impl Reader {
         }
     }
 
-    fn key(&mut self, id: ObjectId) -> u32 {
+    fn key(&mut self, id: Key) -> u32 {
         *self.keys.entry(id).or_insert_with(|| {
             self.next_key += 1;
             self.next_key
@@ -584,7 +725,7 @@ impl Reader {
     /// Adds a commit that the filters took; a part when it is full.
     fn take(
         &mut self,
-        id: ObjectId,
+        id: Key,
         parents: &[ObjectId],
         name: String,
         time: i64,
@@ -596,7 +737,8 @@ impl Reader {
                 self.next_key += 1;
                 self.next_key
             });
-            let parents: Vec<u32> = parents.iter().map(|parent| self.key(*parent)).collect();
+            let parents = parents.iter().map(|parent| self.key((id.0, *parent)));
+            let parents: Vec<u32> = parents.collect();
             self.layout.push(key, &parents);
         }
         let count = self.authors.len() as u32;
@@ -605,7 +747,8 @@ impl Reader {
             count
         });
         self.rows.push(Commit {
-            id,
+            id: id.1,
+            root: id.0,
             subject,
             author,
             time,
@@ -621,13 +764,13 @@ impl Reader {
     }
 
     /// A commit that the filters leave out: the lines go past it (G45).
-    fn leave_out(&mut self, id: ObjectId, parents: &[ObjectId]) {
+    fn leave_out(&mut self, id: Key, parents: &[ObjectId]) {
         if self.flat {
             return;
         }
         // Nothing waits for it: a branch that is left out has no line.
         if let Some(key) = self.keys.remove(&id) {
-            let parent = parents.first().map(|parent| self.key(*parent));
+            let parent = parents.first().map(|parent| self.key((id.0, *parent)));
             self.layout.skip(key, parent);
         }
     }
@@ -680,7 +823,7 @@ mod tests {
             let author = format!("author {}", index % 3);
             reader.saw(&author);
             let marks = Marks::default();
-            parts.extend(reader.take(this, &parents, author, index as i64, "s".into(), marks));
+            parts.extend(reader.take((0, this), &parents, author, index as i64, "s".into(), marks));
         }
         parts.extend(reader.rest());
         let sizes: Vec<usize> = parts.iter().map(|part| part.commits.len()).collect();
@@ -709,9 +852,16 @@ mod tests {
             if selection.takes(&this, author, *time, (*message).into()) {
                 let subject = message.lines().next().unwrap_or_default().into();
                 let marks = Marks::default();
-                parts.extend(reader.take(this, &parents, (*author).into(), *time, subject, marks));
+                parts.extend(reader.take(
+                    (0, this),
+                    &parents,
+                    (*author).into(),
+                    *time,
+                    subject,
+                    marks,
+                ));
             } else {
-                reader.leave_out(this, &parents);
+                reader.leave_out((0, this), &parents);
             }
         }
         parts.extend(reader.rest());

@@ -30,7 +30,7 @@ use super::{
 use crate::{
     log::{
         ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
-        ObjectId, Part, Reading, References, Zone, graph::Graph, look::Part as LookPart,
+        ObjectId, Part, Reading, References, RootOf, Zone, graph::Graph, look::Part as LookPart,
         select::leaves_out, several::combined,
     },
     signatures::{AT_ONCE, Signature, Signatures},
@@ -62,7 +62,17 @@ pub(super) struct Rows {
 
 impl Rows {
     pub(super) fn is_head(&self, id: &ObjectId) -> bool {
-        self.refs.head.as_ref() == Some(id)
+        self.refs.is_head(id)
+    }
+
+    /// The repositories of the project by their numbers; empty when there is only one (G51).
+    pub(super) fn roots(&self) -> &[RootOf] {
+        &self.refs.roots
+    }
+
+    /// The repository of a commit when the project has several.
+    pub(super) fn root_of(&self, commit: &Commit) -> Option<&RootOf> {
+        self.refs.roots.get(usize::from(commit.root))
     }
 
     fn new(filter: Filter) -> Self {
@@ -420,6 +430,13 @@ impl Model {
         self.alarm.ring();
     }
 
+    /// A command of the selected files (G43).
+    pub(super) fn change_files(&mut self, command: &str) {
+        let files = self.selected_files();
+        self.running.push(self.source.change_files(command, &files));
+        self.alarm.ring();
+    }
+
     /// A command of the selected file (G14); nothing when a folder is selected.
     pub(super) fn run_on_file(&mut self, command: &str) {
         let combined = self.selected_combined();
@@ -647,7 +664,7 @@ impl Model {
         let marks = self.source.state().look().has(LookPart::CurrentBranch);
         let same = |refs: &References| {
             refs.tips(branch) == self.rows.tips
-                && (!marks || refs.head == self.rows.refs.head)
+                && (!marks || (refs.head, &refs.roots) == (self.rows.refs.head, self.rows.roots()))
                 && self.incoming.is_none()
                 && (!leaves_out || *refs == *self.rows.refs)
         };
@@ -980,13 +997,20 @@ impl Model {
     pub(super) fn jump_to_source(&self) {
         let file = self.selected_file();
         if let Some(file) = file.filter(|file| file.kind != ChangeKind::Deleted) {
-            self.source.jump_to_source(&file.path);
+            self.source.jump_to_source(self.root(), &file.path);
         }
     }
 
     /// The absolute path of the selected file in the working tree, for Copy Path.
     pub(super) fn path_to_copy(&self) -> Option<String> {
-        self.source.absolute_path(&self.selected_file()?.path)
+        let path = &self.selected_file()?.path;
+        self.source.absolute_path(self.root(), path)
+    }
+
+    /// The number of the repository of the selected commit (G51).
+    pub(super) fn root(&self) -> u8 {
+        let commit = self.selected.and_then(|row| self.rows.commits.get(row));
+        commit.map_or(0, |commit| commit.root)
     }
 
     /// Opens or closes the folder of a row in sight; the selection comes to it.

@@ -1121,6 +1121,11 @@ pub const CLOSED: &[Closed] = &[
         "git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all",
     ),
     asks(
+        "git.log-choose-root",
+        CHOOSE,
+        "git.log-root with `root`: / and the directory of the repository in the project, or empty for all",
+    ),
+    asks(
         "git.log-choose-user",
         CHOOSE,
         "git.log-author with `author`, the name the log shows, or empty for all",

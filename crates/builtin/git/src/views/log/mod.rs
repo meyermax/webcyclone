@@ -39,8 +39,8 @@ use crate::{
         AskedFile, LogSource, News, ObjectId, Zone,
         commands::{
             BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL,
-            FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, TO_PARENTS,
-            USER_CHOSEN,
+            FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, ROOT_CHOSEN, SHOW_DIFF,
+            TO_PARENTS, USER_CHOSEN,
         },
         look::{Look as Parts, Part},
     },
@@ -563,8 +563,7 @@ impl Log {
                 }
             }
             command if part::OF_FILES.contains(&command) => {
-                let files = self.model.borrow().selected_files();
-                self.source.change_files(command, &files);
+                self.model.borrow_mut().change_files(command);
             }
             command if file::OF_A_FILE.contains(&command) => {
                 self.model.borrow_mut().run_on_file(command);
@@ -645,6 +644,7 @@ impl Log {
         let chosen = [
             (filter.branch.is_some(), BRANCH_CHOSEN),
             (filter.author.is_some(), USER_CHOSEN),
+            (filter.root.is_some(), ROOT_CHOSEN),
             (filter.date.is_some(), DATE_CHOSEN),
             (filter.path.is_some(), PATHS_CHOSEN),
         ];

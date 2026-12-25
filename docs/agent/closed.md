@@ -286,6 +286,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
 | `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
+| `git.log-choose-root` | opens a list where a person chooses | git.log-root with `root`: / and the directory of the repository in the project, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |
 | `git.log-choose-paths` | opens a list where a person chooses | git.log-path with `path`, from the root of the repository, or empty for all |

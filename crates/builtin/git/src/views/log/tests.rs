@@ -366,7 +366,7 @@ impl LogSource for Fake {
         Box::pin(async move { entries.ok_or_else(|| "no such folder".to_owned()) })
     }
 
-    fn change_files(&self, command: &str, files: &[Combined]) {
+    fn change_files(&self, command: &str, files: &[Combined]) -> BoxFuture<'static, ()> {
         let commits: BTreeSet<u32> = files.iter().map(|file| number(&file.newest)).collect();
         let paths = files.iter().map(|file| match &file.parent {
             Some(parent) => format!("{}@{}", file.file.path, number(parent)),
@@ -375,6 +375,7 @@ impl LogSource for Fake {
         let paths: Vec<String> = paths.collect();
         let ran = format!("{command} {commits:?}: {}", paths.join(" "));
         self.changed.lock().unwrap().push(ran);
+        Box::pin(async {})
     }
 
     fn me(&self) -> BoxFuture<'static, Option<String>> {
@@ -448,16 +449,19 @@ impl LogSource for Fake {
         self.opened.lock().unwrap().push(opened);
     }
 
-    fn jump_to_source(&self, path: &str) {
+    fn jump_to_source(&self, _: u8, path: &str) {
         self.jumped.lock().unwrap().push(path.to_owned());
     }
 
-    fn absolute_path(&self, path: &str) -> Option<String> {
+    fn absolute_path(&self, _: u8, path: &str) -> Option<String> {
         Some(format!("/work/{path}"))
     }
 
-    fn root_name(&self) -> Option<String> {
-        Some("work".into())
+    fn root_name(&self, root: u8) -> Option<String> {
+        Some(match root {
+            0 => "work".into(),
+            root => format!("inner {root}"),
+        })
     }
 
     fn branches(&self) -> BoxFuture<'static, Option<Result<Listing, String>>> {
@@ -492,6 +496,7 @@ fn refs(first: u32) -> Arc<References> {
         labels: HashMap::from([(id(first), current)]),
         names: vec![("refs/heads/main".into(), id(first))],
         head: Some(id(first)),
+        roots: Vec::new(),
     })
 }
 
@@ -514,6 +519,7 @@ fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
             time: 1_700_000_000 + i64::from(number),
             merge: false,
             signed: false,
+            root: 0,
             is_current: false,
         });
         if commits.len() == size || number + 1 == to {

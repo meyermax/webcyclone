@@ -32,6 +32,8 @@ impl FileLog {
             // The commits of the current branch: the reference shows them first too.
             branch: Some(HEAD.to_owned()),
             path: Some(asked.path.clone()),
+            // Of the repository that has the file, also when the window works with another one later (G51).
+            root: git.location().map(|location| location.inside),
             ..Filter::default()
         };
         Self {
@@ -65,7 +67,7 @@ impl LogSource for FileLog {
     }
 
     fn refs(&self) -> BoxFuture<'static, Option<Arc<References>>> {
-        self.log.refs()
+        self.log.refs_of(self.state.filter())
     }
 
     fn details(&self, commit: ObjectId) -> BoxFuture<'static, Result<Details, String>> {
@@ -132,16 +134,16 @@ impl LogSource for FileLog {
         self.log.run_on_file(command, file)
     }
 
-    fn jump_to_source(&self, path: &str) {
-        self.log.jump_to_source(path);
+    fn jump_to_source(&self, root: u8, path: &str) {
+        self.log.jump_to_source(root, path);
     }
 
-    fn absolute_path(&self, path: &str) -> Option<String> {
-        self.log.absolute_path(path)
+    fn absolute_path(&self, root: u8, path: &str) -> Option<String> {
+        self.log.absolute_path(root, path)
     }
 
-    fn root_name(&self) -> Option<String> {
-        self.log.root_name()
+    fn root_name(&self, root: u8) -> Option<String> {
+        self.log.root_name(root)
     }
 
     fn remembered(&self, key: &str) -> Option<String> {

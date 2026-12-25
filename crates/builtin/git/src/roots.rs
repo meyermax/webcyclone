@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use gix::bstr::ByteSlice as _;
+use gix::{ObjectId, bstr::ByteSlice as _};
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
@@ -28,6 +28,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git, Wanted,
+    log::{Filter, RootOf},
     repository::{self, Location, Opened, Read},
     status::{self, Statuses},
     worker,
@@ -91,6 +92,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         .into(),
         says("git.one-repository", information, "repositories.one"),
         says("git.repository-busy", information, "repositories.busy"),
+        says(
+            "git.commits-of-several",
+            information,
+            "repositories.several",
+        ),
         says("git.others-updated", information, "repositories.updated"),
         says(
             "git.others-not-updated",
@@ -335,6 +341,90 @@ impl Git {
         })
     }
 
+    /// Some commits by their repositories.
+    pub(crate) async fn by_repository(
+        &self,
+        commits: &[ObjectId],
+    ) -> Vec<(Arc<Opened>, Vec<ObjectId>)> {
+        let mut all: Vec<(Arc<Opened>, Vec<ObjectId>)> = Vec::new();
+        for commit in commits {
+            let id = commit.to_string();
+            let Some((opened, _)) = self.known_repository_with(Some(&id)).await else {
+                continue;
+            };
+            match all
+                .iter_mut()
+                .find(|(known, _)| Arc::ptr_eq(known, &opened))
+            {
+                Some((_, commits)) => commits.push(*commit),
+                None => all.push((opened, vec![*commit])),
+            }
+        }
+        all
+    }
+
+    /// The repositories that the log of a filter has, with their numbers, the one the window works with first, and all the
+    /// ones of the project by their numbers; none of these when there is only one.
+    pub(crate) fn roots_of_the_log(
+        &self,
+        filter: &Filter,
+    ) -> (Vec<(u8, Arc<Opened>)>, Vec<RootOf>) {
+        let state = self.state();
+        let Some(current) = state.repository.clone() else {
+            return Default::default();
+        };
+        if state.roots.len() < 2 {
+            return (vec![(0, current)], Vec::new());
+        }
+        let all = state.roots.iter().map(|opened| RootOf {
+            name: name(&opened.location),
+            place: opened.location.inside.clone(),
+            ..RootOf::default()
+        });
+        let is_wanted = |opened: &Arc<Opened>| match (&filter.root, &filter.path) {
+            (Some(place), _) => opened.location.inside == *place,
+            // A path is one of the repository that the window works with.
+            (None, Some(_)) => Arc::ptr_eq(opened, &current),
+            (None, None) => true,
+        };
+        let numbered = (0_u8..).zip(&state.roots);
+        let mut wanted: Vec<_> = numbered
+            .filter(|(_, opened)| is_wanted(opened))
+            .map(|(number, opened)| (number, opened.clone()))
+            .collect();
+        wanted.sort_by_key(|(_, opened)| !Arc::ptr_eq(opened, &current));
+        (wanted, all.collect())
+    }
+
+    /// Where the repository with this number is ([`crate::log::Commit::root`]).
+    pub(crate) fn location_of(&self, root: u8) -> Option<Location> {
+        let opened = self.state().roots.get(usize::from(root)).cloned();
+        match opened {
+            Some(opened) => Some(opened.location.clone()),
+            None => self.location(),
+        }
+    }
+
+    /// The window works with the repository that has these commits, by their full ids; another name changes nothing.
+    /// `false`: not now, or they are of several ones, and the person was told so.
+    pub(crate) async fn work_with_the_one_with(
+        &self,
+        commits: &[String],
+    ) -> Result<bool, ApiError> {
+        let ids = commits.iter();
+        let ids = ids.filter_map(|id| ObjectId::from_hex(id.as_bytes()).ok());
+        let ids: Vec<ObjectId> = ids.collect();
+        if ids.is_empty() || self.state().roots.len() < 2 {
+            return Ok(true);
+        }
+        let found = self.by_repository(&ids).await;
+        match found.as_slice() {
+            [] => Ok(true),
+            [(opened, _)] => self.work_with(&opened.location.inside),
+            _ => self.say("git.commits-of-several").map(|()| false),
+        }
+    }
+
     /// The branch as the status bar says it: with its repository when the project has several.
     pub(crate) fn with_repository(&self, branch: &str) -> String {
         let state = self.state();
@@ -476,7 +566,7 @@ impl Git {
             }
         }
         self.commit.another_repository();
-        self.log.set_branch(None);
+        // The log has the commits of every repository; only a path is one of the repository there was.
         self.log.set_path(None);
         self.want(Wanted::DISCOVER).map(|()| true)
     }

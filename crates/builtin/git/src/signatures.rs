@@ -23,7 +23,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git,
     operations::{Operation, Told},
-    run::{Access, GitRun},
+    run::{Access, GitRun, Target},
 };
 
 /// Shows the keys of the person.
@@ -284,10 +284,17 @@ impl Git {
     /// What the signatures of these commits are worth; nothing for the ones that git says nothing of.
     pub(crate) async fn signatures(&self, commits: &[ObjectId]) -> Signatures {
         // Git starts the `gpg.program` of the configuration, which may be a program of the repository (SEC-2).
-        let target = self.target().filter(|_| self.host.project.is_trusted());
-        let Some(target) = target else {
+        if !self.host.project.is_trusted() {
             return Signatures::new();
-        };
+        }
+        let mut all = Signatures::new();
+        for (opened, commits) in self.by_repository(commits).await {
+            all.extend(self.signatures_in(&opened.target(), &commits).await);
+        }
+        all
+    }
+
+    async fn signatures_in(&self, target: &Target, commits: &[ObjectId]) -> Signatures {
         let ids: Vec<String> = commits.iter().map(ObjectId::to_string).collect();
         let run = GitRun {
             input: (ids.join("\n") + "\n").into_bytes(),
@@ -296,7 +303,7 @@ impl Git {
                 ["log", "--no-walk=unsorted", FORMAT, "--stdin"],
             )
         };
-        match self.queue.run(&target, run).await {
+        match self.queue.run(target, run).await {
             Ok(output) => parse(&String::from_utf8_lossy(&output.stdout)),
             // The console of the window Git has the words of git.
             Err(_) => Signatures::new(),
