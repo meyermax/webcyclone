@@ -23,8 +23,9 @@ use super::{
     },
     jsdoc,
     keys::{
-        COMMENT_CONTINUES, DOLLAR_SURROUNDS, PAIR_BRACKETS, PAIR_QUOTES, STRING_BECOMES_TEMPLATE,
-        SURROUND_SELECTION, TAB_LEAVES_BRACKETS,
+        CLOSE_TAGS, COMMENT_CONTINUES, DOLLAR_SURROUNDS, PAIR_BRACKETS, PAIR_QUOTES,
+        QUOTE_ATTRIBUTES, RENAME_TAGS, STRING_BECOMES_TEMPLATE, SURROUND_SELECTION,
+        TAB_LEAVES_BRACKETS,
     },
     lines, moving,
     scan::{Family, Place},
@@ -55,7 +56,7 @@ const ASKING: [(&str, &str); 3] = [
 ];
 
 /// The settings that are on or off: the key, what it is at first, the key of its text.
-const SWITCHES: [(&str, bool, &str); 13] = [
+const SWITCHES: [(&str, bool, &str); 16] = [
     (
         COMMENT_MOVES_CARET,
         true,
@@ -105,6 +106,17 @@ const SWITCHES: [(&str, bool, &str); 13] = [
         "editor.typing.settings.paste_continues_comment",
     ),
     (PASTE_JSX, true, "editor.typing.settings.paste_html_as_jsx"),
+    (CLOSE_TAGS, true, "editor.typing.settings.close_tags"),
+    (
+        QUOTE_ATTRIBUTES,
+        true,
+        "editor.typing.settings.quote_attributes",
+    ),
+    (
+        RENAME_TAGS,
+        true,
+        "editor.typing.settings.rename_paired_tags",
+    ),
 ];
 
 /// The document of a tab, as a command finds it.

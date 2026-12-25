@@ -30,6 +30,20 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "ui.search-everywhere-preview" => t!("settings_names.ui_search_everywhere_preview"),
         "ui.text-in-search-everywhere" => t!("settings_names.ui_text_in_search_everywhere"),
         "ui.git-in-search-everywhere" => t!("settings_names.ui_git_in_search_everywhere"),
+        "debugger.show-window-at-stop" => t!("settings_names.debugger_show_window_at_stop"),
+        "debugger.hide-window-at-end" => t!("settings_names.debugger_hide_window_at_end"),
+        "debugger.click-removes-breakpoint" => {
+            t!("settings_names.debugger_click_removes_breakpoint")
+        }
+        "debugger.skipped-files" => t!("settings_names.debugger_skipped_files"),
+        "debugger.show-values-inline" => t!("settings_names.debugger_show_values_inline"),
+        "debugger.values-under-the-pointer" => {
+            t!("settings_names.debugger_values_under_the_pointer")
+        }
+        "debugger.sort-values" => t!("settings_names.debugger_sort_values"),
+        "debugger.stop-on-errors" => t!("settings_names.debugger_stop_on_errors"),
+        "debugger.stop-on-errors-named" => t!("settings_names.debugger_stop_on_errors_named"),
+        "debugger.stop-on-errors-if" => t!("settings_names.debugger_stop_on_errors_if"),
         "todo.patterns" => t!("settings_names.todo_patterns"),
         "todo.continued-lines" => t!("settings_names.todo_continued_lines"),
         "todo.filters" => t!("settings_names.todo_filters"),
@@ -188,6 +202,9 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         }
         "editor.paste-escapes-in-strings" => t!("settings_names.editor_paste_escapes_in_strings"),
         "editor.paste-html-as-jsx" => t!("settings_names.editor_paste_html_as_jsx"),
+        "editor.close-tags" => t!("settings_names.editor_close_tags"),
+        "editor.quote-attributes" => t!("settings_names.editor_quote_attributes"),
+        "editor.rename-paired-tags" => t!("settings_names.editor_rename_paired_tags"),
         "editor.sticky-lines" => t!("settings_names.editor_sticky_lines"),
         "editor.sticky-lines-limit" => t!("settings_names.editor_sticky_lines_limit"),
         "editor.sticky-lines-except" => t!("settings_names.editor_sticky_lines_except"),

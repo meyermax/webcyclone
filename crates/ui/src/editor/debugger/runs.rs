@@ -5,6 +5,7 @@ use std::{
     collections::hash_map::RandomState,
     env,
     hash::{BuildHasher as _, Hasher as _},
+    io,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -34,6 +35,8 @@ pub struct Run {
     pub said: async_channel::Receiver<Said>,
     /// The number of the run in the terminal, once it has it.
     pub terminal: Option<u32>,
+    /// The person attached to a program that ran already: the debugger leaves it, and it runs on (R12).
+    pub is_attached: bool,
 }
 
 /// The runs that go on, the oldest first. A clone is the same list.
@@ -79,8 +82,36 @@ impl Runs {
             session,
             said,
             terminal: None,
+            is_attached: false,
         });
         id
+    }
+
+    /// Debugs the program that listens at a port of this computer, and the next ones there. `root`: where the project is
+    /// for them.
+    pub(super) fn attach(
+        &self,
+        port: u16,
+        root: Option<PathBuf>,
+        wanted: Wanted,
+        bell: &Bell,
+    ) -> io::Result<()> {
+        // The same port once more is the same run anew.
+        let title = format!("localhost:{port}");
+        let before = self.all().into_iter();
+        let mut before = before.filter(|run| run.is_attached && run.title == title);
+        if let Some(run) = before.next() {
+            self.end(run.id);
+        }
+        let (said, heard) = async_channel::unbounded();
+        let wakes = bell.clone();
+        let session = Session::attach(port, root, wanted, said, move || wakes.ring())?;
+        let id = self.add(title, session, heard);
+        let mut list = self.lock();
+        if let Some(run) = list.runs.iter_mut().find(|run| run.id == id) {
+            run.is_attached = true;
+        }
+        Ok(())
     }
 
     fn runs_in(&self, id: u64, terminal: u32) {
