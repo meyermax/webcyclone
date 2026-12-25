@@ -2,6 +2,8 @@
 //! of its comments and texts, without what is no word — addresses, paths, numbers, abbreviations — and the words that
 //! programmers have and no dictionary does ([`is_known`]). Who knows the others is asked elsewhere.
 
+pub mod style;
+
 use std::{collections::HashSet, ops::Range, sync::OnceLock};
 
 /// Shorter ones are abbreviations more often than mistakes.
