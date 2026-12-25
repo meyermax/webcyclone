@@ -112,6 +112,7 @@ fn g1_a_tag_a_branch_or_a_commit_is_checked_out_by_its_name() {
         [
             "Checkout",
             "New Branch from v1…",
+            "New Branch from v1 without Checkout…",
             "Merge v1 into main",
             "Rebase main onto v1",
             "Mark as Favorite",

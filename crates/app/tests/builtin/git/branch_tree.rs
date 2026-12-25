@@ -338,7 +338,7 @@ fn ui24_rename_asks_a_name_and_refuses_one_that_is_taken() {
     assert_eq!(
         running.host.take_log(),
         [
-            "ask-text git.rename-branch-name \"a b\" error branches.errors.invalid",
+            "ask-text git.rename-branch-name \"a-b\" error branches.errors.cleaned",
             "ask-text git.rename-branch-name \"\" error branches.errors.empty",
             "ask-text git.rename-branch-name \"other\" error branches.errors.taken",
         ]

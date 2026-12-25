@@ -243,6 +243,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
         [
             "Checkout",
             "New Branch from origin/zeta…",
+            "New Branch from origin/zeta without Checkout…",
             "Merge origin/zeta into main",
             "Rebase main onto origin/zeta",
             "Delete on the Server…",
@@ -254,6 +255,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
         [
             "Checkout",
             "New Branch from alpha…",
+            "New Branch from alpha without Checkout…",
             "Merge alpha into main",
             "Rebase main onto alpha",
             "Delete",
@@ -262,7 +264,11 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
     );
     assert_eq!(
         running.picks(Some("refs/heads/main")),
-        ["New Branch from main…", "Unmark as Favorite"]
+        [
+            "New Branch from main…",
+            "New Branch from main without Checkout…",
+            "Unmark as Favorite"
+        ]
     );
 }
 
@@ -295,7 +301,7 @@ fn git4_a_new_branch_is_checked_by_name_and_becomes_the_current_one() {
     assert_eq!(
         running.host.take_log(),
         [
-            "ask-text git.new-branch-name \"a b\" error branches.errors.invalid",
+            "ask-text git.new-branch-name \"a-b\" error branches.errors.cleaned",
             "ask-text git.new-branch-name \"\" error branches.errors.empty",
             "ask-text git.new-branch-name \"other\" error branches.errors.taken",
         ]

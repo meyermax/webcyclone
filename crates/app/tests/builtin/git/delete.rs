@@ -1,6 +1,7 @@
 //! Deleting a branch here and on a server, and the way back (G3, docs/decisions/0195), on real repositories with a bare one
 //! instead of a server.
 
+use webcyclone_builtin_git::clean_up;
 use webcyclone_builtin_git::delete::{
     CONFIRM, CONFIRM_ON_SERVER, CONFIRM_WITH_COMMITS, DELETE_FOLLOWERS, DELETE_TRACKED, RESTORE,
     RESTORE_ON_SERVER, VIEW_COMMITS,
@@ -192,4 +193,95 @@ fn g3_a_branch_of_the_server_is_deleted_as_the_person_saw_it() {
     let texts = "branch=topic count=1 commits=of topic";
     assert_eq!(running.host.take_log(), asked(CONFIRM, texts, topic, &tip));
     assert_eq!(reference(&fixture, &work, topic), Some(tip));
+}
+
+/// G32, GT-18: Clean Up Branches… lists the merged branches and the ones gone on the server; all the merged ones go after
+/// a question and come back with one Restore. The favorite branch stays.
+#[test]
+fn g32_gt18_the_merged_branches_are_deleted_at_once() {
+    let fixture = Fixture::new();
+    let (origin, work) = server(&fixture);
+    let running = start_in(&fixture, &work, Start::default());
+    running.push_the_button(clean_up::CLEAN_UP);
+    assert!(
+        running
+            .the_told()
+            .starts_with("git.nothing-to-clean-up: There is nothing to clean up")
+    );
+
+    fixture.git(&work, &["switch", "-q", "-c", "squashed"]);
+    fixture.commit(&work, "s.txt", "1\n", "of squashed");
+    fixture.git(&work, &["push", "-q", "-u", "origin", "squashed"]);
+    fixture.git(&origin, &["branch", "-q", "-D", "squashed"]);
+    fixture.git(&work, &["fetch", "-q", "--prune"]);
+    fixture.git(&work, &["switch", "-q", "-c", "now", "main"]);
+    for name in ["one", "two"] {
+        fixture.git(&work, &["branch", "--no-track", name]);
+    }
+    running.settled();
+    running.push_the_button(clean_up::CLEAN_UP);
+    assert_eq!(
+        running.host.take_log(),
+        ["show-list git.branches-to-clean-up - center"]
+    );
+    assert_eq!(
+        running.list(clean_up::BRANCHES, None),
+        [
+            "!Delete All Merged Branches (2)… -> git.delete-merged-branches",
+            "[Merged into the current branch] one -> git.delete-branch",
+            "[Merged into the current branch] two -> git.delete-branch",
+            "[Gone on the server] squashed -> git.delete-branch",
+        ]
+    );
+    running.push_the_button(clean_up::DELETE_MERGED);
+    assert_eq!(
+        running.host.take_log(),
+        [
+            "confirm git.confirm-delete-merged count=2 branches=one\ntwo -> git.delete-merged-confirmed \
+             branches=refs/heads/one\nrefs/heads/two"
+        ]
+    );
+    let names = vec![Argument::new("branches", "refs/heads/one\nrefs/heads/two")];
+    running.confirmed(clean_up::CONFIRM, names).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.deleted-merged: Deleted merged branches: 2"
+    );
+    let left = || fixture.git(&work, &["branch", "--format=%(refname:short)"]);
+    assert_eq!(left(), "main\nnow\nsquashed");
+    running.push_the_button(RESTORE);
+    assert_eq!(
+        running.the_told(),
+        "git.restored-branches: Restored branches: 2"
+    );
+    assert_eq!(left(), "main\nnow\none\nsquashed\ntwo");
+}
+
+/// G32, GT-06: a branch is made without a checkout, from another one too.
+#[test]
+fn g32_gt06_a_branch_without_a_checkout() {
+    let fixture = Fixture::new();
+    let (_, work) = server(&fixture);
+    let running = start_in(&fixture, &work, Start::default());
+    let from = vec![Argument::new("from", "refs/remotes/origin/main")];
+    running
+        .command("git.new-branch-only", from.clone())
+        .unwrap();
+    assert_eq!(
+        running.host.take_log(),
+        ["ask-text git.new-branch-name \"main\""]
+    );
+    let mut args = vec![Argument::new("text", "topic"), Argument::new("stay", "yes")];
+    args.extend(from);
+    running.command("git.create-branch", args).unwrap();
+    assert_eq!(
+        running.the_told(),
+        "git.created-branch: Made the branch topic, without a checkout"
+    );
+    assert_eq!(fixture.head(&work), "main");
+    let config = fixture.git_output(&work, &["config", "branch.topic.merge"]);
+    assert!(
+        !config.status.success(),
+        "it follows no branch of another name"
+    );
 }

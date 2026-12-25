@@ -400,6 +400,7 @@ const GIT: &[Entry] = &[
     Line,
     Do("git.branches"),
     Do("git.new-branch"),
+    Do("git.clean-up-branches"),
     Do("git.toggle-log"),
     Line,
     Under(|| t!("menu.uncommitted_changes"), UNCOMMITTED),

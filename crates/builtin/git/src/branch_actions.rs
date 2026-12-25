@@ -643,6 +643,13 @@ impl Git {
         // The branch itself does not take the name away: `a` may become `a/b`.
         branches.local.retain(|local| local.name != branch);
         let problem = branches::check_name(&name, &branches).err();
+        let cleaned = branches::cleaned(&name);
+        if problem == Some(NameProblem::Invalid)
+            && branches::check_name(&cleaned, &branches).is_ok()
+        {
+            let error = Message::new("branches.errors.cleaned").with("name", name);
+            return self.ask_new_name(&branch, cleaned, Some(error));
+        }
         let error = problem.map(|problem| match problem {
             NameProblem::Empty => Message::new("branches.errors.empty"),
             NameProblem::Invalid => {

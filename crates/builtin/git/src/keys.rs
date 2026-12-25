@@ -65,6 +65,7 @@ pub const WRITES: &[&str] = &[
     actions::FETCH,
     actions::NEW_BRANCH,
     actions::CREATE_BRANCH,
+    actions::NEW_BRANCH_ONLY,
     actions::CHECKOUT,
     actions::DELETE_BRANCH,
     actions::MERGE,
