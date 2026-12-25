@@ -11,7 +11,14 @@
 //! 1.3), so a `git` of Homebrew comes first. An application started from the Dock has the short `PATH` of
 //! the system, in which `git` is that stub.
 
-use std::fmt;
+use std::{fmt, sync::Arc};
+
+use webcyclone_plugin_api::processes::Processes;
+
+use crate::{
+    failure::{Failure, Reason},
+    run::Queue,
+};
 
 /// The oldest `git` the plugin writes with.
 pub const MINIMUM: Version = Version(2, 41, 0);
@@ -67,6 +74,20 @@ pub struct Program {
     /// As the service `processes` gets it: a path or a name.
     pub path: String,
     pub version: Version,
+}
+
+/// Starts the program of the setting `git.path` to see what it is (G56, GT-205): the button Test, where no project is needed.
+pub async fn test(processes: Arc<dyn Processes>, path: String) -> Result<Program, Failure> {
+    let queue = Queue::new(processes, Box::new(|| true), Box::new(move || path.clone()));
+    let found = queue.program().await?;
+    let version = found.version;
+    match version.is_enough() {
+        true => Ok(found),
+        false => {
+            let version = version.to_string();
+            Err(Failure::new(Reason::TooOld { version }, ""))
+        }
+    }
 }
 
 #[cfg(test)]

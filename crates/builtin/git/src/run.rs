@@ -39,10 +39,7 @@ use std::{
 
 use webcyclone_plugin_api::{
     processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
-    project::Project,
-    settings::Settings,
     texts::Message,
-    values::Value,
 };
 
 use crate::{
@@ -155,8 +152,10 @@ pub struct Output {
 /// The queue of the runs. One for the plugin.
 pub struct Queue {
     processes: Arc<dyn Processes>,
-    project: Arc<dyn Project>,
-    settings: Arc<dyn Settings>,
+    /// Whether the project is trusted now (SEC-2).
+    is_trusted: Box<dyn Fn() -> bool + Send + Sync>,
+    /// The setting `git.path` now.
+    path: Box<dyn Fn() -> String + Send + Sync>,
     /// The `git` that was found, at the first run that found one.
     program: Mutex<Option<Program>>,
     writes: Arc<Writes>,
@@ -175,13 +174,13 @@ pub struct Queue {
 impl Queue {
     pub(crate) fn new(
         processes: Arc<dyn Processes>,
-        project: Arc<dyn Project>,
-        settings: Arc<dyn Settings>,
+        is_trusted: Box<dyn Fn() -> bool + Send + Sync>,
+        path: Box<dyn Fn() -> String + Send + Sync>,
     ) -> Self {
         Self {
             processes,
-            project,
-            settings,
+            is_trusted,
+            path,
             program: Mutex::default(),
             writes: Arc::default(),
             environment: Mutex::default(),
@@ -228,11 +227,7 @@ impl Queue {
         if let Some(found) = lock(&self.program).clone() {
             return Ok(found);
         }
-        let setting = match self.settings.get(PATH_SETTING.into()) {
-            Ok(Value::Text(path)) => path,
-            _ => String::new(),
-        };
-        for candidate in program::candidates(&setting) {
+        for candidate in program::candidates(&(self.path)()) {
             if let Some(version) = self.version_of(&candidate).await {
                 let found = Program {
                     path: candidate,
@@ -252,26 +247,30 @@ impl Queue {
 
     /// `<program> --version`; `None` when it does not start or is not `git`.
     async fn version_of(&self, program: &str) -> Option<program::Version> {
-        let mut command = ProcessCommand::new(program, ["--version"]);
-        command.environment = environment(Access::Read, true, &[]);
+        let output = self.output_of(program, &["--version"]).await?;
+        program::Version::parse(&String::from_utf8_lossy(&output))
+    }
+
+    /// What a program that is not run in a repository writes, such as `gpg --list-secret-keys`; `None` when it does not
+    /// start or fails.
+    pub(crate) async fn output_of(&self, program: &str, arguments: &[&str]) -> Option<Vec<u8>> {
+        let mut command = ProcessCommand::new(program, arguments.iter().copied());
+        let extra = lock(&self.environment).clone();
+        command.environment = environment(Access::Read, true, &extra);
         let number = self.processes.start(PROCESS.into(), command).await.ok()?;
         let mut guard = KillOnDrop::new(self.processes.clone(), number, self.dying.clone());
         let _ = self.processes.close_input(number);
         let mut stdout = Vec::new();
         loop {
             match self.processes.read(number).await.ok()? {
-                ProcessOutput::Standard(bytes) if stdout.len() < 4096 => stdout.extend(bytes),
+                ProcessOutput::Standard(bytes) if stdout.len() < SHORT => stdout.extend(bytes),
                 ProcessOutput::Standard(_) | ProcessOutput::Error(_) => {}
                 ProcessOutput::Exited(code) => {
                     guard.ended = true;
-                    if code != Some(0) {
-                        return None;
-                    }
-                    break;
+                    return (code == Some(0)).then_some(stdout);
                 }
             }
         }
-        program::Version::parse(&String::from_utf8_lossy(&stdout))
     }
 
     /// Runs `git` and waits for its end.
@@ -315,7 +314,7 @@ impl Queue {
         progress: &mut (dyn FnMut(Progress) + Send),
         takes_a_turn: bool,
     ) -> Result<Output, Failure> {
-        let trusted = self.project.is_trusted();
+        let trusted = (self.is_trusted)();
         let reading = repository::reading(trusted);
         let refused = match run.access {
             Access::Read => reading == Reading::Nothing,
@@ -422,6 +421,9 @@ impl Queue {
         }
     }
 }
+
+/// The most that [`Queue::output_of`] keeps of what a program writes.
+const SHORT: usize = 1 << 20;
 
 /// Why the console says a run was ended by the plugin.
 const TOO_MUCH: &str = "it wrote more than the plugin reads, 256 MiB";

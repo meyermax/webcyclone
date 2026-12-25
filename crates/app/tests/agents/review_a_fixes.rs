@@ -1011,7 +1011,14 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             // The variables of the shell of a tab (U30, docs/decisions/0190).
             "terminal.environment",
             "terminal.shell-arguments",
-            "terminal.shell-path"
+            "terminal.shell-path",
+            // The options and the variables of the frameworks of the tests (R13, docs/decisions/0204).
+            "tests.environment",
+            "tests.jest-options",
+            "tests.mocha-options",
+            "tests.node-options",
+            "tests.playwright-options",
+            "tests.vitest-options"
         ]
     );
 }

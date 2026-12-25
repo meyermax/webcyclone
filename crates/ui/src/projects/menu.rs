@@ -281,6 +281,7 @@ impl Facts<'_> {
         match command {
             plugin::OPEN
             | plugin::OPEN_PROJECT
+            | plugin::CLONE
             | plugin::RECENT_PROJECTS
             | plugin::SHOW_LOG
             | plugin::COLLECT_LOGS => true,

@@ -174,6 +174,13 @@ const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets o
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
+const REMOTE_ADDRESS: &str = "changes where the commits of the person go";
+const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the project";
+const OF_THE_WINDOW: &str = "says what the person did in the window";
+const ANSWERS_FOR: &str = "answers a question that WebCyclone asked the person";
+const ADD_IT_YOURSELF: &str = "run `git add` or `git rm --cached` in the directory of the project";
+const OTHER_REPOSITORY: &str = "changes which repository the person works with";
+const ANY_DIRECTORY: &str = "run `git` in the directory of the repository";
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
 const OTHERS_SEE: &str = "changes a merge request on the server, where other people see it";
 const NEW_SET: &str = "git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value`";
@@ -182,6 +189,9 @@ const CHANGES_AN_ISSUE: &str =
 const SET_A_TASK: &str = "git.task-set with `what`, which is from or step, and `value`";
 const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
+/// The commands of the plugin `tests`: an agent has the terminal, where it reads the output too.
+const RUNS_TESTS: &str = "runs the tests of the project in the window of the person";
+const RUN_THE_TESTS: &str = "run the tests yourself, with the framework that package.json names";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const BROWSER: &str = "opens a page in the browser of the person";
@@ -530,6 +540,19 @@ pub const CLOSED: &[Closed] = &[
     asks("git.open-issue-of-revision", BROWSER, GIVE_THE_ADDRESS),
     asks("git.open-revision-in-browser", BROWSER, GIVE_THE_ADDRESS),
     asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
+    // The tests of the project in the window of the person (docs/decisions/0204).
+    asks("tests.run-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-file", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-all", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.run-row", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.cover-at-caret", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.cover-row", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun-failed", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.rerun-selected", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.update-snapshots", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.toggle-auto-test", RUNS_TESTS, RUN_THE_TESTS),
+    asks("tests.stop", "stops the tests that the person runs", ASK),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -833,6 +856,11 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("app.recent-projects", CHOOSE, ASK),
+    asks(
+        "app.clone-repository",
+        TYPE,
+        "run `git clone` yourself, then ask the person to open the directory",
+    ),
     asks(
         "app.quit",
         "ends WebCyclone, asking the person about unsaved documents and work that is not finished",
@@ -1274,6 +1302,11 @@ pub const CLOSED: &[Closed] = &[
         "git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all",
     ),
     asks(
+        "git.log-choose-root",
+        CHOOSE,
+        "git.log-root with `root`: / and the directory of the repository in the project, or empty for all",
+    ),
+    asks(
         "git.log-choose-user",
         CHOOSE,
         "git.log-author with `author`, the name the log shows, or empty for all",
@@ -1524,6 +1557,35 @@ pub const CLOSED: &[Closed] = &[
     asks("git.push-rejected-merge", SENDS, SHOW_THE_PUSH),
     asks("git.push-rejected-force", SENDS, SHOW_THE_PUSH),
     asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
+    // Where the commits of the person go is theirs to say (G50).
+    asks("git.manage-remotes", CHOOSE, LOOK_AT_THE_REMOTES),
+    asks("git.remote-actions", CHOOSE, LOOK_AT_THE_REMOTES),
+    asks("git.remote-add", TYPE, ASK),
+    asks("git.remote-add-name", TYPE, ASK),
+    asks("git.remote-add-address", REMOTE_ADDRESS, ASK),
+    asks("git.remote-edit", TYPE, ASK),
+    asks("git.remote-set-address", REMOTE_ADDRESS, ASK),
+    asks("git.remote-rename", TYPE, ASK),
+    asks(
+        "git.remote-remove",
+        "asks the person to confirm that a remote is removed",
+        ASK,
+    ),
+    // The signatures of the commits, new files and the way of an update are the person's to say (G56).
+    asks("git.configure-gpg-key", CHOOSE, ASK),
+    asks(
+        "git.gpg-key-chosen",
+        "changes who the commits of the person are signed by",
+        ASK,
+    ),
+    asks("git.files-made", OF_THE_WINDOW, ADD_IT_YOURSELF),
+    asks("git.files-deleted", OF_THE_WINDOW, ADD_IT_YOURSELF),
+    asks("git.add-new-files", ANSWERS_FOR, ADD_IT_YOURSELF),
+    asks("git.remove-deleted-files", ANSWERS_FOR, ADD_IT_YOURSELF),
+    asks("git.update-by", ANSWERS_FOR, "git.pull"),
+    // The person sees one repository of several: the branch, the log, the changes (G51).
+    asks("git.choose-repository", CHOOSE, ASK),
+    asks("git.work-with-repository", OTHER_REPOSITORY, ANY_DIRECTORY),
     // The window Merge Requests (G27, docs/decisions/0200): who the person is on a server is theirs to say.
     asks("git.reviews-choose-state", CHOOSE, FILTER_THE_REVIEWS),
     asks("git.reviews-choose-author", CHOOSE, FILTER_THE_REVIEWS),
