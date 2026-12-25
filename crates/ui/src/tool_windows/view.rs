@@ -37,6 +37,7 @@ use super::{
 };
 use crate::{
     code_preview::beside,
+    editor::refactor::dragged,
     icons,
     look::{
         CHEVRON_PLACE, CHEVRON_SIZE, ICON_GAP, ICON_SIZE, PADDING, PLATE_MARGIN, PLATE_RADIUS,
@@ -572,7 +573,14 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
             let path = element.path.as_deref();
-            crate::editor::refactor::dragged::row(s, window, path, element.expandable, row)
+            let of = dragged::Row {
+                window,
+                id: &element.id,
+                path,
+                is_directory: element.expandable,
+                count: elements.count_with(index),
+            };
+            dragged::row(s, &of, row)
         }
         Some(RowView::Loading { depth }) => {
             let words = t!("tool_windows.loading").into_owned();
@@ -956,6 +964,37 @@ fn on_chevron(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     }
 }
 
+/// Expands a directory that something is dragged over (U11); `false`: it is expanded already.
+pub(crate) fn expand(s: &mut State, window: &str, id: &str) -> bool {
+    let tool_windows = &mut s.tool_windows;
+    let Some(requester) = tool_windows.requester.clone() else {
+        return false;
+    };
+    let Some(panel) = tool_windows.panels.get_mut(window) else {
+        return false;
+    };
+    let Content::Elements(elements) = &panel.content else {
+        return false;
+    };
+    let row = elements.row_of(id).filter(|row| {
+        let shown = elements.row(*row);
+        matches!(
+            shown,
+            Some(RowView::Element {
+                expanded: false,
+                ..
+            })
+        )
+    });
+    let Some(row) = row else {
+        return false;
+    };
+    panel.act(&requester, |elements| elements.expand(row));
+    // The row under the pointer stays there.
+    panel.reveal = false;
+    true
+}
+
 /// A press on a check box selects its element, as a press on the element does, and checks or clears it.
 fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     super::take_focus(s, window, tx);
@@ -1141,6 +1180,17 @@ impl ToolWindows {
     /// What is typed to find a row of a window, while it is (U6).
     pub fn searched(&self, window: &str) -> Option<&str> {
         self.panel(window)?.searched()
+    }
+
+    /// The paths of a row of a window, and of the others when it is one of several selected (U11).
+    pub(crate) fn dragged_with(&self, window: &str, id: &str) -> Vec<(String, bool)> {
+        let panel = self.panel(window);
+        let content = panel.map(|panel| &panel.content);
+        let Some(Content::Elements(elements)) = content else {
+            return Vec::new();
+        };
+        let row = elements.row_of(id);
+        row.map(|row| elements.paths_with(row)).unwrap_or_default()
     }
 
     /// The ids of the selected nodes of a window when there are several (U10).

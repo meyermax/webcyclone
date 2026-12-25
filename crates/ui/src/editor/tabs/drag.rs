@@ -9,7 +9,7 @@ use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, el};
 
 use super::room::{Bar, Rect};
 use crate::{
-    editor::{Editor, splits},
+    editor::{Editor, refactor::dragged as files, splits},
     window::State,
 };
 
@@ -76,14 +76,16 @@ pub fn bar(bar: Bar, view: El) -> El {
         )
 }
 
-/// A split takes the tabs of the others that are dropped on what it shows.
+/// A split takes the tabs of the others that are dropped on what it shows, and the files of the window Project (U11).
 pub fn split(s: &State, bar: Bar, view: El) -> El {
     let from_another = move |s: &State, payload: &DragPayload| {
         let tab = dragged(s, payload)?;
         (s.editor.parts.splits.layout().group_of(tab) != Some(bar)).then_some(tab)
     };
     let view = view
-        .accepts_payload(move |s: &State, payload| from_another(s, payload).is_some())
+        .accepts_payload(move |s: &State, payload| {
+            from_another(s, payload).is_some() || files::files(s, payload).is_some()
+        })
         .on_payload_hover(move |s: &mut State, hover: &PayloadHover, tx: &mut Tx| {
             let target = hover.over().then_some(Target { bar, gap: None });
             aim(s, target, hover, tx);
@@ -92,6 +94,8 @@ pub fn split(s: &State, bar: Bar, view: El) -> El {
             move |s: &mut State, payload: &DragPayload, _at: PointerEvent, _tx: &mut Tx| {
                 if let Some(tab) = from_another(s, payload) {
                     splits::commands::drop_into(&mut s.editor, tab, bar, None);
+                } else if let Some(files) = files::files(s, payload) {
+                    files::open_in(&mut s.editor, files, bar);
                 }
             },
         );

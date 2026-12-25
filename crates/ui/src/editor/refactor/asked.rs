@@ -38,7 +38,7 @@ use super::{
 use crate::{
     editor::{
         Editor, News,
-        files::{self, Found, MOVE_FILE, OTHERS, TO},
+        files::{self, COPY_FILE, Found, MOVE_FILE, OTHERS, TO},
         plugin::PATH,
     },
     key_contexts::REFACTORING_PREVIEW,
@@ -629,8 +629,11 @@ pub(super) fn move_files(
     run(editor, MOVE_FILE, args);
 }
 
-/// What was dragged is let go over a directory (UI-61): the dialog Move asks, unless the setting says what happens.
-pub(super) fn drop_into(editor: &mut Editor, from: &str, to: &str) {
+/// What was dragged is let go over a directory (UI-61, U11): the dialog Move asks, unless the setting says what happens.
+pub(super) fn drop_into(editor: &mut Editor, names: &[String], directory: &str) {
+    let Some(first) = names.first() else {
+        return;
+    };
     let by_setting = editor
         .link
         .as_ref()
@@ -639,8 +642,37 @@ pub(super) fn drop_into(editor: &mut Editor, from: &str, to: &str) {
         Some(ALWAYS | NEVER) => MOVE_FILE,
         _ => MOVE,
     };
-    let args = vec![Argument::new(PATH, from), Argument::new(TO, to)];
+    let mut args = paths(names);
+    args.push(Argument::new(TO, join(directory, last(first))));
     run(editor, command, args);
+}
+
+/// The same with the keys that copy: the dialog Copy asks about one, several are copied under their names. A name that is
+/// taken is a card of the window: nothing is written over.
+pub(super) fn copy_into(editor: &mut Editor, names: &[String], directory: &str) {
+    let to = |name: &String| {
+        let to = join(directory, last(name));
+        vec![Argument::new(PATH, name.as_str()), Argument::new(TO, to)]
+    };
+    match names {
+        [name] => run(editor, COPY_TO, to(name)),
+        names => run_in_turn(editor, COPY_FILE, names.iter().map(to).collect()),
+    }
+}
+
+/// Runs a command several times, one after the other.
+pub(super) fn run_in_turn(editor: &Editor, command: &'static str, all: Vec<Vec<Argument>>) {
+    let Some(link) = &editor.link else {
+        return;
+    };
+    let calls = link.calls.clone();
+    link.runtime.spawn(Box::pin(async move {
+        for args in all {
+            if let Ok(call) = calls.run_command_by_person(command, args) {
+                let _ = call.await;
+            }
+        }
+    }));
 }
 
 /// Runs a command of the core as the person does; what goes wrong is a card of the window.

@@ -59,6 +59,9 @@ taken = "The directory has a file or a directory with this name"
 into_itself = "A directory is not moved into itself"
 no_directory = "The project has no such directory"
 
+[editor.refactor.drag]
+several = "%{count} files and directories"
+
 [editor.refactor.names]
 title = "Change the imports too?"
 detail = "%{from} becomes %{to}. Places to change: %{places}, files: %{files}."

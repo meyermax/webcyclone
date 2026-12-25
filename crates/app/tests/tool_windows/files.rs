@@ -96,6 +96,28 @@ impl Window {
         settle(&mut self.rt, 1);
     }
 
+    /// The pointer takes a row and goes to a place of the window in steps, without letting it go.
+    fn take_to(&mut self, path: &str, (to_x, to_y): (f32, f32)) {
+        let (x, y) = self.rt.find(&row_key(TREE, path)).expect("the row");
+        self.rt.pointer_down(x, y);
+        for step in 1..=4 {
+            let part = step as f32 / 4.;
+            let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
+            self.rt.pointer_move(x, y);
+            settle(&mut self.rt, 1);
+        }
+    }
+
+    /// Drags a row onto another one; whether a directory was marked as the one that takes it.
+    fn drag(&mut self, from: &str, to: &str) -> bool {
+        let to = self.rt.find(&row_key(TREE, to)).expect("the row");
+        self.take_to(from, to);
+        let is_marked = self.rt.find(TARGET_KEY).is_some();
+        self.rt.pointer_up(to.0, to.1);
+        settle(&mut self.rt, 30);
+        is_marked
+    }
+
     fn chosen(&self) -> Vec<String> {
         self.rt.state.tool_windows.several_selected(TREE)
     }
@@ -509,25 +531,10 @@ fn n17_ui61_move_in_the_tree_changes_the_imports_of_the_project() {
 fn n17_ui61_a_file_is_dragged_into_a_directory() {
     let project = support::project().file("lib/uses.ts", "import '../src/a/deep';\n");
     let mut window = window_of(project);
-    let drag = |window: &mut Window, from: &str, to: &str| {
-        let at = |path: &str| window.rt.find(&row_key(TREE, path)).expect("the row");
-        let ((x, y), (to_x, to_y)) = (at(from), at(to));
-        window.rt.pointer_down(x, y);
-        for step in 1..=4 {
-            let part = step as f32 / 4.;
-            let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
-            window.rt.pointer_move(x, y);
-            settle(&mut window.rt, 1);
-        }
-        let is_marked = window.rt.find(TARGET_KEY).is_some();
-        window.rt.pointer_up(to_x, to_y);
-        settle(&mut window.rt, 30);
-        is_marked
-    };
-    assert!(!drag(&mut window, "src/a/deep.ts", "notes.txt"));
-    assert!(!drag(&mut window, "src/a/deep.ts", "src/a"));
+    assert!(!window.drag("lib/util.ts", "lib/uses.ts"));
+    assert!(!window.drag("src/a/deep.ts", "src/a"));
     assert!(!is_asked(&window.rt.state));
-    assert!(drag(&mut window, "src/a/deep.ts", "lib"));
+    assert!(window.drag("src/a/deep.ts", "lib"));
     wait_until(&mut window.rt, "the dialog Move", is_asked);
     settle(&mut window.rt, 30);
     assert!(window.exists("src/a/deep.ts"), "not yet");
@@ -1000,4 +1007,125 @@ fn u7_one_press_opens_a_file_or_a_directory() {
     double_click(&mut window.rt, &row_key(TREE, "lib"));
     settle(&mut window.rt, 5);
     assert!(!has_util(&window), "the first press closed it");
+}
+
+/// U11: a selected row takes the other selected ones along, onto a directory or onto a file in it; what is there already
+/// stays. With Option, Ctrl on the other systems, they are copied. A row that is not selected goes alone.
+#[test]
+fn u11_several_rows_are_dragged_into_a_directory() {
+    let project = support::project()
+        .settings("[editor]\nupdate-imports = \"always\"\n")
+        .file("one.txt", "1\n")
+        .file("two.txt", "2\n");
+    let mut window = window_of(project);
+    window.select("one.txt");
+    window.press_with(also(), "two.txt");
+    window.press_with(also(), "lib/util.ts");
+    assert_eq!(window.chosen(), ["lib/util.ts", "one.txt", "two.txt"]);
+    assert!(window.drag("one.txt", "lib/util.ts"), "the directory of it");
+    window.until_read("lib/one.txt", "1\n");
+    window.until_read("lib/two.txt", "2\n");
+    assert!(!window.exists("one.txt") && !window.exists("two.txt"));
+    assert!(window.exists("lib/util.ts"));
+    window.until_row("two.txt");
+
+    window.select("lib/one.txt");
+    window.press_with(also(), "lib/two.txt");
+    let copies = Mods {
+        alt: cfg!(target_os = "macos"),
+        ctrl: !cfg!(target_os = "macos"),
+        ..Mods::NONE
+    };
+    let to = window.rt.find(&row_key(TREE, "src/a")).expect("the row");
+    window.take_to("lib/two.txt", to);
+    window.rt.physical_input(PhysicalInput::Modifiers(copies));
+    window.rt.pointer_up(to.0, to.1);
+    window
+        .rt
+        .physical_input(PhysicalInput::Modifiers(Mods::NONE));
+    window.until_read("src/a/one.txt", "1\n");
+    window.until_read("src/a/two.txt", "2\n");
+    assert!(window.exists("lib/one.txt") && window.exists("lib/two.txt"));
+    settle(&mut window.rt, 5);
+
+    window.select("lib/one.txt");
+    window.press_with(also(), "lib/two.txt");
+    assert!(window.drag("notes.txt", "src"));
+    window.until_read("src/notes.txt", "n\n");
+    assert!(window.exists("lib/one.txt") && window.exists("lib/two.txt"));
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U11, UI-59: files that are dropped on an editor open there, in the split under the pointer; a directory does not.
+#[test]
+fn u11_files_are_dropped_on_an_editor() {
+    let mut window = window();
+    let shown = |window: &Window| window.rt.state.editor.groups_shown();
+    let [_, _, width, height] = webcyclone_ui::testing::rect(&window.rt, "editors");
+    let at = |window: &Window, part: f32| {
+        let [x, y, _, _] = webcyclone_ui::testing::rect(&window.rt, "editors");
+        (x + width * part, y + height / 2.)
+    };
+    let to = at(&window, 0.5);
+    window.take_to("lib", to);
+    window.rt.pointer_up(to.0, to.1);
+    settle(&mut window.rt, 20);
+    assert_eq!(shown(&window), "");
+    window.take_to("notes.txt", to);
+    window.rt.pointer_up(to.0, to.1);
+    wait_until(&mut window.rt, "the file is open", |s| {
+        s.editor.groups_shown() == "[notes.txt*!]"
+    });
+
+    open_file(&mut window.rt, "src/a/deep.ts");
+    let project = window.rt.state.project.clone().expect("the project");
+    let split = project
+        .calls
+        .run_command_by_person("editor.split-and-move-right", Vec::new())
+        .expect("the command");
+    split.detach();
+    wait_until(&mut window.rt, "two splits", |s| {
+        s.editor.groups_shown().matches('[').count() == 2
+    });
+    settle(&mut window.rt, 30);
+    window.select("lib/util.ts");
+    window.press_with(also(), "lib");
+    let left = at(&window, 0.2);
+    window.take_to("lib/util.ts", left);
+    window.rt.pointer_up(left.0, left.1);
+    wait_until(&mut window.rt, "the file is open in the left split", |s| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| tab.name == "lib/util.ts" && tab.edit.focused)
+    });
+    let shown = shown(&window);
+    assert!(
+        shown.contains("[notes.txt src/a/deep.ts") || shown.contains("[notes.txt lib/util.ts*!]"),
+        "{shown}"
+    );
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U11: a collapsed directory expands when the pointer stays over it with a file.
+#[test]
+fn u11_a_directory_expands_under_a_drag() {
+    let project = support::project().file("deeper/still/x.ts", "1;\n");
+    let mut window = window_of(project);
+    window.until_row("deeper");
+    let to = window.rt.find(&row_key(TREE, "deeper")).expect("the row");
+    let has_still = |s: &State| {
+        let rows = s.tool_windows.rows(TREE);
+        rows.iter().any(|row| row.contains("still"))
+    };
+    window.take_to("notes.txt", to);
+    settle(&mut window.rt, 2);
+    assert!(!has_still(&window.rt.state), "not at once");
+    wait_until(&mut window.rt, "the directory is expanded", has_still);
+    let to = window
+        .rt
+        .find(&row_key(TREE, "deeper/still"))
+        .expect("the row");
+    window.rt.pointer_move(to.0, to.1);
+    settle(&mut window.rt, 1);
+    window.rt.pointer_up(to.0, to.1);
+    wait_until(&mut window.rt, "the dialog Move", is_asked);
 }

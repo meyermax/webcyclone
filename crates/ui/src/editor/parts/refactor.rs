@@ -16,7 +16,9 @@ use crate::{
         refactor::{
             asked::{self, Dialog, MENU_GROUP},
             choice::{self, Choice},
-            conversions, declarations, delete, destructure, exports, extract,
+            conversions, declarations, delete, destructure,
+            dragged::{self, Aim},
+            exports, extract,
             form::Form,
             form_view,
             in_place::{self, Naming},
@@ -36,8 +38,8 @@ use crate::{
 pub struct InWindow {
     /// The dialog that is open.
     pub dialog: Option<Dialog>,
-    /// The directory of the window Project that what is dragged is over (N17).
-    pub drop_target: Option<String>,
+    /// The row of the window Project that what is dragged is over (N17, U11).
+    pub aim: Option<Aim>,
     /// The list at the caret that a refactoring asks with (N18).
     pub choice: Option<Choice>,
     /// The words that the person declared names with, the last one at the end (N18).
@@ -94,9 +96,9 @@ pub(super) const PART: Part = Part {
             || in_place::key(&mut s.editor, event)
             || groups::undo_key(&mut s.editor, event)
     },
-    poll: |s, _, _| {
+    poll: |s, now, tx| {
         asked::poll(&mut s.editor);
-        false
+        dragged::poll(s, now, tx)
     },
     closed: |editor, _| choice::close(editor),
     came_to_the_front: |editor, _| choice::close(editor),

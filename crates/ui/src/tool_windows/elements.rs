@@ -434,6 +434,29 @@ impl Elements {
         all.map(ToString::to_string).collect()
     }
 
+    /// How many elements go where the one of the row goes: the selected ones when it is one of them (U11).
+    pub(super) fn count_with(&self, row: usize) -> usize {
+        match self.is_selected(row) {
+            true => self.others.len() + 1,
+            false => 1,
+        }
+    }
+
+    /// The paths of these elements from the top down, and whether each is a directory (U11).
+    pub(super) fn paths_with(&self, row: usize) -> Vec<(String, bool)> {
+        let mut rows = vec![row];
+        if self.is_selected(row) {
+            rows = self.others.keys().copied().collect();
+            rows.extend(self.selected_row);
+            rows.sort_unstable();
+        }
+        let paths = rows.into_iter().filter_map(|row| {
+            let element = self.element_at(row)?;
+            Some((element.path.as_ref()?.to_string(), element.expandable))
+        });
+        paths.collect()
+    }
+
     /// What the selected elements that have a path are in the project (UI-23, U10).
     pub(super) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
         let rows = self.selected_row.into_iter();
@@ -1001,7 +1024,7 @@ impl Elements {
         }
     }
 
-    fn expand(&mut self, row: usize) -> Option<ToolWindowEvent> {
+    pub(super) fn expand(&mut self, row: usize) -> Option<ToolWindowEvent> {
         let position = self.position(row)?;
         let element = self.element(position)?;
         if !element.expandable {
