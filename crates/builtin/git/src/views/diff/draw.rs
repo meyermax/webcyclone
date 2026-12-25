@@ -312,7 +312,7 @@ fn headers(core: &Rc<Core>, inner: &Inner, look: &Look) -> Option<El> {
         Change::Added => Some(Message::new("diff.change.added")),
         Change::Deleted => Some(Message::new("diff.change.deleted")),
         // Two files have names of their own, which the sides show.
-        Change::Renamed if inner.key.old == Revision::File => None,
+        Change::Renamed if inner.key.is_of_two() => None,
         Change::Renamed => {
             let path = compared.sides.old.path.as_str();
             Some(Message::new("diff.change.renamed").with("path", path))
@@ -352,15 +352,19 @@ fn side_header(
     look: &Look,
 ) -> El {
     let given = &inner.given;
-    let is_file = inner.key.old == Revision::File;
-    let working = is_new && inner.key.is_working() && !is_file;
+    let is_of_two = inner.key.is_of_two();
+    let working = is_new && inner.key.is_working() && !is_of_two;
     let title = match working {
         true => given.text("diff.current-version"),
         false => given.message(&side.label),
     };
-    // The file at the left; of two files, each one its own.
-    let name = (!is_new || is_file).then(|| side.path.clone());
-    let read_only = !working && !(is_new && is_file);
+    // The file at the left; of two files, each one its own. A text is in none.
+    let is_text = match is_new {
+        true => inner.key.new == Revision::Text,
+        false => inner.key.old == Revision::Text,
+    };
+    let name = ((!is_new || is_of_two) && !is_text).then(|| side.path.clone());
+    let read_only = !(is_new && inner.key.is_working());
     let mut label = title.clone();
     if read_only {
         label = format!("{label}, {}", given.text("diff.read-only"));
@@ -440,6 +444,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
                 Problem::NoRepository => Message::new("diff.problem.no-repository"),
                 Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
                 Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
+                Problem::GoneText => Message::new("diff.problem.gone-text"),
                 Problem::Unreadable(reason) => {
                     Message::new("diff.problem.unreadable").with("reason", reason.as_str())
                 }

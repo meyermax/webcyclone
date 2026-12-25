@@ -95,6 +95,13 @@ impl DiffTabs {
         own
     }
 
+    /// Whether a tab shows `key`, or is about to.
+    pub fn shows(&self, key: &DiffKey) -> bool {
+        let inner = self.lock();
+        let mut tabs = inner.tabs.values();
+        tabs.any(|tab| tab.shown == *key || tab.wanted.as_ref() == Some(key))
+    }
+
     /// What the tab was told to show, once.
     pub fn take_wanted(&self, tab: &str) -> Option<DiffKey> {
         let mut inner = self.lock();

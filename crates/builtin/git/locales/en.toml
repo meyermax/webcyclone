@@ -72,6 +72,7 @@ rebase = "Rebase onto Branch"
 show-diff = "Show Diff"
 show-file-diff = "Show Diff of Selected File"
 compare-files = "Compare Two Files"
+compare-text = "Compare a Text"
 next-difference = "Next Difference"
 previous-difference = "Previous Difference"
 toggle-diff-layout = "Side-by-Side or Unified Diff"
@@ -373,6 +374,7 @@ commit = "Commit %{revision}"
 parent = "Parent of %{revision}"
 file = "%{name}"
 no-file = "No file"
+text = "%{title}"
 
 # The sides in the title of a tab.
 [diff.short]
@@ -393,6 +395,7 @@ renamed = "Renamed from %{path}"
 no-repository = "The project is not in a git repository."
 outside = "The file is outside of the git repository."
 unknown-revision = "The repository has no such revision."
+gone-text = "The text that was compared is not kept any more. Compare it again."
 unreadable = "The file cannot be compared: %{reason}"
 
 # The window Commit (step 6 of stage 3, docs/decisions/0058).
