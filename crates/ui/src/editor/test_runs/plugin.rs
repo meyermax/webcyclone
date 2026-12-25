@@ -45,6 +45,11 @@ pub const RUN_ROW: &str = "tests.run-row";
 pub const COVER_HERE: &str = "tests.cover-at-caret";
 pub const COVER_ROW: &str = "tests.cover-row";
 pub const HIDE_COVERAGE: &str = "tests.hide-coverage";
+/// Under the debugger (R14, R24): the test at the caret, a row of the window Project, the failed tests, the selected one.
+pub const DEBUG_HERE: &str = "tests.debug-at-caret";
+pub const DEBUG_ROW: &str = "tests.debug-row";
+pub const DEBUG_FAILED: &str = "tests.debug-failed";
+pub const DEBUG_SELECTED: &str = "tests.debug-selected";
 
 /// About the run that the window shows.
 pub const RERUN: &str = "tests.rerun";
@@ -184,7 +189,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 26] = [
+const COMMANDS: [Described; 30] = [
     (
         TOGGLE_WINDOW,
         "editor.tests.commands.toggle_window",
@@ -211,6 +216,13 @@ const COMMANDS: [Described; 26] = [
         ["", ""],
     ),
     (
+        DEBUG_HERE,
+        "editor.tests.commands.debug_here",
+        Some(key_contexts::EDITOR),
+        // Debug File of the debugger has the keys, and debugs the test at the caret where there is one.
+        ["", ""],
+    ),
+    (
         HIDE_COVERAGE,
         "editor.tests.commands.hide_coverage",
         None,
@@ -225,6 +237,12 @@ const COMMANDS: [Described; 26] = [
     (
         RERUN_FAILED,
         "editor.tests.commands.rerun_failed",
+        Some(IN_WINDOW),
+        ["", ""],
+    ),
+    (
+        DEBUG_FAILED,
+        "editor.tests.commands.debug_failed",
         Some(IN_WINDOW),
         ["", ""],
     ),
@@ -302,6 +320,12 @@ const COMMANDS: [Described; 26] = [
         ["ctrl-shift-r", "ctrl-shift-f10"],
     ),
     (
+        DEBUG_SELECTED,
+        "editor.tests.commands.debug_selected",
+        Some(IN_WINDOW),
+        ["", ""],
+    ),
+    (
         UPDATE_SNAPSHOTS,
         "editor.tests.commands.update_snapshots",
         Some(IN_WINDOW),
@@ -328,6 +352,12 @@ const COMMANDS: [Described; 26] = [
     (
         RUN_ROW,
         "editor.tests.commands.run_row",
+        Some(ON_A_ROW),
+        ["", ""],
+    ),
+    (
+        DEBUG_ROW,
+        "editor.tests.commands.debug_row",
         Some(ON_A_ROW),
         ["", ""],
     ),
@@ -383,7 +413,7 @@ fn contributions() -> Vec<Contribution> {
         );
     }
     // After the history of the window Project and before the bookmarks.
-    let rows = [(RUN_ROW, 10), (COVER_ROW, 20)];
+    let rows = [(RUN_ROW, 10), (DEBUG_ROW, 15), (COVER_ROW, 20)];
     all.extend(rows.map(|(command, order)| {
         Contribution::from(MenuItem {
             command: command.into(),
