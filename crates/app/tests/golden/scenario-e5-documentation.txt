@@ -34,7 +34,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"
@@ -45,7 +46,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -56,7 +58,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -67,7 +70,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -78,7 +82,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -103,7 +108,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -114,7 +120,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -125,7 +132,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -136,7 +144,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -147,7 +156,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -158,7 +168,8 @@
                     },
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "unchecked"
@@ -183,322 +194,328 @@
                       "role": "group",
                       "children": [
                         {
-                          "actions": [
-                            "focus"
-                          ],
                           "role": "group",
                           "children": [
                             {
                               "actions": [
                                 "focus"
                               ],
-                              "role": "region",
+                              "role": "group",
                               "children": [
                                 {
-                                  "role": "group",
-                                  "children": [
-                                    {
-                                      "role": "heading",
-                                      "key": "tool-window-name-project-tree.project",
-                                      "name": "Project"
-                                    },
-                                    {
-                                      "role": "toolbar",
-                                      "children": [
-                                        {
-                                          "states": [
-                                            "disabled"
-                                          ],
-                                          "key": "tool-window-action-project-tree.project-project-tree.new",
-                                          "name": "New File or Directory…",
-                                          "role": "button"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "tool-window-action-project-tree.project-project-tree.select-opened-file",
-                                          "name": "Select Opened File"
-                                        },
-                                        {
-                                          "states": [
-                                            "disabled"
-                                          ],
-                                          "key": "tool-window-action-project-tree.project-ui.expand-selected",
-                                          "name": "Expand Selected",
-                                          "role": "button"
-                                        },
-                                        {
-                                          "actions": [
-                                            "click"
-                                          ],
-                                          "role": "button",
-                                          "key": "tool-window-action-project-tree.project-ui.collapse-all",
-                                          "name": "Collapse All Nodes"
-                                        }
-                                      ],
-                                      "key": "tool-window-actions-project-tree.project",
-                                      "name": "Project"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "role": "button",
-                                      "children": [
-                                        {
-                                          "role": "label",
-                                          "name": "⋮"
-                                        }
-                                      ],
-                                      "key": "tool-window-options-project-tree.project",
-                                      "name": "Options"
-                                    },
-                                    {
-                                      "actions": [
-                                        "click"
-                                      ],
-                                      "role": "button",
-                                      "key": "tool-window-hide-project-tree.project",
-                                      "name": "Hide"
-                                    }
+                                  "actions": [
+                                    "focus"
                                   ],
-                                  "key": "tool-window-title-project-tree.project"
-                                },
-                                {
-                                  "role": "group",
+                                  "role": "region",
                                   "children": [
                                     {
-                                      "actions": [
-                                        "context-menu",
-                                        "scroll-up",
-                                        "scroll-down",
-                                        "set-scroll-offset"
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "heading",
+                                          "key": "tool-window-name-project-tree.project",
+                                          "name": "Project"
+                                        },
+                                        {
+                                          "role": "toolbar",
+                                          "children": [
+                                            {
+                                              "states": [
+                                                "disabled"
+                                              ],
+                                              "key": "tool-window-action-project-tree.project-project-tree.new",
+                                              "name": "New File or Directory…",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "tool-window-action-project-tree.project-project-tree.select-opened-file",
+                                              "name": "Select Opened File"
+                                            },
+                                            {
+                                              "states": [
+                                                "disabled"
+                                              ],
+                                              "key": "tool-window-action-project-tree.project-ui.expand-selected",
+                                              "name": "Expand Selected",
+                                              "role": "button"
+                                            },
+                                            {
+                                              "actions": [
+                                                "click"
+                                              ],
+                                              "role": "button",
+                                              "key": "tool-window-action-project-tree.project-ui.collapse-all",
+                                              "name": "Collapse All Nodes"
+                                            }
+                                          ],
+                                          "key": "tool-window-actions-project-tree.project",
+                                          "name": "Project"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-project-tree.project",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-project-tree.project",
+                                          "name": "Hide"
+                                        }
                                       ],
-                                      "states": [
-                                        "clips"
-                                      ],
+                                      "key": "tool-window-title-project-tree.project"
+                                    },
+                                    {
+                                      "role": "group",
                                       "children": [
                                         {
                                           "actions": [
-                                            "scroll-into-view"
+                                            "context-menu",
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
                                           ],
-                                          "setSize": 4,
+                                          "states": [
+                                            "clips"
+                                          ],
                                           "children": [
                                             {
                                               "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "collapse",
                                                 "scroll-into-view"
                                               ],
-                                              "states": [
-                                                "expanded",
-                                                "unselected"
-                                              ],
+                                              "setSize": 4,
                                               "children": [
                                                 {
                                                   "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "collapse",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-project-tree.project-/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-project-tree.project-/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-project-tree.project-/label",
-                                                      "name": "sample"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-project-tree.project-/detail",
-                                                      "name": "<sample>"
-                                                    }
+                                                  "states": [
+                                                    "expanded",
+                                                    "unselected"
                                                   ],
-                                                  "key": "tool-window-row-project-tree.project-/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-project-tree.project-",
-                                              "level": 1,
-                                              "name": "sample",
-                                              "position": 1,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "expand",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "collapsed",
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
-                                                  "children": [
-                                                    {
-                                                      "actions": [
-                                                        "click",
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-project-tree.project-src/chevron"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-project-tree.project-src/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
-                                                      ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-project-tree.project-src/label",
-                                                      "name": "src"
-                                                    }
-                                                  ],
-                                                  "key": "tool-window-row-project-tree.project-src/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-project-tree.project-src",
-                                              "level": 2,
-                                              "name": "src",
-                                              "position": 2,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
-                                                {
-                                                  "actions": [
-                                                    "scroll-into-view"
-                                                  ],
-                                                  "role": "group",
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-project-tree.project-package.json/icon"
-                                                    },
-                                                    {
-                                                      "actions": [
-                                                        "scroll-into-view"
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-project-tree.project-/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-project-tree.project-/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-/label",
+                                                          "name": "sample"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-/detail",
+                                                          "name": "<sample>"
+                                                        }
                                                       ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-project-tree.project-package.json/label",
-                                                      "name": "package.json"
+                                                      "key": "tool-window-row-project-tree.project-/plate"
                                                     }
                                                   ],
-                                                  "key": "tool-window-row-project-tree.project-package.json/plate"
-                                                }
-                                              ],
-                                              "key": "tool-window-row-project-tree.project-package.json",
-                                              "level": 2,
-                                              "name": "package.json",
-                                              "position": 3,
-                                              "role": "tree-item"
-                                            },
-                                            {
-                                              "actions": [
-                                                "click",
-                                                "context-menu",
-                                                "scroll-into-view"
-                                              ],
-                                              "states": [
-                                                "unselected"
-                                              ],
-                                              "children": [
+                                                  "key": "tool-window-row-project-tree.project-",
+                                                  "level": 1,
+                                                  "name": "sample",
+                                                  "position": 1,
+                                                  "role": "tree-item"
+                                                },
                                                 {
                                                   "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "expand",
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "group",
+                                                  "states": [
+                                                    "collapsed",
+                                                    "unselected"
+                                                  ],
                                                   "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "image",
-                                                      "key": "tool-window-row-project-tree.project-README.md/icon"
-                                                    },
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "click",
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-project-tree.project-src/chevron"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-project-tree.project-src/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-src/label",
+                                                          "name": "src"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-project-tree.project-src/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-project-tree.project-src",
+                                                  "level": 2,
+                                                  "name": "src",
+                                                  "position": 2,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
                                                     {
                                                       "actions": [
                                                         "scroll-into-view"
                                                       ],
-                                                      "role": "label",
-                                                      "key": "tool-window-row-project-tree.project-README.md/label",
-                                                      "name": "README.md"
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-project-tree.project-package.json/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-package.json/label",
+                                                          "name": "package.json"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-project-tree.project-package.json/plate"
                                                     }
                                                   ],
-                                                  "key": "tool-window-row-project-tree.project-README.md/plate"
+                                                  "key": "tool-window-row-project-tree.project-package.json",
+                                                  "level": 2,
+                                                  "name": "package.json",
+                                                  "position": 3,
+                                                  "role": "tree-item"
+                                                },
+                                                {
+                                                  "actions": [
+                                                    "click",
+                                                    "context-menu",
+                                                    "scroll-into-view"
+                                                  ],
+                                                  "states": [
+                                                    "unselected"
+                                                  ],
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "group",
+                                                      "children": [
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "image",
+                                                          "key": "tool-window-row-project-tree.project-README.md/icon"
+                                                        },
+                                                        {
+                                                          "actions": [
+                                                            "scroll-into-view"
+                                                          ],
+                                                          "role": "label",
+                                                          "key": "tool-window-row-project-tree.project-README.md/label",
+                                                          "name": "README.md"
+                                                        }
+                                                      ],
+                                                      "key": "tool-window-row-project-tree.project-README.md/plate"
+                                                    }
+                                                  ],
+                                                  "key": "tool-window-row-project-tree.project-README.md",
+                                                  "level": 2,
+                                                  "name": "README.md",
+                                                  "position": 4,
+                                                  "role": "tree-item"
                                                 }
                                               ],
-                                              "key": "tool-window-row-project-tree.project-README.md",
-                                              "level": 2,
-                                              "name": "README.md",
-                                              "position": 4,
-                                              "role": "tree-item"
+                                              "key": "tool-window-rows-project-tree.project-list",
+                                              "name": "Project",
+                                              "role": "tree"
                                             }
                                           ],
-                                          "key": "tool-window-rows-project-tree.project-list",
-                                          "name": "Project",
-                                          "role": "tree"
+                                          "key": "tool-window-rows-project-tree.project",
+                                          "role": "scroll-view"
                                         }
                                       ],
-                                      "key": "tool-window-rows-project-tree.project",
-                                      "role": "scroll-view"
+                                      "key": "tool-window-rows-project-tree.project-scroll-area"
                                     }
                                   ],
-                                  "key": "tool-window-rows-project-tree.project-scroll-area"
+                                  "key": "tool-window-project-tree.project",
+                                  "name": "Project"
                                 }
                               ],
-                              "key": "tool-window-project-tree.project",
-                              "name": "Project"
+                              "key": "place-left"
                             }
                           ],
-                          "key": "place-left"
+                          "key": "place-left-island"
                         }
                       ],
-                      "key": "place-left-island"
+                      "key": "side-left"
                     },
                     {
                       "role": "splitter",
@@ -782,122 +799,142 @@
                       "role": "group",
                       "children": [
                         {
-                          "actions": [
-                            "focus"
-                          ],
                           "role": "group",
                           "children": [
                             {
                               "actions": [
                                 "focus"
                               ],
-                              "role": "region",
+                              "role": "group",
                               "children": [
                                 {
-                                  "role": "group",
+                                  "actions": [
+                                    "focus"
+                                  ],
+                                  "role": "region",
                                   "children": [
                                     {
-                                      "role": "heading",
-                                      "key": "tool-window-name-editor.documentation",
-                                      "name": "Documentation"
+                                      "role": "group",
+                                      "children": [
+                                        {
+                                          "role": "heading",
+                                          "key": "tool-window-name-editor.documentation",
+                                          "name": "Documentation"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "children": [
+                                            {
+                                              "role": "label",
+                                              "name": "⋮"
+                                            }
+                                          ],
+                                          "key": "tool-window-options-editor.documentation",
+                                          "name": "Options"
+                                        },
+                                        {
+                                          "actions": [
+                                            "click"
+                                          ],
+                                          "role": "button",
+                                          "key": "tool-window-hide-editor.documentation",
+                                          "name": "Hide"
+                                        }
+                                      ],
+                                      "key": "tool-window-title-editor.documentation"
+                                    },
+                                    {
+                                      "states": [
+                                        "disabled"
+                                      ],
+                                      "key": "documentation-back",
+                                      "name": "Previous Documentation",
+                                      "role": "button"
+                                    },
+                                    {
+                                      "states": [
+                                        "disabled"
+                                      ],
+                                      "key": "documentation-forward",
+                                      "name": "Next Documentation",
+                                      "role": "button"
                                     },
                                     {
                                       "actions": [
                                         "click"
                                       ],
                                       "role": "button",
-                                      "key": "tool-window-hide-editor.documentation",
-                                      "name": "Hide"
-                                    }
-                                  ],
-                                  "key": "tool-window-title-editor.documentation"
-                                },
-                                {
-                                  "states": [
-                                    "disabled"
-                                  ],
-                                  "key": "documentation-back",
-                                  "name": "Previous Documentation",
-                                  "role": "button"
-                                },
-                                {
-                                  "states": [
-                                    "disabled"
-                                  ],
-                                  "key": "documentation-forward",
-                                  "name": "Next Documentation",
-                                  "role": "button"
-                                },
-                                {
-                                  "actions": [
-                                    "click"
-                                  ],
-                                  "role": "button",
-                                  "key": "documentation-window-source",
-                                  "name": "Edit Source"
-                                },
-                                {
-                                  "role": "group",
-                                  "children": [
+                                      "key": "documentation-window-source",
+                                      "name": "Edit Source"
+                                    },
                                     {
-                                      "actions": [
-                                        "scroll-up",
-                                        "scroll-down",
-                                        "set-scroll-offset"
-                                      ],
-                                      "states": [
-                                        "clips"
-                                      ],
+                                      "role": "group",
                                       "children": [
                                         {
                                           "actions": [
-                                            "scroll-into-view"
+                                            "scroll-up",
+                                            "scroll-down",
+                                            "set-scroll-offset"
                                           ],
-                                          "role": "group",
+                                          "states": [
+                                            "clips"
+                                          ],
                                           "children": [
                                             {
                                               "actions": [
                                                 "scroll-into-view"
                                               ],
-                                              "role": "code",
+                                              "role": "group",
                                               "children": [
                                                 {
                                                   "actions": [
                                                     "scroll-into-view"
                                                   ],
-                                                  "role": "label",
-                                                  "name": "function largest(shapes: readonly Shape[]): Shape | undefined"
+                                                  "role": "code",
+                                                  "children": [
+                                                    {
+                                                      "actions": [
+                                                        "scroll-into-view"
+                                                      ],
+                                                      "role": "label",
+                                                      "name": "function largest(shapes: readonly Shape[]): Shape | undefined"
+                                                    }
+                                                  ]
                                                 }
-                                              ]
+                                              ],
+                                              "key": "b0",
+                                              "name": "typescript"
+                                            },
+                                            {
+                                              "actions": [
+                                                "scroll-into-view"
+                                              ],
+                                              "role": "label",
+                                              "key": "b1",
+                                              "name": "The largest one of the shapes by its   ⁦area⁩  , or nothing for no shapes."
                                             }
                                           ],
-                                          "key": "b0",
-                                          "name": "typescript"
-                                        },
-                                        {
-                                          "actions": [
-                                            "scroll-into-view"
-                                          ],
-                                          "role": "label",
-                                          "key": "b1",
-                                          "name": "The largest one of the shapes by its   ⁦area⁩  , or nothing for no shapes."
+                                          "key": "documentation-page-0",
+                                          "role": "scroll-view"
                                         }
                                       ],
-                                      "key": "documentation-page-0",
-                                      "role": "scroll-view"
+                                      "key": "documentation-page-0-scroll-area"
                                     }
                                   ],
-                                  "key": "documentation-page-0-scroll-area"
+                                  "key": "tool-window-editor.documentation",
+                                  "name": "Documentation"
                                 }
                               ],
-                              "key": "tool-window-editor.documentation",
-                              "name": "Documentation"
+                              "key": "place-right"
                             }
                           ],
-                          "key": "place-right"
+                          "key": "place-right-island"
                         }
                       ],
-                      "key": "place-right-island"
+                      "key": "side-right"
                     }
                   ],
                   "key": "islands-middle"
@@ -913,7 +950,8 @@
                   "children": [
                     {
                       "actions": [
-                        "click"
+                        "click",
+                        "context-menu"
                       ],
                       "states": [
                         "checked"

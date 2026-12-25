@@ -193,7 +193,8 @@ fn u1_a_button_is_dragged_along_the_stripe() {
     );
 
     let from = rt.find(&stripes::button_key("t.left2")).unwrap();
-    let last = rect(&rt, &stripes::button_key("acme.tools.left"));
+    let last = ids(&rt, LEFT).last().expect("the windows").clone();
+    let last = rect(&rt, &stripes::button_key(&last));
     let to = (from.0, last[1] + last[3] + 20.);
     drag(&mut rt, from, to);
     drop_at(&mut rt, to);
