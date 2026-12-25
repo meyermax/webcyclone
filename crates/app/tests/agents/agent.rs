@@ -1213,17 +1213,15 @@ fn l11_lg135_the_window_asks_about_an_edit() {
     // The hook waits, and the window works on: here until the question is there.
     let asks = || {
         let hook = shell(command.clone()).spawn().unwrap();
-        let list = command.replace(" hook edit", " notifications.list");
-        let mut look = (0..200).map(|_| shell(list.clone())).collect::<Vec<_>>();
-        let asked = faces.api.through(move || {
-            let is_asked = look.iter_mut().any(|look| {
+        let is_asked = (0..400).any(|_| {
+            let wait = faces.api.through(|| {
                 std::thread::sleep(Duration::from_millis(50));
-                let output = look.output().unwrap();
-                String::from_utf8_lossy(&output.stdout).contains(ASKS)
+                Ok(json!(true))
             });
-            Ok(json!(is_asked))
+            wait.unwrap();
+            cards(&running).iter().any(|card| card.contains(ASKS))
         });
-        assert_eq!(asked.unwrap(), true, "the question is there");
+        assert!(is_asked, "the question is there");
         assert!(card(&running, ASKS).contains("src/sum.ts"));
         hook
     };
