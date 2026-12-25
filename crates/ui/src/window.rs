@@ -327,6 +327,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Leaving the window saves the documents, when the person wants them saved by themselves (ED-5).
         .on_window_focus(|s: &mut State, focused, tx: &mut Tx| {
             s.has_focus = focused;
+            shell::away::main_focused(s, focused, tx);
             if !focused {
                 editor::save_all_by_itself(&mut s.editor);
             }
@@ -406,6 +407,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= settings_window::poll(s, now, tx);
     changed |= shell::poll(s, now, tx);
     changed |= tool_windows::poll(s, now, tx);
+    changed |= shell::away::poll(s, tx);
     changed |= editor::poll(s, now, tx);
     changed |= navigation::poll(s);
     changed |= find_in_files::poll(s, now, tx);
@@ -697,7 +699,10 @@ pub(crate) fn app_of(state: State, title: String, size: (f32, f32)) -> App<State
             true => QuitResponse::Quit,
             false => QuitResponse::Defer,
         })
-        .on_close(|s: &mut State, _tx| projects::closed(s))
+        .on_close(|s: &mut State, _tx| {
+            shell::away::end(s);
+            projects::closed(s);
+        })
         .on_quit(|s: &mut State, _tx| leaving::end(s))
         .on_quit_cleanup(leaving::END, |s: &mut State, cleanup, _tx| {
             leaving::wait_for_the_end(s, cleanup);

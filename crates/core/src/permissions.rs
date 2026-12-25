@@ -133,6 +133,8 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "editor.cancel-refactoring",
     "editor.delete-file",
     "editor.safe-delete",
+    // The same from a row of Structure (N37).
+    "navigation.structure-safe-delete",
     "editor.safe-delete-file",
     "editor.delete-symbol",
     "editor.change-export",
