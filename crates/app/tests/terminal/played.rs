@@ -4,11 +4,13 @@
 //! (`processes::tests_terminal`).
 //!
 //! A played shell says `$ ` when it starts and echoes what is typed, `\r` as `\r\n`, as a terminal in its
-//! cooked mode does; Ctrl+D (`close-input`) ends it with 0, `kill` without a code.
+//! cooked mode does; Ctrl+D (`close-input`) ends it with 0, `kill` without a code. A program without a terminal is a
+//! script of the plugin: it runs for real in the home that the test gives.
 
 use std::{
     collections::{BTreeMap, VecDeque},
     future::poll_fn,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     task::{Poll, Waker},
 };
@@ -34,8 +36,14 @@ struct Shells {
     running: BTreeMap<u32, Shell>,
     /// The program in the foreground of every shell, when it is not the shell itself.
     foreground: Option<String>,
+    /// The directory of every shell, when the system says it.
+    directory: Option<String>,
+    /// A shell that is to start here is not started, as when the directory is gone.
+    missing: Option<String>,
     /// A write longer than this is refused, as the core refuses one to a program that does not read.
     refuse_over: Option<usize>,
+    /// The home of the programs without a terminal, which run for real; without it they say nothing.
+    home: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -133,6 +141,21 @@ impl PlayedShells {
         self.0.lock().unwrap().foreground = program.map(str::to_owned);
     }
 
+    /// Where every shell is.
+    pub fn set_directory(&self, directory: Option<&str>) {
+        self.0.lock().unwrap().directory = directory.map(str::to_owned);
+    }
+
+    /// A directory that is not there any more.
+    pub fn set_missing(&self, directory: &str) {
+        self.0.lock().unwrap().missing = Some(directory.to_owned());
+    }
+
+    /// The programs without a terminal, such as the scripts of the plugin, run in this home from now on (U55).
+    pub fn set_home(&self, home: &Path) {
+        self.0.lock().unwrap().home = Some(home.to_owned());
+    }
+
     /// Writes longer than `limit` are refused with `processes.queue-full`.
     pub fn refuse_writes_over(&self, limit: usize) {
         self.0.lock().unwrap().refuse_over = Some(limit);
@@ -163,8 +186,31 @@ impl Processes for PlayedShells {
     fn start(&self, _: String, command: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
         Box::pin(async move {
             let mut shells = self.0.lock().unwrap();
+            if command.directory.is_some() && command.directory == shells.missing {
+                return Err(ApiError {
+                    code: "processes.cannot-start".into(),
+                    place: format!("directory {:?}", command.directory),
+                    message: "the directory is not there".into(),
+                    expected: "a directory".into(),
+                    fix: "make it".into(),
+                    source: None,
+                });
+            }
             shells.last += 1;
             let number = shells.last;
+            if command.terminal.is_none() {
+                let mut shell = Shell {
+                    exit: Some(Some(0)),
+                    ..Shell::default()
+                };
+                if let Some(home) = &shells.home {
+                    let mut program = std::process::Command::new(&command.program);
+                    let done = program.args(&command.arguments).env("HOME", home).output();
+                    shell.say(&done.expect("a program of the system").stdout);
+                }
+                shells.running.insert(number, shell);
+                return Ok(number);
+            }
             let mut shell = Shell {
                 size: command.terminal,
                 command: Some(command),
@@ -267,7 +313,7 @@ impl Processes for PlayedShells {
         let foreground = shells.foreground.clone();
         Ok(shells.running.get(&process).map(|_| ForegroundGroup {
             program: foreground.clone().unwrap_or_else(|| "zsh".into()),
-            directory: None,
+            directory: shells.directory.clone(),
             leader: foreground.is_none(),
         }))
     }

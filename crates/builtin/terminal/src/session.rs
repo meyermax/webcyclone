@@ -36,7 +36,7 @@ use alacritty_terminal::{
         color::Colors,
         viewport_to_point,
     },
-    vte::ansi::{self, CursorShape, Rgb, StdSyncHandler},
+    vte::ansi::{self, CursorShape, CursorStyle, Rgb, StdSyncHandler},
 };
 use webcyclone_plugin_api::{
     errors::ApiError,
@@ -45,14 +45,12 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    PROVIDER, Signal,
+    PROVIDER, Signal, kept,
     limits::{MARKS_LIMIT, OutputFilter},
     links::{self, Found, Target},
     search::{Count, Query, Search},
+    settings::Settings,
 };
-
-/// The lines a tab keeps above the screen: about 50 MiB for 200 columns (report of the probe, item 4).
-pub const SCROLLBACK: usize = 10_000;
 
 /// How often a stream wakes the view at most: about a frame of 120 Hz. The last part of a stream wakes it at
 /// once, when there is nothing more to read.
@@ -111,6 +109,10 @@ pub enum Told {
     Clipboard(String),
     /// The text of the selection that [`Change::Copy`] asked for.
     Copied(String),
+    /// The end of the output that [`Change::Keep`] asked for ([`kept::output_of`]).
+    Output(String),
+    /// The program rang the bell (BEL).
+    Bell,
     /// The program ended: its code, none when it was killed or could not start.
     Ended(Option<i32>),
     /// The program could not start: why.
@@ -139,6 +141,8 @@ pub enum Change {
     Resize(GridSize),
     /// The text of the selection, as [`Told::Copied`].
     Copy,
+    /// The end of the output, as [`Told::Output`].
+    Keep,
     /// Clear (Cmd+K, as the terminals of macOS do): the scrollback goes and the line of the cursor becomes the
     /// first one of the screen, the lines below it are emptied; the program gets nothing. On the second screen
     /// of a program such as `vim` only the scrollback of the main screen goes (review C of stage 3, finding 3).
@@ -151,6 +155,38 @@ pub enum Change {
     },
     /// Goes to the next match, or to the previous one.
     FindNext(bool),
+    /// What the settings say of the model (U30).
+    Behave(Behavior),
+}
+
+/// What the settings say of the model: the lines it keeps above the screen and the cursor of the programs that do not
+/// choose one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Behavior {
+    pub scrollback: usize,
+    pub cursor_shape: CursorShape,
+}
+
+impl From<&Settings> for Behavior {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            scrollback: settings.scrollback,
+            cursor_shape: settings.cursor_shape,
+        }
+    }
+}
+
+impl Behavior {
+    fn config(self) -> Config {
+        Config {
+            scrolling_history: self.scrollback,
+            default_cursor_style: CursorStyle {
+                shape: self.cursor_shape,
+                blinking: false,
+            },
+            ..Config::default()
+        }
+    }
 }
 
 /// A cell as the frame draws it.
@@ -258,6 +294,8 @@ pub struct SessionShared {
     early: Mutex<Vec<u8>>,
     /// The program is to end, also when it has not started yet (`terminals.stop` of a run that just began).
     stop_asked: AtomicBool,
+    /// A person gave the program something ([`Session::is_used`]).
+    used: AtomicBool,
     told: Mutex<VecDeque<Told>>,
     /// Wakes the view: there is something to draw or to read.
     pub signal: Signal,
@@ -320,6 +358,13 @@ impl EventListener for Listener {
             // The program does not read the clipboard of the user (OSC 52): a program of the project could take
             // what the user copied elsewhere.
             Event::ClipboardLoad(..) => {}
+            // The view hears of it with the part of the output it is in, and once of many.
+            Event::Bell => {
+                let mut told = lock(&shared.told);
+                if told.back() != Some(&Told::Bell) {
+                    told.push_back(Told::Bell);
+                }
+            }
             _ => {}
         }
     }
@@ -424,6 +469,7 @@ impl Session {
             process: OnceLock::new(),
             early: Mutex::default(),
             stop_asked: AtomicBool::new(false),
+            used: AtomicBool::new(false),
             told: Mutex::default(),
             signal: Signal::default(),
             snapshot_wanted: AtomicBool::new(false),
@@ -442,10 +488,7 @@ impl Session {
             search: Mutex::default(),
             looks_later: AtomicBool::new(false),
         });
-        let config = Config {
-            scrolling_history: SCROLLBACK,
-            ..Config::default()
-        };
+        let config = Behavior::from(&Settings::default()).config();
         let term = Term::new(config, &size, Listener(shared.clone()));
         Self {
             model: Arc::new(FairMutex::new(term)),
@@ -473,7 +516,48 @@ impl Session {
         if bytes.is_empty() {
             return Ok(());
         }
+        self.shared.used.store(true, Ordering::Release);
         self.shared.write_checked(bytes)
+    }
+
+    /// Whether a person gave the program something: a key, a paste, the mouse.
+    pub fn is_used(&self) -> bool {
+        self.shared.used.load(Ordering::Acquire)
+    }
+
+    /// Where the shell is: now, when it has the terminal, else where it was the last time.
+    pub fn directory(&self) -> Option<PathBuf> {
+        let foreground = self
+            .process()
+            .map(|it| self.shared.processes.foreground(it));
+        let foreground = foreground.and_then(Result::ok).flatten();
+        let now = foreground
+            .filter(|it| it.leader)
+            .and_then(|it| it.directory);
+        now.map(PathBuf::from)
+            .or_else(|| lock(&self.shared.places).shell.clone())
+    }
+
+    /// The end of the output for the next run, off the main thread: [`Told::Output`].
+    pub fn keep_output(&self) {
+        let mut changes = lock(&self.shared.changes);
+        changes.retain(|change| *change != Change::Keep);
+        changes.push(Change::Keep);
+        drop(changes);
+        self.shared.changed.notify();
+    }
+
+    /// The same at once, when the model is free, for a terminal that closes: the output is taken from behind the second
+    /// screen too, which is gone then.
+    pub fn last_output(&self) -> Option<String> {
+        let mut term = self.model.try_lock_unfair()?;
+        let output = self.shared.contained(|| {
+            if term.mode().contains(TermMode::ALT_SCREEN) {
+                term.swap_alt();
+            }
+            kept::output_of(&term)
+        });
+        output.flatten()
     }
 
     /// The tab is closed: the task that parses reads the end of its program (so that the core forgets it) and
@@ -560,6 +644,12 @@ impl Session {
     /// Goes to the next match or to the previous one, off the main thread as [`Session::find`].
     pub fn find_next(&self, is_forward: bool) {
         lock(&self.shared.changes).push(Change::FindNext(is_forward));
+        self.shared.changed.notify();
+    }
+
+    /// The settings changed, off the main thread: a scrollback of fewer lines throws the oldest ones away.
+    pub fn behave(&self, behavior: Behavior) {
+        lock(&self.shared.changes).push(Change::Behave(behavior));
         self.shared.changed.notify();
     }
 
@@ -853,6 +943,11 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             look_again(shared);
         }
         Change::Copy => return term.selection_to_string(),
+        Change::Keep => {
+            if let Some(output) = kept::output_of(term) {
+                shared.tell(Told::Output(output));
+            }
+        }
         Change::Clear => {
             clear(term);
             look_again(shared);
@@ -870,6 +965,10 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             if let Some(search) = lock(&shared.search).as_mut() {
                 search.step(term, is_forward);
             }
+        }
+        Change::Behave(behavior) => {
+            term.set_options(behavior.config());
+            look_again(shared);
         }
     }
     None

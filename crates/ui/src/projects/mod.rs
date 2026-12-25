@@ -29,7 +29,7 @@ use async_channel::{Receiver, Sender};
 use rune::Tx;
 use webcyclone_core::{
     Paths, Registry, Runtime,
-    api::errors::ApiError,
+    api::{errors::ApiError, text::Position},
     writes::{Failure, Patience},
 };
 
@@ -45,6 +45,7 @@ use crate::{
 #[cfg(any(test, feature = "testing"))]
 pub mod desk;
 pub mod directory;
+mod files;
 mod here;
 pub mod menu;
 pub mod native;
@@ -61,8 +62,8 @@ mod tests;
 
 pub use directory::Directory;
 pub use here::{
-    Here, before_closing, closed, focused, on_key, opened_by_the_system, overlay, placed, poll,
-    put_together_behind, run, run_bound, without_project,
+    Here, before_closing, closed, focused, on_key, open_from_outside, opened_by_the_system,
+    overlay, placed, poll, put_together_behind, run, run_bound, without_project,
 };
 pub(crate) use here::{
     come_to_the_front, end, last_write, leave, put_together, quits_again, stays,
@@ -263,6 +264,11 @@ enum News {
         path: PathBuf,
         found: Result<(Directory, Vec<PathBuf>), ApiError>,
     },
+    /// A file to open, with the place of the caret (U20).
+    File {
+        file: files::File,
+        place: Option<Position>,
+    },
     /// The directory of a project that waits and is in front now.
     Reached {
         key: String,
@@ -280,6 +286,8 @@ enum News {
     },
     /// An error that nobody waits for, for the window in front.
     Told(ApiError),
+    /// What was asked for together, in its order.
+    Many(Vec<News>),
 }
 
 /// What the program tells a window.
@@ -296,6 +304,8 @@ pub(crate) enum Mail {
     NotUsed(Vec<ApiError>),
     /// Tabs of the same project that waited in another window under another name.
     Tabs(file::TabPlaces),
+    /// A file from outside the windows, with the place of the caret (U20).
+    Open(PathBuf, Option<Position>),
     /// The person chose this in the menu while no window was in front.
     Run(String),
     /// The program does not quit after all: somebody answered Cancel.
@@ -785,18 +795,69 @@ impl Program {
     /// Opens a directory as a project, in a window of its own; the window of the project comes to the front when the
     /// directory is open already (UI-8). The directory is looked at aside (AR-4).
     pub fn open_directory(&self, path: PathBuf) {
-        let roots: Vec<PathBuf> = {
-            let set = self.0.set.borrow();
-            let built = set.open.iter().filter(|open| open.is_built);
-            built.map(|open| open.root.clone()).collect()
-        };
+        let roots = self.built_roots();
         self.find_out(move || {
-            let found = directory::look(&path).map(|found| {
-                let gone = roots.into_iter().filter(|root| !root.exists());
-                (found, gone.collect())
-            });
+            let found = directory::look(&path).map(|found| (found, gone_of(&roots)));
             News::Looked { path, found }
         });
+    }
+
+    /// Opens what came from outside the windows ([`files`]), one after another: a directory as a project, a file in the
+    /// project that has it, with the caret at its place. The window of the last one is in front.
+    pub fn open_from_outside(&self, paths: Vec<(PathBuf, Option<Position>)>) {
+        let roots = self.built_roots();
+        self.find_out(move || {
+            let home = std::env::home_dir().map(|home| directory::real_path(&home));
+            let found = paths.into_iter().map(|(path, place)| {
+                let found = match files::look(&path, home.as_deref()) {
+                    Ok(files::Found::File(file)) => return News::File { file, place },
+                    Ok(files::Found::Directory(directory)) => Ok((directory, gone_of(&roots))),
+                    Err(error) => Err(error),
+                };
+                News::Looked { path, found }
+            });
+            News::Many(found.collect())
+        });
+    }
+
+    /// The directories of the projects that are put together.
+    fn built_roots(&self) -> Vec<PathBuf> {
+        let set = self.0.set.borrow();
+        let built = set.open.iter().filter(|open| open.is_built);
+        built.map(|open| open.root.clone()).collect()
+    }
+
+    fn open_file(&self, file: files::File, place: Option<Position>) {
+        let known = {
+            let set = self.0.set.borrow();
+            if set.is_quitting {
+                return;
+            }
+            let open = set.open.iter();
+            let projects = open.map(|open| (open.root.as_path(), open.directory.real.as_path()));
+            match file.place_in(projects) {
+                Some((at, path)) => Some((set.open[at].key.clone(), path)),
+                None => set.front().map(|it| (it.key.clone(), file.real.clone())),
+            }
+        };
+        let (key, path) = match (known, file.project) {
+            (Some((key, path)), _) => {
+                self.go_to(&key);
+                (key, path)
+            }
+            (None, Some(project)) => {
+                let directory = Directory::of(&project);
+                self.open_looked(project, directory, &[]);
+                let Some(key) = self.front() else {
+                    return;
+                };
+                (key, file.real)
+            }
+            (None, None) => {
+                return self.tell(Mail::Refused(files::no_project_for(&file.real)));
+            }
+        };
+        self.post(&key, Mail::Open(path, place));
     }
 
     fn open_looked(&self, path: PathBuf, directory: Directory, gone: &[PathBuf]) {
@@ -1309,16 +1370,22 @@ impl Program {
     /// Does what the background found since the last time; a window calls it at the start of its frame.
     pub fn hear(&self) {
         while let Ok(news) = self.0.news.try_recv() {
-            match news {
-                News::Looked { path, found } => match found {
-                    Ok((directory, gone)) => self.open_looked(path, directory, &gone),
-                    Err(error) => self.tell(Mail::Refused(error)),
-                },
-                News::Reached { key, found } => self.reached(key, found),
-                News::Written { number, failed } => self.wrote(number, failed),
-                News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
-                News::Told(error) => self.tell(Mail::Failed(error)),
-            }
+            self.hears(news);
+        }
+    }
+
+    fn hears(&self, news: News) {
+        match news {
+            News::Looked { path, found } => match found {
+                Ok((directory, gone)) => self.open_looked(path, directory, &gone),
+                Err(error) => self.tell(Mail::Refused(error)),
+            },
+            News::File { file, place } => self.open_file(file, place),
+            News::Reached { key, found } => self.reached(key, found),
+            News::Written { number, failed } => self.wrote(number, failed),
+            News::Recent { list, unwritten } => self.hear_recent(list, unwritten),
+            News::Told(error) => self.tell(Mail::Failed(error)),
+            News::Many(all) => all.into_iter().for_each(|news| self.hears(news)),
         }
     }
 
@@ -1417,6 +1484,12 @@ fn written(
     // A newer write of the set took the place of this one.
     let is_news = !webcyclone_core::writes::is_replaced(&error);
     is_news.then(|| (error.to_string(), Failure::of(&error, file)))
+}
+
+/// The directories that are not there any more.
+fn gone_of(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let gone = roots.iter().filter(|root| !root.exists());
+    gone.cloned().collect()
 }
 
 /// The tabs of `more` that `tabs` does not have.

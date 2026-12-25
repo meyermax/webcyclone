@@ -12,6 +12,7 @@
 //! - [`session`]: one tab — the model, the task that parses, the copy of the screen for the frame;
 //! - [`links`]: paths and links in the text of the screen;
 //! - [`shell`]: what the shell of a new tab is;
+//! - [`sessions`]: what else a tab may run, another shell or `ssh`, and the list to choose it from;
 //! - [`settings`]: the shell, the font and Option as Meta of the settings (step 11 of stage 3);
 //! - [`views`]: the window, its tabs, the grid, the keys and the mouse — the only module that draws (on Rune, the
 //!   station R5 of stage R, docs/decisions/0155).
@@ -20,37 +21,49 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+pub mod kept;
 pub mod limits;
 pub mod links;
 pub mod search;
 pub mod session;
+pub mod sessions;
 pub mod settings;
 pub mod shell;
 mod signal;
 pub mod views;
 
 use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    collections::{BTreeMap, VecDeque},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use webcyclone_plugin_api::{
     BoxFuture, Handlers, Host, Plugin, VERSION,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
+    native_views::EditorView,
+    pick_list_handler::PickListHandler,
+    pick_lists::{PickAnchor, PickItem, PickList},
     processes::{Process, ProcessCommand},
     settings_handler::SettingsHandler,
+    storage::Store,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
+    texts::Message,
     tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
+use sessions::Runs;
 pub use signal::Signal;
 
 /// The tool window and the id of the factory of its view.
@@ -74,11 +87,43 @@ pub const FIND: &str = "terminal.find";
 pub const FIND_NEXT: &str = "terminal.find-next";
 pub const FIND_PREVIOUS: &str = "terminal.find-previous";
 pub const FIND_MATCH_CASE: &str = "terminal.find-match-case";
+/// More than one terminal in a tab (U5, docs/decisions/0190): a shell beside the one that has the keys or under it, the
+/// tab in front beside the one before it or under it, every terminal of the tab in a tab of its own, and the keys to the
+/// next and to the previous terminal of the tab.
+pub const SPLIT_RIGHT: &str = "terminal.split-right";
+pub const SPLIT_DOWN: &str = "terminal.split-down";
+pub const MOVE_RIGHT: &str = "terminal.split-and-move-right";
+pub const MOVE_DOWN: &str = "terminal.split-and-move-down";
+pub const UNSPLIT: &str = "terminal.unsplit";
+pub const NEXT_PANE: &str = "terminal.next-split";
+pub const PREVIOUS_PANE: &str = "terminal.previous-split";
+/// The name of a tab, which a person gives (U27, UI-145): the command asks for it, and the answer goes to the second one —
+/// `text`, the name, empty for the one of the program, and `tab`, which one; without it the tab in front.
+pub const RENAME_TAB: &str = "terminal.rename-tab";
+pub const RENAME_TAB_TO: &str = "terminal.rename-tab-to";
+pub const NAME_PROMPT: &str = "terminal.rename-tab-name";
+pub const NAME: &str = "text";
+pub const TAB: &str = "tab";
+/// The tab in front as a tab of the editors, and back into the window, with what runs in it (U28, UI-148).
+pub const OPEN_AS_EDITOR_TAB: &str = "terminal.open-as-editor-tab";
+pub const RETURN_TO_WINDOW: &str = "terminal.return-to-tool-window";
+/// The `editor-view` of such a tab; it is opened with the number of the tab.
+pub const EDITOR_TAB: &str = "terminal.editor";
 /// A new tab with the shell of the user in a directory of the project (`directory`, from the root), the window shown
 /// with the focus: Open in Terminal of the window Project (UI-23, docs/decisions/0147). With its required parameter it
 /// is not in Find Action; the window Project runs it with the directory of its row.
 pub const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
 const DIRECTORY: &str = "directory";
+/// A new tab with something else than the shell of the settings (U55, UI-149): the first command shows the list
+/// [`SESSIONS`], the second one asks for a server; what a person chose goes to the last two — `shell`, the path of a shell,
+/// and `text`, a server for `ssh`. Those two start a program that the caller names, so only a person runs them.
+pub const NEW_SESSION: &str = "terminal.new-predefined-session";
+pub const START_SSH_SESSION: &str = "terminal.start-ssh-session";
+pub const NEW_SHELL_SESSION: &str = "terminal.new-shell-session";
+pub const NEW_SSH_SESSION: &str = "terminal.new-ssh-session";
+pub const SHELL_PATH: &str = "shell";
+pub const SESSIONS: &str = "terminal.sessions";
+pub const SERVER_PROMPT: &str = "terminal.ssh-server";
 
 /// Whether a program may put a text on the clipboard (OSC 52): [`settings::PROGRAMS_WRITE_THE_CLIPBOARD`].
 pub const CLIPBOARD_SETTING: &str = settings::PROGRAMS_WRITE_THE_CLIPBOARD;
@@ -92,9 +137,12 @@ pub const PROVIDER: &str = "terminal.provider";
 /// except the ones with Cmd and the ones of the bindings whose condition names this key.
 pub const KEYS: &str = "terminal";
 
-/// The condition of the bindings of the commands of the view: the terminal, which is never an editor or a
+/// The condition of the bindings of the commands of the window: the terminal, which is never an editor or a
 /// tab of a view.
 const VIEW_CONTEXT: &str = "terminal && !editor && !view";
+/// Of the ones that work in a tab of the editors too, and in such a tab alone.
+const EVERY_CONTEXT: &str = "terminal && !editor && (!view || view == terminal.editor)";
+const EDITOR_TAB_CONTEXT: &str = "terminal && view == terminal.editor";
 
 /// What the IDE keeps over the terminal: the bindings of these commands in the context of the terminal, on
 /// every platform. Everything else without Cmd goes to the shell — Escape, Ctrl+M, the arrows, F1 and F12
@@ -142,6 +190,18 @@ pub const VIEW_KEYS: [(&str, &str, &str); 10] = [
     (FIND_PREVIOUS, "cmd-shift-g", ""),
 ];
 
+/// The keys that go over the terminals of a split tab, on macOS: elsewhere the system has them for its windows. In a tab
+/// with one terminal they are the shell's. They go over the editors that are split too, where the focus is there.
+pub const SPLIT_KEYS: [(&str, &str); 2] =
+    [(NEXT_PANE, "alt-tab"), (PREVIOUS_PANE, "alt-shift-tab")];
+
+/// The commands of [`VIEW_KEYS`] that a tab of the editors has too: the others are about the tabs of the window, and the
+/// editors have the same keys for theirs.
+const OF_A_TERMINAL: [&str; 6] = [COPY, PASTE, CLEAR, FIND, FIND_NEXT, FIND_PREVIOUS];
+
+/// The key that takes a tab into the editors and back, on every platform.
+pub const EDITOR_TAB_KEYS: &str = "alt-shift-enter";
+
 /// The key context of the bar of the search, and the keys that work while the focus is in it: the command, the keys and
 /// whether macOS has them too. They are the ones of the search in a file.
 pub const FIND_CONTEXT: &str = "terminal-find";
@@ -157,8 +217,11 @@ pub struct Shared {
     requests: Mutex<VecDeque<Request>>,
     /// Wakes the view: there are requests.
     pub signal: Signal,
-    /// What the settings say, as the plugin read them last.
+    /// What the settings say, as the plugin read them last, and how many times they were another ones.
     settings: Mutex<settings::Settings>,
+    changes_of_the_settings: AtomicUsize,
+    /// The programs that run in the terminals of each view, for the question before the project closes.
+    running: Mutex<BTreeMap<usize, Vec<String>>>,
 }
 
 /// What the provider of the terminal is asked (`terminal-handler`).
@@ -174,10 +237,10 @@ pub enum Request {
     Stop(u32),
     /// The window is shown: a window without tabs opens a shell.
     Shown,
-    /// A setting changed: the view draws again with it.
-    Settings,
     /// A new tab with the shell in a directory of the project (`terminal.new-tab-in-directory`).
     ShellIn(String),
+    /// A new tab with what a person chose (U55).
+    Session(Runs),
 }
 
 impl Shared {
@@ -203,15 +266,34 @@ impl Shared {
             .clone()
     }
 
-    /// Reads the settings again; the view hears of it when they changed.
+    /// Reads the settings again; the views hear of it when they changed ([`Self::changes_of_the_settings`]).
     pub fn read_settings(&self, host: &Host) {
         let now = settings::Settings::read(host.settings.as_ref());
         let mut settings = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         if *settings != now {
             *settings = now;
             drop(settings);
-            self.ask(Request::Settings);
+            self.changes_of_the_settings.fetch_add(1, Ordering::Release);
+            self.signal.notify();
         }
+    }
+
+    /// Another number than the last time: a setting changed, and a view draws again with it.
+    pub fn changes_of_the_settings(&self) -> usize {
+        self.changes_of_the_settings.load(Ordering::Acquire)
+    }
+
+    /// The programs that run in the terminals of the view `view` now. Marks what closing the project would end in any of
+    /// the views (`leaving`); whether the core took the mark.
+    pub fn runs(&self, host: &Host, view: usize, programs: Vec<String>) -> bool {
+        // Held until the core has the mark: another view would put an older one over it.
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.insert(view, programs);
+        running.retain(|_, programs| !programs.is_empty());
+        let programs: Vec<&str> = running.values().flatten().map(String::as_str).collect();
+        let doing = (!programs.is_empty())
+            .then(|| Message::new("leaving.running").with("programs", programs.join(", ")));
+        host.leaving.mark(doing).is_ok()
     }
 }
 
@@ -227,6 +309,7 @@ pub fn plugin(host: Host) -> (Plugin, NativeViews) {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(handler.clone()),
+            pick_list_handler: Some(handler.clone()),
             settings_handler: Some(handler.clone()),
             terminal_handler: Some(handler),
             ..Handlers::default()
@@ -251,23 +334,71 @@ impl CommandHandler for Handler {
                 }
                 // Taken by the view when it is there, made at the first show (`Request`), then the window in front.
                 NEW_TAB_IN_DIRECTORY => {
-                    let directory = args.iter().find_map(|argument| match &argument.value {
-                        Value::Text(directory) if argument.name == DIRECTORY => {
-                            Some(directory.clone())
+                    let directory = text_of(&args, DIRECTORY);
+                    self.shared.ask(Request::ShellIn(directory));
+                    self.host.tool_windows.show(WINDOW.into(), true)
+                }
+                NEW_SESSION => {
+                    let lists = &self.host.pick_lists;
+                    lists.show(SESSIONS.into(), None, PickAnchor::Center)
+                }
+                START_SSH_SESSION => {
+                    let dialogs = &self.host.dialogs;
+                    dialogs.ask_text(SERVER_PROMPT.into(), String::new(), None, Vec::new())
+                }
+                NEW_SHELL_SESSION | NEW_SSH_SESSION => {
+                    let runs = match command == NEW_SSH_SESSION {
+                        true => Runs::server(&text_of(&args, NAME)),
+                        false => {
+                            let path = text_of(&args, SHELL_PATH);
+                            // The shell of a new tab is the one of the settings, with its arguments.
+                            Some(match path == shell::program(&self.shared.settings()) {
+                                true => Runs::Shell,
+                                false => Runs::ShellAt(path),
+                            })
                         }
-                        _ => None,
-                    });
-                    self.shared
-                        .ask(Request::ShellIn(directory.unwrap_or_default()));
+                    };
+                    let Some(runs) = runs else {
+                        return Ok(());
+                    };
+                    self.shared.ask(Request::Session(runs));
                     self.host.tool_windows.show(WINDOW.into(), true)
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
-                | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE => {
+                | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE | SPLIT_RIGHT | SPLIT_DOWN
+                | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
+                | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW => {
                     self.main_thread.run(command, args).await
                 }
-                _ => Err(unexpected(&command)),
+                _ => Err(unexpected(&format!("command {command}"))),
             }
+        })
+    }
+}
+
+/// The text of an argument of a command; empty: it is not there.
+fn text_of(args: &[Argument], name: &str) -> String {
+    let text = args.iter().find_map(|argument| match &argument.value {
+        Value::Text(text) if argument.name == name => Some(text.clone()),
+        _ => None,
+    });
+    text.unwrap_or_default()
+}
+
+/// The list of what a new tab may run (U55).
+impl PickListHandler for Handler {
+    fn items(
+        &self,
+        list: String,
+        _context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        Box::pin(async move {
+            if list != SESSIONS {
+                return Err(unexpected(&format!("pick list {list}")));
+            }
+            let own = shell::program(&self.shared.settings());
+            Ok(sessions::items(&*self.host.processes, &own).await)
         })
     }
 }
@@ -277,6 +408,10 @@ impl SettingsHandler for Handler {
     fn changed(&self, _key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             self.shared.read_settings(&self.host);
+            // What is not to be kept any more goes now, also when the window was not shown in this run.
+            let storage = &self.host.storage;
+            let _ = storage.flush(Store::Project).await;
+            kept::forget(&**storage, self.shared.settings().restore);
             Ok(())
         })
     }
@@ -310,12 +445,12 @@ impl TerminalHandler for Handler {
     }
 }
 
-fn unexpected(command: &str) -> ApiError {
+fn unexpected(place: &str) -> ApiError {
     ApiError {
         code: "terminal.unexpected-call".into(),
-        place: format!("command {command}"),
-        message: "the plugin has no such command".into(),
-        expected: "a command of the manifest".into(),
+        place: place.into(),
+        message: "the plugin has nothing of this name".into(),
+        expected: "a command or a list of the manifest".into(),
         fix: "call it as the manifest says".into(),
         source: None,
     }
@@ -375,6 +510,10 @@ fn contributions() -> Vec<Contribution> {
             actions: Vec::new(),
         }
         .into(),
+        EditorView {
+            id: EDITOR_TAB.into(),
+        }
+        .into(),
         Process { id: SHELL.into() }.into(),
         TerminalProvider {
             id: PROVIDER.into(),
@@ -390,6 +529,68 @@ fn contributions() -> Vec<Contribution> {
                 kind: ValueKind::Text,
                 required: true,
             }],
+        }
+        .into(),
+        Command {
+            id: RENAME_TAB_TO.into(),
+            title_key: "commands.rename_tab_to".into(),
+            condition: None,
+            parameters: vec![
+                Parameter {
+                    name: NAME.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                },
+                Parameter {
+                    name: TAB.into(),
+                    kind: ValueKind::Integer,
+                    required: false,
+                },
+            ],
+        }
+        .into(),
+        TextPrompt {
+            id: NAME_PROMPT.into(),
+            title_key: "rename.title".into(),
+            placeholder_key: Some("rename.placeholder".into()),
+            command: RENAME_TAB_TO.into(),
+        }
+        .into(),
+        command(NEW_SESSION, "commands.new_session", None),
+        command(START_SSH_SESSION, "commands.start_ssh_session", None),
+        Command {
+            id: NEW_SHELL_SESSION.into(),
+            title_key: "commands.new_shell_session".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: SHELL_PATH.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        Command {
+            id: NEW_SSH_SESSION.into(),
+            title_key: "commands.new_ssh_session".into(),
+            condition: None,
+            parameters: vec![Parameter {
+                name: NAME.into(),
+                kind: ValueKind::Text,
+                required: true,
+            }],
+        }
+        .into(),
+        PickList {
+            id: SESSIONS.into(),
+            title_key: "sessions.title".into(),
+            placeholder_key: Some("sessions.filter".into()),
+        }
+        .into(),
+        TextPrompt {
+            id: SERVER_PROMPT.into(),
+            title_key: "sessions.server_title".into(),
+            placeholder_key: Some("sessions.server_placeholder".into()),
+            command: NEW_SSH_SESSION.into(),
         }
         .into(),
         // OpenIDEA, toolwindow.terminal (see NOTICE): Alt+F12 shows the window everywhere and hides it from
@@ -415,15 +616,53 @@ fn contributions() -> Vec<Contribution> {
         (FIND_NEXT, "commands.find_next"),
         (FIND_PREVIOUS, "commands.find_previous"),
         (FIND_MATCH_CASE, "commands.find_match_case"),
+        (SPLIT_RIGHT, "commands.split_right"),
+        (SPLIT_DOWN, "commands.split_down"),
+        (MOVE_RIGHT, "commands.move_right"),
+        (MOVE_DOWN, "commands.move_down"),
+        (UNSPLIT, "commands.unsplit"),
+        (NEXT_PANE, "commands.next_split"),
+        (PREVIOUS_PANE, "commands.previous_split"),
+        (RENAME_TAB, "commands.rename_tab"),
     ] {
         contributions.push(command(id, title, condition));
     }
+    // The keys of the reference for the first one (UI-148); the same keys take the tab back.
+    for (id, title, context) in [
+        (
+            OPEN_AS_EDITOR_TAB,
+            "commands.open_as_editor_tab",
+            VIEW_CONTEXT,
+        ),
+        (
+            RETURN_TO_WINDOW,
+            "commands.return_to_window",
+            EDITOR_TAB_CONTEXT,
+        ),
+    ] {
+        contributions.push(command(id, title, Some(context)));
+        // Find in Files has these keys too, and its card may be over the terminal.
+        let context = format!("{context} && !find-in-files");
+        contributions.push(keys(id, EDITOR_TAB_KEYS, Vec::new(), &context));
+    }
     for (id, macos, others) in VIEW_KEYS {
-        contributions.push(keys(id, macos, vec![Platform::Macos], VIEW_CONTEXT));
+        let context = match OF_A_TERMINAL.contains(&id) {
+            true => EVERY_CONTEXT,
+            false => VIEW_CONTEXT,
+        };
+        contributions.push(keys(id, macos, vec![Platform::Macos], context));
         if !others.is_empty() {
             let others_platforms = vec![Platform::Windows, Platform::Linux];
-            contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
+            contributions.push(keys(id, others, others_platforms, context));
         }
+    }
+    for (id, over_the_split) in SPLIT_KEYS {
+        contributions.push(keys(
+            id,
+            over_the_split,
+            vec![Platform::Macos],
+            EVERY_CONTEXT,
+        ));
     }
     for (id, of_the_field, is_everywhere) in FIND_KEYS {
         let platforms = match is_everywhere {
@@ -465,12 +704,24 @@ mod tests {
             assert!(found, "{command} on {keys}");
         }
         for contribution in &contributions {
-            // Toggle, and the new tab in a directory that the window Project runs (UI-23): from outside the terminal.
+            // Toggle, the new tab in a directory that the window Project runs (UI-23), and the name of a tab that the
+            // question gives while it has the focus (U27), what a person chose for a new tab (U55): from outside the
+            // terminal.
+            let from_outside = [
+                TOGGLE,
+                NEW_TAB_IN_DIRECTORY,
+                RENAME_TAB_TO,
+                NEW_SESSION,
+                START_SSH_SESSION,
+                NEW_SHELL_SESSION,
+                NEW_SSH_SESSION,
+            ];
             if let Contribution::Command(command) = contribution
-                && command.id != TOGGLE
-                && command.id != NEW_TAB_IN_DIRECTORY
+                && !from_outside.contains(&command.id.as_str())
             {
-                assert_eq!(command.condition.as_deref(), Some(KEYS), "{}", command.id);
+                let condition = command.condition.as_deref().unwrap_or_default();
+                let of_the_terminal = condition.split(" && ").next();
+                assert_eq!(of_the_terminal, Some(KEYS), "{}", command.id);
             }
         }
     }
