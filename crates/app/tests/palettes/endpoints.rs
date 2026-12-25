@@ -123,7 +123,7 @@ fn r29_rn106_the_window_follows_the_files() {
     until_rows(
         &mut rt,
         &[
-            "Found 3 endpoints in 1 files",
+            "Found 3 endpoints in 1 file",
             "UsersController",
             "GET /users/:id",
             "POST /users",

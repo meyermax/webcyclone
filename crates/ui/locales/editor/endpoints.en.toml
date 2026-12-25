@@ -4,6 +4,8 @@ title = "Endpoints"
 # The row above the others.
 looking = "Looking for endpoints…"
 nothing = "No endpoints found"
+found_one = "Found 1 endpoint in 1 file"
+found_in_one = "Found %{count} endpoints in 1 file"
 found = "Found %{count} endpoints in %{files} files"
 # The first row of the list of the servers, and what stands after the chosen one.
 every_server = "All Frameworks"

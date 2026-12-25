@@ -147,14 +147,12 @@ impl Index {
             return inside.map(|it| row(it, &mut seen)).collect();
         }
         let files: BTreeSet<&str> = shown.iter().map(|it| it.file.as_str()).collect();
-        let summary = match (shown.is_empty(), is_whole) {
-            (true, false) => t!("editor.endpoints.looking"),
-            (true, true) => t!("editor.endpoints.nothing"),
-            _ => t!(
-                "editor.endpoints.found",
-                count = shown.len(),
-                files = files.len()
-            ),
+        let summary = match (shown.len(), files.len()) {
+            (0, _) if !is_whole => t!("editor.endpoints.looking"),
+            (0, _) => t!("editor.endpoints.nothing"),
+            (1, _) => t!("editor.endpoints.found_one"),
+            (count, 1) => t!("editor.endpoints.found_in_one", count = count),
+            (count, files) => t!("editor.endpoints.found", count = count, files = files),
         };
         let mut nodes = vec![TreeNode::new(SUMMARY, summary.into_owned())];
         let mut groups = BTreeSet::new();
