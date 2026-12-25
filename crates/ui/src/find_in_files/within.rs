@@ -8,7 +8,9 @@ use std::{collections::VecDeque, ops::Range, sync::LazyLock};
 use regex::{Regex, RegexBuilder};
 use rust_i18n::t;
 use webcyclone_core::{
+    ErrorCode,
     api::{
+        errors::ApiError,
         positions::Lines,
         search::{SearchOptions, SearchResult, SearchTarget},
         text::{Position, Range as Places},
@@ -305,6 +307,7 @@ impl Plan {
             context: self.context,
             masks,
             last: None,
+            failed: None,
         })
     }
 }
@@ -338,6 +341,8 @@ pub(super) struct Filter {
     masks: Option<Masks>,
     /// The file of the last line: the lines of a file come one after another. Without a text it cannot be read.
     last: Option<(String, Option<Words>)>,
+    /// Why a file with lines could not be read: whether they count is not known, so the answer is not a whole one.
+    pub(super) failed: Option<ApiError>,
 }
 
 /// A text with the kinds of its words.
@@ -368,12 +373,20 @@ impl Filter {
                 .is_none_or(|(path, _)| *path != place.path)
             {
                 let path = place.path.clone();
-                let read = self.files.read(&path).await;
-                let words = read.ok().map(|Read { text, .. }| Words {
-                    lines: Lines::new(&text),
-                    kinds: kinds_of(&path, &text),
-                    text,
-                });
+                let words = match self.files.read(&path).await {
+                    Ok(Read { text, .. }) => Some(Words {
+                        lines: Lines::new(&text),
+                        kinds: kinds_of(&path, &text),
+                        text,
+                    }),
+                    Err(error) => {
+                        // A file that went away meanwhile has no lines any more.
+                        if error.code != ErrorCode::DocumentsNotFound.as_str() {
+                            self.failed.get_or_insert(error);
+                        }
+                        None
+                    }
+                };
                 self.last = Some((path, words));
             }
             if let Some((_, Some(words))) = &self.last {
