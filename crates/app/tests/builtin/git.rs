@@ -18,6 +18,7 @@ mod message;
 mod network;
 mod new_files;
 mod partly;
+mod patch;
 mod repository;
 mod review;
 mod review_c;

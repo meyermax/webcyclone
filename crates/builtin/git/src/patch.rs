@@ -255,6 +255,16 @@ fn file_name(words: &str) -> String {
     }
 }
 
+/// The file of a patch says what it is: whoever runs the command makes no other file with it, such as one that a program
+/// reads at its start.
+fn with_an_extension(file: &str) -> String {
+    let is_one = [".patch", ".diff"].iter().any(|end| file.ends_with(end));
+    match is_one {
+        true => file.to_owned(),
+        false => format!("{file}.patch"),
+    }
+}
+
 impl Git {
     /// Does a command of the patches; `None` for another command.
     pub(crate) async fn patch_command(
@@ -370,7 +380,7 @@ impl Git {
         if file.is_empty() {
             return Ok(());
         }
-        let file = self.absolute(file).await;
+        let file = self.absolute(&with_an_extension(file)).await;
         let is_there = match self.host.documents.read(file.clone()).await {
             Ok(_) => true,
             Err(error) => error.code != NOT_FOUND,
@@ -595,5 +605,12 @@ mod tests {
             assert_eq!(file_name(words), name, "{words}");
         }
         assert_eq!(file_name(&"x".repeat(200)).len(), 60);
+        for (file, name) in [
+            ("/a/b.patch", "/a/b.patch"),
+            ("b.diff", "b.diff"),
+            ("/home/.profile", "/home/.profile.patch"),
+        ] {
+            assert_eq!(with_an_extension(file), name);
+        }
     }
 }

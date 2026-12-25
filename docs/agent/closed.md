@@ -104,6 +104,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-selected-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-selected-relative-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-as-patch` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-patch-of-file` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-patch-of-commit` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.apply-patch-from-clipboard` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -256,6 +260,13 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.clear-stashes` | asks the person to confirm that stashes are dropped | ask the person to do it in WebCyclone |
 | `git.stash-with-untracked` | opens a field where a person types | git.stash-create with `text`, the message, and `untracked`, true |
 | `git.stash-keep-index` | opens a field where a person types | git.stash-create with `text`, the message, and `keep-index`, true |
+| `git.create-patch` | opens a field where a person types | run git diff in a terminal |
+| `git.create-patch-of-file` | opens a field where a person types | run git diff in a terminal |
+| `git.create-patch-of-commit` | opens a field where a person types | run git format-patch in a terminal |
+| `git.create-patch-as` | writes a file where a person said | run git diff in a terminal |
+| `git.apply-patch` | opens a field where a person types | run git apply in a terminal |
+| `git.apply-patch-from` | opens a list where a person chooses | run git apply in a terminal |
+| `git.apply-chosen-patch` | applies the files of a patch that a person checked | run git apply in a terminal |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |

@@ -446,6 +446,10 @@ pub const CLOSED: &[Closed] = &[
     clipboard("git.log-copy-revision"),
     clipboard("git.copy-selected-path"),
     clipboard("git.copy-selected-relative-path"),
+    clipboard("git.copy-as-patch"),
+    clipboard("git.copy-patch-of-file"),
+    clipboard("git.copy-patch-of-commit"),
+    clipboard("git.apply-patch-from-clipboard"),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),
@@ -1007,6 +1011,34 @@ pub const CLOSED: &[Closed] = &[
         "git.stash-keep-index",
         TYPE,
         "git.stash-create with `text`, the message, and `keep-index`, true",
+    ),
+    // The patches (G42).
+    asks("git.create-patch", TYPE, "run git diff in a terminal"),
+    asks(
+        "git.create-patch-of-file",
+        TYPE,
+        "run git diff in a terminal",
+    ),
+    asks(
+        "git.create-patch-of-commit",
+        TYPE,
+        "run git format-patch in a terminal",
+    ),
+    asks(
+        "git.create-patch-as",
+        "writes a file where a person said",
+        "run git diff in a terminal",
+    ),
+    asks("git.apply-patch", TYPE, "run git apply in a terminal"),
+    asks(
+        "git.apply-patch-from",
+        CHOOSE,
+        "run git apply in a terminal",
+    ),
+    asks(
+        "git.apply-chosen-patch",
+        "applies the files of a patch that a person checked",
+        "run git apply in a terminal",
     ),
     asks(
         "git.cancel",

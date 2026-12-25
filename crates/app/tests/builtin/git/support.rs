@@ -24,6 +24,7 @@ use webcyclone_core::{
     Registry, Runtime, SystemProcesses, TrustLevel, VcsWatcher,
     api::{
         BoxFuture, Host,
+        clipboard::Clipboard,
         errors::ApiError,
         notifications::Notifications,
         texts::MessageArgument,
@@ -209,6 +210,22 @@ impl Notifications for Told {
     }
 }
 
+/// A clipboard with one text.
+#[derive(Default)]
+pub struct MemoryClipboard(pub Mutex<Option<String>>);
+
+impl Clipboard for MemoryClipboard {
+    fn read_text(&self) -> BoxFuture<'_, Result<Option<String>, ApiError>> {
+        let text = self.0.lock().unwrap().clone();
+        Box::pin(async move { Ok(text) })
+    }
+
+    fn write_text(&self, text: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        *self.0.lock().unwrap() = Some(text);
+        Box::pin(async { Ok(()) })
+    }
+}
+
 /// How the plugin is started.
 pub struct Start {
     pub trusted: bool,
@@ -246,6 +263,8 @@ pub struct Running {
     pub vcs: Arc<Recorder>,
     pub told: Arc<Told>,
     pub store: NotificationStore,
+    /// The clipboard of the test, never the one of the system.
+    pub clipboard: Arc<MemoryClipboard>,
     /// The processes of the plugin: what is waited for before the project closes (review A).
     pub processes: SystemProcesses,
     _watcher: Option<ProjectWatcher>,
@@ -283,12 +302,14 @@ pub fn start(root: &Path, how: Start) -> Running {
         store: store.clone(),
         shown: Mutex::default(),
     });
+    let clipboard = Arc::<MemoryClipboard>::default();
     let system_processes = processes.clone();
     let mut services = Host {
         project,
         processes: Arc::new(processes),
         vcs: vcs.clone(),
         notifications: told.clone(),
+        clipboard: clipboard.clone(),
         ..host.host()
     };
     if how.disk_documents {
@@ -318,6 +339,7 @@ pub fn start(root: &Path, how: Start) -> Running {
         vcs,
         told,
         store,
+        clipboard,
         processes: system_processes,
         _watcher: project_watcher,
     }
