@@ -544,6 +544,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: REPORT,
     },
     OtherCode {
+        code: "styles.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the help in style sheets was asked for something it does not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "todo.unexpected-call",
         from: From::BuiltIn,
         meaning: "the list of the TODO items was called for something it does not contribute",
