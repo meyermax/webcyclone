@@ -817,3 +817,19 @@ fn rs1_ui3_a_click_on_a_row_of_the_switcher_opens_it() {
     click(&mut rt, "palette-row-2");
     wait_for_front(&mut rt, THIRD);
 }
+
+/// N3, NV-16: the next run gets the place where the person is only when no document is in front: a tab that comes back
+/// has its own caret.
+#[test]
+fn n3_nv16_the_place_of_a_tab_comes_with_the_tab() {
+    let (_project, mut rt) = window();
+    open_file(&mut rt, MAIN);
+    click_at(&mut rt, 7, 3);
+    let here = |rt: &Runtime<State>, is_open: bool| {
+        let kept = rt.state.editor.history.borrow().kept(is_open);
+        kept.here.map(|place| (place.path, place.position))
+    };
+    assert_eq!(here(&rt, true), None);
+    close(&mut rt, MAIN);
+    assert_eq!(here(&rt, false), Some((MAIN.into(), Position::new(7, 3))));
+}

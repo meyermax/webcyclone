@@ -2,7 +2,16 @@
 //! groups with the rows for more, the calculator, the groups of commands, the filter and the tab Git (N56, NV-58,
 //! NV-64, NV-66, NV-67, GT-24, docs/decisions/0185).
 
+use std::sync::Arc;
+
 use super::*;
+use webcyclone_core::api::{
+    BoxFuture, Handlers, Host,
+    commands::Argument,
+    errors::ApiError,
+    search::{CommandTarget, SearchQuery, SearchResult},
+    search_handler::SearchHandler,
+};
 use webcyclone_ui::{
     palettes::filter,
     plugin::{GIT_TAB_SETTING, RECENT_FILES_FIRST_SETTING},
@@ -35,6 +44,41 @@ fn highlighted(rt: &Runtime<State>) -> (String, Option<String>) {
     (to_the_row.last().unwrap().label.clone(), group)
 }
 
+/// A plugin that finds an action of its own for any query.
+struct Another(Host);
+
+impl SearchHandler for Another {
+    fn search(&self, _source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let found = SearchResult {
+                label: "The cart of another".into(),
+                matches: Vec::new(),
+                detail: None,
+                icon: None,
+                rank: i32::MAX,
+                target: SearchTarget::Command(CommandTarget {
+                    command: "another.open".into(),
+                    arguments: vec![Argument::new("path", "")],
+                }),
+            };
+            self.0.search.add(query.run, vec![found]).map(|_| ())
+        })
+    }
+}
+
+fn add_another(rt: &Runtime<State>) {
+    let opened = rt.state.project.as_ref().unwrap();
+    let source = search_source("another.actions", SearchKind::Actions);
+    let mut plugin = webcyclone_core::testing::plugin("another", vec![source.into()]);
+    let host = opened.registry.host_of(&opened.host, "another");
+    plugin.handlers = Handlers {
+        search_handler: Some(Arc::new(Another(host))),
+        ..Handlers::default()
+    };
+    let registered = opened.registry.register(plugin, TrustLevel::BuiltIn);
+    registered.unwrap();
+}
+
 /// N56, NV-64: eight files and a row for the others; Page Down and Command with an arrow go from group to group; Enter
 /// on the row for the others puts the ninth file in its place, and the palette stays.
 #[test]
@@ -56,8 +100,9 @@ fn n56_nv64_the_groups_and_what_more_they_have() {
     assert_eq!(highlighted(&rt).1.as_deref(), Some("Files"));
     press(&mut rt, Key::PageDown);
     assert_eq!(highlighted(&rt).1.as_deref(), Some("Actions"));
+    let selected = |s: &State| s.palettes.open.as_ref().and_then(|it| it.selected);
     press_keys(&mut rt, "cmd-up");
-    assert_eq!(highlighted(&rt).1.as_deref(), Some("Files"));
+    assert_eq!(selected(&rt.state), Some(0), "the first of the files");
     press_keys(&mut rt, "cmd-down");
     assert_eq!(highlighted(&rt).1.as_deref(), Some("Actions"));
     press(&mut rt, Key::PageUp);
@@ -65,7 +110,6 @@ fn n56_nv64_the_groups_and_what_more_they_have() {
     (0..8).for_each(|_| press(&mut rt, Key::Down));
     assert_eq!(highlighted(&rt).0, "… more");
     press(&mut rt, Key::Enter);
-    let selected = |s: &State| s.palettes.open.as_ref().and_then(|it| it.selected);
     assert_eq!(selected(&rt.state), Some(8));
     wait_until(&mut rt, "all the files", |s| files(s) == 12);
     assert!(highlighted(&rt).0.ends_with(".ts"));
@@ -118,7 +162,10 @@ fn n56_nv66_the_groups_of_commands() {
 
     press(&mut rt, Key::Escape);
     open(&mut rt, Kind::Everywhere(Tab::All));
-    typed(&mut rt, "/settings recent-files-first");
+    typed(&mut rt, "/settings ");
+    let all = rows(&rt);
+    assert!(all.len() > 10 && all.is_sorted(), "{all:?}");
+    typed(&mut rt, "recent-files-first");
     let state = |s: &State| {
         let palette = s.palettes.open.as_ref()?;
         let row = palette.rows.first()?;
@@ -211,7 +258,10 @@ fn n56_nv67_the_tab_git() {
     git(&["commit", "-q", "--allow-empty", "-m", "The CART is empty"]);
     let first = git(&["rev-parse", "main"]).trim().to_owned();
 
-    let mut rt = everywhere(&project, Tab::Git, "cart");
+    let mut rt = window(&project);
+    add_another(&rt);
+    open(&mut rt, Kind::Everywhere(Tab::Git));
+    typed(&mut rt, "cart");
     let all = ["cart-1", "fix-cart", "The CART is empty", "Add the cart"];
     wait_until(&mut rt, "the names and the commits", |s| {
         let mut labels = palettes::labels(s);
@@ -239,7 +289,10 @@ fn n56_nv67_the_tab_git() {
         let live = s.palettes.open.as_ref().and_then(|it| it.live.as_ref());
         live.is_some_and(|live| live.has_ended())
     });
-    assert!(!rows(&rt).contains(&"Mend the menu".to_owned()));
+    let actions = rows(&rt);
+    assert!(!actions.contains(&"Mend the menu".to_owned()));
+    let another = "The cart of another".to_owned();
+    assert!(actions.contains(&another), "{actions:?}");
 
     assert_eq!(element(&rt, Tab::Git.id()).role, "tab");
     let project = rt.state.project.as_ref().unwrap();

@@ -15,8 +15,10 @@ use webcyclone_view_api::Says as _;
 use super::{Mine, Preview, follow, poll as poll_the_text, view};
 use crate::{
     editor::{
+        bookmarks::{self, plugin::WINDOW as BOOKMARKS},
         find::view::{keys_of, picture_button},
         language::windows::FIND_WINDOW,
+        todo::{self, plugin::WINDOW as TODO},
     },
     find_window, icons,
     tool_windows::content_key,
@@ -44,15 +46,35 @@ pub struct List {
     pub mine: Mine,
     /// The place of the selected row, or of the first one in it; `None`: nothing is selected, or it is no place.
     pub place: fn(&State) -> Option<Location>,
+    /// Autoscroll to Source is the one of this module; `false`: the window has its own.
+    pub scrolls: bool,
 }
 
 /// The lists that have the code beside them. Another one is a line here, and its window in the condition of [`SHOW`].
-pub static LISTS: [List; 1] = [List {
-    window: FIND_WINDOW,
-    key: "find-window-preview",
-    mine: |s| s.beside.preview(FIND_WINDOW),
-    place: find_window::selected_place,
-}];
+pub static LISTS: [List; 3] = [
+    List {
+        window: FIND_WINDOW,
+        key: "find-window-preview",
+        mine: |s| s.beside.preview(FIND_WINDOW),
+        place: find_window::selected_place,
+        scrolls: true,
+    },
+    List {
+        window: BOOKMARKS,
+        key: "bookmarks-preview",
+        mine: |s| s.beside.preview(BOOKMARKS),
+        place: bookmarks::selected_place,
+        scrolls: true,
+    },
+    List {
+        window: TODO,
+        key: "todo-preview",
+        mine: |s| s.beside.preview(TODO),
+        place: todo::selected_place,
+        // Its own one goes on after a restart and leaves no tabs behind.
+        scrolls: false,
+    },
+];
 
 /// The least the code and the list have, across the line between them.
 const LEAST: f32 = 120.;
@@ -69,6 +91,8 @@ pub struct Beside(Vec<Shown>);
 /// The code beside one list.
 struct Shown {
     window: &'static str,
+    /// The row that was selected in the last frame.
+    row: Option<String>,
     is_on: bool,
     /// Its width at the right of the list and its height under it.
     sizes: [f32; 2],
@@ -101,6 +125,7 @@ impl Beside {
         let at = at.unwrap_or_else(|| {
             self.0.push(Shown {
                 window: list.window,
+                row: None,
                 is_on: false,
                 sizes: [WIDTH, HEIGHT],
                 preview: Preview::new(list.key, list.mine).editable(),
@@ -140,7 +165,7 @@ pub fn toggle(s: &mut State, window: &str) -> bool {
 
 /// Makes the editors follow the list of a tool window, or not any more. Whether it is one of the lists.
 pub fn toggle_autoscroll(s: &mut State, window: &str) -> bool {
-    let Some(list) = list(window) else {
+    let Some(list) = list(window).filter(|list| list.scrolls) else {
         return false;
     };
     let shown = s.beside.of_mut(list);
@@ -216,12 +241,18 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         scroll_the_editors(s, list, now, tx);
         let in_sight = s.beside.is_on(list.window) && dock_of(s, list.window).is_some();
         let place = in_sight.then(|| (list.place)(s)).flatten();
+        let row = s.tool_windows.selected_node(list.window);
         let Some(project) = &s.project else {
             continue;
         };
-        let preview = &mut s.beside.of_mut(list).preview;
-        // Out of sight it shows nothing, and what was typed in it goes to the disk.
+        let shown = s.beside.of_mut(list);
+        let is_the_same_row = std::mem::replace(&mut shown.row, row.clone()) == row;
+        let preview = &mut shown.preview;
         let was = preview.wanted().cloned();
+        if let Some(place) = place.as_ref().filter(|_| is_the_same_row) {
+            preview.follow_the_row(place);
+        }
+        // Out of sight it shows nothing, and what was typed in it goes to the disk.
         preview.show(place.as_ref(), project, &s.bell);
         changed |= was != place;
         changed |= poll_the_text(preview, tx);
@@ -261,7 +292,8 @@ pub fn buttons(s: &State, window: &str) -> Vec<El> {
             toggle(s, list.window);
         }),
     );
-    vec![autoscroll, code]
+    let autoscroll = list.scrolls.then_some(autoscroll);
+    autoscroll.into_iter().chain([code]).collect()
 }
 
 fn switch(

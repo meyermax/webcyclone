@@ -872,6 +872,17 @@
                                   "actions": [
                                     "click"
                                   ],
+                                  "states": [
+                                    "unchecked"
+                                  ],
+                                  "key": "code-beside-button-todo.window",
+                                  "name": "Show Code Preview",
+                                  "role": "switch"
+                                },
+                                {
+                                  "actions": [
+                                    "click"
+                                  ],
                                   "role": "button",
                                   "key": "tool-window-hide-todo.window",
                                   "name": "Hide"

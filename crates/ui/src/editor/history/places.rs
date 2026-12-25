@@ -226,6 +226,24 @@ mod tests {
         assert_eq!(places.go_forward(at("d.ts", 0, 0)), None);
     }
 
+    /// N3, NV-16: the places of the last run are older than the ones of this run, in their order.
+    #[test]
+    fn n3_nv16_the_places_of_the_last_run_are_older() {
+        let mut places = Places::default();
+        places.jumped(at("c.ts", 3, 0));
+        places.put_back(
+            vec![at("a.ts", 1, 0), at("b.ts", 2, 0)],
+            vec![at("d.ts", 4, 0)],
+        );
+        let mut here = at("e.ts", 5, 0);
+        for (path, line) in [("c.ts", 3), ("b.ts", 2), ("a.ts", 1)] {
+            let place = places.go_back(here).unwrap();
+            assert_eq!(place, at(path, line, 0));
+            here = place;
+        }
+        assert_eq!(places.go_back(here), None);
+    }
+
     #[test]
     fn rs1_nav7_a_place_on_the_line_of_the_user_is_skipped() {
         let mut places = Places::default();
