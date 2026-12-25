@@ -11,7 +11,7 @@ use std::{path::Path, sync::Arc};
 
 use rune::Tx;
 use webcyclone_core::{
-    Calls, ErrorCode, LANGUAGES, Paths, ProjectPaths,
+    Calls, ErrorCode, Paths, ProjectPaths,
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -218,7 +218,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, _tx: &mut Tx) -> D
 }
 
 /// The extension of a file in a language: the first one the core or the plugin of the language names.
-fn extension_of(language: &str, of_plugins: &[(Language, String)]) -> String {
+fn extension_of(language: &str, of_plugins: &[Language]) -> String {
     let known = match language {
         "typescript" => "ts",
         "typescriptreact" => "tsx",
@@ -231,8 +231,7 @@ fn extension_of(language: &str, of_plugins: &[(Language, String)]) -> String {
         "html" => "html",
         "markdown" => "md",
         other => {
-            let mut of_plugins = of_plugins.iter().map(|(language, _)| language);
-            let found = of_plugins.find(|language| language.id == other);
+            let found = of_plugins.iter().find(|language| language.id == other);
             let extension = found.and_then(|language| language.extensions.first());
             return extension.map_or_else(|| "txt".to_owned(), String::clone);
         }
@@ -255,15 +254,9 @@ impl Handler {
         Ok(Directory::of(user))
     }
 
-    /// The languages of the plugins with their names for a person.
-    fn languages_of_plugins(&self) -> Vec<(Language, String)> {
-        let registry = self.0.calls.registry();
-        let languages = registry.all::<Language>().into_iter();
-        let languages = languages.map(|entry| {
-            let name = registry.text(entry.plugin.as_str(), &entry.value.name_key, "en");
-            (entry.value.clone(), name)
-        });
-        languages.collect()
+    fn languages_of_plugins(&self) -> Vec<Language> {
+        let languages = self.0.calls.registry().all::<Language>();
+        languages.iter().map(|entry| entry.value.clone()).collect()
     }
 
     /// The scratch file that a command is about: the one of its argument, else the one the person is in. `None`: they
@@ -408,12 +401,7 @@ impl Handler {
     /// The languages: the ones of the scratch files that are there first, as the last ones the person took.
     fn languages(&self) -> Vec<PickItem> {
         let of_plugins = self.languages_of_plugins();
-        let built_in = LANGUAGES.map(|id| (id.to_owned(), types::title(id).to_owned()));
-        let others = of_plugins
-            .iter()
-            .map(|(language, name)| (language.id.clone(), name.clone()));
-        let mut languages: Vec<(String, String)> = built_in.into_iter().chain(others).collect();
-        languages.sort_by_key(|(_, title)| title.to_lowercase());
+        let mut languages = types::all(self.0.calls.registry());
         let scratches = match self.directory(NEW) {
             Ok(directory) => directory.all(),
             Err(_) => Vec::new(), // the command says why

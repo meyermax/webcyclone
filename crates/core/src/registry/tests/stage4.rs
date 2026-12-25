@@ -800,3 +800,51 @@ fn pl9_a_table_has_columns_and_a_status_item_its_first_texts() {
         "`status.idle`",
     );
 }
+
+/// L1, PL-11: a language that a plugin of the program brings gives way to the one of a plugin of the person, and has its
+/// files again when that plugin is gone. Two plugins of the program do not give way to each other.
+#[test]
+fn l1_pl11_the_languages_of_the_program_give_way_to_a_plugin() {
+    let registry = Registry::new();
+    let own = Language {
+        extensions: vec!["toml".into(), "lock".into()],
+        ..language("toml")
+    };
+    register(&registry, full_plugin("editor", vec![own.into()])).unwrap();
+    let comment = || {
+        registry
+            .find::<Language>("toml")
+            .unwrap()
+            .value
+            .comment
+            .clone()
+    };
+    assert_eq!(comment().as_deref(), Some("#"));
+
+    let of_the_person = vec![
+        Language {
+            comment: Some(";".into()),
+            ..language("toml")
+        }
+        .into(),
+        language("lock").into(),
+    ];
+    registry
+        .register(
+            full_plugin("acme.toml", of_the_person),
+            TrustLevel::ThirdParty,
+        )
+        .unwrap();
+    assert_eq!(comment().as_deref(), Some(";"));
+    assert_eq!(registry.language_of("a.toml"), "toml");
+    assert_eq!(registry.language_of("a.lock"), "lock");
+
+    registry.unregister("acme.toml").unwrap();
+    assert_eq!(comment().as_deref(), Some("#"));
+    assert_eq!(registry.language_of("a.lock"), "toml");
+    refused(
+        register(&registry, full_plugin("git", vec![language("toml").into()])),
+        "languages.taken",
+        "the name `toml` is taken by the language `toml` of the plugin editor",
+    );
+}

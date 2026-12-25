@@ -29,6 +29,8 @@ mod tests;
 
 use std::ops::Range;
 
+use crate::editor::data::markup::is_markup;
+
 pub use names::{MOST, Usage, occurrences, word_at};
 pub use parts::{Level, Part, Separated, Token, TokenKind};
 pub(in crate::editor) use read::{Custom, custom};
@@ -154,7 +156,7 @@ const DATA: Code = Code {
 };
 
 impl Reading {
-    /// Of a language of the contract.
+    /// Of a language of the contract, or of the files beside the code (`editor::data`).
     fn of(language: &str) -> Self {
         match language {
             "typescript" => Self::Code(SCRIPT),
@@ -162,9 +164,9 @@ impl Reading {
                 Self::Code(SCRIPT_WITH_ELEMENTS)
             }
             "json" | "jsonc" => Self::Code(DATA),
-            "scss" => Self::Code(STYLE_WITH_LINE_COMMENTS),
-            "css" => Self::Code(STYLE),
-            "html" => Self::Markup,
+            "scss" | "less" => Self::Code(STYLE_WITH_LINE_COMMENTS),
+            "css" | "postcss" => Self::Code(STYLE),
+            _ if is_markup(language) => Self::Markup,
             _ => Self::Prose,
         }
     }
@@ -347,6 +349,7 @@ impl Structure {
     pub fn language_at(&self, offset: usize) -> &str {
         match (self.reading, self.reading_at(&(offset..offset))) {
             (Reading::Markup, Reading::Code(code)) if code.script => "javascript",
+            (Reading::Markup, Reading::Code(code)) if code.line_comments => "scss",
             (Reading::Markup, Reading::Code(_)) => "css",
             _ => &self.language,
         }

@@ -39,6 +39,7 @@ use super::{
     Editor, Tab,
     bookmarks::plugin::text_of,
     code_view::settings::is_on,
+    data::markup::is_markup,
     language::RENAME,
     refactor::intentions::list::{Refactoring, Row},
     structure::{Kind, Structure},
@@ -418,7 +419,9 @@ fn candidates(tab: &Tab, places: &[Range<usize>]) -> Option<Candidates> {
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact"
     );
     // The strings of data and of styles are names of somebody else.
-    if !has_names && !matches!(language, "css" | "scss" | "jsonc" | "html") {
+    let has_comments =
+        is_markup(language) || matches!(language, "css" | "scss" | "less" | "postcss" | "jsonc");
+    if !has_names && !has_comments {
         return Some(Candidates {
             words: Vec::new(),
             prose: Vec::new(),
