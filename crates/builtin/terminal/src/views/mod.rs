@@ -2188,10 +2188,7 @@ impl Terminal {
                 .hover_fill(look.hover())
                 .on_press(TxHandler::any(move |_tx: &mut Tx| {
                     guarded(&close_state, (), |terminal| {
-                        // The question of a close stays: the button answers yes.
-                        if terminal.confirming.as_ref() != Some(&panes) {
-                            terminal.bring(last);
-                        }
+                        // The tab in front stays there: only a question brings the tab it is about.
                         terminal.close_panes(panes.clone());
                     });
                 }))

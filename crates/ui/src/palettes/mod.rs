@@ -313,6 +313,8 @@ pub struct Decor {
     pub is_on: Option<bool>,
     /// The code under the name of a place.
     pub code: Option<std::rc::Rc<locations::Piece>>,
+    /// The state, the lock and the declaration of a symbol (NV-86).
+    pub(crate) signs: Option<navigation::signs::Signs>,
 }
 
 /// What choosing a row does.
@@ -461,18 +463,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     // A chord that waited long enough.
-    let late = s
-        .palettes
-        .keys
-        .as_mut()
-        .and_then(|keys| keys.time_passed(now));
-    if let Some((command, context)) = late {
-        run_bound(s, &command, &context, tx);
-        changed = true;
-    }
-    if let Some(until) = s.palettes.keys.as_ref().and_then(Bindings::waits_until) {
-        tx.wake_at(until);
-    }
+    changed |= late_chord(s, now, tx);
     changed |= search::poll(s, now, tx);
     changed |= slash::poll(s);
     changed |= extras::poll(s, tx);
@@ -606,6 +597,39 @@ fn double_tap_interval(project: &Project) -> f64 {
     webcyclone_core::double_tap_interval(&value).as_secs_f64()
 }
 
+/// `run` with the keys of another window: a chord that is typed waits by the clock of its window (U25).
+pub(crate) fn with_keys<T>(
+    s: &mut State,
+    keys: &mut Option<Bindings>,
+    run: impl FnOnce(&mut State) -> T,
+) -> T {
+    let keymap = s.project.as_ref().map(|project| project.keymap.keymap());
+    if let Some(keymap) = keymap {
+        let known = keys.get_or_insert_with(|| Bindings::new(keymap.clone()));
+        if !std::sync::Arc::ptr_eq(known.keymap(), &keymap) {
+            known.replace(keymap);
+        }
+    }
+    std::mem::swap(&mut s.palettes.keys, keys);
+    let result = run(s);
+    std::mem::swap(&mut s.palettes.keys, keys);
+    result
+}
+
+/// Runs what a chord that waited long enough at `now` is bound to.
+pub(crate) fn late_chord(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let keys = s.palettes.keys.as_mut();
+    let late = keys.and_then(|keys| keys.time_passed(now));
+    let is_late = late.is_some();
+    if let Some((command, context)) = late {
+        run_bound(s, &command, &context, tx);
+    }
+    if let Some(until) = s.palettes.keys.as_ref().and_then(Bindings::waits_until) {
+        tx.wake_at(until);
+    }
+    is_late
+}
+
 /// Whether the window does the command itself on the main thread, in the keystroke that runs it: what is typed after
 /// the keys of a palette is its query (`main`: `crates/ui/src/commands/main_thread.rs`). The commands of the plugin `app`
 /// are all the window's (`crate::projects`).
@@ -624,6 +648,10 @@ pub fn is_window_command(command: &str) -> bool {
 /// Runs a command for the person where the focus was (`context`): a command of the window here and now, through the
 /// runner of commands with the check of its condition; any other one in the background.
 pub fn run_bound(s: &mut State, command: &str, context: &ContextKeys, tx: &mut Tx) {
+    // Pressed in the window of a tool window (U25): the window of the project does its commands.
+    if is_window_command(command) && crate::shell::away::passes_on(s, command, context, tx) {
+        return;
+    }
     crate::view_modes::assistant::ran(s, command, tx);
     let Some(project) = &s.project else {
         return;
@@ -1097,6 +1125,9 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let mut context = ContextKeys::default();
     if text_options::is_shown(s) {
         context.add(text_options::CONTEXT);
+    }
+    if is_open(s, Kind::FileStructure) {
+        context.add(navigation::file_structure::CONTEXT);
     }
     if keymap_key(s, event, &context, tx) {
         return true;

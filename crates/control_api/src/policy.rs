@@ -348,6 +348,11 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     person(
+        "navigation.structure-safe-delete",
+        "asks the person whether to delete the symbol of a row",
+        "edit the files yourself",
+    ),
+    person(
         "editor.safe-delete-file",
         "asks the person whether to delete a file or a directory of the project that nothing uses",
         "ask the person to delete it in the window Project",
@@ -542,6 +547,12 @@ pub const CLOSED: &[Closed] = &[
         "edit the files yourself",
     ),
     asks(
+        "navigation.structure-refactor-this",
+        "opens the list of the refactorings, in which a person chooses one",
+        "edit the files yourself",
+    ),
+    asks("navigation.structure-toggle-bookmark", MARKS, ASK),
+    asks(
         "navigation.select-in",
         CHOOSE,
         "project-tree.select-path with `path` shows a file in the tree",
@@ -557,6 +568,9 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.edit-description", TYPE, ASK),
     asks("bookmarks.new-list", TYPE, ASK),
     asks("bookmarks.toggle", MARKS, ASK),
+    asks("bookmarks.toggle-row", MARKS, ASK),
+    asks("bookmarks.open-tabs", TYPE, ASK),
+    asks("bookmarks.open-tabs-as", MARKS, ASK),
     asks("bookmarks.toggle-0", MARKS, ASK),
     asks("bookmarks.toggle-1", MARKS, ASK),
     asks("bookmarks.toggle-2", MARKS, ASK),

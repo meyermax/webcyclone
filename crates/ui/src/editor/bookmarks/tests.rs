@@ -1,7 +1,10 @@
 //! The bookmarks in the window (N39, NV-92, NV-93, NV-94, docs/decisions/0185).
 
 use rune::Runtime;
-use webcyclone_core::api::commands::Argument;
+use webcyclone_core::api::{
+    commands::Argument,
+    vcs::{FileState, FileStatus},
+};
 
 use super::{margin::mark_key, plugin, signs};
 use crate::{
@@ -11,6 +14,7 @@ use crate::{
         tests::{front_text, open, window},
     },
     testing::{TestProject, click, press_keys, settle, type_text, wait_until},
+    tool_windows::sample,
     window::{Done, State},
 };
 
@@ -204,4 +208,146 @@ fn n39_nv92_the_next_run_has_the_bookmarks() {
     };
     let signed = read.signed('1').unwrap();
     assert_eq!((signed.path.as_str(), signed.line), ("a.ts", 3));
+}
+
+/// The list a person made of the open tabs, and why its name was refused.
+fn asked(rt: &Runtime<State>) -> Option<(String, Option<String>)> {
+    let open = rt.state.palettes.open.as_ref()?;
+    Some((open.query.text.clone(), open.note.clone()))
+}
+
+/// N54, NV-95: Bookmark Open Tabs asks for the name of a list and puts the files of the tabs there in their order; a file
+/// from elsewhere is not among them. Without a tab nothing is asked.
+#[test]
+fn n54_nv95_the_open_tabs_are_a_list() {
+    let project = project();
+    let mut rt = window(&project);
+    run(&mut rt, plugin::OPEN_TABS, &[]);
+    assert_eq!(asked(&rt), None);
+    open(&mut rt, "b.ts");
+    open(&mut rt, "a.ts");
+    run(&mut rt, plugin::OPEN_TABS, &[]);
+    wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
+    assert_eq!(asked(&rt), Some((String::new(), None)));
+    press_keys(&mut rt, "escape");
+    run(&mut rt, plugin::OPEN_TABS_AS, &[(plugin::TEXT, " ")]);
+    wait_until(&mut rt, "the field again", |s| s.palettes.open.is_some());
+    assert_eq!(asked(&rt).unwrap().1.as_deref(), Some("Type a name"));
+    press_keys(&mut rt, "escape");
+    run(&mut rt, plugin::OPEN_TABS_AS, &[(plugin::TEXT, "Review")]);
+    let lists = |rt: &Runtime<State>| -> Vec<(String, Vec<String>)> {
+        let project = rt.state.project.as_ref().unwrap();
+        let bookmarks = project.bookmarks.bookmarks.lock();
+        let lists = bookmarks.lists().iter();
+        let lists = lists.map(|list| {
+            let files = list.bookmarks.iter();
+            assert!(files.clone().all(|it| it.of == super::Of::File));
+            (list.name.clone(), files.map(|it| it.path.clone()).collect())
+        });
+        lists.collect()
+    };
+    let expected = [
+        (String::new(), Vec::new()),
+        (
+            "Review".to_owned(),
+            vec!["b.ts".to_owned(), "a.ts".to_owned()],
+        ),
+    ];
+    assert_eq!(lists(&rt), expected);
+    run(&mut rt, plugin::OPEN_TABS_AS, &[(plugin::TEXT, "Review")]);
+    wait_until(&mut rt, "another name", |s| s.palettes.open.is_some());
+    let taken = Some("There is a list with this name".to_owned());
+    assert_eq!(asked(&rt), Some(("Review".to_owned(), taken)));
+    assert_eq!(lists(&rt), expected);
+}
+
+/// The person checks a branch out: git writes its files, then its name, and version control tells of it.
+fn check_out(rt: &mut Runtime<State>, project: &TestProject, branch: &str) {
+    let head = project.root().join(".git/HEAD");
+    std::fs::write(head, format!("ref: refs/heads/{branch}\n")).unwrap();
+    let vcs = &rt.state.project.as_ref().unwrap().services.vcs;
+    let status = FileStatus {
+        path: format!("{branch}.ts"),
+        state: FileState::Modified,
+    };
+    vcs.set_statuses(sample::VCS, vec![status])
+        .expect("the statuses");
+}
+
+fn until_shown(rt: &mut Runtime<State>, expected: &[(String, u32, Option<char>)]) {
+    for _ in 0..600 {
+        settle(rt, 1);
+        if all(rt) == expected {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(all(rt), expected);
+}
+
+/// N54, NV-96: with the setting each branch has its own bookmarks: a new one starts with the ones that are there, and the
+/// ones of a branch come back with it. Without a branch nothing changes.
+#[test]
+fn n54_nv96_a_branch_has_its_bookmarks() {
+    let project = project()
+        .file(".git/HEAD", "ref: refs/heads/main\n")
+        .settings("[bookmarks]\nby-branch = true\n");
+    let mut rt = window(&project);
+    let opened = rt.state.project.as_ref().unwrap();
+    let size = sample::Size {
+        vcs: true,
+        ..sample::Size::default()
+    };
+    let log = sample::SampleLog::default();
+    let refused = sample::register(&opened.registry, &opened.host, size, log);
+    assert!(refused.is_empty(), "{refused:?}");
+    let storage = opened.bookmarks.host.storage.clone();
+    let shown = move || {
+        let store = webcyclone_core::api::storage::Store::Project;
+        storage.get(store, "branch".into()).unwrap()
+    };
+    let until_branch = |rt: &mut Runtime<State>, branch: &str| {
+        wait_until(rt, branch, |_| shown().as_deref() == Some(branch));
+        settle(rt, 2);
+    };
+    until_branch(&mut rt, "main");
+    open(&mut rt, "a.ts");
+    caret(&mut rt, 2);
+    run(&mut rt, plugin::TOGGLE, &[]);
+
+    check_out(&mut rt, &project, "feature/x");
+    until_branch(&mut rt, "feature/x");
+    assert_eq!(all(&rt), [at("a.ts", 2)], "a new branch goes on with them");
+    caret(&mut rt, 4);
+    run(&mut rt, plugin::TOGGLE, &[]);
+    assert_eq!(all(&rt), [at("a.ts", 2), at("a.ts", 4)]);
+
+    check_out(&mut rt, &project, "main");
+    until_shown(&mut rt, &[at("a.ts", 2)]);
+    caret(&mut rt, 2);
+    run(&mut rt, plugin::TOGGLE, &[]);
+    assert_eq!(all(&rt), []);
+    // A commit is checked out: the bookmarks of the last branch stay.
+    let head = project.root().join(".git/HEAD");
+    std::fs::write(head, "8ac4ff7d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b\n").unwrap();
+    let vcs = &rt.state.project.as_ref().unwrap().services.vcs;
+    vcs.set_statuses(sample::VCS, Vec::new()).unwrap();
+    settle(&mut rt, 20);
+    until_branch(&mut rt, "main");
+    check_out(&mut rt, &project, "feature/x");
+    until_shown(&mut rt, &[at("a.ts", 2), at("a.ts", 4)]);
+}
+
+/// N54, NV-96: without the setting the bookmarks are of no branch.
+#[test]
+fn n54_nv96_the_branches_share_the_bookmarks() {
+    let project = project().file(".git/HEAD", "ref: refs/heads/main\n");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    caret(&mut rt, 2);
+    run(&mut rt, plugin::TOGGLE, &[]);
+    settle(&mut rt, 20);
+    let host = &rt.state.project.as_ref().unwrap().bookmarks.host;
+    let store = webcyclone_core::api::storage::Store::Project;
+    assert_eq!(host.storage.get(store, "branch".into()), Ok(None));
 }
