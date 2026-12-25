@@ -389,7 +389,7 @@ impl Git {
         };
         match thrown {
             Some(Thrown { entry, .. }) => {
-                let Entry { id, message } = entry;
+                let Entry { id, message, .. } = entry;
                 self.enqueue(Operation::Changes(Box::new(Step::Keep { id, message })))
             }
             None => self.say("git.nothing-thrown-away"),
@@ -696,6 +696,7 @@ impl Git {
         let failure = match ran {
             Ok(_) => match self.drop_stash(operation, &away.id).await {
                 Ok(()) => {
+                    self.keep(|shelf| shelf.restore(&away.id));
                     self.kept().away = None;
                     return;
                 }
@@ -730,6 +731,8 @@ impl Git {
         }
         // An entry that is not dropped is one too many, not a loss.
         let _ = self.drop_stash(operation, &away.id).await;
+        // Nobody deleted it: the tab Shelf does not offer it again (G41).
+        self.keep(|shelf| shelf.restore(&away.id));
         let mut kept = self.kept();
         kept.away = None;
         kept.news.push(Told::new("git.changes-wait"));

@@ -44,7 +44,11 @@ commit_file = "Commit File…"
 commit_files = "Commit Files…"
 commit_directory = "Commit Directory…"
 add = "Add"
+ignore = "Add to .gitignore"
+exclude = "Add to .git/info/exclude"
 rollback = "Rollback…"
+create_patch = "Create Patch…"
+copy_patch = "Copy as Patch to Clipboard"
 show_diff = "Show Diff"
 
 [editor.menu.references]

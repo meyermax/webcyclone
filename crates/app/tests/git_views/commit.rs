@@ -2,7 +2,7 @@
 //! by the keys and from the buttons, the shelf, a commit —, with the core and the editor
 //! (`crates/app/tests/application/commit_window.rs` of `main`).
 
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods, Runtime, rune_json::Value};
 use webcyclone_builtin_git::{
     commit::{
         COLLAPSE_ALL, EXPAND_ALL, GROUP_BY_DIRECTORY, REFRESH, SELECT_OPENED_FILE,
@@ -10,7 +10,8 @@ use webcyclone_builtin_git::{
     },
     diff::commands::{NEXT_FILE, PREVIOUS_FILE},
     views::commit::{
-        AMEND, CHANGES, COMMIT_BUTTON, MESSAGE, SAID, SHELF, change_key, check_key, shelf_key,
+        AMEND, CHANGES, CHECKS, COMMIT_BUTTON, FOUND, MESSAGE, SAID, SHELF, change_key, check_key,
+        shelf_key,
     },
 };
 use webcyclone_ui::{
@@ -61,10 +62,46 @@ fn selected(rt: &Runtime<State>) -> Option<String> {
     rt.state.tool_windows.selected_element(WINDOW)
 }
 
+/// Whether a flag is on, as a reader of the screen is told.
+fn is_on(rt: &Runtime<State>, key: &str) -> bool {
+    fn find(value: &Value, key: &str) -> Option<bool> {
+        if value.get("key").and_then(Value::as_str) == Some(key) {
+            let states = value.get("states").and_then(Value::as_array)?;
+            return Some(states.iter().any(|state| state.as_str() == Some("checked")));
+        }
+        let children = value.get("children").and_then(Value::as_array)?;
+        children.iter().find_map(|child| find(child, key))
+    }
+    find(&rt.accessibility_json(), key) == Some(true)
+}
+
 fn head_of(project: &TestProject) -> String {
     git(project.root(), &["log", "-1", "--format=%s"])
         .trim()
         .to_owned()
+}
+
+/// UI-27, G38: the window is as wide as it is at first, and every button and flag of the tab Commit is in it.
+#[test]
+fn g38_ui27_every_button_is_in_sight() {
+    let (_project, rt) = started();
+    let window = element(&rt, "git-commit-window").rect;
+    for key in [
+        REFRESH,
+        GROUP_BY_DIRECTORY,
+        EXPAND_ALL,
+        COLLAPSE_ALL,
+        AMEND,
+        "git.amend-earlier",
+        "commit-hooks",
+        "git.show-commit-checks",
+        "git.message-history",
+        COMMIT_BUTTON,
+    ] {
+        let [x, _, width, _] = element(&rt, key).rect;
+        let is_in = window[0] <= x && x + width <= window[0] + window[2];
+        assert!(is_in, "{key}: {x} and {width} wide in {window:?}");
+    }
 }
 
 /// UI-27 (decision 60): the window Commit has the tabs Commit and Shelf in its title, Commit in front; a click and Next
@@ -473,6 +510,43 @@ fn rs2_git2_the_documents_of_the_chosen_files_are_saved_before_the_commit() {
     assert_eq!(on_the_disk(&project, OTHER_FILE), "let o2;\n");
 }
 
+/// G40, GT-53: the core and the plugin together: a new note holds the commit back, one that was there does not count; Commit
+/// Anyway makes the commit.
+#[test]
+fn g40_a_new_note_holds_the_commit_back() {
+    let project = repository();
+    trusted(&project);
+    let with_a_note = HEAD.replace("let g;", "let g; // TODO old");
+    write(&project, FILE, &with_a_note);
+    git(project.root(), &["commit", "-q", "-am", "an old note"]);
+    let changed = with_a_note.replace("let a;", "let A; // TODO later");
+    write(&project, FILE, &changed);
+    let mut rt = window(&project);
+    show_the_window(&mut rt);
+    click(&mut rt, MESSAGE);
+    type_text(&mut rt, "Checked");
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Command('o'), ctrl);
+    wait_for(&mut rt, "the flags", |rt| has(rt, CHECKS));
+    click(&mut rt, "git.check-notes");
+    wait_for(&mut rt, "the flag is on", |rt| is_on(rt, "git.check-notes"));
+    click(&mut rt, COMMIT_BUTTON);
+    let first = format!("{FOUND}-0");
+    wait_for(&mut rt, "what was found", |rt| has(rt, &first));
+    let said = element(&rt, &first).label.map(|label| label.to_string());
+    assert_eq!(said.as_deref(), Some("src/main.ts:1 TODO later"));
+    assert!(!has(&rt, &format!("{FOUND}-1")), "the old one is not new");
+    assert_eq!(head_of(&project), "an old note");
+    click(&mut rt, "git.commit-anyway");
+    wait_for(&mut rt, "the commit", |rt| {
+        words(rt, SAID).is_some_and(|said| said.contains(": Checked"))
+    });
+    assert_eq!(head_of(&project), "Checked");
+}
+
 /// GIT-2, UI-2: Enter in the window shows the difference with a flag for each group; a group left out there makes the file
 /// partly checked in the window, and the commit has exactly the chosen group.
 #[test]
@@ -565,4 +639,54 @@ fn rs2_git2_a_commit_and_an_amend_from_the_window() {
     assert_eq!(git(project.root(), &["status", "--short"]), "");
     let commits = git(project.root(), &["log", "--format=%s"]);
     assert_eq!(commits.trim(), "Second\nfirst", "the commit was replaced");
+}
+
+/// G7, GT-40, GT-41: the keys of Commit… bring the person from the editor into the message, and commit from there; so do
+/// Command and Enter. The list of the messages before gives one back, and the focus is in the message again.
+#[cfg(target_os = "macos")]
+#[test]
+fn g7_gt40_the_keys_of_commit_go_to_the_message_first() {
+    let (project, mut rt) = started();
+    let subjects = |project: &TestProject| git(project.root(), &["log", "--format=%s"]);
+    let before = subjects(&project);
+    open_file(&mut rt, FILE);
+    settle(&mut rt, 3);
+    command_key(&mut rt, 'k', false, false);
+    wait_for(&mut rt, "the message has the focus", |rt| {
+        has(rt, MESSAGE) && element(rt, MESSAGE).focused
+    });
+    type_text(&mut rt, "By the keys");
+    assert_eq!(subjects(&project), before, "nothing is committed yet");
+    command_key(&mut rt, 'k', false, false);
+    let said = |rt: &Runtime<State>, subject: &str| {
+        words(rt, SAID).is_some_and(|said| said.contains(&format!(": {subject}")))
+    };
+    wait_for(&mut rt, "the commit", |rt| said(rt, "By the keys"));
+    write(&project, FILE, "let other;\n");
+    wait_for(&mut rt, "the next change", |rt| {
+        has(rt, &change_key(&format!("file:{FILE}")))
+    });
+    let control = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    let focus = webcyclone_ui::testing::focused(&mut rt);
+    assert_eq!(focus.as_deref(), Some(MESSAGE), "a commit leaves it there");
+    press(&mut rt, Key::Command('m'), control);
+    let messages = dialog(&mut rt, Kind::PickList, "Commit Message History");
+    assert_eq!(messages[0], "By the keys");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the message has the focus again", |rt| {
+        element(rt, MESSAGE).focused
+    });
+    let command = Mods {
+        cmd: true,
+        logo: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Enter, command);
+    wait_for(&mut rt, "the second commit", |_| {
+        let subjects = subjects(&project);
+        subjects.matches("By the keys").count() == 2
+    });
 }
