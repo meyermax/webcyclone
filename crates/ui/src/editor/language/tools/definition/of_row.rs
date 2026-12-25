@@ -312,7 +312,7 @@ mod tests {
         };
         assert_eq!(lines(Some("(method) Door.open(): void")), [4]);
         assert_eq!(lines(Some("(method) Shop.open(): void")), [1]);
-        assert_eq!(lines(Some("(method) Gate.open(): void")), []);
+        assert_eq!(lines(Some("(method) Gate.open(): void")), [0_u32; 0]);
         assert_eq!(lines(None), [6, 7]);
     }
 
