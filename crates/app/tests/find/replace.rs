@@ -274,6 +274,10 @@ fn n11_a_read_only_file_stays() {
 #[test]
 fn n11_a_directory_and_the_two_modes_of_the_window() {
     let mut window = window();
+    // The window Project knows by its rows what is a directory.
+    wait_until(&mut window.rt, "the window Project", |s| {
+        s.tool_windows.rows("project-tree.project").len() > 3
+    });
     let arguments = vec![Argument::new("element", "docs")];
     window.execute("project-tree.replace-in-directory", arguments);
     wait_until(&mut window.rt, "the window", |s| s.find_in_files.is_open);

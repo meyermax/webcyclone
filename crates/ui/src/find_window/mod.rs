@@ -688,11 +688,12 @@ fn go_to_occurrence(s: &mut State, forward: bool) -> bool {
         return false;
     };
     let selected = s.tool_windows.selected_node(FIND_WINDOW);
-    let place = shared.find.next(selected.as_deref(), forward);
-    if let Some(place) = &place {
-        shared.open(place);
-    }
-    place.is_some()
+    let Some((place, node)) = shared.find.next(selected.as_deref(), forward) else {
+        return false;
+    };
+    s.tool_windows.select_node(FIND_WINDOW, &node);
+    shared.open(&place);
+    true
 }
 
 /// Runs a command of the window. `None`: not one of them.

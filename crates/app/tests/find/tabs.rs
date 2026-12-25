@@ -4,7 +4,7 @@
 use webcyclone_ui::{
     editor::language::windows::FIND_WINDOW,
     find_window::{
-        NEXT_OCCURRENCE, PIN_TAB, SETTINGS, menu,
+        NEXT_OCCURRENCE, PIN_TAB, SETTINGS, menu, run,
         view::{ALL_TABS, TABS, close_key, tab_key},
     },
     testing::{element, open_file, press_keys, settle, wait_until},
@@ -205,7 +205,14 @@ fn n6_the_next_place_opens_from_the_editor() {
     press_keys(&mut window.rt, "alt-cmd-down");
     until(&mut window, &places[1]);
     window.execute(webcyclone_ui::plugin::HIDE_ALL_TOOL_WINDOWS, Vec::new());
-    for at in &places[2..] {
+    // Two at once: the second one goes on from the first.
+    window.rt.update(|s, tx| {
+        for _ in 0..2 {
+            run(s, NEXT_OCCURRENCE, tx).unwrap().unwrap();
+        }
+    });
+    until(&mut window, &places[3]);
+    for at in &places[4..] {
         press_keys(&mut window.rt, "alt-cmd-down");
         until(&mut window, at);
     }
