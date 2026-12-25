@@ -73,6 +73,8 @@ pub struct What {
     pub package: Package,
     pub scope: Scope,
     pub how: How,
+    /// The variables of a run that the person set up (R3), besides the ones of the settings.
+    pub environment: Vec<(String, String)>,
     pub updates_snapshots: bool,
 }
 
@@ -83,6 +85,7 @@ impl What {
             package,
             scope,
             how: How::Run,
+            environment: Vec::new(),
             updates_snapshots: false,
         }
     }
@@ -368,15 +371,15 @@ fn measurer_of(what: &What, root: &Path) -> Result<Option<(&'static str, String)
     })
 }
 
-/// Runs tests in a tab of the window. Completes when the program has started; what goes on comes into the list. In a
-/// project that is not trusted nothing runs (SEC-2).
+/// Runs tests in a tab of the window. Completes when the program has started, with the number of the run; what goes on comes
+/// into the list. In a project that is not trusted nothing runs (SEC-2).
 pub async fn start(
     parts: Parts,
     debugging: Debugging,
     runtime: Arc<dyn Runtime>,
     bell: Bell,
     asked: Asked,
-) -> Result<(), ApiError> {
+) -> Result<u64, ApiError> {
     let Asked {
         what,
         now,
@@ -460,7 +463,7 @@ pub async fn start(
         *ended.code.lock().unwrap_or_else(PoisonError::into_inner) = code;
         ended.is_over.store(true, Ordering::Release);
     }));
-    Ok(())
+    Ok(id)
 }
 
 /// Runs the program under the debugger, in a tab of the terminal, where it writes what it writes.
@@ -515,6 +518,8 @@ fn command(
         let (name, value) = word.split_once('=')?;
         Some(EnvironmentVariable::set(name, value))
     }));
+    let of_the_run = what.environment.iter();
+    environment.extend(of_the_run.map(|(name, value)| EnvironmentVariable::set(name, value)));
     ProcessCommand {
         program,
         arguments: arguments(what.framework, &what.scope, &extra, &reporter),

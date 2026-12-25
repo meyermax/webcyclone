@@ -536,7 +536,7 @@ mod tests {
         assert!(read(of_main).contains(&"delete main main (gray) of refs/heads/main".to_owned()));
         assert!(read(of_main).contains(&"—".to_owned()));
         let of_the_tag = read(inside(&lines, "refs/tags/v1"));
-        assert_eq!(of_the_tag[0], "new-from v1 main of refs/tags/v1");
+        assert_eq!(of_the_tag[0], "checkout v1 main of refs/tags/v1");
     }
 
     /// The submenus of the branches and the tags of the commit.
