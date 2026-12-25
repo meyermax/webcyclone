@@ -34,6 +34,16 @@ impl Rules {
         (!rules.is_empty()).then_some(Self(rules))
     }
 
+    /// What the person leaves out (U36): a rule on each line.
+    pub(crate) fn excluded(lines: &[String]) -> Option<Self> {
+        Self::parse(&lines.join("\n"))
+    }
+
+    /// Whether the rules leave a path out, whatever other rules say.
+    pub(crate) fn leaves_out(&self, path: &str, is_directory: bool) -> bool {
+        matches!(self.matched(path, is_directory), Match::Ignore(()))
+    }
+
     fn matched(&self, path: &str, is_directory: bool) -> Match<()> {
         match self.0.matched(Path::new(path), is_directory) {
             Match::None => Match::None,
@@ -197,6 +207,24 @@ mod tests {
                 "{path} {is_directory}"
             );
         }
+    }
+
+    /// U36: the lines of the person are rules from the root of the project.
+    #[test]
+    fn u36_the_person_leaves_out_directories_and_masks() {
+        let lines = ["/dist/", "*.min.js", "# a note", "!keep.min.js"].map(str::to_owned);
+        let rules = Rules::excluded(&lines).expect("rules");
+        for (path, is_directory, is_out) in [
+            ("dist", true, true),
+            ("dist", false, false),
+            ("src/dist", true, false),
+            ("src/a.min.js", false, true),
+            ("src/keep.min.js", false, false),
+            ("src/a.js", false, false),
+        ] {
+            assert_eq!(rules.leaves_out(path, is_directory), is_out, "{path}");
+        }
+        assert!(Rules::excluded(&[]).is_none());
     }
 
     #[test]

@@ -84,6 +84,31 @@ impl Window {
         self.act(|elements| elements.select(elements.row_of(id).expect(id)))
     }
 
+    /// A press with ⌘ on the element.
+    fn also(&mut self, id: &str) -> Option<ToolWindowEvent> {
+        self.act(|elements| elements.select_also(elements.row_of(id).expect(id)))
+    }
+
+    /// A press with ⇧ on the element.
+    fn up_to(&mut self, id: &str) -> Option<ToolWindowEvent> {
+        self.act(|elements| elements.select_up_to(elements.row_of(id).expect(id)))
+    }
+
+    /// The selected elements, with `!` at the one that a command of one element gets.
+    fn chosen(&self) -> String {
+        let one = self.elements.selected_element().map(ToString::to_string);
+        let several = self.elements.several_selected();
+        let all = match several.is_empty() {
+            true => one.clone().into_iter().collect(),
+            false => several,
+        };
+        let mark = |id: String| match Some(&id) == one.as_ref() {
+            true => format!("{id}!"),
+            false => id,
+        };
+        all.into_iter().map(mark).collect::<Vec<_>>().join(" ")
+    }
+
     fn refresh_nodes(&mut self, ids: &[&str]) {
         let ids = ids.iter().map(|id| (*id).to_owned()).collect();
         self.elements.refresh_nodes(&ids);
@@ -761,6 +786,30 @@ fn ru4_pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
     assert!(window.rows().contains(&"  a/x*".to_owned()));
 }
 
+/// U31, PL-9: an element that the core never had comes under one that the plugin says is expanded: that one is expanded
+/// also when the person collapsed it. What the person collapses after that stays so.
+#[test]
+fn u31_pl9_the_way_to_a_new_element_is_expanded() {
+    let mut window = Window::new(&[(TOP, &["a+/", "b/"]), ("a+/", &["a+/x"])]);
+    window.toggle("a+/");
+    window.set("a+/", &["a+/new", "a+/x"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["+a+/", "+b/"]);
+    window.act(|elements| {
+        elements.select_id("a+/new");
+        elements.refresh();
+        None
+    });
+    assert_eq!(window.rows(), ["-a+/", "  a+/new*", "  a+/x", "+b/"]);
+
+    window.elements.select_id("nowhere");
+    window.toggle("a+/");
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["+a+/", "+b/"]);
+}
+
 /// PL-9: the check box of a tree node or a list item (`tree-node.check`).
 #[test]
 fn ru4_pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
@@ -1009,4 +1058,125 @@ fn ru4_ui13_rel3_a_kept_tree_comes_back_as_its_levels_come() {
         None
     });
     assert_eq!(window.rows(), ["-root+/", "  +a/", "  +b/*"]);
+}
+
+/// `a`, `b/` with `b1` and `b2`, `c`, `d`; `b/` is expanded.
+fn several() -> Window {
+    let mut window = Window::new(&[(TOP, &["a", "b/", "c", "d"]), ("b/", &["b1", "b2"])]);
+    window.toggle("b/");
+    window
+}
+
+/// U10: ⌘ and a press add an element to the selected ones and take it out; the last one stays. The one that was pressed is
+/// the one that a command of one element gets, and the plugin hears of it.
+#[test]
+fn u10_a_press_with_cmd_adds_an_element_and_takes_it_out() {
+    let mut window = several();
+    window.select("b1");
+    assert_eq!(window.chosen(), "b1!");
+    assert!(
+        window.elements.several_selected().is_empty(),
+        "one is not several"
+    );
+    assert_eq!(window.also("d"), selected("d"));
+    assert_eq!(window.also("a"), selected("a"));
+    assert_eq!(window.chosen(), "a! b1 d", "from the top down");
+    assert_eq!(window.rows(), ["a*", "-b/", "  b1*", "  b2", "c", "d*"]);
+    assert_eq!(window.also("b1"), None, "another one leaves");
+    assert_eq!(window.chosen(), "a! d");
+    // The one below takes the place of the one that leaves, the one above when nothing is below.
+    assert_eq!(window.also("a"), selected("d"));
+    assert_eq!(window.chosen(), "d!");
+    assert_eq!(window.also("d"), None);
+    assert_eq!(window.chosen(), "d!", "the only one stays");
+    window.also("b1");
+    window.also("c");
+    window.also("d");
+    assert_eq!(window.chosen(), "b1 c!");
+    window.also("d");
+    assert_eq!(window.chosen(), "b1 c d!");
+    assert_eq!(window.also("d"), selected("c"));
+    assert_eq!(window.chosen(), "b1 c!");
+    // A press without ⌘ selects one.
+    assert_eq!(window.select("c"), None, "it was the one already");
+    assert_eq!(window.chosen(), "c!");
+}
+
+/// U10: ⇧ selects from the element that was chosen without it: the next press with ⇧ begins there again. ⇧↑ and ⇧↓ do the
+/// same by a row.
+#[test]
+fn u10_shift_selects_from_the_element_that_was_chosen_without_it() {
+    let mut window = several();
+    window.select("b2");
+    assert_eq!(window.up_to("d"), selected("d"));
+    assert_eq!(window.chosen(), "b2 c d!");
+    assert_eq!(window.up_to("b/"), selected("b/"));
+    assert_eq!(window.chosen(), "b/! b1 b2");
+    let step = |window: &mut Window, is_down| {
+        window.act(|elements| elements.select_up_to_next(is_down));
+        window.chosen()
+    };
+    assert_eq!(step(&mut window, true), "b1! b2");
+    assert_eq!(step(&mut window, true), "b2!");
+    assert_eq!(step(&mut window, true), "b2 c!");
+    assert_eq!(step(&mut window, true), "b2 c d!");
+    assert_eq!(step(&mut window, true), "b2 c d!", "the end");
+    // From the one that ⌘ added.
+    window.select("a");
+    window.also("c");
+    window.up_to("d");
+    assert_eq!(window.chosen(), "c d!");
+    // The arrows alone select one again.
+    window.act(Elements::select_previous);
+    assert_eq!(window.chosen(), "c!");
+    // Nothing is selected yet.
+    let mut window = several();
+    assert_eq!(step(&mut window, false), "a!");
+    assert_eq!(window.up_to("b1"), selected("b1"));
+    assert_eq!(window.chosen(), "a b/ b1!");
+}
+
+/// U10: the menu on a selected element is about all of them, on another one about that one alone.
+#[test]
+fn u10_the_menu_keeps_the_selection_it_opens_on() {
+    let mut window = several();
+    window.select("a");
+    window.also("c");
+    let menu = |window: &mut Window, id: &str| {
+        window.act(|elements| elements.select_for_menu(elements.row_of(id).expect(id)))
+    };
+    assert_eq!(menu(&mut window, "a"), selected("a"));
+    assert_eq!(window.chosen(), "a! c");
+    assert_eq!(menu(&mut window, "a"), None);
+    assert_eq!(window.chosen(), "a! c");
+    assert_eq!(menu(&mut window, "d"), selected("d"));
+    assert_eq!(window.chosen(), "d!");
+}
+
+/// U10: the selection is of elements and not of rows: it is where they are when rows come above, and an element that is gone
+/// or out of sight is not in it, so that no command gets what a person does not see.
+#[test]
+fn u10_the_selection_follows_its_elements() {
+    let mut window = several();
+    window.select("b1");
+    window.also("b2");
+    window.also("c");
+    window.also("d");
+    window.set(TOP, &["0", "a", "b/", "c"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["0", "a", "-b/", "  b1*", "  b2*", "c*"]);
+    assert_eq!(window.chosen(), "b1! b2 c", "`d` is gone");
+    window.toggle("b/");
+    assert_eq!(window.chosen(), "c!", "the others are out of sight");
+    window.toggle("b/");
+    assert_eq!(window.chosen(), "c!");
+    // The plugin selects one.
+    window.select("a");
+    window.also("c");
+    window.act(|elements| {
+        elements.select_id("0");
+        None
+    });
+    assert_eq!(window.chosen(), "0!");
 }

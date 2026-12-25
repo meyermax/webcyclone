@@ -26,7 +26,10 @@ use super::{
     searches::{Known, Lines, Replacement, Rows, Searches, node_of},
     shows::Shows,
 };
-use crate::editor::{language::windows::FIND_WINDOW, refactor::preview::Pending};
+use crate::{
+    editor::{language::windows::FIND_WINDOW, refactor::preview::Pending},
+    find_in_files::within::Tests,
+};
 
 pub struct Service {
     searches: Mutex<Searches>,
@@ -144,6 +147,13 @@ impl Service {
     /// How the places are shown from now on (N32).
     pub fn show_so(&self, shows: Shows) {
         if self.searches().show_so(shows) {
+            self.redraw();
+        }
+    }
+
+    /// Which files are tests from now on (U36).
+    pub fn tests_are(&self, tests: &Arc<Tests>) {
+        if self.searches().tests_are(tests) {
             self.redraw();
         }
     }
