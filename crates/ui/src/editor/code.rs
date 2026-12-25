@@ -277,9 +277,9 @@ pub enum Part {
     String,
 }
 
-/// Which part a word of this kind of [`kinds_of`] is; `None`: of the code.
+/// Which part a word of this kind of [`kinds_of`] is, in any language; `None`: of the code.
 pub fn part_of(kind: u8) -> Option<Part> {
-    match *KINDS.get(usize::from(kind))? {
+    match KINDS[usize::from(kind) % KINDS.len()] {
         Syntax::Comment | DOC_COMMENT => Some(Part::Comment),
         Syntax::String => Some(Part::String),
         _ => None,
