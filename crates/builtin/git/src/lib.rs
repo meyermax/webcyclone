@@ -1085,8 +1085,9 @@ mod tests {
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
         // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
-        // Compare Files and the paste into a blank difference on two kinds of systems (U19).
-        assert_eq!(bound, 78);
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19). The list of the branches on
+        // macOS too (G1).
+        assert_eq!(bound, 79);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

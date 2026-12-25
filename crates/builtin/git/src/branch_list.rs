@@ -27,7 +27,7 @@ use crate::{
     Git,
     actions::{BRANCH_ACTIONS, FETCH, NEW_BRANCH, PULL, PUSH, upstream_detail},
     branch_tree::{Listing, TAG},
-    branches::{LOCAL, REMOTE},
+    branches::{LOCAL, Local, REMOTE},
     commit::commands::WINDOW as COMMIT_WINDOW,
     operations::Operation,
     repository::{Read, ReadError},
@@ -163,40 +163,33 @@ pub(crate) fn items(shown: &Shown, actions: Vec<PickItem>) -> Vec<PickItem> {
         pinned: false,
         command: target(BRANCH_ACTIONS, vec![Argument::new("branch", full)]),
     };
-    let detail_of = |name: &str| {
-        let branch = refs.local.iter().find(|branch| branch.name == name)?;
-        upstream_detail(branch.upstream.as_deref(), branch.ahead_behind)
-    };
+    let detail_of =
+        |branch: &Local| upstream_detail(branch.upstream.as_deref(), branch.ahead_behind);
     for name in &shown.recent {
+        let branch = refs.local.iter().find(|branch| branch.name == *name);
         let label = Label::Data(name.clone());
         items.push(item(
             format!("{LOCAL}{name}"),
             label,
-            detail_of(name),
+            branch.and_then(detail_of),
             "branches.recent",
         ));
     }
-    let mut local: Vec<&str> = refs
-        .local
-        .iter()
-        .map(|branch| branch.name.as_str())
-        .collect();
+    let mut local: Vec<&Local> = refs.local.iter().collect();
+    // The current one first.
     local.sort_by(|a, b| {
-        let is_not_current = |name: &str| Some(name) != current;
-        let order = is_not_current(*a).cmp(&is_not_current(*b));
-        order.then_with(|| by_folders(a, b))
+        let is_not_current = |branch: &Local| Some(branch.name.as_str()) != current;
+        let order = is_not_current(a).cmp(&is_not_current(b));
+        order.then_with(|| by_folders(&a.name, &b.name))
     });
-    for name in local {
-        let label = match Some(name) == current {
-            true => Label::Message(Message::new("branches.current").with("branch", name)),
-            false => Label::Data(name.to_owned()),
+    for branch in local {
+        let name = &branch.name;
+        let label = match Some(name.as_str()) == current {
+            true => Label::Message(Message::new("branches.current").with("branch", name.as_str())),
+            false => Label::Data(name.clone()),
         };
-        items.push(item(
-            format!("{LOCAL}{name}"),
-            label,
-            detail_of(name),
-            "branches.local",
-        ));
+        let full = format!("{LOCAL}{name}");
+        items.push(item(full, label, detail_of(branch), "branches.local"));
     }
     let mut remote: Vec<&str> = refs
         .remote
@@ -369,10 +362,7 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        branch_tree::Current,
-        branches::{Local, Remote},
-    };
+    use crate::{branch_tree::Current, branches::Remote};
 
     fn sorted<'a>(mut names: Vec<&'a str>, order: impl Fn(&str, &str) -> Ordering) -> Vec<&'a str> {
         names.sort_by(|a, b| order(a, b));
