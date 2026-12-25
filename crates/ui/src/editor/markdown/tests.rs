@@ -333,7 +333,10 @@ fn l5_the_links_of_a_page() {
     link(&mut rt, "page");
     assert_eq!(rt.take_url_requests(), ["https://example.com/a"]);
     link(&mut rt, "out");
-    assert!(rt.state.editor.language.tools.note().is_some(), "it is said");
+    assert!(
+        rt.state.editor.language.tools.note().is_some(),
+        "it is said"
+    );
     link(&mut rt, "down");
     assert!(scroll_of_the_preview(&rt) > 1000.);
     assert!(shown(&rt).iter().any(|text| text == "The End"));
