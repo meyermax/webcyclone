@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use webcyclone_builtin_git::{
-    blame::options::PAGE as OF_A_LINE,
+    blame::options::{OPEN_ISSUE, OPEN_PAGE},
     hosting::{COPY, COPY_COMMIT, OPEN, OPEN_COMMIT},
 };
 use webcyclone_core::{api::commands::Argument, testing::take};
@@ -156,26 +156,6 @@ fn g31_gt102_the_page_of_a_commit() {
     assert_eq!(done(&running, OPEN_COMMIT, None), [""; 0]);
 }
 
-/// G31, G51: the commit of an annotation is opened on the server of the repository its file is in, whichever the window
-/// works with; what is not a commit opens nothing.
-#[test]
-fn g31_g51_the_page_of_the_commit_of_a_line() {
-    let fixture = Fixture::new();
-    let (root, own) = hosted(&fixture, "around", REMOTE);
-    let (_, inner) = hosted(&fixture, "around/ui", "git@github.com:owner/ui.git");
-    let running = start_in(&fixture, &root, Start::default());
-    let page = |path: &str, revision: &str| {
-        let arguments = [("path", path), ("revision", revision)];
-        let arguments = arguments.map(|(name, value)| Argument::new(name, value));
-        done_with(&running, OF_A_LINE, arguments.into())
-    };
-    let address = format!("open-url {PAGE}/commit/{own}");
-    assert_eq!(page("src/shop.ts", &own), [address]);
-    let address = format!("open-url https://github.com/owner/ui/commit/{inner}");
-    assert_eq!(page("ui/src/shop.ts", &inner), [address]);
-    assert_eq!(page("src/shop.ts", "--output=x"), [""; 0]);
-}
-
 /// G31: where there is no page the person is told why.
 #[test]
 fn g31_gt191_there_is_no_page() {
@@ -209,4 +189,69 @@ fn g31_gt191_there_is_no_page() {
         done(&running, OPEN, Some("a.txt")),
         ["git.no-repository-page"]
     );
+}
+
+/// G13, G31, GT-201: a line of the annotations leads to the issue that the whole message of its commit names, and to the
+/// page of the commit; a commit without an issue is told of, and what is no commit does nothing.
+#[test]
+fn g13_g31_gt201_the_issue_and_the_page_of_an_annotated_line() {
+    let fixture = Fixture::new();
+    let (root, without) = hosted(&fixture, "annotated", REMOTE);
+    write(&root.join("src/shop.ts"), "one\ntwo\nfour\n");
+    let message = "The last line\n\nCloses PDU-12, see PDU-13";
+    fixture.git(&root, &["commit", "-q", "-am", message]);
+    let with = fixture.git(&root, &["rev-parse", "HEAD"]);
+    pushed(&fixture, &root);
+    let running = start_in(&fixture, &root, Start::default());
+    let of = |command: &str, revision: &str| {
+        let arguments = vec![
+            Argument::new("path", "src/shop.ts"),
+            Argument::new("revision", revision),
+        ];
+        done_with(&running, command, arguments)
+    };
+    let told = |commit: &str| [format!("git.no-issue-of-revision commit={}", &commit[..8])];
+    assert_eq!(
+        of(OPEN_ISSUE, &with),
+        told(&with),
+        "nobody said what an issue is"
+    );
+    let links = vec![r"[A-Z]+-\d+ ;; https://jira.example.com/browse/$0".to_owned()];
+    running.host.settings.set("git.issue-links", links);
+    let issue = "open-url https://jira.example.com/browse/PDU-12";
+    assert_eq!(of(OPEN_ISSUE, &with), [issue]);
+    assert_eq!(of(OPEN_ISSUE, &without), told(&without));
+    assert_eq!(
+        of(OPEN_PAGE, &with),
+        [format!("open-url {PAGE}/commit/{with}")]
+    );
+    for command in [OPEN_ISSUE, OPEN_PAGE] {
+        assert_eq!(of(command, "--all"), [""; 0]);
+    }
+}
+
+/// G31, G51: the issue and the page of an annotated line are looked for in the repository its file is in, whichever the
+/// window works with.
+#[test]
+fn g31_g51_the_page_of_a_line_in_a_repository_inside() {
+    let fixture = Fixture::new();
+    let (root, own) = hosted(&fixture, "around", REMOTE);
+    let (library, _) = hosted(&fixture, "around/ui", "git@github.com:owner/ui.git");
+    fixture.git(&library, &["commit", "-q", "--allow-empty", "-m", "See #7"]);
+    let inner = fixture.git(&library, &["rev-parse", "HEAD"]);
+    pushed(&fixture, &library);
+    let running = start_in(&fixture, &root, Start::default());
+    let links = vec![r"#(\d+) ;; https://github.com/owner/ui/issues/$1".to_owned()];
+    running.host.settings.set("git.issue-links", links);
+    let of = |command: &str, path: &str, revision: &str| {
+        let arguments = [("path", path), ("revision", revision)];
+        let arguments = arguments.map(|(name, value)| Argument::new(name, value));
+        done_with(&running, command, arguments.into())
+    };
+    let page = format!("open-url {PAGE}/commit/{own}");
+    assert_eq!(of(OPEN_PAGE, "src/shop.ts", &own), [page]);
+    let page = format!("open-url https://github.com/owner/ui/commit/{inner}");
+    assert_eq!(of(OPEN_PAGE, "ui/src/shop.ts", &inner), [page]);
+    let issue = "open-url https://github.com/owner/ui/issues/7";
+    assert_eq!(of(OPEN_ISSUE, "ui/src/shop.ts", &inner), [issue]);
 }

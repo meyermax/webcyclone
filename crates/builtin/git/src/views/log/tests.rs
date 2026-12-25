@@ -15,7 +15,10 @@ use std::{
 use rune::{Color, ElementInfo, Key, KeyEvent, Mods, PhysicalInput, Runtime};
 use webcyclone_plugin_api::{BoxFuture, themes::ColorRole};
 
-use super::{list::signature_key, *};
+use super::{
+    list::{root_key, signature_key},
+    *,
+};
 use crate::{
     actions::FETCH,
     branch_actions as actions,
@@ -26,11 +29,13 @@ use crate::{
     jira::Card,
     log::{
         ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
-        Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
+        Label, LabelKind, LogState, ObjectId, Part, Reading, References, RootOf, Timestamp,
+        TreeRequest,
         about::{Containing, Signature},
         commands::{
-            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, FILE_SELECTED, REFRESH,
-            RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
+            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_ROOT, CHOOSE_USER,
+            FILE_SELECTED, REFRESH, RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_USER,
+            TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
         graph::Layout,
         issues::Issues,
@@ -994,6 +999,57 @@ fn rs5_git6_the_filters_come_from_the_commands() {
         window.click(&filter_key(command));
         assert_eq!(window.host.take_ran(), [command]);
     }
+}
+
+/// G51, GT-179: of several repositories each commit has a stripe with the color and the name of its own, its menu names the
+/// branch of that one, and the bar has their filter, also while the log is read; of the only one there is none of it.
+#[test]
+fn g51_gt179_the_rows_say_their_repository() {
+    let source = Fake::new();
+    let mut window = open_of(&source, (1400., 500.), false);
+    let filter = |window: &Opened| label(&window.rt, &filter_key(CHOOSE_ROOT));
+    let read = |window: &mut Opened, roots: Vec<RootOf>| {
+        let mut refs = (*refs(0)).clone();
+        refs.roots = roots;
+        source.start(Arc::new(refs));
+        let mut part = parts(0, 4, 4).remove(0);
+        part.commits[1].root = 1;
+        source.give(Fed::Part(part));
+        source.done();
+        window.settle();
+    };
+    let root = |name: &str, head: u32| RootOf {
+        name: name.into(),
+        place: name.into(),
+        head: Some(id(head)),
+        current: Some(format!("of-{name}")),
+    };
+    read(&mut window, vec![root("shop", 0), root("ui", 1)]);
+    let names = |window: &Opened| [0, 1, 2].map(|row| label(&window.rt, &root_key(row)));
+    let expected = ["shop", "ui", "shop"].map(|name| Some(name.to_owned()));
+    assert_eq!(names(&window), expected);
+    let color = |row: usize| element(&window.rt, &root_key(row)).fill;
+    assert_ne!(color(0), color(1));
+    assert_eq!(color(0), color(2));
+    let spoken = label(&window.rt, &commit_key(1)).unwrap();
+    assert!(spoken.starts_with("ui: commit 1"), "{spoken}");
+    right_click(&mut window.rt, &commit_key(1));
+    let menu = format!("{:?}", window.host.take_menu_lines());
+    assert!(
+        menu.contains("of-ui") && !menu.contains("of-shop"),
+        "{menu}"
+    );
+
+    assert_eq!(filter(&window).as_deref(), Some("Repository"));
+    source.state.set_root(Some("ui".into()));
+    window.settle();
+    assert_eq!(filter(&window).as_deref(), Some("Repository: ui"));
+    source.state.set_root(None);
+    window.settle();
+    assert_eq!(filter(&window).as_deref(), Some("Repository"));
+    read(&mut window, Vec::new());
+    assert_eq!(names(&window), [None, None, None]);
+    assert_eq!(filter(&window), None);
 }
 
 /// UI-26: a filter that is chosen is written on its button, with a "×" that resets it by its command; without one there is

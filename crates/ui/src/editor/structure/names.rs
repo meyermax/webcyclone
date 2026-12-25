@@ -294,7 +294,7 @@ impl Structure {
 
     /// Whether a place of a name declares it: `const name`, a parameter, a name that is taken out of an object, a member of
     /// a class.
-    fn is_declared_at(&self, text: &str, name: &Range<usize>) -> bool {
+    pub fn is_declared_at(&self, text: &str, name: &Range<usize>) -> bool {
         let word = word_before(text, name.start);
         if DECLARES.contains(&word) || word == "catch" {
             return true;

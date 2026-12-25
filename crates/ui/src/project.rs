@@ -493,6 +493,14 @@ pub fn open(
     if let Some(joining) = &mut joining {
         problems.extend(joining.host_made(&registry, &host));
     }
+    // Before the plugins with language servers: it is asked first about the packages, and only it knows them.
+    let (plugin, packages) = editor::packages::plugin::plugin(
+        registry.host_of(&host, editor::packages::plugin::PLUGIN),
+        project_paths.clone(),
+        runtime.clone(),
+    );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    packages.look_soon();
     problems.extend(register_plugins(&registry, &host));
     let (native_views, errors) = register_plugins_with_views(&registry, &host);
     problems.extend(errors);
@@ -541,6 +549,15 @@ pub fn open(
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
+    crate::external_tools::start(
+        crate::external_tools::Desk {
+            registry: registry.clone(),
+            host: host.clone(),
+            messages: messages.clone(),
+            directory: paths.as_ref().map(|paths| paths.config_dir().to_owned()),
+        },
+        &runtime,
+    );
 
     let keymap = KeymapStore::new(
         registry.clone(),

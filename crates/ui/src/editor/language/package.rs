@@ -1,11 +1,14 @@
 //! The documentation of a package (N29, NV-26, docs/decisions/0186): its name, version, description and page out of its own
-//! `package.json` in `node_modules`, over its name in an `import` and in the lists of `package.json`. Nothing is asked
-//! outside of the computer: the version is the one that is installed.
+//! `package.json` in `node_modules`, over its name in an `import` and in the lists of `package.json`. The version is the one
+//! that is installed; the latest one is known from the check of the day ([`latest`]), nothing is asked for it here.
+
+pub mod latest;
 
 use std::{fs::File, io::Read as _, ops::Range as Offsets, path::PathBuf};
 
 use webcyclone_core::api::{languages::HoverText, text::Range};
 
+use self::latest::Known;
 use super::{
     Here,
     link::written::{self, Written},
@@ -24,6 +27,7 @@ pub(super) struct Package {
     name: String,
     range: Range,
     files: Vec<PathBuf>,
+    known: Option<Known>,
 }
 
 /// The package whose name is at a byte of the text in front.
@@ -34,21 +38,28 @@ pub(super) fn at(editor: &Editor, here: &Here, at: usize) -> Option<Package> {
     let (range, name) = name_at(structure, path, &here.text, at)?;
     let files = written::candidates(paths, path, &Written::Package(name.clone()));
     let position = |at| text::position(&here.text, at);
+    let known = editor.parts.packages.of(&name);
     Some(Package {
         name,
         range: Range::new(position(range.start), position(range.end)),
         files,
+        known,
     })
 }
 
 impl Package {
-    /// Reads the disk: not on the thread that draws (AR-4). `None`: it is not installed.
+    /// Reads the disk: not on the thread that draws (AR-4). `None`: it is not installed, and nothing is known of it.
     pub(super) fn read(self) -> Option<HoverText> {
-        let file = self.files.iter().find_map(|file| File::open(file).ok())?;
         let mut json = String::new();
-        file.take(LONGEST).read_to_string(&mut json).ok()?;
+        match self.files.iter().find_map(|file| File::open(file).ok()) {
+            Some(file) => {
+                file.take(LONGEST).read_to_string(&mut json).ok()?;
+            }
+            None if self.known.as_ref().is_some_and(Known::has_a_version) => {}
+            None => return None,
+        }
         Some(HoverText {
-            contents: documentation(&self.name, &json),
+            contents: documentation(&self.name, &json, self.known.as_ref()),
             range: Some(self.range),
         })
     }
@@ -101,10 +112,15 @@ fn package_of(module: &str) -> Option<&str> {
     is_a_name.then_some(name)
 }
 
-/// What is said of a package out of its `package.json`.
-fn documentation(name: &str, json: &str) -> String {
-    let version = text_field(json, "version").unwrap_or_default();
+/// What is said of a package out of its `package.json`, and what the check of the day knows.
+fn documentation(name: &str, json: &str, known: Option<&Known>) -> String {
+    let installed = text_field(json, "version");
+    let version = installed.as_deref().unwrap_or_default();
     let mut said = format!("**{name}** {version}").trim_end().to_owned();
+    if let Some(words) = known.and_then(|known| known.words(installed.as_deref())) {
+        said.push_str("\n\n");
+        said.push_str(&words);
+    }
     if let Some(description) = text_field(json, "description") {
         said.push_str("\n\n");
         said.push_str(description.trim());
@@ -213,13 +229,13 @@ mod tests {
         let json = r#"{"a": {"version": "0"}, "b": ["version", "1"], "version": "1.2.3",
             "description": "Says \"hello\" \u044f\n", "homepage": "https://example.com/a"}"#;
         assert_eq!(
-            documentation("a", json),
+            documentation("a", json, None),
             "**a** 1.2.3\n\nSays \"hello\" я\n\n<https://example.com/a>"
         );
         let page = "\n\n<https://www.npmjs.com/package/@a/b>";
-        assert_eq!(documentation("@a/b", "{}"), format!("**@a/b**{page}"));
+        assert_eq!(documentation("@a/b", "{}", None), format!("**@a/b**{page}"));
         let odd = r#"{"homepage": "javascript:alert(1)"}"#;
-        assert_eq!(documentation("@a/b", odd), format!("**@a/b**{page}"));
+        assert_eq!(documentation("@a/b", odd, None), format!("**@a/b**{page}"));
         assert_eq!(text_field("{\"version\": \"1", "version"), None);
         assert_eq!(
             text_field("{\"version\": 1, \"a\": \"b\"}", "version"),

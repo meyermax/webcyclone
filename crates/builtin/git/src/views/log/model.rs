@@ -65,11 +65,6 @@ impl Rows {
         self.refs.is_head(id)
     }
 
-    /// The repositories of the project by their numbers; empty when there is only one (G51).
-    pub(super) fn roots(&self) -> &[RootOf] {
-        &self.refs.roots
-    }
-
     /// The repository of a commit when the project has several.
     pub(super) fn root_of(&self, commit: &Commit) -> Option<&RootOf> {
         self.refs.roots.get(usize::from(commit.root))
@@ -226,6 +221,9 @@ pub(super) struct Model {
     /// What was read of the commits that are still selected while the panel waits for the others.
     known: HashMap<ObjectId, Details>,
     signatures: Signed,
+    /// The repositories of the project by their numbers, also while the log is read anew; empty when there is only one
+    /// (G51).
+    pub(super) roots: Vec<RootOf>,
     pub(super) zone: Option<Zone>,
     /// The name of the person in the configuration of git (G45), and the question about it.
     pub(super) me: Option<String>,
@@ -276,6 +274,7 @@ impl Model {
             loading: None,
             known: HashMap::new(),
             signatures: Signed::default(),
+            roots: Vec::new(),
             zone: None,
             me: None,
             asking_me: None,
@@ -314,7 +313,7 @@ impl Model {
 
     /// The commit of a branch, a tag or HEAD by its full name.
     pub(super) fn commit_of(&self, name: &str) -> Option<ObjectId> {
-        self.rows.refs.tips(Some(name)).first().copied()
+        self.rows.refs.commits_of(name).first().copied()
     }
 
     /// The rows of the selected commits from the top down.
@@ -482,6 +481,7 @@ impl Model {
         let rows = self.incoming.as_mut().unwrap_or(&mut self.rows);
         match fed {
             Fed::Start { refs, tips, zone } => {
+                self.roots.clone_from(&refs.roots);
                 rows.refs = refs;
                 rows.tips = tips;
                 self.zone = Some(zone);
@@ -664,7 +664,8 @@ impl Model {
         let marks = self.source.state().look().has(LookPart::CurrentBranch);
         let same = |refs: &References| {
             refs.tips(branch) == self.rows.tips
-                && (!marks || (refs.head, &refs.roots) == (self.rows.refs.head, self.rows.roots()))
+                && (!marks
+                    || (refs.head, &refs.roots) == (self.rows.refs.head, &self.rows.refs.roots))
                 && self.incoming.is_none()
                 && (!leaves_out || *refs == *self.rows.refs)
         };
@@ -673,6 +674,7 @@ impl Model {
                 if *refs == *self.rows.refs {
                     return false;
                 }
+                self.roots.clone_from(&refs.roots);
                 self.rows.refs = refs;
                 self.version += 1;
             }

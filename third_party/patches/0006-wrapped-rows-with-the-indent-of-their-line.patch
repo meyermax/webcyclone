@@ -1,0 +1,62 @@
+The rows of a wrapped line begin under its first letter
+
+Why: a line of a list or of a code that wraps goes on at the left edge, where it reads as a line of its own. `El` has the
+    indent of the leading whitespace for this, and `CodeEditor` gave no way to ask its field for it. Now it has one,
+    `wrap_to_indent`, off by default. The gutter of Rune does not know of the indent; ours counts the rows itself.
+Requirement: RS-11
+Decision: docs/decisions/0180-code-view.md
+Upstream: docs/plans/stage-e/upstream/0006-wrapped-rows-with-the-indent-of-their-line.md
+Test: crates/ui/src/editor/code_view/tests/wraps.rs e40_rs11_the_rows_of_a_line_begin_under_its_first_letter
+
+diff --git a/rune/crates/rune-kit-core/src/code_editor/mod.rs b/rune/crates/rune-kit-core/src/code_editor/mod.rs
+index dceb38f..52116f0 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/mod.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/mod.rs
+@@ -110,6 +110,7 @@ pub struct CodeEditor {
+     pub(super) gutter_width: Option<f32>,
+     pub(super) wrap: bool,
+     pub(super) wrap_anywhere: bool,
++    pub(super) wrap_to_indent: bool,
+     pub(super) placeholder: String,
+     pub(super) gutter_line_selection: bool,
+     pub(super) highlight_active_line: bool,
+@@ -161,6 +162,7 @@ impl CodeEditor {
+             gutter_width: None,
+             wrap: false,
+             wrap_anywhere: false,
++            wrap_to_indent: false,
+             placeholder: String::new(),
+             gutter_line_selection: true,
+             highlight_active_line: true,
+@@ -201,6 +203,17 @@ impl CodeEditor {
+ 
+     impl_code_surface_builders!();
+ 
++    /// Indents the continuation rows of a wrapped line to the line's own leading whitespace, as
++    /// [`El::hanging_indent_leading_whitespace`](rune::El::hanging_indent_leading_whitespace) does
++    /// (`false` by default). Does nothing without [`Self::wrap`].
++    ///
++    /// The line-number gutter measures its rows without the indent: use it with
++    /// [`Self::line_numbers`] off.
++    pub fn wrap_to_indent(mut self, on: bool) -> Self {
++        self.wrap_to_indent = on;
++        self
++    }
++
+     /// Selects full logical lines on primary gutter press and drag (`true` by default).
+     ///
+     /// Disable when handling gutter gestures exclusively via [`Self::on_gutter_press`].
+diff --git a/rune/crates/rune-kit-core/src/code_editor/view.rs b/rune/crates/rune-kit-core/src/code_editor/view.rs
+index 0147fef..45255cd 100644
+--- a/rune/crates/rune-kit-core/src/code_editor/view.rs
++++ b/rune/crates/rune-kit-core/src/code_editor/view.rs
+@@ -374,6 +374,9 @@ impl CodeEditor {
+             field = field.nowrap();
+         } else {
+             field = if self.wrap_anywhere { field.wrap_anywhere().wrap_greedy() } else { field.wrap_greedy() };
++            if self.wrap_to_indent {
++                field = field.hanging_indent_leading_whitespace(0);
++            }
+         }
+         field = attach_layout_observer(
+             field,

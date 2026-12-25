@@ -761,8 +761,7 @@ impl Git {
                         false => Label::Data(name),
                     };
                     PickItem {
-                        detail: Some(Label::Data(location.inside.clone()))
-                            .filter(|_| !location.inside.is_empty()),
+                        detail: Some(location.inside.clone()).filter(|it| !it.is_empty()),
                         ..item(
                             label,
                             FILTER_ROOT,

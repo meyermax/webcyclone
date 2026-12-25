@@ -285,8 +285,9 @@ impl References {
         tips
     }
 
-    /// The commit of a name of the filter Branch: a full name, the row of HEAD of the tree (UI-24), or an id.
-    fn commits_of(&self, name: &str) -> Vec<ObjectId> {
+    /// The commit of a name of the filter Branch: a full name, the row of HEAD of the tree (UI-24), or an id. Several
+    /// repositories may have the name: the one the window works with is the first.
+    pub(crate) fn commits_of(&self, name: &str) -> Vec<ObjectId> {
         if name == crate::branch_tree::HEAD {
             return self.heads().collect();
         }

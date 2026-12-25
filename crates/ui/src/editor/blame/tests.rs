@@ -19,7 +19,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    super::code_view,
+    super::{code_view, grey},
     column::{column_key, line_key},
     inline::{Part, inline_key},
     lines::Blamed,
@@ -414,33 +414,69 @@ fn g47_gt129_the_menu_of_the_column() {
     });
     assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
 
-    let of_git = [column::HIDE, column::PAGE].map(|command| {
+    let of_a_line = [column::HIDE, column::OPEN_ISSUE, column::OPEN_PAGE].map(|command| {
         let parameters = [("path", true), ("revision", true)];
-        webcyclone_core::testing::text_command(command, &parameters).into()
+        webcyclone_core::api::manifest::Contribution::from(webcyclone_core::testing::text_command(
+            command,
+            &parameters,
+        ))
     });
     let plugin = Plugin {
         handlers: Handlers {
             command_handler: Some(Arc::new(sample.clone())),
             ..Handlers::default()
         },
-        ..webcyclone_core::testing::plugin("git", of_git.into())
+        ..webcyclone_core::testing::plugin("git", of_a_line.into())
     };
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
     registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     settle(&mut rt, 2);
     sample.take();
     let items = open(&mut rt);
+    let of_the_commit = ["Open the Issue in Browser", "View Commit in Browser"];
+    assert!(
+        of_the_commit
+            .iter()
+            .all(|it| items.contains(&(*it).to_owned())),
+        "{items:?}"
+    );
     choose(&mut rt, &items, "Hide This Revision");
     let log = sample.log.clone();
     wait_until(&mut rt, "the command", move |_| {
         let log = log.lock().unwrap();
         log.contains(&"git.hide-revision path=a.txt revision=bbb2".to_owned())
     });
-    let items = open(&mut rt);
-    choose(&mut rt, &items, "View Commit in Browser");
-    let log = sample.log.clone();
-    wait_until(&mut rt, "the page of the commit", move |_| {
-        let log = log.lock().unwrap();
-        log.contains(&"git.open-revision-on-hosting path=a.txt revision=bbb2".to_owned())
+}
+
+/// Offers the same to every question.
+struct Offers;
+
+impl grey::Source for Offers {
+    fn ask(&self, _: grey::Asked) -> BoxFuture<'static, Result<Vec<String>, String>> {
+        Box::pin(async { Ok(vec![" and more".to_owned()]) })
+    }
+}
+
+/// L9, G17: grey text behind the caret stands where the words are: they come back when it goes.
+#[test]
+fn g17_l9_grey_text_has_the_place_of_the_words() {
+    let sample = Sample::default();
+    let (_project, mut rt) = window(&sample);
+    until_blamed(&mut rt);
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    rt.state.editor.parts.grey.source = Some(Arc::new(Offers));
+    rt.update(|s, _| s.editor.front_mut().unwrap().edit.set_selection(3, 3));
+    settle(&mut rt, 2);
+    assert!(words(&rt).is_some());
+    run(&mut rt, grey::SHOW);
+    wait_until(&mut rt, "the suggestion", |s| {
+        grey::is_in(s, s.editor.front().unwrap())
     });
+    settle(&mut rt, 2);
+    assert!(element_of(&rt, grey::FIRST_LINE).is_some());
+    assert_eq!(words(&rt), None);
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert_eq!(element_of(&rt, grey::FIRST_LINE), None);
+    assert!(words(&rt).is_some());
 }

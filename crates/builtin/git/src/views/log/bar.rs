@@ -70,12 +70,11 @@ pub(super) fn view(
     // Only a project with several repositories has something to choose (G51).
     let of_the_roots = {
         let model = log.model.borrow();
-        let roots = model.rows.roots();
         let chosen = filter.root.as_ref().map(|place| {
-            let root = roots.iter().find(|root| root.place == *place);
+            let root = model.roots.iter().find(|root| root.place == *place);
             root.map_or_else(|| place.clone(), |root| root.name.clone())
         });
-        (roots.len() > 1 && !log.is_of_a_file()).then_some(Chosen {
+        (model.roots.len() > 1 && !log.is_of_a_file()).then_some(Chosen {
             title: "log.filter.root-button",
             with_value: "log.filter.root",
             value: chosen,

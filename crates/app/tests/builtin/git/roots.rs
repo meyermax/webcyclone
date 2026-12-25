@@ -1,11 +1,16 @@
 //! Several repositories in one project (G51, GT-179, GT-180, docs/decisions/0199): the ones in its directories and its
 //! submodules have statuses, bases and annotations of their own, and the one around them says nothing of their files.
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use webcyclone_builtin_git::{
     PROVIDER,
     diff::{self, Content, DiffKey},
+    history::{CHECKOUT, pick::CHERRY_PICK},
+    log::{
+        self, Fed, Filter, ObjectId, References,
+        commands::{CHOOSE_ROOT, FILTER_ROOT, LOG_ROOTS},
+    },
     push,
     repository::Kind,
     roots::{CHOOSE, INSIDE, REPOSITORIES, WORK_WITH},
@@ -265,7 +270,11 @@ fn work_with(running: &Running, place: &str) {
 
 /// The list of the repositories: the current one is marked.
 fn listed(running: &Running) -> Vec<String> {
-    let items = running.host.calls.pick_list_items(REPOSITORIES, None);
+    listed_in(running, REPOSITORIES)
+}
+
+fn listed_in(running: &Running, list: &str) -> Vec<String> {
+    let items = running.host.calls.pick_list_items(list, None);
     let items = wait(items.unwrap()).unwrap().into_iter();
     let shown = items.map(|item| {
         let label = match &item.label {
@@ -344,6 +353,182 @@ fn g51_gt179_one_repository_is_not_chosen() {
     assert!(!running.picks(None)[0].contains("Repository"));
     running.command(CHOOSE, Vec::new()).unwrap();
     assert!(running.the_told().starts_with("git.one-repository: "));
+    running.command(CHOOSE_ROOT, Vec::new()).unwrap();
+    assert!(running.the_told().starts_with("git.one-repository: "));
+    let (rows, refs) = logged(&running, &Filter::default());
+    assert_eq!((rows, refs.roots.len()), (vec![" first".to_owned()], 0));
+}
+
+/// A commit of a new file so many minutes after the first ones of the fixture.
+fn commit_at(fixture: &Fixture, root: &Path, file: &str, minute: i64) -> String {
+    write(&root.join(file), file);
+    fixture.git(root, &["add", file]);
+    let date = format!("@{} +0000", 1_900_000_000 + 60 * minute);
+    let made = std::process::Command::new("git")
+        .args(["commit", "-q", "-m", file])
+        .current_dir(root)
+        .envs(fixture.environment())
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date)
+        .status();
+    assert!(made.unwrap().success());
+    head(fixture, root)
+}
+
+/// The subjects of the log with the names of their repositories, and the references.
+fn logged(running: &Running, filter: &Filter) -> (Vec<String>, Arc<References>) {
+    let reading = log::source(&running.git).read(filter);
+    let (mut rows, mut refs) = (Vec::new(), Arc::<References>::default());
+    while let Some(fed) = wait(reading.next()) {
+        match fed {
+            Fed::Start { refs: there, .. } => refs = there,
+            Fed::Part(part) => rows.extend(part.commits.iter().map(|commit| {
+                let root = refs.roots.get(usize::from(commit.root));
+                let name = root.map_or("", |root| root.name.as_str());
+                format!("{name} {}", commit.subject)
+            })),
+            Fed::Done { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    (rows, refs)
+}
+
+fn id(commit: &str) -> ObjectId {
+    ObjectId::from_hex(commit.as_bytes()).unwrap()
+}
+
+/// GT-179: the log has the commits of every repository of the project by their time, each with its own; the filter leaves
+/// one of them, a branch the ones that have it, a path the one that the window works with. What a commit has is read in its
+/// repository.
+#[test]
+fn g51_gt179_the_log_has_the_commits_of_every_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    fixture.git(&library, &["switch", "-q", "-c", "topic"]);
+    commit_at(&fixture, &root, "one", 1);
+    commit_at(&fixture, &library, "two", 2);
+    let three = commit_at(&fixture, &root, "three", 3);
+    let four = commit_at(&fixture, &library, "four", 4);
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    let (rows, refs) = logged(&running, &Filter::default());
+    let newest = ["ui four", "shop three", "ui two", "shop one"];
+    assert_eq!(rows[..4], newest);
+    assert_eq!(rows.len(), 6, "{rows:?}");
+    let roots = refs.roots.iter();
+    let roots = roots.map(|it| (it.name.as_str(), it.place.as_str(), it.current.as_deref()));
+    let roots: Vec<_> = roots.collect();
+    assert_eq!(
+        roots,
+        [("shop", "", Some("main")), ("ui", "ui", Some("topic"))]
+    );
+    assert!(refs.is_head(&id(&three)) && refs.is_head(&id(&four)));
+    assert_eq!(refs.head, Some(id(&three)));
+
+    let of = |filter: Filter| logged(&running, &filter).0;
+    let of_the_library = ["ui four", "ui two", "ui first"];
+    let only = Filter {
+        root: Some("ui".into()),
+        ..Filter::default()
+    };
+    assert_eq!(of(only), of_the_library);
+    let topic = Filter {
+        branch: Some("refs/heads/topic".into()),
+        ..Filter::default()
+    };
+    assert_eq!(of(topic), of_the_library);
+    let path = Filter {
+        path: Some("one".into()),
+        ..Filter::default()
+    };
+    assert_eq!(of(path), ["shop one"]);
+
+    let source = log::source(&running.git);
+    let details = wait(source.details(id(&four))).unwrap();
+    assert_eq!(details.files[0].path, "four");
+    assert_eq!(source.root_name(1).as_deref(), Some("ui"));
+    let path = library.join("four");
+    assert_eq!(source.absolute_path(1, "four").as_deref(), path.to_str());
+    let containing = wait(source.containing(id(&four))).unwrap();
+    assert_eq!(containing.branches, ["topic"]);
+
+    // The window works with another one: the log is the same, only its references name that one first.
+    work_with(&running, "ui");
+    let (rows, refs) = logged(&running, &Filter::default());
+    assert_eq!(rows[..4], newest);
+    assert_eq!(refs.head, Some(id(&four)));
+}
+
+/// GT-179: a repository inside that git does not read has no commits; the log of the others is there.
+#[test]
+fn g51_gt179_a_repository_that_cannot_be_read_does_not_take_the_log() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    commit_at(&fixture, &library, "two", 2);
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    let objects = library.join(".git/objects");
+    std::fs::rename(&objects, library.join(".git/gone")).unwrap();
+    std::fs::create_dir(&objects).unwrap();
+    let (rows, _) = logged(&running, &Filter::default());
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].ends_with(" first"), "{rows:?}");
+}
+
+/// GT-179: what is done with a commit of the log is done in its repository, which the window works with from then on;
+/// commits of several repositories are not taken together.
+#[test]
+fn g51_gt179_a_command_of_a_commit_goes_to_its_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    let own = commit_at(&fixture, &root, "one", 1);
+    let before = commit_at(&fixture, &library, "two", 2);
+    let last = commit_at(&fixture, &library, "three", 3);
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    let both = vec![own.clone(), last.clone()];
+    let both = vec![Argument::new("elements", both)];
+    running.command(CHERRY_PICK, both).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.commits-of-several: "), "{told}");
+    assert_eq!(running.git.location().unwrap().workdir, root);
+
+    let element = vec![Argument::new("element", before.as_str())];
+    running.command(CHECKOUT, element).unwrap();
+    assert_eq!(head(&fixture, &library), before);
+    assert_eq!(head(&fixture, &root), own);
+    assert_eq!(running.git.location().unwrap().workdir, library);
+}
+
+/// GT-179: the filter of the repositories by its command and its list; a path takes it away, and it takes a path away.
+#[test]
+fn g51_gt179_the_filter_of_the_repositories() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    fixture.repository("shop/ui");
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    let state = log::source(&running.git).state().clone();
+    let choose = |root: &str| {
+        let root = vec![Argument::new("root", root)];
+        running.command(FILTER_ROOT, root).unwrap();
+        state.filter().root
+    };
+    let listed = || listed_in(&running, LOG_ROOTS);
+    assert_eq!(listed(), ["All Repositories ", "shop ", "ui ui"]);
+    assert_eq!(choose("/ui").as_deref(), Some("ui"));
+    assert_eq!(listed(), ["All Repositories ", "shop ", "ui (shown) ui"]);
+    assert_eq!(choose("/").as_deref(), Some(""));
+    assert_eq!(choose(""), None);
+    choose("/ui");
+    state.set_path(Some("a.txt".into()));
+    assert_eq!(state.filter().root, None);
+    choose("/ui");
+    assert_eq!(state.filter().path, None);
 }
 
 /// GT-179: a click on an annotation shows the commit in the repository of the file.
