@@ -9,13 +9,17 @@
 //! The same hook puts the message into the local history of the project (L37, LG-142, [`BEGIN_TURN`]): what changes after it is
 //! the work of the agent, which the person looks through and takes back.
 //!
+//! When Claude Code is about to ask the person whether it may change a file ([`EDIT`]), the window asks instead, with the
+//! difference (L11, LG-135): the hook waits for the answer and gives it to Claude Code. The person turns it on with
+//! [`REVIEW_EDITS`]; without an answer, a window or a file that it understands, the question of the terminal stays.
+//!
 //! The other hooks ([`HOOKS`]) only tell the plugin `agent` how the session is (L38, LG-138): it began, asks whether it may do
 //! something, is done with the message, is over.
 
 use std::{
     io::{IsTerminal as _, Read as _},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
@@ -26,6 +30,9 @@ use crate::{
     ctl::{self, Target},
     documents::{ActiveEditor, DocumentsListAnswer, DocumentsTextAnswer},
     handler::Face,
+    person::{
+        self, Answered, EditAnswer, EditInput, EditIsAnswered, ProposeEdit, ProposeEditInput,
+    },
     settings::SettingsListAnswer,
     wire,
 };
@@ -41,9 +48,27 @@ pub const HOOKS: &[(&str, Option<&str>, &str)] = &[
         Some("permission_prompt|elicitation_dialog"),
         "asks",
     ),
+    ("PermissionRequest", Some("Edit|Write"), EDIT),
     ("Stop", None, "stop"),
     ("SessionEnd", None, "session-end"),
 ];
+/// Claude Code is about to ask whether it may change a file.
+pub const EDIT: &str = "edit";
+/// Whether the window asks about the edits (`agent.review-edits` of the plugin `agent`).
+pub const REVIEW_EDITS: &str = "agent.review-edits";
+/// The person thinks about an edit so long; then the question of the terminal is there.
+const THINKS: Duration = Duration::from_secs(590);
+/// A bigger file is not shown.
+const MOST_TEXT: u64 = 1024 * 1024;
+
+/// How long Claude Code waits for the hook of an event, in seconds.
+pub const fn timeout_of(event: &str) -> u64 {
+    // `==` of texts is not for constants.
+    match event.as_bytes() {
+        b"edit" => 600,
+        _ => PATIENCE.as_secs(),
+    }
+}
 /// The command of the plugin `agent` that hears of them, and the variable with the number of the tab of the session, which the
 /// plugin gave it.
 pub const SESSION_EVENT: &str = "agent.session-event";
@@ -67,10 +92,16 @@ const WORDS: usize = 300;
 
 /// Prints what the agent hears about an event; an event of another version of the folder is nothing.
 pub fn run(data_dir: &Path, target: &Target, event: &str) {
-    if HOOKS.iter().any(|(_, _, name)| *name == event)
-        && let Some(words) = asked(data_dir, target, event, &input())
-    {
-        print!("{words}");
+    if !HOOKS.iter().any(|(_, _, name)| *name == event) {
+        return;
+    }
+    let said = input();
+    let answer = match event {
+        EDIT => edit(data_dir, target, &said),
+        _ => asked(data_dir, target, event, &read(&said)),
+    };
+    if let Some(answer) = answer {
+        print!("{answer}");
     }
 }
 
@@ -81,14 +112,15 @@ struct Input {
     message: String,
 }
 
-fn input() -> Input {
+/// All that Claude Code says to the hook.
+fn input() -> Vec<u8> {
     let input = std::io::stdin();
     let mut said = Vec::new();
     // Nobody gives it to a hook that a person runs in a terminal.
     if !input.is_terminal() {
         let _ = input.lock().take(MOST_INPUT).read_to_end(&mut said);
     }
-    read(&said)
+    said
 }
 
 fn read(input: &[u8]) -> Input {
@@ -101,6 +133,115 @@ fn read(input: &[u8]) -> Input {
         session: of("session_id").to_owned(),
         message: of("prompt").chars().take(WORDS).collect(),
     }
+}
+
+/// A file as an edit leaves it.
+#[derive(Debug, PartialEq, Eq)]
+struct Edited {
+    /// From the root of the project.
+    path: String,
+    old: String,
+    new: String,
+}
+
+/// What an edit makes of its file; `None`: it is not one of the project, not a text, or the edit does not fit it. Claude Code
+/// says then what is wrong itself.
+fn edited(input: &[u8], root: &Path) -> Option<Edited> {
+    let said: Value = serde_json::from_slice(input).ok()?;
+    let (tool, edit) = (said["tool_name"].as_str()?, &said["tool_input"]);
+    let file = Path::new(edit["file_path"].as_str()?);
+    // The links on the way are those of the directory: the file may not be there yet.
+    let directory = file.parent()?.canonicalize().ok()?;
+    let real = directory.join(file.file_name()?);
+    let path = real.strip_prefix(root).ok()?.to_str()?.to_owned();
+    if is_secret(&path) {
+        return None;
+    }
+    let old = match std::fs::metadata(&real) {
+        Ok(known) if known.is_file() && known.len() <= MOST_TEXT => {
+            std::fs::read_to_string(&real).ok()?
+        }
+        Ok(_) => return None,
+        Err(_) => String::new(),
+    };
+    let new = match tool {
+        "Write" => edit["content"].as_str()?.to_owned(),
+        "Edit" => {
+            let (from, to) = (edit["old_string"].as_str()?, edit["new_string"].as_str()?);
+            match old.matches(from).count() {
+                _ if from.is_empty() => return None,
+                0 => return None,
+                1 => old.replacen(from, to, 1),
+                _ if edit["replace_all"].as_bool() == Some(true) => old.replace(from, to),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    (new.len() as u64 <= MOST_TEXT && new != old).then_some(Edited { path, old, new })
+}
+
+/// Asks the person in the window about an edit, and waits.
+fn edit(data_dir: &Path, target: &Target, input: &[u8]) -> Option<String> {
+    let caller = ctl::caller(Face::Ctl, target.agent.as_ref(), None);
+    let chosen = client::connect_chosen(data_dir, &target.choice, &caller).ok()?;
+    let root = Path::new(chosen.project.as_deref()?).canonicalize().ok()?;
+    let mut client = chosen.client;
+    let settings = ctl::with_project(
+        "settings.list",
+        json!({ "prefix": REVIEW_EDITS }),
+        chosen.project.as_deref(),
+    );
+    let settings = client.call("settings.list", wire::with_meta(settings, &caller));
+    if !is_on(settings.ok()?, REVIEW_EDITS) {
+        return None;
+    }
+    let Edited { path, old, new } = edited(input, &root)?;
+    let input = ProposeEditInput {
+        project: root.to_str()?.to_owned(),
+        path,
+        old,
+        new,
+    };
+    let edit = person::ask::<ProposeEdit>(&mut client, &caller, &input)
+        .ok()?
+        .edit?;
+    let until = Instant::now() + THINKS;
+    while Instant::now() < until {
+        let answer = person::ask::<EditIsAnswered>(&mut client, &caller, &EditInput { edit });
+        let EditAnswer { answered, words } = answer.ok()?;
+        match answered? {
+            Answered::NotYet => std::thread::sleep(person::LOOK_EVERY),
+            answered => return Some(decision(answered == Answered::Accepted, &words)),
+        }
+    }
+    None
+}
+
+/// The answer to Claude Code: with the words it hears why not.
+fn decision(is_accepted: bool, words: &str) -> String {
+    let decision = match (is_accepted, words) {
+        (true, _) => json!({ "behavior": "allow" }),
+        (false, "") => json!({
+            "behavior": "deny", "message": "The person looked at this edit in WebCyclone and rejected it.",
+        }),
+        (false, words) => json!({
+            "behavior": "deny",
+            "message": format!("The person looked at this edit in WebCyclone and rejected it: {words}"),
+        }),
+    };
+    let output = json!({ "hookEventName": "PermissionRequest", "decision": decision });
+    json!({ "hookSpecificOutput": output }).to_string()
+}
+
+/// Whether a setting is on, by the answer of `settings.list`.
+fn is_on(settings: Value, key: &str) -> bool {
+    let settings: Option<SettingsListAnswer> = serde_json::from_value(settings).ok();
+    let settings = settings.map(|answer| answer.settings).unwrap_or_default();
+    let setting = settings.iter().find(|setting| setting.key == key);
+    setting.is_some_and(|setting| {
+        serde_json::to_value(&setting.value).is_ok_and(|value| value == json!(true))
+    })
 }
 
 fn asked(data_dir: &Path, target: &Target, event: &str, input: &Input) -> Option<String> {
@@ -125,10 +266,7 @@ fn asked(data_dir: &Path, target: &Target, event: &str, input: &Input) -> Option
     let begins = json!({ "command": BEGIN_TURN, "arguments": { TEXT: input.message } });
     let _ = ask("commands.execute", begins);
     let settings = ask("settings.list", json!({ "prefix": SETTING }))?;
-    let settings: SettingsListAnswer = serde_json::from_value(settings).ok()?;
-    let mut settings = settings.settings.iter();
-    let setting = settings.find(|setting| setting.key == SETTING)?;
-    if serde_json::to_value(&setting.value).ok()? != json!(true) {
+    if !is_on(settings, SETTING) {
         return None;
     }
     let documents = ask("documents.list", json!({}))?;
@@ -271,6 +409,70 @@ mod tests {
             said.contains("lines 1-2 are selected. ") && !said.contains("<selection>"),
             "{said}"
         );
+    }
+
+    /// LG-135: the window gets the file as the edit leaves it; an edit that does not fit, a file outside of the project or
+    /// with passwords is left to Claude Code.
+    #[test]
+    fn l11_lg135_what_an_edit_makes_of_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.ts"), "one\ntwo\none\n").unwrap();
+        std::fs::write(root.join(".env"), "TOKEN=1\n").unwrap();
+        let of = |tool: &str, file: &str, more: Value| {
+            let mut input = more;
+            input["file_path"] = root.join(file).to_str().unwrap().into();
+            let said = json!({ "tool_name": tool, "tool_input": input }).to_string();
+            edited(said.as_bytes(), &root).map(|edited| (edited.path, edited.old, edited.new))
+        };
+        let change = |from: &str, all: bool| json!({ "old_string": from, "new_string": "2", "replace_all": all });
+        let old = "one\ntwo\none\n".to_owned();
+        assert_eq!(
+            of("Edit", "src/a.ts", change("two", false)),
+            Some(("src/a.ts".into(), old.clone(), "one\n2\none\n".into()))
+        );
+        assert_eq!(
+            of("Edit", "src/a.ts", change("one", true)).unwrap().2,
+            "2\ntwo\n2\n"
+        );
+        for (from, why) in [("one", "two places"), ("three", "nowhere"), ("", "nothing")] {
+            assert_eq!(of("Edit", "src/a.ts", change(from, false)), None, "{why}");
+        }
+        let written = json!({ "content": "new\n" });
+        assert_eq!(
+            of("Write", "src/b.ts", written.clone()),
+            Some(("src/b.ts".into(), String::new(), "new\n".into()))
+        );
+        assert_eq!(of("Write", "../b.ts", written.clone()), None);
+        assert_eq!(of("Write", ".env", written.clone()), None);
+        assert_eq!(
+            of("Write", "src/a.ts", json!({ "content": old })),
+            None,
+            "the same"
+        );
+        assert_eq!(of("Bash", "src/a.ts", written), None);
+    }
+
+    #[test]
+    fn l11_lg135_the_answer_for_claude_code() {
+        let of = |is_accepted, words| {
+            let said: Value = serde_json::from_str(&decision(is_accepted, words)).unwrap();
+            let output = &said["hookSpecificOutput"];
+            assert_eq!(output["hookEventName"], "PermissionRequest");
+            output["decision"].clone()
+        };
+        assert_eq!(of(true, ""), json!({ "behavior": "allow" }));
+        let rejected = of(false, "Not so");
+        assert_eq!(rejected["behavior"], "deny");
+        assert!(
+            rejected["message"]
+                .as_str()
+                .unwrap()
+                .ends_with("rejected it: Not so")
+        );
+        assert_eq!((timeout_of(EDIT), timeout_of(USER_PROMPT)), (600, 5));
+        assert!(THINKS.as_secs() < timeout_of(EDIT));
     }
 
     #[test]

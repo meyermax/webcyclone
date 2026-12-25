@@ -18,6 +18,7 @@ session-event = "Agent: Note How a Session Is"
 claude-path = "The program of Claude Code that Agent: Start Claude Code runs in a tab of the terminal: a name looked for in the PATH of the shell, or an absolute path. Only a person changes it."
 claude-arguments = "The arguments Claude Code gets after the ones WebCyclone gives its session. Only a person changes them."
 
+review-edits = "When Claude Code that WebCyclone started asks whether it may change a file, the window shows the difference and asks there. Off, the question is in the terminal."
 share-selection = "Claude Code that WebCyclone started hears with each message which file is open in front and what is selected in it. Of files with passwords and keys, such as .env, it hears nothing."
 
 requests = "What the list AI Actions has besides its own requests: a line for each, Title :: words. {code} in the words is the file and the selected lines."

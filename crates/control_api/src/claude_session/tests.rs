@@ -174,6 +174,7 @@ fn l10_lg133_the_folder_has_the_hook_of_the_messages() {
     for (hook, event) in [
         ("SessionStart", "session-start"),
         ("Notification", "asks"),
+        ("PermissionRequest", "edit"),
         ("Stop", "stop"),
         ("SessionEnd", "session-end"),
     ] {

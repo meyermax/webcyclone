@@ -115,6 +115,8 @@ const EVENT: &str = "event";
 const SESSION: &str = "session";
 const WORDS: &str = "words";
 const TAB_NUMBER: &str = "tab";
+/// Whether the window asks about each edit of Claude Code with its difference (L11), instead of the terminal.
+pub const REVIEW_EDITS: &str = "agent.review-edits";
 /// The button in the status bar.
 pub const BUTTON: &str = "agent.claude";
 /// The keys of the reference on macOS and elsewhere.
@@ -336,6 +338,16 @@ fn contributions() -> Vec<Contribution> {
             kind: ValueKind::Boolean,
             default: Value::Boolean(true),
             description_key: "settings.share-selection".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        // L11 (docs/decisions/0212).
+        Setting {
+            key: REVIEW_EDITS.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(false),
+            description_key: "settings.review-edits".into(),
             choices: Vec::new(),
             program: false,
         }

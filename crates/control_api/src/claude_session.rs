@@ -359,7 +359,7 @@ fn hooks_json(session: &Session) -> String {
         let hook = json!({
             "type": "command",
             "command": format!("{command} hook {event}"),
-            "timeout": hook::PATIENCE.as_secs(),
+            "timeout": hook::timeout_of(event),
         });
         let mut group = json!({ "hooks": [hook] });
         if let Some(kinds) = kinds {

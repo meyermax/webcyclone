@@ -33,6 +33,7 @@ use webcyclone_core::{
             EnvironmentVariable, ForegroundGroup, ProcessCommand, ProcessOutput, Processes,
             TerminalSize,
         },
+        settings::Settings as _,
         values::Value as CommandValue,
     },
     writes,
@@ -1152,6 +1153,99 @@ fn l37_lg142_a_message_begins_a_turn() {
     assert_eq!(heard(&faces, &profile), "");
     let turn = history(&running).last_turn().map(|record| record.what);
     assert_eq!(turn, Some(What::Turn("Fix the sum".into())));
+}
+
+/// L11, LG-135: when Claude Code is about to ask whether it may change a file, the window shows the difference and asks; the
+/// hook gives the answer with the words of the person, and writes nothing. Unless the person turned it on, the question is
+/// the one of the terminal.
+#[test]
+fn l11_lg135_the_window_asks_about_an_edit() {
+    use webcyclone_builtin_agent::REVIEW_EDITS;
+    const ASKS: &str = "app.agent-asks-to-edit";
+    let profile = Profile::new();
+    std::fs::create_dir_all(profile.settings().parent().unwrap()).unwrap();
+    let running = at_the_code(&profile);
+    let faces = Faces::start(&profile, &running);
+    running.execute_by_person(START, Vec::new());
+    running.until("Claude Code starts", |running| !tabs(running).is_empty());
+    let project = profile.project().canonicalize().unwrap();
+    let data = Paths::new(profile.settings().parent().unwrap());
+    let folder = claude_session::folder_of(data.data_dir(), &project);
+    let text = std::fs::read_to_string(folder.join("hooks/hooks.json")).unwrap();
+    let hooks: Value = serde_json::from_str(&text).unwrap();
+    let of_the_edits = &hooks["hooks"]["PermissionRequest"][0];
+    assert_eq!(of_the_edits["matcher"], "Edit|Write");
+    assert_eq!(of_the_edits["hooks"][0]["timeout"], 600);
+    let command = of_the_edits["hooks"][0]["command"].as_str().unwrap();
+    let command = command.to_owned();
+    let input = folder.join("edit-of-the-test.json");
+    let edit = json!({
+        "file_path": project.join("src/sum.ts"), "old_string": "let sum", "new_string": "let total",
+    });
+    let said = json!({ "session_id": "1", "tool_name": "Edit", "tool_input": edit });
+    std::fs::write(&input, said.to_string()).unwrap();
+    let shell = move |command: String| {
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .args(["-c", &command])
+            .env_clear()
+            .env("CLAUDE_PLUGIN_ROOT", &folder)
+            .env("HOME", home())
+            .current_dir("/")
+            .stdin(std::fs::File::open(&input).unwrap())
+            .stdout(Stdio::piped());
+        shell
+    };
+
+    let off = shell(command.clone()).spawn().unwrap();
+    let answered = faces.api.through(move || {
+        let output = off.wait_with_output().unwrap();
+        Ok(json!(String::from_utf8_lossy(&output.stdout)))
+    });
+    assert_eq!(answered.unwrap(), "", "the terminal asks");
+
+    let setting = REVIEW_EDITS.strip_prefix("agent.").unwrap();
+    std::fs::write(profile.settings(), format!("[agent]\n{setting} = true\n")).unwrap();
+    running.until("the setting is read", |running| {
+        let value = running.app.settings.get(REVIEW_EDITS.into());
+        matches!(value, Ok(CommandValue::Boolean(true)))
+    });
+    // The hook waits, and the window works on: here until the question is there.
+    let asks = || {
+        let hook = shell(command.clone()).spawn().unwrap();
+        let list = command.replace(" hook edit", " notifications.list");
+        let mut look = (0..200).map(|_| shell(list.clone())).collect::<Vec<_>>();
+        let asked = faces.api.through(move || {
+            let is_asked = look.iter_mut().any(|look| {
+                std::thread::sleep(Duration::from_millis(50));
+                let output = look.output().unwrap();
+                String::from_utf8_lossy(&output.stdout).contains(ASKS)
+            });
+            Ok(json!(is_asked))
+        });
+        assert_eq!(asked.unwrap(), true, "the question is there");
+        assert!(card(&running, ASKS).contains("src/sum.ts"));
+        hook
+    };
+    let answer = |hook: std::process::Child| -> Value {
+        let output = hook.wait_with_output().unwrap();
+        let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+        said["hookSpecificOutput"]["decision"].clone()
+    };
+    let hook = asks();
+    running.execute_by_person("app.accept-agent-edit", Vec::new());
+    assert_eq!(answer(hook), json!({ "behavior": "allow" }));
+    assert!(cards(&running).iter().all(|card| !card.contains(ASKS)));
+
+    let hook = asks();
+    let words = vec![Argument::new("text", "Call it amount".to_owned())];
+    running.execute_by_person("app.reject-agent-edit-saying", words);
+    let rejected = answer(hook);
+    assert_eq!(rejected["behavior"], "deny");
+    let message = rejected["message"].as_str().unwrap();
+    assert!(message.ends_with("Call it amount"), "{message}");
+    let file = std::fs::read_to_string(project.join("src/sum.ts")).unwrap();
+    assert_eq!(file, CODE, "nothing is written here");
 }
 
 /// L38, LG-138: the window has the session of the tab with what its hooks said last, and the button of the status bar says when it

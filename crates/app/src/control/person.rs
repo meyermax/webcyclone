@@ -4,11 +4,15 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Instant,
 };
 
 use webcyclone_control_api::{
     Handlers,
-    person::{OpenPath, OpenPaths, OpenPathsAnswer, VisitAnswer, VisitLasts},
+    person::{
+        EditIsAnswered, OpenPath, OpenPaths, OpenPathsAnswer, ProposeEdit, ProposeEditAnswer,
+        VisitAnswer, VisitLasts,
+    },
 };
 use webcyclone_core::api::text::Position;
 use webcyclone_ui::{
@@ -16,6 +20,8 @@ use webcyclone_ui::{
     editor::visits::{Visit, Watch},
     projects::{self, Outside},
 };
+
+use crate::agent_edits;
 
 /// The visits that a command of a terminal waits for, by their numbers.
 #[derive(Default)]
@@ -76,6 +82,14 @@ pub(super) fn register(handlers: &mut Handlers<State>) {
         Ok(OpenPathsAnswer { visit: number })
     });
     handlers.server::<VisitLasts>(move |_, input| Ok(looked.look(input.visit)));
+    // The edits of Claude Code (L11, docs/decisions/0212).
+    handlers.main::<ProposeEdit>(|cx, _, input| {
+        let edit = agent_edits::propose(cx, input);
+        Ok(ProposeEditAnswer { edit })
+    });
+    handlers.server::<EditIsAnswered>(|_, input| {
+        Ok(agent_edits::EDITS.look(input.edit, Instant::now()))
+    });
 }
 
 /// Where the caret goes: a person counts lines and columns from one.

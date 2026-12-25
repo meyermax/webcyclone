@@ -135,8 +135,24 @@ port_activate_plugin = "Turn On the Rust Version"
 # Puts the command `webcyclone` into a directory of `PATH` (U20, docs/decisions/0190).
 create_launcher = "Create Command-Line Launcher"
 copy_mcp_settings = "Copy the MCP Settings for an Agent"
+# The edits that Claude Code asks about (L11, docs/decisions/0212).
+accept_agent_edit = "Agent: Accept the Edit"
+reject_agent_edit = "Agent: Reject the Edit"
+reject_agent_edit_with = "Agent: Reject the Edit with a Comment…"
+show_agent_edit = "Agent: Show the Edit"
+
+[agent_edits]
+now = "%{name} (now)"
+proposed = "%{name} (Claude Code)"
+words = "What Should Be Different?"
+words_example = "Claude Code gets these words instead of the edit"
 
 [notifications]
+agent_asks_to_edit = "Claude Code asks to change %{path}"
+accept_edit = "Accept"
+reject_edit = "Reject"
+reject_edit_with = "Reject with a Comment…"
+show_edit = "Show the Difference"
 # The command `webcyclone` of a terminal (U20, docs/decisions/0190).
 launcher_created = "The command `webcyclone` is in %{file}. `webcyclone src/app.ts:12` in a terminal opens the file here at the line"
 launcher_not_in_path = "The command `webcyclone` is in %{file}, but the terminal does not look there. Add this line to the settings of your shell: %{line} — or, with the rights of an administrator, run once: %{command}"

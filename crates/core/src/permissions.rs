@@ -110,6 +110,11 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     // The same when none runs, and what a person writes to it (L10, docs/decisions/0212).
     "agent.open-claude-code",
     "agent.insert-reference",
+    // The answers of the person to its edits (L11).
+    "app.accept-agent-edit",
+    "app.reject-agent-edit",
+    "app.reject-agent-edit-with",
+    "app.reject-agent-edit-saying",
     // The sessions of the person with it (L38).
     "agent.open-session",
     "agent.forget-session",

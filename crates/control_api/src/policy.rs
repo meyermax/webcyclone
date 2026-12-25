@@ -317,6 +317,23 @@ pub const CLOSED: &[Closed] = &[
         "writes the clipboard of the system",
         "docs.get with port.md says how an agent is connected",
     ),
+    // The answers to the edits of Claude Code (L11).
+    person(
+        "app.accept-agent-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person(
+        "app.reject-agent-edit",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
+    person("app.reject-agent-edit-with", TYPE, ASK),
+    person(
+        "app.reject-agent-edit-saying",
+        "answers a question of an agent as the person",
+        ASK,
+    ),
     // The window with the sessions of Claude Code (L38).
     person(
         "agent.open-session",
