@@ -1,6 +1,6 @@
 //! The criteria of acceptance of stage 5 that tests check (docs/plans/stage-5.md, "How the criteria of acceptance are
 //! checked"), through `webcyclone ctl` of the running application, as an agent calls it (`tests/control_calls/mod.rs`,
-//! [`crate::faces`]): what the chain of the stage (`faces::ag1_ag3_ag4_ag5_the_chain_of_the_stage_through_ctl`) and
+//! [`crate::agents::faces`]): what the chain of the stage (`faces::ag1_ag3_ag4_ag5_the_chain_of_the_stage_through_ctl`) and
 //! the tests of each face do not hold already.
 //!
 //! - Any change of an agent rolls back with one command ([`ag4_any_change_of_an_agent_rolls_back_with_one_command`]):
@@ -36,7 +36,7 @@ use webcyclone_control_api::{
 use webcyclone_core::{ErrorCode, api::values::Value as SettingValue};
 use webcyclone_plugin_host::lifecycle::PluginState;
 
-use crate::{
+use crate::agents::{
     control_calls::Face,
     faces::{Faces, SETTINGS, edit, said, same_change, start, status, write_counter},
     support::{FILE, Profile, Running},
@@ -370,11 +370,11 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
         write_rows(config);
         // A port the gate turns on, on a real toolchain of Rust (docs/decisions/0131).
         if std::env::var_os("WEBCYCLONE_TEST_RUST_TOOLCHAIN").is_some() {
-            crate::port_gate::todo_with_its_port(&config.join("plugins"));
+            crate::agents::port_gate::todo_with_its_port(&config.join("plugins"));
             // What the person gave it before: a plugin that waits for the person is not frozen.
             let granted = webcyclone_core::Paths::new(config).plugin_permissions();
             std::fs::create_dir_all(granted.parent().unwrap()).unwrap();
-            std::fs::write(granted, crate::port_gate::GRANTED).unwrap();
+            std::fs::write(granted, crate::agents::port_gate::GRANTED).unwrap();
         }
         // Its port to Rust, which plugins.port-check compiles (docs/decisions/0129).
         let sources = config.join("plugins/acme.counter/rust/src");
@@ -571,7 +571,7 @@ fn ag4_any_change_of_an_agent_rolls_back_with_one_command() {
 
     // What a person does in a tool window, told by the agent: the handler of the plugin runs, nothing is written.
     running.execute("acme.rows.toggle", Vec::new());
-    crate::visible::settle_until(&running, "the window of acme.rows open", || {
+    crate::agents::visible::settle_until(&running, "the window of acme.rows open", || {
         running.is_tool_window_open("acme.rows.list")
     });
     let told = scene.acts(

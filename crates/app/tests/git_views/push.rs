@@ -11,7 +11,7 @@ use webcyclone_ui::{
     testing::{TestProject, click, element},
 };
 
-use crate::kit::{
+use crate::git_views::kit::{
     FILE, HEAD, command_key, git, has, press, repository, trusted, type_text, wait_for, window,
     write,
 };
@@ -109,7 +109,7 @@ fn g24_gt168_commit_and_push_shows_the_window_first() {
     let project = with_a_commit();
     write(&project, FILE, &HEAD.replace("let b;", "let B;"));
     let mut rt = window(&project);
-    crate::kit::execute(&mut rt, "git.toggle-commit-window", Vec::new());
+    crate::git_views::kit::execute(&mut rt, "git.toggle-commit-window", Vec::new());
     wait_for(&mut rt, "the changes", |rt| {
         let row = webcyclone_builtin_git::views::commit::change_key(&format!("file:{FILE}"));
         has(rt, &row)

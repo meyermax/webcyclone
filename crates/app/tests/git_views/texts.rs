@@ -8,7 +8,7 @@ use webcyclone_ui::{
     testing::{TestProject, click, open_file},
 };
 
-use crate::{
+use crate::git_views::{
     diff::wait_for_differences,
     kit::{document, execute, has, is_on_the_disk, type_text, wait_for, window, words, write},
     support,

@@ -25,7 +25,7 @@ use webcyclone_ui::{
 
 use webcyclone_plugin_host::lifecycle::PluginState;
 
-use crate::{
+use crate::agents::{
     acceptance::{forge_answer, write_takes},
     together::{Together, root},
 };
@@ -240,7 +240,7 @@ fn ag2_rel1_a_project_closed_during_a_call_gives_an_answer() {
     };
     let params = of(&b, json!({}));
     let calling = std::thread::spawn(move || {
-        crate::control_calls::ask_the_socket(&socket, "documents.list", params)
+        crate::agents::control_calls::ask_the_socket(&socket, "documents.list", params)
     });
     // No window has a turn until the job of the call waits for the one that closes.
     let deadline = std::time::Instant::now() + Duration::from_secs(20);

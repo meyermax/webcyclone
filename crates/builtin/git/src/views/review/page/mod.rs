@@ -363,7 +363,12 @@ impl NativeView for ReviewPage {
         if let Some(pause) = model.again_after() {
             core.again.set(Some(now + pause));
         }
+        let talk = model.talk();
         drop(model);
+        // The tabs of the differences show what is said at their lines.
+        if let Some(talk) = talk {
+            core.source.state().keep_talk(talk);
+        }
         self.fill_the_field();
         true
     }
