@@ -23,6 +23,7 @@ mod github;
 mod gitlab;
 pub mod http;
 pub mod lines;
+pub mod mode;
 pub mod model;
 mod seen;
 pub mod server;
@@ -231,6 +232,10 @@ struct Inner {
     files: Vec<(Between, Vec<DiffKey>)>,
     /// What was said at the lines of the last reviews (G29).
     talks: Vec<Arc<Talk>>,
+    /// Review Mode while it is on, and what its task has to do (G52).
+    mode: (Option<mode::Mode>, mode::Wanted),
+    /// Where the person begins a conversation from the editor, until the tab of the difference takes it.
+    comment: Option<(DiffKey, usize)>,
     selected: Option<Selected>,
     /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,
