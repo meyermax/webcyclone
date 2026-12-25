@@ -530,8 +530,11 @@ pub fn open(
         &services,
     );
     problems.extend(registry.register(styles, TrustLevel::BuiltIn).err());
-    let markdown =
-        editor::markdown::plugin::plugin(registry.host_of(&host, editor::markdown::plugin::PLUGIN));
+    let markdown = editor::markdown::plugin::plugin(
+        registry.host_of(&host, editor::markdown::plugin::PLUGIN),
+        project_paths.clone(),
+        runtime.clone(),
+    );
     problems.extend(registry.register(markdown, TrustLevel::BuiltIn).err());
     let endpoints = editor::endpoints::plugin::plugin(
         registry.host_of(&host, editor::endpoints::plugin::PLUGIN),

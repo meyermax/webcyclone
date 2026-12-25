@@ -355,10 +355,15 @@ pub(crate) fn is_part_of_a_name(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '$'
 }
 
-/// The same in a language: `background-color`, `@media` and `%card` are names of a style sheet.
+/// The same in a language: `background-color`, `@media` and `%card` are names of a style sheet; in Markdown, the names of
+/// files in the links, as `my-notes.md`.
 pub(crate) fn is_part_of_a_name_in(language: &str, character: char) -> bool {
-    let is_of_a_sheet = matches!(language, "css" | "scss");
-    is_part_of_a_name(character) || is_of_a_sheet && matches!(character, '-' | '@' | '%')
+    let is_of_the_language = match language {
+        "css" | "scss" => matches!(character, '-' | '@' | '%'),
+        "markdown" => matches!(character, '-' | '.' | '%'),
+        _ => false,
+    };
+    is_part_of_a_name(character) || is_of_the_language
 }
 
 #[cfg(test)]

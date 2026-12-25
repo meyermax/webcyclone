@@ -191,7 +191,9 @@ fn read(file: &Path) -> Option<String> {
 /// The heading an address has after `#`, with small letters; not a line of a file, `#L10`.
 fn heading_of(target: &str) -> Option<String> {
     let (_, name) = target.split_once('#')?;
-    let is_a_line = name.strip_prefix('L').is_some_and(|it| it.starts_with(|sign: char| sign.is_ascii_digit()));
+    let is_a_line = name
+        .strip_prefix('L')
+        .is_some_and(|it| it.starts_with(|sign: char| sign.is_ascii_digit()));
     let name = crate::editor::language::documentation::decoded(name)?;
     (!name.is_empty() && !is_a_line).then(|| name.to_lowercase())
 }
@@ -351,7 +353,11 @@ pub fn offers(text: &str, caret: usize, file: &Path, root: &Path) -> Option<Offe
         let is_shown = is_hidden_wanted || !name.starts_with('.');
         let is_a_directory = fs::metadata(entry.path()).is_ok_and(|it| it.is_dir());
         is_shown.then(|| Offer {
-            kind: if is_a_directory { Kind::Directory } else { Kind::File },
+            kind: if is_a_directory {
+                Kind::Directory
+            } else {
+                Kind::File
+            },
             new: encoded(&name) + if is_a_directory { "/" } else { "" },
             label: name,
             detail: None,
@@ -387,7 +393,10 @@ mod tests {
             ("[a]: b.md \"t\"\n  [c]: <d>", vec!["b.md", "<d>"]),
             ("[^1]: b.md\n[a](b c.md)\n[a](\n[a]()", vec![]),
             ("`[a](b)` ``c ` [a](b)`` \\[a\\](b) ` [a](c)", vec!["c"]),
-            ("```\n[a](b)\n```\n<!-- [a](b)\n[a](b) --> [a](c)", vec!["c"]),
+            (
+                "```\n[a](b)\n```\n<!-- [a](b)\n[a](b) --> [a](c)",
+                vec!["c"],
+            ),
             ("---\na: [b](c)\n---\n[a](d)", vec!["d"]),
         ] {
             assert_eq!(targets(text), expected, "{text}");
@@ -399,7 +408,10 @@ mod tests {
         fs::create_dir_all(root.path().join("docs/a b")).unwrap();
         for (path, text) in [
             ("README.md", "# Read me\n"),
-            ("docs/guide.md", "# One\n\n## Two words\n\n<a name=\"Own\"></a>\n"),
+            (
+                "docs/guide.md",
+                "# One\n\n## Two words\n\n<a name=\"Own\"></a>\n",
+            ),
             ("docs/.hidden", ""),
             ("docs/x-y.png", ""),
         ] {
@@ -493,11 +505,21 @@ mod tests {
             offered("[a](gu‸x.md)"),
             of("gux.md", &["a%20b/", "guide.md", "x-y.png"])
         );
-        assert_eq!(offered("[a](../‸docs/b)"), of("docs", &["docs/", "README.md"]));
+        assert_eq!(
+            offered("[a](../‸docs/b)"),
+            of("docs", &["docs/", "README.md"])
+        );
         assert_eq!(offered("[a](.h‸").unwrap().1.len(), 4);
         assert_eq!(offered("[a](guide.md#t‸)"), of("t", &["one", "two-words"]));
         assert_eq!(offered("# Here\n\n[a]: #‸"), of("", &["here"]));
-        for nowhere in ["a‸", "[a](b c‸)", "[a](b)‸", "`[a](‸)`", "```\n[a](‸)\n```", "[a](x-y.png#‸)"] {
+        for nowhere in [
+            "a‸",
+            "[a](b c‸)",
+            "[a](b)‸",
+            "`[a](‸)`",
+            "```\n[a](‸)\n```",
+            "[a](x-y.png#‸)",
+        ] {
             assert_eq!(offered(nowhere), None, "{nowhere}");
         }
     }
@@ -506,7 +528,10 @@ mod tests {
     #[test]
     fn l27_ed147_the_name_of_a_file() {
         let named = |to: &str| relative(Path::new("/p/docs/a.md"), Path::new(to));
-        assert_eq!(named("/p/docs/b (1).png").as_deref(), Some("b%20%281%29.png"));
+        assert_eq!(
+            named("/p/docs/b (1).png").as_deref(),
+            Some("b%20%281%29.png")
+        );
         assert_eq!(named("/p/x/b.md").as_deref(), Some("../x/b.md"));
         assert_eq!(named("/p/docs/x/b.md").as_deref(), Some("x/b.md"));
     }

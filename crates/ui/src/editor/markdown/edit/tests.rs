@@ -1,7 +1,7 @@
 //! The editing of a Markdown text in the window (L27, docs/decisions/0208): the keys, the buttons over what is chosen, the
 //! settings.
 
-use rune::Runtime;
+use rune::{Key, Runtime};
 
 use super::{
     commands, handles,
@@ -10,12 +10,16 @@ use super::{
 use crate::{
     editor::{
         code_view::menu,
+        language::{
+            COMPLETE, GO_TO_DECLARATION,
+            tests::{answered, labels, press, put_caret},
+        },
         markdown::PREVIEW,
         menu::view as context_menu,
-        tests::{done, front_text, open, until_text, window},
+        tests::{done, front_text, open, run, until_text, window},
         typing::change::marked,
     },
-    testing::{TestProject, click, press_keys, rect, settle, type_text},
+    testing::{TestProject, click, press_keys, rect, settle, type_text, wait_until},
     window::State,
 };
 
@@ -268,4 +272,116 @@ fn l27_lg079_reformat_code() {
         "1. a\n2. b\n\n| a    | b |\n|------|---|\n| long | c |\n\nend\n",
     );
     assert!(shown(&rt).ends_with("\n\nend‸\n"));
+}
+
+/// A project whose text has links.
+fn with_links(text: &str) -> (TestProject, Runtime<State>) {
+    let project = TestProject::new()
+        .file("docs/a.md", text)
+        .file("docs/my-notes.md", "# One\n\n## Two words\n")
+        .file("docs/pictures/x.png", "");
+    let mut rt = window(&project);
+    open(&mut rt, "docs/a.md");
+    (project, rt)
+}
+
+fn said(s: &State) -> Vec<String> {
+    let services = &s.project.as_ref().expect("a project").services;
+    let published = services.diagnostics.of("docs/a.md").into_iter();
+    let all = published.flat_map(|published| published.diagnostics.to_vec());
+    all.map(|problem| problem.message).collect()
+}
+
+/// L27, LG-080: a link without its file or its heading is marked while the text is written.
+#[test]
+fn l27_lg080_the_links_that_lead_nowhere_are_marked() {
+    let text = "[a](my-notes.md#two-words) [b](no.md) [c](#no) [d](my-notes.md#no)\n";
+    let (_project, mut rt) = with_links(text);
+    wait_until(&mut rt, "the marks", |s| said(s).len() == 3);
+    assert_eq!(
+        said(&rt.state),
+        [
+            "There is no file no.md",
+            "There is no heading for #no",
+            "There is no heading for my-notes.md#no",
+        ]
+    );
+    put_caret(&mut rt, text.len());
+    type_text(&mut rt, "# No");
+    wait_until(&mut rt, "one is there now", |s| said(s).len() == 2);
+}
+
+/// L27, LG-080: in a link the list has the files and the headings, and goes on over the signs of their names.
+#[test]
+fn l27_lg080_a_link_is_completed() {
+    let (_project, mut rt) = with_links("[a](");
+    put_caret(&mut rt, 4);
+    run(&rt, COMPLETE, Vec::new());
+    settle(&mut rt, 2);
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["pictures", "a.md", "my-notes.md"]);
+    type_text(&mut rt, "my-n");
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["my-notes.md"]);
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(front_text(&rt), "[a](my-notes.md");
+    type_text(&mut rt, "#");
+    settle(&mut rt, 2);
+    answered(&mut rt);
+    assert_eq!(labels(&rt), ["One", "Two words"]);
+    type_text(&mut rt, "tw");
+    answered(&mut rt);
+    press(&mut rt, Key::Enter);
+    answered(&mut rt);
+    assert_eq!(front_text(&rt), "[a](my-notes.md#two-words");
+}
+
+/// L27, LG-080: Go to Declaration in a link goes to the heading.
+#[test]
+fn l27_lg080_a_link_leads_to_a_heading() {
+    let (_project, mut rt) = with_links("[a](my-notes.md#two-words) [b](#here)\n\n# Here\n");
+    put_caret(&mut rt, "[a](my-n".len());
+    run(&rt, GO_TO_DECLARATION, Vec::new());
+    wait_until(&mut rt, "the other text", |s| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| tab.name == "docs/my-notes.md" && tab.caret_line == 2)
+    });
+    open(&mut rt, "docs/a.md");
+    put_caret(&mut rt, front_text(&rt).find("here)").unwrap() + 1);
+    run(&rt, GO_TO_DECLARATION, Vec::new());
+    wait_until(&mut rt, "the heading", |s| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| tab.name == "docs/a.md" && tab.caret_line == 2)
+    });
+}
+
+/// L27, ED-147: a file of the project that is dropped on the text is a link at the caret; another one opens.
+#[test]
+fn l27_ed147_a_dropped_file_is_a_link() {
+    let (project, mut rt) = with_links("one two\n");
+    put_caret(&mut rt, 4);
+    let id = rt.state.editor.front().unwrap().id;
+    let at = rt
+        .find(&crate::editor::view::text_key(id))
+        .expect("the text");
+    let files = ["docs/pictures/x.png", "docs/my-notes.md"];
+    let files = files.map(|file| project.root().join(file));
+    rt.drop_files(files.to_vec(), Some(at));
+    settle(&mut rt, 2);
+    assert_eq!(
+        front_text(&rt),
+        "one ![x.png](pictures/x.png)\n[my-notes.md](my-notes.md)two\n"
+    );
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("b.txt"), "x").unwrap();
+    let before = front_text(&rt);
+    rt.drop_files(vec![outside.path().join("b.txt")], Some(at));
+    wait_until(&mut rt, "the file is open", |s| {
+        s.editor
+            .front()
+            .is_some_and(|tab| tab.name.ends_with("b.txt"))
+    });
+    let text = &rt.state.editor.tab(id).unwrap().edit.text;
+    assert_eq!(*text, before);
 }

@@ -1,3 +1,5 @@
 # The plugin `markdown` (L27, docs/decisions/0208).
 [editor.markdown_help]
 title = "Markdown"
+no_file = "There is no file %{address}"
+no_heading = "There is no heading for %{address}"

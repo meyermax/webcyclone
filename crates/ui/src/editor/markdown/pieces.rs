@@ -210,6 +210,15 @@ pub fn outline(text: &str) -> Vec<Heading> {
     headings.collect()
 }
 
+/// The line of a heading of a whole text, by the name a link has after `#`; from zero.
+pub fn line_of(text: &str, name: &str) -> Option<u32> {
+    let start = html::settings_before(text);
+    let before = text[..start].matches('\n').count();
+    let pieces = Pieces::of(&text[start..], before, &html::transform());
+    let line = pieces.line_of(pieces.heading(name)?, 0.)?;
+    Some(line as u32)
+}
+
 /// The headings of the text by the names GitHub gives them: small letters, `-` for a space, no other signs, and a number
 /// after a name that was there before.
 fn headings(blocks: &[Block]) -> Vec<(String, usize)> {
