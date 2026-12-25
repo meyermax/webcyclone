@@ -17,7 +17,7 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, Says as _, UI_TEXT_SIZE};
 
 use super::{
-    super::parts::{Given, SMALL_TEXT},
+    super::parts::{Given, SMALL_TEXT, bar_height},
     BAR, Log, Spot, button, icon,
     model::{Model, Problem, Status},
 };
@@ -118,7 +118,7 @@ pub(super) fn view(
         .role("toolbar")
         .label(given.text("log.bar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .min_w(0.)
         .px(8.)

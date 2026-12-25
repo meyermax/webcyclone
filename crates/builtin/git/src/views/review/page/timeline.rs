@@ -147,6 +147,7 @@ pub(super) fn view(
         label: given.text("review.timeline"),
         contexts: Vec::new(),
         place: &core.timeline,
+        look,
     };
     let keys = core.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| scroll(&keys, event, tx);

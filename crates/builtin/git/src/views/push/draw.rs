@@ -21,7 +21,7 @@ use webcyclone_view_api::{
 
 use super::{
     super::{
-        parts::{BOX, Given, checkbox, flag, of_change, small},
+        parts::{BOX, Given, bar_height, checkbox, flag, of_change, small},
         rows::{Form, List, Row},
     },
     Core,
@@ -120,7 +120,7 @@ fn target(core: &Rc<Core>, given: &Given, name: &TextEdit, look: &Look) -> El {
     let line = row()
         .key(TARGET)
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(12.)
         .gap(6.)
@@ -270,6 +270,7 @@ fn commits(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         label: given.text("push.commits"),
         contexts: Vec::new(),
         place: &core.commits,
+        look,
     };
     let keys = core.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| key_in_the_commits(&keys, event, tx);
@@ -363,6 +364,7 @@ fn files(core: &Rc<Core>, given: &Given, look: &Look) -> El {
         label: given.text("push.files"),
         contexts: Vec::new(),
         place: &core.files,
+        look,
     };
     let keys = core.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| key_in_the_files(&keys, event, tx);
@@ -488,7 +490,7 @@ fn bottom(core: &Rc<Core>, given: &Given, look: &Look) -> El {
     row()
         .key("git-push-bottom")
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(12.)
         .gap(8.)

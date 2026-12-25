@@ -15,6 +15,7 @@ mod checkout;
 mod clone;
 mod commit;
 mod commits;
+mod compact;
 mod compare;
 mod diff;
 mod files;

@@ -21,7 +21,7 @@ use webcyclone_view_api::{Glyph, Look, MenuLine, UI_TEXT_SIZE};
 
 use super::{
     super::{
-        parts::Given,
+        parts::{Given, bar_height},
         rows::{Arrow, List, Row as Drawn},
     },
     BAR, BRANCHES_EDGE, Log, Spot, bar,
@@ -225,7 +225,7 @@ fn field(log: &Rc<Log>, given: &Given, search: &TextEdit, look: &Look) -> El {
     }
     row()
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .shrink_by(0.)
         .px(6.)
         .center_y()
@@ -241,6 +241,7 @@ fn tree(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         label: given.text("branches-panel.tree"),
         contexts: vec![CONTEXT],
         place: &refs.place,
+        look,
     };
     let keys = log.clone();
     let on_key = move |event: &KeyEvent, tx: &mut Tx| on_key(&keys, event, tx);
