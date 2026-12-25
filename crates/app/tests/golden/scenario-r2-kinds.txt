@@ -185,6 +185,17 @@
                       "states": [
                         "unchecked"
                       ],
+                      "key": "stripe-button-local-history.window",
+                      "name": "Local History",
+                      "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
                       "key": "stripe-button-tw.text",
                       "name": "Text",
                       "role": "button"

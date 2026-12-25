@@ -25,5 +25,6 @@ Select Next Tab | ctrl-right | Default keymap | The system takes these keys: Swi
 Select Previous Tab | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Show Context Actions | alt-enter | Default keymap | The keys type text where the binding works.
 Show Diff | cmd-d | Plugin Git | Compare Files takes these keys where both work.
+Show Project History | alt-shift-c | Default keymap | The keys type text where the binding works.
 Start New Line | shift-enter | Default keymap | The keys type text where the binding works.
 Words | alt-w | Default keymap | The keys type text where the binding works.

@@ -63,6 +63,11 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `scratches.move-as` | makes a scratch file of the person a file of the project | ask the person to do it in WebCyclone |
 | `scratches.delete` | asks the person whether to move a scratch file to the Trash | ask the person to do it in WebCyclone |
 | `file-templates.delete` | asks the person whether to move a template of theirs to the Trash | ask the person to do it in WebCyclone |
+| `local-history.revert` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.undo-change` | writes over the files of the project with what they were | write the text you want into the file |
+| `local-history.do-revert` | is the button of a question to the person | ask the person to do it in WebCyclone |
+| `local-history.clear` | asks the person whether to delete what the files were | ask the person to do it in WebCyclone |
+| `local-history.do-clear` | is the button of a question to the person | ask the person to do it in WebCyclone |
 | `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
 | `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
 | `editor.delete-symbol` | deletes what the code declares, as the dialog Safe Delete of a person says | edit the files yourself |
@@ -185,6 +190,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `file-templates.new-template` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `file-templates.save-file` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `file-templates.save-as` | makes a template of the person | ask the person to do it in WebCyclone |
+| `local-history.put-label` | opens a field where a person types | local-history.put-label-as takes the name of the moment |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
 | `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |

@@ -166,6 +166,17 @@
                       "key": "stripe-button-todo.window",
                       "name": "TODO",
                       "role": "button"
+                    },
+                    {
+                      "actions": [
+                        "click"
+                      ],
+                      "states": [
+                        "unchecked"
+                      ],
+                      "key": "stripe-button-local-history.window",
+                      "name": "Local History",
+                      "role": "button"
                     }
                   ],
                   "key": "stripe-bottom"
