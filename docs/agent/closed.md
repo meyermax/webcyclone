@@ -99,6 +99,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-output` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `terminal.copy-command` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.analyze-stack-trace` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |

@@ -40,6 +40,9 @@ copy_output = "Copy Command Output"
 copy_command = "Copy Command"
 fold_output = "Fold or Unfold Command Output"
 complete = "Complete the Command in the Terminal"
+previous_frame = "Up the Stack Trace"
+next_frame = "Down the Stack Trace"
+analyze = "Analyze Stack Trace from Clipboard"
 
 # What a new tab may run besides the shell of the settings (U55, docs/decisions/0190).
 [sessions]
@@ -73,6 +76,7 @@ matches_other = "%{count} results"
 match_of = "%{number}/%{count}"
 
 [window]
+nothing_to_analyze = "There is no text on the clipboard. Copy a stack trace first."
 divider = "Divider between terminals"
 tabs = "Terminal tabs"
 new_tab = "New Tab"
@@ -88,6 +92,8 @@ failed_in_the_editors = "The terminal failed, and its programs were ended. Close
 
 [tab]
 local = "Local"
+stack_trace = "Stack Trace"
+only_a_text = "Cmd+click opens a file; Up and Down the Stack Trace go from one frame to the next"
 local_numbered = "%{name} (%{number})"
 rang = "%{title}, the bell rang"
 ended = "Process finished with exit code %{code}"

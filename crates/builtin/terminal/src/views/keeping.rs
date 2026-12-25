@@ -204,7 +204,7 @@ impl Terminal {
         // The programs of other plugins do not come back.
         let of_the_editors = editors.iter().flat_map(|view| &view.tabs);
         let shells = self.tabs.iter().chain(of_the_editors);
-        let shells = shells.filter(|tab| tab.run.is_none());
+        let shells = shells.filter(|tab| tab.is_kept());
         let terminals = shells.map(|tab| KeptTerminal {
             id: tab.id,
             name: tab.name.clone(),
@@ -242,7 +242,7 @@ impl Terminal {
         }
         let of_the_editors = editors.iter_mut().flat_map(|view| &mut view.tabs);
         let tabs = self.tabs.iter_mut().chain(of_the_editors);
-        for tab in tabs.filter(|tab| tab.run.is_none()) {
+        for tab in tabs.filter(|tab| tab.is_kept()) {
             // Nobody typed in it since it came back: the output is the same, and one more prompt.
             let is_the_same = tab.came_back && !tab.session.is_used();
             let has_new = std::mem::take(&mut tab.unkept);

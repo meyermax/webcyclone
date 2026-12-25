@@ -10,6 +10,7 @@ mod commands;
 mod dropped;
 mod editor_tab;
 mod find;
+mod frames;
 mod host;
 mod keeping;
 mod played;
@@ -955,8 +956,8 @@ fn pl12_sec2_ru7_a_run_of_another_plugin_has_a_tab_of_its_own() {
 }
 
 /// RUN-3, RU-7: a path with its place in the output is underlined under the pointer with Cmd once the core said that its
-/// file is in the project, and Cmd+click opens it in the editor at the line and the column (`editor.open-file`, the seam
-/// of R3); a URL is underlined at once; a file outside of the project is no link.
+/// file is there, and Cmd+click opens it in the editor at the line and the column (`editor.open-file`, the seam of R3); a URL
+/// is underlined at once; a file out of the project is a link too (R19), one that is not there is none.
 #[test]
 fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     let project = project().file("src/main.ts", "let a;\nlet bb = 1;\nlet c;\n");
@@ -987,7 +988,7 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     });
     assert_eq!(rt.state.opened(), ["src/main.ts 1:4"]);
 
-    // A URL at once; a file outside the project is no link.
+    // A URL at once.
     let (x, y) = cell(&rt, 3, 8);
     rt.pointer_move(x, y);
     rt.frame(1. / 60.);
@@ -1006,13 +1007,18 @@ fn run3_ru7_a_path_in_the_output_opens_the_file_at_its_place() {
     let (x, y) = cell(&rt, 2, 3);
     rt.pointer_move(x, y);
     rt.frame(1. / 60.);
+    wait(&mut rt, "a file out of the project", |rt| {
+        status(rt).as_deref() == Some("Opens /etc/hosts:1")
+    });
+    played().say("/etc/no-such-file.ts:1\r\n");
+    wait_for_screen(&mut rt, "no-such-file");
+    let (x, y) = cell(&rt, 5, 3);
+    rt.pointer_move(x, y);
+    rt.frame(1. / 60.);
     wait(&mut rt, "no link", |rt| rt.find(&link_key(0)).is_none());
     std::thread::sleep(Duration::from_millis(100));
     rt.frame(1. / 60.);
-    assert!(
-        rt.find(&link_key(0)).is_none(),
-        "/etc/hosts is not in the project"
-    );
+    assert!(rt.find(&link_key(0)).is_none(), "there is no such file");
     hold(&mut rt, Mods::NONE);
     rt.pointer_move(x + 1., y);
     rt.frame(1. / 60.);

@@ -73,11 +73,11 @@ use tasks::{Gate, Inbox, Passed, block_on, spawn, within};
 use crate::{
     CLEAR, CLOSE_TAB, COMPLETE, COPY, COPY_COMMAND, COPY_OUTPUT, EDITOR_TAB, FIND, FIND_MATCH_CASE,
     FIND_NEXT, FIND_PREVIOUS, FOLD_OUTPUT, KEYS, MOVE_DOWN, MOVE_RIGHT, NEW_TAB, NEXT_COMMAND,
-    NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PREVIOUS_COMMAND, PREVIOUS_PANE, PREVIOUS_TAB,
-    PROVIDER, RENAME_TAB, RENAME_TAB_TO, RETURN_TO_WINDOW, Request, SELECT_OUTPUT, SHELL,
-    SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
+    NEXT_FRAME, NEXT_PANE, NEXT_TAB, OPEN_AS_EDITOR_TAB, PASTE, PREVIOUS_COMMAND, PREVIOUS_FRAME,
+    PREVIOUS_PANE, PREVIOUS_TAB, PROVIDER, RENAME_TAB, RENAME_TAB_TO, RETURN_TO_WINDOW, Request,
+    SELECT_OUTPUT, SHELL, SPLIT_DOWN, SPLIT_RIGHT, Shared, UNSPLIT, WINDOW,
     blocks::Which,
-    integration,
+    frames, integration,
     kept::{self, Kept},
     links::{self, Target},
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
@@ -102,6 +102,9 @@ pub const GRID: &str = "terminal-grid";
 pub const MEASURE: &str = "terminal-measure";
 pub use grid::MEASURED as MEASURED_CHARACTERS;
 const IME_CARET: &str = "terminal-ime";
+
+/// The core says so of a file that is there and is too big to be read.
+const TOO_BIG: &str = "documents.too-big";
 
 /// The key of the tab `id` and of its button Close.
 pub fn tab_key(id: usize) -> String {
@@ -172,6 +175,8 @@ pub enum Ended {
     Failed(String),
     /// The model of its screen failed and the program was ended (REL-1): why.
     Broken(String),
+    /// There was none: the tab only shows a text (R19).
+    NoProgram,
 }
 
 /// One terminal of the window: its session and what the view knows of it. A tab has one or more ([`panes::Group`]).
@@ -246,6 +251,11 @@ impl Tab {
             runs: Runs::Shell,
             unkept: false,
         }
+    }
+
+    /// It comes back in the next run: the program of another plugin does not, nor does a text that was only shown.
+    fn is_kept(&self) -> bool {
+        self.run.is_none() && self.ended != Some(Ended::NoProgram)
     }
 
     /// The title of the tab: the one of the program, else its name.
@@ -665,6 +675,8 @@ impl NativeView for TerminalView {
             COPY_COMMAND,
             FOLD_OUTPUT,
             COMPLETE,
+            PREVIOUS_FRAME,
+            NEXT_FRAME,
         ];
         // A tab of the editors has no tabs of its own: the window does what is about them.
         let of_the_window = [
@@ -712,6 +724,8 @@ impl NativeView for TerminalView {
                 OPEN_AS_EDITOR_TAB => return terminal.open_in_the_editors(),
                 RETURN_TO_WINDOW => terminal.return_to_the_window(),
                 COMPLETE => terminal.complete(),
+                PREVIOUS_FRAME => terminal.change_in_front(Change::GoToFrame { is_up: true }),
+                NEXT_FRAME => terminal.change_in_front(Change::GoToFrame { is_up: false }),
                 PREVIOUS_COMMAND | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND
                 | FOLD_OUTPUT => terminal.act_on_a_command(command),
                 _ => terminal.clear(),
@@ -957,13 +971,8 @@ impl Terminal {
     /// the session has something. Closing the tab lets the first one read the end of the program, so that the core
     /// forgets it (finding 4 of the review B); the second one ends with the tab.
     fn start_session(&self, tab: &Tab, command: ProcessCommand, run: Option<u32>) {
-        let (id, session) = (tab.id, &tab.session);
-        if let Some(palette) = &self.palette {
-            session.set_palette(palette.table());
-        }
-        let (width, height) = self.metrics.cell;
-        session.set_cell(width as u16, height as u16);
-        session.change(Change::Behave(Behavior::from(&self.shared.settings())));
+        let session = &tab.session;
+        self.make_ready(session);
         let processes = self.host.processes.clone();
         let has_marks = run.is_none() && self.shared.settings().shell_integration;
         let terminals = run.map(|run| (self.host.terminals.clone(), run));
@@ -981,12 +990,49 @@ impl Terminal {
                 Session::run(shared, model, started, terminals).await;
             });
         });
-        let (signal, hearer) = (session.shared().clone(), tab.hearer.clone());
+        Self::hear(tab);
+    }
+
+    /// A new session knows the colors, the size of a cell and the settings.
+    fn make_ready(&self, session: &Session) {
+        if let Some(palette) = &self.palette {
+            session.set_palette(palette.table());
+        }
+        let (width, height) = self.metrics.cell;
+        session.set_cell(width as u16, height as u16);
+        session.change(Change::Behave(Behavior::from(&self.shared.settings())));
+    }
+
+    /// The thread that wakes the view when the session of a tab has something.
+    fn hear(tab: &Tab) {
+        let (id, signal, hearer) = (tab.id, tab.session.shared().clone(), tab.hearer.clone());
         spawn("hearing", move || {
             while block_on(signal.signal.wait()) {
                 hearer.tell(Event::Heard(id));
             }
         });
+    }
+
+    /// A new tab that shows a text from its beginning, without a program (R19): the links, the search and the selection are
+    /// the ones of any output.
+    fn show_a_text(&mut self, name: String, text: Vec<u8>) {
+        let id = self.common.id();
+        let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
+        self.make_ready(&session);
+        let mut tab = Tab::new(id, session.clone(), name, self.size, &self.background);
+        tab.ended = Some(Ended::NoProgram);
+        spawn("parsing", move || {
+            session.feed(&text);
+            session.change(Change::End(true));
+            let (shared, model) = (session.shared().clone(), session.model.clone());
+            // The tab alone has its session from now on.
+            drop(session);
+            block_on(Session::stay(shared, model));
+        });
+        Self::hear(&tab);
+        self.tabs.push(tab);
+        self.changed = true;
+        self.in_a_new_tab(id);
     }
 
     /// The question of a close is answered no.
@@ -1124,7 +1170,11 @@ impl Terminal {
         for request in self.shared.take_requests() {
             asked |= matches!(
                 request,
-                Request::Run { .. } | Request::Shown | Request::ShellIn(_) | Request::Session(_)
+                Request::Run { .. }
+                    | Request::Shown
+                    | Request::ShellIn(_)
+                    | Request::Session(_)
+                    | Request::Text(_)
             );
             match request {
                 Request::Run {
@@ -1170,6 +1220,10 @@ impl Terminal {
                     self.open(name, command, None);
                 }
                 Request::Session(runs) => self.new_session(runs),
+                Request::Text(text) => {
+                    let name = texts::text("tab.stack_trace");
+                    self.show_a_text(name, frames::from_a_text(&text));
+                }
             }
         }
         asked
@@ -1313,6 +1367,7 @@ impl Terminal {
                 }
                 Told::Copied(text) => self.write_clipboard(text),
                 Told::Bell => self.tabs[index].rang |= settings.bell,
+                Told::Frame(link) => self.open_link(link),
                 Told::Completions(found) => self.completed(id, found),
                 Told::Output(output) => self.keep_output(id, output),
                 Told::Failed(reason) => {
@@ -1851,8 +1906,8 @@ impl Terminal {
         }
     }
 
-    /// Asks the core in the background which file of the project a path names, with a limit (AR-4); then underlines
-    /// it, if the pointer is still there, or opens it.
+    /// Asks the core in the background which file a path names, one of the project or out of it, with a limit (AR-4); then
+    /// underlines it, if the pointer is still there, or opens it.
     fn check(&mut self, target: Target, directories: Vec<PathBuf>, underline: Option<Underline>) {
         let Target::File { path, .. } = target.clone() else {
             return;
@@ -1863,10 +1918,22 @@ impl Terminal {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let candidates = links::candidates(&path, &directories, &root, home.as_deref());
         let (project, background) = (self.host.project.clone(), self.background.clone());
+        let documents = self.host.documents.clone();
         spawn("link", move || {
             let finding = move || {
                 block_on(async move {
                     for name in candidates {
+                        // Out of the project only the documents of the core say whether a file is there.
+                        if name.starts_with('/') {
+                            let is_there = match documents.read(name.clone()).await {
+                                Ok(_) => true,
+                                Err(error) => error.code == TOO_BIG,
+                            };
+                            if is_there {
+                                return Some(name);
+                            }
+                            continue;
+                        }
                         let (directory, file) = match name.rsplit_once('/') {
                             Some((directory, file)) => (directory.to_owned(), file.to_owned()),
                             None => (String::new(), name.clone()),
@@ -1935,9 +2002,12 @@ impl Terminal {
             });
             tab.session.link_at(line, column).or(pointed)
         });
-        let Some(link) = link else {
-            return;
-        };
+        if let Some(link) = link {
+            self.open_link(link);
+        }
+    }
+
+    fn open_link(&mut self, link: Link) {
         match link.target {
             Target::Url(url) => {
                 if !links::is_opened_by_the_system(&url) {
@@ -1987,6 +2057,7 @@ impl Terminal {
             Ended::Code(None) => Message::new("tab.killed"),
             Ended::Failed(reason) => Message::new("tab.failed").with("reason", reason.clone()),
             Ended::Broken(reason) => Message::new("tab.broken").with("reason", reason.clone()),
+            Ended::NoProgram => Message::new("tab.only_a_text"),
         };
         texts::message(&message)
     }
