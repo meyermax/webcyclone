@@ -12,7 +12,7 @@ pub mod completion;
 pub mod documentation;
 pub mod hierarchy;
 pub mod link;
-mod package;
+pub mod package;
 pub mod parameters;
 pub mod problems;
 pub mod prose;

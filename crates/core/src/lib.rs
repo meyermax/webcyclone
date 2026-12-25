@@ -38,6 +38,7 @@ pub mod nearest;
 mod notifications;
 mod operations;
 mod own;
+pub mod package_versions;
 mod paths;
 mod permissions;
 mod pick_lists;

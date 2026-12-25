@@ -17,6 +17,7 @@ pub mod find;
 pub mod grey;
 pub mod kinds;
 pub mod menu;
+pub mod packages;
 pub mod problems;
 pub mod refactor;
 pub mod scopes;
@@ -144,6 +145,7 @@ pub const PARTS: &[Part] = &[
     status::PART,
     bookmarks::PART,
     todo::PART,
+    packages::PART,
     spelling::PART,
     autosave::PART,
     blame::PART,
@@ -165,6 +167,7 @@ pub struct OfWindow {
     pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
     pub menu: menu::InWindow,
+    pub packages: packages::InWindow,
     pub problems: problems::InWindow,
     pub refactor: refactor::InWindow,
     pub scopes: scopes::InWindow,
