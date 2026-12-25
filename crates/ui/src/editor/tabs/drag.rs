@@ -111,6 +111,7 @@ pub fn split(s: &State, bar: Bar, view: El) -> El {
         .on_drop_files(move |s: &mut State, files: &[PathBuf], _tx: &mut Tx| {
             s.editor.parts.tabs.target = None;
             outside::open_dropped(&mut s.editor, files, bar);
+            crate::projects::dropped_on_an_editor(s, files);
         })
         .on_drop_hover(move |s: &mut State, is_over, _tx: &mut Tx| {
             let target = Some(Target { bar, gap: None });

@@ -29,6 +29,9 @@ use crate::{
     window::State,
 };
 
+mod actions;
+mod mouse;
+
 /// What the commands of the test plugin were called with, in order: `run test.one`.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<String>>>);
@@ -488,7 +491,9 @@ fn ru6_ui1_rune_reads_the_keys_of_the_default_keymap() {
     let keymap = rt.state.palettes.bindings().unwrap().keymap().clone();
     let mut checked = 0;
     for binding in keymap.bindings() {
-        if super::double_tap::Modifier::of(&binding.keys).is_some() {
+        if super::double_tap::Modifier::of(&binding.keys).is_some()
+            || binding.keys.is_of_the_mouse()
+        {
             continue;
         }
         for keystroke in binding.keys.keystrokes() {
@@ -711,9 +716,11 @@ fn ru6_ui4_the_arrows_and_the_mouse_choose_another_action() {
         Some(1),
         "up from the first goes around"
     );
+    // The action that ran the last time is the first of the ones that match as well (U16).
+    assert_eq!(labels(&rt.state), ["Test.two", "Test.one"]);
     settle(&mut rt, 30);
     click(&mut rt, &super::view::row_key(0));
-    ran(&mut rt, &log, &["run test.one"]);
+    ran(&mut rt, &log, &["run test.two"]);
     assert_eq!(open_kind(&rt), None);
 }
 
@@ -867,19 +874,20 @@ fn ru6_ui4_the_list_follows_the_plugins() {
     let log = Log::default();
     press(&mut rt, "cmd-shift-a");
     settle(&mut rt, 2);
-    type_text(&mut rt, "test.");
+    // Two letters are not looked for in the settings.
+    type_text(&mut rt, "zq");
     assert!(labels(&rt.state).is_empty());
-    register(&mut rt, vec![command("test.two", None)], &log);
-    wait_until(&mut rt, "the action comes", |s| labels(s) == ["Test.two"]);
-    register_as(&mut rt, "test2", vec![command("test2.later", None)], &log);
+    register_as(&mut rt, "zq", vec![command("zq.two", None)], &log);
+    wait_until(&mut rt, "the action comes", |s| labels(s) == ["Zq.two"]);
+    register_as(&mut rt, "zq2", vec![command("zq2.later", None)], &log);
     wait_until(&mut rt, "the other action comes", |s| labels(s).len() == 2);
     let palette = rt.state.palettes.open.as_ref().unwrap();
     assert_eq!(
         palette.rows[palette.selected.unwrap()].label,
-        "Test.two",
+        "Zq.two",
         "the highlight stays"
     );
-    assert_eq!(palette.query.text, "test.");
+    assert_eq!(palette.query.text, "zq");
 }
 
 /// UI-4 (`main`: `ui4_other_threads_ask_the_window_to_do_a_command_of_the_core`): a plugin runs Find Action on another
@@ -1791,7 +1799,7 @@ fn rs12_a_palette_is_opaque_and_dims_the_window() {
 }
 
 /// RS-12: the rows of a palette are 33 high and the highlighted one has the muted color of a selected row, with the text
-/// of the others; the keys stand on plates; a lens is before the query and no line of hints is below the rows.
+/// of the others; the keys stand on plates; a lens is before the query and one line with a hint is below the rows.
 #[test]
 fn rs12_the_rows_of_a_palette_look_as_in_main() {
     let project = TestProject::new();
@@ -1821,8 +1829,11 @@ fn rs12_the_rows_of_a_palette_look_as_in_main() {
         assert!(plates.any(|plate| plate.fill == muted), "a plate");
         let list = crate::testing::rect(&rt, super::ROWS_ID);
         let card = crate::testing::rect(&rt, Kind::FindAction.id());
-        let below = card[1] + card[3] - list[1] - list[3];
-        assert!(below <= 1.5, "nothing is below the rows: {below}");
+        // Under the rows is the line that says how to assign keys (U16), and nothing more.
+        let hint = crate::testing::rect(&rt, "find-action-keys-hint");
+        let between = hint[1] - list[1] - list[3];
+        let below = card[1] + card[3] - hint[1] - hint[3];
+        assert!(between.abs() <= 1.5 && below <= 1.5, "{between} {below}");
     }
 }
 

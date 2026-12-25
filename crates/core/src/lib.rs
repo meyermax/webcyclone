@@ -44,6 +44,7 @@ mod permissions;
 mod pick_lists;
 mod point;
 mod processes;
+pub mod program_log;
 mod project;
 mod project_paths;
 mod registry;
@@ -89,8 +90,8 @@ pub use clipboard::{
     clipboard,
 };
 pub use commands::{
-    CommandCatalog, CommandInfo, ELEMENT, ELEMENTS, MenuEntry, is_action, takes_element,
-    takes_elements,
+    CommandCatalog, CommandInfo, ELEMENT, ELEMENTS, MenuEntry, is_action, is_available,
+    takes_element, takes_elements,
 };
 pub use condition::{Condition, ContextKeys};
 pub use decorations::{
@@ -106,7 +107,7 @@ pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
 pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
     DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, Keymap, KeymapChanges, KeymapStore, Keys,
-    Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Source, SystemShortcut,
+    Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Source, SystemShortcut, Trial,
     current_platform, double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
 };
 pub use languages::{LANGUAGES, check_grammar_files, language_of};

@@ -16,7 +16,7 @@ use webcyclone_core::{
     fuzzy_score,
 };
 
-use super::{Decor, Row, Target, find_actions, matched, refresh};
+use super::{Decor, Row, Target, actions, find_actions, matched, refresh};
 use crate::{project::Project, settings_window, window::State};
 
 /// The group of the settings, before the ones of the plugins.
@@ -132,7 +132,7 @@ fn settings(wanted: &str, project: &Project) -> Vec<Row> {
 }
 
 /// Whether a setting is on; `None`: it is not one that is on or off.
-fn is_on(project: &Project, key: &str) -> Option<bool> {
+pub(super) fn is_on(project: &Project, key: &str) -> Option<bool> {
     match project.settings.get(key.to_owned()) {
         Ok(Value::Boolean(is_on)) => Some(is_on),
         _ => None,
@@ -175,7 +175,7 @@ pub(super) fn choose_setting(s: &mut State, key: &str, tx: &mut Tx) {
     settings_window::open_with(s, key, tx);
 }
 
-/// The rows of the settings follow their values. Whether one of them changed.
+/// The rows of the settings and of the commands that turn something follow their values. Whether one of them changed.
 pub(super) fn poll(s: &mut State) -> bool {
     let (Some(palette), Some(project)) = (&s.palettes.open, &s.project) else {
         return false;
@@ -183,7 +183,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     let changed = palette.rows.iter().any(|row| match &row.target {
         Target::Setting(key) => row.decor.is_on != is_on(project, key),
         _ => false,
-    });
+    }) || actions::is_stale(s);
     if changed {
         refresh(s, false);
     }

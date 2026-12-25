@@ -388,9 +388,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
         .multi_caret_click(MultiCaretClick::Alt)
         .on_input_press(move |s: &mut State, press: &InputPress, tx: &mut Tx| {
             super::splits::view::enter_tab(&mut s.editor, id);
-            super::language::link::press(s, press, tx)
-                || super::language::click(&mut s.editor, press)
-                || parts::press(s, press, tx)
+            super::clicks::press(s, press, tx) || parts::press(s, press, tx)
         })
         .text_decorations(decorations)
         .text_highlights(words)
