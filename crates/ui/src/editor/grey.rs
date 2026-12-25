@@ -374,8 +374,8 @@ pub fn view(s: &State, tab: &Tab, rows: &Rows, style: TextStyle, left: f32) -> V
     let caret = tab.edit.focus;
     let line = style.line_px();
     let of = rows.shown(tab.caret_line);
-    let (part, before) = tab.in_its_row(of, caret);
-    let x = left + PAD_X + rune::text::advance(&before, style);
+    let (part, from_left) = tab.in_its_row(of, caret, style);
+    let x = left + PAD_X + from_left;
     let y = PAD_Y + (rows.of(of) + part) as f32 * line;
     let color = look.text().alpha(STRENGTH);
     let grey = |words: &str| text(words.to_owned()).font(style).color(color).nowrap();
