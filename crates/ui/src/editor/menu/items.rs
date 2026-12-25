@@ -87,6 +87,7 @@ pub static THEMES: [Theme; 6] = [
             language::GO_TO_DECLARATION,
             language::GO_TO_IMPLEMENTATION,
             language::GO_TO_TYPE_DECLARATION,
+            "editor.go-to-source-definition",
             "editor.go-to-super-method",
             "editor.go-to-related-symbol",
             "editor.go-to-test",

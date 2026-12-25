@@ -24,7 +24,7 @@ use webcyclone_core::api::{
 use webcyclone_view_api::{Look as Colors, Says as _};
 
 mod badge;
-mod branch;
+pub(crate) mod branch;
 mod list;
 pub(crate) mod mark;
 #[cfg(test)]

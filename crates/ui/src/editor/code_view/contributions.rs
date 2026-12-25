@@ -19,7 +19,10 @@ use crate::{
     color_schemes,
     editor::{
         changes_view,
-        language::{documentation, hierarchy, parameters, tools::related},
+        language::{
+            documentation, hierarchy, parameters,
+            tools::{related, source},
+        },
     },
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
@@ -45,6 +48,14 @@ const COMMANDS: &[(&str, &str)] = &[
     ),
     (hierarchy::CALLS, "editor.code_view.commands.call_hierarchy"),
     (hierarchy::TYPES, "editor.code_view.commands.type_hierarchy"),
+    (
+        hierarchy::METHOD,
+        "editor.code_view.commands.method_hierarchy",
+    ),
+    (
+        hierarchy::IMPORTS,
+        "editor.code_view.commands.import_hierarchy",
+    ),
     (hierarchy::TOGGLE, "editor.code_view.hierarchy.title"),
     (
         hierarchy::VIEW_OPTIONS,
@@ -85,6 +96,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         related::GO_TO_RELATED,
         "editor.code_view.commands.go_to_related",
+    ),
+    (
+        source::GO_TO_SOURCE,
+        "editor.code_view.commands.go_to_source",
     ),
     (
         marks::GO_TO_SUPER_METHOD,
@@ -249,6 +264,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         hints::PARAMETERS,
         true,
         "editor.code_view.settings.inlay_hints_parameters",
+    ),
+    (
+        hints::EVERY_PARAMETER,
+        false,
+        "editor.code_view.settings.inlay_hints_every_parameter",
+    ),
+    (
+        hints::VALUES,
+        false,
+        "editor.code_view.settings.inlay_hints_values",
     ),
     (
         hints::TYPES,
@@ -517,10 +542,12 @@ pub fn contributions() -> Vec<Contribution> {
                 // The status bar runs it wherever the focus is.
                 encoding::CHOOSE => None,
                 definition::QUICK_DEFINITION_OF_FILE => Some(definition::ON_A_FILE.to_owned()),
+                hierarchy::IMPORTS => Some(format!("{EDITOR} || ({})", definition::ON_A_FILE)),
                 _ => Some(EDITOR.to_owned()),
             },
             parameters: match id {
                 id if id == definition::QUICK_DEFINITION_OF_FILE
+                    || id == hierarchy::IMPORTS
                     || hierarchy::OF_A_ROW.contains(&id) =>
                 {
                     vec![Parameter {
@@ -581,6 +608,13 @@ pub fn contributions() -> Vec<Contribution> {
         }
         .into()
     });
+    // After Find Usages and the searches of the window Project (crates/builtin/project_tree/src/menu.rs).
+    let of_a_file = MenuItem {
+        command: hierarchy::IMPORTS.into(),
+        menu: Menu::ToolWindow(definition::PROJECT.into()),
+        group: 30,
+        order: 30,
+    };
     commands
         .chain(switches)
         .chain(choices)
@@ -588,5 +622,6 @@ pub fn contributions() -> Vec<Contribution> {
         .chain(lists)
         .chain(texts)
         .chain(items)
+        .chain([of_a_file.into()])
         .collect()
 }

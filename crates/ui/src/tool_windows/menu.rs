@@ -103,6 +103,9 @@ static THEMES: [Theme; 8] = [
             "project-tree.move",
             "project-tree.copy-to",
             "project-tree.safe-delete",
+            "navigation.structure-refactor-this",
+            "navigation.structure-rename",
+            "navigation.structure-safe-delete",
         ],
     },
     Theme {

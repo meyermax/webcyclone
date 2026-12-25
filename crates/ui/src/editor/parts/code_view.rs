@@ -38,7 +38,7 @@ use crate::{
         language::{
             ask::Question,
             documentation, hierarchy,
-            tools::{related, super_method},
+            tools::{related, source, super_method},
         },
         no_editor, sight,
         structure::Structure,
@@ -144,6 +144,7 @@ fn run(
     let is_about_the_text = usages::COMMANDS.iter().any(|(id, _)| *id == command)
         || command == marks::GO_TO_SUPER_METHOD
         || command == related::GO_TO_RELATED
+        || command == source::GO_TO_SOURCE
         || command == definition::QUICK_DEFINITION
         || command == definition::QUICK_TYPE_DEFINITION
         || COMMANDS.iter().any(|(id, ..)| *id == command);
@@ -190,14 +191,17 @@ fn run(
         related::go(&mut s.editor, s.project.as_ref());
         return Some(Ok(()));
     }
-    if command == marks::GO_TO_SUPER_METHOD {
+    if command == marks::GO_TO_SUPER_METHOD || command == source::GO_TO_SOURCE {
         if s.editor.front().is_none() {
             return Some(Err(no_editor(command)));
         }
         if s.editor.dirty {
             follow_the_front(&mut s.editor);
         }
-        super_method::go(&mut s.editor);
+        match command == source::GO_TO_SOURCE {
+            true => source::go(&mut s.editor),
+            false => super_method::go(&mut s.editor),
+        }
         return Some(Ok(()));
     }
     let (.., what) = COMMANDS.iter().find(|(id, ..)| *id == command)?;

@@ -174,7 +174,7 @@ impl Changes {
 
     /// A base without a provider, for the tests of the others.
     #[cfg(test)]
-    pub(super) fn put_base(&mut self, text: &str) {
+    pub(crate) fn put_base(&mut self, text: &str) {
         self.base = Some(Arc::new(Base::new(text.to_owned(), String::new())));
     }
 
