@@ -11,6 +11,7 @@ or file format is used.
 | `delete.svg` | What the console of the window Git draws where neither the contract nor the pictures of the reference here have a picture (stage S, `docs/decisions/0163`): the removal; a mask in the color of its place |
 | `hide-panel.svg`, `show-panel.svg`, `update.svg`, `remove.svg`, `fetch.svg`, `soft-wrap.svg`, `scroll-to-end.svg` | The buttons of the window Git (stage S, `docs/decisions/0167`): the panel of the branches that hides and comes back, a branch that is updated, one that is deleted, the branches that are fetched, and in the console the wrap of long lines and the end; masks as well |
 | `pin.svg` | A tab that is pinned (stage E, `docs/decisions/0176`): in the place of its cross, takes the pin out; a mask |
+| `bulb.svg` | Beside the line of the caret: something can be done there (stage E, `docs/decisions/0184`); a mask in the color of a warning or of an error |
 | `clock.svg`, `funnel.svg` | In Find in Files (stage E, `docs/decisions/0182`): the list of what a field had before, and what of a text counts; masks |
 | `bookmark.svg` | A line that a person marked (stage E, `docs/decisions/0185`): in the place of its number; a mask |
 | `eye.svg` | In the corner of an editor: the text is not analyzed yet (stage E, `docs/decisions/0180`); a mask |
