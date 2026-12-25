@@ -13,7 +13,8 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree, commit::commands as commit, confirm, conflicts,
-    diff::commands as diff, log::commands as log, push::commands as push, stash,
+    diff::commands as diff, log::commands as log, push::commands as push,
+    review::commands as review, stash,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -106,6 +107,8 @@ const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !edito
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
     "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
+/// The window Merge Requests (G27).
+const IN_THE_REVIEWS: &str = "tool-window == git.merge-requests && !editor && !view";
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";

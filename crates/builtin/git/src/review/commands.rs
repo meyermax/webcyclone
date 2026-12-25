@@ -3,8 +3,11 @@
 //! - `git.reviews-toggle` shows and hides the window, `git.reviews-refresh` asks the server again.
 //! - The lists of the filters: `git.reviews-choose-state`, `-author`, `-assignee`, `-reviewer`, `-label`; a row of them runs
 //!   `git.reviews-filter` with what is filtered by and the value; `git.reviews-clear-filters` takes all of them off.
+//! - The quick filters: `git.reviews-to-review`, `git.reviews-assigned`, `git.reviews-own`.
 //! - `git.review-browse` opens the page of the selected row, `git.review-copy-url` copies its address.
-//! - `git.review-log-out` forgets the account of the server of the project and its token. The person logs in in the window.
+//! - `git.review-accounts` lists the accounts of the person (GT-181): a row runs `git.review-use-account`, which makes one
+//!   the first for its server; `git.review-log-in` shows the fields of a login over the list, `git.review-make-token` opens
+//!   the page of the server where a token is made, `git.review-log-out` forgets the account and its token.
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
@@ -20,12 +23,14 @@ use webcyclone_plugin_api::{
 };
 
 use super::{
-    Place, gitlab, http,
-    model::{Label, Person, Stage},
+    Place, Project,
+    accounts::page_of_tokens,
+    gitlab, http,
+    model::{Label, Mine, Person, Stage},
     said,
     server::Trouble,
 };
-use crate::Git;
+use crate::{Git, diff::commands::no_views};
 
 /// The tool window and its view.
 pub const WINDOW: &str = "git.merge-requests";
@@ -37,11 +42,20 @@ pub const CLEAR: &str = "git.reviews-clear-filters";
 pub const FILTER: &str = "git.reviews-filter";
 pub const BROWSE: &str = "git.review-browse";
 pub const COPY_ADDRESS: &str = "git.review-copy-url";
+pub const LOG_IN: &str = "git.review-log-in";
 pub const LOG_OUT: &str = "git.review-log-out";
+pub const MAKE_TOKEN: &str = "git.review-make-token";
+/// Shows the accounts, and their list.
+pub const ACCOUNTS: &str = "git.review-accounts";
+const ACCOUNTS_LIST: &str = "git.review-accounts-list";
+/// What a row of the accounts runs.
+pub const USE_ACCOUNT: &str = "git.review-use-account";
 
-/// The parameters of [`FILTER`].
+/// The parameters of [`FILTER`] and of [`USE_ACCOUNT`].
 const BY: &str = "by";
 const VALUE: &str = "value";
+const SERVER: &str = "server";
+const LOGIN: &str = "login";
 
 /// What the commands of the window ask for.
 const IN_THE_WINDOW: &str = "tool-window == git.merge-requests";
@@ -117,6 +131,15 @@ impl By {
     }
 }
 
+/// The command of a quick filter and its title, which its button has.
+pub fn of_mine(mine: Mine) -> (&'static str, &'static str) {
+    match mine {
+        Mine::ToReview => ("git.reviews-to-review", "commands.reviews-to-review"),
+        Mine::Assigned => ("git.reviews-assigned", "commands.reviews-assigned"),
+        Mine::Own => ("git.reviews-own", "commands.reviews-own"),
+    }
+}
+
 /// The words for a stage, and its id in the argument of [`FILTER`].
 pub fn of_stage(stage: Option<Stage>) -> (&'static str, &'static str) {
     match stage {
@@ -134,6 +157,21 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             title_key: title.into(),
             condition: condition.map(str::to_owned),
             parameters: Vec::new(),
+        }
+        .into()
+    };
+    let of_a_row = |id: &str, title: &str, parameters: [&str; 2]| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters: parameters
+                .map(|name| Parameter {
+                    name: name.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                })
+                .into(),
         }
         .into()
     };
@@ -164,21 +202,23 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(CLEAR, "commands.reviews-clear-filters", there),
         command(BROWSE, "commands.review-browse", there),
         command(COPY_ADDRESS, "commands.review-copy-url", there),
+        command(ACCOUNTS, "commands.review-accounts", there),
+        command(LOG_IN, "commands.review-log-in", there),
         command(LOG_OUT, "commands.review-log-out", there),
-        Command {
-            id: FILTER.into(),
-            title_key: "commands.reviews-filter".into(),
-            condition: None,
-            parameters: [BY, VALUE]
-                .map(|name| Parameter {
-                    name: name.into(),
-                    kind: ValueKind::Text,
-                    required: true,
-                })
-                .into(),
+        command(MAKE_TOKEN, "commands.review-make-token", there),
+        of_a_row(FILTER, "commands.reviews-filter", [BY, VALUE]),
+        of_a_row(USE_ACCOUNT, "commands.review-use-account", [SERVER, LOGIN]),
+        PickList {
+            id: ACCOUNTS_LIST.into(),
+            title_key: "reviews.accounts".into(),
+            placeholder_key: None,
         }
         .into(),
     ];
+    for mine in Mine::ALL {
+        let (id, title) = of_mine(mine);
+        contributions.push(command(id, title, there));
+    }
     for by in By::ALL {
         contributions.push(command(by.choose(), by.command_title(), there));
         contributions.push(
@@ -208,9 +248,17 @@ impl Git {
         command: &str,
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
-        if let Some(by) = By::ALL.into_iter().find(|by| by.choose() == command) {
+        let show = |list: &str| {
             let lists = &self.host.pick_lists;
-            return Some(lists.show(by.list().into(), None, PickAnchor::Center));
+            lists.show(list.into(), None, PickAnchor::Center)
+        };
+        if let Some(by) = By::ALL.into_iter().find(|by| by.choose() == command) {
+            return Some(show(by.list()));
+        }
+        let mut quick = Mine::ALL.into_iter();
+        if let Some(mine) = quick.find(|mine| of_mine(*mine).0 == command) {
+            self.reviews.toggle(mine);
+            return Some(Ok(()));
         }
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
@@ -233,13 +281,42 @@ impl Git {
                     None => {}
                 });
             }
-            FOCUS_SEARCH | BROWSE | COPY_ADDRESS => {
+            FOCUS_SEARCH => {
                 return Some(match &self.main_thread {
-                    Some(window) => window.run(command, arguments.to_vec()).await,
-                    None => Err(crate::diff::commands::no_views(command)),
+                    Some(window) => window.run(command.to_owned(), arguments.to_vec()).await,
+                    None => Err(no_views(command)),
                 });
             }
+            // Without a selected row there is nothing to open.
+            BROWSE => {
+                let review = self.reviews.selected()?;
+                self.opened_review(&review.project, review.number, review.updated);
+                return Some(self.host.system.open_url(review.address).await);
+            }
+            COPY_ADDRESS => {
+                let review = self.reviews.selected()?;
+                return Some(self.host.clipboard.write_text(review.address).await);
+            }
+            ACCOUNTS => return Some(show(ACCOUNTS_LIST)),
+            LOG_IN => self.reviews.ask_to_log_in(),
             LOG_OUT => return Some(self.log_out().await),
+            USE_ACCOUNT => {
+                let server = text(arguments, SERVER).unwrap_or_default();
+                let login = text(arguments, LOGIN).unwrap_or_default();
+                let used = self.accounts.make_first(&server, &login);
+                self.reviews.place_changed();
+                return Some(used);
+            }
+            MAKE_TOKEN => {
+                let page = match self.place_of_the_reviews().await {
+                    Ok(Place::LoggedOut { kind, address }) => page_of_tokens(kind, &address),
+                    Ok(Place::LoggedIn(Project { account, .. })) => {
+                        page_of_tokens(account.kind, &account.address)
+                    }
+                    _ => return Some(Ok(())),
+                };
+                return Some(self.host.system.open_url(page).await);
+            }
             _ => return None,
         }
         Some(Ok(()))
@@ -250,6 +327,9 @@ impl Git {
         &self,
         list: &str,
     ) -> Option<Result<Vec<PickItem>, ApiError>> {
+        if list == ACCOUNTS_LIST {
+            return Some(Ok(self.account_items()));
+        }
         let by = By::ALL.into_iter().find(|by| by.list() == list)?;
         let row = |label: Shown, detail: Option<String>, value: &str| PickItem {
             label,
@@ -298,6 +378,41 @@ impl Git {
             rows.push(why);
         }
         Some(Ok(rows))
+    }
+
+    /// The accounts, the ones that are used first, and what is done with them.
+    fn account_items(&self) -> Vec<PickItem> {
+        let accounts = self.accounts.all().into_iter();
+        let accounts = accounts.map(|account| PickItem {
+            label: Shown::Data(account.person.shown().to_owned()),
+            detail: Some(account.address.clone()),
+            icon: None,
+            group_key: None,
+            pinned: false,
+            command: CommandTarget {
+                command: USE_ACCOUNT.into(),
+                arguments: vec![
+                    Argument::new(SERVER, account.address),
+                    Argument::new(LOGIN, account.person.login),
+                ],
+            },
+        });
+        let action = |command: &str, title: &str| PickItem {
+            label: Shown::Message(Message::new(title)),
+            detail: None,
+            icon: None,
+            group_key: None,
+            pinned: false,
+            command: CommandTarget {
+                command: command.into(),
+                arguments: Vec::new(),
+            },
+        };
+        let actions = [
+            action(LOG_IN, "reviews.log-in-another"),
+            action(LOG_OUT, "commands.review-log-out"),
+        ];
+        accounts.chain(actions).collect()
     }
 
     async fn log_out(&self) -> Result<(), ApiError> {

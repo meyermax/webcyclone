@@ -84,6 +84,8 @@ pub mod push;
 pub mod repair;
 pub mod report;
 pub mod repository;
+/// Merge requests of GitLab and pull requests of GitHub (G27, docs/decisions/0200).
+pub mod review;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
 pub mod shelf;
@@ -159,6 +161,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         host.project.clone(),
         host.settings.clone(),
     );
+    let accounts = review::accounts::Accounts::new(host.clone());
     let git = Arc::new(Git {
         host,
         queue,
@@ -175,6 +178,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         texts: diff::texts::Texts::default(),
         main_thread,
         log: log::LogState::new(),
+        reviews: Arc::default(),
+        accounts,
         log_worker: Worker::new("git.log"),
         search: Worker::new("git.search"),
     });
@@ -280,6 +285,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(hosting::contributions());
     // The window Push Commits (G24, docs/decisions/0199).
     contributions.extend(push::commands::contributions());
+    // The window Merge Requests (G27, docs/decisions/0200).
+    contributions.extend(review::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -314,6 +321,9 @@ pub struct Git {
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).
     log: Arc<log::LogState>,
+    /// What the commands tell the window Merge Requests, and who the person is on the servers (G27).
+    reviews: Arc<review::ReviewState>,
+    accounts: review::accounts::Accounts,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
@@ -526,6 +536,7 @@ impl Git {
                 self.changes.everything();
                 // And the log (step 8).
                 self.log.repository_changed();
+        self.reviews.place_changed();
                 self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;
@@ -628,6 +639,7 @@ impl Git {
         // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
         // commit is the one Amend replaces (UI-27).
         self.log.repository_changed();
+        self.reviews.place_changed();
         self.commit.shelf_changed();
         self.read_last_commit(snapshot.head.commit().map(str::to_owned))
             .await;

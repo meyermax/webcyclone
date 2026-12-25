@@ -18,7 +18,7 @@ pub mod http;
 pub mod model;
 mod seen;
 pub mod server;
-pub(crate) mod source;
+mod source;
 
 use std::{
     future::poll_fn,
@@ -75,6 +75,11 @@ pub trait ReviewSource: Send + Sync {
     ) -> BoxFuture<'static, Result<Page, Trouble>>;
 
     fn state(&self) -> &Arc<ReviewState>;
+}
+
+/// The source of the window of the plugin.
+pub(crate) fn source(git: &Arc<crate::Git>) -> Arc<dyn ReviewSource> {
+    Arc::new(source::GitReviews(git.clone()))
 }
 
 /// The words for the person about a request that gave nothing.

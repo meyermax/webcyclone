@@ -763,6 +763,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.push_command(&command, &args).await {
                         return done;
                     }
+                    // The window Merge Requests (G27, docs/decisions/0200).
+                    if let Some(done) = self.review_command(&command, &args).await {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;
@@ -818,6 +822,9 @@ impl PickListHandler for Git {
                         return items;
                     }
                     if let Some(items) = self.push_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.review_items(&list).await {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {

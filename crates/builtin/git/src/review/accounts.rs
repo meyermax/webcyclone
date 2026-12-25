@@ -170,6 +170,18 @@ impl Accounts {
         self.write(&all)
     }
 
+    /// The account that is used on its server from now on.
+    pub fn make_first(&self, address: &str, login: &str) -> Result<(), ApiError> {
+        let mut all = self.all();
+        let mut accounts = all.iter();
+        let at = accounts.position(|one| one.address == address && one.person.login == login);
+        if let Some(at) = at {
+            all[..=at].rotate_right(1);
+            self.write(&all)?;
+        }
+        Ok(())
+    }
+
     /// Forgets an account and takes its token out of the keychain.
     pub async fn forget(&self, account: &Account) -> Result<(), ApiError> {
         let mut all = self.all();
