@@ -132,7 +132,7 @@ fn g42_gt66_the_patch_of_a_commit() {
     let running = start_on(&fixture, &root);
     running.settled();
     let head = fixture.git(&root, &["rev-parse", "HEAD"]);
-    let of = |id: &str| vec![Argument::new("commit", id)];
+    let of = |id: &str| vec![Argument::new("element", id)];
     running.command(patch::COPY_OF_COMMIT, of(&head)).unwrap();
     assert!(running.the_told().starts_with("git.patch-copied: "));
     let patch = on_the_clipboard(&running);
@@ -146,6 +146,9 @@ fn g42_gt66_the_patch_of_a_commit() {
     let merge = fixture.git(&root, &["rev-parse", "HEAD"]);
     running.command(patch::COPY_OF_COMMIT, of(&merge)).unwrap();
     assert!(running.the_told().starts_with("git.patch-empty: "));
+    running.command(patch::COPY_OF_COMMIT, Vec::new()).unwrap();
+    let told = running.the_told();
+    assert!(told.starts_with("git.no-commit-selected: "), "{told}");
 }
 
 /// GT-67: only the files with a flag are changed, and the names of a patch made higher up lose the directories before the ones

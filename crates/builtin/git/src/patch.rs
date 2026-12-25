@@ -1,8 +1,9 @@
 //! Patches (G42, GT-66, GT-67, docs/decisions/0196).
 //!
 //! - `git.create-patch`, `git.copy-as-patch` are about the selected row of the window Commit, `git.create-patch-of-file` and
-//!   `git.copy-patch-of-file` about the files of a menu, `git.create-patch-of-commit` and `git.copy-patch-of-commit` about a
-//!   commit: into a file, whose name is asked for, or onto the clipboard. Git writes the file, new files are in the patch too.
+//!   `git.copy-patch-of-file` about the files of a menu, `git.create-patch-of-commit` and `git.copy-patch-of-commit` about
+//!   the selected commit of the log: into a file, whose name is asked for, or onto the clipboard. Git writes the file, new
+//!   files are in the patch too.
 //! - `git.apply-patch` and `git.apply-patch-from-clipboard` read a patch ([`parse`]) and show its files in the window Commit
 //!   with a flag each ([`applying`]); nothing is changed before the person presses Apply.
 //!
@@ -26,6 +27,7 @@ use crate::{
         commands::{IN_THE_COMMIT_TAB, lines, text},
     },
     failure::{Failure, Reason},
+    history::ON_ONE_COMMIT,
     operations::{Operation, Told},
     repository::Head,
     run::{Access, GitRun},
@@ -39,7 +41,7 @@ use applying::Applying;
 /// Of the selected row of the window Commit.
 pub const CREATE: &str = "git.create-patch";
 pub const COPY: &str = "git.copy-as-patch";
-/// Of a commit, by its id.
+/// Of the selected commit of the log.
 pub const CREATE_OF_COMMIT: &str = "git.create-patch-of-commit";
 pub const COPY_OF_COMMIT: &str = "git.copy-patch-of-commit";
 /// The answer of the field of the name.
@@ -59,6 +61,8 @@ const FILE: &str = "git.patch-file";
 const TEXT: &str = "text";
 const PATHS: &str = "paths";
 const COMMIT: &str = "commit";
+/// The selected commit of the log.
+const ELEMENT: &str = "element";
 /// The core says so of a file that is not there.
 const NOT_FOUND: &str = "documents.not-found";
 
@@ -172,14 +176,14 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(
             CREATE_OF_COMMIT,
             "commands.create-patch-of-commit",
-            None,
-            vec![parameter(COMMIT, true)],
+            Some(ON_ONE_COMMIT),
+            vec![parameter(ELEMENT, false)],
         ),
         command(
             COPY_OF_COMMIT,
             "commands.copy-patch-of-commit",
-            None,
-            vec![parameter(COMMIT, true)],
+            Some(ON_ONE_COMMIT),
+            vec![parameter(ELEMENT, false)],
         ),
         command(
             CREATE_AS,
@@ -299,8 +303,17 @@ impl Git {
                 self.patch_of_changes(changes, command == COPY).await
             }
             CREATE_OF_COMMIT | COPY_OF_COMMIT => {
-                let of = Source::Commit(commit.unwrap_or_default());
-                self.make_a_patch(of, command == COPY_OF_COMMIT).await
+                let named = match text(args, ELEMENT) {
+                    Some(name) => self.commit_named(name).await,
+                    None => None,
+                };
+                match named {
+                    Some(id) => {
+                        let copies = command == COPY_OF_COMMIT;
+                        self.make_a_patch(Source::Commit(id), copies).await
+                    }
+                    None => self.say("git.no-commit-selected"),
+                }
             }
             CREATE_AS => {
                 let of = match commit {
