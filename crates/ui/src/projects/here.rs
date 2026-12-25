@@ -339,6 +339,9 @@ fn restored(s: &mut State, restored: Restored) {
     // A file the person opened meanwhile stays in front.
     let current = in_the_splits.or(current.map(|(_, id)| *id));
     let of_the_branch = front.and_then(|name| Some(s.editor.named(&name)?.id));
+    // The file that was in front may have gone with its branch: the one beside it is in front already.
+    let had = had.filter(|id| s.editor.tab(*id).is_some());
+    let had = had.or_else(|| s.editor.front().map(|tab| tab.id));
     if let Some(front) = of_the_branch.or(had).or(current) {
         editor::bring_to_front(&mut s.editor, front);
     }

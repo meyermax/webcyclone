@@ -91,8 +91,14 @@ fn open(desk: &mut Desk) -> Vec<String> {
 fn goes_to(desk: &mut Desk, project: &Directory, branch: &str, expected: &[&str]) {
     git(project.root(), &["switch", "-q", branch]);
     is_on(desk, branch);
+    let mut seen = Vec::new();
     desk.wait(&format!("the tabs of {branch}"), |desk| {
-        open(desk) == expected
+        let now = open(desk);
+        if now != seen {
+            eprintln!("{branch}: {now:?}");
+            seen.clone_from(&now);
+        }
+        now == expected
     });
     desk.settle(3);
     assert_eq!(open(desk), expected, "{branch}");
