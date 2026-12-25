@@ -396,8 +396,11 @@ impl Git {
             let _ = self.host.notifications.show(NO_FILE.into(), Vec::new());
             return Ok(());
         };
-        let key = DiffKey::working(path.clone());
-        if let Some(Value::Integer(line)) = argument(&args, LINE) {
+        let line = argument(&args, LINE);
+        // With a line it is about a mark at the margin, which may be of a merge request (G52).
+        let of_the_mark = line.and_then(|_| self.of_the_marks(&path));
+        let key = of_the_mark.unwrap_or_else(|| DiffKey::working(path.clone()));
+        if let Some(Value::Integer(line)) = line {
             let mut lines = self
                 .diff_lines
                 .lock()

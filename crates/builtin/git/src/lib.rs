@@ -986,6 +986,7 @@ impl BackgroundHandler for Git {
                     Ok(())
                 }
                 review::current::TASK => self.find_the_review().await,
+                review::mode::TASK => self.work_for_the_mode().await,
                 _ => Ok(()),
             }
         })
@@ -1004,11 +1005,14 @@ impl ProjectHandler for Git {
             // The files of the open differences (step 5).
             match &event {
                 ProjectEvent::FilesChanged(changes) => {
-                    changes
-                        .iter()
-                        .for_each(|change| self.changes.file(&change.path));
+                    let paths = || changes.iter().map(|change| change.path.as_str());
+                    paths().for_each(|path| self.changes.file(path));
+                    self.files_of_the_mode(paths());
                 }
-                ProjectEvent::Rescan(_) => self.changes.everything(),
+                ProjectEvent::Rescan(_) => {
+                    self.changes.everything();
+                    self.place_the_notes_again();
+                }
                 ProjectEvent::TrustChanged(_) => {}
             }
             let wanted = match event {
@@ -1070,9 +1074,10 @@ impl VcsHandler for Git {
             let Some(in_repository) = opened.location.in_repository(&path, &root) else {
                 return Ok(None);
             };
+            let of_the_review = self.reviews.base_of(&in_repository);
             let read = self
                 .read
-                .run(move |_| base::base(&opened, &in_repository))
+                .run(move |_| base::base(&opened, &in_repository, of_the_review.as_ref()))
                 .await;
             let place = format!("plugin git, base of {path}");
             match read {

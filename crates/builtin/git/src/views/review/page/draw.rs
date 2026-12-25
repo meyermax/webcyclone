@@ -41,6 +41,7 @@ use crate::{
             TOGGLE_VIEWED,
         },
         detail::{Act, Detail, Obstacle, Progress, Reviewer, Verdict},
+        mode::MODE,
         model::Stage,
         said,
     },
@@ -464,11 +465,15 @@ fn buttons(core: &Rc<Core>, given: &Given, model: &Model, detail: &Detail, look:
         let working = small(given.text("review.working"), look.muted());
         acts = vec![working.key(STATUS).role("status")];
     }
+    // Its files are the ones of the project.
+    let is_here = core.source.state().of_the_branch() == Some(model.number());
+    let mode = is_here.then(|| act(MODE, "commands.review-mode", Face::Ghost));
     line()
         .role("toolbar")
         .label(given.text("review.actions"))
         .children(acts)
         .child(act(CHECKOUT, "commands.review-checkout", Face::Ghost))
+        .children(mode)
         .child(act(SHOW_IN_LOG, "commands.review-show-in-log", Face::Ghost))
         .child(act(BROWSE, "commands.review-browse", Face::Ghost))
         .child(act(COPY_ADDRESS, "commands.review-copy-url", Face::Ghost))
