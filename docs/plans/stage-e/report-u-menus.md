@@ -44,7 +44,7 @@
 
 ## Соседям
 
-- **Rune.** У `WindowHandle` есть `merge_all_windows()` и `toggle_tab_bar()`. Для Move Tab to New Window и Show All Tabs нужны `moveTabToNewWindow:` и `toggleTabOverview:` из AppKit.
+- **Rune.** У `WindowHandle` есть `merge_all_windows()` и `toggle_tab_bar()`. Для Move Tab to New Window и Show All Tabs нужны `moveTabToNewWindow:` и `toggleTabOverview:` из AppKit. Поле с текстом не считает щелчки с Shift (`InputPress::clicks` всегда 1): окно считает их само (`palettes/keys.rs`, `Clicks`).
 - **E1** (`u-windows`): в меню View → Tool Windows нет окна Notifications, оно появится вместе с U12. Пункты окон берутся из реестра сами.
 - **E1** (`shell/status_bar.rs`, `shell/frame.rs`): в строке состояния слева стоит панель навигации, под верхней полосой она отнимает у карточек 28 точек (`navigation_bar::height`).
 - **E5** (`editor/code_view/breadcrumbs.rs`): добавлены `parts` — все именованные части файла по порядку — и открыт `go`.
@@ -52,4 +52,5 @@
 - **Станция `kinds`** (`editor/kinds/lists.rs`): список отступов берёт последние строки из `editor/status/indents.rs`.
 - **`crates/core/src/documents/editorconfig.rs`**: `file_of_the_indents` говорит, какой файл задал отступ.
 - **`editor/tab.rs`**: `FileFormat` помнит и конец строк на диске. Прежняя ошибка: когда конец строк меняли снаружи, вкладка при сохранении возвращала старый.
+- **Станция `u-tree-errors`** (`editor/tabs/drag.rs`): папка, брошенная на текст, открывается как проект; раньше бросок ничего не делал.
 - **E6**, если контракт будут расширять: в `keymap.wit` нет мыши, а плагин не может писать в журнал программы.
