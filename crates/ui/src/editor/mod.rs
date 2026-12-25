@@ -133,6 +133,10 @@ pub mod source;
 
 pub mod bookmarks;
 
+// --- The part `debugger`.
+
+pub mod debugger;
+
 // --- The part `todo`.
 
 pub mod todo;
@@ -363,7 +367,9 @@ impl Editor {
         let runtime = project.runtime.clone();
         let (send, news) = async_channel::unbounded::<News>();
         let bookmarks = project.bookmarks.bookmarks.clone();
-        let history = Rc::new(RefCell::new(history::History::with(bookmarks)));
+        let breakpoints = project.debugger.breakpoints.clone();
+        let history = history::History::with(bookmarks, breakpoints);
+        let history = Rc::new(RefCell::new(history));
         let link = Link {
             store: project.documents.store().clone(),
             calls: project.calls.clone(),
@@ -660,6 +666,9 @@ fn answer(s: &mut State, request: Request, tx: &mut Tx) {
         Request::Refactor { asked, answer } => {
             refactor::asked::open(editor, asked);
             let _ = answer.try_send(Ok(()));
+        }
+        Request::Moving { answer } => {
+            let _ = answer.try_send(Ok(editor.groups.moving()));
         }
         Request::Refactored {
             change,

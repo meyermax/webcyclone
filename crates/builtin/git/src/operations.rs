@@ -129,6 +129,8 @@ pub enum Operation {
     /// `crate::commit::rollback`).
     Rollback {
         paths: Vec<String>,
+        /// The files that git leaves on the disk go to the Trash (G38).
+        deletes_added: bool,
     },
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
@@ -136,6 +138,10 @@ pub enum Operation {
     Files(crate::files::Step),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
+    /// A patch is made or applied (G42).
+    Patch(crate::patch::PatchOperation),
+    /// The entries of the stash as the tab Shelf has them (G41, docs/decisions/0196).
+    Shelf(crate::shelf::commands::ShelfOperation),
     Conflict(crate::conflicts::Step),
     /// The remotes, a new repository, the rest of a short history (G50, `crate::remotes`).
     Remote(crate::remotes::Step),
@@ -220,12 +226,14 @@ impl Operation {
             | Self::Rollback { .. }
             // Git takes what the disk has.
             | Self::Files(_)
+            | Self::Patch(_)
             | Self::Conflict(_)
             | Self::Accept { .. }
             | Self::ApplyMerge { .. } => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Shelf(what) => what.changes_the_work_tree(),
             Self::Changes(step) => step.changes_the_work_tree(),
             Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::History(step) => step.changes_the_work_tree(),
@@ -281,6 +289,8 @@ impl Operation {
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Files(step) => step.message(),
             Self::Stash(stash) => stash.message(),
+            Self::Shelf(what) => what.message(),
+            Self::Patch(what) => what.message(),
             Self::Conflict(step) => step.message(),
             Self::Remote(step) => step.message(),
             Self::Sign(_) => Message::new("progress.sign"),
@@ -843,10 +853,15 @@ impl Git {
             }
             Operation::Review(branch) => self.take_the_branch(operation, branch).await,
             Operation::CreateReview(new) => self.create_the_review(operation, new).await,
-            Operation::Rollback { paths } => self.roll_back(operation, paths).await,
+            Operation::Rollback {
+                paths,
+                deletes_added,
+            } => self.roll_back(operation, paths, *deletes_added).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Files(step) => self.files_operate(operation, step).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
+            Operation::Shelf(what) => self.shelf_operate(operation, what).await,
+            Operation::Patch(what) => self.patch_operate(operation, what).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::Remote(step) => self.remote_operate(operation, step).await,
             Operation::Sign(key) => self.sign_with(operation, key.as_deref()).await,
@@ -1524,7 +1539,8 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::NotSaved
         | Reason::HeadMoved
         | Reason::GroupsChanged { .. }
-        | Reason::NothingToAmend => "git.failed.other",
+        | Reason::NothingToAmend
+        | Reason::Checks { .. } => "git.failed.other",
     }
 }
 
@@ -1553,9 +1569,11 @@ mod tests {
                 message: String::new(),
                 paths: Vec::new(),
                 untracked: false,
+                keep_index: false,
             }),
             Operation::Rollback {
                 paths: vec!["a".into()],
+                deletes_added: false,
             },
             Operation::Stash(StashOperation::Apply { id: "0".into() }),
             Operation::Stash(StashOperation::Pop { id: "0".into() }),

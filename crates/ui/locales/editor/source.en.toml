@@ -6,6 +6,7 @@ generate = "Generate…"
 go_to_test = "Go to Test"
 reformat_files = "Reformat Files of the Project…"
 optimize_imports_in_files = "Optimize Imports in Files of the Project…"
+prepare_files = "Prepare Files for a Commit"
 implement_members = "Implement Members…"
 override_methods = "Override Methods…"
 reformat_file = "Reformat File…"
@@ -59,6 +60,10 @@ stale = "the file changed meanwhile"
 done = "Files changed: %{changed} of %{total}"
 more = "and %{count} more"
 stop = "Stop"
+
+# The files of a commit, before it is made.
+[editor.source.prepared]
+late = "the files took too long, so the rest was not looked at"
 
 # Go to Test.
 [editor.source.go_to_test]

@@ -179,9 +179,12 @@ fn lines(s: &State) -> Vec<Line> {
     lines
 }
 
-/// The right button over the margin.
-pub(in crate::editor) fn open_menu(s: &mut State, at: PointerPress) {
-    let lines = lines(s);
+/// The right button over the margin; `line`: over the number of a line, which has its breakpoint first (R8).
+pub(crate) fn open_menu(s: &mut State, at: PointerPress, line: Option<usize>) {
+    let mut lines = lines(s);
+    if let Some(line) = line.filter(|_| !lines.is_empty()) {
+        lines.splice(0..0, crate::editor::debugger::margin::lines(s, line));
+    }
     if !lines.is_empty() {
         s.editor.parts.code_view.menu = Some(Menu::new(Place::At(at.x, at.y), lines));
     }

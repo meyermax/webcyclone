@@ -27,7 +27,7 @@ use webcyclone_ui::{
     testing::{WAIT, click, element, element_text, press_keys, settle, type_text},
 };
 
-use crate::kit::{FILE, HEAD, git};
+use crate::git_views::kit::{FILE, HEAD, git};
 
 /// A repository of three commits.
 fn origin() -> Directory {

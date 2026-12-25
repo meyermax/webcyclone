@@ -17,7 +17,9 @@ use webcyclone_ui::{
     testing::{click, element_text, press_keys, settle, type_text},
 };
 
-use crate::kit::{FILE, HEAD, execute, git, has, quit, repository, trusted, wait_for, window};
+use crate::git_views::kit::{
+    FILE, HEAD, execute, git, has, quit, repository, trusted, wait_for, window,
+};
 
 const PATH: &str = "git.path";
 

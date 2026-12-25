@@ -110,6 +110,7 @@ pub mod review;
 pub mod roots;
 pub mod run;
 // The tab Shelf of the window Commit (UI-27, docs/decisions/0153).
+pub mod patch;
 pub mod shelf;
 // The signatures of the commits (G56, docs/decisions/0199).
 pub mod signatures;
@@ -117,9 +118,10 @@ pub mod signatures;
 pub mod smart;
 pub mod stash;
 mod status;
-// How Update Project brings the commits in (G56).
 /// The issues of Jira as tasks with branches (R33, docs/decisions/0206).
 pub mod tasks;
+// How Update Project brings the commits in (G56).
+mod untracked;
 pub mod update;
 pub mod views;
 mod worker;
@@ -334,6 +336,8 @@ fn contributions() -> Vec<Contribution> {
     // The console of the window Git and the tabs of its title (UI-25, docs/decisions/0150).
     contributions.extend(console::contributions());
     contributions.extend(stash::contributions());
+    contributions.extend(shelf::commands::contributions());
+    contributions.extend(patch::contributions());
     contributions.extend(conflicts::contributions());
     // The window with the files in conflict and the merge of a file (G20, G21, docs/decisions/0198).
     contributions.extend(merge::commands::contributions());
@@ -631,7 +635,13 @@ impl Git {
             if wanted.discover {
                 // The grouping of the window Commit kept from the last run (UI-27).
                 self.read_grouping();
+                self.read_show_ignored();
+                self.read_without_hooks();
+                self.read_steps();
+                self.read_previews();
                 self.discover().await;
+                // Each repository has its own (G51).
+                self.read_lists();
                 self.state().discovered = true;
                 // The differences read their sides again: another repository, or the first one.
                 self.changes.everything();
@@ -767,6 +777,8 @@ impl Git {
                 .operation
                 .filter(|operation| commits_all(*operation)),
         );
+        self.read_start(&snapshot).await;
+        self.read_message_of_git().await;
         // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
         // commit is the one Amend replaces (UI-27).
         self.log.repository_changed();
@@ -802,10 +814,17 @@ impl Git {
         };
         let read = self
             .read
-            .run(move |_| commit::last_commit(&opened.repository.to_thread_local(), &commit))
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let last = commit::last_commit(&repository, &commit)?;
+                // A commit whose files cannot be read is amended whole.
+                let files = commit::amended::files_of(&repository, &commit).unwrap_or_default();
+                Ok::<_, repository::ReadError>((last, files))
+            })
             .await;
-        if let Ok(Ok(last)) = read {
+        if let Ok(Ok((last, files))) = read {
             self.commit.set_last_commit(Some(last));
+            self.commit.set_last_files(files);
         }
     }
 
@@ -858,15 +877,26 @@ impl Git {
                 }
             }
         };
+        // The window works with another repository since: the next round is about that one (G51).
+        let is_current = {
+            let state = self.state();
+            let now = state.repository.as_ref();
+            now.is_some_and(|now| Arc::ptr_eq(now, &current))
+        };
+        if !is_current {
+            return;
+        }
         let (mut files, mut changes) = (Vec::new(), Vec::new());
+        let mut outside = commit::Outside::default();
         let inner = statuses
             .iter()
             .map(|(opened, _)| opened.location.inside.clone());
         let inner: Vec<String> = inner.filter(|inside| !inside.is_empty()).collect();
-        for (opened, statuses) in statuses {
-            for directory in &statuses.split {
-                let around = self.around(directory, &inner).await.into_iter();
-                files.extend(around.map(|path| FileStatus {
+        for (opened, mut statuses) in statuses {
+            for directory in std::mem::take(&mut statuses.split) {
+                let around = self.around(&directory, &inner).await;
+                statuses.outside.ignored.extend(around.iter().cloned());
+                files.extend(around.into_iter().map(|path| FileStatus {
                     path,
                     state: FileState::Ignored,
                 }));
@@ -874,14 +904,17 @@ impl Git {
             let statuses = self.names_of_the_disk(statuses).await;
             files.extend(statuses.files);
             if Arc::ptr_eq(&opened, &current) {
-                changes = statuses.changes;
+                (changes, outside) = (statuses.changes, statuses.outside);
             }
         }
         files.sort_by(|one, other| one.path.cmp(&other.path));
         self.set_statuses(files);
         self.look_at_the_files(&changes);
         // The same walk for the window Commit (step 6).
-        self.commit.set_changes(changes);
+        self.commit.set_outside(outside);
+        if self.commit.set_changes(changes) {
+            self.keep_lists();
+        }
         if let Some(paths) = self.commit.wish_come_true() {
             self.nothing_to_commit(&paths);
         }
@@ -896,6 +929,14 @@ impl Git {
         }
         for change in &mut statuses.changes {
             change.in_project = disk.name(&change.in_project).await;
+        }
+        let outside = &mut statuses.outside;
+        for path in outside
+            .ignored
+            .iter_mut()
+            .chain(&mut outside.new_directories)
+        {
+            *path = disk.name(path).await;
         }
         statuses
     }
@@ -1275,17 +1316,19 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4). Push,
-        // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24). Of the log
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
+        // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
+        // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40);
+        // Rename of the shelf (G41); Set Active, Edit and Move of the changelists (G37); Push, the
+        // name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24);
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19). Of the log
         // on two kinds of systems too: the field of the filters (G44), Compare Versions (G10), Edit Commit Message with two
-        // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15).
-        // The search, Refresh and the mark of a viewed file of the merge requests on two kinds of systems (G27, G28).
-        // Open Task and Switch Task (R33).
-        // Compare Files and the paste into a blank difference on two kinds of systems (U19). The list of the branches on
-        // macOS too (G1).
-        // The list of a difference (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of
-        // systems (G21).
-        assert_eq!(bound, 127);
+        // keys (G11), Start Rebasing and the two places of a commit in its plan (G12), Show All Affected Files (G15). The
+        // list of the branches on macOS too (G1). The search, Refresh and the mark of a viewed file of the merge requests
+        // on two kinds of systems (G27, G28). Open Task and Switch Task (R33). The list of a difference
+        // (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of systems (G21). Rename
+        // with two keys and Copy Name of a branch on two kinds of systems (G32).
+        assert_eq!(bound, 151);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

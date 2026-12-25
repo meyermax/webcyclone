@@ -430,6 +430,17 @@ fn g25_gt166_the_protected_branches() {
         ),
         "{told:?}"
     );
+    // No other way to amend it leads around that (G38).
+    let last = fixture.git(&work, &["rev-parse", "HEAD"]);
+    for (command, arguments) in [
+        ("git.edit-last-message", Vec::new()),
+        ("git.amend-this", vec![Argument::new("commit", last)]),
+    ] {
+        running.command(command, arguments).unwrap();
+        assert!(!running.git.commit().lock().amend, "{command}");
+        let told = running.the_told();
+        assert!(told.starts_with("git.amend-protected: "), "{told}");
+    }
     protect("another");
     assert_eq!(amend(), (true, vec![]));
     // The commit before the last one of a protected branch is on it too.

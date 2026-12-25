@@ -783,3 +783,40 @@ fn g51_gt180_a_submodule_follows_the_repository_around_it() {
         (second, "mine".to_owned())
     );
 }
+
+/// G51, G37: each repository has changelists of its own; they are as they were when the window works with it again.
+#[test]
+fn g51_g37_each_repository_has_its_changelists() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    write(&root.join("a.txt"), "changed\n");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_in(&fixture, &root, Start::default());
+    eventually(|| to_commit(&running) == ["a.txt"]);
+    // The names of the lists, and the files of the second one.
+    let lists = || {
+        let state = running.git.commit().lock();
+        let names = state.lists.all().iter().map(|list| list.name.clone());
+        let names: Vec<String> = names.collect();
+        let tree = state.tree.clone().unwrap();
+        let second = tree.changes_under("section:list:1").into_iter();
+        let second: Vec<String> = second.map(|change| change.in_project.clone()).collect();
+        (names, second)
+    };
+    let later = [("text", "Later"), ("paths", "a.txt")];
+    let later = later.map(|(name, value)| Argument::new(name, value));
+    let created = running.command("git.create-changelist", later.into());
+    created.unwrap();
+    let of_the_shop = (
+        vec![String::new(), "Later".to_owned()],
+        vec!["a.txt".to_owned()],
+    );
+    assert_eq!(lists(), of_the_shop);
+    work_with(&running, "ui");
+    eventually(|| to_commit(&running) == ["a.txt"]);
+    assert_eq!(lists(), (vec![String::new()], Vec::new()));
+    work_with(&running, "");
+    eventually(|| to_commit(&running) == ["a.txt"]);
+    assert_eq!(lists(), of_the_shop);
+}
