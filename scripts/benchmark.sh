@@ -110,7 +110,7 @@ done
 # The number of the terminal (station R5, docs/decisions/0160): a program writes ten thousand lines at once, the time
 # until the frame that shows the last of them and the slowest frame on the way, by a headless test of the view in
 # release; the limits (1 s, 16.7 ms) are the test's.
-if terminal=$(cargo test --release --locked -p webcyclone-app --test terminal ar4_ru7_ten_thousand_lines_reach_the_frame \
+if terminal=$(cargo test --release --locked -p webcyclone-app --test window ar4_ru7_ten_thousand_lines_reach_the_frame \
     -- --nocapture 2>&1); then
     echo "$terminal" | sed -n 's/^r5: \(.*\)/ok      r5 terminal: \1/p'
 else
@@ -120,7 +120,7 @@ else
 fi
 # The number of the agents (station S4, docs/decisions/0165): the frame in which an agent's `window.elements` reads the
 # elements of a full window, by a headless test in release; the limit (8.3 ms, half a frame at 60 fps) is the test's.
-if agents=$(cargo test --release --locked -p webcyclone-app --test agents \
+if agents=$(cargo test --release --locked -p webcyclone-app --test window \
     ar4_rs4_reading_a_full_window_takes_a_part_of_a_frame -- --nocapture 2>&1); then
     echo "$agents" | sed -n 's/^s4: \(.*\)/ok      s4 agents: \1/p'
 else

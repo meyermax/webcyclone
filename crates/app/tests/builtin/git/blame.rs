@@ -309,6 +309,32 @@ fn g47_gt130_gt132_a_commit_that_only_formats_is_looked_behind() {
     assert!(running.the_told().starts_with("git.no-hidden-revisions:"));
 }
 
+/// GT-128: from a line of the column to what its commit did to the file, also under its old name; words that are no id of a
+/// commit do nothing.
+#[test]
+fn g16_gt128_the_difference_of_a_commit() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("from-the-column");
+    let text = "export const shop = 'open';\nexport const cart = 'empty';\n";
+    commit_as(&fixture, &root, "Anna", "old.js", text, "Written");
+    let written = fixture.git(&root, &["rev-parse", "HEAD"]);
+    fixture.git(&root, &["mv", "old.js", "a.js"]);
+    fixture.git(&root, &["commit", "-q", "-m", "Renamed"]);
+    let running = start_in(&fixture, &root, Start::default());
+    let done = |revision: &str| {
+        running.host.take_log();
+        let args = vec![
+            Argument::new("path", "a.js"),
+            Argument::new("revision", revision),
+        ];
+        running.command("git.show-diff-of-revision", args).unwrap();
+        running.host.take_log()
+    };
+    let expected = format!("open-view git.diff {written}^ {written} old.js with focus");
+    assert_eq!(done(&written), [expected]);
+    assert!(done("--all").is_empty());
+}
+
 /// GT-123: the commits that changed the selected lines, the newest first, with what each did to them; a commit that changed
 /// other lines is not among them.
 #[test]

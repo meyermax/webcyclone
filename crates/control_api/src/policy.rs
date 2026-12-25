@@ -996,6 +996,16 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "git.checkout-revision-named with `text`: a tag, a branch or a hash",
     ),
+    asks(
+        "git.force-checkout",
+        "asks the person to confirm that the changes of files are thrown away",
+        "git.smart-checkout, which keeps the changes",
+    ),
+    asks(
+        "git.show-files-in-the-way",
+        CHOOSE,
+        "git.smart-checkout, which keeps the changes; `git status` in a terminal names the files",
+    ),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",

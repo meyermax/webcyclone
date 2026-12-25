@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::control_actions::{call, settle_until, start, write};
+use crate::agents::control_actions::{call, settle_until, start, write};
 
 fn repository() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -40,7 +40,7 @@ fn plugin(config: &Path, id: &str, permissions: &str) {
     );
 }
 
-fn registered(id: &'static str) -> impl Fn(&crate::support::Running) -> bool {
+fn registered(id: &'static str) -> impl Fn(&crate::agents::support::Running) -> bool {
     move |running| running.app.registry.plugin(id).is_some()
 }
 

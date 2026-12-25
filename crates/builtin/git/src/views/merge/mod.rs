@@ -22,22 +22,24 @@ use super::{parts::Given, shared::Shared};
 use crate::{
     diff::Problem,
     merge::{
-        MergeSource, Settings, Side, Versions,
+        MergeSource, Settings, Side, SideCommits, Versions,
         chunks::Kind,
         commands::{
             APPLY, CANCEL, COMPARE, COMPARES, EDIT, MERGE_VIEW, NEXT, PREVIOUS, REDO,
-            RESOLVE_SIMPLE, TAKE_CHANGES, TAKE_THEIRS, TAKE_YOURS, UNDO, USE_THEIRS, USE_YOURS,
-            WHOLE_THEIRS, WHOLE_YOURS,
+            RESOLVE_SIMPLE, SHOW_DETAILS, TAKE_CHANGES, TAKE_THEIRS, TAKE_YOURS, UNDO, USE_THEIRS,
+            USE_YOURS, WHOLE_THEIRS, WHOLE_YOURS,
         },
         model::{Merge, Waiting},
     },
 };
 
+mod details;
 mod draw;
 pub mod rows;
 #[cfg(test)]
 pub(in crate::views) mod tests;
 
+pub use details::{commit_key, link_key};
 pub use draw::{BODY, FIELD, ROOT, leave_key, row_key, take_key};
 use rows::Rows;
 
@@ -53,6 +55,7 @@ type Kinds = [CodeKinds; 3];
 struct Data {
     read: Option<Result<Versions, Problem>>,
     kinds: Option<Kinds>,
+    commits: Option<SideCommits>,
 }
 
 enum Shown {
@@ -71,6 +74,9 @@ struct Inner {
     shown: Shown,
     rows: Rc<Rows>,
     kinds: Rc<Kinds>,
+    /// The commits of both sides, and whether they are shown.
+    commits: SideCommits,
+    has_details: bool,
     /// The chunk the person went to last.
     current: Option<usize>,
     /// The chunk whose result is written by hand, and the text of the field.
@@ -119,6 +125,8 @@ impl MergeView {
             shown: Shown::Loading,
             rows: Rc::default(),
             kinds: Rc::default(),
+            commits: SideCommits::default(),
+            has_details: false,
             current: None,
             written: None,
             note: None,
@@ -138,6 +146,7 @@ impl MergeView {
             shared: Shared::new(Data {
                 read: None,
                 kinds: None,
+                commits: None,
             }),
             inner: RefCell::new(inner),
             line: Cell::new(0.),
@@ -372,9 +381,9 @@ impl Core {
         if generation == self.inner.borrow().seen {
             return false;
         }
-        let (read, kinds) = {
+        let (read, kinds, commits) = {
             let mut data = self.shared.data();
-            (data.read.take(), data.kinds.take())
+            (data.read.take(), data.kinds.take(), data.commits.take())
         };
         let mut inner = self.inner.borrow_mut();
         inner.seen = generation;
@@ -395,6 +404,9 @@ impl Core {
             inner.kinds = Rc::new(kinds);
             inner.version += 1;
         }
+        if let Some(commits) = commits {
+            inner.commits = commits;
+        }
         true
     }
 
@@ -410,6 +422,7 @@ impl Core {
         }
         (inner.current, inner.written, inner.has_words) = (None, None, false);
         inner.kinds = Rc::default();
+        inner.commits = SideCommits::default();
         inner.shown = Shown::Merge(Box::new(Of { versions, merge }));
         inner.lay_out();
         // To the first conflict.
@@ -470,6 +483,10 @@ impl NativeView for MergeView {
             UNDO => core.decide(Merge::undo),
             REDO => core.decide(Merge::redo),
             COMPARE => core.open_compares(),
+            SHOW_DETAILS => {
+                let has_details = &mut core.inner.borrow_mut().has_details;
+                *has_details = !*has_details;
+            }
             APPLY => core.apply(),
             CANCEL => {
                 core.inner.borrow_mut().has_words = false;
@@ -502,13 +519,19 @@ impl NativeView for MergeView {
                     };
                     let versions = read.as_ref().ok().cloned();
                     shared.change(|data| data.read = Some(read));
-                    // The colors come after the texts.
-                    if let (Some(colors), Some(versions)) = (colors, versions)
+                    // The colors and the commits come after the texts.
+                    if let Some(versions) = versions
                         && known.as_ref() != Some(&versions)
                     {
-                        let texts = [&versions.base, &versions.yours, &versions.theirs];
-                        let kinds = texts.map(|text| (colors.kinds)(&versions.language, text));
-                        shared.change(|data| data.kinds = Some(kinds));
+                        if let Some(colors) = colors {
+                            let texts = [&versions.base, &versions.yours, &versions.theirs];
+                            let kinds = texts.map(|text| (colors.kinds)(&versions.language, text));
+                            shared.change(|data| data.kinds = Some(kinds));
+                        }
+                        let Some(commits) = shared.wait_while(source.commits(&versions)) else {
+                            return;
+                        };
+                        shared.change(|data| data.commits = Some(commits));
                         known = Some(versions);
                     }
                     if shared.wait_while(watch.after(seen)).is_none() {

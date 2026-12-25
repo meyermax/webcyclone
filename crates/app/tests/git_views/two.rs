@@ -19,7 +19,7 @@ use webcyclone_ui::{
     testing::{click, element, type_text},
 };
 
-use crate::kit::{FILE, HEAD, execute, git, words};
+use crate::git_views::kit::{FILE, HEAD, execute, git, words};
 
 /// A repository whose HEAD has [`FILE`], and the file on the disk with `change` made in it.
 fn repository(name: &str, change: (&str, &str)) -> Directory {

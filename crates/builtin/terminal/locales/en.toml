@@ -80,6 +80,7 @@ match_of = "%{number}/%{count}"
 [window]
 paused = "The output is paused. Type anything, or choose Resume Terminal Output, to go on."
 go_on = "Resume Terminal Output"
+asks_for_you = "%{tab} in the terminal asks for you"
 nothing_to_analyze = "There is no text on the clipboard. Copy a stack trace first."
 divider = "Divider between terminals"
 tabs = "Terminal tabs"

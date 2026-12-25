@@ -17,13 +17,13 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::{Agent, Call, Cancel, Face, Run, policy::CLOSED};
 use webcyclone_core::{Paths, api::errors::ApiError};
 
-use crate::{
+use crate::agents::{
     support::{FILE, Profile, Running},
     waiting,
 };
 
 /// The engine and the converter compiled once for the tests of a run.
-pub(crate) use crate::support::cache;
+pub(crate) use crate::agents::support::cache;
 
 /// An application with the repository of the configuration made, as when the server of the control API starts;
 /// `before` writes into the directory of the settings first.

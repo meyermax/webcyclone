@@ -9,7 +9,7 @@ use super::*;
 use crate::{
     diff::Changes,
     merge::{
-        Conflicts,
+        Conflicts, SideCommit,
         commands::{COMPARES, IN_THE_CHUNKS},
     },
     views::testing::{
@@ -28,6 +28,7 @@ pub(in crate::views) struct FakeMerges {
     pub(in crate::views) changes: Arc<Changes>,
     pub(in crate::views) conflicts: Mutex<Result<Conflicts, Problem>>,
     pub(in crate::views) versions: Mutex<Result<Versions, Problem>>,
+    pub(in crate::views) commits: Mutex<SideCommits>,
     pub(in crate::views) settings: Mutex<Settings>,
     pub(in crate::views) log: Mutex<Vec<String>>,
 }
@@ -38,6 +39,7 @@ impl FakeMerges {
             changes: Changes::new(),
             conflicts: Mutex::new(Ok(Conflicts::default())),
             versions: Mutex::new(Err(Problem::UnknownRevision)),
+            commits: Mutex::default(),
             settings: Mutex::default(),
             log: Mutex::default(),
         })
@@ -60,6 +62,14 @@ impl MergeSource for FakeMerges {
 
     fn versions(&self, _: &str) -> BoxFuture<'static, Result<Versions, Problem>> {
         Box::pin(std::future::ready(self.versions.lock().unwrap().clone()))
+    }
+
+    fn commits(&self, _: &Versions) -> BoxFuture<'static, SideCommits> {
+        Box::pin(std::future::ready(self.commits.lock().unwrap().clone()))
+    }
+
+    fn show(&self, revision: &str) -> Result<(), ApiError> {
+        self.say(format!("show {revision}"))
     }
 
     fn changes(&self) -> &Arc<Changes> {
@@ -345,6 +355,52 @@ fn g21_gt153_the_texts_are_compared_by_pairs() {
             format!("compare Before both: {PATH} with Theirs: {PATH}"),
         ]
     );
+}
+
+/// GT-153: Show Details has the commits of each side with their whole messages, one press shows a commit in the log; a side
+/// without commits has no link, and without commits there is nothing to show.
+#[test]
+fn g21_gt153_the_commits_of_both_sides() {
+    let source = FakeMerges::new();
+    let of = versions(BASE, YOURS, THEIRS);
+    let (mut rt, _) = open(&source, of.clone());
+    crate::views::testing::a_while(&mut rt);
+    assert!(found(&rt, &link_key(Side::Yours)).is_none());
+    run(&mut rt, SHOW_DETAILS);
+    assert!(found(&rt, details::PANEL).is_none());
+
+    let commit = |revision: &str, author: &str, message: &str| SideCommit {
+        revision: revision.into(),
+        author: author.into(),
+        time: 0,
+        message: message.into(),
+    };
+    let theirs = vec![
+        commit("bbbb22223333", "Boris", "Second\n\nWhy it is so."),
+        commit("cccc22223333", "Clara", "First"),
+    ];
+    *source.commits.lock().unwrap() = [Vec::new(), theirs];
+    let (mut rt, host) = open(&source, of);
+    let theirs = link_key(Side::Theirs);
+    wait_until(&mut rt, "the link", |rt| found(rt, &theirs).is_some());
+    assert!(found(&rt, &link_key(Side::Yours)).is_none());
+    assert_eq!(label(&rt, &theirs).as_deref(), Some("Show Details"));
+    assert!(found(&rt, details::PANEL).is_none());
+    click(&mut rt, &theirs);
+    assert_eq!(host.take_ran(), [SHOW_DETAILS]);
+    run(&mut rt, SHOW_DETAILS);
+    assert_eq!(label(&rt, &theirs).as_deref(), Some("Hide Details"));
+    let row = element(&rt, &commit_key(Side::Theirs, "bbbb22223333"));
+    let words = crate::views::testing::words_of(&rt, &row);
+    assert!(words[0].starts_with("bbbb2222  Boris, "), "{words:?}");
+    assert_eq!(words[1], "Second\n\nWhy it is so.");
+    let second = commit_key(Side::Theirs, "cccc22223333");
+    assert!(element(&rt, &second).rect[1] >= row.rect[1] + row.rect[3]);
+    source.take_log();
+    click(&mut rt, &second);
+    assert_eq!(source.take_log(), ["show cccc22223333"]);
+    run(&mut rt, SHOW_DETAILS);
+    assert!(found(&rt, details::PANEL).is_none());
 }
 
 /// GT-151: a change of the repository that leaves the file as it was keeps what was decided; another version begins anew.
