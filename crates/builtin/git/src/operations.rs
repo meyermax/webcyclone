@@ -120,6 +120,8 @@ pub enum Operation {
     },
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
+    /// What is done with files from their menus (G4, `crate::files`).
+    Files(crate::files::Step),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
     Conflict(crate::conflicts::Step),
@@ -178,6 +180,8 @@ impl Operation {
             | Self::Pull
             | Self::UpdateAndPush(_)
             | Self::Rollback { .. }
+            // Git takes what the disk has.
+            | Self::Files(_)
             | Self::Conflict(_) => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
@@ -223,6 +227,7 @@ impl Operation {
             Self::ForcePush(force) => with_branch("progress.force-push", &force.order.branch),
             Self::Rollback { .. } => Message::new("progress.rollback"),
             Self::Commit(_) => Message::new("progress.commit"),
+            Self::Files(step) => step.message(),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
@@ -776,6 +781,7 @@ impl Git {
             Operation::CreateReview(new) => self.create_the_review(operation, new).await,
             Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
+            Operation::Files(step) => self.files_operate(operation, step).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::RepairIndex => self.repair_index(operation).await,
@@ -785,7 +791,7 @@ impl Git {
     /// The name of a branch (`refs/heads/a`, `refs/remotes/origin/a`) to give `git`: the short one, which
     /// `git` puts into the message of a merge, when it names this branch; else the full one — a tag or another
     /// reference of the short name comes first for `git` (review A, finding 16).
-    async fn name_for_git(&self, full: &str) -> String {
+    pub(crate) async fn name_for_git(&self, full: &str) -> String {
         let short_name = short(full).to_owned();
         let Some(opened) = self.state().repository.clone() else {
             return full.to_owned();

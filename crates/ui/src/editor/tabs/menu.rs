@@ -27,7 +27,10 @@ use crate::{
         closing::{close_together, together},
         files::REVEAL_FILE,
         history,
-        menu::open_in::{self, NEW_TERMINAL},
+        menu::{
+            git,
+            open_in::{self, NEW_TERMINAL},
+        },
         parts::tabs as part,
         plugin,
         splits::commands as splits,
@@ -66,6 +69,8 @@ pub enum Act {
     OpenInTerminal,
     /// A command of [`open_in`], about the file of the tab (U35).
     OpenIn(&'static str),
+    /// A command of Git ▸ about the file of the tab (G4, docs/decisions/0196): the plugin says which there are.
+    Git(&'static str),
     /// Of the list of the tabs out of sight: the tab comes to the front.
     Show(u64),
 }
@@ -114,7 +119,7 @@ const GROUPS: [&[Act]; 7] = [
 ];
 
 /// The submenus, by the names of the items.
-static THEMES: [Theme; 2] = [
+static THEMES: [Theme; 3] = [
     Theme {
         name: "copy-path",
         commands: &["copy-path", "copy-relative-path"],
@@ -130,6 +135,10 @@ static THEMES: [Theme; 2] = [
             open_in::HOSTING,
         ],
     },
+    Theme {
+        name: git::NAME,
+        commands: &git::COMMANDS,
+    },
 ];
 
 /// What the line of a submenu says.
@@ -137,6 +146,7 @@ fn title_of(theme: &Theme) -> String {
     let title = match theme.name {
         "copy-path" => t!("menus.themes.copy_path"),
         "open-in" => t!("menus.themes.open_in"),
+        git::NAME => t!("menus.themes.git"),
         name => name.into(),
     };
     title.into_owned()
@@ -186,7 +196,8 @@ impl Act {
     /// The item of the menu with this name. Pin Tab and Unpin Tab share one and do the same.
     fn named(name: &str) -> Option<Self> {
         let mut acts = GROUPS.iter().copied().flatten().copied();
-        acts.find(|act| act.names().0 == name)
+        let act = acts.find(|act| act.names().0 == name);
+        act.or_else(|| git::command(name).map(Self::Git))
     }
 
     /// The key of its element after `tab-menu-`, and the command whose keys it shows.
@@ -211,7 +222,7 @@ impl Act {
             Self::RenameFile => ("rename", None),
             Self::RevealInFinder => ("reveal", None),
             Self::OpenInTerminal => ("terminal", None),
-            Self::OpenIn(command) => (command, Some(command)),
+            Self::OpenIn(command) | Self::Git(command) => (command, Some(command)),
             Self::Show(_) => ("show", None),
         }
     }
@@ -248,8 +259,8 @@ impl Act {
             Self::OpenIn(open_in::BROWSER) => t!("editor.menu.commands.open_in_browser"),
             Self::OpenIn(open_in::FILE_PATH) => t!("editor.menu.commands.open_file_path"),
             Self::OpenIn(_) => t!("editor.menu.commands.open_on_hosting"),
-            // Its title is the name of the tab.
-            Self::Show(_) => t!("editor.tab.commands.show_hidden"),
+            // Its title is the name of the tab, the ones of Git ▸ are the plugin's.
+            Self::Show(_) | Self::Git(_) => t!("editor.tab.commands.show_hidden"),
         };
         title.into_owned()
     }
@@ -286,7 +297,7 @@ impl Act {
             Self::OpenIn(command) => {
                 file.is_some_and(|tab| open_in::is_shown(s, command, &tab.name))
             }
-            Self::Show(_) => false,
+            Self::Show(_) | Self::Git(_) => false,
         }
     }
 
@@ -355,6 +366,9 @@ fn lines(s: &State, id: u64) -> Vec<Line> {
             group,
             item: act.item(s, id),
         }));
+    }
+    if let Some(tab) = s.editor.tab(id) {
+        added.extend(git::of_a_tab(s, tab, GROUPS.len() as i32));
     }
     arranged(added, &THEMES, title_of)
 }
@@ -460,7 +474,11 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
             }
         }
         Act::Show(tab) => bring_to_front(&mut s.editor, tab),
-        Act::RenameFile | Act::RevealInFinder | Act::OpenInTerminal | Act::OpenIn(_) => {}
+        Act::RenameFile
+        | Act::RevealInFinder
+        | Act::OpenInTerminal
+        | Act::OpenIn(_)
+        | Act::Git(_) => {}
     }
     // A tab that came to the front or that is asked about has the focus already.
     if s.editor.front == front && s.editor.closing.is_none() {
@@ -472,6 +490,7 @@ pub fn choose(s: &mut State, act: Act, tx: &mut Tx) {
         Act::RenameFile => (RENAME, Argument::new("element", name.clone())),
         Act::RevealInFinder => (REVEAL_FILE, Argument::new(plugin::PATH, name.clone())),
         Act::OpenInTerminal => (NEW_TERMINAL, Argument::new("directory", directory)),
+        Act::Git(command) => return git::run(s, command, name),
         Act::OpenIn(command) => {
             let args = [Argument::new(plugin::PATH, name.clone())];
             if let Some(Err(error)) = open_in::run(s, command, &args, tx)
