@@ -183,7 +183,7 @@ fn n4_nv21_the_code_of_an_item_goes_with_the_list() {
 
     // Escape closes the code first and leaves the list, which the next one closes.
     let (_project, mut rt, _language) = listed();
-    let all: Vec<String> = labels(&rt).iter().map(ToString::to_string).collect();
+    let all = labels(&rt);
     press_keys(&mut rt, "alt-space");
     answered(&mut rt);
     shows(&mut rt, "src/c.ts");
