@@ -85,10 +85,7 @@ impl<'a> Described<'a> {
         let mut value = self.tree.root();
         for step in self.tree.path(id) {
             value = value.and_then(|value| self.child(value, &step));
-            let next = now.into_iter().flat_map(|at| match &step {
-                Step::Key(key) => self.of_key(at, key),
-                Step::Item(number) => self.of_item(at, *number).into_iter().collect(),
-            });
+            let next = now.into_iter().flat_map(|at| self.of_step(at, &step));
             let next: Vec<At<'a>> = next.collect();
             now = next
                 .into_iter()
@@ -96,6 +93,14 @@ impl<'a> Described<'a> {
                 .collect();
         }
         now
+    }
+
+    /// The schemas of a value right in the one that `at` is for.
+    fn of_step(&self, at: At<'a>, step: &Step) -> Vec<At<'a>> {
+        match step {
+            Step::Key(key) => self.of_key(at, key),
+            Step::Item(number) => self.of_item(at, *number).into_iter().collect(),
+        }
     }
 
     fn child(&self, id: Id, step: &Step) -> Option<Id> {
@@ -183,9 +188,24 @@ impl<'a> Described<'a> {
 
     /// The values that may stand in the place of a value.
     pub fn values(&self, id: Id) -> Vec<Suggested> {
+        let parent = self.tree.nodes[id].parent;
+        match parent.zip(self.tree.path(id).pop()) {
+            Some((parent, step)) => self.values_in(parent, &step),
+            None => self.values_of(vec![self.root]),
+        }
+    }
+
+    /// The values that may stand in an object or in a list, also where nothing stands yet.
+    pub fn values_in(&self, parent: Id, step: &Step) -> Vec<Suggested> {
+        let around = self.schemas_of(parent).into_iter();
+        let found = around.flat_map(|at| self.of_step(at, step));
+        self.values_of(found.collect())
+    }
+
+    fn values_of(&self, around: Vec<At<'a>>) -> Vec<Suggested> {
         // Whatever is typed there now says nothing of the branches.
         let mut schemas = Vec::new();
-        for at in self.schemas_around(id) {
+        for at in around {
             schemas.extend(self.whole(at, None));
         }
         let mut found: Vec<Suggested> = Vec::new();
@@ -223,21 +243,6 @@ impl<'a> Described<'a> {
             at.list("examples").for_each(|value| add(value.value, None));
         }
         found
-    }
-
-    /// The schemas for the place of a value, without what follows from the value itself.
-    fn schemas_around(&self, id: Id) -> Vec<At<'a>> {
-        let Some(parent) = self.tree.nodes[id].parent else {
-            return vec![self.root];
-        };
-        let path = self.tree.path(id);
-        let around = self.schemas_of(parent).into_iter();
-        let found = around.flat_map(|at| match path.last() {
-            Some(Step::Key(key)) => self.of_key(at, key),
-            Some(Step::Item(number)) => self.of_item(at, *number).into_iter().collect(),
-            None => Vec::new(),
-        });
-        found.collect()
     }
 
     /// What the schema says of a value; `None` when it says nothing in words.

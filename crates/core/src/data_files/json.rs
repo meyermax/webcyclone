@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use super::{DEEPEST, Id, Parsed, Problem, Property, Tree, Value, Wrong, same_keys};
+use super::{
+    DEEPEST, Id, Parsed, Problem, Property, Slot, Step, Tree, Value, Written, Wrong, same_keys,
+};
 
 /// JSON with comments has them, and commas after the last value, as the settings of TypeScript and of the editors do.
 pub fn parse(text: &str, with_comments: bool) -> Parsed {
@@ -34,6 +36,94 @@ pub fn parse(text: &str, with_comments: bool) -> Parsed {
         tree: reader.tree,
         problems: reader.problems,
     }
+}
+
+/// What may be written at a byte of the text; `None`: nothing, such as in a comment or behind a value.
+pub fn slot(text: &str, tree: &Tree, at: usize) -> Option<Slot> {
+    let Some(id) = tree.at(at) else {
+        // A file without a value yet.
+        let is_empty = tree.root().is_none() && text[..at].trim().is_empty();
+        return is_empty.then(|| Slot::Value {
+            parent: None,
+            step: None,
+            written: Written {
+                range: at..at,
+                quoted: None,
+            },
+        });
+    };
+    let nothing = Written {
+        range: at..at,
+        quoted: None,
+    };
+    let before = text[..at].trim_end();
+    match &tree.nodes[id].value {
+        Value::Object(properties) => {
+            let typed = properties.iter().position(|own| own.has_key_at(at));
+            if let Some(typed) = typed {
+                let written = written(text, &properties[typed].key_range, at)?;
+                return Some(Slot::Key {
+                    object: id,
+                    typed: Some(typed),
+                    written,
+                });
+            }
+            if before.ends_with(':') {
+                let mut own = properties.iter().rev();
+                let own = own.find(|property| property.key_range.end < at)?;
+                return Some(Slot::Value {
+                    parent: Some(id),
+                    step: Some(Step::Key(own.key.clone())),
+                    written: nothing,
+                });
+            }
+            let is_free = at > tree.nodes[id].range.start && before.ends_with(['{', ',']);
+            is_free.then_some(Slot::Key {
+                object: id,
+                typed: None,
+                written: nothing,
+            })
+        }
+        Value::Array(items) => {
+            let is_free = at > tree.nodes[id].range.start && before.ends_with(['[', ',']);
+            let number = items
+                .iter()
+                .take_while(|item| tree.nodes[**item].range.end < at);
+            let number = number.count();
+            is_free.then_some(Slot::Value {
+                parent: Some(id),
+                step: Some(Step::Item(number)),
+                written: nothing,
+            })
+        }
+        _ => Some(Slot::Value {
+            parent: tree.nodes[id].parent,
+            step: tree.path(id).pop(),
+            written: written(text, &tree.nodes[id].range, at)?,
+        }),
+    }
+}
+
+/// A word or a string without its quotes; `None`: the byte is outside of the quotes.
+fn written(text: &str, range: &Range<usize>, at: usize) -> Option<Written> {
+    let own = &text[range.clone()];
+    let Some(quote) = own
+        .chars()
+        .next()
+        .filter(|first| matches!(first, '"' | '\''))
+    else {
+        return Some(Written {
+            range: range.clone(),
+            quoted: None,
+        });
+    };
+    let has_end = own.len() > 1 && own.ends_with(quote);
+    let inside = range.start + 1..range.end - usize::from(has_end);
+    let is_inside = inside.start <= at && at <= inside.end;
+    is_inside.then_some(Written {
+        range: inside,
+        quoted: Some(has_end),
+    })
 }
 
 struct Reader<'a> {
@@ -618,6 +708,46 @@ mod tests {
         let of_a = tree.get(0, "a").unwrap();
         assert!(tree.get(of_a, "b").is_some() && tree.get(of_a, "d").is_none());
         assert_eq!(tree.at(text.len() + 1), None);
+    }
+
+    /// The places where something may be written, `|` is the caret.
+    #[test]
+    fn l3_lg062_what_may_be_written_at_a_place() {
+        let slot_of = |marked: &str| {
+            let at = marked.find('|').unwrap();
+            let text = marked.replacen('|', "", 1);
+            let found = slot(&text, &parse(&text, true).tree, at)?;
+            let (what, written) = match found {
+                Slot::Key { typed, written, .. } => (format!("key {typed:?}"), written),
+                Slot::Value { step, written, .. } => (format!("value {step:?}"), written),
+            };
+            let own = text[written.range].to_owned();
+            Some(format!("{what} {own:?} {:?}", written.quoted))
+        };
+        for (text, expected) in [
+            ("|", Some("value None \"\" None")),
+            ("{|}", Some("key None \"\" None")),
+            ("{\"a\": 1, |}", Some("key None \"\" None")),
+            ("{\"a\": 1 |}", None),
+            ("{\"na|m\"}", Some("key Some(0) \"nam\" Some(true)")),
+            ("{\"na|", Some("key Some(0) \"na\" Some(false)")),
+            ("{\"b\": 1, na|}", Some("key Some(1) \"na\" None")),
+            ("{|\"a\": 1}", None),
+            ("{\"a\": |}", Some("value Some(Key(\"a\")) \"\" None")),
+            ("{\"a\":|\n}", Some("value Some(Key(\"a\")) \"\" None")),
+            ("{\"a\": tr|}", Some("value Some(Key(\"a\")) \"tr\" None")),
+            (
+                "{\"a\": \"b|\"}",
+                Some("value Some(Key(\"a\")) \"b\" Some(true)"),
+            ),
+            ("[|]", Some("value Some(Item(0)) \"\" None")),
+            ("[1, |]", Some("value Some(Item(1)) \"\" None")),
+            ("[1, \"|\"]", Some("value Some(Item(1)) \"\" Some(true)")),
+            ("|{}", None),
+            ("{}|", None),
+        ] {
+            assert_eq!(slot_of(text).as_deref(), expected, "{text}");
+        }
     }
 
     /// A text of many brackets does not end the program, and a long one is read in no time that a person sees.

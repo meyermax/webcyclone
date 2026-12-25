@@ -3,6 +3,7 @@
 //! the path of a key, the schemas — is about the tree and does not know which of the two it is.
 
 pub mod json;
+pub mod known;
 pub mod schema;
 
 use std::ops::Range;
@@ -50,11 +51,43 @@ pub struct Property {
     pub value: Id,
 }
 
+impl Property {
+    /// Whether a byte is on the key or right behind it.
+    pub fn has_key_at(&self, at: usize) -> bool {
+        self.key_range.start <= at && at <= self.key_range.end
+    }
+}
+
 /// A step from a value to one in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Key(String),
     Item(usize),
+}
+
+/// A place of a file where something may be written, with the text that stands there already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// A key of an object: `typed` is the number of the one that is there.
+    Key {
+        object: Id,
+        typed: Option<usize>,
+        written: Written,
+    },
+    /// A value of a key or an item of a list.
+    Value {
+        parent: Option<Id>,
+        step: Option<Step>,
+        written: Written,
+    },
+}
+
+/// The text of a slot without its quotes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    pub range: Range<usize>,
+    /// It is in quotes, and whether it has the second one.
+    pub quoted: Option<bool>,
 }
 
 /// Something wrong at a place of the text.
@@ -136,6 +169,10 @@ impl Tree {
         loop {
             let inside = match &self.nodes[id].value {
                 Value::Object(properties) => {
+                    // A value that is not there yet stands right behind its key.
+                    if properties.iter().any(|property| property.has_key_at(at)) {
+                        return Some(id);
+                    }
                     let mut values = properties.iter().map(|property| property.value);
                     values.find(|value| is_in(*value))
                 }
@@ -152,9 +189,8 @@ impl Tree {
     /// The property whose key a byte is on.
     pub fn key_at(&self, at: usize) -> Option<(Id, &Property)> {
         let id = self.at(at)?;
-        let on =
-            |property: &&Property| property.key_range.start <= at && at <= property.key_range.end;
-        Some((id, self.object(id)?.iter().find(on)?))
+        let mut properties = self.object(id)?.iter();
+        Some((id, properties.find(|property| property.has_key_at(at))?))
     }
 
     /// The way from the root to a value.

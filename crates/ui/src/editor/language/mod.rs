@@ -1091,6 +1091,7 @@ pub(super) fn heard(editor: &mut Editor, id: u64, said: Said) -> bool {
                 _ => Shown::of(String::new(), version, word_start, Vec::new()),
             };
             list.is_asked = is_asked;
+            list.caret = Some(here.caret);
             // The rest of a list that came in parts: the person is in it still.
             let last = language.list.as_ref();
             list.is_moved = last.is_some_and(|last| last.start == list.start && last.is_moved);

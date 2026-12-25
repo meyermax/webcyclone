@@ -25,6 +25,9 @@ pub(crate) struct Shown {
     /// The version of the document the items are for: their ranges belong to it.
     pub version: u32,
     pub items: Vec<Item>,
+    /// Where the caret was then: what an item takes behind it, such as the second quote of a key of JSON, is behind the
+    /// caret still when the person has typed on.
+    pub caret: Option<usize>,
     pub incomplete: bool,
     /// Only the templates of the program and of the person: the list of their commands (E48).
     pub is_of_templates: bool,
@@ -124,6 +127,7 @@ impl Shown {
             start,
             version,
             items,
+            caret: None,
             incomplete: false,
             is_of_templates: false,
             is_of_a_type: false,
@@ -253,7 +257,15 @@ impl Shown {
         };
         let range = match own {
             Some(range) if version == self.version => range,
-            Some(range) => range.start..if replace { word_end } else { caret },
+            Some(range) => {
+                let behind = self.caret.map_or(0, |then| range.end.saturating_sub(then));
+                let taken = if replace && behind == 0 {
+                    word_end
+                } else {
+                    caret + behind
+                };
+                range.start..taken
+            }
             None => self.start..if replace { word_end } else { caret },
         };
         Some((range, new_text))
@@ -515,6 +527,10 @@ mod tests {
         // Typed on: the item's start, the caret and the word of the text now.
         assert_eq!(shown.edit(8, 4, 6, false), Some((0..4, "greeting".into())));
         assert_eq!(shown.edit(8, 4, 6, true), Some((0..6, "greeting".into())));
+        // What it takes behind the caret goes with the caret: here the answer was for `gr|eet`.
+        shown.caret = Some(2);
+        assert_eq!(shown.edit(8, 4, 6, false), Some((0..5, "greeting".into())));
+        assert_eq!(shown.edit(8, 4, 6, true), Some((0..7, "greeting".into())));
     }
 
     #[test]
