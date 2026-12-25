@@ -97,6 +97,8 @@ pub const IGNORE_DIFFERENCES: &str = "git.diff-ignore-differences";
 pub const SHOW_OPTIONS: &str = "git.diff-options";
 /// Split Chunks into Smaller Parts (G5).
 pub const BY_LINES: &str = "git.diff-by-lines";
+/// Begins a conversation of a merge request under the current difference (G29, docs/decisions/0200).
+pub const COMMENT_LINE: &str = "git.review-comment-line";
 /// The key a tab of a commit puts into its key context.
 pub const OF_A_COMMIT: &str = "git-diff-of-commit";
 /// The keys a tab of a difference opened from a list puts into its key context while there is a file before, or
@@ -250,6 +252,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         )
         .into(),
         command(SHOW_OPTIONS, "commands.diff-options", Some(IN_A_DIFF)).into(),
+        command(
+            COMMENT_LINE,
+            "commands.review-comment-line",
+            Some(IN_A_DIFF),
+        )
+        .into(),
         command(
             BY_LINES,
             "commands.diff-by-lines",
@@ -493,6 +501,7 @@ impl Git {
             | SHOW_ONE
             | FOLD_FILES
             | BY_LINES
+            | COMMENT_LINE
             | compare::SWAP_SIDES
             | three::THREE_SIDES
             | compare::PASTE => match &self.main_thread {
