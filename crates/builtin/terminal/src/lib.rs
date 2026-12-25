@@ -14,6 +14,7 @@
 //!   scripts that make the shell say it;
 //! - [`links`]: paths and links in the text of the screen;
 //! - [`frames`]: the frames of a stack trace in the output, and a trace from the clipboard;
+//! - [`rang`]: the bell of a program for a person who is in another window;
 //! - [`shell`]: what the shell of a new tab is;
 //! - [`sessions`]: what else a tab may run, another shell or `ssh`, and the list to choose it from;
 //! - [`settings`]: the shell, the font and Option as Meta of the settings (step 11 of stage 3);
@@ -31,6 +32,7 @@ pub mod kept;
 pub mod limits;
 pub mod links;
 pub mod marks;
+pub mod rang;
 pub mod search;
 pub mod session;
 pub mod sessions;
@@ -663,6 +665,7 @@ fn contributions() -> Vec<Contribution> {
             command: RENAME_TAB_TO.into(),
         }
         .into(),
+        rang::contribution(),
         command(ANALYZE, "commands.analyze", None),
         Notification {
             id: NOTHING_TO_ANALYZE.into(),

@@ -21,7 +21,7 @@ use crate::{
     merge::commands as merge,
     push::commands as push,
     review::commands as review,
-    stash,
+    smart, stash,
     tasks::commands as tasks,
 };
 
@@ -165,6 +165,10 @@ pub const WRITES: &[&str] = &[
     // The list Branches (G1, docs/decisions/0195).
     branch_list::CHECKOUT_REVISION,
     branch_list::CHECKOUT_REVISION_NAMED,
+    // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
+    smart::SMART,
+    smart::FORCE,
+    smart::KEEP,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).

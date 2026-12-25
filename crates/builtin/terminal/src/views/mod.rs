@@ -81,6 +81,7 @@ use crate::{
     frames, integration,
     kept::{self, Kept},
     links::{self, Target},
+    rang,
     session::{Behavior, Change, GridSize, Link, Session, Snapshot, Told, point_at},
     sessions::Runs,
     settings::Settings,
@@ -978,6 +979,9 @@ impl Terminal {
     fn start_session(&self, tab: &Tab, command: ProcessCommand, run: Option<u32>) {
         let session = &tab.session;
         self.make_ready(session);
+        let notifications = self.host.notifications.clone();
+        let rang = rang::teller(notifications, self.shared.clone(), tab.name.clone());
+        session.shared().on_bell(rang);
         let processes = self.host.processes.clone();
         let has_marks = run.is_none() && self.shared.settings().shell_integration;
         let terminals = run.map(|run| (self.host.terminals.clone(), run));

@@ -596,6 +596,7 @@ pub fn open(
     let signals = Arc::new(Signals::follow(
         &operations,
         &root,
+        &services.notifications,
         settings.clone(),
         signal,
     ));

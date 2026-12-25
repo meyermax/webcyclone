@@ -35,6 +35,7 @@ mod rewrite;
 mod run;
 mod scale;
 mod shelve;
+mod smart;
 mod stash;
 mod status;
 mod support;
