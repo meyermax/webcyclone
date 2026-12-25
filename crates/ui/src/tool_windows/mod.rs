@@ -42,7 +42,7 @@ use webcyclone_view_api::NativeViews;
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
-pub use menu::{MenuLine, ShownItem, menu_item_key, menu_key, shown_keys};
+pub use menu::{menu_item_key, menu_key, shown_keys, submenu_key};
 pub(crate) use native::ViewMaker;
 pub use native::check as check_native_views;
 pub(crate) use panel::Native;

@@ -20,6 +20,7 @@ pub mod jobs;
 pub mod key_contexts;
 pub mod leaving;
 pub mod look;
+pub mod menus;
 pub mod messages;
 pub mod navigation;
 pub mod palettes;

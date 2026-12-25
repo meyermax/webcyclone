@@ -26,6 +26,7 @@ use tempfile::TempDir;
 use webcyclone_core::{Fetch, Keys, Paths, UserPath, testing::secrets_in_memory};
 
 use crate::{
+    menus::Line,
     project::{RegisterPlugins, RegisterPluginsWithViews, Startup},
     window::{self, State},
 };
@@ -236,6 +237,43 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1. / 60.);
+}
+
+/// Before an item of an open menu is pressed: the pointer goes to the line of the submenu that has the item, when the menu
+/// itself has not. `submenu_key` is the key of the line of a submenu, by its name (U8, docs/decisions/0189).
+pub fn open_the_submenu_of(
+    rt: &mut Runtime<State>,
+    lines: &[Line],
+    command: &str,
+    submenu_key: impl Fn(&str) -> String,
+) {
+    let is_it = |line: &Line| matches!(line, Line::Item(item) if item.command == command);
+    let submenu = lines.iter().find_map(|line| match line {
+        Line::Submenu { name, lines, .. } if lines.iter().any(is_it) => Some(name),
+        _ => None,
+    });
+    let Some(name) = submenu else {
+        return;
+    };
+    let (x, y) = rt
+        .find(&submenu_key(name))
+        .expect("the line of the submenu");
+    rt.pointer_move(x, y);
+    settle(rt, 2);
+}
+
+/// The titles of a menu, `—` between the groups and `off` at what cannot be chosen; `Open In ▸ Finder, Terminal` is a
+/// submenu.
+pub fn shown_in_menu(lines: &[Line]) -> Vec<String> {
+    let lines = lines.iter().map(|line| match line {
+        Line::Separator => "—".to_owned(),
+        Line::Item(item) if item.is_available => item.title.clone(),
+        Line::Item(item) => format!("{} (off)", item.title),
+        Line::Submenu { title, lines, .. } => {
+            format!("{title} ▸ {}", shown_in_menu(lines).join(", "))
+        }
+    });
+    lines.collect()
 }
 
 /// Every text that is painted once the pointer has rested on the element `key`: its tooltip is among them.

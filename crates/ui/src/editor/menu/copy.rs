@@ -10,7 +10,6 @@ use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contri
 
 use super::{
     hosting::Hosting,
-    model::{Item, Line},
     references::{self, Kind, Place},
     repository::{self, Repository},
     view,
@@ -18,6 +17,7 @@ use super::{
 use crate::{
     bell::{Inbox, forward},
     editor::{Tab, language, no_editor, text},
+    menus::{Item, Line},
     tool_windows::shown_keys,
     window::State,
 };
@@ -236,11 +236,9 @@ fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
         };
         let shortcuts = keymap.as_ref().map(|keymap| keymap.shortcuts(command));
         Some(Line::Item(Item {
-            command: (*command).to_owned(),
-            title,
             detail: Some(here.text(*what, repository)?),
             keys: shortcuts.and_then(|keys| keys.first().map(shown_keys)),
-            is_available: true,
+            ..Item::new(*command, title)
         }))
     });
     ways.collect()

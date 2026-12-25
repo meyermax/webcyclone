@@ -14,7 +14,7 @@ use crate::testing::{
     SAMPLE_TITLE, SAMPLE_WINDOW, TestProject, click, element_text, headless, register_sample,
     sample_views, settle, wait_until,
 };
-use crate::window::State;
+use crate::{menus::Line, window::State};
 
 /// RU-4: a tool window a plugin opens at the start is in its place with its title, and the native views of the plugin
 /// reach the tool windows of the window.
@@ -237,14 +237,8 @@ fn ru4_ui23_the_menu_of_the_right_button_runs_a_command_on_the_row() {
         Some("dir-2")
     );
     let lines = rt.state.tool_windows.menu(TREE).expect("the menu is open");
-    let shown: Vec<String> = lines
-        .iter()
-        .map(|line| match line {
-            super::MenuLine::Separator => "—".to_owned(),
-            super::MenuLine::Item(item) => format!("{} {}", item.title, item.is_available),
-        })
-        .collect();
-    assert_eq!(shown, ["Open true", "—", "Rename… true", "Delete true"]);
+    let shown = shown_in_menu(&lines);
+    assert_eq!(shown, ["Open", "—", "Rename…", "Delete"]);
     let drawn = element_text(&rt, &menu::menu_key(TREE)).expect("the menu is drawn");
     assert!(
         drawn.contains("\"menu\"") && drawn.contains("Rename…"),
@@ -265,8 +259,9 @@ fn api_ui11_the_button_of_the_title_opens_the_menu_of_the_window() {
     let shown = |rt: &Runtime<State>| -> Vec<String> {
         let lines = rt.state.tool_windows.menu(LIST).expect("the menu is open");
         let lines = lines.iter().map(|line| match line {
-            super::MenuLine::Separator => "—".to_owned(),
-            super::MenuLine::Item(item) => format!("{} {:?}", item.title, item.is_checked),
+            Line::Separator => "—".to_owned(),
+            Line::Item(item) => format!("{} {:?}", item.title, item.is_checked),
+            Line::Submenu { title, .. } => format!("{title} ▸"),
         });
         lines.collect()
     };
@@ -706,6 +701,11 @@ fn fielded_views(
                 item("sample.other", false),
                 MenuLine::Separator,
                 item(SAMPLE_TOGGLE, true),
+                MenuLine::Submenu {
+                    name: "more".into(),
+                    title: "More".into(),
+                    lines: vec![item("sample.deep", false), item(SAMPLE_TOGGLE, true)],
+                },
             ];
             rune::col()
                 .child(
@@ -805,17 +805,12 @@ fn rs2_ui27_a_native_view_opens_a_menu() {
     };
     let (x, y) = open_menu(&mut rt);
     let lines = rt.state.tool_windows.menu(SAMPLE_WINDOW).expect("the menu");
-    let shown: Vec<String> = lines
-        .iter()
-        .map(|line| match line {
-            super::MenuLine::Separator => "—".to_owned(),
-            super::MenuLine::Item(item) => format!("{} {}", item.title, item.is_available),
-        })
-        .collect();
+    let shown = shown_in_menu(&lines);
     let expected = [
-        "Title of sample.other false",
+        "Title of sample.other (off)",
         "—",
-        "Title of sample.toggle true",
+        "Title of sample.toggle",
+        "More ▸ Title of sample.deep (off), Title of sample.toggle",
     ];
     assert_eq!(shown, expected);
     let menu = crate::testing::rect(&rt, &menu::menu_key(SAMPLE_WINDOW));
@@ -835,6 +830,75 @@ fn rs2_ui27_a_native_view_opens_a_menu() {
     assert_eq!(rt.state.shell.shown, [SAMPLE_WINDOW]);
     open_menu(&mut rt);
     key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    wait_until(&mut rt, "the command hides the window", |s| {
+        s.shell.shown.is_empty()
+    });
+}
+
+/// U8 (docs/decisions/0189): a native view gives a menu with a submenu. The arrows go into it and back, the pointer opens
+/// it and closes it, a press beside both closes the menu, and an item in it runs its command.
+#[test]
+fn u8_the_menu_of_a_native_view_has_a_submenu() {
+    let (_project, mut rt) = open_fielded();
+    let more = menu::submenu_key(SAMPLE_WINDOW, "more");
+    let deep = menu::menu_item_key(SAMPLE_WINDOW, "sample.deep");
+    let other = menu::menu_item_key(SAMPLE_WINDOW, "sample.other");
+    let open_menu = |rt: &mut Runtime<State>| {
+        let (x, y) = rt.find(LIST_OF_THE_VIEW).expect("the list");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 3);
+    };
+    let is_open = |rt: &Runtime<State>| rt.state.tool_windows.menu(SAMPLE_WINDOW).is_some();
+    open_menu(&mut rt);
+    let line = crate::testing::element(&rt, &more);
+    assert_eq!(line.label.as_deref(), Some("More"));
+    assert!(rt.find(&deep).is_none(), "closed at first");
+    // Past the gray item to the first one, and to the submenu.
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Right);
+    settle(&mut rt, 2);
+    let (line, inside) = (
+        crate::testing::rect(&rt, &more),
+        crate::testing::rect(&rt, &deep),
+    );
+    assert!(inside[0] >= line[0] + line[2], "{inside:?} beside {line:?}");
+    key(&mut rt, Key::Left);
+    settle(&mut rt, 2);
+    assert!(rt.find(&deep).is_none() && is_open(&rt), "only the submenu");
+    key(&mut rt, Key::Escape);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt));
+
+    let to = |rt: &mut Runtime<State>, key: &str| {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        rt.pointer_move(x, y);
+        settle(rt, 2);
+        (x, y)
+    };
+    open_menu(&mut rt);
+    to(&mut rt, &more);
+    let (x, y) = to(&mut rt, &deep);
+    // A gray item takes the press and does nothing.
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    assert!(is_open(&rt) && rt.find(&deep).is_some());
+    to(&mut rt, &other);
+    assert!(rt.find(&deep).is_none(), "the pointer went to another line");
+    to(&mut rt, &more);
+    let [x, y, width, height] = crate::testing::rect(&rt, "tool-window-submenu-sample.window");
+    let (x, y) = (x + width / 2., y + height + 20.);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt, 2);
+    assert!(!is_open(&rt), "a press beside both");
+
+    open_menu(&mut rt);
+    key(&mut rt, Key::Up);
+    key(&mut rt, Key::Enter);
     key(&mut rt, Key::Enter);
     wait_until(&mut rt, "the command hides the window", |s| {
         s.shell.shown.is_empty()

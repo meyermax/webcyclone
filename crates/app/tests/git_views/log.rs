@@ -21,10 +21,11 @@ use webcyclone_builtin_git::{
 use webcyclone_core::api::commands::Argument;
 use webcyclone_ui::{
     State,
+    menus::Line,
     palettes::Kind,
     plugin::{NEXT_TOOL_WINDOW_TAB, PREVIOUS_TOOL_WINDOW_TAB},
     testing::{TestProject, click, element, open_file, press_keys, rect, settle, wait_until},
-    tool_windows::{MenuLine, content_tab_key, menu_item_key},
+    tool_windows::{content_tab_key, menu_item_key},
 };
 
 use crate::{
@@ -151,8 +152,9 @@ fn right_click(rt: &mut Runtime<State>, key: &str) {
 fn menu(rt: &Runtime<State>) -> Vec<String> {
     let lines = rt.state.tool_windows.menu(WINDOW).unwrap_or_default();
     let lines = lines.iter().map(|line| match line {
-        MenuLine::Separator => "—".to_owned(),
-        MenuLine::Item(item) => match (&item.keys, item.is_available) {
+        Line::Separator => "—".to_owned(),
+        Line::Submenu { title, .. } => format!("{title} ▸"),
+        Line::Item(item) => match (&item.keys, item.is_available) {
             (Some(keys), true) => format!("{} {keys}", item.title),
             (None, true) => item.title.clone(),
             (_, false) => format!("{} (gray)", item.title),
