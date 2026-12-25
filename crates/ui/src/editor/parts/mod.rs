@@ -19,6 +19,7 @@ pub mod refactor;
 pub mod scopes;
 pub mod source;
 pub mod splits;
+pub mod status;
 pub mod tabs;
 pub mod todo;
 pub mod typing;
@@ -121,7 +122,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 16] = [
+pub const PARTS: &[Part] = &[
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -135,6 +136,7 @@ pub const PARTS: [Part; 16] = [
     tabs::PART,
     problems::PART,
     source::PART,
+    status::PART,
     bookmarks::PART,
     todo::PART,
     autosave::PART,
@@ -157,6 +159,7 @@ pub struct OfWindow {
     pub scopes: scopes::InWindow,
     pub source: source::InWindow,
     pub splits: splits::InWindow,
+    pub status: status::InWindow,
     pub tabs: tabs::InWindow,
     pub todo: todo::InWindow,
     pub typing: typing::InWindow,
@@ -177,6 +180,7 @@ pub struct OfTab {
     pub refactor: refactor::InTab,
     pub source: source::InTab,
     pub splits: splits::InTab,
+    pub status: status::InTab,
     pub tabs: tabs::InTab,
     pub todo: todo::InTab,
     pub typing: typing::InTab,
@@ -233,50 +237,50 @@ pub(super) fn press(s: &mut State, press: &InputPress, tx: &mut Tx) -> bool {
 
 pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
-    for part in &PARTS {
+    for part in PARTS {
         changed |= (part.poll)(s, now, tx);
     }
     changed
 }
 
 pub(super) fn opened(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.opened)(editor, id);
     }
 }
 
 pub(super) fn asked_for(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.asked_for)(editor, id);
     }
 }
 
 pub(super) fn closed(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.closed)(editor, id);
     }
 }
 
 pub(super) fn came_to_the_front(editor: &mut Editor, before: Option<u64>) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.came_to_the_front)(editor, before);
     }
 }
 
 pub(super) fn edited(tab: &mut Tab, change: &Change) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.edited)(tab, change);
     }
 }
 
 pub(super) fn text_changed(editor: &mut Editor, id: u64, typed: Option<&str>) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.text_changed)(editor, id, typed);
     }
 }
 
 pub(super) fn caret_moved(editor: &mut Editor, id: u64) {
-    for part in &PARTS {
+    for part in PARTS {
         (part.caret_moved)(editor, id);
     }
 }

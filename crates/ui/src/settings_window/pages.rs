@@ -175,7 +175,15 @@ const PLACES: &[(&str, &[Group])] = &[
     (
         "appearance",
         &[
-            ("", &["ui.theme", "ui.zoom", "ui.compact-mode"]),
+            (
+                "",
+                &[
+                    "ui.theme",
+                    "ui.zoom",
+                    "ui.compact-mode",
+                    "ui.project-gradient",
+                ],
+            ),
             (
                 "tool-windows",
                 &[
@@ -191,7 +199,14 @@ const PLACES: &[(&str, &[Group])] = &[
                 "presentation",
                 &["ui.presentation-zoom", "ui.presentation-assistant"],
             ),
-            ("status-bar", &["ui.status-bar", "ui.hidden-status-widgets"]),
+            (
+                "status-bar",
+                &[
+                    "ui.status-bar",
+                    "ui.hidden-status-widgets",
+                    "ui.navigation-bar",
+                ],
+            ),
             ("notifications", &["ui.quiet-notifications"]),
             // The trees of the tool windows, and the one of the project (U7).
             ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),

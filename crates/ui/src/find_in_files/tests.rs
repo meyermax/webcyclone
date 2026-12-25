@@ -380,6 +380,18 @@ fn n9_a_closed_window_cancels_its_search_and_keeps_its_query() {
     assert_eq!(window.dialog().query.text, "found");
     type_text(&mut window.rt, "x");
     assert_eq!(window.dialog().query.text, "x", "the query was selected");
+    // Pinned, it is no modal one: nobody but the window itself gives the focus back.
+    crate::testing::click(&mut window.rt, view::PIN);
+    settle(&mut window.rt, 2);
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    assert!(!window.dialog().is_open);
+    window.open();
+    assert!(window.dialog().is_pinned());
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    assert!(!window.dialog().is_open);
+    assert_eq!(focused(&mut window.rt), editor, "pinned");
 }
 
 /// N9, UI-21: Open in Find Window while the search goes on: the tool window has the lines there are and gets the rest.

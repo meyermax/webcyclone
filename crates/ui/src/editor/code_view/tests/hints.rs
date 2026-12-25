@@ -12,15 +12,13 @@ use webcyclone_core::api::{
 use super::ran;
 use crate::{
     editor::{
+        clicks,
         code_view::{
             folding::view::arrow_key,
             hints::{TOGGLE, hint_key},
             menu::item_key,
         },
-        language::{
-            link,
-            sample::{Answers, SampleLanguage},
-        },
+        language::sample::{Answers, SampleLanguage},
         tests::{open, window},
         view::{PAD_X, PAD_Y, text_key},
     },
@@ -228,7 +226,7 @@ fn n30_nv35_they_are_shown_when_they_are_wanted() {
     settle(&mut rt, 2);
     assert_eq!(shown(&rt.state), []);
     let hold = |rt: &mut Runtime<State>, mods: Mods| {
-        rt.update(|s, _| link::modifiers(&mut s.editor, mods));
+        rt.update(|s, _| clicks::modifiers(s, mods));
         settle(rt, 2);
     };
     let both = Mods {
@@ -308,7 +306,7 @@ fn n30_nv33_a_type_leads_to_its_declaration() {
         logo: true,
         ..Mods::default()
     };
-    rt.update(|s, _| link::modifiers(&mut s.editor, cmd));
+    rt.update(|s, _| clicks::modifiers(s, cmd));
     click(&mut rt, &hint_key(name));
     let there = at("size()");
     wait_until(&mut rt, "the declaration", |s| {
