@@ -81,6 +81,8 @@ mod names;
 // What becomes of new and deleted files (G56, docs/decisions/0199).
 pub mod new_files;
 mod operations;
+/// Update Project and Fetch in the other repositories of the project (G51).
+mod others;
 pub mod program;
 pub mod progress;
 /// What a push sends and where, before it is sent (G24, docs/decisions/0199).

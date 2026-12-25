@@ -835,6 +835,9 @@ filter = "Filter repositories"
 item = "Repository: %{name}…"
 one = "The project has one repository"
 busy = "Git still works in the repository of now. Choose another one when it is done"
+updated = "Updated as well: %{repositories}"
+not-updated = "Not updated: %{repositories}. Git says: %{git}"
+not-fetched = "Not downloaded for %{repositories}. Git says: %{git}"
 
 # What the signatures of the commits are worth, and the key that signs (G56, GT-174).
 [signatures]

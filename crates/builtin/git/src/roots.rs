@@ -65,15 +65,16 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
-    let says = |id: &str, text: &str| -> Contribution {
+    let says = |id: &str, severity, text: &str| -> Contribution {
         Notification {
             id: id.into(),
-            severity: Severity::Information,
+            severity,
             text_key: text.into(),
             actions: Vec::new(),
         }
         .into()
     };
+    let information = Severity::Information;
     let place = Parameter {
         name: PLACE.into(),
         kind: ValueKind::Text,
@@ -88,8 +89,19 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             placeholder_key: Some("repositories.filter".into()),
         }
         .into(),
-        says("git.one-repository", "repositories.one"),
-        says("git.repository-busy", "repositories.busy"),
+        says("git.one-repository", information, "repositories.one"),
+        says("git.repository-busy", information, "repositories.busy"),
+        says("git.others-updated", information, "repositories.updated"),
+        says(
+            "git.others-not-updated",
+            Severity::Error,
+            "repositories.not-updated",
+        ),
+        says(
+            "git.others-not-fetched",
+            Severity::Error,
+            "repositories.not-fetched",
+        ),
         Setting {
             key: INSIDE.into(),
             kind: ValueKind::Boolean,
@@ -201,7 +213,7 @@ pub(crate) fn is_in(path: &str, directory: &str) -> bool {
 }
 
 /// The name of a repository: the one of its directory.
-fn name(location: &Location) -> String {
+pub(crate) fn name(location: &Location) -> String {
     let name = location.workdir.file_name();
     name.map_or_else(
         || location.workdir.display().to_string(),

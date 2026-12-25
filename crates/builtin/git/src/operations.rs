@@ -44,7 +44,7 @@ use crate::{
     push::{Order, rejected::How},
     report::{self, Pushed},
     repository::{Head, Operation as InProgress, Read},
-    run::{Access, GitRun, Output},
+    run::{Access, GitRun, Output, Target},
     worker,
 };
 
@@ -619,6 +619,16 @@ impl Git {
                 code: None,
             });
         };
+        self.run_git_in(&target, operation, run).await
+    }
+
+    /// The same in another repository of the project (G51).
+    pub(crate) async fn run_git_in(
+        &self,
+        target: &Target,
+        operation: &Operation,
+        run: GitRun,
+    ) -> Result<Output, Failure> {
         let mut shown: Option<(String, Option<u8>)> = None;
         let mut progress = |record: Progress| {
             let now = (record.phase.clone(), record.percent);
@@ -633,7 +643,7 @@ impl Git {
             self.report(operation, Some(&record));
         };
         self.queue
-            .run_with_progress(&target, run, &mut progress)
+            .run_with_progress(target, run, &mut progress)
             .await
     }
 
@@ -775,8 +785,12 @@ impl Git {
                     Err(failure) => Some(self.failed(&failure, operation)),
                 }
             }
-            Operation::Fetch => self.fetch(operation).await,
-            Operation::Pull(how) => self.pull(operation, *how, before.as_ref()).await,
+            Operation::Fetch => {
+                let told = self.fetch(operation).await;
+                self.fetch_the_others(operation).await;
+                told
+            }
+            Operation::Pull(how) => self.update_every(operation, *how, before.as_ref()).await,
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
             // What the person saw and confirmed.
             Operation::PushTo(order) => self.send(operation, order, None).await,
@@ -885,7 +899,7 @@ impl Git {
         })
     }
 
-    async fn pull(
+    pub(crate) async fn pull(
         &self,
         operation: &Operation,
         how: Option<How>,

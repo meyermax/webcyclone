@@ -428,3 +428,143 @@ fn g51_gt179_another_repository_waits_for_the_operation() {
     work_with(&running, "ui");
     assert_eq!(running.git.location().unwrap().inside, "ui");
 }
+
+/// Another person pushes a commit of `file` to the server.
+fn pushed_by_another(fixture: &Fixture, origin: &Path, file: &str) -> String {
+    let theirs = clone(fixture, origin, &format!("theirs-{file}"));
+    fixture.commit(&theirs, file, "theirs\n", file);
+    fixture.git(&theirs, &["push", "-q", "origin", "HEAD:main"]);
+    head(fixture, &theirs)
+}
+
+/// GT-179: Update Project and Fetch are about every repository of the project; the ones that are not the current one are
+/// told about in one message.
+#[test]
+fn g51_gt179_every_repository_is_updated() {
+    let fixture = Fixture::new();
+    let (origin, work) = server(&fixture);
+    let library = clone(&fixture, &origin, "work/library");
+    fixture.repository("work/local");
+    let running = start_in(&fixture, &work, Start::default());
+    running.settled();
+    let first = pushed_by_another(&fixture, &origin, "first.txt");
+    running.command("git.fetch", Vec::new()).unwrap();
+    assert!(
+        running.the_told().starts_with("git.fetched: "),
+        "nothing went wrong in the others"
+    );
+    let there = "refs/remotes/origin/main";
+    assert_eq!(reference(&fixture, &library, there).as_ref(), Some(&first));
+    assert_ne!(head(&fixture, &library), first, "downloaded and no more");
+
+    let second = pushed_by_another(&fixture, &origin, "second.txt");
+    running.command("git.pull", Vec::new()).unwrap();
+    assert_eq!(
+        [head(&fixture, &work), head(&fixture, &library)],
+        [second.clone(), second]
+    );
+    let told = running.told();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(
+        told.iter().any(|told| told.starts_with("git.pulled: ")),
+        "{told:?}"
+    );
+    let others = "git.others-updated: Updated as well: library".to_owned();
+    assert!(told.contains(&others), "{told:?}");
+    running.command("git.pull", Vec::new()).unwrap();
+    assert!(running.the_told().starts_with("git.pull-up-to-date: "));
+}
+
+/// GT-179: a repository that cannot be updated is named with what git said, and the others are updated.
+#[test]
+fn g51_gt179_a_repository_that_is_not_updated_is_named() {
+    let fixture = Fixture::new();
+    let (origin, work) = server(&fixture);
+    let library = clone(&fixture, &origin, "work/library");
+    let last = clone(&fixture, &origin, "work/zebra");
+    fixture.commit(&library, "same.txt", "ours\n", "ours");
+    let theirs = pushed_by_another(&fixture, &origin, "same.txt");
+    let running = start_in(&fixture, &work, Start::default());
+    running.settled();
+    let how = vec![Argument::new("how", "merge")];
+    running.command("git.update-by", how).unwrap();
+    assert_eq!(
+        [head(&fixture, &work), head(&fixture, &last)],
+        [theirs.clone(), theirs]
+    );
+    let told = running.told();
+    let failed = told
+        .iter()
+        .find(|told| told.starts_with("git.others-not-updated: "));
+    let failed = failed.unwrap_or_else(|| panic!("{told:?}"));
+    assert!(
+        failed.contains("Not updated: library.") && failed.contains("same.txt"),
+        "{failed}"
+    );
+}
+
+/// GT-180: a submodule that is on no branch follows what the repository around it names after an update, also when the
+/// window works with the submodule; one on a branch of the person stays there.
+#[test]
+fn g51_gt180_a_submodule_follows_the_repository_around_it() {
+    let fixture = Fixture::new();
+    let (library, _) = server(&fixture);
+    let shop = fixture.path("shop.git");
+    let git = |arguments: &[&str]| fixture.git(&fixture.top, arguments);
+    git(&["init", "-q", "--bare", "-b", "main", shop.to_str().unwrap()]);
+    let author = clone(&fixture, &shop, "author");
+    fixture.git(&author, &["switch", "-q", "-C", "main"]);
+    fixture.git(
+        &author,
+        &["submodule", "add", "-q", library.to_str().unwrap(), "lib"],
+    );
+    fixture.git(&author, &["commit", "-q", "-m", "a submodule"]);
+    fixture.git(&author, &["push", "-q", "-u", "origin", "main"]);
+    let project = fixture.path("project");
+    let whole = [
+        "clone",
+        "-q",
+        "--recurse-submodules",
+        shop.to_str().unwrap(),
+    ];
+    git(&[&whole[..], &[project.to_str().unwrap()]].concat());
+    let inside = project.join("lib");
+    let bump = |file: &str| {
+        fixture.commit(&author.join("lib"), file, "news\n", file);
+        fixture.git(&author.join("lib"), &["push", "-q", "origin", "HEAD:main"]);
+        fixture.git(&author, &["commit", "-q", "-am", file]);
+        fixture.git(&author, &["push", "-q", "origin", "main"]);
+        head(&fixture, &author.join("lib"))
+    };
+    let running = start_in(&fixture, &project, Start::default());
+    running.settled();
+    let first = bump("first.txt");
+    running.command("git.pull", Vec::new()).unwrap();
+    assert_eq!(head(&fixture, &inside), first);
+    let told = running.told();
+    assert!(
+        told.iter()
+            .any(|told| told.ends_with("Updated as well: lib")),
+        "{told:?}"
+    );
+
+    let second = bump("second.txt");
+    work_with(&running, "lib");
+    running.command("git.pull", Vec::new()).unwrap();
+    assert_eq!(head(&fixture, &inside), second);
+    let told = running.told();
+    assert!(
+        told.iter()
+            .any(|told| told.ends_with("Updated as well: project, lib")),
+        "{told:?}"
+    );
+
+    fixture.git(&inside, &["switch", "-q", "-c", "mine"]);
+    bump("third.txt");
+    work_with(&running, "");
+    running.command("git.pull", Vec::new()).unwrap();
+    assert_eq!(
+        (head(&fixture, &inside), fixture.head(&inside)),
+        (second, "mine".to_owned())
+    );
+}
