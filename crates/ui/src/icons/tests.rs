@@ -143,6 +143,7 @@ fn ru3_ui18_every_icon_of_the_contract_has_a_picture_rune_draws() {
         project_arrow(),
         branch(),
         close(),
+        bell(),
     ]);
     pictures.extend(
         [
@@ -284,4 +285,18 @@ fn ru3_ui11_a_mask_is_drawn_in_the_color_it_is_given() {
     assert_eq!(color("given"), (Some(rune::Color::WHITE), STRIPE_ICON));
     assert_eq!(color("tone"), (Some(Tone::Plain.color(false)), ICON_SIZE));
     assert_ne!(color("own").0, Some(Tone::Plain.color(false)));
+}
+
+/// U12: the bell is a drawing of our own for both sizes, and Rune draws it.
+#[test]
+fn u12_the_bell_has_a_picture_for_the_stripe() {
+    let bell = bell();
+    assert_eq!(bell.path_for(false, ICON_SIZE), BELL);
+    assert_eq!(bell.path_for(false, STRIPE_ICON), BELL_BIG);
+    assert!(
+        OWN.iter()
+            .filter(|(path, _)| [BELL, BELL_BIG].contains(path))
+            .count()
+            == 2
+    );
 }

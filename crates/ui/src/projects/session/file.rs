@@ -14,6 +14,7 @@
 //! splits = { axis = "row", share = 0.5, first = { tab = [{ … }], front = 0, current = true }, second = { … } }
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
 //! tool-windows = ["project-tree.tree", "acme.todo.list"]
+//! layout = { version = 1, … }  # where the person moved the tool windows: `shell::places::kept`
 //! tree = [{ window = "project-tree.project", expanded = ["", "src"], collapsed = [], selected = "src/main.ts" }]
 //! content-tab = [{ window = "git.log", tab = "console" }]
 //! file-type = [{ path = "src/a.foo", language = "typescript" }]
@@ -42,7 +43,7 @@ use std::{
 
 use toml::{Table, Value};
 use webcyclone_core::{
-    api::{text::Position, tool_windows::Dock},
+    api::text::Position,
     writes::{self, Kind, Patience, Place, Written},
 };
 
@@ -56,7 +57,7 @@ use crate::{
         },
         splits::layout::{Axis, Kept},
     },
-    shell::places::{KNOWN_WINDOWS, PlaceState},
+    shell::places::{Arrangement, KNOWN_WINDOWS, PlaceState, kept},
     tool_windows::{KEPT_NODES, KeptTree},
 };
 
@@ -106,6 +107,8 @@ pub(crate) struct ProjectState {
     pub root: PathBuf,
     pub tabs: TabPlaces,
     pub places: Vec<PlaceState>,
+    /// Where the person moved the tool windows (U1, docs/decisions/0188).
+    pub arrangement: Arrangement,
     /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
     /// not count any more (docs/decisions/0090).
     pub windows: Vec<String>,
@@ -129,6 +132,7 @@ impl ProjectState {
             root,
             tabs: TabPlaces::default(),
             places: Vec::new(),
+            arrangement: Arrangement::default(),
             windows: Vec::new(),
             window: None,
             trees: Vec::new(),
@@ -438,7 +442,7 @@ fn project(table: &Table) -> Option<ProjectState> {
     };
     let tabs = list("tab").filter_map(tab).take(TABS).collect();
     let active = table.get("active-tab").and_then(Value::as_str);
-    let places = list("place").filter_map(place).collect();
+    let places = list("place").filter_map(kept::place).collect();
     let windows = table.get("tool-windows").and_then(Value::as_array);
     let windows = windows.map(Vec::as_slice).unwrap_or_default().iter();
     let windows: Vec<String> = windows
@@ -499,6 +503,7 @@ fn project(table: &Table) -> Option<ProjectState> {
             splits: splits(table.get("splits")),
         },
         places,
+        arrangement: kept::read(table.get("layout")),
         windows,
         window,
         trees,
@@ -523,11 +528,14 @@ fn project_table(state: &ProjectState) -> Option<Table> {
     if let Some(splits) = splits.and_then(|splits| splits_table(splits, 0)) {
         table.insert("splits".into(), Value::Table(splits));
     }
-    let places = state.places.iter().map(place_table);
+    let places = state.places.iter().map(kept::place_table);
     table.insert(
         "place".into(),
         Value::Array(places.map(Value::Table).collect()),
     );
+    if let Some(layout) = kept::written(&state.arrangement) {
+        table.insert("layout".into(), layout);
+    }
     let windows = state.windows.iter().map(|id| Value::String(id.clone()));
     table.insert("tool-windows".into(), Value::Array(windows.collect()));
     let trees = state.trees.iter().take(KNOWN_WINDOWS).map(tree_table);
@@ -799,40 +807,6 @@ fn scroll(value: Option<&Value>) -> f32 {
     if number <= 0. { 0. - number } else { 0. }
 }
 
-fn place(table: &Table) -> Option<PlaceState> {
-    let location = match table.get("location")?.as_str()? {
-        "left" => Dock::Left,
-        "right" => Dock::Right,
-        "bottom" => Dock::Bottom,
-        _ => return None,
-    };
-    Some(PlaceState {
-        location,
-        is_open: table.get("open")?.as_bool()?,
-        size: table.get("size").and_then(number).unwrap_or(0.),
-        front: table
-            .get("front")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-    })
-}
-
-fn place_table(place: &PlaceState) -> Table {
-    let location = match place.location {
-        Dock::Left => "left",
-        Dock::Right => "right",
-        Dock::Bottom => "bottom",
-    };
-    let mut table = Table::new();
-    table.insert("location".into(), Value::String(location.into()));
-    table.insert("open".into(), Value::Boolean(place.is_open));
-    table.insert("size".into(), Value::Float(place.size.into()));
-    if let Some(front) = &place.front {
-        table.insert("front".into(), Value::String(front.clone()));
-    }
-    table
-}
-
 fn window(table: &Table) -> Option<WindowPlace> {
     let number = |key| table.get(key).and_then(number);
     let (width, height) = (number("width")?, number("height")?);
@@ -894,7 +868,10 @@ mod tests {
         assert!(webcyclone_core::MOVED_DATA.contains(&super::FILE));
     }
 
+    use webcyclone_core::api::tool_windows::Dock;
+
     use super::*;
+    use crate::shell::places::{HalfState, Slot};
 
     fn state(root: &str) -> ProjectState {
         ProjectState {
@@ -915,6 +892,15 @@ mod tests {
                 size: 210.,
                 front: Some("lsp.problems".into()),
             }],
+            arrangement: Arrangement {
+                orders: vec![(Slot::second(Dock::Left), vec!["acme.todo.list".into()])],
+                seconds: vec![HalfState {
+                    slot: Slot::second(Dock::Left),
+                    is_open: true,
+                    front: Some("acme.todo.list".into()),
+                }],
+                shares: vec![(Dock::Left, 0.625)],
+            },
             windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {
                 bounds: Rect::new(10., 20., 1200., 800.),

@@ -464,10 +464,8 @@ fn change(s: &mut State, change: impl FnOnce(&mut Searches), tx: &mut Tx) {
         return;
     }
     let places = &mut s.shell.places;
-    if places.is_shown(FIND_WINDOW)
-        && let Some(dock) = places.window(FIND_WINDOW).map(|window| window.dock)
-    {
-        places.hide_place(dock);
+    if places.is_shown(FIND_WINDOW) {
+        places.hide(FIND_WINDOW);
         shell::focus_editors(s, tx);
     }
 }
