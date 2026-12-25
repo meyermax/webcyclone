@@ -46,6 +46,17 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `plugins.record` | is the command Record of a person | call recording.start |
 | `plugins.stop-recording` | is the command Stop Recording of a person | call recording.stop |
 | `agent.start-claude-code` | starts Claude Code, a program, in a tab of the terminal: an agent would start another agent | you are connected already; ask the person if another session is needed |
+| `agent.open-claude-code` | starts Claude Code, or takes the focus of the person to it | you are connected already; ask the person if another session is needed |
+| `agent.insert-reference` | writes into the prompt of Claude Code, where a person writes | documents.list says which file and lines the person is at |
+| `git.write-commit-message` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.start-an-agent` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
+| `agent.start-other` | starts an agent, a program, in a tab of the terminal | you are an agent: do it yourself, or ask the person |
+| `app.copy-mcp-settings` | writes the clipboard of the system | docs.get with port.md says how an agent is connected |
+| `agent.open-session` | starts Claude Code, or takes the focus of the person to it | you are connected already; ask the person if another session is needed |
+| `agent.forget-session` | is about the list of the person | ask the person to do it in WebCyclone |
+| `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
+| `agent.ask` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
+| `agent.fix-problem` | asks an agent something in the name of the person | you are an agent: do it yourself, or ask the person |
 | `app.download-rust-compiler` | asks the person to allow the download of the compiler of Rust, which only a person allows | ask the person to allow the download of the compiler of Rust in WebCyclone |
 | `app.create-launcher` | puts the command `webcyclone` into a directory where the shell of the person looks for programs | ask the person to choose Create Command-Line Launcher in WebCyclone |
 | `plugins.port` | is Port Plugin to Rust of the window Plugins and of Find Action: it starts Claude Code with the task of the port | call the method plugins.port: you get the task, and its change rolls back |
@@ -89,6 +100,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `project-tree.safe-delete` | is Safe Delete… of the window Project: it asks the person whether to delete | ask the person to delete it in the window Project |
 | `terminal.new-shell-session` | starts the program it is given in a tab of the terminal | run the program yourself, or ask the person for what needs a terminal |
 | `terminal.new-ssh-session` | connects to a server with the keys of the person | run the program yourself, or ask the person for what needs a terminal |
+| `terminal.show-run` | takes the focus of the person to a program | run the program yourself and look through what it writes |
+| `terminal.type-into-run` | writes to a program that the person works with | run the program yourself, or ask the person for what needs a terminal |
 | `editor.open-in-finder` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-associated-application` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
 | `editor.open-in-browser` | starts another application on the computer of the person | ask the person to do it in WebCyclone |
