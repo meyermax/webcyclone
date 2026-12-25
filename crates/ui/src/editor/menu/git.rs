@@ -12,7 +12,7 @@ use webcyclone_core::api::{
 
 use super::view::context;
 use crate::{
-    editor::{Tab, plugin::PATH},
+    editor::{Tab, blame::ANNOTATE, plugin::PATH},
     menus::{Item, model::Added},
     tool_windows::shown_keys,
     window::State,
@@ -29,12 +29,12 @@ pub const FILE_DIFF: &str = "git.show-file-diff";
 /// About the selected lines, not about a file.
 const SELECTION_HISTORY: &str = "git.show-history-for-selection";
 
-/// The commands of the submenu. One that nobody has yet, or whose item nobody adds, is not shown: Annotate, Compare with…
-/// and Show History come with the parts of the plugin that make them, under these ids.
+/// The commands of the submenu. One that nobody has yet, or whose item nobody adds, is not shown: Compare with… and Show
+/// History come with the parts of the plugin that make them, under these ids.
 pub const COMMANDS: [&str; 15] = [
     COMMIT,
     ADD,
-    "git.annotate",
+    ANNOTATE,
     DIFF,
     FILE_DIFF,
     "git.compare-with-revision",
@@ -128,7 +128,9 @@ pub(in crate::editor) fn of_a_tab(s: &State, tab: &Tab, groups: i32) -> Vec<Adde
     let entries = catalog.menu(&Menu::Editor, &context(tab), &rust_i18n::locale());
     let file = [(tab.name.clone(), false)];
     let of_the_submenu = entries.into_iter().filter(|entry| {
-        let is_of_it = command(&entry.command).is_some() && entry.command != SELECTION_HISTORY;
+        // These are about the text in front, not about the file of any tab.
+        let is_of_the_text = [ANNOTATE, SELECTION_HISTORY].contains(&entry.command.as_str());
+        let is_of_it = command(&entry.command).is_some() && !is_of_the_text;
         is_of_it && is_shown(s, &entry.command, &tab.name)
     });
     let added = of_the_submenu.map(|entry| {

@@ -1175,6 +1175,38 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // The conflicts and the lists of a difference (docs/decisions/0198).
+    asks(
+        "git.skip-commit",
+        "asks the person to confirm that a commit is left out of a rebase",
+        ASK,
+    ),
+    asks(
+        "git.resolve-conflicts",
+        "opens a tab where a person resolves the conflicts",
+        "resolve the conflicts in the files yourself",
+    ),
+    asks(
+        "git.conflicts-merge",
+        "opens a tab where a person merges a file",
+        "resolve the conflicts in the file yourself",
+    ),
+    asks("git.merge-compare", CHOOSE, "compare the files yourself"),
+    asks(
+        "git.merge-edit",
+        TYPE,
+        "resolve the conflicts in the file yourself",
+    ),
+    asks(
+        "git.diff-ignore-differences",
+        CHOOSE,
+        "set the setting git.diff-ignore",
+    ),
+    asks(
+        "git.diff-options",
+        CHOOSE,
+        "set the settings git.diff-highlighting, git.diff-context-lines and the others of git.diff-*",
+    ),
     // What is pushed other people see (G24, docs/decisions/0199): the person looks at the commits in the window Push Commits
     // and sends them; an agent shows it with git.push.
     asks("git.push-now", SENDS, SHOW_THE_PUSH),

@@ -243,3 +243,115 @@ fn git6_the_command_of_an_annotation_shows_its_commit_in_the_log() {
     assert_eq!(state.news(seen).select.as_deref(), Some(head.as_str()));
     assert_eq!(running.host.take_log(), ["show git.log with focus"]);
 }
+
+/// GT-130, GT-132: with the setting other spaces are no change of a line; a commit that is hidden gives its lines back to
+/// the ones that wrote them, until the hidden ones come back; an id the repository does not have hides nothing and breaks
+/// nothing.
+#[test]
+fn g47_gt130_gt132_a_commit_that_only_formats_is_looked_behind() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("formatted");
+    commit_as(
+        &fixture,
+        &root,
+        "Anna",
+        "a.js",
+        "if (a) {\nb();\n}\n",
+        "Written",
+    );
+    commit_as(
+        &fixture,
+        &root,
+        "Boris",
+        "a.js",
+        "if (a) {\n  b();\n}\n",
+        "Formatted",
+    );
+    let formatted = fixture.git(&root, &["rev-parse", "HEAD"]);
+    let running = start_in(&fixture, &root, Start::default());
+    let author = |running: &Running| {
+        let found = annotations(running, "a.js").unwrap();
+        let line = found
+            .iter()
+            .find(|one| one.lines.start.line <= 1 && 1 < one.lines.end.line);
+        line.unwrap().author.clone()
+    };
+    assert_eq!(author(&running), "Boris");
+    running
+        .host
+        .settings
+        .set("git.blame-ignore-whitespace", true);
+    assert_eq!(author(&running), "Anna");
+    running
+        .host
+        .settings
+        .set("git.blame-ignore-whitespace", false);
+    assert_eq!(author(&running), "Boris");
+
+    let hide = |revision: &str| {
+        let args = vec![
+            Argument::new("path", "a.js"),
+            Argument::new("revision", revision),
+        ];
+        running.command("git.hide-revision", args).unwrap();
+    };
+    hide("1234567890123456789012345678901234567890");
+    assert_eq!(author(&running), "Boris");
+    hide(&formatted);
+    assert_eq!(author(&running), "Anna");
+    running
+        .command("git.restore-hidden-revisions", Vec::new())
+        .unwrap();
+    assert_eq!(author(&running), "Boris");
+    running
+        .command("git.restore-hidden-revisions", Vec::new())
+        .unwrap();
+    assert!(running.the_told().starts_with("git.no-hidden-revisions:"));
+}
+
+/// GT-123: the commits that changed the selected lines, the newest first, with what each did to them; a commit that changed
+/// other lines is not among them.
+#[test]
+fn g47_gt123_the_history_of_some_lines() {
+    use webcyclone_builtin_git::lines_history::{self, Lines};
+
+    let fixture = Fixture::new();
+    let root = fixture.repository("history-of-lines");
+    commit_as(
+        &fixture,
+        &root,
+        "Anna",
+        "a.js",
+        "one\ntwo\nthree\n",
+        "Written",
+    );
+    commit_as(
+        &fixture,
+        &root,
+        "Boris",
+        "a.js",
+        "one\ntwo\nTHREE\n",
+        "Another line",
+    );
+    commit_as(
+        &fixture,
+        &root,
+        "Clara",
+        "a.js",
+        "zero\none\nTWO\nTHREE\n",
+        "The line",
+    );
+    let running = start_in(&fixture, &root, Start::default());
+    let of = Lines {
+        path: "a.js".into(),
+        lines: 2..3,
+    };
+    let entries = wait(lines_history::source(&running.git).read(&of)).unwrap();
+    let told: Vec<(&str, &str)> = entries
+        .iter()
+        .map(|entry| (entry.author.as_str(), entry.summary.as_str()))
+        .collect();
+    assert_eq!(told, [("Clara", "The line"), ("Anna", "Written")]);
+    assert!(entries[0].patch.contains(&"-two".to_owned()), "{entries:?}");
+    assert!(entries[0].patch.contains(&"+TWO".to_owned()));
+}
