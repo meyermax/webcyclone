@@ -1,7 +1,7 @@
 //! What may stand at a place of a file `.http` (RN-96): the methods, the addresses the file has already, the headers and
 //! their values, the variables, the comments `# @…`. In the body of a request there is nothing to say.
 
-use std::{collections::BTreeSet, ops::Range};
+use std::collections::BTreeSet;
 
 use super::{HttpFile, Request};
 use crate::api::languages::SymbolKind;
