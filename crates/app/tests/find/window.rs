@@ -336,6 +336,8 @@ fn n9_ui21_open_in_find_window_shows_the_lines_by_files() {
         "menu(); // needle",
     ];
     let mut window = searching("needle");
+    let chosen =
+        |s: &State| s.tool_windows.selected_element(FIND_WINDOW).as_deref() == Some("1/usage:0");
     for way in ["the button", "cmd-enter", "alt-f7"] {
         if !window.dialog().is_open {
             window.open();
@@ -350,11 +352,15 @@ fn n9_ui21_open_in_find_window_shows_the_lines_by_files() {
             rows.len() == expected.len() && !rows.iter().any(|row| row.trim() == "…")
         });
         assert_eq!(window.rows(FIND_WINDOW), expected);
+        wait_until(&mut window.rt, "the first line is chosen", |s| {
+            chosen(s) && s.shell.places.has_focus(FIND_WINDOW)
+        });
+        settle(&mut window.rt, 2);
+        // The next way finds another line chosen: it chooses the first one again.
+        press_keys(&mut window.rt, "down");
+        assert!(!chosen(&window.rt.state));
     }
-    settle(&mut window.rt, 5);
-    let chosen = window.rt.state.tool_windows.selected_element(FIND_WINDOW);
-    assert_eq!(chosen.as_deref(), Some("1/usage:0"));
-    press_keys(&mut window.rt, "down enter");
+    press_keys(&mut window.rt, "enter");
     wait_until(&mut window.rt, "the line", |s| {
         place(s) == Some(("docs/guide.md".into(), 3, 0))
     });

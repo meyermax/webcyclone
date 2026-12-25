@@ -162,6 +162,8 @@ mod tests {
         assert_eq!(nearest(text, "user", 11), Some(7), "at its end");
         assert_eq!(nearest(text, "user", 0), Some(7), "not a part of users");
         assert_eq!(nearest(text, "user", 19), Some(20));
+        // One is a sign before the place, the other five after it.
+        assert_eq!(nearest("user; gap user", "user", 5), Some(0));
         assert_eq!(nearest(text, "gone", 3), None);
         assert_eq!(nearest(text, "", 3), None);
     }
