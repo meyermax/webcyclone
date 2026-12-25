@@ -19,11 +19,12 @@ use webcyclone_core::{
     api::{
         processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
         settings::Settings as _,
+        system::System,
         values::Value,
     },
     http::{
-        self, Answer, Chance, Environments, Fill, HttpFile, Left, Outgoing, Refusal, Request,
-        Secure, SignInRefused, Source, Told,
+        self, Answer, Asks, Chance, Environments, Fill, HttpFile, Left, NoCode, Outgoing, Page,
+        Refusal, Request, Secure, SignInRefused, Source, Told,
     },
     write_whole, writes,
 };
@@ -37,6 +38,8 @@ pub const SCRIPT: &str = "editor.http-script";
 const NODE: &str = "lsp.node";
 /// So long a script may run.
 const LONGEST_SCRIPT: Duration = Duration::from_secs(30);
+/// So long the person may sign in.
+const LONGEST_SIGN_IN: Duration = Duration::from_secs(5 * 60);
 /// More of the output of a script is not kept.
 const MOST_OUTPUT: usize = 8 * 1024 * 1024;
 
@@ -65,6 +68,8 @@ pub(super) struct Work {
     pub processes: Arc<dyn Processes>,
     /// Where it is, when the settings do not say: a program that was started from the Dock has not the `PATH` of the shell.
     pub user_path: UserPath,
+    /// Opens the page of a sign-in in the browser of the person.
+    pub system: Arc<dyn System>,
     pub runtime: Arc<dyn Runtime>,
     pub node: String,
     pub is_cancelled: Arc<AtomicBool>,
@@ -202,7 +207,10 @@ impl Work {
             chance: Chance::default(),
         };
         let asks = known.secure.asks(id, &mut fill);
-        let asks = asks.map_err(|refused| words_of_a_sign_in(id, &refused))?;
+        let asks = match asks.map_err(|refused| words_of_a_sign_in(id, &refused))? {
+            Asks::Server(asks) => asks,
+            Asks::InTheBrowser(page) => self.in_the_browser(id, &page)?,
+        };
         let answer = http::send(curl, &asks, &self.aside, &|| self.is_cancelled())?;
         let (token, lives) = http::token_of(&answer).map_err(|reason| {
             t!("editor.http.no_token", name = id, reason = reason).into_owned()
@@ -212,6 +220,19 @@ impl Work {
             lives.map(|lives| Instant::now() + lives.saturating_sub(Duration::from_secs(10)));
         self.remembered().tokens.insert(key, (token.clone(), ends));
         Ok(token)
+    }
+
+    /// The person signs in on the page of the server in their browser; the request that makes a token of what it brings.
+    fn in_the_browser(&self, id: &str, page: &Page) -> Result<Outgoing, String> {
+        let failed = |why: NoCode| words_of_no_code(id, &why);
+        let door = page.door().map_err(failed)?;
+        let back = door.address().to_owned();
+        let opened = self.system.open_url(page.address(&back));
+        futures_lite::future::block_on(opened).map_err(|error| error.message)?;
+        let words = t!("editor.http.signed_in");
+        let is_cancelled = || self.is_cancelled();
+        let code = door.wait(page, &words, LONGEST_SIGN_IN, &is_cancelled);
+        Ok(page.asks(&back, &code.map_err(failed)?))
     }
 
     fn scripts(&self, range: Option<&std::ops::Range<usize>>) -> Vec<Source> {
@@ -353,11 +374,23 @@ pub(super) fn command_of(
     Ok(http::to_curl(&outgoing))
 }
 
+fn words_of_no_code(id: &str, why: &NoCode) -> String {
+    match why {
+        NoCode::Cancelled => t!("editor.http.sign_in_cancelled", name = id),
+        NoCode::TooLate => t!("editor.http.sign_in_too_late", name = id),
+        NoCode::NotHere(address) => t!("editor.http.not_here", name = id, address = address),
+        NoCode::NoPort(reason) => t!("editor.http.no_port", name = id, reason = reason),
+        NoCode::Refused(reason) => t!("editor.http.no_token", name = id, reason = reason),
+    }
+    .into_owned()
+}
+
 fn words_of_a_sign_in(id: &str, refused: &SignInRefused) -> String {
     match refused {
         SignInRefused::Unknown => t!("editor.http.no_sign_in", name = id),
         SignInRefused::Grant(kind) => t!("editor.http.no_grant", name = id, kind = kind),
         SignInRefused::NoAddress => t!("editor.http.no_token_address", name = id),
+        SignInRefused::System(reason) => t!("editor.http.no_token", name = id, reason = reason),
         SignInRefused::Variable(name) => {
             t!("editor.http.unknown", names = format!("{{{{{name}}}}}"))
         }
