@@ -55,7 +55,6 @@
 
 ### Hierarchy (N28)
 
-- Область This Class из WebStorm заменена на This File: класс метода сервер сообщает не всегда.
 - Правка кода дерево не меняет. Устаревшие места обновляет кнопка Refresh; Expand All останавливается на тысяче строк.
 - Find Usages из строки дерева нет: поиск работает от каретки в открытом файле. F4 и ⌥F7 делают то же в два шага.
 
@@ -95,6 +94,7 @@
 | `control_api/src/policy.rs` | Правила для агентов: два окна ввода Structure |
 | `editor/todo/mod.rs` (E3) | `show_in_the_preview`: показ выбранной строки в редакторе, общий для TODO и Hierarchy |
 | `editor/language/windows.rs`, `project.rs` | Строки подключения окна Hierarchy и его вкладок |
+| `plugins/examples/acme.hello`, `plugin_api/GUIDE.md`, `control_api/src/methods/{commands,keymap}.rs` | Пример плагина теперь на ⌃⌥G: ⌃⌥H занял Call Hierarchy, как в WebStorm |
 | `app/tests/scenarios` | `e5-file-definition`, `e5-documentation` |
 
 ## Чем проверено

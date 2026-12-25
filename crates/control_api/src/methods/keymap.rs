@@ -74,8 +74,8 @@ methods! {
         runs: Runs::Long,
         limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(15) },
         example: Example {
-            input: r#"{"command":"acme.hello.say-hello","keys":"ctrl-alt-h"}"#,
-            output: r#"{"command":"acme.hello.say-hello","keys":[{"keys":"ctrl-alt-h","layer":"user","line":4}],"notes":[],"change":"0b7e113"}"#,
+            input: r#"{"command":"acme.hello.say-hello","keys":"ctrl-alt-g"}"#,
+            output: r#"{"command":"acme.hello.say-hello","keys":[{"keys":"ctrl-alt-g","layer":"user","line":4}],"notes":[],"change":"0b7e113"}"#,
         },
         errors: &[
             ErrorCode::CommandsUnknown,

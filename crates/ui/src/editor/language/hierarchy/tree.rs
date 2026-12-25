@@ -7,12 +7,17 @@ use webcyclone_core::api::{
     icons::Icon,
     languages::{Location, SymbolKind},
     positions,
-    text::{Range, Span},
+    text::{Position, Range, Span},
     tool_windows::TreeNode,
 };
 use webcyclone_view_api::{ContentTab, ContentTabs};
 
-use crate::editor::{kinds::foreign::is_foreign, source::go_to_test::is_test};
+use crate::editor::{
+    kinds::foreign::is_foreign,
+    source::go_to_test::is_test,
+    structure::{self, ScopeKind, Structure},
+    text,
+};
 
 /// The id of the row that says something in place of a level.
 const NOTE: &str = "note";
@@ -89,10 +94,18 @@ pub enum Scope {
     Tests,
     /// The file of what the tree is about.
     File,
+    /// The class that what the tree is about is a member of; without one the file.
+    Class,
 }
 
 impl Scope {
-    pub const ALL: [Self; 4] = [Self::All, Self::Project, Self::Tests, Self::File];
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Project,
+        Self::Tests,
+        Self::File,
+        Self::Class,
+    ];
 
     /// As the setting has it.
     pub fn id(self) -> &'static str {
@@ -101,6 +114,7 @@ impl Scope {
             Self::Project => "project",
             Self::Tests => "tests",
             Self::File => "file",
+            Self::Class => "class",
         }
     }
 
@@ -109,12 +123,20 @@ impl Scope {
         all.find(|scope| scope.id() == id).unwrap_or_default()
     }
 
-    fn has(self, path: &str, base: &str) -> bool {
+    /// `base`: the place of what the tree is about; `class`: the class around it.
+    fn has(self, place: &Location, base: &Location, class: Option<Range>) -> bool {
+        let path = &place.path;
+        let is_in_the_file = *path == base.path;
         match self {
             Self::All => true,
             Self::Project => !is_foreign(path),
             Self::Tests => !is_foreign(path) && is_test(path),
-            Self::File => path == base,
+            Self::File => is_in_the_file,
+            Self::Class => {
+                let start = place.range.start;
+                let is_in = |class: Range| class.start <= start && start < class.end;
+                is_in_the_file && class.is_none_or(is_in)
+            }
         }
     }
 }
@@ -146,6 +168,9 @@ pub struct Ask {
     pub node: usize,
     pub provider: String,
     pub what: What,
+    /// With the first question of a tree: where what it is about is. The class around it is looked for in the text
+    /// ([`class_around`]) and told with [`Trees::is_in_a_class`].
+    pub base: Option<Location>,
 }
 
 /// A function or a type of a level, with the places of the calls.
@@ -186,6 +211,9 @@ pub struct Tree {
     /// Expand All: the levels are expanded as they come.
     unfolds: bool,
     round: u32,
+    /// Whether somebody looks for the class around the base, and the class.
+    is_placed: bool,
+    class: Option<Range>,
     /// They stay where they are when the tree is asked for again, so the window finds what was expanded.
     nodes: Vec<Node>,
 }
@@ -200,6 +228,8 @@ impl Tree {
             is_pinned: false,
             unfolds: false,
             round: 0,
+            is_placed: false,
+            class: None,
             nodes: vec![Node::default()],
         };
         tree.begin();
@@ -224,6 +254,7 @@ impl Tree {
             (self.provider, self.base) = (provider, base);
         }
         self.round += 1;
+        (self.is_placed, self.class) = (false, None);
         for node in &mut self.nodes {
             node.below = Below::Unknown;
         }
@@ -258,7 +289,9 @@ impl Tree {
             }
         };
         of.below = Below::Asking { tells: false };
+        let is_placed = std::mem::replace(&mut self.is_placed, true);
         Some(Ask {
+            base: (!is_placed).then(|| self.base.location.clone()),
             tree: self.id,
             round: self.round,
             node,
@@ -370,9 +403,11 @@ impl Tree {
         let name = |at: usize| self.nodes[at].item.as_ref().map(|item| &item.name);
         let is_shown = |at: &usize| {
             let item = self.nodes[*at].item.as_ref();
-            let base = &self.base.location.path;
-            item.is_some_and(|item| options.scope.has(&item.location.path, base))
-                || self.leads_to_the_base(*at)
+            let is_of_the_scope = |item: &HierarchyItem| {
+                let base = &self.base.location;
+                options.scope.has(&item.location, base, self.class)
+            };
+            item.is_some_and(is_of_the_scope) || self.leads_to_the_base(*at)
         };
         let mut shown: Vec<usize> = below.iter().copied().filter(is_shown).collect();
         if options.by_name {
@@ -456,6 +491,19 @@ impl Tree {
         }
         text
     }
+}
+
+/// The class or the interface around a place of a text.
+pub fn class_around(language: &str, content: &str, place: Position) -> Option<Range> {
+    let structure = Structure::of(language, content);
+    let scopes = structure.scopes_around(content, text::offset(content, place));
+    let is_a_class =
+        |scope: &structure::Scope| matches!(scope.kind, ScopeKind::Class | ScopeKind::Interface);
+    let class = scopes.into_iter().rfind(is_a_class)?;
+    Some(Range::new(
+        text::position(content, class.range.start),
+        text::position(content, class.range.end),
+    ))
 }
 
 /// What stands beside the name: of what it is, its file, how many calls there are if there is more than one.
@@ -616,6 +664,15 @@ impl Trees {
         again
     }
 
+    /// The class around what the tree is about, before the answer to the same question comes.
+    pub fn is_in_a_class(&mut self, ask: &Ask, class: Option<Range>) {
+        let mut trees = self.trees.iter_mut();
+        let tree = trees.find(|tree| tree.id == ask.tree && tree.round == ask.round);
+        if let Some(tree) = tree {
+            tree.class = class;
+        }
+    }
+
     pub fn place_of(&self, row: &str) -> Option<Location> {
         let (tree, node) = self.find(row)?;
         tree.place_of(node)
@@ -630,8 +687,6 @@ impl Trees {
 
 #[cfg(test)]
 mod tests {
-    use webcyclone_core::api::text::Position;
-
     use super::*;
 
     fn item(name: &str, kind: SymbolKind, path: &str, line: u32) -> HierarchyItem {
@@ -738,6 +793,49 @@ mod tests {
         assert_eq!(shown(Scope::Project, false), ["Zoom", "area"]);
         assert_eq!(shown(Scope::Tests, false), ["area"]);
         assert_eq!(shown(Scope::File, false), ["own"]);
+        assert_eq!(shown(Scope::Class, false), ["own"], "without a class");
+    }
+
+    /// N28, NV-41: This Class has the members of the class around the method, not the rest of its file.
+    #[test]
+    fn n28_nv41_the_scope_of_a_class() {
+        let content = "\
+class Shop {
+  size() {}
+  draw() {}
+}
+function draw() {}
+interface Place {
+  size(): void;
+}
+";
+        let around = |line| {
+            let class = class_around("typescript", content, Position::new(line, 2));
+            class.map(|class| (class.start.line, class.end.line))
+        };
+        assert_eq!(around(1), Some((0, 3)));
+        assert_eq!(around(4), None);
+        assert_eq!(around(6), Some((5, 7)));
+
+        let method = |name: &str, line| item(name, SymbolKind::Method, "a.ts", line);
+        let mut trees = callers(method("size", 1));
+        trees.options.scope = Scope::Class;
+        let row = trees.level(None)[0].id.clone();
+        let ask = trees.ask(Some(&row)).unwrap();
+        let place = ask.base.clone().expect("the first question");
+        let class = class_around("typescript", content, place.range.start);
+        trees.is_in_a_class(&ask, class);
+        let elsewhere = item("other", SymbolKind::Method, "b.ts", 2);
+        let found = [method("draw", 2), method("outside", 4), elsewhere];
+        let found = found.map(|item| (item, Vec::new()));
+        trees.came(&ask, Ok(found.into()));
+        let level = trees.level(Some(&row));
+        assert_eq!(names(&level), ["draw"]);
+        let next = trees.ask(Some(&level[0].id)).unwrap();
+        assert_eq!(next.base, None, "the class is known");
+        // About a name that is elsewhere by now the class is looked for again.
+        trees.shown_mut().unwrap().renew(None);
+        assert!(trees.ask(Some(&row)).unwrap().base.is_some());
     }
 
     /// N28, NV-39: the classes above stand in one line over the class, which stands out; below it is what extends it.

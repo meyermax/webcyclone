@@ -19,16 +19,17 @@ use webcyclone_core::{
     api::{
         code_insight::{Hierarchy, HierarchyItem, TypeDirection},
         commands::Argument,
+        documents::Documents as _,
         errors::ApiError,
         icons::{ActionIcon, Icon},
-        languages::SymbolKind,
+        languages::{Location, SymbolKind},
         manifest::Contribution,
         menus::{Menu as Menus, MenuItem},
-        text::Position,
+        text::{Position, Range},
         tool_windows::{ContentKind, Dock, ToolWindow, ToolWindowEvent, TreeNode, WindowAction},
         values::Value,
     },
-    write_whole,
+    language_of, write_whole,
 };
 use webcyclone_view_api::ContentTabs;
 
@@ -147,6 +148,10 @@ pub(super) async fn children(shared: &Arc<Shared>, row: Option<&str>) -> Vec<Tre
         let (done, is_done) = async_channel::bounded::<()>(1);
         let asking = shared.clone();
         shared.runtime.spawn(Box::pin(async move {
+            if let Some(base) = &ask.base {
+                let class = class_of(&asking, base).await;
+                lock(&asking).is_in_a_class(&ask, class);
+            }
             let answer = answered(&asking.calls, &ask).await;
             let answer = answer.map_err(|error| error.message);
             let again = lock(&asking).came(&ask, answer);
@@ -162,6 +167,16 @@ pub(super) async fn children(shared: &Arc<Shared>, row: Option<&str>) -> Vec<Tre
         futures_lite::future::or(come, shared.runtime.timer(PATIENCE)).await;
     }
     lock(shared).level(row)
+}
+
+/// The class around a place, for the scope This Class. The file is open, or it is read.
+async fn class_of(shared: &Shared, place: &Location) -> Option<Range> {
+    let documents = &shared.documents;
+    let content = match documents.text(place.path.clone()) {
+        Some(open) => open.text,
+        None => documents.read(place.path.clone()).await.ok()?,
+    };
+    tree::class_around(language_of(&place.path), &content, place.range.start)
 }
 
 async fn answered(calls: &Calls, ask: &Ask) -> Result<Vec<Found>, ApiError> {
@@ -507,6 +522,7 @@ fn open_menu(s: &mut State, tx: &mut Tx) {
             Scope::Project => t!("editor.code_view.choices.hierarchy_project"),
             Scope::Tests => t!("editor.code_view.choices.hierarchy_tests"),
             Scope::File => t!("editor.code_view.choices.hierarchy_file"),
+            Scope::Class => t!("editor.code_view.choices.hierarchy_class"),
         };
         menu::choice(s, title.into_owned(), SCOPE, scope.id())
     }));

@@ -342,6 +342,7 @@ const CHOICES: &[(&str, &str, &[Choice])] = &[
             ("project", "editor.code_view.choices.hierarchy_project"),
             ("tests", "editor.code_view.choices.hierarchy_tests"),
             ("file", "editor.code_view.choices.hierarchy_file"),
+            ("class", "editor.code_view.choices.hierarchy_class"),
         ],
     ),
     (

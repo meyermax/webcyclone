@@ -84,13 +84,18 @@ fn n29_nv23_the_documentation_that_was_asked_for_stays() {
     let (x, y) = point_after(&rt, "\noth");
     rt.pointer_move(x, y);
     settle(&mut rt, 90);
-    assert!(is_shown(&rt), "it stays");
+    // Not the one of the name under the pointer in its place.
+    let is_the_same = |rt: &Runtime<State>| {
+        let hover = rt.state.editor.language.hover();
+        hover.is_some_and(|hover| hover.is_asked)
+    };
+    assert!(is_the_same(&rt), "it stays");
     let card = rect(&rt, view::HOVER);
     rt.pointer_move(card[0] + 20., card[1] + 10.);
     settle(&mut rt, 5);
     rt.pointer_move(x, y);
     settle(&mut rt, 90);
-    assert!(is_shown(&rt), "after the pointer was over it");
+    assert!(is_the_same(&rt), "after the pointer was over it");
     press_keys(&mut rt, "escape");
     settle(&mut rt, 2);
     assert!(!is_shown(&rt));
