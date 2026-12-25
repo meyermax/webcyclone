@@ -2,7 +2,11 @@
 //! project. The plugin of the search is not in this crate: the files are read without it; with it they are in
 //! `crates/app/tests/tool_windows/files.rs`.
 
-use std::{fs, os::unix::fs::PermissionsExt as _};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt as _,
+    time::{Duration, Instant},
+};
 
 use rune::Runtime;
 use webcyclone_core::api::{
