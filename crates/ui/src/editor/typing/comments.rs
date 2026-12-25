@@ -46,9 +46,8 @@ pub const NONE: Comments = Comments {
 /// JavaScript. A language of a plugin says its own.
 pub fn comments_of(language: &str) -> Comments<'static> {
     match language {
-        "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "jsonc" | "scss" => {
-            C_STYLE
-        }
+        "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "jsonc" | "scss"
+        | "less" => C_STYLE,
         "css" => CSS,
         "html" | "markdown" => MARKUP,
         _ => NONE,

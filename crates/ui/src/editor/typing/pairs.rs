@@ -8,6 +8,8 @@ use std::ops::Range;
 
 use rune::Caret;
 
+use crate::editor::data::markup::is_markup;
+
 use super::{
     change::{Change, Edit, line_start, moved, range_of},
     scan::{self, Code, Kind, Place},
@@ -49,8 +51,8 @@ fn pairs_of(rules: &Rules<'_>, language: &str) -> Vec<(char, char)> {
     let mut pairs = match language {
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact" => quotes(&QUOTES),
         "json" | "jsonc" => quotes(&['"']),
-        "css" | "scss" => quotes(&['"', '\'']),
-        "html" => vec![('"', '"'), ('\'', '\'')],
+        "css" | "scss" | "less" | "postcss" => quotes(&['"', '\'']),
+        "html" | "xml" => vec![('"', '"'), ('\'', '\'')],
         "markdown" => vec![('(', ')'), ('[', ']'), ('`', '`')],
         _ => rules.of_a_plugin.clone(),
     };
@@ -208,7 +210,7 @@ fn act(
     let Some(code) = code else {
         let fits = match language {
             // Only the value of an attribute.
-            "html" => {
+            _ if is_a_quote && is_markup(language) => {
                 let is_in_a_tag = text[..at].rfind('<') > text[..at].rfind('>');
                 before == Some('=') && is_in_a_tag
             }

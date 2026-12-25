@@ -293,3 +293,19 @@ fn e35_nfr1_a_long_text_is_read_once() {
     let limit = std::time::Duration::from_secs(10);
     assert!(took < limit && again < limit, "{took:?}, {again:?}");
 }
+
+/// L1: the styles of Less fold by their brackets, a component by its elements and by the code in them, a file of
+/// Astro by the code it begins with too, and XML by its elements, also where HTML has none with an end.
+#[test]
+fn l1_the_files_beside_the_code_fold() {
+    let less = "// {\n.a {\n  .b {\n    c: d;\n  }\n}\n";
+    assert_eq!(lines("less", less), [(1, 5), (2, 4)]);
+    let vue = "<template>\n  <Link>\n    a\n  </Link>\n</template>\n<script lang=\"ts\">\nlet a = {\n  b: 1,\n};\n</script>\n";
+    assert_eq!(lines("vue", vue), [(0, 4), (1, 3), (5, 9), (6, 8)]);
+    let astro = "---\nconst a = {\n  b: 1,\n};\n---\n<p>\n  a\n</p>\n";
+    assert_eq!(lines("astro", astro), [(1, 3), (5, 7)]);
+    let xml = "<rss>\n  <link>\n    a\n  </link>\n</rss>\n";
+    assert_eq!(lines("xml", xml), [(0, 4), (1, 3)]);
+    let yaml = "a:\n  b:\n    c: 1\n  d: 2\n";
+    assert_eq!(lines("yaml", yaml), [(0, 3), (1, 2)]);
+}

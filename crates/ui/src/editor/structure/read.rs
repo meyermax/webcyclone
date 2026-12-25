@@ -3,11 +3,15 @@
 
 use std::{cmp::Reverse, ops::Range};
 
-use super::{Code, Kind, NO_PARENT, Node, Reading, SCRIPT, STYLE, Structure};
+use super::{
+    Code, Kind, NO_PARENT, Node, Reading, SCRIPT, STYLE, STYLE_WITH_LINE_COMMENTS, Structure,
+};
+use crate::editor::data::markup;
 
 pub(super) fn read(language: &str, text: &str) -> Structure {
     let reading = Reading::of(language);
     let mut reader = Reader {
+        language,
         text,
         bytes: text.as_bytes(),
         at: 0,
@@ -21,7 +25,16 @@ pub(super) fn read(language: &str, text: &str) -> Structure {
     if u32::try_from(text.len()).is_ok() {
         match reading {
             Reading::Code(code) => reader.read(text.len(), Some(code)),
-            Reading::Markup => reader.read(text.len(), None),
+            Reading::Markup => {
+                if let Some(code) = markup::code_first(language, text) {
+                    reader.go_to(code.start);
+                    reader.embedded.push((code.clone(), SCRIPT));
+                    reader.read(code.end, Some(SCRIPT));
+                    // Behind the line that ends it.
+                    reader.go_to(code.end + 3);
+                }
+                reader.read(text.len(), None);
+            }
             Reading::Prose => {}
         }
     }
@@ -110,11 +123,6 @@ const BEFORE_A_VALUE: [&str; 16] = [
     "void",
     "yield",
 ];
-/// The elements of HTML that have nothing inside and no end.
-const VOID: [&str; 13] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
-    "wbr",
-];
 /// How many times a `<` that looks like an element may have no end after it before no other one is looked for: each time
 /// the rest of the text is read.
 const NOT_ELEMENTS: usize = 32;
@@ -125,6 +133,7 @@ pub(super) fn is_of_a_name(byte: u8) -> bool {
 }
 
 struct Reader<'a> {
+    language: &'a str,
     text: &'a str,
     bytes: &'a [u8],
     at: usize,
@@ -513,7 +522,8 @@ impl Reader<'_> {
                 };
                 let word = self.text[name.clone()].to_ascii_lowercase();
                 let is_markup = code.is_none();
-                let is_alone = closed_itself || is_markup && VOID.contains(&word.as_str());
+                let is_empty = || markup::is_empty(self.language, &self.text[name.clone()]);
+                let is_alone = closed_itself || is_markup && is_empty();
                 // Before its tag, which may be all of it: the one around comes first.
                 if is_alone {
                     self.node(Kind::Element, from, self.at - from, 0);
@@ -523,11 +533,12 @@ impl Reader<'_> {
                 if is_alone {
                     return;
                 }
-                let inside = match word.as_str() {
-                    "script" if is_markup => Some(SCRIPT),
-                    "style" if is_markup => Some(STYLE),
-                    _ => None,
-                };
+                let inside = is_markup.then(|| markup::language_in(&self.text[from..self.at]));
+                let inside = inside.flatten().map(|language| match language {
+                    "css" => STYLE,
+                    "scss" | "less" => STYLE_WITH_LINE_COMMENTS,
+                    _ => SCRIPT,
+                });
                 let tag_end = self.at;
                 if let Some(inside) = inside {
                     let close = format!("</{word}");

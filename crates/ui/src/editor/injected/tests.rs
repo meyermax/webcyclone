@@ -316,3 +316,82 @@ fn l45_lg087_the_rules_of_the_settings() {
     settle(&mut rt, 5);
     assert_eq!(colored(&rt.state), 0);
 }
+
+/// L28, LG-084: the style of a component that is made by a call, whatever its arguments and its types are, and of the other
+/// helpers, by the rules that are there at first.
+#[test]
+fn l28_lg084_the_styles_of_components() {
+    for (text, expected) in [
+        ("a = styled(Button)`b`;", vec!["CSS: b"]),
+        ("a = styled(Button)<Props>`b`;", vec!["CSS: b"]),
+        ("a = styled(Button).attrs({ b: ')' })`c`;", vec!["CSS: c"]),
+        (
+            "a = styled(Button)\n  .attrs<P>((p) => ({ b: p }))`c`;",
+            vec!["CSS: c"],
+        ),
+        ("a = styled.div.attrs({ b: 1 })`c`;", vec!["CSS: c"]),
+        (
+            "a = keyframes`b`; c = createGlobalStyle`d`;",
+            vec!["CSS: b", "CSS: d"],
+        ),
+        ("a = other(Button)`b`; (c)`d`; styled(e) + `f`;", vec![]),
+    ] {
+        assert_eq!(said(text, &AT_FIRST), expected, "{text}");
+    }
+}
+
+/// L28, LG-084: a query needs no tag; the comment and the other rules come first, and a rule that is taken out of the
+/// setting is off.
+#[test]
+fn l28_lg084_a_query_needs_no_tag() {
+    let sql = "db.query(`SELECT id FROM users WHERE id = ${id}`, 'Select a file from here');";
+    let expected = ["SQL: SELECT id FROM users WHERE id = ${id}"];
+    assert_eq!(said(sql, &AT_FIRST), expected);
+    let without = AT_FIRST.iter().filter(|rule| !rule.starts_with("text"));
+    assert!(said(sql, &without.copied().collect::<Vec<_>>()).is_empty());
+    let graphql = "const user = `\n  query User { id }\n`;";
+    assert_eq!(
+        said(graphql, &AT_FIRST),
+        ["GraphQL: \n  query User { id }\n"]
+    );
+    let marked = "a = /* language=HTML */ 'SELECT a FROM b';";
+    assert_eq!(said(marked, &AT_FIRST), ["HTML: SELECT a FROM b"]);
+    for wrong in ["text a: SQL", "text: SQL", "text query 1: SQL"] {
+        assert_eq!(Rule::read(wrong), None, "{wrong}");
+    }
+}
+
+/// L28, LG-084: the declarations of a component have no braces around them and the colors they have in a sheet; what is a
+/// sheet itself is read as it stands.
+#[test]
+fn l28_lg084_bare_declarations_have_the_colors_of_a_sheet() {
+    let sheet = "a { color: red; }";
+    let at = sheet.find("color").unwrap();
+    let kinds = crate::editor::code::tokens("css", sheet).into_iter();
+    let in_a_sheet = kinds
+        .filter(|(range, _)| range.contains(&at))
+        .map(|(_, kind)| kind)
+        .next();
+    assert!(in_a_sheet.is_some(), "a property has a color");
+    for text in [
+        "styled.div`color: red;`",
+        "css`\n  ${mixin};\n  color: ${(p) => p.color};\n  &:hover { top: 1px; }\n`",
+    ] {
+        let one = &found(text, &AT_FIRST)[0];
+        assert_eq!((one.prefix.as_str(), one.suffix.as_str()), ("a {", "}"));
+        let at = text.find("color").unwrap();
+        let pieces = pieces_of(text, one);
+        let piece = pieces.iter().find(|(range, _)| range.contains(&at));
+        assert_eq!(piece.map(|(_, kind)| *kind), Some(in_a_sheet), "{text}");
+        assert_eq!(pieces.first().unwrap().0.start, one.inside.start);
+        assert_eq!(pieces.last().unwrap().0.end, one.inside.end);
+    }
+    for text in [
+        "createGlobalStyle`body { color: red; }`",
+        "keyframes`from { top: 0 } to { top: 1px }`",
+        "css`--a: 1;`",
+        "sql`a: b`",
+    ] {
+        assert_eq!(found(text, &AT_FIRST)[0].prefix, "", "{text}");
+    }
+}
