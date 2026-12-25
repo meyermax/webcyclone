@@ -14,7 +14,7 @@ use webcyclone_core::api::{
 };
 
 use crate::{
-    editor::{code_view::settings, kinds::picture},
+    editor::{code_view::settings, kinds::picture, runs::widget},
     menus::{
         model::{Item, Line, Place},
         view::{self, Names, Whose},
@@ -76,6 +76,8 @@ enum Spot {
     /// Where the pointer was, in the points of the window.
     At(f32, f32),
     UnderTheGear,
+    /// Under a button of the runs (R1).
+    Under(&'static str),
 }
 
 const WHOSE: Whose = Whose {
@@ -221,6 +223,11 @@ pub(super) fn gear(s: &mut State, tx: &mut Tx) {
     open(s, lines, Spot::UnderTheGear, tx);
 }
 
+/// The menu of a button of the bar, whose key is `button`.
+pub(crate) fn open_under(s: &mut State, lines: Vec<Line>, button: &'static str, tx: &mut Tx) {
+    open(s, lines, Spot::Under(button), tx);
+}
+
 /// The right button on the bar or on the button of the project.
 pub(super) fn about_the_project(s: &mut State, (x, y): (f32, f32), tx: &mut Tx) {
     if let Some(lines) = of_the_project(s) {
@@ -238,6 +245,9 @@ fn close(s: &mut State, tx: &mut Tx) {
 /// An item was chosen: the menu closes, then what the item says is done.
 fn choose(s: &mut State, name: &str, tx: &mut Tx) {
     close(s, tx);
+    if widget::chose(s, name) {
+        return;
+    }
     match name {
         KEYMAP => settings_window::open_at(s, Page::KEYMAP, tx),
         SET_ICON => ask_for_a_picture(tx),
@@ -297,6 +307,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
     let label = match open.spot {
         Spot::At(..) => t!("title_menu.project"),
         Spot::UnderTheGear => t!("title_menu.gear"),
+        Spot::Under(_) => t!("editor.runs.title"),
     };
     let placed = |menu: El| {
         let menu = menu
@@ -309,6 +320,7 @@ pub(super) fn overlay(s: &State) -> Option<El> {
         match open.spot {
             Spot::At(x, y) => menu.anchored_rect([x, y, 0., 0.], Side::Bottom, Align::Start, 0.),
             Spot::UnderTheGear => menu.anchored(GEAR_ID, Side::Bottom, Align::End, 4.),
+            Spot::Under(button) => menu.anchored(button, Side::Bottom, Align::Start, 4.),
         }
     };
     let mut menus = view::overlay(&open.menu, &names, WIDTH, WHOSE, &s.look, placed).into_iter();

@@ -96,6 +96,7 @@ pub mod log;
 mod markers;
 pub mod merge;
 mod names;
+pub mod sonar;
 // What becomes of new and deleted files (G56, docs/decisions/0199).
 pub mod new_files;
 mod operations;
@@ -209,6 +210,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
     );
     let accounts = review::accounts::Accounts::new(host.clone());
     let jira = jira::Jira::new(host.clone());
+    let sonar = sonar::Sonar::new(host.clone());
     let git = Arc::new(Git {
         host,
         queue,
@@ -239,6 +241,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         reviews: Arc::default(),
         accounts,
         jira,
+        sonar,
         log_worker: Worker::new("git.log"),
         file_worker: Worker::new("git.file-history"),
         search: Worker::new("git.search"),
@@ -267,6 +270,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
             document_handler: Some(git.clone()),
             project_handler: Some(git.clone()),
             search_handler: Some(git.clone()),
+            tool_window_handler: Some(git.clone()),
             settings_handler: Some(git.clone()),
             vcs_handler: Some(git.clone()),
             ..Handlers::default()
@@ -380,6 +384,7 @@ fn contributions() -> Vec<Contribution> {
     // The window Merge Requests (G27, docs/decisions/0200).
     contributions.extend(review::commands::contributions());
     contributions.extend(jira::commands::contributions());
+    contributions.extend(sonar::commands::contributions());
     // The tasks (R33, docs/decisions/0206).
     contributions.extend(tasks::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
@@ -443,6 +448,8 @@ pub struct Git {
     accounts: review::accounts::Accounts,
     /// The issues of the person (G55).
     jira: Arc<jira::Jira>,
+    /// SonarQube (L30).
+    sonar: Arc<sonar::Sonar>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
     /// The thread that reads the history of a file (G15).
@@ -582,6 +589,11 @@ impl Git {
         &self.jira
     }
 
+    /// The state of SonarQube: for its window, its tab and the tests.
+    pub fn sonar(&self) -> &Arc<sonar::Sonar> {
+        &self.sonar
+    }
+
     /// The queue of the runs of the system `git`.
     pub fn queue(&self) -> &Queue {
         &self.queue
@@ -677,6 +689,7 @@ impl Git {
                 self.read_snapshot().await;
                 self.show_branch().await;
                 self.look_for_the_review(false);
+                self.look_at_sonar(false);
             }
             if wanted.statuses {
                 self.read_statuses().await;
@@ -908,6 +921,9 @@ impl Git {
             return;
         }
         let (mut files, mut changes) = (Vec::new(), Vec::new());
+        // The changes of the other repositories, for the window Commit (G51).
+        let mut others = Vec::new();
+        let here = (statuses.len() > 1).then(|| roots::name(&current.location));
         let mut outside = commit::Outside::default();
         let inner = statuses
             .iter()
@@ -924,8 +940,9 @@ impl Git {
             }
             let statuses = self.names_of_the_disk(statuses).await;
             files.extend(statuses.files);
-            if Arc::ptr_eq(&opened, &current) {
-                (changes, outside) = (statuses.changes, statuses.outside);
+            match Arc::ptr_eq(&opened, &current) {
+                true => (changes, outside) = (statuses.changes, statuses.outside),
+                false => others.push((opened, statuses.changes)),
             }
         }
         files.sort_by(|one, other| one.path.cmp(&other.path));
@@ -933,6 +950,8 @@ impl Git {
         self.look_at_the_files(&changes);
         // The same walk for the window Commit (step 6).
         self.commit.set_outside(outside);
+        let others = self.elsewhere(others).await;
+        self.commit.set_elsewhere(here, others);
         if self.commit.set_changes(changes) {
             self.keep_lists();
         }
@@ -1108,6 +1127,7 @@ impl BackgroundHandler for Git {
                 }
                 review::current::TASK => self.find_the_review().await,
                 review::mode::TASK => self.work_for_the_mode().await,
+                sonar::commands::TASK => self.work_for_sonar().await,
                 incoming::TASK => {
                     self.fetch_by_itself().await;
                     Ok(())
@@ -1133,10 +1153,12 @@ impl ProjectHandler for Git {
                     let paths = || changes.iter().map(|change| change.path.as_str());
                     paths().for_each(|path| self.changes.file(path));
                     self.files_of_the_mode(paths());
+                    self.files_of_sonar(paths());
                 }
                 ProjectEvent::Rescan(_) => {
                     self.changes.everything();
                     self.place_the_notes_again();
+                    self.place_the_issues_again();
                 }
                 ProjectEvent::TrustChanged(_) => {}
             }

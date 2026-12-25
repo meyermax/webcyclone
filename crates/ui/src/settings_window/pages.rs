@@ -32,6 +32,12 @@ impl Page {
     /// The page the window opens with.
     pub const FIRST: Self = Self::Own("appearance");
 
+    /// The page of the program with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        let found = TREE.iter().find(|(page, _)| *page == name);
+        found.map(|(page, _)| Self::Own(page))
+    }
+
     /// The name of the page in the keys of its elements.
     pub fn id(&self) -> String {
         match self {
@@ -111,6 +117,9 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("data-files", Some("languages")),
     ("markdown", Some("languages")),
     ("typescript", Some("languages")),
+    ("eslint", Some("languages")),
+    ("stylelint", Some("languages")),
+    ("prettier", Some("languages")),
     ("tools", None),
     ("actions-on-save", Some("tools")),
     ("claude-code", Some("tools")),
@@ -166,6 +175,9 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
         "data-files" => t!("settings_pages.data_files"),
+        "eslint" => t!("settings_pages.eslint"),
+        "stylelint" => t!("settings_pages.stylelint"),
+        "prettier" => t!("settings_pages.prettier"),
         "markdown" => t!("settings_pages.markdown"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
@@ -749,6 +761,39 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     (
+        "eslint",
+        &[(
+            "",
+            &[
+                "lsp.eslint",
+                "lsp.eslint-package",
+                "lsp.eslint-config",
+                "lsp.eslint-files",
+                "lsp.eslint-severity",
+                "lsp.old-linters",
+            ],
+        )],
+    ),
+    (
+        "stylelint",
+        &[(
+            "",
+            &[
+                "lsp.stylelint",
+                "lsp.stylelint-package",
+                "lsp.stylelint-config",
+                "lsp.stylelint-files",
+            ],
+        )],
+    ),
+    (
+        "prettier",
+        &[(
+            "",
+            &["lsp.prettier", "lsp.prettier-package", "lsp.prettier-files"],
+        )],
+    ),
+    (
         "actions-on-save",
         &[
             (
@@ -758,6 +803,7 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.format-on-save-scope",
                     "editor.format-on-save-files",
                     "editor.optimize-imports-on-save",
+                    "editor.fix-on-save",
                 ],
             ),
             (

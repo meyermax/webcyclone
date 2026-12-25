@@ -31,6 +31,8 @@ use webcyclone_core::{
     },
 };
 
+use crate::editor::source::prettier;
+
 /// The plugin and its provider.
 pub const PLUGIN: &str = "sample-language";
 pub const PROVIDER: &str = "sample-language.typescript";
@@ -140,9 +142,31 @@ impl SampleLanguage {
             completion_triggers: vec![".".into()],
             signature_triggers: vec!["(".into(), ",".into()],
         };
+        self.put(registry, PLUGIN, provider)
+    }
+
+    /// The same as Prettier that a person asks for by its name (L8): its questions are `prettier a.ts`.
+    #[cfg(test)]
+    pub fn register_prettier(self: &Arc<Self>, registry: &Registry) -> Result<(), ApiError> {
+        let provider = LanguageProvider {
+            id: prettier::PROVIDER.into(),
+            languages: Vec::new(),
+            features: Vec::new(),
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        };
+        self.put(registry, "lsp", provider)
+    }
+
+    fn put(
+        self: &Arc<Self>,
+        registry: &Registry,
+        plugin: &str,
+        provider: LanguageProvider,
+    ) -> Result<(), ApiError> {
         let plugin = Plugin {
             manifest: Manifest {
-                id: PLUGIN.into(),
+                id: plugin.into(),
                 name_key: "name".into(),
                 version: "1.0.0".into(),
                 api_version: VERSION.into(),
@@ -399,17 +423,30 @@ impl LanguageHandler for SampleLanguage {
 
     fn format(
         &self,
-        _provider: String,
+        provider: String,
         document: Document,
         range: Option<Range>,
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
         let range = range.map_or(String::new(), |range| format!(" {range}"));
-        let question = format!("format {}{range}", document.path);
+        let what = match provider == prettier::PROVIDER {
+            true => "prettier",
+            false => "format",
+        };
+        let question = format!("{what} {}{range}", document.path);
+        // A file that Prettier does not know, for all the sample knows.
+        let is_unknown = what == "prettier" && document.path.ends_with(".sh");
         let answer = self.answer(question, |answers| {
             (answers.formatted.clone(), answers.format_fails.clone())
         });
         Box::pin(async move {
             match answer.await? {
+                _ if is_unknown => Err(ApiError::new(
+                    prettier::SKIPPED,
+                    "the sample",
+                    "it does not know files of this kind",
+                    "",
+                    "",
+                )),
                 (_, Some(why)) => Err(ApiError::new(
                     "lsp.prettier-failed",
                     "the sample",

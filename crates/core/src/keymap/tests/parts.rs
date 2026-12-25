@@ -592,9 +592,11 @@ const SOURCE: Part = Part {
         "editor.implement-members",
         "editor.override-methods",
         "editor.reformat-file",
+        "editor.reformat-with-prettier",
     ],
     macos: &[
         "alt-cmd-shift-l editor.reformat-file",
+        "alt-cmd-shift-p editor.reformat-with-prettier",
         "cmd-shift-t editor.go-to-test",
         "cmd-n editor.generate",
         "ctrl-i editor.implement-members",
@@ -602,6 +604,7 @@ const SOURCE: Part = Part {
     ],
     windows_linux: &[
         "ctrl-alt-shift-l editor.reformat-file",
+        "ctrl-alt-shift-p editor.reformat-with-prettier",
         "ctrl-shift-t editor.go-to-test",
         "alt-insert editor.generate",
         "ctrl-i editor.implement-members",

@@ -40,6 +40,8 @@ pub const FIND_ACTION: &str = "ui.find-action";
 
 /// Command that opens the settings window (UI-6).
 pub const OPEN_SETTINGS: &str = "ui.open-settings";
+/// Its argument: the page, by its name in `settings_window::pages`.
+pub const SETTINGS_PAGE: &str = "page";
 
 /// Command that opens the keymap file of the user, and creates it if there is none (UI-1).
 pub const OPEN_KEYMAP_FILE: &str = "ui.open-keymap-file";
@@ -236,7 +238,18 @@ pub fn plugin(
                 parameters: Vec::new(),
             }
             .into(),
-            action(OPEN_SETTINGS, "commands.open_settings"),
+            // At a page when a plugin or a list names one (L17).
+            Command {
+                id: OPEN_SETTINGS.into(),
+                title_key: "commands.open_settings".into(),
+                condition: None,
+                parameters: vec![Parameter {
+                    name: SETTINGS_PAGE.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                }],
+            }
+            .into(),
             action(OPEN_KEYMAP_FILE, "commands.open_keymap_file"),
             action(OPEN_SETTINGS_FILE, "commands.open_settings_file"),
             // Where the focus is in a tool window.

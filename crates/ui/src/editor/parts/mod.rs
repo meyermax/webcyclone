@@ -234,6 +234,7 @@ pub struct OfTab {
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,
     pub regexp: regexp::InTab,
+    pub runs: runs::InTab,
     pub injected: injected::InTab,
     pub source: source::InTab,
     pub spelling: spelling::InTab,

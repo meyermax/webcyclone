@@ -49,6 +49,8 @@ pub(crate) const SAFE_DELETE: &str = "project-tree.safe-delete";
 /// Reformat Code and Optimize Imports of a file, or of the files of a directory (N52, docs/decisions/0183).
 pub(crate) const REFORMAT: &str = "project-tree.reformat-code";
 pub(crate) const OPTIMIZE_IMPORTS: &str = "project-tree.optimize-imports";
+/// The same by Prettier of the project and by nobody else (L8, docs/decisions/0209).
+pub(crate) const PRETTIER: &str = "project-tree.reformat-with-prettier";
 pub(crate) const DELETE: &str = "project-tree.delete";
 /// The file in the split at the right of the one the person works in (E26, docs/decisions/0177).
 pub(crate) const OPEN_IN_RIGHT_SPLIT: &str = "project-tree.open-in-right-split";
@@ -75,6 +77,7 @@ const SAFE_DELETE_FILE: &str = "editor.safe-delete-file";
 const OPEN_FILE_IN_RIGHT_SPLIT: &str = "editor.open-in-right-split";
 const REFORMAT_FILES: &str = "editor.reformat-files";
 const OPTIMIZE_IMPORTS_IN_FILES: &str = "editor.optimize-imports-in-files";
+const REFORMAT_WITH_PRETTIER: &str = "editor.reformat-files-with-prettier";
 const FIND_IN_FILES: &str = "ui.find-in-files";
 const REPLACE_IN_FILES: &str = "editor.replace-in-files";
 const NEW_TAB_IN_DIRECTORY: &str = "terminal.new-tab-in-directory";
@@ -106,7 +109,7 @@ const GROUPS: [(i32, &[&str]); 6] = [
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
     (30, &[FIND_USAGES, FIND_IN_DIRECTORY, REPLACE_IN_DIRECTORY]),
     (40, &[RENAME, MOVE, COPY_TO]),
-    (45, &[REFORMAT, OPTIMIZE_IMPORTS]),
+    (45, &[REFORMAT, OPTIMIZE_IMPORTS, PRETTIER]),
     (50, &[DELETE, SAFE_DELETE]),
     (
         60,
@@ -119,7 +122,7 @@ const GROUPS: [(i32, &[&str]); 6] = [
 /// Root and Reveal in Finder have none there; the ones of Find in Files and Replace in Files are the ones of the window
 /// (`ui.find-in-files`, `editor.replace-in-files`), which looks at the selected row itself. The key that the keyboards of macOS call delete is Backspace (`⌫`), the one
 /// the menu of the reference shows; the data has Delete (`⌦`) first.
-const BINDINGS: [(&str, &[&str], &[&str]); 13] = [
+const BINDINGS: [(&str, &[&str], &[&str]); 14] = [
     (CUT, &["cmd-x"], &["ctrl-x", "shift-delete"]),
     (COPY, &["cmd-c"], &["ctrl-c", "ctrl-insert"]),
     (COPY_PATH, &["cmd-shift-c"], &["ctrl-shift-c"]),
@@ -131,6 +134,7 @@ const BINDINGS: [(&str, &[&str], &[&str]); 13] = [
     (SAFE_DELETE, &["cmd-delete"], &["alt-delete"]),
     (REFORMAT, &["alt-cmd-l"], &["ctrl-alt-l"]),
     (OPTIMIZE_IMPORTS, &["ctrl-alt-o"], &["ctrl-alt-o"]),
+    (PRETTIER, &["alt-shift-cmd-p"], &["ctrl-alt-shift-p"]),
     (
         DELETE,
         &["backspace", "delete", "cmd-backspace"],
@@ -194,6 +198,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (
             OPTIMIZE_IMPORTS,
             "commands.optimize_imports",
+            ON_ONE_OR_THE_ROOT,
+        ),
+        (
+            PRETTIER,
+            "commands.reformat_with_prettier",
             ON_ONE_OR_THE_ROOT,
         ),
         (DELETE, "commands.delete", NOT_THE_ROOT),
@@ -313,6 +322,7 @@ impl ProjectTree {
             SAFE_DELETE => self.with_rows(&args, SAFE_DELETE_FILE),
             REFORMAT => self.in_files(args, REFORMAT_FILES),
             OPTIMIZE_IMPORTS => self.in_files(args, OPTIMIZE_IMPORTS_IN_FILES),
+            PRETTIER => self.in_files(args, REFORMAT_WITH_PRETTIER),
             OPEN_IN_RIGHT_SPLIT => self.with_element(args, OPEN_FILE_IN_RIGHT_SPLIT),
             FIND_IN_DIRECTORY => self.in_directory(FIND_IN_FILES, &args),
             REPLACE_IN_DIRECTORY => self.in_directory(REPLACE_IN_FILES, &args),
