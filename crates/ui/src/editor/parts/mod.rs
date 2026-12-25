@@ -169,6 +169,8 @@ pub struct OfTab {
     pub tabs: tabs::InTab,
     pub todo: todo::InTab,
     pub typing: typing::InTab,
+    /// Who waits until the tab closes (U49).
+    pub visits: Vec<super::visits::Visit>,
 }
 
 /// The commands and the settings of every part, for the manifest.

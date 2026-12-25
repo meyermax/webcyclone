@@ -95,6 +95,10 @@ pub struct ViewTab {
     /// What the plugin opened it with.
     pub key: String,
     pub(crate) native: Native,
+    /// Which request of a plugin for a tab was the last one for this tab.
+    pub(super) asked: u64,
+    /// Who waits until the tab closes (U49).
+    pub(super) visits: Vec<super::visits::Visit>,
 }
 
 impl ViewTab {
@@ -211,6 +215,11 @@ fn open(s: &mut State, view: &str, key: &str, focus: bool) {
             add(&mut s.editor, view, key, native)
         }
     };
+    s.editor.asked_for_views += 1;
+    let asked = s.editor.asked_for_views;
+    if let Some(tab) = s.editor.views.iter_mut().find(|tab| tab.id == id) {
+        tab.asked = asked;
+    }
     let was_in_the_editors = *s.shell.places.focus() == Focus::Editors;
     super::bring_to_front(&mut s.editor, id);
     s.editor.focus_the_view = focus || was_in_the_editors;
@@ -232,6 +241,8 @@ pub(super) fn add(editor: &mut Editor, view: &str, key: &str, native: Native) ->
         view: view.to_owned(),
         key: key.to_owned(),
         native,
+        asked: 0,
+        visits: Vec::new(),
     });
     id
 }

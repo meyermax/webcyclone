@@ -9,6 +9,7 @@
 //! | The index against HEAD | 6 | [`DiffKey::staged`] |
 //! | The working file against HEAD, the groups chosen for a commit | 6 | [`DiffKey::for_commit`] |
 //! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
+//! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
 
 use std::fmt::Write as _;
 
@@ -23,6 +24,8 @@ pub enum Revision {
     Commit(String),
     /// The first parent of a commit by its full id; a commit without parents has none: the file is new.
     ParentOf(String),
+    /// No version of the file but another file, as the documents name it: the old side of [`DiffKey::files`].
+    File,
 }
 
 /// What a tab of a difference compares.
@@ -77,6 +80,14 @@ impl DiffKey {
         Self::new(Revision::Commit(commit.into()), Revision::WorkingTree, path)
     }
 
+    /// Two files as the documents name them; `/dev/null` is a file that is not there.
+    pub fn files(old: impl Into<String>, new: impl Into<String>) -> Self {
+        Self {
+            old_path: Some(old.into()),
+            ..Self::new(Revision::File, Revision::WorkingTree, new)
+        }
+    }
+
     /// The new side of this key against the working file `path` of the project: where Jump to Source finds the line of
     /// a side that is a revision now (UI-28).
     pub fn to_the_working_tree(&self, path: impl Into<String>) -> Self {
@@ -104,7 +115,7 @@ impl DiffKey {
     }
 
     /// The text of the key: `<old> <new> <path>`, then ` <old path>` when there is one, and `commit ` in front
-    /// for [`Self::for_commit`]. A revision is `HEAD`, `INDEX`, `WORKING`, a commit id or an id with `^`; in a
+    /// for [`Self::for_commit`]. A revision is `HEAD`, `INDEX`, `WORKING`, `FILE`, a commit id or an id with `^`; in a
     /// path `%` is `%25` and a space `%20`, so that the spaces between the parts are the only ones.
     pub fn encode(&self) -> String {
         let mut key = String::new();
@@ -156,6 +167,7 @@ fn revision(revision: &Revision) -> String {
         Revision::Head => "HEAD".into(),
         Revision::Index => "INDEX".into(),
         Revision::WorkingTree => "WORKING".into(),
+        Revision::File => "FILE".into(),
         Revision::Commit(id) => id.clone(),
         Revision::ParentOf(id) => format!("{id}^"),
     }
@@ -167,6 +179,7 @@ fn parse_revision(text: &str) -> Option<Revision> {
         "HEAD" => Revision::Head,
         "INDEX" => Revision::Index,
         "WORKING" => Revision::WorkingTree,
+        "FILE" => Revision::File,
         id if is_id(id) => Revision::Commit(id.into()),
         parent => match parent.strip_suffix('^') {
             Some(id) if is_id(id) => Revision::ParentOf(id.into()),
@@ -210,6 +223,7 @@ mod tests {
             DiffKey::for_commit("src/a b.ts"),
             DiffKey::in_commit(id, "src/new.ts", Some("src/old name.ts".into())),
             DiffKey::in_commit(id, "src/x:y.ts", None),
+            DiffKey::files("/tmp/old name.ts", "src/new.ts"),
         ];
         for key in keys {
             let text = key.encode();

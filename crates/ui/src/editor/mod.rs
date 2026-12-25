@@ -61,6 +61,7 @@ pub mod text;
 pub mod typing;
 pub(crate) mod view;
 pub mod views;
+pub mod visits;
 pub(crate) mod words;
 
 // What the editors are put together from, and the parts that add to them (docs/decisions/0175).
@@ -146,6 +147,10 @@ pub struct Editor {
     pub tabs: Vec<Tab>,
     /// The tabs of the native views of plugins, such as the difference of a file ([`views`], S2).
     pub views: Vec<views::ViewTab>,
+    /// How many tabs of views the plugins asked for.
+    asked_for_views: u64,
+    /// Who waits for tabs that have just opened (U49).
+    visits: Vec<(visits::Visited, visits::Visit)>,
     /// The id of the tab in front: of a document or of a view.
     pub front: Option<u64>,
     /// What the parts of the editors keep for the window ([`parts`]).
@@ -287,6 +292,8 @@ enum News {
         question: u64,
         base: Option<Arc<webcyclone_core::line_changes::Base>>,
     },
+    /// What somebody waits for is open (U49).
+    Visited(visits::Visited, visits::Visit),
     /// The time of a pause in the typing passed.
     Paused { tab: u64, question: u64 },
     /// The groups of changed lines of a version of the text.
@@ -315,6 +322,7 @@ impl News {
             | Self::Directories { .. }
             | Self::Looked { .. }
             | Self::Types { .. }
+            | Self::Visited(..)
             | Self::MovedBack { .. } => None,
         }
     }
@@ -477,6 +485,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= language::tick(&mut s.editor, now);
     changed |= views::poll(s, now, tx);
+    visits::settle(&mut s.editor);
     changed |= parts::poll(s, now, tx);
     let touched = std::mem::take(&mut s.editor.dirty);
     if touched {
@@ -1011,6 +1020,10 @@ fn take_news(s: &mut State, mut news: News) -> bool {
         News::Types { question, types } => {
             refactor::server_types::heard(editor, question, &types);
             true
+        }
+        News::Visited(visited, visit) => {
+            editor.visits.push((visited, visit));
+            false
         }
         News::MovedBack { from, to } => {
             files::tabs::follow_the_move(editor, &from, &to);
