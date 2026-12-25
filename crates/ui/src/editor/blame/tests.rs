@@ -414,20 +414,32 @@ fn g47_gt129_the_menu_of_the_column() {
     });
     assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
 
-    let of_git =
-        webcyclone_core::testing::text_command(column::HIDE, &[("path", true), ("revision", true)]);
+    let of_a_line = [column::HIDE, column::OPEN_ISSUE, column::OPEN_PAGE].map(|command| {
+        let parameters = [("path", true), ("revision", true)];
+        webcyclone_core::api::manifest::Contribution::from(webcyclone_core::testing::text_command(
+            command,
+            &parameters,
+        ))
+    });
     let plugin = Plugin {
         handlers: Handlers {
             command_handler: Some(Arc::new(sample.clone())),
             ..Handlers::default()
         },
-        ..webcyclone_core::testing::plugin("git", vec![of_git.into()])
+        ..webcyclone_core::testing::plugin("git", of_a_line.into())
     };
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
     registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     settle(&mut rt, 2);
     sample.take();
     let items = open(&mut rt);
+    let of_the_commit = ["Open the Issue in Browser", "View Commit in Browser"];
+    assert!(
+        of_the_commit
+            .iter()
+            .all(|it| items.contains(&(*it).to_owned())),
+        "{items:?}"
+    );
     choose(&mut rt, &items, "Hide This Revision");
     let log = sample.log.clone();
     wait_until(&mut rt, "the command", move |_| {

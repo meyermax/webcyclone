@@ -136,6 +136,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | Command | What it does | What to do instead |
 | --- | --- | --- |
 | `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.open-issue-of-revision` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.open-revision-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |

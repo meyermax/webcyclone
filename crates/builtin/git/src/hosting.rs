@@ -185,7 +185,7 @@ impl Git {
         Some(self.page(path, lines, commit, is_copied).await)
     }
 
-    async fn page(
+    pub(crate) async fn page(
         &self,
         path: String,
         lines: Option<(usize, usize)>,
