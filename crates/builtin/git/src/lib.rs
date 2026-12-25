@@ -70,6 +70,8 @@ pub mod conflicts;
 pub mod console;
 pub mod diff;
 pub mod failure;
+/// What is done with files from their menus (G4, docs/decisions/0196).
+pub mod files;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -167,6 +169,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
+        by_lines: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
         main_thread,
@@ -254,6 +257,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(diff::commands::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
+    // Git ▸ of a file (G4, docs/decisions/0196).
+    contributions.extend(files::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
     // The tab Git of Search Everywhere (N56, docs/decisions/0185).
@@ -298,6 +303,8 @@ pub struct Git {
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
     collapsed: AtomicBool,
+    /// The lines of a tab of a commit have a flag each: what the last switch chose (G5).
+    by_lines: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
@@ -703,6 +710,9 @@ impl Git {
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
         self.commit.set_changes(statuses.changes);
+        if let Some(paths) = self.commit.wish_come_true() {
+            self.nothing_to_commit(&paths);
+        }
     }
 
     /// The paths of the project of a status with the names of the disk, which the tree and the tabs have
@@ -1053,8 +1063,8 @@ mod tests {
         // file of a difference and Revert Difference (UI-28); thirteen of the window Commit and its shelf (UI-27): five
         // actions a key each on each kind of system, Jump to Source of a change two on macOS and one on Windows and
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
-        // a commit two on macOS and one on Windows and Linux (UI-26).
-        assert_eq!(bound, 64);
+        // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4).
+        assert_eq!(bound, 66);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

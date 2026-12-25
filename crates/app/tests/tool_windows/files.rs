@@ -365,7 +365,8 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         #[cfg(not(feature = "builtin-terminal"))]
         "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
     ];
-    let of_others = ["—", "Show Diff of Selected File", "—", "Toggle Bookmark"];
+    // Nothing of git: the project has no repository (G4).
+    let of_others = ["—", "Toggle Bookmark"];
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
     assert_eq!(shown[of_a_file.len()..], of_others);

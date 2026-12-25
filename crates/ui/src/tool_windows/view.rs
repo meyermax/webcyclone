@@ -1153,20 +1153,26 @@ pub(super) fn reveal(s: &mut State, tx: &mut Tx) -> bool {
         let Some(row) = row else {
             continue;
         };
+        // The row may move when the levels above come again, and a row that has just come is not laid out yet: the window
+        // goes on until the row is there and in sight. A window lower than a row shows what it can.
+        let is_fresh = match &panel.content {
+            Content::Elements(elements) => elements.is_selection_fresh(),
+            _ => true,
+        };
+        let mut is_in_sight = matches!(panel.content, Content::Table(_));
         if let Some(position) = panel.viewport {
             let top = row as f32 * row_height;
             let bottom = top + row_height;
             let (offset, height) = (position.offset[1], position.viewport[1]);
-            if top < offset {
+            if top < offset - 0.5 {
                 tx.scroll_to_y(rows_key(id), top);
-            } else if bottom > offset + height && height > 0. {
+            } else if bottom > offset + height + 0.5 && height >= row_height {
                 tx.scroll_to_y(rows_key(id), bottom - height);
+            } else {
+                is_in_sight = true;
             }
         }
-        // The row may move when the levels above come again (`Panel::changed`).
-        if matches!(panel.content, Content::Table(_)) {
-            panel.reveal = false;
-        }
+        panel.reveal = !(is_fresh && is_in_sight);
         changed = true;
     }
     changed

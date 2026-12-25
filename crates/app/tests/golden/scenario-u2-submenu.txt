@@ -845,17 +845,6 @@
                     "click"
                   ],
                   "role": "menu-item",
-                  "key": "tool-window-menu-item-project-tree.project-git.show-file-diff",
-                  "name": "Show Diff of Selected File"
-                },
-                {
-                  "role": "splitter"
-                },
-                {
-                  "actions": [
-                    "click"
-                  ],
-                  "role": "menu-item",
                   "children": [
                     {
                       "role": "label",
