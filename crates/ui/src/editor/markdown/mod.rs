@@ -110,6 +110,15 @@ impl Layout {
         }
     }
 
+    /// The key of its name among the choices of [`LAYOUT`].
+    const fn name_key(self) -> &'static str {
+        match self {
+            Self::Text => "editor.markdown.layouts.text",
+            Self::Both => "editor.markdown.layouts.both",
+            Self::Preview => "editor.markdown.layouts.preview",
+        }
+    }
+
     fn has_text(self) -> bool {
         self != Self::Preview
     }
@@ -312,32 +321,42 @@ pub(super) fn contributions() -> Vec<Contribution> {
         key: key.into(),
         kind,
         default,
-        description_key: format!("editor.markdown.settings.{description}"),
+        description_key: description.into(),
         choices: Vec::new(),
         program: false,
     };
     let layouts = Layout::ALL.map(|layout| SettingChoice {
         value: Value::Text(layout.value().into()),
-        title_key: format!("editor.markdown.layouts.{}", layout.value()),
+        title_key: layout.name_key().into(),
     });
     let first = Value::Text(Layout::default().value().into());
     let settings = [
         Setting {
             choices: layouts.into(),
-            ..setting(LAYOUT, ValueKind::Text, first, "layout")
+            ..setting(
+                LAYOUT,
+                ValueKind::Text,
+                first,
+                "editor.markdown.settings.layout",
+            )
         },
-        setting(BELOW, ValueKind::Boolean, Value::Boolean(false), "below"),
+        setting(
+            BELOW,
+            ValueKind::Boolean,
+            Value::Boolean(false),
+            "editor.markdown.settings.below",
+        ),
         setting(
             TOGETHER,
             ValueKind::Boolean,
             Value::Boolean(true),
-            "together",
+            "editor.markdown.settings.together",
         ),
         setting(
             SIZE,
             ValueKind::Number,
             Value::Number(SIZE_STANDARD),
-            "size",
+            "editor.markdown.settings.size",
         ),
     ];
     let settings = settings.into_iter().map(Contribution::from);
