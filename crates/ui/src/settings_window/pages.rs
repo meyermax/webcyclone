@@ -108,6 +108,7 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("build", None),
     ("debugger", Some("build")),
     ("languages", None),
+    ("data-files", Some("languages")),
     ("markdown", Some("languages")),
     ("typescript", Some("languages")),
     ("tools", None),
@@ -164,6 +165,7 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "build" => t!("settings_pages.build"),
         "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
+        "data-files" => t!("settings_pages.data_files"),
         "markdown" => t!("settings_pages.markdown"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
@@ -707,6 +709,10 @@ const PLACES: &[(&str, &[Group])] = &[
                 "editor.resource-directories",
             ],
         )],
+    ),
+    (
+        "data-files",
+        &[("", &["data-files.schemas-from-the-network"])],
     ),
     (
         "markdown",
