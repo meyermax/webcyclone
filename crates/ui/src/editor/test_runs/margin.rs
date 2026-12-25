@@ -14,7 +14,10 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::Look;
 
-use super::{Button, Here, runs::List};
+use super::{
+    Button, Here,
+    runs::{How, List},
+};
 use crate::{
     editor::{
         Tab,
@@ -113,7 +116,7 @@ pub(in crate::editor) fn view(tab: &Tab, rows: &Rows, look: &Look, lane: &Lane) 
         let here = Here {
             tab: tab.id,
             line: Some(at),
-            is_covered: false,
+            how: How::Run,
         };
         let top = PAD_Y + rows.of(at) as f32 * line + (line - LANE) / 2.;
         let picture = icons::picture(&Icon::Action(ActionIcon::Run));
@@ -218,8 +221,8 @@ fn lines(here: &Here) -> Vec<Line> {
             act: Act::Tests(Button::Run(here)),
         })
     };
-    let covered = Here {
-        is_covered: true,
+    let with = |how: How| Here {
+        how,
         ..here.clone()
     };
     let whole = Here {
@@ -231,7 +234,14 @@ fn lines(here: &Here) -> Vec<Line> {
             t!("editor.tests.commands.run_row").into_owned(),
             here.clone(),
         ),
-        item(t!("editor.tests.commands.cover_row").into_owned(), covered),
+        item(
+            t!("editor.tests.commands.debug_row").into_owned(),
+            with(How::Debug),
+        ),
+        item(
+            t!("editor.tests.commands.cover_row").into_owned(),
+            with(How::Cover),
+        ),
         Line::Separator,
         item(t!("editor.tests.commands.run_file").into_owned(), whole),
     ]

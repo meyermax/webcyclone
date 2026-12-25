@@ -141,8 +141,8 @@ fn folder() -> PathBuf {
 }
 
 /// Runs a program under the debugger, in a new tab of the terminal: every Node.js that it starts is debugged. `title`: what
-/// runs, for the person. Completes when the program has started; the core refuses it in a project that is not trusted
-/// (SEC-2).
+/// runs, for the person. Completes when the program has started, with the number of the run in the terminal; the core
+/// refuses it in a project that is not trusted (SEC-2).
 pub async fn start(
     parts: Parts,
     wanted: Wanted,
@@ -150,7 +150,7 @@ pub async fn start(
     bell: Bell,
     title: String,
     mut command: ProcessCommand,
-) -> Result<(), ApiError> {
+) -> Result<u32, ApiError> {
     let (said, heard) = async_channel::unbounded();
     let wakes = bell.clone();
     let session = Session::start(folder(), wanted, said, move || wakes.ring());
@@ -184,7 +184,7 @@ pub async fn start(
                 parts.runs.end(id);
                 bell.ring();
             }));
-            Ok(())
+            Ok(run)
         }
         Err(error) => {
             parts.runs.end(id);
