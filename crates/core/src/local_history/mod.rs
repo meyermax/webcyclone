@@ -546,11 +546,7 @@ impl Looking {
                 directories.push(path.to_owned());
                 Ok(())
             }
-            Ok(metadata) if metadata.is_file() => {
-                // It may have been a directory.
-                self.gone(store, path, |inside| !inside.is_empty())?;
-                self.file(store, path, &metadata)
-            }
+            Ok(metadata) if metadata.is_file() => self.file(store, path, &metadata),
             _ => self.gone(store, path, |_| true),
         }
     }
@@ -594,8 +590,8 @@ impl Looking {
         }
         // The entries of the directory that were known and are not there; the directory may have been a file.
         self.gone(store, directory, |inside| {
-            let name = inside.split('/').next().unwrap_or(inside);
-            name.is_empty() || !there.contains(name)
+            // The path of the directory itself is empty here, and nothing has that name.
+            !there.contains(inside.split('/').next().unwrap_or(inside))
         })
     }
 
@@ -605,6 +601,10 @@ impl Looking {
         let is_same = |known: &Known| (known.length, known.modified) == (now.length, now.modified);
         if before.as_ref().is_some_and(is_same) {
             return Ok(());
+        }
+        if before.is_none() {
+            // It may have been a directory.
+            self.gone(store, path, |inside| !inside.is_empty())?;
         }
         let mut left_out = self.old_rules.iter_mut();
         let is_old = self.adopts || left_out.any(|rules| rules.leave_out(path, false));
