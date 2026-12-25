@@ -437,8 +437,13 @@ mod tests {
     /// A side that is no text: nothing is compared.
     #[test]
     fn u19_a_binary_side_is_not_compared() {
-        let three = three(["a\n", "b\0\n", "c\n"]);
-        assert!(three.is_binary && three.rows.is_empty() && three.places.is_empty());
+        for binary in 0..3 {
+            let mut texts = ["a\n", "b\n", "c\n"];
+            texts[binary] = "b\0\n";
+            let three = three(texts);
+            assert!(three.is_binary, "the side {binary}");
+            assert!(three.rows.is_empty() && three.places.is_empty());
+        }
     }
 
     /// The pasted texts of a tab are its own; the number of a closed one is free.
