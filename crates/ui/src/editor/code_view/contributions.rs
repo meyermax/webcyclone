@@ -46,6 +46,10 @@ const COMMANDS: &[(&str, &str)] = &[
     (hierarchy::CALLS, "editor.code_view.commands.call_hierarchy"),
     (hierarchy::TYPES, "editor.code_view.commands.type_hierarchy"),
     (
+        hierarchy::METHOD,
+        "editor.code_view.commands.method_hierarchy",
+    ),
+    (
         hierarchy::IMPORTS,
         "editor.code_view.commands.import_hierarchy",
     ),

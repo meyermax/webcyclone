@@ -766,6 +766,11 @@ keys = "ctrl-h"
 context = "editor"
 
 [[bindings]]
+command = "editor.method-hierarchy"
+keys = "ctrl-shift-h"
+context = "editor"
+
+[[bindings]]
 command = "editor.hierarchy-jump-to-source"
 keys = "f4"
 context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !find-in-files"
