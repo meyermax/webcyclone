@@ -323,7 +323,7 @@ fn read_places(cx: &Cx<State>, tab: &Tab, shown: &Shown) {
     let Some((found, at)) = found else {
         return;
     };
-    let before = (0..found).rev().map_while(|block| place(block)).take(MOST);
+    let before = (0..found).rev().map_while(&place).take(MOST);
     let mut places: Vec<[f32; 2]> = before.collect();
     let first = found - places.len();
     places.reverse();
