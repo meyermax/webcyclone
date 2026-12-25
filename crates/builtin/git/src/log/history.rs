@@ -166,7 +166,7 @@ pub fn read(
 }
 
 /// The walk through the commits of one repository.
-struct Walk<'a> {
+struct Trail<'a> {
     number: u8,
     repository: &'a gix::Repository,
     commits: Box<dyn Iterator<Item = Read<Info<'a>>> + 'a>,
@@ -177,7 +177,7 @@ struct Walk<'a> {
     next: Option<(i64, Info<'a>)>,
 }
 
-impl<'a> Walk<'a> {
+impl<'a> Trail<'a> {
     /// `None`: the filter Branch names nothing of this repository.
     fn new(
         root: &'a Root,
@@ -250,7 +250,7 @@ fn made_at(info: &Info<'_>) -> Read<i64> {
 }
 
 /// The walk whose next commit is the newest one; of equal ones the first.
-fn newest(walks: &[Walk<'_>]) -> Option<usize> {
+fn newest(walks: &[Trail<'_>]) -> Option<usize> {
     let waiting = walks.iter().enumerate();
     let waiting = waiting.filter_map(|(at, walk)| Some((walk.next.as_ref()?.0, Reverse(at))));
     waiting.max().map(|(_, Reverse(at))| at)
@@ -294,7 +294,7 @@ pub(crate) fn read_roots(
     let mut walks = Vec::new();
     let mut mailmaps = Vec::new();
     for (root, refs) in roots.iter().zip(&each) {
-        match Walk::new(root, refs, filter, file) {
+        match Trail::new(root, refs, filter, file) {
             Ok(Some(walk)) => {
                 walks.push(walk);
                 mailmaps.push(root.repository.open_mailmap());
@@ -306,7 +306,7 @@ pub(crate) fn read_roots(
     }
     // A repository inside of the project that cannot be read has no more commits; without the first one there is no log.
     let alone = walks.len() == 1;
-    let go_on = |walk: &mut Walk<'_>| match walk.go_on(alone) {
+    let go_on = |walk: &mut Trail<'_>| match walk.go_on(alone) {
         Err(error) if walk.number == first => Err(error),
         _ => Ok(()),
     };
