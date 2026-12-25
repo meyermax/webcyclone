@@ -227,7 +227,8 @@ pub fn send(
     let mut redirects = Vec::new();
     loop {
         let (mut answer, next) = once(program, &request, directory, cancelled)?;
-        let is_followed = !request.tags.no_redirect && matches!(answer.status, 301..=303 | 307 | 308);
+        let is_followed =
+            !request.tags.no_redirect && matches!(answer.status, 301..=303 | 307 | 308);
         match next.filter(|_| is_followed && redirects.len() < REDIRECTS) {
             Some(next) => {
                 redirects.push((answer.status, request.address.clone()));
@@ -469,20 +470,10 @@ fn run(
         let is_fine = loop {
             if cancelled() {
                 let _ = child.0.kill();
-                let _ = child.0.wait();
                 return Err("the request was cancelled".to_owned());
             }
-            // The rest of an answer that is too long is not waited for.
-            if output.is_finished() && errors.is_finished() || output.is_finished() {
-                let ended = child.0.try_wait().map_err(|error| error.to_string())?;
-                match ended {
-                    Some(status) => break status.success(),
-                    None if !errors.is_finished() => {}
-                    None => {}
-                }
-            } else if let Some(status) =
-                child.0.try_wait().map_err(|error| error.to_string())?
-            {
+            // An answer that is too long is not read to its end: curl ends then, too.
+            if let Some(status) = child.0.try_wait().map_err(|error| error.to_string())? {
                 break status.success();
             }
             thread::sleep(Duration::from_millis(5));
@@ -522,10 +513,12 @@ fn report(errors: &str) -> Value {
 fn plain(errors: &str) -> String {
     let mut lines = errors.lines();
     let said = lines.find_map(|line| line.strip_prefix("curl: "));
-    let said = said.map(|said| match said.strip_prefix('(').and_then(|it| it.split_once(") ")) {
-        Some((_, said)) => said,
-        None => said,
-    });
+    let said = said.map(
+        |said| match said.strip_prefix('(').and_then(|it| it.split_once(") ")) {
+            Some((_, said)) => said,
+            None => said,
+        },
+    );
     said.unwrap_or("curl ended without a word").to_owned()
 }
 
@@ -545,7 +538,8 @@ fn read(output: &[u8]) -> Option<Answer> {
             continue;
         }
         let headers = lines.filter_map(|line| line.split_once(':'));
-        let headers = headers.map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()));
+        let headers =
+            headers.map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()));
         return Some(Answer {
             status,
             reason: words.next().unwrap_or_default().trim().to_owned(),
@@ -561,4 +555,286 @@ fn read(output: &[u8]) -> Option<Answer> {
 fn split_head(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let end = bytes.windows(4).position(|it| it == b"\r\n\r\n")?;
     Some((&bytes[..end], &bytes[end + 4..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        collections::BTreeMap,
+        io::{BufRead as _, BufReader},
+        net::TcpListener,
+        sync::{Arc, Mutex},
+    };
+
+    use super::{super::parse, *};
+
+    /// A server of the test on this computer: it writes down what it is asked and answers as it is told.
+    struct Server {
+        site: String,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Server {
+        fn new(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let site = format!("http://{}", listener.local_addr().unwrap());
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let writes = asked.clone();
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut head = String::new();
+                    while !head.ends_with("\r\n\r\n") {
+                        if reader.read_line(&mut head).unwrap_or(0) == 0 {
+                            break;
+                        }
+                    }
+                    let lines = head.lines();
+                    let mut lengths = lines.filter_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length: ")?
+                            .parse()
+                            .ok()
+                    });
+                    let mut body = vec![0; lengths.next().unwrap_or(0)];
+                    let _ = reader.read_exact(&mut body);
+                    let whole = format!("{head}{}", String::from_utf8_lossy(&body));
+                    let said = answer(&whole);
+                    writes.lock().unwrap().push(whole);
+                    let _ = stream.write_all(&said);
+                }
+            });
+            Self { site, asked }
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
+    fn says(head: &str, body: &str) -> Vec<u8> {
+        let length = body.len();
+        format!("HTTP/1.1 {head}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}")
+            .into_bytes()
+    }
+
+    fn curl() -> PathBuf {
+        ["/usr/bin/curl", "/bin/curl"]
+            .map(PathBuf::from)
+            .into_iter()
+            .find(|curl| curl.is_file())
+            .expect("curl of the system")
+    }
+
+    fn ready(text: &str, directory: &Path) -> Result<Outgoing, Refusal> {
+        let file = parse(text);
+        let environment = BTreeMap::new();
+        let mut fill = Fill {
+            file: &file.variables,
+            environment: &environment,
+            chance: Default::default(),
+        };
+        outgoing(&file.requests[0], &mut fill, directory)
+    }
+
+    fn sent(text: &str) -> Result<Answer, String> {
+        let directory = tempfile::tempdir().unwrap();
+        let request = ready(text, directory.path()).unwrap();
+        let answer = send(&curl(), &request, directory.path(), &|| false);
+        let left = fs::read_dir(directory.path()).unwrap().count();
+        assert_eq!(left, 0, "nothing of the request stays on the disk");
+        answer
+    }
+
+    /// R27, RN-97: the request comes to the server as it is written, and nothing that is not; the answer has its status, its
+    /// headers, its body and its time.
+    #[test]
+    fn r27_rn97_a_request_and_its_answer() {
+        let server = Server::new(|_| {
+            says(
+                "201 Created\r\nX-Id: 7\r\nContent-Type: Text/Plain; charset=utf-8",
+                "готово",
+            )
+        });
+        let text = format!(
+            "@id = 5\nPOST {}/users/{{{{id}}}}?q=a b&я\nX-Quote: \"a\\b\"\nX-Empty:\nAuthorization: Basic anna pass word\n\n\
+             {{\"name\": \"Анна\",\n\t\"id\": {{{{id}}}}}}\n",
+            server.site
+        );
+        let answer = sent(&text).unwrap();
+        assert_eq!((answer.status, answer.reason.as_str()), (201, "Created"));
+        assert_eq!(
+            (answer.version.as_str(), answer.header("x-id")),
+            ("HTTP/1.1", Some("7"))
+        );
+        assert_eq!(answer.content_type().as_deref(), Some("text/plain"));
+        assert_eq!(answer.body, "готово".as_bytes());
+        assert!(answer.took > Duration::ZERO && answer.redirects.is_empty());
+        assert_eq!((answer.is_cut, &answer.broken), (false, &None));
+
+        let asked = server.asked().remove(0);
+        let (head, body) = asked.split_once("\r\n\r\n").unwrap();
+        let lines: Vec<&str> = head.lines().collect();
+        assert_eq!(lines[0], "POST /users/5?q=a%20b&%D1%8F HTTP/1.1");
+        let basic = format!("Authorization: Basic {}", to_base64(b"anna:pass word"));
+        for line in [
+            "X-Quote: \"a\\b\"",
+            "X-Empty:",
+            "User-Agent: WebCyclone",
+            &basic,
+        ] {
+            assert!(lines.contains(&line), "{line}: {lines:?}");
+        }
+        assert!(
+            !head.contains("Content-Type") && !head.contains("Expect"),
+            "{head}"
+        );
+        assert_eq!(body, "{\"name\": \"Анна\",\n\t\"id\": 5}");
+    }
+
+    /// R27, RN-97: a redirect after a POST is a GET without the body, and another site gets no secrets; with `@no-redirect`
+    /// the first answer is the answer.
+    #[test]
+    fn r27_rn97_the_redirects() {
+        let there = Server::new(|_| says("200 OK", "there"));
+        let to = there.site.clone();
+        let here = Server::new(move |asked| match asked.starts_with("POST /one") {
+            true => says("302 Found\r\nLocation: /two", ""),
+            false => says(
+                &format!("307 Temporary Redirect\r\nLocation: {to}/three"),
+                "",
+            ),
+        });
+        let text = |tag: &str| {
+            format!(
+                "{tag}\nPOST {}/one\nAuthorization: Bearer secret\nX-Own: 1\n\nbody\n",
+                here.site
+            )
+        };
+        let answer = sent(&text("")).unwrap();
+        assert_eq!(
+            (answer.status, answer.body.as_slice()),
+            (200, &b"there"[..])
+        );
+        assert_eq!(answer.address, format!("{}/three", there.site));
+        let before = [
+            (302, format!("{}/one", here.site)),
+            (307, format!("{}/two", here.site)),
+        ];
+        assert_eq!(answer.redirects, before);
+        let second = &here.asked()[1];
+        assert!(
+            second.starts_with("GET /two") && second.contains("Bearer secret"),
+            "{second}"
+        );
+        assert!(second.ends_with("\r\n\r\n"), "without the body");
+        let third = &there.asked()[0];
+        assert!(
+            third.contains("X-Own: 1") && !third.contains("secret"),
+            "{third}"
+        );
+
+        let answer = sent(&text("# @no-redirect")).unwrap();
+        assert_eq!(
+            (answer.status, answer.header("Location")),
+            (302, Some("/two"))
+        );
+    }
+
+    /// R27: a file goes as it is, also between texts; the lines between the parts end as the protocol wants them.
+    #[test]
+    fn r27_rn97_the_files_of_a_body() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("a.bin"), [0, 159, 1]).unwrap();
+        fs::write(directory.path().join("b.json"), "{{id}}").unwrap();
+        let head = "@id = 5\nPOST a.com\nContent-Type: multipart/form-data; boundary=x\n\n";
+        let request = ready(
+            &format!("{head}--x\nName: a\n\n< ./a.bin\n--x--\n"),
+            directory.path(),
+        );
+        assert_eq!(
+            request.unwrap().body,
+            b"--x\r\nName: a\r\n\0\x9f\x01\r\n--x--"
+        );
+        let request = ready("@id = 5\nPOST a.com\n\n<@ b.json\n", directory.path()).unwrap();
+        assert_eq!(
+            (request.address.as_str(), request.body.as_slice()),
+            ("http://a.com", &b"5"[..])
+        );
+        let gone = ready("POST a.com\n\n< gone.txt\n", directory.path()).unwrap_err();
+        assert!(matches!(gone, Refusal::File(path, _) if path.ends_with("gone.txt")));
+
+        let server = Server::new(|_| says("200 OK", ""));
+        fs::write(directory.path().join("c.bin"), [b'a', 0, b'b']).unwrap();
+        let text = format!("PUT {}/c\n\n< c.bin\n", server.site);
+        let request = ready(&text, directory.path()).unwrap();
+        send(&curl(), &request, directory.path(), &|| false).unwrap();
+        assert!(
+            server.asked()[0].ends_with("\r\n\r\na\0b"),
+            "{:?}",
+            server.asked()
+        );
+        assert_eq!(
+            fs::read_dir(directory.path()).unwrap().count(),
+            3,
+            "the body went"
+        );
+    }
+
+    /// R27: what is not sent, and why.
+    #[test]
+    fn r27_rn98_a_request_that_is_not_sent() {
+        let why = |text: &str| ready(text, Path::new("/")).unwrap_err();
+        let unknown = why("GET {{host}}/{{id}}\nX-A: {{host}}\n");
+        assert_eq!(unknown, Refusal::Unknown(vec!["host".into(), "id".into()]));
+        assert_eq!(why("@a =\nGET {{a}}\n"), Refusal::NoAddress);
+        assert_eq!(why("GET /only/a/path\n"), Refusal::NoAddress);
+        assert_eq!(why("GET a.com\nX A: 1\n"), Refusal::Header("X A".into()));
+        let of_a_host = ready("GET /path\nHost: b.com\n", Path::new("/")).unwrap();
+        assert_eq!(of_a_host.address, "http://b.com/path");
+    }
+
+    /// R27: a server that is not there is told in its words, a cancelled request ends at once, and what the person says to
+    /// curl for its own use does not count.
+    #[test]
+    fn r27_rn97_a_request_without_an_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let error = sent(&format!("GET http://127.0.0.1:{port}\n")).unwrap_err();
+        assert!(error.contains("connect"), "{error}");
+        let error = sent("GET file:///etc/hosts\n").unwrap_err();
+        assert!(error.to_lowercase().contains("protocol"), "{error}");
+
+        let slow = Server::new(|_| {
+            thread::sleep(Duration::from_secs(3));
+            says("200 OK", "")
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let request = ready(&format!("GET {}\n", slow.site), directory.path()).unwrap();
+        let began = Instant::now();
+        let is_late = || began.elapsed() > Duration::from_millis(200);
+        let error = send(&curl(), &request, directory.path(), &is_late).unwrap_err();
+        assert_eq!(error, "the request was cancelled");
+        assert!(began.elapsed() < Duration::from_secs(2));
+    }
+
+    /// R27: the words before the answer are none, and a body may begin like a head.
+    #[test]
+    fn r27_rn97_the_head_of_an_answer() {
+        let said = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/2 404 \r\nserver: a:b\r\n\r\nHTTP/1.1 200 OK\r\n\r\n";
+        let answer = read(said).unwrap();
+        assert_eq!(
+            (
+                answer.status,
+                answer.reason.as_str(),
+                answer.version.as_str()
+            ),
+            (404, "", "HTTP/2")
+        );
+        assert_eq!(answer.header("Server"), Some("a:b"));
+        assert_eq!(answer.body, b"HTTP/1.1 200 OK\r\n\r\n");
+        assert_eq!(read(b"curl"), None);
+    }
 }
