@@ -863,6 +863,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     ("editor.font-family", "the font of the editor (UI-15)"),
     (
+        "git.issue-links",
+        "the pages of the tasks that the messages of commits name (G13)",
+    ),
+    (
         "editor.inlay-hints-except",
         "the functions whose arguments have no names (N30)",
     ),
@@ -881,6 +885,15 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
         "editor.test-directories",
         "the directories whose files are tests (U36)",
+    ),
+    ("git.task-branch", "the name of the branch of a task (R33)"),
+    (
+        "git.task-message",
+        "how the message of a commit of a task begins (R33)",
+    ),
+    (
+        "git.task-query",
+        "which issues of Jira are in the list of the tasks (R33)",
     ),
     (
         "lsp.import-not-from",

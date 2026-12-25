@@ -164,6 +164,7 @@ impl TestProject {
                 let mut opened = opened.lock().unwrap_or_else(PoisonError::into_inner);
                 opened.push(file.to_owned());
             }),
+            signal: Arc::new(|_| {}),
             system: Some(SystemService::with_opener(move |link| {
                 let mut links = links.lock().unwrap_or_else(PoisonError::into_inner);
                 links.push(link.to_owned());
@@ -590,6 +591,7 @@ pub fn startup_without_person(path: std::path::PathBuf) -> Startup {
         runtime: None,
         reveal: Some(Arc::new(|_: &Path| Ok(()))),
         open_file: Arc::new(|_, _| {}),
+        signal: Arc::new(|_| {}),
         system: Some(SystemService::with_opener(|_| Ok(()))),
         shared: None,
     }

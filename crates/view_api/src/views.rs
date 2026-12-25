@@ -106,6 +106,13 @@ pub trait NativeView {
         None
     }
 
+    /// The ids of everything that is selected in the view, from the top down, when it is several; else nothing. A command
+    /// with the parameter `elements` gets them, and the conditions of commands see `several-elements`, as in a tree of the
+    /// core (U10, G10).
+    fn elements(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The key of the element in the view that takes the focus when the window gets it; `None`: the view itself.
     fn focus_key(&self) -> Option<String> {
         None

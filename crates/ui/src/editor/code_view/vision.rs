@@ -10,7 +10,7 @@ use std::time::Duration;
 use rune::{Cursor, El, TextStyle, Tx, row, text};
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls,
+    Calls, SettingsStore,
     api::{
         documents::Document as Record,
         languages::{Feature, Target},
@@ -28,7 +28,7 @@ use super::{
 };
 use crate::{
     editor::{
-        Editor, Tab, follow_the_front,
+        Editor, Tab, blame, follow_the_front,
         language::{ask::Question, tools},
         sight::Height,
         splits::view::enter_tab,
@@ -44,6 +44,8 @@ use crate::{
 pub const VISION: &str = "editor.code-vision";
 pub const USAGES: &str = "editor.code-vision-usages";
 pub const IMPLEMENTATIONS: &str = "editor.code-vision-implementations";
+/// Who wrote most of the declaration (G17, NV-37): of version control, not of the language.
+pub const AUTHOR: &str = "editor.code-vision-author";
 pub const TOGGLE: &str = "editor.toggle-code-vision";
 
 /// How long the text stays the same before it is counted again.
@@ -64,12 +66,24 @@ pub fn vision_key(line: usize, target: Target) -> String {
     format!("code-vision-{of}-{line}")
 }
 
+/// The key of the authors of the declaration of a line, from zero.
+pub fn author_key(line: usize) -> String {
+    format!("code-vision-author-{line}")
+}
+
+/// Whether the authors are shown.
+pub(in crate::editor) fn has_authors(settings: &SettingsStore) -> bool {
+    is_on(settings, VISION) && is_on(settings, AUTHOR)
+}
+
 /// A declaration and what is known of it: `None`, nothing was asked or the provider said nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Counted {
     /// The byte its name begins at, and the line of that.
     pub offset: usize,
     pub line: usize,
+    /// How many lines it has.
+    pub lines: usize,
     pub usages: Option<usize>,
     pub implementations: Option<usize>,
 }
@@ -122,6 +136,7 @@ impl Vision {
 struct Declared {
     offset: usize,
     line: usize,
+    lines: usize,
     /// Something else may implement or extend it.
     has_implementations: bool,
 }
@@ -154,9 +169,11 @@ fn declared(
         let offset = scope.name.start;
         near.1 += positions::count_line_feeds(&content.as_bytes()[near.0.min(offset)..offset]);
         near.0 = offset;
+        let after = &content.as_bytes()[offset..scope.range.end.max(offset)];
         found.push(Declared {
             offset,
             line: near.1,
+            lines: positions::count_line_feeds(after) + 1,
             has_implementations: matches!(scope.kind, Class | Interface) || is_a_member,
         });
     }
@@ -178,7 +195,8 @@ pub(super) fn ask(
         is_on(settings, USAGES) && has(Feature::Usages),
         is_on(settings, IMPLEMENTATIONS) && has(Feature::Implementation),
     );
-    if !is_on(settings, VISION) || counts == (false, false) {
+    let has_none = counts == (false, false) && !has_authors(settings);
+    if !is_on(settings, VISION) || has_none {
         let before = std::mem::take(&mut tab.parts.code_view.vision);
         return !before.shown.is_empty();
     }
@@ -237,6 +255,7 @@ async fn counted(
     let mut of = Counted {
         offset: declared.offset,
         line: declared.line,
+        lines: declared.lines,
         usages: None,
         implementations: None,
     };
@@ -303,14 +322,7 @@ pub(in crate::editor) fn view(
     let id = tab.id;
     let small = TextStyle::new(style.size * SHARE, 400.);
     let counts = there.filter_map(|of| {
-        let usages = of
-            .usages
-            .map(|count| (Target::Usages, words_of(count, false)));
-        // A class that nothing extends is no news.
-        let implementations = of.implementations.filter(|count| *count > 0);
-        let implementations =
-            implementations.map(|count| (Target::Implementation, words_of(count, true)));
-        let counts: Vec<_> = [usages, implementations].into_iter().flatten().collect();
+        let counts = said(tab, of);
         if counts.is_empty() {
             return None;
         }
@@ -320,16 +332,22 @@ pub(in crate::editor) fn view(
         let x = left + PAD_X + from_left + after;
         let y = PAD_Y + (rows.of(of.line) + part) as f32 * line;
         let at = of.line;
-        let buttons = counts.into_iter().map(|(target, says)| {
+        let buttons = counts.into_iter().map(|(what, says)| {
             row()
-                .key(vision_key(at, target))
+                .key(match what {
+                    What::Places(target) => vision_key(at, target),
+                    What::Author => author_key(at),
+                })
                 .role("button")
                 .label(says.clone())
                 .h(line)
                 .center_y()
                 .cursor(Cursor::Pointer)
                 .preserve_focus_on_press(true)
-                .on_press(move |s: &mut State, _: &mut Tx| press(&mut s.editor, id, at, target))
+                .on_press(move |s: &mut State, _: &mut Tx| match what {
+                    What::Places(target) => press(&mut s.editor, id, at, target),
+                    What::Author => blame::open(&mut s.editor, id),
+                })
                 .child(text(says).font(small).color(look.muted()).nowrap())
         });
         Some(
@@ -344,6 +362,48 @@ pub(in crate::editor) fn view(
     counts.collect()
 }
 
+/// What one of the words after a declaration is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum What {
+    Places(Target),
+    Author,
+}
+
+/// The words after a declaration, in their order.
+fn said(tab: &Tab, of: &Counted) -> Vec<(What, String)> {
+    let usages = of.usages.map(|count| (Target::Usages, count));
+    // A class that nothing extends is no news.
+    let implementations = of.implementations.filter(|count| *count > 0);
+    let implementations = implementations.map(|count| (Target::Implementation, count));
+    let counts = [usages, implementations].into_iter().flatten();
+    let counts = counts.map(|(target, count)| {
+        let words = words_of(count, target == Target::Implementation);
+        (What::Places(target), words)
+    });
+    let authors = blame::authors(tab, of.line..of.line + of.lines);
+    let author = authors.first().map(|first| {
+        let words = match authors.len() {
+            1 => (*first).to_owned(),
+            count => t!("editor.blame.authors", author = first, others = count - 1).into_owned(),
+        };
+        (What::Author, words)
+    });
+    counts.chain(author).collect()
+}
+
+/// How much the words after a line take, with the room before them.
+pub(in crate::editor) fn after_the_end(tab: &Tab, line: usize, style: TextStyle) -> f32 {
+    let shown = &tab.parts.code_view.vision.shown;
+    let digit = rune::text::advance("0", style);
+    let small = TextStyle::new(style.size * SHARE, 400.);
+    let there = shown[shown.partition_point(|of| of.line < line)..].iter();
+    let there = there.take_while(|of| of.line == line);
+    let words = there.flat_map(|of| said(tab, of));
+    words
+        .map(|(_, says)| rune::text::advance(&says, small) + GAP * digit)
+        .sum()
+}
+
 fn words_of(count: usize, are_implementations: bool) -> String {
     let words = match (are_implementations, count) {
         (false, 0) => t!("editor.code_view.vision.no_usages"),
@@ -356,7 +416,7 @@ fn words_of(count: usize, are_implementations: bool) -> String {
 }
 
 /// The last byte of the row a line begins: behind the folds that begin on it.
-fn end_of_the_row(tab: &Tab, line: usize) -> usize {
+pub(in crate::editor) fn end_of_the_row(tab: &Tab, line: usize) -> usize {
     let mut last = line;
     let folds = tab.parts.code_view.folding.folds().seen();
     let from = folds.partition_point(|fold| fold.region.first < line);
@@ -439,6 +499,7 @@ if (a) { function h() {} }
         let of = |offset, line| Counted {
             offset,
             line,
+            lines: 1,
             usages: Some(1),
             implementations: None,
         };

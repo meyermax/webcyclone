@@ -7,6 +7,8 @@
 //! what it does not need: [`Part::NONE`] has it.
 
 pub mod autosave;
+pub mod beside;
+pub mod blame;
 pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
@@ -146,6 +148,8 @@ pub const PARTS: &[Part] = &[
     packages::PART,
     spelling::PART,
     autosave::PART,
+    blame::PART,
+    beside::PART,
     scopes::PART,
 ];
 
@@ -153,6 +157,8 @@ pub const PARTS: &[Part] = &[
 #[derive(Default)]
 pub struct OfWindow {
     pub autosave: autosave::InWindow,
+    pub beside: beside::InWindow,
+    pub blame: blame::InWindow,
     pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
@@ -178,6 +184,8 @@ pub struct OfWindow {
 #[derive(Default)]
 pub struct OfTab {
     pub autosave: autosave::InTab,
+    pub beside: beside::InTab,
+    pub blame: blame::InTab,
     pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,

@@ -364,6 +364,7 @@ fn rs3_ui6_the_window_has_a_page_of_each_plugin_with_its_settings() {
             "ui.status-bar",
             "ui.hidden-status-widgets",
             "ui.navigation-bar",
+            "ui.system-notifications",
             "ui.quiet-notifications",
             "editor.tree-guides",
             "editor.tree-compact"
@@ -1164,6 +1165,7 @@ fn u45_ui116_the_pages_are_a_tree() {
         ".Backup",
         "Keymap",
         "Editor",
+        "Version Control",
         "Directories",
         "Tools",
         "Other Settings",
