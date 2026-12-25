@@ -68,8 +68,11 @@ impl Host {
     }
 
     /// The commands the views asked for, once: the window runs each in its view.
-    pub(crate) fn take_commands(&self) -> Vec<WantedCommand> {
-        self.wanted.take()
+    pub(crate) fn take_commands(&self, is_here: impl Fn(&str) -> bool) -> Vec<WantedCommand> {
+        let wanted = self.wanted.take().into_iter();
+        let (here, elsewhere) = wanted.partition(|wanted| is_here(&wanted.view));
+        *self.wanted.borrow_mut() = elsewhere;
+        here
     }
 
     /// The command waits for the next frame: the focus is not in its view yet.
@@ -82,8 +85,11 @@ impl Host {
     }
 
     /// The menus the views asked for, once.
-    pub(crate) fn take_menus(&self) -> Vec<WantedMenu> {
-        self.menus.take()
+    pub(crate) fn take_menus(&self, is_here: impl Fn(&str) -> bool) -> Vec<WantedMenu> {
+        let wanted = self.menus.take().into_iter();
+        let (here, elsewhere) = wanted.partition(|wanted| is_here(&wanted.window));
+        *self.menus.borrow_mut() = elsewhere;
+        here
     }
 
     /// The menu waits for the next frame: the focus is not in its view yet.
