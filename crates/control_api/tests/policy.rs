@@ -62,6 +62,8 @@ fn ag5_the_closed_lists_are_the_ones_the_owner_allowed() {
             // The requirement RS-4 of stage S: the elements and a picture of the window (docs/decisions/0165), a question
             // to the owner in its report.
             Source::Window => 10,
+            // The task L12 of the list of the owner: an agent asks the program about the code (docs/decisions/0212).
+            Source::Code => 11,
         }
     }
     fn effect_index(effect: Effect) -> usize {

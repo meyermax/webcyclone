@@ -137,8 +137,9 @@ fn between(text: &str, start: (u32, u32), end: (u32, u32)) -> Option<&str> {
     is_short.then_some(selected)
 }
 
-/// The files with passwords and keys, by their names.
-fn is_secret(path: &str) -> bool {
+/// The files with passwords and keys, by their names: nothing of them goes to an agent by itself, nor as an answer about the
+/// code or of a search.
+pub fn is_secret(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
     let ends = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx"];
     let names = [

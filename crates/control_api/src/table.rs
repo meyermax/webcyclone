@@ -23,7 +23,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.11.0";
+pub const API_VERSION: &str = "0.12.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).
@@ -95,6 +95,9 @@ pub enum Source {
     Documents,
     /// What the providers of a project published about its files.
     Diagnostics,
+    /// What the language servers of a project know about the names in its code, and what its own search finds in its files
+    /// (the task L12 of the list of the owner; docs/decisions/0212). Never of a file with passwords and keys.
+    Code,
     /// The plugins of a project: states, what they ask for and whether a person allowed it, the costs of their
     /// calls, their console.
     Plugins,
@@ -113,13 +116,14 @@ pub enum Source {
 }
 
 impl Source {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Application,
         Self::Documentation,
         Self::Contract,
         Self::Registry,
         Self::Documents,
         Self::Diagnostics,
+        Self::Code,
         Self::Plugins,
         Self::History,
         Self::Recordings,
@@ -136,6 +140,7 @@ impl Source {
             Self::Registry => "the registry of the project",
             Self::Documents => "the open documents",
             Self::Diagnostics => "the diagnostics",
+            Self::Code => "the code of the project",
             Self::Plugins => "the plugins",
             Self::History => "the history of the configuration",
             Self::Recordings => "the recordings of a plugin",

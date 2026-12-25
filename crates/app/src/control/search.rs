@@ -8,6 +8,7 @@ use std::{cmp::Reverse, future::Future, time::Duration};
 
 use webcyclone_control_api::{
     Call, Handlers, Pending,
+    hook::is_secret,
     search::{
         Argument, SearchKind, SearchResult, SearchResults, SearchResultsAnswer, SearchResultsInput,
         Target, TargetKind, refusals,
@@ -24,7 +25,7 @@ use webcyclone_core::{
 };
 use webcyclone_ui::State;
 
-use super::{acting, project, shown};
+use super::{acting, inside, project, shown};
 
 pub(super) fn register(handlers: &mut Handlers<State>) {
     handlers.long::<SearchResults>(|cx, call, input| match start(cx, &call, input) {
@@ -42,9 +43,10 @@ fn start(
     let source = input.source.clone();
     let Some(entry) = app.registry.find::<SearchSource>(&source) else {
         let sources = app.registry.all::<SearchSource>();
-        let theirs = sources
-            .iter()
-            .filter(|entry| shown::is_theirs(&app, entry.plugin.as_str()));
+        let theirs = sources.iter().filter(|entry| {
+            let is_of_the_code = entry.value.kind != contract::SearchKind::Actions;
+            is_of_the_code || shown::is_theirs(&app, entry.plugin.as_str())
+        });
         let known: Vec<&str> = theirs.map(|entry| entry.value.id.as_str()).collect();
         let unknown = refusals::unknown(&source, known.iter().copied());
         return Err(acting::unless_not_registered(
@@ -56,10 +58,12 @@ fn start(
         ));
     };
     let plugin = entry.plugin.to_string();
-    if !shown::is_theirs(&app, &plugin) {
+    let kind = entry.value.kind;
+    let is_theirs = shown::is_theirs(&app, &plugin);
+    // The files, the symbols and the text of the project are the agent's to look for (L12, docs/decisions/0212).
+    if !is_theirs && kind == contract::SearchKind::Actions {
         return Err(refusals::built_in(&source, &plugin));
     }
-    let kind = entry.value.kind;
     // What nobody types is nothing to look for; two spaces in a text are something (`SearchResults::start`).
     let is_nothing = match kind {
         contract::SearchKind::Text => input.text.is_empty(),
@@ -90,7 +94,8 @@ fn start(
         let ended = loop {
             match run.next().await {
                 Some(SearchUpdate::Results { results: added, .. }) => {
-                    results.extend(added);
+                    let added = added.into_iter();
+                    results.extend(added.filter(|result| is_theirs || is_given(&result.target)));
                     // Stable: of equal ranks the earlier one stays first, as the palette shows them.
                     results.sort_by_key(|result| Reverse(result.rank));
                 }
@@ -121,6 +126,16 @@ fn start(
             plugin_error,
         })
     })
+}
+
+/// Of a search of WebCyclone: a file outside of the project, or with passwords and keys, is no answer for an agent.
+fn is_given(target: &SearchTarget) -> bool {
+    let path = match target {
+        SearchTarget::File(path) => path,
+        SearchTarget::Location(location) => &location.path,
+        SearchTarget::Command(_) => return false,
+    };
+    inside::by_name(path) && !is_secret(path)
 }
 
 fn result(result: contract::SearchResult) -> SearchResult {

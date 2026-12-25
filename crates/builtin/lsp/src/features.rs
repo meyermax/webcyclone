@@ -29,6 +29,9 @@ use crate::{
     sync,
 };
 
+/// The version of a document that is not open: the core counts the ones of the open documents from one.
+const CLOSED: u32 = 0;
+
 impl Lsp {
     /// Asks the server. The version is compared and the question is sent under the lock the changes are
     /// sent under, before the first `await`: the server has the text the positions belong to. Dropping
@@ -41,13 +44,22 @@ impl Lsp {
     ) -> Result<Value, ApiError> {
         // Read before the lock: the settings have one of their own.
         let imports = Imports::of(&self.host);
+        // A file that no editor has: nothing else is told of it, so the question may wait for its text (L12).
+        let _held = match document {
+            Some(document) if document.version == CLOSED => self.hold(document).await?,
+            _ => None,
+        };
         let id = {
             let mut state = self.state();
             if state.ready.is_none() {
                 return Err(self.not_running());
             }
             if let Some(document) = document {
-                if state.sent.get(&document.path) != Some(&document.version) {
+                let is_known = match document.version {
+                    CLOSED => state.held.contains(&document.path),
+                    version => state.sent.get(&document.path) == Some(&version),
+                };
+                if !is_known {
                     return Err(self.stale(&document.path));
                 }
                 // Imports and edits are indented like the file they are made for. The sections are the ones of
