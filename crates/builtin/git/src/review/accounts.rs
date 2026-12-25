@@ -3,12 +3,16 @@
 //!
 //! The address of a server comes from the remote of the project or from the person, never from the code.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use webcyclone_plugin_api::{
     Host,
     errors::ApiError,
     hosting::{Hosting, Kind},
-    storage::Store,
+    processes::Processes,
+    secrets::Secrets,
+    storage::{Storage, Store},
 };
 
 use super::{
@@ -126,15 +130,32 @@ pub fn page_of_tokens(kind: Kind, address: &str) -> String {
 
 /// The accounts of the person.
 #[derive(Clone)]
-pub struct Accounts(Host);
+pub struct Accounts {
+    storage: Arc<dyn Storage>,
+    secrets: Arc<dyn Secrets>,
+    processes: Arc<dyn Processes>,
+}
 
 impl Accounts {
     pub fn new(host: Host) -> Self {
-        Self(host)
+        Self::with(host.storage, host.secrets, host.processes)
+    }
+
+    /// The same without a project: the window Clone Repository has none (G50).
+    pub fn with(
+        storage: Arc<dyn Storage>,
+        secrets: Arc<dyn Secrets>,
+        processes: Arc<dyn Processes>,
+    ) -> Self {
+        Self {
+            storage,
+            secrets,
+            processes,
+        }
     }
 
     pub fn all(&self) -> Vec<Account> {
-        let kept = self.0.storage.get(Store::Global, KEPT.into());
+        let kept = self.storage.get(Store::Global, KEPT.into());
         let kept = kept.ok().flatten().unwrap_or_default();
         let kept: Value = serde_json::from_str(&kept).unwrap_or_default();
         let kept = kept.as_array().into_iter().flatten();
@@ -153,7 +174,7 @@ impl Accounts {
 
     /// The server as the account knows it; `None`: its token is not in the keychain any more.
     pub async fn server(&self, account: &Account) -> Result<Option<Server>, ApiError> {
-        let token = self.0.secrets.get(account.secret()).await?;
+        let token = self.secrets.get(account.secret()).await?;
         let token = token.and_then(|token| Token::new(&token));
         Ok(token.map(|token| {
             let server = self.server_with(account.kind, &account.address, token);
@@ -163,13 +184,13 @@ impl Accounts {
 
     /// The server with a token that is not kept yet.
     pub fn server_with(&self, kind: Kind, address: &str, token: Token) -> Server {
-        Server::new(kind, address, token, self.0.processes.clone())
+        Server::new(kind, address, token, self.processes.clone())
     }
 
     /// Keeps an account and its token: the token first, so that no account is without one.
     pub async fn keep(&self, account: Account, token: &Token) -> Result<(), ApiError> {
         let secret = token.secret().to_owned();
-        self.0.secrets.set(account.secret(), secret).await?;
+        self.secrets.set(account.secret(), secret).await?;
         let mut all = self.all();
         all.retain(|one| !one.is_the_same(&account));
         all.insert(0, account);
@@ -193,13 +214,13 @@ impl Accounts {
         let mut all = self.all();
         all.retain(|one| !one.is_the_same(account));
         self.write(&all)?;
-        self.0.secrets.delete(account.secret()).await
+        self.secrets.delete(account.secret()).await
     }
 
     fn write(&self, all: &[Account]) -> Result<(), ApiError> {
         let all: Vec<Value> = all.iter().map(Account::to_json).collect();
         let kept = (!all.is_empty()).then(|| Value::Array(all).to_string());
-        self.0.storage.set(Store::Global, KEPT.into(), kept)
+        self.storage.set(Store::Global, KEPT.into(), kept)
     }
 }
 
