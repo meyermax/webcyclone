@@ -51,8 +51,12 @@ pub(super) struct Element {
 impl Element {
     /// Whether the node with a path is a directory. A file may have others under it: its icon tells it (U31).
     pub(super) fn is_directory(&self) -> bool {
-        self.expandable && !matches!(self.icon, Some(Icon::File(_)))
+        is_directory(self.expandable, self.icon.as_ref())
     }
+}
+
+pub(super) fn is_directory(expandable: bool, icon: Option<&Icon>) -> bool {
+    expandable && !matches!(icon, Some(Icon::File(_)))
 }
 
 /// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
