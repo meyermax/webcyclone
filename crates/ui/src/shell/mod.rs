@@ -12,6 +12,7 @@
 //! - [`frame`]: the view of the window around the editors — underlay, title bar, stripes, islands, the edges that
 //!   resize the places;
 //! - [`stripes`]: the buttons of the tool windows at the edges;
+//! - [`moving`]: Move To, the place of a tool window that the person chooses (U1);
 //! - [`title_bar`]: the row at the top with the button of the project (docs/decisions/0048), [`recent`]: the file of the
 //!   recent projects;
 //! - [`status_bar`]: the items of plugins and of the editor, the indicator of operations and its list (UI-7, UI-10);
@@ -22,6 +23,7 @@
 
 pub mod cards;
 pub mod frame;
+pub mod moving;
 pub mod places;
 pub mod recent;
 pub mod status_bar;
@@ -412,6 +414,7 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
             None
         }
         _ if status_widgets::run(s, command, tx) => None,
+        _ if moving::run(s, command, tx) => return Done::Did(Ok(())),
         _ => return Done::NotMine(args),
     };
     move_focus(s, moved, tx);

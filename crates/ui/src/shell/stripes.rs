@@ -13,7 +13,7 @@
 //! accent of the theme, the one that is shown without the focus the color of a selected row, a hidden one none; a
 //! reader of the screen hears "checked" for a shown window either way.
 
-use rune::{Color, El, TextStyle, Tx, col, el, row, text};
+use rune::{Color, El, PointerPress, TextStyle, Tx, col, el, row, text};
 use webcyclone_core::{
     Keys,
     api::tool_windows::{Dock, ToolWindow},
@@ -21,7 +21,7 @@ use webcyclone_core::{
 
 use webcyclone_view_api::Says as _;
 
-use super::places::Slot;
+use super::{moving, places::Slot};
 use crate::{
     icons, look, plugin::MORE_TOOL_WINDOWS, project::Project, surface::CONTROL_RADIUS,
     window::State,
@@ -329,6 +329,7 @@ fn button_view(s: &State, button: Button) -> El {
         }
     };
     let command = button.command;
+    let window = button.id.clone();
     el().key(button_key(&button.id))
         .size(look::STRIPE_BUTTON, look::STRIPE_BUTTON)
         .radius(CONTROL_RADIUS)
@@ -341,6 +342,9 @@ fn button_view(s: &State, button: Button) -> El {
         .help(tooltip)
         .keyboard_focus_only()
         .on_press(move |s: &mut State, _tx: &mut Tx| super::run_command(s, &command))
+        .on_secondary_press(move |s: &mut State, at: PointerPress, tx: &mut Tx| {
+            moving::open_menu(s, &window, at, tx);
+        })
         .child(content)
 }
 

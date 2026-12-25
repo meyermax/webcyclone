@@ -81,6 +81,12 @@ previous_split = "Go to Previous Split"
 next_tab = "Select Next Tab"
 previous_tab = "Select Previous Tab"
 hide_active_tool_window = "Hide Active Tool Window"
+move_tool_window_left_top = "Move Tool Window to Left Top"
+move_tool_window_left_bottom = "Move Tool Window to Left Bottom"
+move_tool_window_bottom_left = "Move Tool Window to Bottom Left"
+move_tool_window_bottom_right = "Move Tool Window to Bottom Right"
+move_tool_window_right_top = "Move Tool Window to Right Top"
+move_tool_window_right_bottom = "Move Tool Window to Right Bottom"
 hide_all_tool_windows = "Hide All Tool Windows"
 jump_to_last_tool_window = "Jump to Last Tool Window"
 more_tool_windows = "More Tool Windows"
@@ -312,6 +318,16 @@ locked_tooltip = "The file may not be written: press to clear its read-only attr
 
 # The list of what the status bar shows (UI-90, docs/decisions/0192). %{plugin}: the name of a plugin that shows several
 # items, %{item}: the last part of the id of one, such as branch.
+[move_tool_window]
+title = "Move To"
+to = "Move to %{place}"
+left_top = "Left Top"
+left_bottom = "Left Bottom"
+bottom_left = "Bottom Left"
+bottom_right = "Bottom Right"
+right_top = "Right Top"
+right_bottom = "Right Bottom"
+
 [status_widgets]
 title = "Status Bar Widgets"
 caret = "Line and Column"

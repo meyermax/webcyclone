@@ -9,6 +9,7 @@
 //! menu of the system, so that a test without a window sees it and a screen reader reads it as a menu.
 
 use rune::{Align, El, Key, KeyContext, KeyEvent, Side, TextStyle, Tx, col, row, text};
+use rust_i18n::t;
 use webcyclone_core::{
     ContextKeys, Keys,
     api::{
@@ -27,6 +28,7 @@ use super::{
 use crate::{
     icons,
     look::{PLATE_RADIUS, ROW_HEIGHT},
+    plugin::{HIDE_ACTIVE_TOOL_WINDOW, SHRINK_TOOL_WINDOW, STRETCH_TOOL_WINDOW},
     theme::TEXT_SIZE,
     window::State,
 };
@@ -222,6 +224,49 @@ fn lines(s: &State, menu: &Menu, context: &ContextKeys) -> Vec<MenuLine> {
             is_available: entry.is_available && !lacks_element,
         }));
     }
+    if let Menu::ToolWindowTitle(TitleItem { window, .. }) = menu {
+        if !lines.is_empty() {
+            lines.push(MenuLine::Separator);
+        }
+        lines.extend(about_the_place(s, window, &keymap));
+    }
+    lines
+}
+
+/// What every tool window has in the menu of its title (U1, UI-28): where it stands, how big it is, and Hide.
+fn about_the_place(s: &State, window: &str, keymap: &webcyclone_core::Keymap) -> Vec<MenuLine> {
+    let item = |command: &str, title: String, is_checked| {
+        MenuLine::Item(ShownItem {
+            command: command.to_owned(),
+            title,
+            keys: keymap.shortcuts(command).first().map(shown_keys),
+            is_available: true,
+            is_checked,
+        })
+    };
+    let moves = crate::shell::moving::of_title(s, window).into_iter();
+    let mut lines: Vec<MenuLine> = moves
+        .map(|(command, title, is_there)| item(command, title, Some(is_there)))
+        .collect();
+    lines.extend([
+        MenuLine::Separator,
+        item(
+            STRETCH_TOOL_WINDOW,
+            t!("commands.stretch_tool_window").into_owned(),
+            None,
+        ),
+        item(
+            SHRINK_TOOL_WINDOW,
+            t!("commands.shrink_tool_window").into_owned(),
+            None,
+        ),
+        MenuLine::Separator,
+        item(
+            HIDE_ACTIVE_TOOL_WINDOW,
+            t!("tool_windows.hide").into_owned(),
+            None,
+        ),
+    ]);
     lines
 }
 
