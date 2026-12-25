@@ -61,6 +61,9 @@ pub fn to_bytes(
         out
     };
     let bytes = match &event.key {
+        // A new line in a text that Enter sends, as Claude Code and other programs of agents read it (U4, UI-153); xterm
+        // sends the same as for Enter, and nobody could tell the two.
+        Key::Enter if m.shift => b"\x1b\r".to_vec(),
         Key::Enter => escaped(b"\r"),
         Key::Backspace if m.ctrl => escaped(b"\x08"),
         Key::Backspace => escaped(b"\x7f"),
@@ -150,6 +153,26 @@ pub fn is_kept_by_the_ide(event: &KeyEvent) -> bool {
 }
 
 /// Whether a keystroke of the keymap (`ctrl-shift-tab`, `alt-f12`) is this key.
+/// A key without modifiers.
+pub fn is_plain(event: &KeyEvent) -> bool {
+    event.mods == Mods::NONE
+}
+
+pub fn is_plain_or_shift(event: &KeyEvent) -> bool {
+    matches!(event.mods, Mods::NONE | Mods::SHIFT)
+}
+
+/// Alt+C, Match Case of the fields of a search. macOS makes `ç` of it: `key_base` is the key itself.
+pub fn is_match_case(event: &KeyEvent, key_base: Option<char>) -> bool {
+    let m = event.mods;
+    let is_alone = m.alt && !m.ctrl && !m.shift && !m.logo && !m.cmd;
+    let is_c = match &event.key {
+        Key::Text(text) => key_base == Some('c') || text.eq_ignore_ascii_case("c"),
+        _ => false,
+    };
+    is_alone && is_c
+}
+
 fn matches(keystroke: &str, event: &KeyEvent) -> bool {
     let mut parts: Vec<&str> = keystroke.split('-').collect();
     let Some(key) = parts.pop() else {
