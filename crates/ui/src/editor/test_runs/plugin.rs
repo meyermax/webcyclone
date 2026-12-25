@@ -23,10 +23,7 @@ use webcyclone_core::{
 use webcyclone_view_api::MainThreadCommands;
 
 use super::runs::Runs;
-use crate::{
-    editor::bookmarks::plugin::PROJECT_WINDOW,
-    key_contexts::{self, DEBUGGER},
-};
+use crate::{editor::bookmarks::plugin::PROJECT_WINDOW, key_contexts};
 
 pub const PLUGIN: &str = "tests";
 /// The tool window: it is there from the first run on.
@@ -200,7 +197,8 @@ const COMMANDS: [Described; 30] = [
         RUN_HERE,
         "editor.tests.commands.run_here",
         Some(key_contexts::EDITOR),
-        ["ctrl-shift-r", "ctrl-shift-f10"],
+        // Run Context Configuration has the keys, and runs the test at the caret where there is one (R2).
+        ["", ""],
     ),
     (
         RUN_FILE,
@@ -250,7 +248,8 @@ const COMMANDS: [Described; 30] = [
         STOP,
         "editor.tests.commands.stop",
         Some(IN_WINDOW),
-        ["cmd-f2", "ctrl-f2"],
+        // Stop of the runs has them everywhere (R1).
+        ["", ""],
     ),
     (
         REPEAT,
@@ -377,8 +376,6 @@ fn contributions() -> Vec<Contribution> {
             (others, vec![Platform::Windows, Platform::Linux]),
         ] {
             let context = match condition {
-                // The keys of Stop are the ones of the debugged program while there is one.
-                Some(IN_WINDOW) if id == STOP => Some(format!("{KEYS} && !{DEBUGGER}")),
                 Some(IN_WINDOW) => Some(KEYS.to_owned()),
                 other => other.map(str::to_owned),
             };

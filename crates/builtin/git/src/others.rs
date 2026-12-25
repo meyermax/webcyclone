@@ -89,7 +89,8 @@ impl Git {
             if current.as_ref().is_some_and(|it| Arc::ptr_eq(it, opened)) {
                 continue;
             }
-            let run = GitRun::new(Access::Network, ["fetch", "--all", "--prune", "--progress"]);
+            let words = ["fetch", "--all", "--prune", "--progress"].into_iter();
+            let run = GitRun::new(Access::Network, words.chain(self.tags_option()));
             if let Err(failure) = self.run_git_in(&opened.target(), operation, run).await {
                 others.failed(opened, &failure);
             }

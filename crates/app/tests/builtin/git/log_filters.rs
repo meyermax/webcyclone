@@ -23,7 +23,7 @@ fn typed(text: &str) -> Vec<Argument> {
 }
 
 /// The ids of the commits of the filter the commands chose.
-fn ids(source: &Arc<dyn LogSource>) -> Vec<String> {
+pub fn ids(source: &Arc<dyn LogSource>) -> Vec<String> {
     let reading = source.read(&source.state().filter());
     let mut ids = Vec::new();
     while let Some(fed) = wait(reading.next()) {

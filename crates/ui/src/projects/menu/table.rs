@@ -406,6 +406,7 @@ const GIT: &[Entry] = &[
     Line,
     Do("git.branches"),
     Do("git.new-branch"),
+    Do("git.new-tag"),
     Do("git.clean-up-branches"),
     Do("git.toggle-log"),
     Do("git.manage-remotes"),

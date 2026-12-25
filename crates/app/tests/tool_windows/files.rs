@@ -1531,6 +1531,27 @@ fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
     assert_eq!(window.cards(), [""; 0]);
 }
 
+/// L14, UI-170: the person says what is not shown, by names with `*`, wherever it is; the tree follows at once.
+#[test]
+fn l14_ui170_what_is_ignored_is_not_shown() {
+    let files = ["a.pyc", "a.py", ".DS_Store", "cache/b.txt"];
+    let project = files
+        .into_iter()
+        .fold(support::project(), |project, file| project.file(file, ""));
+    let mut window = window_of(project);
+    let has = |window: &Window, name: &str| {
+        let rows = window.rt.state.tool_windows.rows(TREE);
+        rows.iter().any(|row| row.trim() == name)
+    };
+    assert!(has(&window, "a.pyc") && has(&window, "cache") && !has(&window, ".DS_Store"));
+    let ignored = ["*.pyc", "cache"].map(str::to_owned).to_vec();
+    window.set("project-tree.ignored", ignored.into());
+    window.until("the tree without them", |window| {
+        !has(window, "a.pyc") && !has(window, "cache")
+    });
+    assert!(has(&window, "a.py") && has(&window, ".DS_Store"));
+}
+
 /// U36: Mark Directory As ▸ writes a mark into the settings of the project. The tree says it after the name of the
 /// directory; what is excluded has the background of what is not of the project, with all that is in it. The same item takes
 /// the mark back, a directory has one mark, and several directories get it at once. A file has no such items.
