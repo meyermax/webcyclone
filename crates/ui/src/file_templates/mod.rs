@@ -406,7 +406,7 @@ impl Handler {
                 let says = message("file_templates.no_path").with("path", path);
                 return name_again(says);
             }
-            made.push((joined(&directory, &path), values.fill(text)));
+            made.push((joined(&directory, &path), values.fill(text).into_bytes()));
         }
         let (paths, calls) = (&self.parts.paths, &self.parts.calls);
         match make_files(paths, calls, MAKE, made).await {

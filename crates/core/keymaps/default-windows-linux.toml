@@ -1162,3 +1162,10 @@ keys = "alt-shift-0"
 [[bindings]]
 command = "scratches.new"
 keys = "ctrl-alt-shift-insert"
+
+# --- The local history (docs/decisions/0193).
+
+# OpenIDEA, RecentChanges (see NOTICE).
+[[bindings]]
+command = "local-history.show-project"
+keys = "alt-shift-c"

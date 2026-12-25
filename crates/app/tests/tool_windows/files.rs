@@ -223,6 +223,8 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         // One item is no menu.
         #[cfg(not(feature = "builtin-terminal"))]
         "Reveal in Finder",
+        "—",
+        "Local History ▸ Show History, Put Label…",
     ];
     let of_git = [
         "—",

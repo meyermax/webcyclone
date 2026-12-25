@@ -363,6 +363,31 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     person(
+        "local-history.revert",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.undo-change",
+        "writes over the files of the project with what they were",
+        "write the text you want into the file",
+    ),
+    person(
+        "local-history.do-revert",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
+        "local-history.clear",
+        "asks the person whether to delete what the files were",
+        ASK,
+    ),
+    person(
+        "local-history.do-clear",
+        "is the button of a question to the person",
+        ASK,
+    ),
+    person(
         "editor.safe-delete",
         "asks the person whether to delete what the code declares at the caret",
         "edit the files yourself",
@@ -609,6 +634,12 @@ pub const CLOSED: &[Closed] = &[
         "file-templates.save-as",
         "makes a template of the person",
         ASK,
+    ),
+    // The local history (docs/decisions/0193).
+    asks(
+        "local-history.put-label",
+        TYPE,
+        "local-history.put-label-as takes the name of the moment",
     ),
     // The notes of the project (docs/decisions/0185).
     asks(

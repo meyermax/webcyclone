@@ -55,7 +55,7 @@ const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 3] = [
+static THEMES: [Theme; 4] = [
     Theme {
         name: "copy-path",
         commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
@@ -76,6 +76,10 @@ static THEMES: [Theme; 3] = [
             "project-tree.open-in-terminal",
         ],
     },
+    Theme {
+        name: "local-history",
+        commands: &[crate::local_history::SHOW, crate::local_history::PUT_LABEL],
+    },
 ];
 
 /// What the line of a submenu says.
@@ -84,6 +88,7 @@ fn title_of(theme: &Theme) -> String {
         "copy-path" => t!("menus.themes.copy_path"),
         "refactor" => t!("menus.themes.refactor"),
         "open-in" => t!("menus.themes.open_in"),
+        "local-history" => t!("local_history.title"),
         name => name.into(),
     };
     title.into_owned()

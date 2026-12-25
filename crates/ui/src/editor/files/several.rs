@@ -19,15 +19,15 @@ use webcyclone_core::{
 
 use super::{exists, first_made, inside, is_inside, stays_inside, told, unwritable};
 
-/// Makes the files (their paths and texts) with the directories above them. What was made before one that failed is
+/// Makes the files (their paths and what is in them) with the directories above them. What was made before one that failed is
 /// taken away again; the directories stay.
 pub(crate) async fn make_files(
     paths: &Arc<ProjectPaths>,
     calls: &Calls,
     command: &str,
-    files: Vec<(String, String)>,
+    files: Vec<(String, Vec<u8>)>,
 ) -> Result<Vec<String>, ApiError> {
-    let mut places: Vec<(String, PathBuf, String)> = Vec::new();
+    let mut places: Vec<(String, PathBuf, Vec<u8>)> = Vec::new();
     for (path, text) in files {
         let name = inside(paths, command, &path)?;
         let file = paths.resolve(&name)?;
@@ -79,12 +79,12 @@ pub(crate) async fn make_files(
     Ok(names)
 }
 
-fn make_one(file: &Path, text: &str) -> io::Result<()> {
+fn make_one(file: &Path, text: &[u8]) -> io::Result<()> {
     if let Some(parent) = file.parent() {
         writes::create_dir_all(parent, None)?;
     }
     let mut made = writes::create_new(file)?;
-    let written = made.write_all(text.as_bytes());
+    let written = made.write_all(text);
     if written.is_err() {
         let _ = fs::remove_file(file);
     }

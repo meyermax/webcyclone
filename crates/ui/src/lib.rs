@@ -21,6 +21,7 @@ pub mod icons;
 pub mod jobs;
 pub mod key_contexts;
 pub mod leaving;
+pub mod local_history;
 pub mod look;
 pub mod menus;
 pub mod messages;

@@ -196,6 +196,11 @@ impl LocalHistory {
         (self.0.news)();
     }
 
+    /// Looks at every file now, whatever was heard of them.
+    pub async fn look(&self) {
+        look_everywhere(&self.0).await;
+    }
+
     /// The oldest first.
     pub fn records(&self) -> Vec<Record> {
         let kept = lock(&self.0.kept);

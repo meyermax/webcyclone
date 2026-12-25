@@ -13,9 +13,23 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 15] = [
-    COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES, SCRATCHES,
+pub(super) const PARTS: [Part; 16] = [
+    COMPLETION,
+    FIND,
+    CARETS,
+    TYPING,
+    CODE_VIEW,
+    KINDS,
+    MENU,
+    REFACTOR,
+    SPLITS,
+    TABS,
+    PROBLEMS,
+    SOURCE,
+    RECENT,
+    SCHEMES,
+    SCRATCHES,
+    LOCAL_HISTORY,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -66,6 +80,13 @@ const SCRATCHES: Part = Part {
     commands: &["scratches.new"],
     macos: &["cmd-shift-n scratches.new"],
     windows_linux: &["ctrl-alt-shift-insert scratches.new"],
+};
+
+/// The local history (U18, docs/decisions/0193).
+const LOCAL_HISTORY: Part = Part {
+    commands: &["local-history.show-project"],
+    macos: &["alt-shift-c local-history.show-project"],
+    windows_linux: &["alt-shift-c local-history.show-project"],
 };
 
 /// The part `completion`.

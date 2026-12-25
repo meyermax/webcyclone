@@ -57,7 +57,7 @@ const ITEMS: [(&str, i32, i32); 13] = [
 ];
 
 /// The submenus. A command that nobody has yet, or whose item nobody adds, is not shown.
-pub static THEMES: [Theme; 4] = [
+pub static THEMES: [Theme; 5] = [
     Theme {
         name: "copy-paste-special",
         commands: &[
@@ -108,6 +108,14 @@ pub static THEMES: [Theme; 4] = [
             SAFE_DELETE,
         ],
     },
+    Theme {
+        name: "local-history",
+        commands: &[
+            crate::local_history::SHOW,
+            crate::local_history::SHOW_SELECTION,
+            crate::local_history::PUT_LABEL,
+        ],
+    },
 ];
 
 /// What the row of a submenu says.
@@ -117,6 +125,7 @@ pub fn title_of(theme: &Theme) -> String {
         "go-to" => t!("editor.menu.themes.go_to"),
         "folding" => t!("editor.menu.themes.folding"),
         "refactor" => t!("editor.menu.themes.refactor"),
+        "local-history" => t!("local_history.title"),
         name => name.into(),
     };
     title.into_owned()

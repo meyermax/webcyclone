@@ -138,7 +138,8 @@ fn e19_the_menu_names_what_there_is() {
     for theme in &THEMES {
         let title = title_of(theme);
         assert!(title != theme.name && !title.contains('.'), "{title}");
-        assert!(theme.commands.iter().all(|id| id.starts_with("editor.")));
+        let is_known = |id: &str| id.starts_with("editor.") || id.starts_with("local-history.");
+        assert!(theme.commands.iter().all(|id| is_known(id)));
     }
     right_click(&mut rt, 0, 0);
     let mut shown = lines(&rt);

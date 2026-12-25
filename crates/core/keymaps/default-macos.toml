@@ -1254,3 +1254,10 @@ keys = "ctrl-alt-0"
 [[bindings]]
 command = "scratches.new"
 keys = "cmd-shift-n"
+
+# --- The local history (docs/decisions/0193).
+
+# OpenIDEA, RecentChanges (see NOTICE).
+[[bindings]]
+command = "local-history.show-project"
+keys = "alt-shift-c"

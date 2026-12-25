@@ -1291,7 +1291,7 @@ fn copy_step(from: &Path, made: &Path, step: &Step) -> io::Result<()> {
 
 /// Moves what the person agreed to delete to the Trash of the system: the end of the write, and the error the person
 /// reads; `None` for a refusal of the process, which is the one card of the window already (docs/decisions/0114).
-pub(super) async fn to_the_trash(
+pub(crate) async fn to_the_trash(
     paths: Arc<ProjectPaths>,
     found: &Found,
 ) -> Result<(), Option<ApiError>> {

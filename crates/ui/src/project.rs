@@ -30,6 +30,7 @@ use webcyclone_core::{
     },
     current_platform,
     documents::{DocumentService, DocumentStore},
+    local_history::LocalHistory,
 };
 use webcyclone_view_api::{MainThreadRequests, NativeViews, main_thread_commands};
 
@@ -203,6 +204,8 @@ pub struct Project {
     pub bookmarks: editor::bookmarks::plugin::Parts,
     /// The notes TODO and FIXME: the plugin `todo` and the window share them (N40).
     pub todo: editor::todo::plugin::Parts,
+    /// What the files were before every change (U18).
+    pub local_history: LocalHistory,
     pub watcher: ProjectWatcher,
     pub paths: Arc<ProjectPaths>,
     pub messages: Messages,
@@ -518,6 +521,14 @@ pub fn open(
         user: paths.clone(),
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let (plugin, local_history) = crate::local_history::plugin(crate::local_history::Parts {
+        host: registry.host_of(&host, crate::local_history::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        user: paths.clone(),
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap = KeymapStore::new(
@@ -555,6 +566,17 @@ pub fn open(
     );
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
+    // The window of the files without a project has an empty directory of the program (U23): nothing changes there.
+    let data = paths.as_ref().map(Paths::data_dir);
+    if !data.is_some_and(|data| root.starts_with(data)) {
+        crate::local_history::start(
+            &local_history,
+            &watcher,
+            &settings,
+            &configuration_read,
+            &runtime,
+        );
+    }
     let mut project = Project {
         root,
         registry,
@@ -576,6 +598,7 @@ pub fn open(
         navigation,
         bookmarks,
         todo,
+        local_history,
         watcher,
         paths: project_paths,
         messages,
