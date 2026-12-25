@@ -26,11 +26,13 @@ use std::{
 
 pub mod choice;
 pub(crate) mod commands;
+pub mod form;
 pub(crate) mod ignored;
 pub(crate) mod message;
 mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
+pub mod start;
 pub mod tree;
 pub(crate) mod write;
 
@@ -165,6 +167,8 @@ pub enum NoAmend {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub message: String,
+    /// The same with the hints of the template, as the field has it (G39).
+    pub typed: String,
     /// Push after the commit (Commit and Push).
     pub push: bool,
     /// The commit replaces the last one (Amend, UI-27): `git commit --amend`, on this commit.
@@ -234,8 +238,12 @@ pub struct State {
     /// The row the user is on.
     pub cursor: Option<String>,
     pub message: String,
-    /// Grows when the plugin changes the message, such as after a commit: the view puts it into its field.
+    /// Grows when the plugin changes the message, such as after a commit: the view puts it into its field, with the caret
+    /// at a place of it or at its end.
     pub message_version: u64,
+    pub message_caret: Option<usize>,
+    /// What the message begins with (G39).
+    pub start: start::Start,
     pub said: Option<Said>,
     /// A commit runs.
     pub busy: bool,
@@ -493,7 +501,7 @@ impl Commit {
                 let last = state.last_commit.as_ref().map(|last| last.message.clone());
                 let message = state.message.clone();
                 let replaceable =
-                    message.trim().is_empty() || state.put_by_amend.as_deref() == Some(&*message);
+                    state.is_blank() || state.put_by_amend.as_deref() == Some(&*message);
                 if let (Some(last), true) = (last, replaceable) {
                     state.before_amend = Some(message);
                     state.put_by_amend = Some(last.clone());
@@ -678,8 +686,9 @@ impl Commit {
         use crate::failure::Reason;
 
         let mut state = self.lock();
-        let message = state.message.clone();
-        if message.trim().is_empty() {
+        let typed = state.message.clone();
+        let message = state.start.without_hints(&typed);
+        if state.is_blank() {
             return Err(Failure::new(Reason::EmptyMessage, ""));
         }
         let tree = state.tree.clone().unwrap_or_default();
@@ -723,6 +732,7 @@ impl Commit {
         }
         let plan = Plan {
             message,
+            typed,
             push,
             amend,
             files,
@@ -758,9 +768,8 @@ impl Commit {
         left: &BTreeMap<String, Vec<GroupKey>>,
     ) {
         let mut state = self.lock();
-        if state.message == plan.message {
-            state.message.clear();
-            state.message_version += 1;
+        if state.message == plan.typed {
+            state.begin();
         }
         // The reference turns Amend off after the commit: the next one is a new commit again.
         if plan.amend.is_some() {

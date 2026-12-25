@@ -41,7 +41,7 @@ mod shelf;
 mod tests;
 
 pub use changes::{
-    AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, HOOKS, MESSAGE, SAID, change_key, check_key,
+    AMEND, AND_PUSH, CHANGES, COMMIT_BUTTON, HOOKS, MESSAGE, REMARKS, SAID, change_key, check_key,
 };
 pub use shelf::{SHELF, shelf_key};
 
@@ -87,12 +87,22 @@ pub struct CommitWindow {
     message_version: Cell<u64>,
 }
 
+/// The text with the caret at a place of it, else at its end.
+fn field_of(text: String, caret: Option<usize>) -> TextEdit {
+    let mut field = TextEdit::new(text);
+    if let Some(caret) = caret.filter(|caret| field.text.is_char_boundary(*caret)) {
+        (field.anchor, field.focus) = (caret, caret);
+    }
+    field
+}
+
 impl CommitWindow {
     pub fn new(commit: Arc<Commit>, source: Arc<dyn ShelfSource>) -> Self {
-        let (text, version, revealed, news) = {
+        let (message, version, revealed, news) = {
             let state = commit.lock();
-            let text = state.message.clone();
-            (text, state.message_version, state.reveal, state.shelf_news)
+            let message = field_of(state.message.clone(), state.message_caret);
+            let news = state.shelf_news;
+            (message, state.message_version, state.reveal, news)
         };
         // A request made before the window had its view is taken first.
         let shown = commit.take_tab_request().unwrap_or_default();
@@ -115,7 +125,7 @@ impl CommitWindow {
         };
         Self {
             core: Rc::new(core),
-            message: RefCell::new(TextEdit::new(text)),
+            message: RefCell::new(message),
             message_version: Cell::new(version),
         }
     }
@@ -251,12 +261,13 @@ impl NativeView for CommitWindow {
         core.follow_the_changes();
         core.follow_the_shelf();
         // The message the plugin set goes into the field.
-        let (version, text) = {
+        let (version, text, caret) = {
             let state = core.commit.lock();
-            (state.message_version, state.message.clone())
+            let caret = state.message_caret;
+            (state.message_version, state.message.clone(), caret)
         };
         if self.message_version.replace(version) != version {
-            *self.message.borrow_mut() = TextEdit::new(text);
+            *self.message.borrow_mut() = field_of(text, caret);
         }
         true
     }

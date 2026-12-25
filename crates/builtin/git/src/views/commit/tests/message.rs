@@ -1,7 +1,11 @@
-//! What is about the message in the window Commit (G7, GT-40, GT-41, GT-46, GT-50, docs/decisions/0196).
+//! What is about the message in the window Commit (G7, G39, GT-40, GT-41, GT-43, GT-46, GT-50, docs/decisions/0196).
 
 use super::*;
-use crate::commit::message::{HISTORY, TOGGLE_HOOKS};
+use crate::commit::{
+    form::{Limits, REFORMAT},
+    message::{HISTORY, TOGGLE_HOOKS},
+    start::Start,
+};
 
 /// GT-41, GT-50: beside Amend are the flag of the hooks, on until it is turned off, and at the right the button of the
 /// messages before; each runs its command.
@@ -70,4 +74,62 @@ fn g7_gt40_a_command_asks_for_the_message() {
     commit.set_cursor(Some("file:README.md".into()));
     window.settle();
     assert!(element(&window.rt, CHANGES).focused);
+}
+
+/// G39, GT-43: what is not right in the message is said under the field, as the person types; Reformat is there for what it
+/// can put right. A message that only begins says nothing.
+#[test]
+fn g39_gt43_the_remarks_under_the_message() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    let long = "word ".repeat(20);
+    commit.set_start(Start {
+        text: long.clone(),
+        caret: 4,
+    });
+    let mut window = open(&commit, TestShelf::default());
+    let said = |window: &Opened| {
+        let block = found(&window.rt, REMARKS)?;
+        Some(words_of(&window.rt, &block))
+    };
+    assert_eq!(said(&window), None, "it only begins");
+    commit.set_message(long.trim_end().to_owned() + "s");
+    window.settle();
+    let subject = "The subject has 100 characters, more than 72".to_owned();
+    assert_eq!(said(&window), Some(vec![subject]));
+    assert!(found(&window.rt, REFORMAT).is_none());
+
+    commit.set_message(format!("Fix it\n{long}\nfine\n{long}"));
+    window.settle();
+    let form = [
+        "There is no empty line after the subject",
+        "2 lines are longer than 72 characters, the first of them is line 2",
+    ];
+    assert_eq!(said(&window), Some(form.map(str::to_owned).to_vec()));
+    let (remarks, button) = (
+        element(&window.rt, REMARKS).rect,
+        element(&window.rt, COMMIT_BUTTON).rect,
+    );
+    assert!(remarks[1] + remarks[3] <= button[1]);
+    click(&mut window.rt, REFORMAT);
+    assert_eq!(window.host.take_ran(), [REFORMAT]);
+    commit.reformat(Limits::default());
+    window.settle();
+    assert_eq!(said(&window), None);
+}
+
+/// G39: the caret stands after the number of the task, before the template.
+#[test]
+fn g39_the_caret_stands_after_the_task() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    let mut window = open(&commit, TestShelf::default());
+    commit.set_start(Start {
+        text: "ABC-12: \n\nWhy:".into(),
+        caret: 8,
+    });
+    commit.ask_for_the_message();
+    window.settle();
+    window.press(Key::Text("x".into()));
+    assert_eq!(commit.lock().message, "ABC-12: x\n\nWhy:");
 }

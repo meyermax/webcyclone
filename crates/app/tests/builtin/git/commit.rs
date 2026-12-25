@@ -28,7 +28,7 @@ pub(super) fn start_on(fixture: &Fixture, root: &Path) -> Running {
     start_with(fixture, root, Start::default())
 }
 
-fn start_with(fixture: &Fixture, root: &Path, how: Start) -> Running {
+pub(super) fn start_with(fixture: &Fixture, root: &Path, how: Start) -> Running {
     start_in(
         fixture,
         root,

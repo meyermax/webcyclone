@@ -627,6 +627,7 @@ impl Git {
                 .operation
                 .filter(|operation| commits_all(*operation)),
         );
+        self.read_start(&snapshot).await;
         self.read_message_of_git().await;
         // The references or HEAD changed: the log looks whether it did too (step 8), and so does the shelf; the last
         // commit is the one Amend replaces (UI-27).
@@ -1078,8 +1079,8 @@ mod tests {
         // Linux; Find, Show Diff and Copy Revision Number of the log on two kinds of systems, Jump to Source of a file of
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
         // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
-        // keys.
-        assert_eq!(bound, 76);
+        // keys; Reformat Commit Message (G39).
+        assert_eq!(bound, 78);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

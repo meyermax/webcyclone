@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     actions, branch_actions as tree,
-    commit::{commands as commit, message},
+    commit::{commands as commit, form, message},
     confirm, conflicts,
     diff::commands as diff,
     files,
@@ -56,7 +56,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 49] = [
+pub const WRITES: [&str; 48] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -156,7 +156,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 33] = [
+pub(crate) const KEYS: [Keys; 34] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -186,6 +186,14 @@ pub(crate) const KEYS: [Keys; 33] = [
         "vcs.showMessageHistory",
         &["ctrl-m"],
         &["ctrl-m"],
+        Some(IN_THE_COMMIT_TAB),
+    ),
+    // The reference offers it among its quick fixes, with their keys (G39).
+    keys(
+        form::REFORMAT,
+        "editor.showIntentionActions",
+        &["alt-enter"],
+        &["alt-enter"],
         Some(IN_THE_COMMIT_TAB),
     ),
     keys(

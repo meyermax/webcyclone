@@ -9,8 +9,8 @@ use webcyclone_core::{
 };
 
 use super::{
-    commit::{changes_become, commit, refused, start_on},
-    support::{Fixture, Running, write},
+    commit::{changes_become, commit, refused, start_on, start_with},
+    support::{Fixture, Running, Start, write},
 };
 
 const COMMIT: &str = "git.commit";
@@ -173,4 +173,60 @@ fn g7_gt41_an_earlier_message_comes_back() {
     let shown = "show git.commit-window with focus";
     assert_eq!(running.host.take_log(), [shown]);
     assert!(running.git.commit().take_message_request());
+}
+
+/// G39, GT-42, GT-44: on a branch of a task the message begins with its number and the template of git; nothing is
+/// committed while the person adds nothing, and the hints of the template are not in the commit. The next message begins
+/// so too, and on another branch without the number.
+#[test]
+fn g39_the_message_begins_with_the_task_and_the_template() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("task");
+    write(&root.join("template"), "\n# Say why\n");
+    fixture.git(&root, &["config", "commit.template", "template"]);
+    fixture.git(&root, &["add", "template"]);
+    fixture.git(&root, &["commit", "-q", "-m", "template"]);
+    fixture.git(&root, &["switch", "-q", "-c", "feature/ABC-12-parser"]);
+    write(&root.join("a.txt"), "changed\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    running.settled();
+    let begins = "ABC-12: \n# Say why";
+    assert_eq!(message(&running), begins);
+    let failure = refused(commit(&running, begins, COMMIT));
+    assert_eq!(failure.reason, Reason::EmptyMessage);
+
+    let typed = "ABC-12: Fix\n# Say why\n\n# 1 is mine";
+    let said = commit(&running, typed, COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    let whole = fixture.git(&root, &["log", "-1", "--format=%B"]);
+    assert_eq!(whole, "ABC-12: Fix\n\n# 1 is mine");
+    assert_eq!(message(&running), begins, "the next one");
+
+    fixture.git(&root, &["switch", "-q", "main"]);
+    running
+        .command("git.refresh-commit-window", Vec::new())
+        .unwrap();
+    running.settled();
+    assert_eq!(message(&running), "\n# Say why");
+}
+
+/// G39, SEC-2: a project that nobody trusts does not say which file of the person stands in the message.
+#[test]
+fn g39_sec2_an_untrusted_project_has_no_template() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("untrusted");
+    write(&fixture.path("secret"), "of the person\n");
+    let secret = fixture.path("secret").to_string_lossy().into_owned();
+    fixture.git(&root, &["config", "commit.template", &secret]);
+    let running = start_with(
+        &fixture,
+        &root,
+        Start {
+            trusted: false,
+            ..Start::default()
+        },
+    );
+    running.settled();
+    assert_eq!(message(&running), "");
 }

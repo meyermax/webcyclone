@@ -5,6 +5,7 @@
 //! - `git.message-history` lists the messages of the commits made here before, the latest first, and one that is chosen
 //!   goes into the field with `git.use-message` (GT-41). What was typed there is not lost: it is in the list then;
 //! - while a merge, a cherry-pick or a revert waits, the field has the message that git wrote for it (GT-46);
+//! - `git.reformat-message` puts the form of the message right ([`super::form`], GT-43);
 //! - `git.toggle-hooks` leaves out the hooks that can refuse a commit, until it is turned on again (GT-50).
 
 use webcyclone_plugin_api::{
@@ -21,6 +22,7 @@ use webcyclone_plugin_api::{
 use super::{
     Commit, WINDOW, WindowTab,
     commands::{IN_THE_COMMIT_TAB, text},
+    form::REFORMAT,
 };
 use crate::Git;
 
@@ -62,6 +64,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(
             TOGGLE_HOOKS,
             "commands.toggle-hooks",
+            Some(IN_THE_COMMIT_TAB),
+        )
+        .into(),
+        command(
+            REFORMAT,
+            "commands.reformat-message",
             Some(IN_THE_COMMIT_TAB),
         )
         .into(),
@@ -133,6 +141,7 @@ impl Commit {
     pub fn put_message(&self, message: String) {
         let mut state = self.lock();
         state.message = message;
+        state.message_caret = None;
         state.message_version += 1;
         self.changed(state);
     }
@@ -154,7 +163,7 @@ impl Commit {
                 let before = earlier.before;
                 (put.clone(), Some(OfGit { before, put }))
             }
-            (_, Some(put)) if state.message.trim().is_empty() => {
+            (_, Some(put)) if state.is_blank() => {
                 let before = state.message.clone();
                 (put.clone(), Some(OfGit { before, put }))
             }
@@ -162,6 +171,7 @@ impl Commit {
         };
         state.of_git = of_git;
         state.message = next;
+        state.message_caret = None;
         state.message_version += 1;
         self.changed(state);
     }
@@ -192,12 +202,21 @@ impl Git {
                 .pick_lists
                 .show(LIST.into(), None, PickAnchor::Center),
             USE => {
-                let typed = self.commit.lock().message.clone();
-                self.remember_message(&typed);
+                let typed = {
+                    let state = self.commit.lock();
+                    (!state.is_blank()).then(|| state.message.clone())
+                };
+                if let Some(typed) = typed {
+                    self.remember_message(&typed);
+                }
                 self.commit
                     .put_message(text(args, TEXT).unwrap_or_default());
                 self.commit.ask_for_the_message();
                 self.host.tool_windows.show(WINDOW.into(), true)
+            }
+            REFORMAT => {
+                self.commit.reformat(self.limits());
+                Ok(())
             }
             TOGGLE_HOOKS => {
                 let without = !self.commit.lock().without_hooks;

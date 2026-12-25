@@ -394,6 +394,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         );
     }
     contributions.extend(super::message::contributions());
+    contributions.extend(super::start::settings());
+    contributions.extend(super::form::settings());
     contributions
 }
 
@@ -569,7 +571,10 @@ impl Git {
                 state.chosen_changes(),
                 all,
                 state.is_locked(),
-                state.message.trim().to_owned(),
+                match state.is_blank() {
+                    true => String::new(),
+                    false => state.start.without_hints(&state.message).trim().to_owned(),
+                },
             )
         };
         if locked {

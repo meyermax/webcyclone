@@ -3,6 +3,10 @@
 name = "Git"
 
 [settings]
+task-pattern = "The number of a task in the name of a branch, as a regular expression: the message of a commit begins with it. With a group, the number is what the group has. Empty, the message has no number"
+task-prefix = "How the number of the task stands in the message of a commit: {task} is the number"
+subject-limit = "The most characters of the first line of a commit message before the window Commit says that it is long; 0, any number"
+body-limit = "The most characters of the other lines of a commit message before the window Commit says that they are long, and where Reformat Commit Message cuts them; 0, any number"
 path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
 
 [notifications]
@@ -118,6 +122,7 @@ show-commit = "Commit…"
 message-history = "Commit Message History"
 use-message = "Use an Earlier Commit Message"
 toggle-hooks = "Run Git Hooks"
+reformat-message = "Reformat Commit Message"
 unshelve = "Unshelve"
 unshelve-and-drop = "Unshelve and Drop"
 drop-shelved = "Drop Shelved Changes…"
@@ -504,6 +509,14 @@ ignore = "Add to .gitignore"
 exclude = "Add to .git/info/exclude"
 show-ignored = "Show Ignored Files"
 hide-ignored = "Hide Ignored Files"
+
+# What is not right in the form of the message, under its field (G39).
+[commit.remarks]
+long-subject = "The subject has %{length} characters, more than %{limit}"
+no-empty-line = "There is no empty line after the subject"
+long-line = "Line %{line} is longer than %{limit} characters"
+long-lines = "%{count} lines are longer than %{limit} characters, the first of them is line %{line}"
+reformat = "Reformat"
 
 # The list of the messages of the commits made before (G7).
 [commit.messages]

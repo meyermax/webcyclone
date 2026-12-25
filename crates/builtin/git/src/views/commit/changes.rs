@@ -38,6 +38,7 @@ use crate::{
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
         SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
         commands::CHANGES_KEY,
+        form::{REFORMAT, Remark, remarks},
         message::{HISTORY, TOGGLE_HOOKS},
     },
     failure::Reason,
@@ -55,6 +56,8 @@ pub const CHANGES: &str = "commit-changes";
 pub const MESSAGE: &str = "commit-message";
 /// The keys of the flag Amend, of the two buttons and of what the last commit said.
 pub const AMEND: &str = "commit-amend";
+/// The key of what is not right in the message (G39).
+pub const REMARKS: &str = "commit-remarks";
 /// The key of the flag of the hooks (G7).
 pub const HOOKS: &str = "commit-hooks";
 pub const COMMIT_BUTTON: &str = "commit-commit";
@@ -567,6 +570,7 @@ pub(super) fn view(core: &Rc<Core>, message: &TextEdit, whole: El, look: &Look) 
         )
         .child(amend(core, &given, &can, look))
         .child(field(core, &given, message, look))
+        .children(remarks_of(core, &given, message, look))
         .child(buttons(core, &given, busy, can.amend, operation, look))
         .children(said.map(|said| said_block(core, &given, said, look)))
 }
@@ -868,6 +872,41 @@ fn field(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> El 
         .child(input);
     let place = given.scroll_bar(place, false, look);
     col().w_full().px(8.).pt(4.).child(place)
+}
+
+/// What is not right in the form of the message, under its field: nothing keeps the person from a commit (G39, GT-43).
+fn remarks_of(core: &Rc<Core>, given: &Given, message: &TextEdit, look: &Look) -> Option<El> {
+    if core.commit.lock().is_blank() {
+        return None;
+    }
+    let remarks = remarks(&message.text, core.source.limits());
+    if remarks.is_empty() {
+        return None;
+    }
+    let can_reformat = remarks.iter().any(|remark| remark.is_of_the_form());
+    let warning = look.color(ColorRole::Warning);
+    let lines = remarks.iter().map(|remark: &Remark| {
+        let words = given.message(&remark.message());
+        small(words, warning).wrap()
+    });
+    let mut block = row().w_full().px(8.).pt(4.).gap(8.).items_start().child(
+        col()
+            .key(REMARKS)
+            .role("status")
+            .grow(1.)
+            .min_w(0.)
+            .children(lines),
+    );
+    if can_reformat {
+        let label = given.text("commit.remarks.reformat");
+        let tooltip = given.tooltip(&given.text("commands.reformat-message"), REFORMAT);
+        let press = core.command(REFORMAT);
+        let button = controls::button(REFORMAT, label, Face::Plain, look, press)
+            .keyboard_focus_only()
+            .preserve_focus_on_press(true);
+        block = block.child(controls::small(button).help(tooltip));
+    }
+    Some(block)
 }
 
 /// Commit and Commit and Push; with Amend they say so, and the first one what it ends when something waits.

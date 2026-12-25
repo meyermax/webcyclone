@@ -466,6 +466,7 @@ mod tests {
                     Check::Partial => "[-]",
                 };
                 let what = match &row.what {
+                    RowKind::Ignored { path } => path.clone(),
                     RowKind::Section(section) => {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }
@@ -574,6 +575,7 @@ mod tests {
             .map(|row| {
                 let what = match &row.what {
                     RowKind::File { change } => tree.changes()[*change].in_project.clone(),
+                    RowKind::Ignored { path } => path.clone(),
                     RowKind::Section(section) => {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }

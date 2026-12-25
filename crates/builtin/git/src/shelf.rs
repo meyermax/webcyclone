@@ -20,7 +20,7 @@ use webcyclone_plugin_api::{BoxFuture, commands::Argument, errors::ApiError, val
 
 use crate::{
     Git,
-    commit::{DROP_SHELVED, SHOW_SHELVED_DIFF, UNSHELVE, UNSHELVE_AND_DROP},
+    commit::{DROP_SHELVED, SHOW_SHELVED_DIFF, UNSHELVE, UNSHELVE_AND_DROP, form::Limits},
     diff::{DiffKey, commands::DIFF},
     log::{ChangeKind, details::changed_files},
     operations::Operation,
@@ -75,6 +75,11 @@ pub trait ShelfSource: Send + Sync {
     fn in_project(&self, path: &str) -> Option<String> {
         Some(path.to_owned())
     }
+
+    /// How long the lines of a message may be, for the tab Commit beside this one (G39).
+    fn limits(&self) -> Limits {
+        Limits::default()
+    }
 }
 
 /// Without a repository: as the tests of the views that do not look at the shelf have it.
@@ -99,6 +104,10 @@ pub fn source(git: &Arc<Git>) -> Arc<dyn ShelfSource> {
 }
 
 impl ShelfSource for GitShelf {
+    fn limits(&self) -> Limits {
+        self.0.limits()
+    }
+
     fn entries(&self) -> BoxFuture<'static, Result<Option<Vec<ShelvedEntry>>, String>> {
         let git = self.0.clone();
         Box::pin(async move {
