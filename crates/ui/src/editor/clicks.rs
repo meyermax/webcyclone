@@ -26,7 +26,7 @@ pub(super) fn press(s: &mut State, press: &InputPress, tx: &mut Tx) -> bool {
     let Some(at) = press.offset() else {
         return false;
     };
-    let Some((command, context)) = command(s, u32::from(press.clicks()), press.mods()) else {
+    let Some((command, context)) = command(s, press.clicks(), press.mods()) else {
         return false;
     };
     match command.as_str() {

@@ -550,7 +550,7 @@ fn path_of(target: &Target) -> Option<String> {
 }
 
 /// The rows of the tab: by kinds on the tab "all".
-pub fn rows(
+pub(super) fn rows(
     palette: &Palette,
     project: &Project,
     tab: Tab,

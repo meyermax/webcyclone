@@ -259,7 +259,7 @@ fn typed(s: &mut State, keystroke: Keystroke) {
 
 /// A click in the field with a modifier held (UI-132); one without only gives it the focus.
 fn clicked(s: &mut State, tx: &mut Tx) {
-    let did = click(u32::from(tx.press_clicks()), tx.mods());
+    let did = click(tx.press_clicks(), tx.mods());
     let with_a_modifier = |did: &Keystroke| did.modifiers != webcyclone_core::Modifiers::default();
     if let Some(did) = did.filter(with_a_modifier) {
         of_the_mouse(s, did);

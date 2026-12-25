@@ -19,7 +19,7 @@ use webcyclone_core::{
 use super::line_breaks::convert;
 use crate::{
     dialog::{self, Words},
-    editor::{Editor, kinds::protection::is_protected, language::tools, source::bulk::files_of},
+    editor::{kinds::protection::is_protected, language::tools, source::bulk::files_of},
     surface::{self, Face},
     window::{Scene, State},
 };
@@ -336,6 +336,6 @@ pub const SCENES: &[Scene] = &[("u39-line-breaks", |s| {
 
 /// The line breaks a tab has, for the tests.
 #[cfg(test)]
-pub(super) fn of_the_tab(editor: &Editor, name: &str) -> Option<&'static str> {
+pub(super) fn of_the_tab(editor: &crate::editor::Editor, name: &str) -> Option<&'static str> {
     Some(editor.named(name)?.format.line_break.name())
 }
