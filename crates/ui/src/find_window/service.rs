@@ -26,7 +26,10 @@ use super::{
     searches::{Known, Lines, Replacement, Rows, Searches, node_of},
     shows::Shows,
 };
-use crate::editor::{language::windows::FIND_WINDOW, refactor::preview::Pending};
+use crate::{
+    editor::{language::windows::FIND_WINDOW, refactor::preview::Pending},
+    find_in_files::within::Tests,
+};
 
 pub struct Service {
     searches: Mutex<Searches>,
