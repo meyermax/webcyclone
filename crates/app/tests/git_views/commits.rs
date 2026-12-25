@@ -9,7 +9,8 @@ use webcyclone_builtin_git::{
         self, compare, file, reset, rewrite,
         show::{CLOSE, SHOW_REPOSITORY},
     },
-    log::commands::WINDOW,
+    hosting,
+    log::commands::{COPY_REVISION, WINDOW},
     views::{
         HISTORY_PATH, OPTIONS_BUTTON, PLAN_MESSAGE, branch_key, commit::MESSAGE, commit_key,
         file_key, hash_key, repository_key, subject_key,
@@ -20,9 +21,9 @@ use webcyclone_ui::{
     menus::Line,
     palettes::{self, Kind},
     testing::{
-        TestProject, click, element, open_the_submenu_of, settle, shown_in_menu, wait_until,
+        TestProject, click, element, open_the_submenu_of, rect, settle, shown_in_menu, wait_until,
     },
-    tool_windows::{menu_item_key, menu_item_of_key, submenu_key},
+    tool_windows::{menu_item_key, menu_item_of_key, menu_key, submenu_key},
 };
 
 use crate::{
@@ -119,6 +120,16 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
     assert!(shown[19].starts_with(of_topic), "{shown:?}");
     assert!(shown[20].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+    // The window Git is at the bottom, and the whole menu is in sight still.
+    let lines =
+        [COPY_REVISION, hosting::OPEN_COMMIT].map(|it| rect(&rt, &menu_item_key(WINDOW, it)));
+    let menu = rect(&rt, &menu_key(WINDOW));
+    assert!(lines.iter().all(|line| line[3] == 24.), "{lines:?}");
+    assert!(menu[1] >= 8. && menu[1] + menu[3] <= 820. - 8., "{menu:?}");
+    assert!(
+        lines[1][1] + lines[1][3] <= menu[1] + menu[3],
+        "{lines:?} in {menu:?}"
+    );
 }
 
 /// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of
@@ -399,7 +410,7 @@ fn g15_the_history_of_a_file_in_the_window() {
     });
     click(&mut rt, CLOSE);
     wait_for(&mut rt, "the log again", |rt| !has(rt, HISTORY_PATH));
-    assert_eq!(subject(&rt, 2).as_deref(), Some("Three files"));
+    assert_eq!(subjects(&rt).len(), 7);
 }
 
 /// G45, GT-80, GT-86: View Options from its button: what is chosen in the list is in the window, a column and the difference

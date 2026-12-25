@@ -270,6 +270,7 @@ fn g11_gt105_the_changes_go_into_a_commit() {
     assert_eq!(asked(&running), ["show git.commit-window with focus"]);
     running.command(SQUASH_INTO, element("HEAD~3")).unwrap();
     assert_eq!(message(), "squash! second");
+    assert_eq!(asked(&running), ["show git.commit-window with focus"]);
 
     fixture.commit(&root, "b.txt", "mended\n", "fixup! second");
     running.settled();

@@ -14,7 +14,7 @@ Jump to Source | cmd-down | Default keymap | Next Command in the Terminal takes 
 Match Case | alt-c | Default keymap | Find in the Terminal: Match Case takes these keys where both work. The keys type text where the binding works.
 Next Command in the Terminal | cmd-down | Plugin Terminal | These keys run it where Jump to Source is bound to them too.
 Next Tab of Tool Window | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
-Open in Find Window | cmd-enter | Default keymap | Push takes these keys where both work.
+Open in Find Window | cmd-enter | Default keymap | Push takes these keys where both work. Start Rebasing takes these keys where both work.
 Previous Tab of Tool Window | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Push | cmd-enter | Plugin Git | These keys run it where Open in Find Window is bound to them too.
 Quick Definition | alt-space | Default keymap | The keys type text where the binding works.
@@ -29,4 +29,5 @@ Show Context Actions | alt-enter | Default keymap | The keys type text where the
 Show Diff | cmd-d | Plugin Git | Compare Files takes these keys where both work.
 Show Project History | alt-shift-c | Default keymap | The keys type text where the binding works.
 Start New Line | shift-enter | Default keymap | The keys type text where the binding works.
+Start Rebasing | cmd-enter | Plugin Git | These keys run it where Open in Find Window is bound to them too.
 Words | alt-w | Default keymap | The keys type text where the binding works.

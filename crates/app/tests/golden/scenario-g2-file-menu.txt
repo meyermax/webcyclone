@@ -983,6 +983,14 @@
                     "click"
                   ],
                   "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-git.show-history",
+                  "name": "Show History"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
                   "children": [
                     {
                       "role": "label",

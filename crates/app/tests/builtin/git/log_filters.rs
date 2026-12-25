@@ -37,9 +37,26 @@ fn ids(source: &Arc<dyn LogSource>) -> Vec<String> {
 }
 
 /// `main` with "first", "second", "third" and "last"; `topic` from "second" with two commits of Анна; the tag `v1` at
-/// "second".
+/// "second". Each of the later ones is a minute after the one before: git orders the branches by the time, and what was
+/// made in one second would be in an order of chance.
 fn branches(fixture: &Fixture) -> std::path::PathBuf {
     let root = three(fixture);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let clock = std::cell::Cell::new(now.unwrap().as_secs());
+    let commit = |arguments: &[&str]| {
+        clock.set(clock.get() + 60);
+        let date = format!("@{} +0000", clock.get());
+        let output = std::process::Command::new("git")
+            .args(["commit", "-q"])
+            .args(arguments)
+            .current_dir(&root)
+            .envs(fixture.environment())
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+    };
     fixture.git(&root, &["tag", "v1", "HEAD~1"]);
     fixture.git(&root, &["switch", "-q", "-c", "topic", "HEAD~1"]);
     let anna = |file: &str, message: &str| {
@@ -47,12 +64,16 @@ fn branches(fixture: &Fixture) -> std::path::PathBuf {
         std::fs::write(root.join(file), "of Анна\n").unwrap();
         fixture.git(&root, &["add", file]);
         let author = "--author=Анна Петрова <anna@example.org>";
-        fixture.git(&root, &["commit", "-q", author, "-m", message]);
+        commit(&[author, "-m", message]);
     };
     anna("docs/x.md", "of topic");
     anna("sub/y.txt", "of topic again");
     fixture.git(&root, &["switch", "-q", "main"]);
-    fixture.commit(&root, "sub/z.txt", "z\n", "last");
+    // The directory went with the file of the other branch.
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/z.txt"), "z\n").unwrap();
+    fixture.git(&root, &["add", "sub/z.txt"]);
+    commit(&["-m", "last"]);
     root
 }
 
