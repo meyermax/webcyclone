@@ -94,14 +94,10 @@ fn name(slot: Slot) -> String {
     .into_owned()
 }
 
-/// The commands of Move To for the menu of the title of `window`: the id, the title, and whether the window is there.
-pub(crate) fn of_title(s: &State, window: &str) -> Vec<(&'static str, String, bool)> {
+/// The places for the menu of the title of `window`: the command, the name, and whether the window is there.
+pub(crate) fn places_of(s: &State, window: &str) -> [(&'static str, String, bool); 6] {
     let now = s.shell.places.slot_of(window);
-    let moves = MOVES.into_iter().map(|(id, slot)| {
-        let title = t!("move_tool_window.to", place = name(slot)).into_owned();
-        (id, title, now == Some(slot))
-    });
-    moves.collect()
+    MOVES.map(|(id, slot)| (id, name(slot), now == Some(slot)))
 }
 
 /// What an item of the menu of a button does.

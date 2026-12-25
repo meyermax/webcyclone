@@ -9,12 +9,10 @@ use crate::{
     editor::{
         Editor,
         kinds::protection::{self, Wanted},
-        menu::{
-            model::{Item, Line},
-            view::{List, open_list},
-        },
+        menu::view::{List, open_list},
         save,
     },
+    menus::{Item, Line},
     shell::status_bar::ENCODING_KEY,
     window::State,
 };
@@ -75,15 +73,13 @@ fn choose(s: &mut State, id: u64, now: Encoding) {
     let lines = ENCODINGS.map(|(encoding, row)| {
         let name = encoding.name();
         let is_now = encoding == now;
+        let title = match is_now {
+            true => name.to_owned(),
+            false => t!("editor.code_view.encoding.convert", encoding = name).into_owned(),
+        };
         Line::Item(Item {
-            command: row.to_owned(),
-            title: match is_now {
-                true => name.to_owned(),
-                false => t!("editor.code_view.encoding.convert", encoding = name).into_owned(),
-            },
             detail: is_now.then(|| t!("editor.code_view.encoding.now").into_owned()),
-            keys: None,
-            is_available: true,
+            ..Item::new(row, title)
         })
     });
     let line = ENCODINGS.iter().position(|(encoding, _)| *encoding == now);

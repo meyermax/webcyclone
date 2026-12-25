@@ -1,0 +1,5 @@
+# The texts of the menus of the window (docs/decisions/0189).
+[menus.themes]
+copy_path = "Copy Path/Reference"
+refactor = "Refactor"
+open_in = "Open In"

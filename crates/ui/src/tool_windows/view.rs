@@ -164,7 +164,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
     let mut frame = frame(id, look);
     // The menu of the right button lies over the whole window, out of the clip of the island of its place: in the layer
     // of overlays of the window, or in its root layer while the window declares none (`El::portal`).
-    if let Some(menu) = super::menu::overlay(s, id) {
+    for menu in super::menu::overlay(s, id) {
         frame = frame.portal(MENUS, menu);
     }
     frame

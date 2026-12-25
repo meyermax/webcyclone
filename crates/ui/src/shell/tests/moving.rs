@@ -6,7 +6,7 @@ use webcyclone_core::api::tool_windows::Dock;
 use super::{command, key, near, opened, plugin, with_t};
 use crate::{
     editor::code_view::menu::{self, Line},
-    look,
+    look, menus,
     shell::{
         Focus, frame,
         moving::{GAP_KEY, PLACE_KEY},
@@ -14,7 +14,7 @@ use crate::{
         stripes,
     },
     testing::{click, rect, settle, wait_until},
-    tool_windows::{MenuLine, title_key},
+    tool_windows::{MOVE_TO, submenu_key, title_key},
     window::State,
 };
 
@@ -123,27 +123,22 @@ fn u1_the_menu_of_the_title_moves_the_window() {
     click(&mut rt, &crate::tool_windows::options_key("t.left"));
     settle(&mut rt, 2);
     let lines = rt.state.tool_windows.menu("t.left").expect("the menu");
-    let shown = lines.iter().map(|line| match line {
-        MenuLine::Separator => "—".to_owned(),
-        MenuLine::Item(item) if item.is_checked == Some(true) => format!("*{}", item.title),
-        MenuLine::Item(item) => item.title.clone(),
-    });
+    fn shown(lines: &[menus::Line]) -> String {
+        let lines = lines.iter().map(|line| match line {
+            menus::Line::Separator => "|".to_owned(),
+            menus::Line::Item(item) if item.is_checked == Some(true) => format!("*{}", item.title),
+            menus::Line::Item(item) => item.title.clone(),
+            menus::Line::Submenu { title, lines, .. } => format!("{title}({})", shown(lines)),
+        });
+        lines.collect::<Vec<_>>().join(", ")
+    }
     assert_eq!(
-        shown.collect::<Vec<_>>(),
-        [
-            "*Move to Left Top",
-            "Move to Left Bottom",
-            "Move to Bottom Left",
-            "Move to Bottom Right",
-            "Move to Right Top",
-            "Move to Right Bottom",
-            "—",
-            "Stretch Tool Window",
-            "Shrink Tool Window",
-            "—",
-            "Hide",
-        ]
+        shown(&lines),
+        "Move To(*Left Top, Left Bottom, Bottom Left, Bottom Right, Right Top, Right Bottom), \
+         Resize(Stretch Tool Window, Shrink Tool Window), |, Hide"
     );
+    click(&mut rt, &submenu_key("t.left", MOVE_TO));
+    settle(&mut rt, 2);
     let item = "ui.move-tool-window-bottom-left";
     click(&mut rt, &crate::tool_windows::menu_item_key("t.left", item));
     wait_until(&mut rt, "the window at the bottom", |s| {

@@ -320,7 +320,7 @@ locked_tooltip = "The file may not be written: press to clear its read-only attr
 # items, %{item}: the last part of the id of one, such as branch.
 [move_tool_window]
 title = "Move To"
-to = "Move to %{place}"
+resize = "Resize"
 left_top = "Left Top"
 left_bottom = "Left Bottom"
 bottom_left = "Bottom Left"

@@ -29,6 +29,7 @@ use crate::{
             ask::{Question, Questions},
             windows::Shared,
         },
+        refactor::intentions::list::{Refactoring, Row},
         source::generate::create::Create,
         text,
     },
@@ -61,6 +62,8 @@ pub(in crate::editor) enum Entry {
     },
     /// A declaration of the name at the caret, which nothing declares (N15).
     Create(Create),
+    /// A refactoring that has a command of its own (N45).
+    Refactoring(Refactoring),
 }
 
 /// The same fix for every problem of the file with the same code.
@@ -80,6 +83,7 @@ impl Entry {
             }
             Self::Edits { title, .. } => title.clone(),
             Self::Create(create) => create.title.clone(),
+            Self::Refactoring(refactoring) => refactoring.title.clone(),
         }
     }
 
@@ -87,7 +91,7 @@ impl Entry {
     pub fn provider(&self) -> Option<&str> {
         match self {
             Self::Action(action) => Some(&action.provider),
-            Self::FixAll(_) | Self::Edits { .. } | Self::Create(_) => None,
+            Self::FixAll(_) | Self::Edits { .. } | Self::Create(_) | Self::Refactoring(_) => None,
         }
     }
 }
@@ -108,11 +112,12 @@ async fn edits_before(
 }
 
 /// The rows of the list for a range of the document in front: the quick fixes, the one for all, the declarations that
-/// may be made, the other actions, the comments.
+/// may be made, the other actions, what the editor changes itself (N45), the comments.
 pub(in crate::editor) fn entries(
     editor: &Editor,
     actions: Vec<Answer<CodeAction>>,
     created: Vec<Create>,
+    ours: Vec<Row>,
     all: Option<FixAll>,
     range: Range,
 ) -> Vec<Entry> {
@@ -125,6 +130,10 @@ pub(in crate::editor) fn entries(
     entries.extend(all.map(Entry::FixAll));
     entries.extend(created.into_iter().map(Entry::Create));
     entries.extend(others.into_iter().map(Entry::Action));
+    entries.extend(ours.into_iter().map(|row| match row {
+        Row::Edits { title, edits } => Entry::Edits { title, edits },
+        Row::Command(refactoring) => Entry::Refactoring(refactoring),
+    }));
     entries.extend(suppressions(&tab.record(), &tab.snapshot, &found, range));
     entries
 }
@@ -409,7 +418,7 @@ pub fn follow(editor: &mut Editor, bell: &Bell) -> bool {
         Some(match entry {
             Entry::Action(action) => (record.clone(), Edits::Of(action.clone())),
             Entry::Edits { edits, .. } => (record.clone(), Edits::Known(edits.clone())),
-            Entry::FixAll(_) | Entry::Create(_) => return None,
+            Entry::FixAll(_) | Entry::Create(_) | Entry::Refactoring(_) => return None,
         })
     });
     let link = editor.link.as_ref();
