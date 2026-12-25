@@ -60,6 +60,7 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `editor.cancel-refactoring` | is the button of the preview of a refactoring that a person looks at | leave the preview to the person |
 | `editor.delete-file` | asks the person whether to move a file or a directory of the project to the Trash | ask the person to delete it in the window Project |
 | `editor.safe-delete` | asks the person whether to delete what the code declares at the caret | edit the files yourself |
+| `navigation.structure-safe-delete` | asks the person whether to delete the symbol of a row | edit the files yourself |
 | `editor.safe-delete-file` | asks the person whether to delete a file or a directory of the project that nothing uses | ask the person to delete it in the window Project |
 | `editor.delete-symbol` | deletes what the code declares, as the dialog Safe Delete of a person says | edit the files yourself |
 | `editor.change-export` | makes a default export a named one or back in all the project, as Refactor This of a person says | edit the files yourself |
@@ -102,6 +103,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-files` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -119,6 +122,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 | Command | What it does | What to do instead |
 | --- | --- | --- |
+| `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
@@ -140,6 +145,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
 | `navigation.structure-view-options` | opens a list where a person chooses | read the file yourself: the menu sorts what a person sees in the window Structure |
 | `navigation.structure-rename` | opens a field where a person types the new name | edit the files yourself |
+| `navigation.structure-refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
+| `navigation.structure-toggle-bookmark` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `navigation.select-in` | opens a list where a person chooses | project-tree.select-path with `path` shows a file in the tree |
 | `bookmarks.show` | opens a list where a person chooses | editor.open-file with `line` opens a file at a place |
 | `bookmarks.toggle-with-mnemonic` | opens a list where a person chooses | ask the person to do it in WebCyclone |
@@ -147,6 +154,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.edit-description` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `bookmarks.new-list` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `bookmarks.toggle` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.toggle-row` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `bookmarks.open-tabs-as` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-0` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-1` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `bookmarks.toggle-2` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
@@ -256,6 +266,14 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |
+| `git.push-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-rebase` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-merge` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-rejected-force` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |

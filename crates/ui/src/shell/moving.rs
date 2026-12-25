@@ -10,9 +10,9 @@ use rust_i18n::t;
 use webcyclone_core::api::{commands::Command, manifest::Contribution, tool_windows::Dock};
 
 use super::{
-    Room,
-    places::{Half, SLOTS, Slot},
-    stripes::Drawn,
+    Room, away,
+    places::{Half, SLOTS, Slot, ViewMode},
+    stripes::{self, Drawn},
 };
 use crate::{
     editor::code_view::menu::{self, Act, Item, Line, Menu, Place},
@@ -119,7 +119,10 @@ pub(crate) fn places_of(s: &State, window: &str) -> [(&'static str, String, bool
 #[derive(Clone, Debug, PartialEq)]
 pub enum Press {
     Move(String, Slot),
+    Mode(String, ViewMode),
     Hide(String),
+    /// The names under all the buttons (UI-33).
+    Names,
     /// An item of the menu of the layouts (U26).
     Layout(super::layouts::Press),
 }
@@ -145,6 +148,16 @@ pub(super) fn open_menu(s: &mut State, window: &str, at: PointerPress, tx: &mut 
         let press = Press::Move(window.to_owned(), slot);
         item(name(slot), now == Some(slot), press)
     }));
+    lines.push(Line::Separator);
+    lines.push(Line::Title(t!("tool_window_mode.title").into_owned()));
+    lines.extend(
+        away::modes(s, window)
+            .map(|(mode, name, is_it)| item(name, is_it, Press::Mode(window.to_owned(), mode))),
+    );
+    lines.push(Line::Separator);
+    let title = t!("commands.toggle_tool_window_names").into_owned();
+    let has_names = s.shell.places.options.has_names;
+    lines.push(item(title, has_names, Press::Names));
     menu::open_over_the_window(s, Menu::new(Place::At(at.x, at.y), lines), tx);
 }
 
@@ -152,7 +165,9 @@ pub(super) fn open_menu(s: &mut State, window: &str, at: PointerPress, tx: &mut 
 pub(crate) fn press(s: &mut State, press: Press, tx: &mut Tx) {
     match press {
         Press::Move(window, slot) => move_window(s, &window, slot, None, tx),
+        Press::Mode(window, mode) => away::set_mode(s, &window, mode, tx),
         Press::Layout(press) => super::layouts::press(s, press),
+        Press::Names => super::options::toggle_names(s),
         Press::Hide(window) => {
             let focus = s.shell.places.hide(&window);
             s.shell.sync_shown();
@@ -242,16 +257,16 @@ pub(super) fn over_a_stripe(s: &State, side: Dock, drawn: Drawn, column: El) -> 
     let Some((_, mark)) = gap.filter(|(at, _)| *at == side) else {
         return column;
     };
-    let m = s.look.measures();
+    let width = stripes::button_width(s);
     column.child(
         el().key(GAP_KEY)
             .pin(
-                Some((m.stripe - m.stripe_button) / 2.),
+                Some((stripes::measures(s).stripe - width) / 2.),
                 Some(mark - GAP_HEIGHT / 2.),
                 None,
                 None,
             )
-            .size(m.stripe_button, GAP_HEIGHT)
+            .size(width, GAP_HEIGHT)
             .fill(s.look.accent())
             // It is where the pointer is, without a spring.
             .transition(Transition::none())

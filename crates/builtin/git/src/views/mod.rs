@@ -24,6 +24,7 @@ pub mod diff;
 mod history;
 mod log;
 mod parts;
+pub mod push;
 mod repository;
 mod rewrite;
 mod rows;
@@ -42,6 +43,7 @@ pub use log::{
     commit_key, date_key, file_key, filter_key, hash_key, labels_key, panel_button_key, reset_key,
     strip_key, subject_key,
 };
+pub use push::{PushWindow, add_push_with};
 pub use repository::{REPOSITORY, repository_key};
 pub use rewrite::{PLAN, PLAN_COMMANDS, PLAN_MESSAGE, PLAN_PUSHED, plan_key};
 pub use window::{GitWindow, Tab};
@@ -52,6 +54,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     add_window_with(views, crate::log::source(&git), console);
     add_diff_with(views, crate::diff::source(&git));
     add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
+    add_push_with(views, crate::push::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

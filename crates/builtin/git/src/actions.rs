@@ -38,6 +38,7 @@ use crate::{
     branches::{self, Branches, LOCAL, NameProblem, REMOTE},
     history::Rewritten,
     operations::{self, Cancelled, Operation, short},
+    push::commands::PUSH_NOW,
     repository::{Head, Operation as InProgress, Snapshot},
 };
 
@@ -734,7 +735,7 @@ impl CommandHandler for Git {
                 NEW_BRANCH => "git.no-repository-new-branch",
                 FETCH => "git.no-repository-fetch",
                 PULL => "git.no-repository-pull",
-                PUSH => "git.no-repository-push",
+                PUSH | PUSH_NOW => "git.no-repository-push",
                 CANCEL => {
                     return match self.branching.operations.cancel() {
                         Cancelled::Done => Ok(()),
@@ -781,6 +782,14 @@ impl CommandHandler for Git {
                     if let Some(done) = self.commit_command(&command, args.clone()).await {
                         return done;
                     }
+                    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+                    if let Some(done) = self.hosting_command(&command, &args).await {
+                        return done;
+                    }
+                    // The window Push Commits (G24, docs/decisions/0199).
+                    if let Some(done) = self.push_command(&command, &args).await {
+                        return done;
+                    }
                     // Git ▸ of a file (G4, docs/decisions/0196).
                     if let Some(done) = self.files_command(&command, &args).await {
                         return done;
@@ -810,7 +819,8 @@ impl CommandHandler for Git {
                 }
                 FETCH => self.enqueue(Operation::Fetch),
                 PULL => self.enqueue(Operation::Pull),
-                PUSH => self.enqueue(Operation::Push),
+                PUSH => self.show_push(None),
+                PUSH_NOW => self.enqueue(Operation::Push),
                 CHECKOUT => self.enqueue(Operation::Checkout { branch }),
                 DELETE_BRANCH => self.enqueue(Operation::Delete { branch }),
                 MERGE => self.enqueue(Operation::Merge { branch }),
@@ -843,6 +853,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.reset_items(&list, context.as_deref()) {
                         return Ok(items);
+                    }
+                    if let Some(items) = self.push_items(&list).await {
+                        return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {
                         return items;

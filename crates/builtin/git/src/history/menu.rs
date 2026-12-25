@@ -16,6 +16,7 @@ use crate::{
     branch_actions::{self as of_a_branch, MenuOf},
     branch_tree::{HEAD, TAG},
     branches::{LOCAL, REMOTE},
+    hosting::{COPY_COMMIT, OPEN_COMMIT},
     log::{Label, LabelKind, commands::COPY_REVISION},
 };
 
@@ -158,6 +159,11 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
         rewritten,
         history,
         marks,
+        // Its page on the server (G31).
+        vec![
+            item(COPY_COMMIT, "commands.log-copy-link"),
+            item(OPEN_COMMIT, "commands.log-view-in-browser"),
+        ],
     ];
     joined(groups)
 }
@@ -352,7 +358,13 @@ mod tests {
             is_head: false,
             is_merge: false,
         };
-        let marks = ["new-branch 01234567 main", "new-tag 01234567 main"];
+        let marks = [
+            "new-branch 01234567 main",
+            "new-tag 01234567 main",
+            "—",
+            "log-copy-link 01234567 main",
+            "log-view-in-browser 01234567 main",
+        ];
         let mut expected = vec![
             "log-copy-revision 01234567 main",
             "cherry-pick 01234567 main",
@@ -408,6 +420,9 @@ mod tests {
             "—",
             "new-branch 01234567 HEAD",
             "new-tag 01234567 HEAD",
+            "—",
+            "log-copy-link 01234567 HEAD",
+            "log-view-in-browser 01234567 HEAD",
         ];
         assert_eq!(read(&menu(&detached)), expected);
         let elsewhere = Place {

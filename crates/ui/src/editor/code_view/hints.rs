@@ -54,7 +54,11 @@ pub const WHILE_HELD: &str = "while-held";
 pub const NEVER: &str = "never";
 /// Which of them.
 pub const PARAMETERS: &str = "editor.inlay-hints-parameters";
+/// The names before the arguments that say something themselves too: a name, a call, a function.
+pub const EVERY_PARAMETER: &str = "editor.inlay-hints-every-parameter";
 pub const TYPES: &str = "editor.inlay-hints-types";
+/// The values of the members of an enumeration.
+pub const VALUES: &str = "editor.inlay-hints-values";
 /// The functions whose arguments have no names.
 pub const EXCEPT: &str = "editor.inlay-hints-except";
 /// Shows them or does not, in every text.
@@ -107,7 +111,9 @@ pub struct Of {
 #[derive(Clone, Debug, PartialEq)]
 struct Wanted {
     parameters: bool,
+    every_parameter: bool,
     types: bool,
+    values: bool,
     except: Vec<String>,
     style: TextStyle,
 }
@@ -168,14 +174,26 @@ fn move_hints(hints: &mut Vec<Hint>, change: &Change) {
     let replaced = &change.replaced;
     hints.retain(|hint| !replaced.contains(&hint.offset));
     for hint in hints {
-        let is_of_what_is_typed = replaced.is_empty()
-            && hint.offset == replaced.start
-            && hint.kind == InlayHintKind::Parameter;
+        let is_of_what_is_typed =
+            replaced.is_empty() && hint.offset == replaced.start && is_a_parameter(hint.kind);
         if hint.offset >= replaced.end && !is_of_what_is_typed {
             hint.offset = hint.offset + change.inserted - replaced.len();
             hint.line = hint.line.saturating_add_signed(change.lines);
         }
     }
+}
+
+fn is_a_parameter(kind: InlayHintKind) -> bool {
+    matches!(
+        kind,
+        InlayHintKind::Parameter | InlayHintKind::ParameterOfExpression
+    )
+}
+
+/// Whether there is a kind that a person wants to see.
+fn is_any_wanted(settings: &SettingsStore) -> bool {
+    let kinds = [PARAMETERS, TYPES, VALUES];
+    choice(settings, HINTS) != NEVER && kinds.iter().any(|kind| is_on(settings, kind))
 }
 
 impl Wanted {
@@ -191,7 +209,11 @@ impl Wanted {
         };
         Self {
             parameters: is_seen && is_on(settings, PARAMETERS),
+            every_parameter: is_seen
+                && is_on(settings, PARAMETERS)
+                && is_on(settings, EVERY_PARAMETER),
             types: is_seen && is_on(settings, TYPES),
+            values: is_seen && is_on(settings, VALUES),
             except,
             style,
         }
@@ -200,18 +222,23 @@ impl Wanted {
     fn has(&self, hint: &Hint, content: &str) -> bool {
         match hint.kind {
             InlayHintKind::Type => self.types,
+            InlayHintKind::EnumValue => self.values,
             InlayHintKind::Other => self.types || self.parameters,
-            InlayHintKind::Parameter if self.except.is_empty() => self.parameters,
-            InlayHintKind::Parameter => {
-                let called = called(content, hint.offset);
-                let is_left_out = called.is_some_and(|called| {
-                    is_among(&self.except, &called) || is_among(&self.except, last_of(&called))
-                });
-                self.parameters && !is_left_out
+            InlayHintKind::Parameter => self.parameters && !self.leaves_out(hint, content),
+            InlayHintKind::ParameterOfExpression => {
+                self.every_parameter && !self.leaves_out(hint, content)
             }
-            // Nobody can ask for them yet (N30).
-            InlayHintKind::ParameterOfExpression | InlayHintKind::EnumValue => false,
         }
+    }
+
+    /// Whether the function whose argument it is has no names before its arguments.
+    fn leaves_out(&self, hint: &Hint, content: &str) -> bool {
+        if self.except.is_empty() {
+            return false;
+        }
+        called(content, hint.offset).is_some_and(|called| {
+            is_among(&self.except, &called) || is_among(&self.except, last_of(&called))
+        })
     }
 }
 
@@ -320,8 +347,7 @@ pub(super) fn ask(
     reading: &mut Reading,
 ) {
     let settings = services.settings;
-    let is_wanted = choice(settings, HINTS) != NEVER
-        && (is_on(settings, PARAMETERS) || is_on(settings, TYPES))
+    let is_wanted = is_any_wanted(settings)
         && services
             .calls
             .has_feature(&tab.language, Feature::InlayHints);
@@ -576,8 +602,9 @@ fn open_menu(s: &mut State, offset: usize, kind: InlayHintKind, at: PointerPress
         return;
     };
     let mut lines = Vec::new();
-    let is_a_name = kind == InlayHintKind::Parameter;
-    let called = is_a_name.then(|| called(&tab.snapshot, offset)).flatten();
+    let called = is_a_parameter(kind)
+        .then(|| called(&tab.snapshot, offset))
+        .flatten();
     if let Some(called) = called {
         let name = last_of(&called);
         lines.push(Line::Item(Item {
@@ -595,8 +622,18 @@ fn open_menu(s: &mut State, offset: usize, kind: InlayHintKind, at: PointerPress
     ));
     lines.push(menu::switch(
         s,
+        t!("editor.code_view.hints.every_parameter").into_owned(),
+        EVERY_PARAMETER,
+    ));
+    lines.push(menu::switch(
+        s,
         t!("editor.code_view.hints.types").into_owned(),
         TYPES,
+    ));
+    lines.push(menu::switch(
+        s,
+        t!("editor.code_view.hints.values").into_owned(),
+        VALUES,
     ));
     lines.push(Line::Item(Item {
         title: t!("editor.code_view.commands.toggle_inlay_hints").into_owned(),
@@ -683,7 +720,7 @@ mod tests {
     /// N30: the hints go with the text; what is typed at one is the argument, or the name, that it is of.
     #[test]
     fn n30_the_hints_go_with_an_edit() {
-        use InlayHintKind::{Parameter, Type};
+        use InlayHintKind::{Parameter, ParameterOfExpression, Type};
         let edited = |replaced, inserted, lines| {
             let mut hints = vec![hint(10, 1, Parameter), hint(20, 2, Type)];
             let change = Change {
@@ -700,6 +737,14 @@ mod tests {
         assert_eq!(edited(20..20, 1, 0), [(10, 1), (21, 2)], "the name");
         assert_eq!(edited(8..10, 0, 0), [(8, 1), (18, 2)], "before it");
         assert_eq!(edited(10..11, 0, 0), [(19, 2)], "its letter");
+        let mut hints = vec![hint(10, 1, ParameterOfExpression)];
+        let typed = Change {
+            replaced: 10..10,
+            inserted: 1,
+            lines: 0,
+        };
+        move_hints(&mut hints, &typed);
+        assert_eq!(hints[0].offset, 10, "the same for every argument");
     }
 
     /// N30: two hints before one letter have one room.

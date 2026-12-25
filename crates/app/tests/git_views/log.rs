@@ -217,7 +217,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Merge 'topic' into 'main'",
         "—",
         "Update",
-        "Push",
+        "Push…",
         "—",
         "Rename…",
         "Delete",
@@ -232,7 +232,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
         "Show Diff with Working Tree",
         "—",
         "Update",
-        "Push",
+        "Push…",
         "—",
         "Rename…",
         "Delete (gray)",
@@ -605,6 +605,9 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
     right_click(&mut rt, &commit_key(row));
     let shown = without_keys(&menu(&rt), &["Copy Revision Number"]);
     assert_eq!(shown[0], "Copy Revision Number");
+    for title in ["Copy Link to Commit", "View Commit in Browser"] {
+        assert!(shown.iter().any(|it| it == title), "{title}");
+    }
     click(&mut rt, &menu_item_key(WINDOW, COPY_REVISION));
     assert_eq!(wait_for_copy(&mut rt), id.trim());
     find_action(&mut rt, "Copy Revision Number");

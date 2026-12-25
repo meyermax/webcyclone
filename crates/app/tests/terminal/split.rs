@@ -7,7 +7,10 @@ use webcyclone_builtin_terminal::{
 };
 use webcyclone_view_api::MenuLine;
 
-use super::*;
+use super::{
+    keeping::{answer, ask},
+    *,
+};
 
 /// The lines of the terminal in a slot.
 fn text_of(rt: &Runtime<Host>, slot: usize) -> String {
@@ -374,4 +377,73 @@ fn u5_ui146_the_keys_of_a_split_are_the_programs_without_one() {
     press(&mut rt, "alt-tab");
     wait_for_typed(&mut rt, "\x1b\t");
     assert!(rt.state.keys_to_the_window.is_empty());
+}
+
+/// UI-146: a tab that comes to the front gives the keys to the terminal that had them last.
+#[test]
+fn u5_ui146_a_tab_keeps_who_had_the_keys() {
+    let project = project();
+    let mut rt = open(&project);
+    focus(&mut rt);
+    split(&mut rt, SPLIT_RIGHT);
+    rt.state.execute(NEW_TAB, Vec::new());
+    wait(&mut rt, "two tabs", |rt| {
+        tabs(rt) == ["Local (2)", "Local (3)*"] && terminals(rt) == 1
+    });
+    rt.state.execute(PREVIOUS_TAB, Vec::new());
+    wait(&mut rt, "the split again", |rt| {
+        terminals(rt) == 2 && has_the_keys(rt, 1)
+    });
+    assert_eq!(tabs(&rt), ["Local (2)*", "Local (3)"]);
+}
+
+/// UI-146: the tab in front goes into the one before it, not into the first one, and takes its name along when that one has
+/// none.
+#[test]
+fn u5_ui146_the_third_tab_goes_into_the_second() {
+    let project = project();
+    let mut rt = open(&project);
+    focus(&mut rt);
+    for count in 2..=3 {
+        rt.state.execute(NEW_TAB, Vec::new());
+        wait(&mut rt, "one more tab", |rt| tabs(rt).len() == count);
+    }
+    ask(&mut rt);
+    answer(&mut rt, "logs");
+    wait(&mut rt, "the name", |rt| {
+        tabs(rt) == ["Local", "Local (2)", "logs*"]
+    });
+    rt.state.execute(MOVE_DOWN, Vec::new());
+    wait(&mut rt, "two tabs", |rt| tabs(rt) == ["Local", "logs*"]);
+    settle(&mut rt);
+    assert_eq!(terminals(&rt), 2);
+}
+
+/// UI-146: a tab that closes in front has the next one take its place, and a tab that closes elsewhere leaves the one in
+/// front alone.
+#[test]
+fn u5_ui146_who_is_in_front_after_a_close() {
+    let project = project();
+    let mut rt = open(&project);
+    focus(&mut rt);
+    for count in 2..=4 {
+        rt.state.execute(NEW_TAB, Vec::new());
+        wait(&mut rt, "one more tab", |rt| {
+            tabs(rt).len() == count && played().running().len() == count
+        });
+    }
+    for _ in 0..2 {
+        rt.state.execute(PREVIOUS_TAB, Vec::new());
+    }
+    wait(&mut rt, "the second tab", |rt| tabs(rt)[1] == "Local (2)*");
+    rt.state.execute(CLOSE_TAB, Vec::new());
+    wait(&mut rt, "the third one", |rt| {
+        tabs(rt) == ["Local", "Local (3)*", "Local (4)"]
+    });
+    rt.state.execute(NEXT_TAB, Vec::new());
+    wait(&mut rt, "the last one", |rt| tabs(rt)[2] == "Local (4)*");
+    click(&mut rt, &close_key(0));
+    wait(&mut rt, "two are left", |rt| {
+        tabs(rt) == ["Local (3)", "Local (4)*"]
+    });
 }

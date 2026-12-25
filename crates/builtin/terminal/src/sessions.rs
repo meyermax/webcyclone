@@ -269,7 +269,149 @@ pub async fn items(processes: &dyn Processes, own: &str) -> Vec<PickItem> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        pin::pin,
+        sync::Mutex,
+        task::{Context, Poll, Waker},
+    };
+
+    use webcyclone_plugin_api::{
+        BoxFuture,
+        errors::ApiError,
+        processes::{ForegroundGroup, TerminalSize},
+    };
+
     use super::*;
+
+    /// The scripts of the test: each says what `says` has for its argument, in parts, and ends.
+    struct Scripts<F> {
+        says: F,
+        /// What is left of the output of each one that was started.
+        left: Mutex<Vec<VecDeque<Vec<u8>>>>,
+        killed: Mutex<Vec<u32>>,
+    }
+
+    impl<F: Fn(&str) -> Vec<Vec<u8>>> Scripts<F> {
+        fn new(says: F) -> Self {
+            Self {
+                says,
+                left: Mutex::default(),
+                killed: Mutex::default(),
+            }
+        }
+
+        fn started(&self) -> usize {
+            self.left.lock().unwrap().len()
+        }
+    }
+
+    impl<F> Processes for Scripts<F>
+    where
+        F: Fn(&str) -> Vec<Vec<u8>> + Send + Sync + 'static,
+    {
+        fn start(
+            &self,
+            _: String,
+            command: ProcessCommand,
+        ) -> BoxFuture<'_, Result<u32, ApiError>> {
+            let argument = command.arguments.last().cloned().unwrap_or_default();
+            let mut left = self.left.lock().unwrap();
+            left.push((self.says)(&argument).into());
+            let process = left.len() as u32 - 1;
+            Box::pin(async move { Ok(process) })
+        }
+
+        fn read(&self, process: u32) -> BoxFuture<'_, Result<ProcessOutput, ApiError>> {
+            let part = self.left.lock().unwrap()[process as usize].pop_front();
+            let output = part.map_or(ProcessOutput::Exited(Some(0)), ProcessOutput::Standard);
+            Box::pin(async move { Ok(output) })
+        }
+
+        fn kill(&self, process: u32) -> Result<(), ApiError> {
+            self.killed.lock().unwrap().push(process);
+            Ok(())
+        }
+
+        fn write(&self, _: u32, _: Vec<u8>) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn close_input(&self, _: u32) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn finish_before_leaving(&self, _: u32, _: Message) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn resize(&self, _: u32, _: TerminalSize) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn foreground(&self, _: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+            Ok(None)
+        }
+    }
+
+    /// The answer of a future that waits for nothing.
+    fn now<T>(future: impl Future<Output = T>) -> T {
+        match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(answer) => answer,
+            Poll::Pending => panic!("it waits"),
+        }
+    }
+
+    /// U55, UI-149: the shell of a new tab is first, then zsh, bash, fish and the others, the ones of a name in the order
+    /// of the directories.
+    #[test]
+    fn u55_ui149_the_order_of_the_shells() {
+        let found =
+            "/bin/bash\n/bin/zsh\n/opt/bin/fish\n/opt/bin/pwsh\n/opt/bin/zsh\n/opt/bin/bash\n";
+        let scripts = Scripts::new(move |_: &str| vec![found.into()]);
+        assert_eq!(
+            now(shells(&scripts, "/opt/bin/bash")),
+            [
+                "/opt/bin/bash",
+                "/bin/zsh",
+                "/opt/bin/zsh",
+                "/bin/bash",
+                "/opt/bin/fish",
+                "/opt/bin/pwsh",
+            ]
+        );
+    }
+
+    /// U55, REL-1: files that include one another are read up to a limit, and the list has one too.
+    #[test]
+    fn u55_rel1_the_servers_have_their_limits() {
+        let scripts = Scripts::new(|name: &str| {
+            let number: usize = name.trim_start_matches("file").parse().unwrap_or(0);
+            let next = match number {
+                0..300 => format!("Include file{}\n", number + 1),
+                _ => String::new(),
+            };
+            vec![format!("Host server{number}\n{next}").into_bytes()]
+        });
+        assert_eq!(now(servers(&scripts)).len(), FILES);
+        assert_eq!(scripts.started(), FILES);
+        let scripts = Scripts::new(|_: &str| {
+            let hosts = (0..SERVERS + 5).map(|number| format!("Host server{number}\n"));
+            vec![hosts.collect::<String>().into_bytes()]
+        });
+        assert_eq!(now(servers(&scripts)).len(), SERVERS);
+    }
+
+    /// U55, REL-1: a script that says more than anybody reads is ended, and what it said before counts.
+    #[test]
+    fn u55_rel1_what_a_script_says_has_its_limit() {
+        const PART: usize = 64 * 1024;
+        let scripts = Scripts::new(|_: &str| vec![vec![b'a'; PART]; 2 * SAID_LIMIT / PART]);
+        assert_eq!(now(said(&scripts, FIND_SHELLS, "")).len(), SAID_LIMIT);
+        assert_eq!(*scripts.killed.lock().unwrap(), [0]);
+        let scripts = Scripts::new(|_: &str| vec![vec![b'a'; PART]; SAID_LIMIT / PART]);
+        assert_eq!(now(said(&scripts, FIND_SHELLS, "")).len(), SAID_LIMIT);
+        assert!(scripts.killed.lock().unwrap().is_empty());
+    }
 
     fn servers_of(names: &[&str]) -> Line {
         Line::Servers(names.iter().map(|&name| name.to_owned()).collect())
@@ -322,6 +464,7 @@ mod tests {
         let server = |name: &str| Some(Runs::Server(name.into()));
         assert_eq!(Runs::server(" me@build\n"), server("me@build"));
         assert_eq!(Runs::server("ssh me@build"), server("me@build"));
+        assert_eq!(Runs::server("me@\x07build\x1b"), server("me@build"));
         for name in ["sshd", "ssh"] {
             assert_eq!(Runs::server(name), server(name));
         }

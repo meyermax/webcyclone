@@ -12,6 +12,7 @@
 //! | A file of several selected commits, and of two versions (G10, docs/decisions/0197) | — | [`DiffKey::of_several`], [`DiffKey::of_versions`] |
 //! | The working file against the one before a commit (G14, docs/decisions/0197) | — | [`DiffKey::before_against_working`] |
 //! | A file as a commit has it, against nothing (G14) | — | [`DiffKey::at`] |
+//! | A file of several commits, before they are pushed (G24, docs/decisions/0199) | — | [`DiffKey::of_commits`] |
 //! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
 //! | A text somebody gave, against a file or another text (U48, docs/decisions/0193) | — | [`DiffKey::text`] |
 
@@ -102,6 +103,24 @@ impl DiffKey {
         Self {
             old_path,
             ..Self::new(old, new, path)
+        }
+    }
+
+    /// A file of a line of commits, against the first parent of the oldest of them: what a push sends (G24,
+    /// docs/decisions/0199). Of one commit it is [`Self::in_commit`].
+    pub fn of_commits(
+        oldest: &str,
+        newest: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        Self {
+            old_path,
+            ..Self::new(
+                Revision::ParentOf(oldest.into()),
+                Revision::Commit(newest.into()),
+                path,
+            )
         }
     }
 
@@ -308,6 +327,7 @@ mod tests {
             DiffKey::of_versions("abc", id, "src/new.ts", Some("src/old.ts".into())),
             DiffKey::at(id, "src/a.ts"),
             DiffKey::before_against_working(id, "src/new.ts", Some("src/old.ts".into())),
+            DiffKey::of_commits("abc", id, "src/new.ts", Some("src/old name.ts".into())),
             DiffKey::files("/tmp/old name.ts", "src/new.ts"),
             DiffKey::text("On Disk", "src/new.ts"),
             DiffKey::texts("The first text", "100% the second"),

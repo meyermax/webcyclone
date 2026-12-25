@@ -75,7 +75,7 @@ fn g8_the_menu_of_a_commit_in_the_window() {
     let third = id(&project, "main");
     let lines = menu_of(&mut rt, "third");
     let shown = shown_in_menu(&lines);
-    let of_main = "Branch 'main' ▸ New Branch from 'main'…, —, Show Diff with Working Tree, —, Update, Push, —, \
+    let of_main = "Branch 'main' ▸ New Branch from 'main'…, —, Show Diff with Working Tree, —, Update, Push…, —, \
                    Rename…, Delete (off)";
     let expected = [
         "Copy Revision Number".to_owned(),
@@ -101,6 +101,9 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         of_main.into(),
         "New Branch…".into(),
         "New Tag…".into(),
+        "—".into(),
+        "Copy Link to Commit".into(),
+        "View Commit in Browser".into(),
     ];
     assert_eq!(shown, expected);
     press(&mut rt, Key::Escape, Mods::NONE);

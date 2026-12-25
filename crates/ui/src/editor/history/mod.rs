@@ -135,6 +135,12 @@ impl History {
         }
     }
 
+    /// A file is about to come anew from the disk, maybe with another branch: the bookmarks remember their lines (NV-96).
+    pub fn from_the_disk(&self, path: &str) {
+        let now = std::time::Instant::now();
+        self.bookmarks.lock().from_the_disk(path, now);
+    }
+
     /// The next move of the caret is a jump, however short: Back returns to where the caret was. For the places the
     /// person asks for: a declaration, a usage, a result of a search, a line.
     pub fn mark_jump(&mut self) {

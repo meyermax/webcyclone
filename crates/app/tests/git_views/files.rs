@@ -117,7 +117,7 @@ fn g4_ui71_git_in_the_menu_of_a_row() {
         close(rt);
         shown
     };
-    let rest = "—, Push, Update Project, Fetch";
+    let rest = "—, Push…, Update Project, Fetch";
     assert_eq!(
         of(&mut rt, FILE),
         format!("Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, {rest}")
@@ -176,10 +176,10 @@ fn g4_gt22_git_in_the_menus_of_a_tab_and_of_the_text() {
     let (project, mut rt) = started();
     open_file(&mut rt, FILE);
     open_file(&mut rt, OTHER_FILE);
-    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, —, Push, Update \
+    let of_the_changed = "Git ▸ Commit File…, Add (off), —, Show Diff, Show History, Rollback…, —, Push…, Update \
                           Project, Fetch";
     let of_the_same = "Git ▸ Commit File… (off), Add (off), —, Show Diff (off), Show History, Rollback… (off), —, \
-                       Push, Update Project, Fetch";
+                       Push…, Update Project, Fetch";
     let lines = menu_of_text(&mut rt);
     assert_eq!(git_of(&lines).as_deref(), Some(of_the_same));
     close(&mut rt);

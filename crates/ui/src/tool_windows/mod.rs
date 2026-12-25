@@ -76,7 +76,7 @@ use crate::{
         PREVIOUS_TOOL_WINDOW_TAB, SHOW_CUT,
     },
     project::Project,
-    shell::Focus,
+    shell::{Focus, away},
     window::{Done, Scene, State},
 };
 use panel::{Answer, Panel, Requester};
@@ -474,12 +474,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     // The commands the handlers of the plugins pass to their views, and what the views learnt on their threads.
     let places = &s.shell.places;
     changed |= native::poll(tool_windows, &s.editor, places.focus(), places.last(), now);
-    for id in &shown {
-        if let Some(view) = tool_windows.panel(id).and_then(Panel::native_view) {
-            let settle = std::panic::AssertUnwindSafe(|| view.settle(tx));
-            let _ = std::panic::catch_unwind(settle);
-        }
-    }
     // Expand Selected that stopped at its limit is said as a notification of the core (UI-13).
     let stopped = tool_windows
         .panels
@@ -503,19 +497,39 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     for (id, panel) in &mut s.tool_windows.panels {
         changed |= !places.has_focus(id) && panel.close_search();
     }
-    changed |= view::reveal(s, tx);
+    let in_place: Vec<String> = shown.into_iter().filter(|id| !places.is_away(id)).collect();
+    let away: Vec<String> = places.away().map(|it| it.id.clone()).collect();
+    changed |= in_window(s, &in_place, |id| !away.iter().any(|it| it == id), tx);
+    changed
+}
+
+/// What a window of the system does for the tool windows `shown` in it, with the elements it has: the scrolling and the
+/// focus of one window do not reach another (U25). `is_of` says which views' wishes it does.
+fn in_window(s: &mut State, shown: &[String], is_of: impl Fn(&str) -> bool, tx: &mut Tx) -> bool {
+    for id in shown {
+        if let Some(view) = s.tool_windows.panel(id).and_then(Panel::native_view) {
+            let settle = std::panic::AssertUnwindSafe(|| view.settle(tx));
+            let _ = std::panic::catch_unwind(settle);
+        }
+    }
+    let mut changed = view::reveal(s, shown, tx);
     if let Some(host) = s.tool_windows.host.clone() {
-        for wanted in host.take_commands() {
+        for wanted in host.take_commands(&is_of) {
             native::run_wanted(s, &host, wanted, tx);
             changed = true;
         }
-        for wanted in host.take_menus() {
+        for wanted in host.take_menus(&is_of) {
             native::open_wanted_menu(s, &host, wanted, tx);
             changed = true;
         }
     }
-    native::focus_inside(s, &shown, tx);
+    native::focus_inside(s, shown, tx);
     changed
+}
+
+/// The frame of the window of the system that a tool window has of its own (U25).
+pub(crate) fn poll_away(s: &mut State, id: &str, tx: &mut Tx) -> bool {
+    in_window(s, &[id.to_owned()], |view| view == id, tx)
 }
 
 /// The keys of a tree, a list or a table that has the focus are handled by its element (`view`); here the keys that
@@ -727,7 +741,7 @@ fn acts_in(s: &mut State, window: &str) {
 /// [`acts_in`] with the focus of Rune in the window.
 fn take_focus(s: &mut State, window: &str, tx: &mut Tx) {
     acts_in(s, window);
-    tx.focus(content_key(window), false);
+    away::focus(s, window, content_key(window), tx);
 }
 
 /// How the trees of the windows are now, for the next run (REL-3), by window.

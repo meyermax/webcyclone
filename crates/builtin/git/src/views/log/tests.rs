@@ -1400,6 +1400,8 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
         history::PUSH_UP_TO,
         history::NEW_BRANCH,
         history::NEW_TAG,
+        crate::hosting::COPY_COMMIT,
+        crate::hosting::OPEN_COMMIT,
     ];
     assert_eq!(menu(&mut window, &commit_key(2)), on(&of_a_commit));
     assert_eq!(window.selected(), Some(2));

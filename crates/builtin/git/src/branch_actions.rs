@@ -532,10 +532,8 @@ impl Git {
             },
             PUSH => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
-                Some((_, true)) => self.enqueue(Operation::Push),
-                Some((name, false)) => self.enqueue(Operation::PushBranch {
-                    branch: format!("{LOCAL}{name}"),
-                }),
+                Some((_, true)) => self.show_push(None),
+                Some((name, false)) => self.show_push(Some(name)),
             },
             RENAME => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
