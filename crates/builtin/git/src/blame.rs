@@ -8,7 +8,7 @@
 //! core stops asking — dropping it ends `git` with its group. A file that HEAD does not have (new, untracked)
 //! and a binary one get an answer that says so before any run.
 
-use std::{collections::HashMap, future::Future, pin::pin, task::Poll};
+use std::{collections::HashMap, future::Future, pin::pin, sync::Arc, task::Poll};
 
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
@@ -19,10 +19,12 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git,
-    repository::{Read, ReadError},
+    repository::{Opened, Read, ReadError},
     run::{Access, GitRun},
     worker,
 };
+
+pub mod options;
 
 /// How long a blame may take: the limit of the contract for `annotations` (`vcs.wit`), so that the core does
 /// not give up first without telling the plugin, and `git` does not run on after nobody waits.
@@ -67,7 +69,7 @@ impl Git {
                 "annotate a file of the repository",
             ));
         };
-        let target = opened.target();
+        let of_the_file = opened.clone();
         let looking = in_repository.clone();
         let read = self
             .read
@@ -122,11 +124,23 @@ impl Git {
                 ));
             }
         }
-        let run = GitRun::new(
-            Access::Read,
-            ["blame", "--porcelain", "HEAD", "--", in_repository.as_str()],
-        );
-        let blame = self.queue.run(&target, run);
+        self.blame_at(&of_the_file, "HEAD", &in_repository).await
+    }
+
+    /// The annotations of the lines of a file as a revision has it, both as git names them.
+    pub(crate) async fn blame_at(
+        &self,
+        opened: &Arc<Opened>,
+        revision: &str,
+        path: &str,
+    ) -> Result<Vec<Annotation>, ApiError> {
+        let mut options = self.blame_options();
+        options.hidden = self.known_revisions(opened, options.hidden).await;
+        let mut arguments = vec!["blame".to_owned(), "--porcelain".into()];
+        arguments.extend(options.arguments());
+        arguments.extend([revision.to_owned(), "--".into(), path.to_owned()]);
+        let run = GitRun::new(Access::Read, arguments);
+        let blame = self.queue.run(&opened.target(), run);
         let limit = self.host.background.sleep(LIMIT_MILLISECONDS);
         let output = match first(blame, limit).await {
             Some(Ok(output)) => output,
@@ -149,7 +163,11 @@ impl Git {
             }
         };
         // A long file has a long output: it is read on the thread of the plugin, not where the handlers run.
-        let parsed = self.read.run(move |_| annotations(&output.stdout)).await;
+        let has_commit_date = options.has_commit_date;
+        let parsed = self
+            .read
+            .run(move |_| annotations(&output.stdout, has_commit_date))
+            .await;
         parsed.map_err(|worker::Gone| {
             problem(
                 path,
@@ -158,6 +176,23 @@ impl Git {
                 "try again",
             )
         })
+    }
+
+    /// The ones of some revisions that the repository of the file has: git refuses to ignore another one.
+    async fn known_revisions(&self, opened: &Arc<Opened>, revisions: Vec<String>) -> Vec<String> {
+        if revisions.is_empty() {
+            return Vec::new();
+        }
+        let opened = opened.clone();
+        let known = self.read.run(move |_| {
+            let repository = opened.repository.to_thread_local();
+            let is_there = |id: &String| {
+                let id = gix::ObjectId::from_hex(id.as_bytes());
+                id.is_ok_and(|id| repository.find_commit(id).is_ok())
+            };
+            revisions.into_iter().filter(is_there).collect()
+        });
+        known.await.unwrap_or_default()
     }
 }
 
@@ -206,8 +241,8 @@ fn in_head(repository: &gix::Repository, path: &str) -> Read<InHead> {
 ///
 /// Each line of the file is a header `<id> <line before> <line now>[ <lines of the group>]`, the first time a
 /// commit comes followed by what it is (`author`, `author-time`, `summary`, …), then the text of the line after
-/// a tab.
-pub fn annotations(output: &[u8]) -> Vec<Annotation> {
+/// a tab. The time is the one the author wrote the commit at, or the one it was made at (`has_commit_date`).
+pub fn annotations(output: &[u8], has_commit_date: bool) -> Vec<Annotation> {
     #[derive(Default, Clone)]
     struct About {
         author: String,
@@ -241,7 +276,8 @@ pub fn annotations(output: &[u8]) -> Vec<Annotation> {
         let (key, value) = line.split_once(' ').unwrap_or((&line, ""));
         match key {
             "author" => commit.author = value.to_owned(),
-            "author-time" => commit.time = value.parse().unwrap_or(0),
+            "author-time" if !has_commit_date => commit.time = value.parse().unwrap_or(0),
+            "committer-time" if has_commit_date => commit.time = value.parse().unwrap_or(0),
             "summary" => commit.summary = value.to_owned(),
             _ => {}
         }
@@ -286,7 +322,7 @@ mod tests {
              {B} 3 3 1\nauthor Boris\nauthor-time 1800000000\nsummary Second\nprevious {A} a.ts\n\
              filename a.ts\n\tthree\n{A} 3 4 1\n\tfour\n"
         );
-        let found = annotations(output.as_bytes());
+        let found = annotations(output.as_bytes(), false);
         let described: Vec<String> = found
             .iter()
             .map(|annotation| {
@@ -309,6 +345,16 @@ mod tests {
                 "3..4 1 Анна Петрова 1700000000 Первая версия",
             ]
         );
-        assert!(annotations(b"").is_empty());
+        assert!(annotations(b"", false).is_empty());
+    }
+    /// GT-130: the date of a line is the one the commit was made at when the person wants that.
+    #[test]
+    fn g47_gt130_the_date_of_the_commit() {
+        let output = format!(
+            "{A} 1 1 1\nauthor Anna\nauthor-time 1700000000\ncommitter Boris\ncommitter-time 1800000000\n\
+             summary One\nfilename a.ts\n\tone\n"
+        );
+        let time = |has_commit_date| annotations(output.as_bytes(), has_commit_date)[0].time;
+        assert_eq!((time(false), time(true)), (1_700_000_000, 1_800_000_000));
     }
 }

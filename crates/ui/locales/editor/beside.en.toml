@@ -1,0 +1,17 @@
+# The old version beside a text (G18, docs/decisions/0198).
+[editor.beside]
+bar = "Comparison with version control"
+old = "Old version"
+revision = "Revision %{revision}, read-only"
+comparing = "Comparing…"
+nothing = "Version control has no such file"
+now = "Current version"
+changes = "%{count} differences"
+changes_one = "1 difference"
+close = "Close"
+revert = "Take the old lines"
+append = "With ⌘ they come after the new ones"
+
+[editor.beside.commands]
+compare = "Compare with Version Control Side by Side"
+edit = "Edit Beside the Old Version"

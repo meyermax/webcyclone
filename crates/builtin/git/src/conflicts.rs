@@ -35,6 +35,8 @@ use crate::{
 /// Actions.
 pub const CONTINUE: &str = "git.continue";
 pub const ABORT: &str = "git.abort";
+/// Leaves the commit out that a rebase, a cherry-pick or a revert stopped at, and goes on (G20, GT-156).
+pub const SKIP: &str = "git.skip-commit";
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
 
@@ -43,6 +45,8 @@ const OPEN_FILE: &str = "editor.open-file";
 pub enum Step {
     Continue,
     Abort,
+    /// The commit that has the conflicts is left out.
+    Skip,
 }
 
 impl Step {
@@ -50,6 +54,7 @@ impl Step {
         Message::new(match self {
             Self::Continue => "progress.continue",
             Self::Abort => "progress.abort",
+            Self::Skip => "progress.skip",
         })
     }
 }
@@ -67,6 +72,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     let mut contributions = vec![
         command(CONTINUE, "commands.continue"),
         command(ABORT, "commands.abort"),
+        command(SKIP, "commands.skip-commit"),
     ];
     for (id, text_key, severity) in NOTIFICATIONS {
         contributions.push(
@@ -82,7 +88,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     contributions
 }
 
-pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 5] = [
+pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 7] = [
     ("git.continued", "outcomes.continued", Severity::Information),
     ("git.aborted", "outcomes.aborted", Severity::Information),
     (
@@ -93,6 +99,12 @@ pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 5] = [
     (
         "git.nothing-to-abort",
         "outcomes.nothing-to-abort",
+        Severity::Information,
+    ),
+    ("git.skipped", "outcomes.skipped", Severity::Information),
+    (
+        "git.nothing-to-skip",
+        "outcomes.nothing-to-skip",
         Severity::Information,
     ),
     ("git.unresolved", "outcomes.unresolved", Severity::Warning),
@@ -108,6 +120,59 @@ fn subcommand(operation: InProgress) -> &'static str {
         InProgress::ApplyMailbox => "am",
         InProgress::Bisect => "bisect",
     }
+}
+
+/// What says that there is nothing to do.
+fn nothing_to(step: Step) -> &'static str {
+    match step {
+        Step::Continue => "git.nothing-to-continue",
+        Step::Abort => "git.nothing-to-abort",
+        Step::Skip => "git.nothing-to-skip",
+    }
+}
+
+/// Whether an operation puts commits one after another, one of which can be left out.
+fn has_commits(operation: InProgress) -> bool {
+    !matches!(operation, InProgress::Merge | InProgress::Bisect)
+}
+
+/// What a failure of the next commit is told as: a rebase that stops again is a rebase with conflicts.
+fn stopped_again(waits: InProgress, operation: &Operation) -> Operation {
+    match waits {
+        InProgress::Rebase => Operation::Rebase {
+            branch: String::new(),
+        },
+        _ => match pick_of(waits) {
+            Some(pick) => Operation::History(history::Step::Pick {
+                pick,
+                commits: Vec::new(),
+            }),
+            None => operation.clone(),
+        },
+    }
+}
+
+/// What an operation that puts commits of the log onto the branch does with them.
+fn pick_of(waits: InProgress) -> Option<Pick> {
+    match waits {
+        InProgress::CherryPick => Some(Pick::Take),
+        InProgress::Revert => Some(Pick::Revert),
+        _ => None,
+    }
+}
+
+/// The first line of the message of the commit an operation stopped at.
+fn stopped_at(repository: &gix::Repository, operation: InProgress) -> Option<String> {
+    let name = match operation {
+        InProgress::Rebase | InProgress::ApplyMailbox => "REBASE_HEAD",
+        InProgress::CherryPick => "CHERRY_PICK_HEAD",
+        InProgress::Revert => "REVERT_HEAD",
+        InProgress::Merge | InProgress::Bisect => return None,
+    };
+    let id = repository.find_reference(name).ok()?.id().detach();
+    let commit = repository.find_commit(id).ok()?;
+    let message = commit.message_raw().ok()?.to_str_lossy();
+    message.lines().next().map(str::to_owned)
 }
 
 /// The paths of the repository that the index has with conflicts, once each.
@@ -129,12 +194,10 @@ impl Git {
         let step = match command {
             CONTINUE => Step::Continue,
             ABORT => Step::Abort,
+            SKIP => Step::Skip,
             _ => return None,
         };
-        let nothing = match step {
-            Step::Continue => "git.nothing-to-continue",
-            Step::Abort => "git.nothing-to-abort",
-        };
+        let nothing = nothing_to(step);
         // Without a repository nothing waits either.
         if !self.repository_now().await {
             return Some(self.say(nothing));
@@ -147,7 +210,7 @@ impl Git {
             None => self.read_snapshot_now().await,
         };
         let waits = snapshot.and_then(|snapshot| snapshot.operation);
-        if waits.is_none() {
+        if waits.is_none_or(|waits| step == Step::Skip && !has_commits(waits)) {
             return Some(self.say(nothing));
         }
         if !self.host.project.is_trusted() {
@@ -159,7 +222,20 @@ impl Git {
         if let (Step::Abort, Some(waits)) = (step, waits) {
             return Some(self.ask_to_abort(waits));
         }
+        // Skip takes a commit out of the branch: asked first, with its message.
+        if let (Step::Skip, Some(waits)) = (step, waits) {
+            return Some(self.ask_to_skip(waits).await);
+        }
         Some(self.enqueue(Operation::Conflict(step)))
+    }
+
+    /// The message of the commit that waits, for the question before it is left out.
+    pub(crate) async fn read_stopped_at(&self, waits: InProgress) -> Option<String> {
+        let opened = self.state().repository.clone()?;
+        let read = self
+            .read
+            .run(move |_| stopped_at(&opened.repository.to_thread_local(), waits));
+        read.await.ok()?
     }
 
     /// The paths of the repository with conflicts now.
@@ -177,9 +253,10 @@ impl Git {
         }
     }
 
-    /// The items on top of the list of the branches while an operation waits: Continue, Abort, and the files
+    /// The items on top of the list of the branches while an operation waits: the window of the conflicts, Continue,
+    /// Skip Commit where there is one to skip, Abort, and the files
     /// with conflicts, which open in the editor.
-    pub(crate) async fn conflict_items(&self) -> Vec<PickItem> {
+    pub(crate) async fn conflict_items(&self, waits: InProgress) -> Vec<PickItem> {
         let item = |label: Label, command: &str, arguments: Vec<Argument>| PickItem {
             label,
             detail: None,
@@ -193,6 +270,11 @@ impl Git {
         };
         let mut items = vec![
             item(
+                Label::Message(Message::new("branches.resolve")),
+                crate::merge::commands::RESOLVE,
+                Vec::new(),
+            ),
+            item(
                 Label::Message(Message::new("branches.continue")),
                 CONTINUE,
                 Vec::new(),
@@ -203,6 +285,17 @@ impl Git {
                 Vec::new(),
             ),
         ];
+        if has_commits(waits) {
+            // After Continue.
+            items.insert(
+                2,
+                item(
+                    Label::Message(Message::new("branches.skip")),
+                    SKIP,
+                    Vec::new(),
+                ),
+            );
+        }
         let Some(location) = self.location() else {
             return items;
         };
@@ -225,12 +318,29 @@ impl Git {
         items
     }
 
+    /// The operation that waits goes on to its end, which is told as `done`, or to the next commit with conflicts. A commit
+    /// of which nothing is left is passed over (G9).
+    async fn go_on(
+        &self,
+        operation: &Operation,
+        waits: InProgress,
+        arguments: Vec<String>,
+        done: &'static str,
+    ) -> Told {
+        let ran = self.run_git(operation, Access::Write, arguments).await;
+        let ran = match pick_of(waits) {
+            Some(pick) => self.past_the_empty(operation, pick, ran).await.map(|_| ()),
+            None => ran.map(|_| ()),
+        };
+        match ran {
+            Ok(()) => Told::new(done),
+            Err(failure) => self.failed(&failure, &stopped_again(waits, operation)),
+        }
+    }
+
     /// Runs Continue or Abort for the operation that waits.
     pub(crate) async fn conflict_operate(&self, operation: &Operation, step: Step) -> Option<Told> {
-        let nothing = match step {
-            Step::Continue => "git.nothing-to-continue",
-            Step::Abort => "git.nothing-to-abort",
-        };
+        let nothing = nothing_to(step);
         let Some(waits) = self
             .read_snapshot_now()
             .await
@@ -251,8 +361,12 @@ impl Git {
                 },
             );
         }
-        if waits == InProgress::Bisect {
+        if waits == InProgress::Bisect || step == Step::Skip && !has_commits(waits) {
             return Some(Told::new(nothing));
+        }
+        if step == Step::Skip {
+            let arguments = vec![verb.to_owned(), "--skip".into()];
+            return Some(self.go_on(operation, waits, arguments, "git.skipped").await);
         }
         let conflicted = self.read_conflicted().await;
         if !conflicted.is_empty() {
@@ -277,33 +391,9 @@ impl Git {
             }
         }
         let arguments = vec![verb.to_owned(), "--continue".into()];
-        let pick = match waits {
-            InProgress::CherryPick => Some(Pick::Take),
-            InProgress::Revert => Some(Pick::Revert),
-            _ => None,
-        };
-        let ran = self.run_git(operation, Access::Write, arguments).await;
-        // A commit whose conflicts were resolved so that nothing is left of it is passed over (G9).
-        let ran = match pick {
-            Some(pick) => self.past_the_empty(operation, pick, ran).await.map(|_| ()),
-            None => ran.map(|_| ()),
-        };
-        Some(match ran {
-            Ok(()) => Told::new("git.continued"),
-            // A rebase that meets the conflicts of its next commit stops again, as the pick of several does.
-            Err(failure) => {
-                let as_what = match (waits, pick) {
-                    (InProgress::Rebase, _) => Operation::Rebase {
-                        branch: String::new(),
-                    },
-                    (_, Some(pick)) => Operation::History(history::Step::Pick {
-                        pick,
-                        commits: Vec::new(),
-                    }),
-                    _ => operation.clone(),
-                };
-                self.failed(&failure, &as_what)
-            }
-        })
+        Some(
+            self.go_on(operation, waits, arguments, "git.continued")
+                .await,
+        )
     }
 }

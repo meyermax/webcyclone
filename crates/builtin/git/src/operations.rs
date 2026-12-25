@@ -138,6 +138,15 @@ pub enum Operation {
         add: Vec<String>,
         remove: Vec<String>,
     },
+    /// A side of whole files with a conflict, and the result of the merge of one (G20, G21, `crate::merge`).
+    Accept {
+        paths: Vec<String>,
+        side: crate::merge::Side,
+    },
+    ApplyMerge {
+        path: String,
+        text: String,
+    },
     /// What is done with a commit of the log (G8, `crate::history`).
     History(crate::history::Step),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
@@ -201,7 +210,9 @@ impl Operation {
             | Self::Rollback { .. }
             // Git takes what the disk has.
             | Self::Files(_)
-            | Self::Conflict(_) => true,
+            | Self::Conflict(_)
+            | Self::Accept { .. }
+            | Self::ApplyMerge { .. } => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
@@ -259,6 +270,7 @@ impl Operation {
             Self::Remote(step) => step.message(),
             Self::Sign(_) => Message::new("progress.sign"),
             Self::Index { .. } => Message::new("progress.index"),
+            Self::Accept { .. } | Self::ApplyMerge { .. } => Message::new("progress.resolve"),
             Self::History(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
@@ -558,6 +570,7 @@ impl Git {
             };
             self.operation_over(&operation);
             if let Some(told) = told {
+                self.after_an_operation(&told);
                 self.tell(told);
             }
             // The branch, the upstream, what is in progress, the statuses: as they are now, also without the
@@ -862,6 +875,8 @@ impl Git {
             Operation::Remote(step) => self.remote_operate(operation, step).await,
             Operation::Sign(key) => self.sign_with(operation, key.as_deref()).await,
             Operation::Index { add, remove } => self.index_files(operation, add, remove).await,
+            Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
+            Operation::ApplyMerge { path, text } => self.apply_a_merge(operation, path, text).await,
             Operation::History(step) => self.history_operate(operation, step).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }

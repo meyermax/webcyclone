@@ -98,11 +98,19 @@ fn g51_gt179_a_repository_in_a_directory_has_its_files() {
     assert!(head(&fixture, &library).starts_with(&base.revision));
     let outer = running.base("a.txt").unwrap().expect("a base");
     assert!(head(&fixture, &root).starts_with(&outer.revision));
-    let lines = running
-        .git
-        .annotations(PROVIDER.into(), "libs/ui/b.txt".into());
-    let lines = wait(lines).unwrap();
-    assert_eq!(lines[0].revision, head(&fixture, &library));
+    let author = || {
+        let path = "libs/ui/b.txt".to_owned();
+        let lines = running.git.annotations(PROVIDER.into(), path);
+        wait(lines).unwrap()[0].revision.clone()
+    };
+    assert_eq!(author(), head(&fixture, &library));
+    // A commit of the one around it that is hidden from the annotations is unknown to this one (GT-132).
+    let hidden = vec![
+        Argument::new("path", "a.txt"),
+        Argument::new("revision", head(&fixture, &root).as_str()),
+    ];
+    running.command("git.hide-revision", hidden).unwrap();
+    assert_eq!(author(), head(&fixture, &library));
 }
 
 /// GT-179: a commit in a repository inside of the project is seen: its files have no change left and another base.

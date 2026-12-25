@@ -480,7 +480,7 @@ fn small(style: TextStyle) -> TextStyle {
 }
 
 /// How much the hints at the end of a line take, which no letter makes room for.
-pub(super) fn after_the_end(tab: &Tab, end: usize, digit: f32) -> f32 {
+pub(in crate::editor) fn after_the_end(tab: &Tab, end: usize, digit: f32) -> f32 {
     let shown = &tab.parts.code_view.hints.shown;
     let from = shown.partition_point(|hint| hint.offset < end);
     let there = shown[from..].iter().take_while(|hint| hint.offset == end);
