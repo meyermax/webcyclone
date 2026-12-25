@@ -18,6 +18,7 @@ or file format is used.
 | `bookmark.svg` | A line that a person marked (stage E, `docs/decisions/0185`): in the place of its number; a mask |
 | `bell.svg`, `bell@20x20.svg` | The window Notifications (stage U, `docs/decisions/0188`): the contract has no such picture; masks |
 | `layout-text.svg`, `layout-both.svg`, `layout-preview.svg` | In the corner of a Markdown text (stage E, `docs/decisions/0208`): only the text, the text with its preview, only the preview; masks |
+| `markdown-heading.svg`, `markdown-bold.svg`, `markdown-italic.svg`, `markdown-strikethrough.svg`, `markdown-code.svg`, `markdown-link.svg`, `markdown-bullets.svg`, `markdown-numbers.svg`, `markdown-tasks.svg` | The buttons over what is chosen in a Markdown text (stage E, `docs/decisions/0208`): a heading, bold, italic, struck out, code, a link, the three kinds of lists; masks |
 | `eye.svg` | In the corner of an editor: the text is not analyzed yet (stage E, `docs/decisions/0180`); a mask |
 
 The types of files are drawn in their own colors, 16 by 16 units, the letters in lines of 1 unit with round ends; the

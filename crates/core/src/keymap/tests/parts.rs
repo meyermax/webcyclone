@@ -35,6 +35,7 @@ pub(super) const PARTS: &[Part] = &[
     HTTP,
     MOUSE,
     WAY,
+    MARKDOWN,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -64,6 +65,34 @@ const HTTP: Part = Part {
     commands: &["editor.http-send"],
     macos: &["ctrl-enter editor.http-send"],
     windows_linux: &["ctrl-alt-r editor.http-send"],
+};
+
+/// The part `markdown` (L27, docs/decisions/0208).
+const MARKDOWN: Part = Part {
+    commands: &[
+        "editor.markdown-bold",
+        "editor.markdown-italic",
+        "editor.markdown-strikethrough",
+        "editor.markdown-code",
+        "editor.markdown-link",
+        "editor.markdown-image",
+    ],
+    macos: &[
+        "cmd-b editor.markdown-bold",
+        "cmd-i editor.markdown-italic",
+        "cmd-shift-s editor.markdown-strikethrough",
+        "cmd-shift-c editor.markdown-code",
+        "cmd-shift-u editor.markdown-link",
+        "cmd-u editor.markdown-image",
+    ],
+    windows_linux: &[
+        "ctrl-b editor.markdown-bold",
+        "ctrl-i editor.markdown-italic",
+        "ctrl-shift-s editor.markdown-strikethrough",
+        "ctrl-shift-c editor.markdown-code",
+        "ctrl-shift-u editor.markdown-link",
+        "ctrl-u editor.markdown-image",
+    ],
 };
 
 /// What the mouse does (U46, docs/decisions/0191).

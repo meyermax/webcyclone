@@ -42,6 +42,7 @@ use super::{
 use crate::{bell::Bell, key_contexts, window::State};
 
 pub mod addresses;
+pub mod edit;
 pub mod html;
 pub mod pictures;
 pub mod pieces;
@@ -134,6 +135,7 @@ pub struct Window {
     pub share: f32,
     /// The tab that came to the front takes the focus, and its text may be out of sight.
     wants_focus: bool,
+    pub toolbar: edit::toolbar::Toolbar,
 }
 
 impl Default for Window {
@@ -141,6 +143,7 @@ impl Default for Window {
         Self {
             share: 0.5,
             wants_focus: false,
+            toolbar: edit::toolbar::Toolbar::default(),
         }
     }
 }
@@ -360,7 +363,10 @@ pub(super) fn contributions() -> Vec<Contribution> {
         ),
     ];
     let settings = settings.into_iter().map(Contribution::from);
-    commands.chain(settings).collect()
+    commands
+        .chain(settings)
+        .chain(edit::commands::contributions())
+        .collect()
 }
 
 /// Whether the text of a tab has a preview.
@@ -404,6 +410,9 @@ fn size_of(settings: &SettingsStore) -> f32 {
 }
 
 pub(super) fn run(s: &mut State, command: &str, tx: &mut Tx) -> Option<Result<(), ApiError>> {
+    if let Some(done) = edit::commands::run(s, command) {
+        return Some(done);
+    }
     let layout = Layout::ALL.into_iter().find(|it| it.command() == command);
     if layout.is_none() && command != TURN {
         return None;
@@ -494,7 +503,7 @@ pub(super) fn tick(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let groups = editor.parts.splits.layout().groups();
     let fronts: Vec<u64> = groups.iter().filter_map(|group| group.front()).collect();
-    let mut changed = false;
+    let mut changed = edit::toolbar::tick(editor, now, tx);
     for id in fronts {
         let settings = settings_of(editor);
         let layout = editor.tab(id).map(|tab| layout_of(settings, tab));

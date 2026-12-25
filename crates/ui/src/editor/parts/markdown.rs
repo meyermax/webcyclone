@@ -1,4 +1,4 @@
-//! The preview of a Markdown text (L5, docs/decisions/0208).
+//! The preview of a Markdown text (L5, docs/decisions/0208) and its editing (L27).
 
 use super::Part;
 use crate::editor::markdown;
@@ -14,6 +14,12 @@ pub(super) const PART: Part = Part {
     strings: include_str!("../../../locales/editor/markdown.en.toml"),
     contributions: markdown::contributions,
     run: |s, command, _, tx| markdown::run(s, command, tx),
+    key: markdown::edit::commands::on_key,
     came_to_the_front: markdown::came_to_the_front,
+    overlay: |s, cx| {
+        markdown::edit::toolbar::overlay(s, cx)
+            .into_iter()
+            .collect()
+    },
     ..Part::NONE
 };
