@@ -654,6 +654,7 @@ const arrow = async () => {
         assert!(!of("const a: Promise<void>"));
         assert!(!of("const a: (b: (c: string) => Promise<void>) => void"));
         assert!(!of("function a(): Map<string, null | Promise<void>>"));
+        assert!(!of("function a(): { b: () => Promise<void> }"));
         assert!(!gives_a_promise(""));
     }
 }
