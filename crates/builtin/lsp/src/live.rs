@@ -23,7 +23,6 @@ use webcyclone_plugin_api::{
 use crate::{
     LANGUAGES, Lsp,
     eslint::{self, Problem, SOURCE},
-    glob::Glob,
     prettier,
 };
 
@@ -75,7 +74,7 @@ pub(crate) struct Live {
 }
 
 impl Lsp {
-    fn text_setting(&self, key: &str) -> Option<String> {
+    pub(crate) fn text_setting(&self, key: &str) -> Option<String> {
         match self.host.settings.get(key.into()) {
             Ok(SettingValue::Text(text)) => {
                 Some(text.trim().to_owned()).filter(|it| !it.is_empty())
@@ -211,25 +210,21 @@ impl Lsp {
     }
 
     fn is_of_eslint(&self, path: &str) -> bool {
-        let masks = match self.host.settings.get(FILES.into()) {
-            Ok(SettingValue::Texts(masks)) => masks,
-            _ => Vec::new(),
-        };
-        let is_one = |mask: &String| Glob::new(mask).matches(path);
         // The declarations of others have no style of the project.
-        !path.contains("node_modules/") && (masks.is_empty() || masks.iter().any(is_one))
+        !path.contains("node_modules/") && self.is_among(FILES, path)
     }
 
     async fn ask_eslint(&self, path: &str, text: &str, fixes: bool) -> Result<Value, ApiError> {
-        let root = self.host.project.root().await;
-        let absolute = |path: &str| match path.starts_with('/') {
-            true => path.to_owned(),
-            false => format!("{root}/{path}"),
+        let Some(package) = self.package("eslint", path, PACKAGE).await else {
+            return Ok(json!({"code": "no-package"}));
         };
-        let own = |key: &str| self.text_setting(key).map(|path| absolute(&path));
+        let config = match self.text_setting(CONFIG) {
+            Some(config) => Some(self.absolute(&config).await),
+            None => None,
+        };
         self.ask_the_service(json!({
-            "tool": "eslint", "file": absolute(path), "text": text, "fix": fixes,
-            "package": own(PACKAGE), "config": own(CONFIG),
+            "tool": "eslint", "file": self.absolute(path).await, "text": text, "fix": fixes,
+            "package": package, "config": config,
         }))
         .await
     }

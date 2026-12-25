@@ -12,8 +12,9 @@ use std::{
 use async_channel::Sender;
 use rust_i18n::t;
 use webcyclone_core::{
-    Answer as Answered,
+    Answer as Answered, Calls,
     api::{
+        BoxFuture,
         documents::{Document as Record, DocumentEdits},
         errors::ApiError,
         languages::{CodeAction, CodeActionKind},
@@ -22,7 +23,7 @@ use webcyclone_core::{
     line_changes::{self, Group},
 };
 
-use super::{Said, ask, saving};
+use super::{Said, ask, prettier, saving};
 use crate::editor::{
     Editor,
     language::{ask::Question, tools},
@@ -42,6 +43,8 @@ pub(in crate::editor) enum Step {
     /// What the linter of the project corrects by itself, `eslint --fix`: the preferred action of the kind Source.
     Fixes,
     Format(Parts),
+    /// Reformat with Prettier: nobody else formats then.
+    Prettier(Parts),
 }
 
 /// How much of a document is formatted.
@@ -197,30 +200,21 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
         }
         Ok(Vec::new())
     };
-    Ok(match step {
+    Ok(match &step {
         Step::Imports | Step::Fixes => {
-            let start = Place::at(Position::new(0, 0));
-            let (kind, what) = match step {
-                Step::Fixes => (CodeActionKind::Source, t!("editor.source.tidy.fixes")),
-                _ => (
-                    CodeActionKind::OrganizeImports,
-                    t!("editor.commands.optimize_imports"),
-                ),
+            let what = match step {
+                Step::Fixes => t!("editor.source.tidy.fixes"),
+                _ => t!("editor.commands.optimize_imports"),
             };
-            let request = services.calls.code_actions(&record, start, Some(kind))?;
+            let edits = acted(&services, &record, &step)?;
             let done = async move {
-                let mut actions = request.await;
-                if let (CodeActionKind::Source, Ok(actions)) = (kind, &mut actions) {
-                    // A language server has others of this kind, which nobody asked for.
-                    actions.retain(|action| action.value.preferred && action.value.kind == kind);
-                }
-                let edits = organized(&services, &record, actions).await;
+                let edits = edits.await;
                 edits.map_err(|error| tools::failed(&what, &error.message))
             };
             let task = futures_lite::future::or(done, limit);
             ask(editor, async move { Said::Tidied(task.await) })
         }
-        Step::Format(parts) => {
+        Step::Format(parts) | Step::Prettier(parts) => {
             let places = match parts {
                 Parts::Whole => vec![None],
                 Parts::Changed => match changed(tab) {
@@ -234,27 +228,29 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
                 }
             };
             let requests = places.into_iter();
-            let requests = requests.map(|place| services.calls.format(&record, place));
+            let requests = requests.map(|place| formatted(&services.calls, &record, &step, place));
             let requests = requests.collect::<Result<Vec<_>, _>>()?;
             if requests.is_empty() {
                 return Ok(None);
             }
             let is_asked_for = matches!(run.then, Then::Say);
+            let what = match step {
+                Step::Prettier(_) => t!("editor.source.commands.reformat_with_prettier"),
+                _ => t!("editor.commands.reformat"),
+            };
             let formatted = async move {
                 let mut edits = Vec::new();
                 let mut is_done = false;
                 for request in requests {
                     let answer = request.await;
-                    let answer = answer.map_err(|error| {
-                        tools::failed(&t!("editor.commands.reformat"), &error.message)
-                    })?;
+                    let answer = answer.map_err(|error| tools::failed(&what, &error.message))?;
                     is_done |= answer.is_some();
-                    edits.extend(answer.into_iter().flat_map(|answer| answer.value));
+                    edits.extend(answer.into_iter().flatten());
                 }
                 match is_done || !is_asked_for {
                     true => Ok(edits),
                     false => Err(tools::failed(
-                        &t!("editor.commands.reformat"),
+                        &what,
                         &t!("editor.source.tidy.no_formatter"),
                     )),
                 }
@@ -265,10 +261,51 @@ fn question(editor: &mut Editor, run: &Run, step: Step) -> Result<Option<Questio
     })
 }
 
+/// The formatting of a document by whoever does it, or by the one that the step names.
+pub(super) fn formatted(
+    calls: &Calls,
+    record: &Record,
+    step: &Step,
+    place: Option<Place>,
+) -> Result<BoxFuture<'static, Result<Option<Vec<Edit>>, ApiError>>, ApiError> {
+    if let Step::Prettier(_) = step {
+        let request = calls.format_by(prettier::PROVIDER, record, place)?;
+        return Ok(Box::pin(request));
+    }
+    let request = calls.format(record, place)?;
+    Ok(Box::pin(async move {
+        Ok(request.await?.map(|answer| answer.value))
+    }))
+}
+
+/// The edits of the action that puts the imports in order, or of the one that corrects the document.
+pub(super) fn acted(
+    services: &tools::Services,
+    record: &Record,
+    step: &Step,
+) -> Result<BoxFuture<'static, Result<Vec<Edit>, ApiError>>, ApiError> {
+    let start = Place::at(Position::new(0, 0));
+    let is_fix = matches!(step, Step::Fixes);
+    let kind = match is_fix {
+        true => CodeActionKind::Source,
+        false => CodeActionKind::OrganizeImports,
+    };
+    let request = services.calls.code_actions(record, start, Some(kind))?;
+    let (services, record) = (services.clone(), record.clone());
+    Ok(Box::pin(async move {
+        let mut actions = request.await;
+        if let (true, Ok(actions)) = (is_fix, &mut actions) {
+            // A language server has others of this kind, which nobody asked for.
+            actions.retain(|action| action.value.preferred && action.value.kind == kind);
+        }
+        organized(&services, &record, actions).await
+    }))
+}
+
 type Actions = Result<Vec<Answered<CodeAction>>, ApiError>;
 
-/// The edits of the first action, such as the one that puts the imports in order, in this document.
-pub(super) async fn organized(
+/// The edits of the first action in this document.
+async fn organized(
     services: &tools::Services,
     record: &Record,
     actions: Actions,

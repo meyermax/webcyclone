@@ -581,8 +581,8 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
         Box::pin(async move {
             match provider.as_str() {
-                crate::PRETTIER if self.described().is_none() => {
-                    self.prettier(document, range).await
+                crate::PRETTIER | crate::PRETTIER_ASKED if self.described().is_none() => {
+                    self.prettier(&provider, document, range).await
                 }
                 provider if provider == self.ids.provider => {
                     if !self.can("documentFormattingProvider") {

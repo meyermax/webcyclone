@@ -141,6 +141,38 @@ impl Lsp {
         }
     }
 
+    /// A path of the project, or one that a person wrote, from the root of the disk.
+    pub(crate) async fn absolute(&self, path: &str) -> String {
+        match path.starts_with('/') {
+            true => path.to_owned(),
+            false => format!("{}/{path}", self.host.project.root().await),
+        }
+    }
+
+    /// The folder of the package `name` for a file: the one that the setting `own` says, or the one of the nearest
+    /// `node_modules` of the project. Nothing runs to find it: most projects have none of these packages.
+    pub(crate) async fn package(&self, name: &str, path: &str, own: &str) -> Option<String> {
+        if let Some(named) = self.text_setting(own) {
+            return Some(self.absolute(&named).await);
+        }
+        if path.starts_with('/') {
+            return None; // a file of another project
+        }
+        let mut directory = path;
+        loop {
+            directory = directory.rsplit_once('/').map_or("", |(above, _)| above);
+            let slash = if directory.is_empty() { "" } else { "/" };
+            let found = format!("{directory}{slash}node_modules/{name}");
+            let package = format!("{found}/package.json");
+            if self.host.documents.read(package).await.is_ok() {
+                return Some(self.absolute(&found).await);
+            }
+            if directory.is_empty() {
+                return None;
+            }
+        }
+    }
+
     /// Gives the process what was asked meanwhile; without a process it waits.
     fn send_the_questions(&self) {
         let (process, questions) = {

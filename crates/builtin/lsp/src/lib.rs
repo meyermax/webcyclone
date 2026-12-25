@@ -62,7 +62,7 @@ mod marks;
 mod members;
 mod navigation;
 pub mod own_checks;
-mod prettier;
+pub mod prettier;
 pub mod project_errors;
 mod promises;
 mod service;
@@ -77,6 +77,24 @@ use glob::Glob;
 const PROVIDER: &str = "lsp.typescript";
 /// The formatting of Prettier of the project, asked before the server (ED-6).
 const PRETTIER: &str = "lsp.prettier";
+/// The same when a person asks for Prettier by its name (L8): it says why it does not format. It is of no language, so
+/// nobody else asks it.
+pub const PRETTIER_ASKED: &str = "lsp.prettier-asked";
+/// The languages of Prettier are the ones it knows itself, so it is asked about every file, also of a language that the
+/// editor has no name for, such as YAML.
+const FORMATTED: [&str; 11] = [
+    "typescript",
+    "typescriptreact",
+    "javascript",
+    "javascriptreact",
+    "json",
+    "jsonc",
+    "css",
+    "scss",
+    "html",
+    "markdown",
+    "plaintext",
+];
 /// The symbols of the project for Search Everywhere (NAV-6).
 const SYMBOLS: &str = "lsp.symbols";
 const STATUS: &str = "lsp.status";
@@ -269,7 +287,15 @@ fn contributions() -> Vec<Contribution> {
         // Asked first: Prettier of a trusted project formats, otherwise the server (docs/decisions/0033).
         LanguageProvider {
             id: PRETTIER.into(),
-            languages: languages(),
+            languages: FORMATTED.map(str::to_owned).to_vec(),
+            features: vec![Feature::Formatting],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        LanguageProvider {
+            id: PRETTIER_ASKED.into(),
+            languages: Vec::new(),
             features: vec![Feature::Formatting],
             completion_triggers: Vec::new(),
             signature_triggers: Vec::new(),
@@ -344,6 +370,32 @@ fn contributions() -> Vec<Contribution> {
             program: false,
         }
         .into(),
+        Setting {
+            key: prettier::WHEN.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(prettier::AUTOMATIC.into()),
+            description_key: "settings.prettier".into(),
+            choices: [
+                (prettier::AUTOMATIC, "choices.prettier.automatic"),
+                (prettier::ON_REQUEST, "choices.prettier.on-request"),
+                (prettier::OFF, "choices.prettier.off"),
+            ]
+            .map(choice)
+            .into(),
+            // Whether a program of the project runs: only a person says it (docs/decisions/0102, 0209).
+            program: true,
+        }
+        .into(),
+        own_program(prettier::PACKAGE, "settings.prettier-package"),
+        Setting {
+            key: prettier::FILES.into(),
+            kind: ValueKind::Texts,
+            default: SettingValue::Texts(Vec::new()),
+            description_key: "settings.prettier-files".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
         Process {
             id: eslint::PROCESS.into(),
         }
@@ -374,10 +426,6 @@ fn contributions() -> Vec<Contribution> {
         BackgroundTask {
             id: "lsp.diagnostics".into(),
             at_start: false,
-        }
-        .into(),
-        Process {
-            id: prettier::PRETTIER_PROCESS.into(),
         }
         .into(),
         BackgroundTask {

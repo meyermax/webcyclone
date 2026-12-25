@@ -80,6 +80,7 @@ async function eslint(asked) {
       ...(asked.config ? { overrideConfigFile: asked.config } : {}),
     });
   });
+  process.chdir(directory);
   const results = await checker.lintText(asked.text, { filePath: asked.file, warnIgnored: false });
   const rules = checker.getRulesMetaForResults?.(results) ?? {};
   const messages = results.flatMap((result) => result.messages);
@@ -87,6 +88,9 @@ async function eslint(asked) {
   for (const { ruleId } of messages) if (rules[ruleId]?.docs?.url) urls[ruleId] = rules[ruleId].docs.url;
   return { messages, urls, output: results[0]?.output, version, directory };
 }
+
+// The parsers whose files are formatted in part; the others format nothing of a range.
+const PARTS = /^(babel|flow|typescript|acorn|espree|meriyah|oxc|json|graphql|vue)/;
 
 async function prettier(asked) {
   const { found, version, load } = packageOf('prettier', asked);
@@ -103,16 +107,22 @@ async function prettier(asked) {
   const major = Number.parseInt(version, 10);
   // Before 3 one file is taken.
   const ignorePath = major >= 3 ? [path.join(asked.root, '.gitignore'), ...ignored] : ignored[0];
-  const info = await api.getFileInfo(asked.file, { ignorePath, resolveConfig: true });
-  if (info.ignored) return { ignored: true, version };
-  if (!info.inferredParser) return { unknown: true, version };
   // The configuration may have changed since the last question.
   await api.clearConfigCache();
+  const config = await api.resolveConfigFile(asked.file);
+  // Its plugins are named from where it is.
+  process.chdir(config ? path.dirname(config) : path.dirname(path.dirname(found)));
   const options = (await api.resolveConfig(asked.file, { editorconfig: true })) ?? {};
+  const { plugins } = options;
+  const info = await api.getFileInfo(asked.file, { ignorePath, resolveConfig: true, ...(plugins ? { plugins } : {}) });
+  if (info.ignored) return { ignored: true, version, config };
+  const parser = options.parser ?? info.inferredParser;
+  if (!parser) return { unknown: true, version, config };
+  const whole = Boolean(asked.range) && !PARTS.test(parser);
   const [rangeStart, rangeEnd] = asked.range ?? [];
-  const part = asked.range ? { rangeStart, rangeEnd } : {};
+  const part = asked.range && !whole ? { rangeStart, rangeEnd } : {};
   const output = await api.format(asked.text, { ...options, ...part, filepath: asked.file });
-  return { output, version, config: await api.resolveConfigFile(asked.file) };
+  return { output, version, config, whole };
 }
 
 const tools = { eslint, prettier };

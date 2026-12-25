@@ -216,6 +216,10 @@ fn contributions() -> Vec<Contribution> {
     let of_files = [
         (bulk::REFORMAT, "editor.source.commands.reformat_files"),
         (
+            prettier::REFORMAT,
+            "editor.source.commands.reformat_with_prettier",
+        ),
+        (
             bulk::OPTIMIZE,
             "editor.source.commands.optimize_imports_in_files",
         ),
@@ -283,7 +287,8 @@ fn run(
     _tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     match command {
-        bulk::REFORMAT | bulk::OPTIMIZE => {
+        prettier::REFORMAT if args.is_empty() => prettier::reformat(&mut s.editor),
+        bulk::REFORMAT | bulk::OPTIMIZE | prettier::REFORMAT => {
             let text = |name: &str| {
                 let argument = args.iter().find(|argument| argument.name == name)?;
                 match &argument.value {
@@ -292,11 +297,10 @@ fn run(
                 }
             };
             let (directory, path) = (text(bulk::DIRECTORY), text(bulk::PATH));
-            let is_imports = command == bulk::OPTIMIZE;
             bulk::open(
                 &mut s.editor,
                 s.project.as_ref(),
-                is_imports,
+                bulk::What::of(command),
                 directory,
                 path,
             );

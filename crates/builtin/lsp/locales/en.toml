@@ -57,7 +57,15 @@ off = "Off"
 of-the-rule = "As the rule says"
 warning = "Warning"
 
+[choices.prettier]
+automatic = "Automatic"
+on-request = "Only Reformat with Prettier"
+off = "Off"
+
 [settings]
+prettier = "When Prettier of the project formats: whenever a file is formatted, or only when it is asked for by its name. It is the one of the nearest node_modules, with the nearest configuration; without it the language server formats"
+prettier-package = "The folder of a package prettier that is used instead of the nearest one, such as node_modules/prettier or an absolute path"
+prettier-files = "The files that Prettier formats by itself, as masks such as src/**/*.{ts,css}; without masks every file that it knows"
 eslint = "Whether ESLint of the project looks at the open files while you type: the one of the nearest node_modules, with the nearest configuration. A project without them has none"
 eslint-package = "The folder of a package eslint that is used instead of the nearest one, such as node_modules/eslint or an absolute path"
 eslint-config = "The configuration of ESLint that is used instead of the nearest one, such as config/eslint.config.js"
@@ -78,7 +86,7 @@ import-types = "Add a name that is used only as a type with the word type"
 import-not-from = "The modules nothing is imported from by itself, such as “lodash”; * is any part of a name"
 import-order = "Whether capital letters count when Optimize Imports and Sort Imports put the names in order; automatic follows the order of the file"
 import-type-order = "Where the names with the word type stand among the other names of an import when the imports are sorted"
-node = "The program node that runs Prettier of the project; empty means the one found in PATH"
+node = "The program node that runs ESLint and Prettier of the project; empty means the one found in PATH"
 
 [choices.which]
 project = "Of the project"
