@@ -455,7 +455,7 @@ impl Inner {
     /// SEC-2: nothing of a project that is not trusted runs. `name` is the name `ProjectPaths` gives.
     fn check_trust(&self, place: &str, name: &str) -> Result<(), ApiError> {
         let is_inside = !Path::new(name).is_absolute();
-        if is_inside && !self.trust.is_trusted() {
+        if is_inside && !self.trust.allows() {
             return Err(ErrorCode::ProcessesUntrusted.error(
                 place,
                 "the program is in a project that is not trusted",
@@ -709,7 +709,7 @@ pub(crate) fn third_party_rules(
     environment: &[EnvironmentVariable],
     directory: Option<&str>,
 ) -> Result<(), ApiError> {
-    if !trust.is_trusted() {
+    if !trust.allows() {
         return Err(untrusted_program(place));
     }
     if let Some(variable) = environment.iter().find(|variable| {

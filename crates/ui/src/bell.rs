@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use webcyclone_core::{Runtime, api::BoxFuture};
 
+use crate::project::Project;
+
 /// Rune's waker of the window, once the window has one (`AppSpec::setup`). A clone rings the same window.
 #[derive(Clone, Default)]
 pub struct Bell(Arc<Mutex<Option<rune::Waker>>>);
@@ -67,6 +69,22 @@ where
             if sender.send(item).await.is_err() {
                 return; // the window is gone
             }
+            bell.ring();
+        }
+    }));
+    Inbox(receiver)
+}
+
+/// The one answer of `work`, which runs on a task of the project. The work goes on when nobody waits for it any more.
+pub fn answer_of<T: Send + 'static>(
+    project: &Project,
+    bell: &Bell,
+    work: impl Future<Output = T> + Send + 'static,
+) -> Inbox<T> {
+    let (sender, receiver) = async_channel::bounded(1);
+    let bell = bell.clone();
+    project.runtime.spawn(Box::pin(async move {
+        if sender.send(work.await).await.is_ok() {
             bell.ring();
         }
     }));

@@ -7,8 +7,16 @@ use std::ops::Range;
 
 use rune::{Align, Cursor, Cx, El, Key, KeyEvent, Side, TextStyle, Tx, el, row, text};
 use rust_i18n::t;
-use webcyclone_core::api::{
-    icons::ActionIcon, icons::Icon, languages::Location, languages::Target,
+use webcyclone_core::{
+    ELEMENT,
+    api::{
+        self,
+        commands::Argument,
+        icons::{ActionIcon, Icon},
+        languages::{Location, Target},
+        text::Position,
+        values::Value,
+    },
 };
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
@@ -26,11 +34,17 @@ use crate::{
     },
     find_window::Found,
     icons,
+    tool_windows::{content_key, row_key},
     window::State,
 };
 
 pub const QUICK_DEFINITION: &str = "editor.quick-definition";
 pub const QUICK_TYPE_DEFINITION: &str = "editor.quick-type-definition";
+/// The same keys on a file of the window Project: the text of the file (NV-21).
+pub const QUICK_DEFINITION_OF_FILE: &str = "editor.quick-definition-of-file";
+/// The window Project, and where the command is for.
+const PROJECT: &str = "project-tree.project";
+pub const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
 
 /// The keys of the elements.
 pub const POPUP: &str = "quick-definition";
@@ -49,13 +63,23 @@ const TITLE: f32 = 30.;
 const FEWEST: usize = 3;
 const MOST: usize = 20;
 
+/// What the popup is about, and what it stands beside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum About {
+    /// A name of a text: another version closes the popup, and so does a move of the caret.
+    Name {
+        tab: u64,
+        version: u32,
+        caret: usize,
+        range: Range<usize>,
+    },
+    /// A row of the window Project: the popup has the keys, and gives them back to the window.
+    File(String),
+}
+
 /// The popup while it is open.
 pub struct Definition {
-    /// The text it is about: another one closes it, and so does a move of the caret.
-    tab: u64,
-    version: u32,
-    caret: usize,
-    range: Range<usize>,
+    about: About,
     name: String,
     places: Vec<Location>,
     chosen: usize,
@@ -109,20 +133,24 @@ pub(in crate::editor) fn heard(editor: &mut Editor, found: Definitions) -> bool 
     };
     let (id, caret) = (tab.id, tab.edit.focus);
     let open = &mut editor.parts.code_view.definition;
+    let is_about =
+        |about: &About| matches!(about, About::Name { range, .. } if *range == found.range);
     if !found.is_first {
         // It may be closed by now.
         if let Some(open) = open
-            && open.range == found.range
+            && is_about(&open.about)
         {
             open.places = found.places;
         }
         return true;
     }
     *open = Some(Definition {
-        tab: id,
-        version: found.version,
-        caret,
-        range: found.range,
+        about: About::Name {
+            tab: id,
+            version: found.version,
+            caret,
+            range: found.range,
+        },
         name: found.name,
         places: found.places,
         chosen: 0,
@@ -142,10 +170,19 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
         .editor
         .front
         .and_then(|id| s.editor.tabs.iter().find(|tab| tab.id == id));
-    let is_current = front.is_some_and(|tab| {
-        tab.id == open.tab && tab.version == open.version && tab.edit.focus == open.caret
-    });
-    if !is_current || s.editor.dirty {
+    let is_current = match &open.about {
+        About::Name {
+            tab: id,
+            version,
+            caret,
+            ..
+        } => front.is_some_and(|tab| {
+            let now = (tab.id, tab.version, tab.edit.focus);
+            now == (*id, *version, *caret) && !s.editor.dirty
+        }),
+        About::File(_) => s.shell.places.is_shown(PROJECT),
+    };
+    if !is_current {
         close(s);
         return true;
     }
@@ -161,6 +198,41 @@ fn close(s: &mut State) {
     part.definition = None;
     if part.menu.as_ref().is_some_and(is_mine) {
         part.menu = None;
+    }
+}
+
+/// Quick Definition of a file of the window Project: its text, from the top.
+pub fn show_file(s: &mut State, args: &[Argument], tx: &mut Tx) {
+    let path = args.iter().find_map(|argument| match &argument.value {
+        Value::Text(path) if argument.name == ELEMENT => Some(path.clone()),
+        _ => None,
+    });
+    let Some(path) = path else {
+        return;
+    };
+    s.editor.parts.code_view.definition = Some(Definition {
+        about: About::File(path.clone()),
+        name: path.rsplit('/').next().unwrap_or(&path).to_owned(),
+        places: vec![Location {
+            path,
+            range: api::text::Range::at(Position::new(0, 0)),
+        }],
+        chosen: 0,
+        preview: Preview::new(PREVIEW, preview_of).from_the_top(),
+    });
+    tx.focus(POPUP, false);
+}
+
+/// Closes the popup; the focus goes back to where it was opened from.
+fn leave(s: &mut State, tx: &mut Tx) {
+    let open = s.editor.parts.code_view.definition.as_ref();
+    let is_of_a_file = open.is_some_and(|open| matches!(open.about, About::File(_)));
+    close(s);
+    match is_of_a_file {
+        true => tx.focus(content_key(PROJECT), false),
+        false => {
+            crate::editor::take_focus(&mut s.editor);
+        }
     }
 }
 
@@ -191,10 +263,15 @@ pub fn key(s: &mut State, event: &KeyEvent) -> bool {
 fn edit_source(s: &mut State) {
     let open = s.editor.parts.code_view.definition.as_ref();
     let place = open.and_then(|open| open.places.get(open.chosen)).cloned();
+    let is_a_file = open.is_some_and(|open| matches!(open.about, About::File(_)));
     close(s);
     if let Some(place) = place {
         crate::editor::take_focus(&mut s.editor);
-        link::open_place(&mut s.editor, &place);
+        // The caret of a file that is open stays.
+        match is_a_file {
+            true => link::open(&mut s.editor, &place.path),
+            false => link::open_place(&mut s.editor, &place),
+        }
     }
 }
 
@@ -209,7 +286,9 @@ fn show_in_find(s: &mut State) {
         .as_ref()
         .and_then(|link| link.windows.shared());
     if let Some(shared) = shared {
-        shared.show_found(Found::of_usages(open.name, open.places));
+        shared
+            .find
+            .show(Found::of_usages(open.name, None, open.places));
     }
 }
 
@@ -264,8 +343,13 @@ fn lines_of(code: &str, line: usize) -> usize {
 pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
     let open = s.editor.parts.code_view.definition.as_ref()?;
     let look = &s.look;
-    let name = view::place_of(s, cx, open.range.clone())?;
+    let beside = match &open.about {
+        About::Name { range, .. } => view::place_of(s, cx, range.clone())?,
+        About::File(path) => cx.window_layout(&row_key(PROJECT, path))?,
+    };
     let lines = match (open.preview.text(), open.preview.place()) {
+        // A file is read as far as there is room.
+        (Some(code), _) if matches!(open.about, About::File(_)) => code.lines().count(),
         (Some(code), Some((_, line))) => lines_of(code, line),
         _ => FEWEST,
     };
@@ -277,10 +361,7 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
         .label(t!("editor.code_view.definition.title", name = open.name).into_owned())
         .w(WIDTH)
         // A press in its code took the focus: the text has it again.
-        .on_escape(|s: &mut State, _: &mut Tx| {
-            close(s);
-            crate::editor::take_focus(&mut s.editor);
-        })
+        .on_escape(leave)
         // A press elsewhere closes it; the list of the places is beside it.
         .on_any_press(|s: &mut State, _button, at, _: &mut Tx| {
             let is_inside = (0. ..=at.w).contains(&at.x) && (0. ..=at.h).contains(&at.y);
@@ -290,7 +371,19 @@ pub fn overlay(s: &State, cx: &Cx<State>) -> Option<El> {
         })
         .child(header(open, look))
         .child(code_preview::view(s, &open.preview).h(code));
-    Some(card.anchored_rect(name, Side::Bottom, Align::Start, view::GAP))
+    let card = match &open.about {
+        About::Name { .. } => card,
+        About::File(_) => card.focusable(true).no_focus_ring().on_key(
+            |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+                if event.key == Key::Escape {
+                    leave(s, tx);
+                    return true;
+                }
+                key(s, event)
+            },
+        ),
+    };
+    Some(card.anchored_rect(beside, Side::Bottom, Align::Start, view::GAP))
 }
 
 fn header(open: &Definition, look: &Look) -> El {
@@ -349,18 +442,20 @@ fn header(open: &Definition, look: &Look) -> El {
     }
     let source = t!("editor.code_view.documentation.edit_source").into_owned();
     let find = t!("editor.code_view.definition.in_find").into_owned();
-    header
-        .child(el().grow(1.))
-        .child(
-            button(EDIT_SOURCE, source.clone())
-                .on_press(|s: &mut State, _: &mut Tx| edit_source(s))
-                .child(words(source)),
-        )
-        .child(
-            button(IN_FIND, find.clone())
-                .on_press(|s: &mut State, _: &mut Tx| show_in_find(s))
-                .child(words(find)),
-        )
+    let header = header.child(el().grow(1.)).child(
+        button(EDIT_SOURCE, source.clone())
+            .on_press(|s: &mut State, _: &mut Tx| edit_source(s))
+            .child(words(source)),
+    );
+    // The window Find shows places of a name, a file is none.
+    if matches!(open.about, About::File(_)) {
+        return header;
+    }
+    header.child(
+        button(IN_FIND, find.clone())
+            .on_press(|s: &mut State, _: &mut Tx| show_in_find(s))
+            .child(words(find)),
+    )
 }
 
 #[cfg(test)]
