@@ -61,8 +61,8 @@ impl Server {
 
     /// The steps that the person may take with an issue now.
     pub(super) async fn steps(&self, key: &str) -> Result<Vec<Step>, Trouble> {
-        let found = self.ask(&format!("issue/{}/transitions", escaped(key)));
-        steps(&found.await?).ok_or(Trouble::Unreadable)
+        let path = format!("issue/{}/transitions", escaped(key));
+        steps(&self.ask(&path).await?).ok_or(Trouble::Unreadable)
     }
 
     pub(super) async fn take(&self, key: &str, step: &str) -> Result<(), Trouble> {
