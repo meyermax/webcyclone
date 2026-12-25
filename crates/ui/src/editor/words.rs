@@ -115,9 +115,9 @@ pub(crate) fn of_parts(
     look: &Look,
     skip: impl Fn(&Range<usize>) -> bool,
 ) -> Vec<TextHighlight> {
-    let Some(lexer) = code::lexer_of(language) else {
+    if !code::has_colors(language) {
         return Vec::new();
-    };
+    }
     let theme = code::syntax_theme(look, language);
     let parts = parts.into_iter().enumerate();
     parts
@@ -128,7 +128,7 @@ pub(crate) fn of_parts(
                 _ => part.start,
             };
             let read = text.get(begin..part.end).unwrap_or_default();
-            let words = code::other_kinds(lexer, read).into_iter();
+            let words = code::painted_over(language, read).into_iter();
             let words = words.map(move |word| (begin + word.at.start..begin + word.at.end, word));
             words.filter(move |(at, _)| at.end > part.start)
         })

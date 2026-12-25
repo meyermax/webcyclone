@@ -45,6 +45,7 @@ open-files-on-click = "Whether one press opens a file, else a double one does"
 open-directories-on-click = "Whether one press on a folder expands it, else a double one does"
 follow-editor = "Whether the tree selects the file of the editor whenever another one comes to the front"
 file-nesting = "Whether a file that is made from another one, or is its test, stands under that one"
+ignored = "What the project does not show and the search does not find, wherever it is: a name of a file or a directory on each line, `*` is any letters"
 nesting-rules = "Which files stand under which: a line for the end of a name, a colon and the ends of the names under it, such as “.ts: .js .spec.ts”"
 
 [notifications]

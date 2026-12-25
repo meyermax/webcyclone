@@ -13,6 +13,7 @@ use webcyclone_core::{
     },
 };
 
+use super::own_types;
 use crate::editor::{Editor, files};
 
 /// `*.foo = typescript, Jakefile = javascript`.
@@ -65,24 +66,10 @@ fn file_name(name: &str) -> &str {
 }
 
 /// The pairs of the setting; what is not a pair is left out.
-fn pairs(setting: &str) -> impl Iterator<Item = (&str, &str)> {
+pub fn pairs(setting: &str) -> impl Iterator<Item = (&str, &str)> {
     let pairs = setting.split(',').filter_map(|pair| pair.split_once('='));
     let pairs = pairs.map(|(pattern, language)| (pattern.trim(), language.trim()));
     pairs.filter(|(pattern, language)| !pattern.is_empty() && !language.is_empty())
-}
-
-/// The language the setting has for a file: the name before the extension, the longest extension before a shorter one.
-pub fn associated<'a>(setting: &'a str, name: &str) -> Option<&'a str> {
-    let name = file_name(name).to_lowercase();
-    let fits = pairs(setting).filter(|(pattern, _)| {
-        let pattern = pattern.to_lowercase();
-        match pattern.strip_prefix('*') {
-            Some(end) => name.len() > end.len() && name.ends_with(end),
-            None => name == pattern,
-        }
-    });
-    let best = fits.max_by_key(|(pattern, _)| (!pattern.starts_with('*'), pattern.len()));
-    best.map(|(_, language)| language)
 }
 
 /// The setting with another language for a pattern; `None`: the pattern goes.
@@ -94,7 +81,7 @@ pub fn with(setting: &str, pattern: &str, language: Option<&str>) -> String {
     pairs.collect::<Vec<_>>().join(", ")
 }
 
-fn setting(editor: &Editor) -> String {
+pub fn setting(editor: &Editor) -> String {
     let link = editor.link.as_ref();
     match link.map(|link| link.settings.get(FILE_TYPES.into())) {
         Some(Ok(Value::Text(text))) => text,
@@ -104,14 +91,16 @@ fn setting(editor: &Editor) -> String {
 
 /// The language of a document: what the person chose, else what its name says.
 pub(in crate::editor) fn language_of(editor: &Editor, name: &str) -> String {
+    language_of_text(editor, name, "")
+}
+
+/// The same; a script and the settings of a tool say it in their text when the name does not (UI-170).
+pub(in crate::editor) fn language_of_text(editor: &Editor, name: &str, text: &str) -> String {
     if let Some(chosen) = editor.parts.kinds.chosen.of(name) {
         return chosen.to_owned();
     }
-    if let Some(associated) = associated(&setting(editor), name) {
-        return associated.to_owned();
-    }
     match &editor.link {
-        Some(link) => link.calls.registry().language_of(name),
+        Some(link) => link.calls.registry().language_of_text(name, text),
         None => webcyclone_core::language_of(name).to_owned(),
     }
 }
@@ -153,15 +142,15 @@ pub(super) fn associate(editor: &mut Editor, language: Option<String>) {
         Err(error) => messages.command_failed(error),
     }
     editor.parts.kinds.chosen.0.remove(&name);
-    show_the_languages(editor, |tab| pattern_of(tab).eq_ignore_ascii_case(&pattern));
+    own_types::apply(editor);
 }
 
 /// The open documents that `is_about` names have the languages that are theirs now. For the plugins a document of
 /// another language is another one: it closes and opens.
-fn show_the_languages(editor: &mut Editor, is_about: impl Fn(&str) -> bool) {
+pub(super) fn show_the_languages(editor: &mut Editor, is_about: impl Fn(&str) -> bool) {
     let about = editor.tabs.iter().filter(|tab| is_about(&tab.name));
     let changed: Vec<(u64, String)> = about
-        .map(|tab| (tab.id, language_of(editor, &tab.name)))
+        .map(|tab| (tab.id, language_of_text(editor, &tab.name, &tab.snapshot)))
         .collect();
     let front = editor.front;
     let mut is_front = false;
@@ -235,16 +224,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn e52_the_setting_says_the_language_of_a_file() {
-        let setting =
-            "*.foo = typescript, Jakefile=javascript, *.d.foo = json, broken, = css, *.x =";
-        assert_eq!(associated(setting, "src/a.foo"), Some("typescript"));
-        assert_eq!(associated(setting, "src/A.FOO"), Some("typescript"));
-        assert_eq!(associated(setting, "a.d.foo"), Some("json"));
-        assert_eq!(associated(setting, "tools/jakefile"), Some("javascript"));
-        for name in ["a.foot", "foo", ".foo", "Jakefile.txt", "a.x"] {
-            assert_eq!(associated(setting, name), None, "{name}");
-        }
+    fn e52_the_setting_has_the_pairs_that_can_be_read() {
+        let setting = "*.foo = typescript, Jakefile=javascript, broken, = css, *.x =";
+        let read: Vec<_> = pairs(setting).collect();
+        assert_eq!(read, [("*.foo", "typescript"), ("Jakefile", "javascript")]);
     }
 
     #[test]

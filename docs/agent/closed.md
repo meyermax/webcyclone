@@ -165,6 +165,12 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.open-issue-of-revision` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.open-revision-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
+| `runs.run` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.debug` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.start` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.run-at-caret` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.debug-at-caret` | runs a program of the project in the window of the person | run the program yourself, or ask the person for what needs a terminal |
+| `runs.stop` | ends a program that the person runs | ask the person to do it in WebCyclone |
 | `tests.run-at-caret` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.run-file` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
 | `tests.run-all` | runs the tests of the project in the window of the person | run the tests yourself, with the framework that package.json names |
@@ -548,6 +554,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-external-tools` | opens the file of the external tools of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-file-types` | opens the file of the types of files of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |
