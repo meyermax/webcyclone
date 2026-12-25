@@ -306,6 +306,10 @@ pub enum Feature {
     /// What an action of `code-actions` would change, before it is chosen. Built-in plugins only, as
     /// `document-highlights`.
     CodeActionPreviews,
+    /// The members of the types of a document, also the inherited ones. Built-in plugins only, as `document-highlights`.
+    Members,
+    /// The code behind a name whose declaration has none. Built-in plugins only, as `document-highlights`.
+    SourceDefinitions,
 }
 
 /// What the user asks about.
