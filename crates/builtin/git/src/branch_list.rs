@@ -207,10 +207,7 @@ pub(crate) fn items(shown: &Shown, actions: Vec<PickItem>) -> Vec<PickItem> {
         ));
     }
     let mut tags: Vec<&str> = refs.tags.iter().map(String::as_str).collect();
-    tags.sort_by_cached_key(|name| {
-        let name: &str = *name;
-        Reverse(version(name))
-    });
+    tags.sort_by_cached_key(|name| Reverse(version(name)));
     for name in tags {
         let label = Label::Data(name.to_owned());
         items.push(item(format!("{TAG}{name}"), label, None, "branches.tags"));
@@ -364,7 +361,7 @@ mod tests {
     use super::*;
     use crate::{branch_tree::Current, branches::Remote};
 
-    fn sorted<'a>(mut names: Vec<&'a str>, order: impl Fn(&str, &str) -> Ordering) -> Vec<&'a str> {
+    fn sorted(mut names: Vec<&str>, order: impl Fn(&str, &str) -> Ordering) -> Vec<&str> {
         names.sort_by(|a, b| order(a, b));
         names
     }
