@@ -13,11 +13,9 @@ use super::{indents, types};
 use crate::{
     editor::{
         Editor, edits,
-        menu::{
-            model::{Item, Line},
-            view::{List, open_list},
-        },
+        menu::view::{List, open_list},
     },
+    menus::{Item, Line},
     shell::status_bar::{self, INDENTATION_KEY},
     window::State,
 };
@@ -46,11 +44,8 @@ pub fn type_row(language: &str) -> String {
 
 pub(super) fn row(id: String, title: String, is_now: bool) -> Line {
     Line::Item(Item {
-        command: id,
-        title,
         detail: is_now.then(|| t!("editor.kinds.lists.now").into_owned()),
-        keys: None,
-        is_available: true,
+        ..Item::new(id, title)
     })
 }
 

@@ -48,19 +48,21 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "expand"
               ],
-              "role": "menu-item",
-              "key": "tab-menu-copy-path",
-              "name": "Copy Path"
-            },
-            {
-              "actions": [
-                "click"
+              "states": [
+                "collapsed"
               ],
-              "role": "menu-item",
-              "key": "tab-menu-copy-relative-path",
-              "name": "Copy Path From Project Root"
+              "children": [
+                {
+                  "role": "label",
+                  "name": "›"
+                }
+              ],
+              "key": "tab-menu-theme-copy-path",
+              "name": "Copy Path/Reference",
+              "role": "menu-item"
             },
             {
               "role": "splitter"
@@ -119,19 +121,21 @@
             },
             {
               "actions": [
-                "click"
+                "click",
+                "expand"
               ],
-              "role": "menu-item",
-              "key": "tab-menu-reveal",
-              "name": "Reveal in Finder"
-            },
-            {
-              "actions": [
-                "click"
+              "states": [
+                "collapsed"
               ],
-              "role": "menu-item",
-              "key": "tab-menu-terminal",
-              "name": "Open in Terminal"
+              "children": [
+                {
+                  "role": "label",
+                  "name": "›"
+                }
+              ],
+              "key": "tab-menu-theme-open-in",
+              "name": "Open In",
+              "role": "menu-item"
             }
           ],
           "key": "tab-menu",
