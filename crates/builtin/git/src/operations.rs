@@ -236,9 +236,11 @@ impl Operation {
             Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
                 "progress.pull-phase"
             }
-            Self::Push | Self::PushAmended | Self::PushTo(_) | Self::ForcePush(_) => {
-                "progress.push-phase"
-            }
+            Self::Push
+            | Self::PushAmended
+            | Self::PushTo(_)
+            | Self::ForcePush(_)
+            | Self::CreateReview(_) => "progress.push-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -430,6 +432,12 @@ pub(crate) struct Told {
 }
 
 impl Told {
+    /// The commits are on the server now, or were there.
+    pub(crate) fn is_a_push(&self) -> bool {
+        let id = self.notification;
+        id.starts_with("git.pushed") || id == "git.push-up-to-date"
+    }
+
     pub(crate) fn new(notification: &'static str) -> Self {
         Self {
             notification,

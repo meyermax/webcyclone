@@ -45,7 +45,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 55] = [
+pub const WRITES: [&str; 58] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -104,6 +104,9 @@ pub const WRITES: [&str; 55] = [
     review::REVIEW_MYSELF,
     review::TOGGLE_REVIEWER,
     review::ASK_AGAIN,
+    review::SEND_DRAFTS,
+    review::ATTACH_FILE,
+    review::CREATE_NOW,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).

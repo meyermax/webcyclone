@@ -142,11 +142,14 @@ pub trait ReviewSource: Send + Sync {
     ) -> BoxFuture<'static, Result<String, Trouble>>;
 
     /// Sends the branch and creates it: its number.
-    fn create(
-        &self,
-        project: &Project,
-        new: NewReview,
-    ) -> BoxFuture<'static, Result<u64, Trouble>>;
+    fn create(&self, project: &Project, new: NewReview)
+    -> BoxFuture<'static, Result<u64, Trouble>>;
+
+    /// Shows the page of a review.
+    fn open(&self, number: u64);
+
+    /// Closes the tab of a new one.
+    fn leave_the_new_one(&self);
 
     /// Gives a file of the person to the project on the server: the Markdown that shows it.
     fn upload(&self, project: &Project, file: &str) -> BoxFuture<'static, Result<String, Trouble>>;

@@ -83,6 +83,15 @@ const REVIEWERS: &str = "git.review-reviewers";
 pub const FILES_KEY: &str = "git-review-files";
 /// The person becomes a reviewer themself.
 pub const REVIEW_MYSELF: &str = "git.review-myself";
+/// The tab of a new merge request (G30): the `editor-view` and its factory; its only tab has an empty key.
+pub const NEW: &str = "git.review-new";
+/// Shows the tab, and a button there creates.
+pub const CREATE: &str = "git.review-create";
+pub const CREATE_NOW: &str = "git.review-create-now";
+/// What a row of its lists runs: which list, the value, and how it is shown.
+pub const NEW_SET: &str = "git.review-new-set";
+pub const WHAT: &str = "what";
+pub const TITLE: &str = "title";
 /// Begins a comment about the whole merge request, and sends all the drafts (G29).
 pub const WRITE: &str = "git.review-comment";
 pub const SEND_DRAFTS: &str = "git.review-send-drafts";
@@ -107,7 +116,7 @@ pub const USE_ACCOUNT: &str = "git.review-use-account";
 
 /// The parameters of [`FILTER`] and of [`USE_ACCOUNT`].
 const BY: &str = "by";
-const VALUE: &str = "value";
+pub const VALUE: &str = "value";
 const SERVER: &str = "server";
 const LOGIN: &str = "login";
 /// The parameters of [`OPEN`] and of [`SHOW_COMMIT`].
@@ -119,10 +128,11 @@ pub const PERSON: &str = "person";
 /// What the commands of the window ask for, the ones of the page, and the ones of both.
 const IN_THE_WINDOW: &str = "tool-window == git.merge-requests";
 const ON_THE_PAGE: &str = "view == git.review";
+const ON_A_NEW_ONE: &str = "view == git.review-new";
 const IN_EITHER: &str = "tool-window == git.merge-requests || view == git.review";
 
 /// What a view does on the main thread, or first says which merge request it is about.
-const OF_THE_VIEW: [&str; 27] = [
+const OF_THE_VIEW: [&str; 29] = [
     FOCUS_SEARCH,
     REFRESH,
     BROWSE,
@@ -150,7 +160,81 @@ const OF_THE_VIEW: [&str; 27] = [
     SEND_DRAFTS,
     ATTACH,
     ATTACH_FILE,
+    CREATE_NOW,
+    NEW_SET,
 ];
+
+/// The lists of the tab of a new merge request (G30).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Source,
+    Target,
+    Assignees,
+    Reviewers,
+    Labels,
+    Template,
+}
+
+impl Choice {
+    pub const ALL: [Self; 6] = [
+        Self::Source,
+        Self::Target,
+        Self::Assignees,
+        Self::Reviewers,
+        Self::Labels,
+        Self::Template,
+    ];
+
+    pub fn of(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|one| one.id() == id)
+    }
+
+    /// In the argument of [`NEW_SET`].
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::Target => "target",
+            Self::Assignees => "assignees",
+            Self::Reviewers => "reviewers",
+            Self::Labels => "labels",
+            Self::Template => "template",
+        }
+    }
+
+    /// The command that shows the list, which has its id too.
+    pub fn choose(self) -> &'static str {
+        match self {
+            Self::Source => "git.review-new-source",
+            Self::Target => "git.review-new-target",
+            Self::Assignees => "git.review-new-assignees",
+            Self::Reviewers => "git.review-new-reviewers",
+            Self::Labels => "git.review-new-labels",
+            Self::Template => "git.review-new-template",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Source => "review.source",
+            Self::Target => "review.target",
+            Self::Assignees => "review.assignees",
+            Self::Reviewers => "review.reviewers",
+            Self::Labels => "review.labels",
+            Self::Template => "review.template",
+        }
+    }
+
+    fn command_title(self) -> &'static str {
+        match self {
+            Self::Source => "commands.review-new-source",
+            Self::Target => "commands.review-new-target",
+            Self::Assignees => "commands.review-new-assignees",
+            Self::Reviewers => "commands.review-new-reviewers",
+            Self::Labels => "commands.review-new-labels",
+            Self::Template => "commands.review-new-template",
+        }
+    }
+}
 
 /// What the list is filtered by with a list of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,6 +462,40 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
     ];
+    let on_a_new_one = Some(ON_A_NEW_ONE);
+    contributions.extend([
+        EditorView { id: NEW.into() }.into(),
+        command(CREATE, "commands.review-create", None),
+        command(CREATE_NOW, "commands.review-create-now", on_a_new_one),
+        Command {
+            id: NEW_SET.into(),
+            title_key: "commands.review-new-set".into(),
+            condition: None,
+            parameters: [WHAT, VALUE, TITLE]
+                .map(|name| Parameter {
+                    name: name.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                })
+                .into(),
+        }
+        .into(),
+    ]);
+    for choice in Choice::ALL {
+        contributions.push(command(
+            choice.choose(),
+            choice.command_title(),
+            on_a_new_one,
+        ));
+        contributions.push(
+            PickList {
+                id: choice.choose().into(),
+                title_key: choice.title().into(),
+                placeholder_key: None,
+            }
+            .into(),
+        );
+    }
     for mine in Mine::ALL {
         let (id, title) = of_mine(mine);
         contributions.push(command(id, title, there));
@@ -429,7 +547,8 @@ impl Git {
         {
             return Some(self.open_page(&number));
         }
-        if OF_THE_VIEW.contains(&command) {
+        let choice = Choice::ALL.into_iter().find(|one| one.choose() == command);
+        if OF_THE_VIEW.contains(&command) || choice.is_some() {
             let Some(window) = &self.main_thread else {
                 return Some(Err(no_views(command)));
             };
@@ -441,6 +560,7 @@ impl Git {
         }
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
+            CREATE => return Some(self.begin_to_create()),
             OPEN_CURRENT => {
                 return Some(match self.reviews.of_the_branch() {
                     Some(number) => self.open_page(&number.to_string()),
@@ -499,6 +619,10 @@ impl Git {
     /// The rest of a command, once the view with the focus said what it is about. Without a merge request there is nothing
     /// to do.
     async fn after_the_view(&self, command: &str) -> Result<(), ApiError> {
+        if let Some(choice) = Choice::ALL.into_iter().find(|one| one.choose() == command) {
+            let lists = &self.host.pick_lists;
+            return lists.show(choice.choose().into(), None, PickAnchor::Center);
+        }
         match command {
             CHOOSE_COMMIT => {
                 let lists = &self.host.pick_lists;
@@ -539,7 +663,7 @@ impl Git {
     }
 
     /// Shows the tab of a merge request; what is no number opens nothing.
-    fn open_page(&self, number: &str) -> Result<(), ApiError> {
+    pub(super) fn open_page(&self, number: &str) -> Result<(), ApiError> {
         match number.trim_start_matches(['!', '#']).parse::<u64>() {
             Ok(number) => {
                 let views = &self.host.native_views;
@@ -618,6 +742,9 @@ impl Git {
             REVIEWERS => return Some(Ok(self.reviewer_items().await)),
             _ => {}
         }
+        if let Some(choice) = Choice::ALL.into_iter().find(|one| one.choose() == list) {
+            return Some(Ok(self.items_for_a_new_one(choice).await));
+        }
         let by = By::ALL.into_iter().find(|by| by.list() == list)?;
         let row = |label: Shown, detail: Option<String>, value: &str| PickItem {
             label,
@@ -672,6 +799,102 @@ impl Git {
             rows.push(why);
         }
         Some(Ok(rows))
+    }
+
+    /// The rows of a list of the tab of a new merge request; the chosen ones say so.
+    async fn items_for_a_new_one(&self, choice: Choice) -> Vec<PickItem> {
+        let now = self.reviews.offered().new;
+        let item = |shown: &str, detail: String, value: &str, is_chosen: bool| {
+            let detail = match is_chosen {
+                true => format!("✓ {detail}"),
+                false => detail,
+            };
+            let argument = |name: &str, value: &str| Argument::new(name, value.to_owned());
+            PickItem {
+                label: Shown::Data(shown.to_owned()),
+                detail: (!detail.is_empty()).then_some(detail),
+                icon: None,
+                group_key: None,
+                pinned: false,
+                command: CommandTarget {
+                    command: NEW_SET.into(),
+                    arguments: vec![
+                        argument(WHAT, choice.id()),
+                        argument(VALUE, value),
+                        argument(TITLE, shown),
+                    ],
+                },
+            }
+        };
+        let plain = |name: &String, chosen: &str| item(name, String::new(), name, name == chosen);
+        let rows = match choice {
+            Choice::Source | Choice::Target => {
+                let Ok(branches) = self.read_branches().await else {
+                    return Vec::new();
+                };
+                let names: Vec<String> = match choice {
+                    Choice::Source => {
+                        let local = branches.local.into_iter();
+                        local.map(|branch| branch.name).collect()
+                    }
+                    _ => {
+                        let mut names: Vec<String> = Vec::new();
+                        // `origin/HEAD` is another name of the main one.
+                        for branch in branches.remote {
+                            if branch.branch != "HEAD" && !names.contains(&branch.branch) {
+                                names.push(branch.branch);
+                            }
+                        }
+                        names
+                    }
+                };
+                let chosen = match choice {
+                    Choice::Source => &now.source,
+                    _ => &now.target,
+                };
+                return names.iter().map(|name| plain(name, chosen)).collect();
+            }
+            Choice::Assignees | Choice::Reviewers => {
+                let chosen = match choice {
+                    Choice::Assignees => &now.assignees,
+                    _ => &now.reviewers,
+                };
+                self.people_of_the_project().await.map(|people| {
+                    let rows = people.iter().map(|person| {
+                        let is_chosen = chosen.iter().any(|one| one.id == person.id);
+                        let id = person.id.to_string();
+                        item(person.shown(), person.login.clone(), &id, is_chosen)
+                    });
+                    rows.collect::<Vec<_>>()
+                })
+            }
+            Choice::Labels => self.labels_of_the_project().await.map(|labels| {
+                let rows = labels.iter().map(|label| {
+                    let is_chosen = now.labels.contains(&label.name);
+                    item(&label.name, String::new(), &label.name, is_chosen)
+                });
+                rows.collect()
+            }),
+            Choice::Template => self
+                .templates_of_the_project()
+                .await
+                .map(|names| names.iter().map(|name| plain(name, "")).collect()),
+        };
+        rows.unwrap_or_else(|trouble| {
+            // Why the server did not say it, in the place of the rows; a press asks again.
+            let mut why = item("", String::new(), "", false);
+            why.label = Shown::Message(said(&trouble));
+            why.command = CommandTarget {
+                command: choice.choose().into(),
+                arguments: Vec::new(),
+            };
+            vec![why]
+        })
+    }
+
+    async fn templates_of_the_project(&self) -> Result<Vec<String>, Trouble> {
+        let (server, project) = self.server_of_the_project().await?;
+        gitlab::new::templates(&server, &project.path).await
     }
 
     /// The accounts, the ones that are used first, and what is done with them.

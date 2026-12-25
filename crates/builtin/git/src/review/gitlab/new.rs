@@ -10,10 +10,7 @@ use super::super::{
 };
 
 /// The main branch of the project, and what it does with the commits and the branch of a merge request.
-pub(in crate::review) async fn habits(
-    server: &Server,
-    project: &str,
-) -> Result<Habits, Trouble> {
+pub(in crate::review) async fn habits(server: &Server, project: &str) -> Result<Habits, Trouble> {
     let path = format!("projects/{}", escaped(project));
     let answer = server.ask(Method::Get, &path, None).await?;
     Ok(habits_of(&answer.value))

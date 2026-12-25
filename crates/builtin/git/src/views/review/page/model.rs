@@ -34,10 +34,10 @@ const LATER: f64 = 30.;
 type Waits<T> = Option<BoxFuture<'static, Result<T, Trouble>>>;
 
 /// Something of the server: what came last, and what is on its way.
-pub(super) struct Part<T> {
-    pub(super) read: Option<Result<T, Trouble>>,
+pub(in crate::views::review) struct Part<T> {
+    pub(in crate::views::review) read: Option<Result<T, Trouble>>,
     /// Why the last reading brought nothing newer than what there is.
-    pub(super) stale: Option<Trouble>,
+    pub(in crate::views::review) stale: Option<Trouble>,
     waits: Waits<T>,
 }
 
@@ -53,12 +53,12 @@ impl<T> Default for Part<T> {
 
 impl<T> Part<T> {
     /// What there is stays until the new one comes.
-    fn ask(&mut self, waits: BoxFuture<'static, Result<T, Trouble>>) {
+    pub(in crate::views::review) fn ask(&mut self, waits: BoxFuture<'static, Result<T, Trouble>>) {
         self.waits = Some(waits);
     }
 
     /// `true`: it came now. A trouble does not take away what was read before.
-    fn look(&mut self, alarm: &Arc<Alarm>) -> bool {
+    pub(in crate::views::review) fn look(&mut self, alarm: &Arc<Alarm>) -> bool {
         let Some(waits) = &mut self.waits else {
             return false;
         };
@@ -74,11 +74,11 @@ impl<T> Part<T> {
         true
     }
 
-    pub(super) fn get(&self) -> Option<&T> {
+    pub(in crate::views::review) fn get(&self) -> Option<&T> {
         self.read.as_ref()?.as_ref().ok()
     }
 
-    pub(super) fn trouble(&self) -> Option<&Trouble> {
+    pub(in crate::views::review) fn trouble(&self) -> Option<&Trouble> {
         self.read.as_ref()?.as_ref().err()
     }
 }

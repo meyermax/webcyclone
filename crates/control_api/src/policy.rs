@@ -174,6 +174,7 @@ const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
 const OTHERS_SEE: &str = "changes a merge request on the server, where other people see it";
+const NEW_SET: &str = "git.review-new-set with `what`, which is source, target, assignees, reviewers, labels or template, and `value`";
 const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
@@ -978,6 +979,14 @@ pub const CLOSED: &[Closed] = &[
         "says what the person has read",
         ASK,
     ),
+    // A new one (G30).
+    asks("git.review-create-now", OTHERS_SEE, ASK),
+    asks("git.review-new-source", CHOOSE, NEW_SET),
+    asks("git.review-new-target", CHOOSE, NEW_SET),
+    asks("git.review-new-assignees", CHOOSE, NEW_SET),
+    asks("git.review-new-reviewers", CHOOSE, NEW_SET),
+    asks("git.review-new-labels", CHOOSE, NEW_SET),
+    asks("git.review-new-template", CHOOSE, NEW_SET),
     // What the person says there (G29).
     asks("git.review-comment", TYPE, ASK),
     asks("git.review-send-drafts", OTHERS_SEE, ASK),

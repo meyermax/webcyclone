@@ -31,6 +31,7 @@ mod draw;
 mod fake;
 mod login;
 mod model;
+pub mod new;
 pub mod page;
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,7 @@ pub use draw::{
 };
 pub use login::{BACK, LOG_IN, MAKE_A_TOKEN, REFUSAL, SERVER, TOKEN};
 use model::{Model, Screen};
+pub use new::{NewReviewPage, add_new_review_with};
 pub use page::{ReviewPage, add_review_with};
 
 /// The factory of the window: for the plugin and for the tests, which give a source of their own.

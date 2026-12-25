@@ -43,6 +43,7 @@ pub use draw::{
     CANCEL_MERGE, FILES, MERGE_NOW, MESSAGE, REFUSAL, REMOVE_SOURCE, SQUASH, STATE, STATUS,
     button_key, file_key, files_tab, reviewer_key, timeline_tab, viewed_key,
 };
+pub(in crate::views::review) use model::Part;
 use model::{Half, Model};
 pub use talk::Shows;
 use talk::{What, Writing};

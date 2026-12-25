@@ -40,7 +40,10 @@ pub use log::{
     file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
 };
 pub use push::{PushWindow, add_push_with};
-pub use review::{ReviewPage, ReviewsWindow, add_review_with, add_reviews_with};
+pub use review::{
+    NewReviewPage, ReviewPage, ReviewsWindow, add_new_review_with, add_review_with,
+    add_reviews_with,
+};
 pub use window::{GitWindow, Tab};
 
 /// The factories of the views of the plugin.
@@ -52,6 +55,7 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     add_push_with(views, crate::push::source(&git));
     add_reviews_with(views, crate::review::source(&git));
     add_review_with(views, crate::review::source(&git));
+    add_new_review_with(views, crate::review::source(&git));
 }
 
 /// The factory of the window Git: the log of `source` and the console of `console` as the tabs of its title (UI-25). For

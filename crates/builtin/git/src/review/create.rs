@@ -3,13 +3,7 @@
 
 use webcyclone_plugin_api::errors::ApiError;
 
-use super::{
-    Project,
-    commands::NEW,
-    gitlab,
-    model::Person,
-    server::Trouble,
-};
+use super::{Project, commands::NEW, gitlab, model::Person, server::Trouble};
 use crate::{
     Git,
     branches::{self, LOCAL},
@@ -83,7 +77,10 @@ fn words_of(commits: &[(String, String)], branch: &str) -> (String, String) {
         [] => (readable(branch), String::new()),
         [(subject, body)] => (subject.clone(), body.clone()),
         several => {
-            let lines = several.iter().rev().map(|(subject, _)| format!("- {subject}"));
+            let lines = several
+                .iter()
+                .rev()
+                .map(|(subject, _)| format!("- {subject}"));
             let lines: Vec<String> = lines.collect();
             (readable(branch), lines.join("\n"))
         }
@@ -154,7 +151,13 @@ impl Git {
         let range = format!("refs/remotes/{remote}/{target}..{LOCAL}{source}");
         let run = GitRun::new(
             Access::Read,
-            ["log", "--format=%s%x1f%b%x1e", COMMITS, range.as_str(), "--"],
+            [
+                "log",
+                "--format=%s%x1f%b%x1e",
+                COMMITS,
+                range.as_str(),
+                "--",
+            ],
         );
         let output = self.queue().run(&place, run).await;
         let output = output.map(|output| commits_of(&String::from_utf8_lossy(&output.stdout)));
@@ -172,7 +175,8 @@ impl Git {
             Ok(branch) => new.source = branch,
             Err(told) => {
                 // Why the push did not go is said as of any push.
-                self.reviews.was_created(creation.id, Err(Trouble::NotPushed));
+                self.reviews
+                    .was_created(creation.id, Err(Trouble::NotPushed));
                 return told;
             }
         }
@@ -240,9 +244,7 @@ impl Git {
     }
 
     pub(super) fn begin_to_create(&self) -> Result<(), ApiError> {
-        self.host
-            .native_views
-            .open(NEW.into(), String::new(), true)
+        self.host.native_views.open(NEW.into(), String::new(), true)
     }
 }
 

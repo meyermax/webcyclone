@@ -3,7 +3,7 @@
 
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use webcyclone_plugin_api::{BoxFuture, hosting::Kind};
@@ -13,6 +13,7 @@ use crate::{
     review::{
         Place, Project, ReviewSource, ReviewState,
         accounts::Account,
+        create::{Beginning, NewReview},
         detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
         model::{Filter, Page, Person, Review, Time},
         server::Trouble,
@@ -91,6 +92,10 @@ pub(super) struct Fake {
     pub(super) opened: Mutex<Vec<(u64, Time)>>,
     pub(super) viewed: Mutex<Viewed>,
     pub(super) people: Mutex<Vec<Person>>,
+    // A new one.
+    pub(super) beginning: Mutex<Beginning>,
+    pub(super) created: Mutex<Vec<NewReview>>,
+    pub(super) left: AtomicUsize,
 }
 
 impl Fake {
@@ -116,6 +121,9 @@ impl Fake {
             opened: Mutex::default(),
             viewed: Mutex::default(),
             people: Mutex::default(),
+            beginning: Mutex::default(),
+            created: Mutex::default(),
+            left: AtomicUsize::new(0),
         }
     }
 
@@ -226,6 +234,48 @@ impl ReviewSource for Fake {
 
     fn people(&self, _project: &Project) -> BoxFuture<'static, Result<Vec<Person>, Trouble>> {
         self.answered(Ok(self.people.lock().unwrap().clone()))
+    }
+
+    fn beginning(
+        &self,
+        _project: &Project,
+        source: Option<String>,
+        target: Option<String>,
+    ) -> BoxFuture<'static, Result<Beginning, Trouble>> {
+        let mut beginning = self.beginning.lock().unwrap().clone();
+        let new = &mut beginning.new;
+        if let Some(source) = source.filter(|source| *source != new.source) {
+            new.title = format!("Of {source}");
+            new.source = source;
+        }
+        new.target = target.unwrap_or(std::mem::take(&mut new.target));
+        self.answered(Ok(beginning))
+    }
+
+    fn template(
+        &self,
+        _project: &Project,
+        name: &str,
+    ) -> BoxFuture<'static, Result<String, Trouble>> {
+        self.answered(Ok(format!("The text of {name}")))
+    }
+
+    fn create(
+        &self,
+        _project: &Project,
+        new: NewReview,
+    ) -> BoxFuture<'static, Result<u64, Trouble>> {
+        self.created.lock().unwrap().push(new);
+        let refusal = self.refusal.lock().unwrap().take();
+        self.answered(refusal.map_or(Ok(31), Err))
+    }
+
+    fn open(&self, number: u64) {
+        self.opened.lock().unwrap().push((number, 0));
+    }
+
+    fn leave_the_new_one(&self) {
+        self.left.fetch_add(1, Ordering::SeqCst);
     }
 
     fn upload(

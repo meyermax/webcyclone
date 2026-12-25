@@ -12,6 +12,7 @@ use webcyclone_plugin_api::{
 use super::{
     Place, Project, ReviewSource, ReviewState,
     accounts::{self, Account},
+    commands::NEW,
     create::{Beginning, Creation, NewReview},
     detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
     gitlab::{self, page as of_gitlab},
@@ -323,6 +324,14 @@ impl ReviewSource for GitReviews {
                 state.after(seen).await;
             }
         })
+    }
+
+    fn open(&self, number: u64) {
+        let _ = self.0.open_page(&number.to_string());
+    }
+
+    fn leave_the_new_one(&self) {
+        let _ = self.0.host.native_views.close(NEW.into(), String::new());
     }
 
     fn upload(&self, project: &Project, file: &str) -> BoxFuture<'static, Result<String, Trouble>> {
