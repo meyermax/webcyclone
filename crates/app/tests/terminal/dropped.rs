@@ -138,8 +138,7 @@ fn u33_ui152_a_tab_opens_where_the_dropped_file_is() {
         let shell = running.get(number)?;
         shell.0.directory.as_deref().map(plain)
     };
-    let mut tabs = 1;
-    for (row, expected) in [("src", "src"), ("my notes.txt", "")] {
+    for (tabs, (row, expected)) in (1..).zip([("src", "src"), ("my notes.txt", "")]) {
         let [x, y, width, height] = rect(&rt, TABS);
         let at = (x + width - 20., y + height / 2.);
         take(&mut rt, &row_key(TREE, row), at);
@@ -153,7 +152,6 @@ fn u33_ui152_a_tab_opens_where_the_dropped_file_is() {
         assert_eq!(directory(tabs).as_deref(), Some(expected), "{row}");
         assert_eq!(played().typed(), "", "{row}");
         has_the_keys(&mut rt, SCREEN);
-        tabs += 1;
     }
 }
 
@@ -171,9 +169,9 @@ fn u33_ui152_a_tab_of_the_editors_goes_beside_the_terminal() {
     settle(&mut rt, 30);
 
     let at = rt.find(&there).expect("the terminal");
-    take(&mut rt, &row_key(TREE, "src/a.ts"), at);
+    take(&mut rt, &row_key(TREE, "my notes.txt"), at);
     rt.pointer_up(at.0, at.1);
-    let typed = format!("{} ", path_of(&project, "src/a.ts"));
+    let typed = format!("'{}' ", path_of(&project, "my notes.txt"));
     until_typed(&mut rt, &typed);
     has_the_keys(&mut rt, &there);
 

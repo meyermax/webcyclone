@@ -892,7 +892,9 @@ fn u33_files_of_another_program_are_pasted() {
     click(&mut window.rt, DELETE_ID);
     window.until_gone("lib/letter.txt");
     window.until_gone("lib/pictures");
-    assert_eq!(trashed.trashed().len(), 3);
+    window.until("the three are in the trash", |_| {
+        trashed.trashed().len() == 3
+    });
     assert_eq!(window.cards(), [""; 0]);
 }
 
