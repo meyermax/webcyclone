@@ -373,6 +373,17 @@ fn until_previewed(rt: &mut Runtime<State>) {
 }
 
 /// The window Find says that it has nothing.
+/// Clicks a row that the window may still have to lay out: on a busy machine it comes frames later than its text.
+fn click_when_there(rt: &mut Runtime<State>, key: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while rt.find(key).is_none() {
+        assert!(Instant::now() < deadline, "waited in vain for {key}");
+        settle(rt, 1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    click(rt, key);
+}
+
 fn is_put_away(s: &State) -> bool {
     let rows = s.tool_windows.rows(FIND_WINDOW);
     !preview::is_shown(s) && !rows.iter().any(|row| row.contains("src/main.ts"))
@@ -499,7 +510,7 @@ fn n17_a_new_search_puts_the_preview_away() {
     assert!(rt.find(&tab_key(tab)).is_none());
     assert!(rt.find(&action_key(FIND_WINDOW, RERUN)).is_none());
     // The code beside the list is the one of its rows.
-    click(&mut rt, &row_key(FIND_WINDOW, "preview-place:0:0"));
+    click_when_there(&mut rt, &row_key(FIND_WINDOW, "preview-place:0:0"));
     settle(&mut rt, 2);
     let place = selected_place(&rt.state).expect("a line that changes");
     assert_eq!((&*place.path, place.range.start.line), ("lib/other.ts", 0));
