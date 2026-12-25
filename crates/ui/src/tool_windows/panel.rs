@@ -25,13 +25,13 @@ use super::{
     elements::{Element, Elements, KeptTree, Level, Request, Texts, UNFOLD_LIMIT},
     form::{Form, Input},
     load::Load,
-    options::PROJECT,
+    options::{self, PROJECT},
     service::Refresh,
     speed_search::Search,
     table::{Column, PAGE, Page, PageRequest, Table},
     text::SharedString,
 };
-use crate::bell::Bell;
+use crate::{bell::Bell, editor::menu::marks::Marks};
 
 pub mod reading;
 
@@ -119,6 +119,8 @@ pub(crate) enum Answer {
 pub(crate) struct Requester {
     pub(crate) calls: Calls,
     pub(crate) runtime: Arc<dyn Runtime>,
+    /// The marks of what the window Project does not show, while it hides what is excluded (U7).
+    pub(super) hidden: Option<Arc<Marks>>,
     answers: async_channel::Sender<Answer>,
     bell: Bell,
 }
@@ -133,10 +135,16 @@ impl Requester {
         let requester = Self {
             calls,
             runtime,
+            hidden: None,
             answers,
             bell,
         };
         (requester, receiver)
+    }
+
+    /// The marks of what a window does not show.
+    pub(super) fn hidden_in(&self, window: &str) -> Option<Arc<Marks>> {
+        self.hidden.clone().filter(|_| window == PROJECT)
     }
 
     pub(crate) fn registry(&self) -> &Registry {
@@ -821,10 +829,14 @@ fn request_level(entry: &Entry<ToolWindow>, request: Request, requester: &Reques
             let call = requester
                 .calls
                 .tree_children(&window, request.parent.as_deref());
+            let hidden = requester.hidden_in(&window);
             requester.receive(
                 call,
                 None,
-                move |nodes| Level::of_nodes(nodes, &texts),
+                move |nodes| {
+                    let nodes = options::without_excluded(hidden.as_deref(), nodes);
+                    Level::of_nodes(nodes, &texts)
+                },
                 move |level| Answer::Level {
                     window,
                     request,
