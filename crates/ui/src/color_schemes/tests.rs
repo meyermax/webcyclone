@@ -240,6 +240,19 @@ fn u44_ui110_the_files_are_followed() {
     assert!(window.rt.state.color_schemes.errors.is_empty());
 }
 
+/// U44, UI-110: the list has one order, whether the window read the files or put a scheme between the others.
+#[test]
+fn u44_ui110_the_schemes_have_one_order() {
+    let names = ["Mono", "Mono 2", "ночь", "Ночь 2"];
+    let read = Window::new(&names.map(|name| (name, "")), "");
+    assert_eq!(read.rt.state.color_schemes.names(), names);
+    let mut put = ColorSchemes::default();
+    for name in names.into_iter().rev() {
+        put.put(Scheme::new(name.to_owned(), true), name);
+    }
+    assert_eq!(put.names(), names);
+}
+
 /// U44, UI-110: Duplicate makes a scheme of one's own out of the colors of the theme and asks for its name; Rename and
 /// Delete change its file and the setting.
 #[test]
