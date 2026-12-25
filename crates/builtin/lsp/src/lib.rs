@@ -41,7 +41,7 @@ use webcyclone_plugin_api::{
     project::ProjectEvent,
     project_handler::ProjectHandler,
     search::{SearchKind, SearchSource},
-    settings::Setting,
+    settings::{Setting, SettingChoice},
     status_bar::{Side, StatusItem},
     values::{Value as SettingValue, ValueKind},
 };
@@ -85,6 +85,16 @@ pub const SWITCH: &str = "lsp.typescript-server";
 /// The setting that names a python the language server of TypeScript is started under, as its child: on a
 /// machine where the server that is started directly cannot be used (docs/decisions/0122).
 pub const PYTHON: &str = "lsp.typescript-server-python";
+/// Which TypeScript answers (L2, docs/decisions/0210): the one of the project, or the one that WebCyclone downloads.
+pub const WHICH: &str = "lsp.typescript-version";
+pub const OF_THE_PROJECT: &str = "project";
+pub const BUNDLED: &str = "bundled";
+/// The folder of a package `typescript` that answers instead of both.
+pub const PACKAGE_FOLDER: &str = "lsp.typescript-package";
+/// Whether what the server suggests, and does not call wrong, is marked (L18, LG-010).
+pub const SUGGESTIONS: &str = "lsp.typescript-suggestions";
+/// How much memory the server tries to stay in, in megabytes; 0: as much as it takes (L18, LG-011).
+pub const MEMORY: &str = "lsp.typescript-memory";
 /// What that python runs: it starts the program its arguments name, with the pipes it got itself, waits for it and
 /// ends with its code. It stays the parent of the server while the server runs.
 pub const UNDER_PYTHON: &str = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))";
@@ -97,6 +107,8 @@ pub const RESTART: &str = "lsp.restart";
 pub const DOWNLOAD: &str = "lsp.download";
 const MISSING: &str = "lsp.missing";
 const UNTRUSTED: &str = "lsp.untrusted";
+/// The folder that the person named has no TypeScript 7 for this computer.
+const NO_PACKAGE: &str = "lsp.no-typescript-package";
 const CRASHED: &str = "lsp.crashed";
 const DOWNLOAD_FAILED: &str = "lsp.download-failed";
 const MESSAGE_ERROR: &str = "lsp.message-error";
@@ -339,6 +351,52 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         Setting {
+            key: WHICH.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(OF_THE_PROJECT.into()),
+            description_key: "settings.which".into(),
+            choices: [
+                (OF_THE_PROJECT, "choices.which.project"),
+                (BUNDLED, "choices.which.bundled"),
+            ]
+            .map(|(value, title)| SettingChoice {
+                value: SettingValue::Text(value.into()),
+                title_key: title.into(),
+            })
+            .into(),
+            // Which program runs: only a person says it (docs/decisions/0102, 0210).
+            program: true,
+        }
+        .into(),
+        Setting {
+            key: SUGGESTIONS.into(),
+            kind: ValueKind::Boolean,
+            default: SettingValue::Boolean(true),
+            description_key: "settings.suggestions".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: MEMORY.into(),
+            kind: ValueKind::Integer,
+            default: SettingValue::Integer(0),
+            description_key: "settings.memory".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        Setting {
+            key: PACKAGE_FOLDER.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(String::new()),
+            description_key: "settings.package-folder".into(),
+            choices: Vec::new(),
+            // The program that runs: only a person names it (docs/decisions/0102, 0210).
+            program: true,
+        }
+        .into(),
+        Setting {
             key: PYTHON.into(),
             kind: ValueKind::Text,
             default: SettingValue::Text(String::new()),
@@ -414,6 +472,12 @@ fn contributions() -> Vec<Contribution> {
                 ("actions.trust", "app.trust-project"),
                 ("actions.download", DOWNLOAD),
             ],
+        ),
+        notification(
+            NO_PACKAGE,
+            Severity::Warning,
+            "notifications.no-typescript-package",
+            &[],
         ),
         notification(
             CRASHED,
@@ -593,6 +657,12 @@ pub(crate) struct State {
     ready: Option<Ready>,
     /// The id of `initialize`.
     hello: Option<i64>,
+    /// Which TypeScript the settings asked for when the program was looked for: another choice starts another one.
+    wanted: locate::Wanted,
+    /// How much memory the server was started with.
+    memory: Option<u32>,
+    /// The suggestions are left out of what the editors hear.
+    without_suggestions: bool,
     /// The program that was started, until it answers `initialize`.
     pending: Option<locate::Program>,
     /// What waits to be written to the server, in order.

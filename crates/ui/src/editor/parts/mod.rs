@@ -17,6 +17,7 @@ pub mod debugger;
 pub mod find;
 pub mod grey;
 pub mod kinds;
+pub mod meaning;
 pub mod menu;
 pub mod packages;
 pub mod problems;
@@ -137,6 +138,8 @@ pub const PARTS: &[Part] = &[
     carets::PART,
     typing::PART,
     code_view::PART,
+    // The other parts paint over it.
+    meaning::PART,
     kinds::PART,
     menu::PART,
     splits::PART,
@@ -169,6 +172,7 @@ pub struct OfWindow {
     pub find: find::InWindow,
     pub grey: grey::InWindow,
     pub kinds: kinds::InWindow,
+    pub meaning: meaning::InWindow,
     pub menu: menu::InWindow,
     pub packages: packages::InWindow,
     pub problems: problems::InWindow,
@@ -196,6 +200,7 @@ pub struct OfTab {
     pub debugger: debugger::InTab,
     pub find: find::InTab,
     pub kinds: kinds::InTab,
+    pub meaning: meaning::InTab,
     pub menu: menu::InTab,
     pub problems: problems::InTab,
     pub refactor: refactor::InTab,

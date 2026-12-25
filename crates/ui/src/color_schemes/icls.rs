@@ -46,6 +46,7 @@ fn place_of(part: &str) -> Place {
         "operator" => Words(&["DEFAULT_OPERATION_SIGN"]),
         "punctuation" => Words(&["DEFAULT_BRACES", "DEFAULT_BRACKETS", "DEFAULT_PARENTHS"]),
         "regexp" => Words(&["JS.REGEXP"]),
+        "tag" => Words(&["HTML_TAG_NAME"]),
         "attribute" => Words(&["DEFAULT_ATTRIBUTE", "HTML_ATTRIBUTE_NAME"]),
         "heading" => Words(&["MARKDOWN_HEADER_LEVEL_1"]),
         "link" => Words(&["CTRL_CLICKABLE"]),

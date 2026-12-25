@@ -173,6 +173,7 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "editor.open-on-hosting",
     // Runs the package manager of the project, and with it the scripts of the packages (R26, docs/decisions/0202).
     "packages.install",
+    "packages.install-types",
 ];
 
 /// How the ids of the commands of External Tools begin (R32, docs/decisions/0202): each starts a program that the person
