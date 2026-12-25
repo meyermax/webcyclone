@@ -4,7 +4,12 @@
 //! - The lists of the filters: `git.reviews-choose-state`, `-author`, `-assignee`, `-reviewer`, `-label`; a row of them runs
 //!   `git.reviews-filter` with what is filtered by and the value; `git.reviews-clear-filters` takes all of them off.
 //! - The quick filters: `git.reviews-to-review`, `git.reviews-assigned`, `git.reviews-own`.
-//! - `git.review-browse` opens the page of the selected row, `git.review-copy-url` copies its address.
+//! - `git.review-open` shows the page of a merge request in a tab (G28): the one of the selected row, or of a `number`.
+//! - Of the selected row or of the page in front: `git.review-browse` opens it in the browser, `git.review-copy-url` copies
+//!   its address, `git.review-checkout` fetches its branch and checks it out, `git.review-show-in-log` shows it in the log.
+//! - On the page only: `git.review-approve` and `git.review-take-approval-back`, `git.review-merge`, `git.review-rebase`,
+//!   `git.review-close`, `git.review-reopen`, `git.review-post`; `git.review-open-pipeline`, `git.review-toggle-viewed`;
+//!   `git.review-choose-commit` lists the commits, a row runs `git.review-show-commit`.
 //! - `git.review-accounts` lists the accounts of the person (GT-181): a row runs `git.review-use-account`, which makes one
 //!   the first for its server; `git.review-log-in` shows the fields of a login over the list, `git.review-make-token` opens
 //!   the page of the server where a token is made, `git.review-log-out` forgets the account and its token.
@@ -14,6 +19,7 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::Contribution,
+    native_views::EditorView,
     pick_lists::{PickAnchor, PickItem, PickList},
     processes::Process,
     search::CommandTarget,
@@ -25,12 +31,13 @@ use webcyclone_plugin_api::{
 use super::{
     Place, Project,
     accounts::page_of_tokens,
+    branch::{ReviewBranch, Then},
     gitlab, http,
     model::{Label, Mine, Person, Stage},
     said,
     server::Trouble,
 };
-use crate::{Git, diff::commands::no_views};
+use crate::{Git, diff::commands::no_views, operations::Operation};
 
 /// The tool window and its view.
 pub const WINDOW: &str = "git.merge-requests";
@@ -42,6 +49,26 @@ pub const CLEAR: &str = "git.reviews-clear-filters";
 pub const FILTER: &str = "git.reviews-filter";
 pub const BROWSE: &str = "git.review-browse";
 pub const COPY_ADDRESS: &str = "git.review-copy-url";
+pub const CHECKOUT: &str = "git.review-checkout";
+pub const SHOW_IN_LOG: &str = "git.review-show-in-log";
+/// The page of a merge request: the `editor-view` and its factory, whose key is the number.
+pub const PAGE: &str = "git.review";
+pub const OPEN: &str = "git.review-open";
+pub const APPROVE: &str = "git.review-approve";
+pub const TAKE_APPROVAL_BACK: &str = "git.review-take-approval-back";
+/// Shows the fields of the merge; a button there merges.
+pub const MERGE: &str = "git.review-merge";
+pub const REBASE: &str = "git.review-rebase";
+pub const CLOSE: &str = "git.review-close";
+pub const REOPEN: &str = "git.review-reopen";
+/// Takes the mark of a draft off.
+pub const POST: &str = "git.review-post";
+pub const OPEN_PIPELINE: &str = "git.review-open-pipeline";
+pub const TOGGLE_VIEWED: &str = "git.review-toggle-viewed";
+pub const CHOOSE_COMMIT: &str = "git.review-choose-commit";
+/// What a row of the commits runs; without a `commit` all the files are shown.
+pub const SHOW_COMMIT: &str = "git.review-show-commit";
+const COMMITS: &str = "git.review-commits";
 pub const LOG_IN: &str = "git.review-log-in";
 pub const LOG_OUT: &str = "git.review-log-out";
 pub const MAKE_TOKEN: &str = "git.review-make-token";
@@ -56,9 +83,36 @@ const BY: &str = "by";
 const VALUE: &str = "value";
 const SERVER: &str = "server";
 const LOGIN: &str = "login";
+/// The parameters of [`OPEN`] and of [`SHOW_COMMIT`].
+const NUMBER: &str = "number";
+pub const COMMIT: &str = "commit";
 
-/// What the commands of the window ask for.
+/// What the commands of the window ask for, the ones of the page, and the ones of both.
 const IN_THE_WINDOW: &str = "tool-window == git.merge-requests";
+const ON_THE_PAGE: &str = "view == git.review";
+const IN_EITHER: &str = "tool-window == git.merge-requests || view == git.review";
+
+/// What a view does on the main thread, or first says which merge request it is about.
+const OF_THE_VIEW: [&str; 18] = [
+    FOCUS_SEARCH,
+    REFRESH,
+    BROWSE,
+    COPY_ADDRESS,
+    CHECKOUT,
+    SHOW_IN_LOG,
+    OPEN,
+    APPROVE,
+    TAKE_APPROVAL_BACK,
+    MERGE,
+    REBASE,
+    CLOSE,
+    REOPEN,
+    POST,
+    OPEN_PIPELINE,
+    TOGGLE_VIEWED,
+    CHOOSE_COMMIT,
+    SHOW_COMMIT,
+];
 
 /// What the list is filtered by with a list of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,11 +229,24 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
+    let with_one = |id: &str, title: &str, condition: Option<&str>, name: &str| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: condition.map(str::to_owned),
+            parameters: vec![Parameter {
+                name: name.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }],
+        }
+        .into()
+    };
     let action = |command: &str, icon| WindowAction {
         command: command.into(),
         icon: Icon::Action(icon),
     };
-    let there = Some(IN_THE_WINDOW);
+    let (there, on_the_page) = (Some(IN_THE_WINDOW), Some(ON_THE_PAGE));
     let mut contributions = vec![
         Process {
             id: http::PROCESS.into(),
@@ -197,11 +264,41 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(TOGGLE, "commands.reviews-toggle", None),
-        command(REFRESH, "commands.reviews-refresh", there),
+        command(REFRESH, "commands.reviews-refresh", Some(IN_EITHER)),
         command(FOCUS_SEARCH, "commands.reviews-focus-search", there),
         command(CLEAR, "commands.reviews-clear-filters", there),
-        command(BROWSE, "commands.review-browse", there),
-        command(COPY_ADDRESS, "commands.review-copy-url", there),
+        command(BROWSE, "commands.review-browse", Some(IN_EITHER)),
+        command(COPY_ADDRESS, "commands.review-copy-url", Some(IN_EITHER)),
+        command(CHECKOUT, "commands.review-checkout", Some(IN_EITHER)),
+        command(SHOW_IN_LOG, "commands.review-show-in-log", Some(IN_EITHER)),
+        EditorView { id: PAGE.into() }.into(),
+        with_one(OPEN, "commands.review-open", there, NUMBER),
+        command(APPROVE, "commands.review-approve", on_the_page),
+        command(
+            TAKE_APPROVAL_BACK,
+            "commands.review-take-approval-back",
+            on_the_page,
+        ),
+        command(MERGE, "commands.review-merge", on_the_page),
+        command(REBASE, "commands.review-rebase", on_the_page),
+        command(CLOSE, "commands.review-close", on_the_page),
+        command(REOPEN, "commands.review-reopen", on_the_page),
+        command(POST, "commands.review-post", on_the_page),
+        command(OPEN_PIPELINE, "commands.review-open-pipeline", on_the_page),
+        command(TOGGLE_VIEWED, "commands.review-toggle-viewed", on_the_page),
+        command(CHOOSE_COMMIT, "commands.review-choose-commit", on_the_page),
+        with_one(
+            SHOW_COMMIT,
+            "commands.review-show-commit",
+            on_the_page,
+            COMMIT,
+        ),
+        PickList {
+            id: COMMITS.into(),
+            title_key: "review.commits".into(),
+            placeholder_key: None,
+        }
+        .into(),
         command(ACCOUNTS, "commands.review-accounts", there),
         command(LOG_IN, "commands.review-log-in", there),
         command(LOG_OUT, "commands.review-log-out", there),
@@ -260,9 +357,23 @@ impl Git {
             self.reviews.toggle(mine);
             return Some(Ok(()));
         }
+        if command == OPEN
+            && let Some(number) = text(arguments, NUMBER)
+        {
+            return Some(self.open_page(&number));
+        }
+        if OF_THE_VIEW.contains(&command) {
+            let Some(window) = &self.main_thread else {
+                return Some(Err(no_views(command)));
+            };
+            let ran = window.run(command.to_owned(), arguments.to_vec()).await;
+            return Some(match ran {
+                Ok(()) => self.after_the_view(command).await,
+                Err(error) => Err(error),
+            });
+        }
         match command {
             TOGGLE => return Some(self.host.tool_windows.toggle(WINDOW.into())),
-            REFRESH => self.reviews.reload(),
             CLEAR => self
                 .reviews
                 .set_filter(|filter| *filter = Default::default()),
@@ -282,26 +393,6 @@ impl Git {
                     Some(By::Label) => filter.label = value,
                     None => {}
                 });
-            }
-            FOCUS_SEARCH => {
-                return Some(match &self.main_thread {
-                    Some(window) => window.run(command.to_owned(), arguments.to_vec()).await,
-                    None => Err(no_views(command)),
-                });
-            }
-            // Without a selected row there is nothing to open.
-            BROWSE => {
-                let Some(review) = self.reviews.selected() else {
-                    return Some(Ok(()));
-                };
-                self.opened_review(&review.project, review.number, review.updated);
-                return Some(self.host.system.open_url(review.address).await);
-            }
-            COPY_ADDRESS => {
-                let Some(review) = self.reviews.selected() else {
-                    return Some(Ok(()));
-                };
-                return Some(self.host.clipboard.write_text(review.address).await);
             }
             ACCOUNTS => return Some(show(ACCOUNTS_LIST)),
             LOG_IN => self.reviews.ask_to_log_in(),
@@ -328,10 +419,79 @@ impl Git {
         Some(Ok(()))
     }
 
+    /// The rest of a command, once the view with the focus said what it is about. Without a merge request there is nothing
+    /// to do.
+    async fn after_the_view(&self, command: &str) -> Result<(), ApiError> {
+        match command {
+            CHOOSE_COMMIT => {
+                let lists = &self.host.pick_lists;
+                return lists.show(COMMITS.into(), None, PickAnchor::Center);
+            }
+            OPEN_PIPELINE => {
+                return match self.reviews.take_the_page() {
+                    Some(address) => self.host.system.open_url(address).await,
+                    None => Ok(()),
+                };
+            }
+            _ => {}
+        }
+        let Some(review) = self.reviews.selected() else {
+            return Ok(());
+        };
+        let branch = |then| Operation::Review(Box::new(ReviewBranch::new(&review, then)));
+        match command {
+            OPEN => self.open_page(&review.number.to_string()),
+            BROWSE => {
+                self.opened_review(&review.project, review.number, review.updated);
+                self.host.system.open_url(review.address).await
+            }
+            COPY_ADDRESS => self.host.clipboard.write_text(review.address).await,
+            CHECKOUT => self.enqueue(branch(Then::Checkout)),
+            SHOW_IN_LOG => self.enqueue(branch(Then::ShowInLog)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Shows the tab of a merge request; what is no number opens nothing.
+    fn open_page(&self, number: &str) -> Result<(), ApiError> {
+        match number.trim_start_matches(['!', '#']).parse::<u64>() {
+            Ok(number) => {
+                let views = &self.host.native_views;
+                views.open(PAGE.into(), number.to_string(), true)
+            }
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// The commits that the page in front offers, after all of them together.
+    fn commit_items(&self) -> Vec<PickItem> {
+        let item = |label: Shown, detail: Option<String>, commit: &str| PickItem {
+            label,
+            detail,
+            icon: None,
+            group_key: None,
+            pinned: false,
+            command: CommandTarget {
+                command: SHOW_COMMIT.into(),
+                arguments: vec![Argument::new(COMMIT, commit.to_owned())],
+            },
+        };
+        let all = item(Shown::Message(Message::new("review.all-commits")), None, "");
+        let commits = self.reviews.offered_commits().into_iter();
+        let commits = commits.map(|commit| {
+            let short: String = commit.id.chars().take(8).collect();
+            let detail = format!("{}  {short}", commit.author);
+            item(Shown::Data(commit.subject), Some(detail), &commit.id)
+        });
+        std::iter::once(all).chain(commits).collect()
+    }
+
     /// The rows of a list of a filter; `None`: it is not one of them.
     pub(crate) async fn review_items(&self, list: &str) -> Option<Result<Vec<PickItem>, ApiError>> {
-        if list == ACCOUNTS_LIST {
-            return Some(Ok(self.account_items()));
+        match list {
+            ACCOUNTS_LIST => return Some(Ok(self.account_items())),
+            COMMITS => return Some(Ok(self.commit_items())),
+            _ => {}
         }
         let by = By::ALL.into_iter().find(|by| by.list() == list)?;
         let row = |label: Shown, detail: Option<String>, value: &str| PickItem {

@@ -242,11 +242,6 @@ impl Model {
     /// What the commands of the window are about.
     pub(super) fn selected(&self) -> Option<Selected> {
         let review = self.reviews.get(self.row())?;
-        Some(Selected {
-            project: self.project()?.clone(),
-            number: review.number,
-            updated: review.updated,
-            address: review.address.clone(),
-        })
+        Some(Selected::new(self.project()?, review))
     }
 }

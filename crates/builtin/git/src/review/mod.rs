@@ -12,13 +12,16 @@
 //! window nor the token, and none of what is sent is open to it (`crates/control_api/src/policy.rs`).
 
 pub mod accounts;
+pub mod branch;
 pub mod commands;
+pub mod detail;
 mod gitlab;
 pub mod http;
 pub mod model;
 mod seen;
 pub mod server;
 mod source;
+mod viewed;
 
 use std::{
     future::poll_fn,
@@ -29,8 +32,11 @@ use std::{
 use webcyclone_plugin_api::{BoxFuture, hosting::Kind, texts::Message};
 
 use accounts::Account;
-use model::{Filter, Mine, Page, Stage, Time};
+use detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions};
+use model::{Filter, Mine, Page, Review, Stage, Time};
 use server::Trouble;
+
+use crate::diff::{DiffKey, Revision};
 
 /// The project on its server, as the person is known there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +82,55 @@ pub trait ReviewSource: Send + Sync {
         filter: &Filter,
         page: u32,
     ) -> BoxFuture<'static, Result<Page, Trouble>>;
+
+    // One review, by its number (G28).
+
+    fn detail(
+        &self,
+        project: &Project,
+        number: u64,
+    ) -> BoxFuture<'static, Result<Detail, Trouble>>;
+
+    /// Its files, or the ones of one of its commits.
+    fn files(
+        &self,
+        project: &Project,
+        number: u64,
+        commit: Option<&str>,
+    ) -> BoxFuture<'static, Result<Vec<ReviewFile>, Trouble>>;
+
+    /// The newest first.
+    fn commits(
+        &self,
+        project: &Project,
+        number: u64,
+    ) -> BoxFuture<'static, Result<Vec<ReviewCommit>, Trouble>>;
+
+    /// The oldest first.
+    fn timeline(
+        &self,
+        project: &Project,
+        number: u64,
+    ) -> BoxFuture<'static, Result<Vec<Entry>, Trouble>>;
+
+    /// Does what the person pressed. Other people see it.
+    fn act(
+        &self,
+        project: &Project,
+        number: u64,
+        act: Act,
+    ) -> BoxFuture<'static, Result<(), Trouble>>;
+
+    /// Shows the difference of a file between two commits; `files`: the ones the tab goes through.
+    fn open_diff(&self, revisions: &Revisions, files: &[ReviewFile], at: usize);
+
+    /// The person looks at the page of a review: it is not new until it changes again.
+    fn has_opened(&self, project: &Project, number: u64, updated: Time);
+
+    /// Which of the files the person has viewed.
+    fn viewed(&self, project: &Project, number: u64, files: &[ReviewFile]) -> Vec<bool>;
+
+    fn set_viewed(&self, project: &Project, number: u64, files: &[ReviewFile], is_viewed: bool);
 
     fn state(&self) -> &Arc<ReviewState>;
 }
@@ -124,9 +179,22 @@ struct Inner {
     login: u64,
     /// The review that was opened last, by its number, and when.
     opened: (u64, u64),
+    /// The review that the person did something with last, by its number, and when.
+    changed: (u64, u64),
+    /// The files that the last differences were opened from, by the two commits of each.
+    files: Vec<(Between, Vec<DiffKey>)>,
     selected: Option<Selected>,
+    /// The page in the browser that a view wants to open, and the commits that it lets the person choose from.
+    link: Option<String>,
+    commits: Vec<ReviewCommit>,
     wakers: Vec<Waker>,
 }
+
+/// Two commits that a difference of a review is between.
+type Between = (Revision, Revision);
+
+/// The lists of so many differences are remembered.
+const LISTS: usize = 16;
 
 /// The review that the commands are about: the selected row of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +204,23 @@ pub struct Selected {
     pub updated: Time,
     /// Its page in the browser.
     pub address: String,
+    pub stage: Stage,
+    pub source: String,
+    pub is_of_a_fork: bool,
+}
+
+impl Selected {
+    pub fn new(project: &Project, review: &Review) -> Self {
+        Self {
+            project: project.clone(),
+            number: review.number,
+            updated: review.updated,
+            address: review.address.clone(),
+            stage: review.stage,
+            source: review.source.clone(),
+            is_of_a_fork: review.is_of_a_fork,
+        }
+    }
 }
 
 /// What changed since a generation.
@@ -150,6 +235,8 @@ pub struct News {
     pub login: bool,
     /// The number of a review that was opened: it is not new any more.
     pub opened: Option<u64>,
+    /// The number of a review that the person did something with: approved it, merged it.
+    pub changed: Option<u64>,
 }
 
 impl ReviewState {
@@ -211,6 +298,34 @@ impl ReviewState {
         self.change(|inner, generation| inner.opened = (generation, number));
     }
 
+    /// The person did something with a review: its page and the list are read again.
+    pub fn changed(&self, number: u64) {
+        self.change(|inner, generation| {
+            inner.changed = (generation, number);
+            inner.reload = generation;
+        });
+    }
+
+    /// Remembers the files that the difference of one of them is opened from.
+    pub(crate) fn keep_files(&self, files: Vec<DiffKey>) {
+        let Some(first) = files.first() else {
+            return;
+        };
+        let between = (first.old.clone(), first.new.clone());
+        let lists = &mut self.lock().files;
+        lists.retain(|(known, _)| *known != between);
+        lists.insert(0, (between, files));
+        lists.truncate(LISTS);
+    }
+
+    /// The files that a difference between two commits was opened from.
+    pub(crate) fn files_of(&self, key: &DiffKey) -> Option<Vec<DiffKey>> {
+        let inner = self.lock();
+        let mut lists = inner.files.iter();
+        let found = lists.find(|((old, new), _)| *old == key.old && *new == key.new);
+        found.map(|(_, files)| files.clone())
+    }
+
     /// The view says which row is selected.
     pub fn select(&self, selected: Option<Selected>) {
         self.lock().selected = selected;
@@ -218,6 +333,24 @@ impl ReviewState {
 
     pub fn selected(&self) -> Option<Selected> {
         self.lock().selected.clone()
+    }
+
+    /// The view says which page of the server the person wants to see.
+    pub fn wants_the_page(&self, address: Option<String>) {
+        self.lock().link = address;
+    }
+
+    pub(crate) fn take_the_page(&self) -> Option<String> {
+        self.lock().link.take()
+    }
+
+    /// The view says which commits the person chooses from.
+    pub fn offer_the_commits(&self, commits: Vec<ReviewCommit>) {
+        self.lock().commits = commits;
+    }
+
+    pub(crate) fn offered_commits(&self) -> Vec<ReviewCommit> {
+        self.lock().commits.clone()
     }
 
     pub fn seen(&self) -> u64 {
@@ -232,6 +365,7 @@ impl ReviewState {
             place: inner.place > since,
             login: inner.login > since,
             opened: (inner.opened.0 > since).then_some(inner.opened.1),
+            changed: (inner.changed.0 > since).then_some(inner.changed.1),
         }
     }
 

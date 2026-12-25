@@ -1,6 +1,5 @@
 //! What GitLab says of one merge request, and what the person does with it (G28, docs/decisions/0200).
 
-use futures_lite::future::zip;
 use serde_json::{Value, json};
 
 use super::{
@@ -11,7 +10,7 @@ use super::{
         },
         http::Method,
         model::Stage,
-        server::{Server, Trouble, escaped},
+        server::{Server, Trouble, both, escaped},
     },
     person, review, time,
 };
@@ -37,7 +36,7 @@ pub(in crate::review) async fn detail(
     let approvals = format!("{path}/approvals");
     let own = server.ask(Method::Get, &own, None);
     let approvals = server.ask(Method::Get, &approvals, None);
-    let (own, approvals) = zip(own, approvals).await;
+    let (own, approvals) = both(own, approvals).await;
     // A server without approvals does not know the address.
     let approvals = approvals.ok().and_then(|answer| self::approvals(&answer.value));
     detail_of(&own?.value, approvals).ok_or(Trouble::Unreadable)
@@ -74,7 +73,6 @@ fn detail_of(value: &Value, approvals: Option<Approvals>) -> Option<Detail> {
         can_merge: review.stage == Stage::Open && is_mergeable && may,
         squash: is("squash"),
         removes_source: is("force_remove_source_branch") || is("should_remove_source_branch"),
-        is_of_a_fork: value["source_project_id"] != value["target_project_id"],
         is_rebasing: is("rebase_in_progress"),
         failure: value["merge_error"].as_str().map(str::to_owned),
         review,
@@ -250,7 +248,7 @@ pub(in crate::review) async fn timeline(
         format!("{path}/discussions"),
         format!("{path}/resource_state_events"),
     );
-    let (said, stages) = zip(all(server, &said), all(server, &stages)).await;
+    let (said, stages) = both(all(server, &said), all(server, &stages)).await;
     let mut entries: Vec<Entry> = said?.iter().filter_map(discussion).collect();
     // A server without these events still has the conversations.
     entries.extend(stages.unwrap_or_default().iter().filter_map(stage));

@@ -445,6 +445,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
                 Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
                 Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
                 Problem::GoneText => Message::new("diff.problem.gone-text"),
+                Problem::OfTheServer(why) => why.clone(),
                 Problem::Unreadable(reason) => {
                     Message::new("diff.problem.unreadable").with("reason", reason.as_str())
                 }

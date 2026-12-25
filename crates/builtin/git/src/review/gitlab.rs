@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+pub(super) mod page;
+
 use super::{
     http::Method,
     model::{Filter, Label, Mine, Page, Person, Review, Stage, Time},
@@ -123,6 +125,7 @@ fn review(value: &Value) -> Option<Review> {
         labels: labels.filter_map(label).collect(),
         source: text("source_branch"),
         target: text("target_branch"),
+        is_of_a_fork: value["source_project_id"] != value["target_project_id"],
         created: time(&value["created_at"]),
         updated: time(&value["updated_at"]),
         comments: value["user_notes_count"].as_u64().unwrap_or_default() as u32,
@@ -256,6 +259,7 @@ mod tests {
             ],
             source: "card".into(),
             target: "main".into(),
+            is_of_a_fork: false,
             created: 1_798_106_400,
             updated: 1_798_171_200,
             comments: 3,

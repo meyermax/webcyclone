@@ -230,6 +230,8 @@ pub enum Problem {
     UnknownRevision,
     /// The text that came with the command is not kept any more ([`texts`]).
     GoneText,
+    /// The server of a merge request did not give the file, and why (G28).
+    OfTheServer(Message),
     /// Something went wrong: the words of the error, as they are.
     Unreadable(String),
 }

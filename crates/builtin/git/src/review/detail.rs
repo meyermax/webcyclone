@@ -87,8 +87,6 @@ pub struct Detail {
     /// What the author asked for.
     pub squash: bool,
     pub removes_source: bool,
-    /// The source is in another project, a fork.
-    pub is_of_a_fork: bool,
     /// The server rebases it now.
     pub is_rebasing: bool,
     /// Why the last merge or rebase on the server failed, in its words.

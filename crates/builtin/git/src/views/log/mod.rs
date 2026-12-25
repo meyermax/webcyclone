@@ -43,7 +43,7 @@ mod model;
 mod panel;
 #[cfg(test)]
 mod tests;
-mod tree;
+pub(super) mod tree;
 
 pub use bar::{REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};

@@ -9,6 +9,7 @@
 //! | [`DiffKey::in_commit`] of an entry of the stash | the tab Shelf of the window Commit | the files of the entry, as the shelf lists them, its untracked files too (UI-27) |
 //! | [`DiffKey::in_commit`] | the files of a commit of the log | the files of the commit, by their paths |
 //! | [`DiffKey::against_working`] | Show Diff with Working Tree of the tree of the branches | the files that differ, as `git diff` names them |
+//! | [`DiffKey::between`] | a merge request | its files, or the ones of its commit, as its page shows them (G28) |
 //! | [`DiffKey::working`], [`DiffKey::staged`] | Show Diff of an editor, of the window Project | none: one file |
 
 use std::collections::BTreeSet;
@@ -66,6 +67,7 @@ impl Git {
                 }
                 self.files_of_commit(id).await
             }
+            (Revision::Commit(_), Revision::Commit(_)) => self.reviews.files_of(key),
             (Revision::Commit(id), Revision::WorkingTree) => {
                 let files = self.files_differing_from(id).await.ok()?;
                 let keys = files

@@ -9,6 +9,7 @@
 //! | The index against HEAD | 6 | [`DiffKey::staged`] |
 //! | The working file against HEAD, the groups chosen for a commit | 6 | [`DiffKey::for_commit`] |
 //! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
+//! | A file of a merge request, between two commits that may be on its server only (G28, docs/decisions/0200) | — | [`DiffKey::between`] |
 //! | A file of several commits, before they are pushed (G24, docs/decisions/0199) | — | [`DiffKey::of_commits`] |
 //! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
 //! | A text somebody gave, against a file or another text (U48, docs/decisions/0193) | — | [`DiffKey::text`] |
@@ -92,6 +93,24 @@ impl DiffKey {
             ..Self::new(
                 Revision::ParentOf(oldest.into()),
                 Revision::Commit(newest.into()),
+                path,
+            )
+        }
+    }
+
+    /// A file between two commits of a merge request (G28, docs/decisions/0200): the only key with a commit on both sides, so
+    /// one that the repository does not have is asked of the server.
+    pub fn between(
+        old: &str,
+        new: &str,
+        path: impl Into<String>,
+        old_path: Option<String>,
+    ) -> Self {
+        Self {
+            old_path,
+            ..Self::new(
+                Revision::Commit(old.into()),
+                Revision::Commit(new.into()),
                 path,
             )
         }

@@ -214,7 +214,7 @@ fn field(core: &Rc<Core>, given: &Given, search: &TextEdit, look: &Look) -> El {
     place
 }
 
-fn pressed(key: String, look: &Look) -> El {
+pub(super) fn pressed(key: String, look: &Look) -> El {
     row()
         .key(key)
         .role("button")
@@ -483,7 +483,7 @@ impl Drawing<'_> {
                 press.select(index);
                 tx.focus(LIST, false);
                 if tx.press_clicks() == 2 {
-                    press.browse(tx);
+                    press.open(tx);
                 }
             }))
             .on_secondary_press_local_handler(PointerHandler::any(move |press, tx: &mut Tx| {
@@ -539,7 +539,7 @@ fn of_label(label: &Label, look: &Look) -> Color {
 }
 
 /// A word on a faint ground of its color.
-fn plate(words: String, color: Color) -> El {
+pub(super) fn plate(words: String, color: Color) -> El {
     row()
         .px(4.)
         .radius(4.)
@@ -562,7 +562,7 @@ fn key_in_the_list(core: &Core, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::PageDown => core.select(row.saturating_add_signed(page)),
         Key::Home => core.select(0),
         Key::End => core.select(usize::MAX),
-        Key::Enter => core.browse(tx),
+        Key::Enter => core.open(tx),
         _ => return false,
     }
     true

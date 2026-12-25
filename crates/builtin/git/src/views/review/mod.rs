@@ -228,9 +228,10 @@ impl Core {
         self.given.borrow().run(command);
     }
 
-    fn browse(&self, tx: &mut Tx) {
+    /// Shows the page of the selected row.
+    fn open(&self, tx: &mut Tx) {
         if self.model.borrow().selected().is_some() {
-            self.run(BROWSE, tx);
+            self.run(OPEN, tx);
         }
     }
 
@@ -239,6 +240,9 @@ impl Core {
         tx.focus(LIST, false);
         let given = self.given.borrow();
         let items = [
+            (OPEN, "commands.review-open"),
+            (CHECKOUT, "commands.review-checkout"),
+            (SHOW_IN_LOG, "commands.review-show-in-log"),
             (BROWSE, "commands.review-browse"),
             (COPY_ADDRESS, "commands.review-copy-url"),
         ];
@@ -298,8 +302,14 @@ impl NativeView for ReviewsWindow {
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
+        let state = self.core.source.state();
         match command {
             FOCUS_SEARCH => self.core.focus.set(Some(SEARCH)),
+            REFRESH => state.reload(),
+            // The plugin does them with the selected row.
+            OPEN | BROWSE | COPY_ADDRESS | CHECKOUT | SHOW_IN_LOG => {
+                state.select(self.core.model.borrow().selected());
+            }
             _ => return Err(not_open(command)),
         }
         self.core.alarm.ring();

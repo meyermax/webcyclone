@@ -60,6 +60,8 @@ pub struct Review {
     pub labels: Vec<Label>,
     pub source: String,
     pub target: String,
+    /// The source is in another project.
+    pub is_of_a_fork: bool,
     pub created: Time,
     pub updated: Time,
     pub comments: u32,

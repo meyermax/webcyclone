@@ -12,12 +12,14 @@ use webcyclone_plugin_api::{
 use super::{
     Place, Project, ReviewSource, ReviewState,
     accounts::{self, Account},
-    gitlab,
+    detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
+    gitlab::{self, page as of_gitlab},
     model::{Filter, Page, Time},
     seen::Seen,
     server::{Server, Token, Trouble},
+    viewed::Viewed,
 };
-use crate::{Git, hosting::remote_of, worker};
+use crate::{Git, diff::DiffKey, hosting::remote_of, worker};
 
 /// The source of the window of the plugin.
 pub(crate) struct GitReviews(pub(crate) Arc<Git>);
@@ -55,14 +57,16 @@ impl Git {
     }
 
     fn seen_of(&self, project: &Project) -> Seen {
-        let kept = self.host.storage.get(Store::Project, key_of(project));
+        let key = key_of("review-seen", project);
+        let kept = self.host.storage.get(Store::Project, key);
         Seen::of(&kept.ok().flatten().unwrap_or_default())
     }
 
     fn keep_seen(&self, project: &Project, seen: &Seen) {
         // Without it the marks of the new ones are only wrong.
         let kept = Some(seen.kept());
-        let _ = self.host.storage.set(Store::Project, key_of(project), kept);
+        let key = key_of("review-seen", project);
+        let _ = self.host.storage.set(Store::Project, key, kept);
     }
 
     /// The person opened a review: it is not new until it changes again.
@@ -71,6 +75,22 @@ impl Git {
         seen.open(number, updated);
         self.keep_seen(project, &seen);
         self.reviews.opened(number);
+    }
+
+    /// The bytes of a file in a commit that only the server has (G28); `None`: the commit has no such file.
+    pub(crate) async fn file_of_the_server(
+        &self,
+        commit: &str,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, Trouble> {
+        let (server, project) = self.server_of_the_project().await?;
+        of_gitlab::text(&server, &project.path, commit, path).await
+    }
+
+    fn viewed_of(&self, project: &Project) -> Viewed {
+        let key = key_of("review-viewed", project);
+        let kept = self.host.storage.get(Store::Project, key);
+        Viewed::of(&kept.ok().flatten().unwrap_or_default())
     }
 
     /// The server of the project with the token of the person.
@@ -94,13 +114,13 @@ impl Git {
     }
 }
 
-/// The key of what the person has seen of the reviews of a project.
-fn key_of(project: &Project) -> String {
+/// The key of what the person has seen of the reviews of a project, or has viewed of their files.
+fn key_of(what: &str, project: &Project) -> String {
     let host = accounts::server_of(&project.account.address);
     // A key has 256 bytes at the most; two long paths with the same end share their marks.
     let path = format!("{host}/{}", project.path);
     let start = path.ceil_char_boundary(path.len().saturating_sub(200));
-    format!("review-seen:{}", &path[start..])
+    format!("{what}:{}", &path[start..])
 }
 
 /// The place of a remote. An account says better than the name of the host what lives there.
@@ -180,6 +200,104 @@ impl ReviewSource for GitReviews {
             }
             Ok(page)
         })
+    }
+
+    fn detail(
+        &self,
+        project: &Project,
+        number: u64,
+    ) -> BoxFuture<'static, Result<Detail, Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            of_gitlab::detail(&server, &project.path, number).await
+        })
+    }
+
+    fn files(
+        &self,
+        project: &Project,
+        number: u64,
+        commit: Option<&str>,
+    ) -> BoxFuture<'static, Result<Vec<ReviewFile>, Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        let commit = commit.map(str::to_owned);
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            of_gitlab::files(&server, &project.path, number, commit.as_deref()).await
+        })
+    }
+
+    fn commits(
+        &self,
+        project: &Project,
+        number: u64,
+    ) -> BoxFuture<'static, Result<Vec<ReviewCommit>, Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            of_gitlab::commits(&server, &project.path, number).await
+        })
+    }
+
+    fn timeline(
+        &self,
+        project: &Project,
+        number: u64,
+    ) -> BoxFuture<'static, Result<Vec<Entry>, Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            of_gitlab::timeline(&server, &project.path, number).await
+        })
+    }
+
+    fn act(
+        &self,
+        project: &Project,
+        number: u64,
+        act: Act,
+    ) -> BoxFuture<'static, Result<(), Trouble>> {
+        let (git, project) = (self.0.clone(), project.clone());
+        Box::pin(async move {
+            let server = git.server_of(&project.account).await?;
+            of_gitlab::act(&server, &project.path, number, &act).await?;
+            git.reviews.changed(number);
+            Ok(())
+        })
+    }
+
+    fn open_diff(&self, revisions: &Revisions, files: &[ReviewFile], at: usize) {
+        let keys = files.iter().map(|file| {
+            let changed = &file.changed;
+            let (old, new) = (&revisions.base, &revisions.head);
+            DiffKey::between(old, new, changed.path.as_str(), changed.old_path.clone())
+        });
+        let keys: Vec<DiffKey> = keys.collect();
+        let Some(key) = keys.get(at).cloned() else {
+            return;
+        };
+        self.0.reviews.keep_files(keys);
+        // A tab that does not open says so itself.
+        let _ = self.0.open_diff(&key, true);
+    }
+
+    fn has_opened(&self, project: &Project, number: u64, updated: Time) {
+        self.0.opened_review(project, number, updated);
+    }
+
+    fn viewed(&self, project: &Project, number: u64, files: &[ReviewFile]) -> Vec<bool> {
+        let viewed = self.0.viewed_of(project);
+        let files = files.iter();
+        files.map(|file| viewed.has(number, file)).collect()
+    }
+
+    fn set_viewed(&self, project: &Project, number: u64, files: &[ReviewFile], is_viewed: bool) {
+        let mut viewed = self.0.viewed_of(project);
+        viewed.set(number, files, is_viewed);
+        let key = key_of("review-viewed", project);
+        // Without it the marks are only wrong the next time.
+        let _ = (self.0.host.storage).set(Store::Project, key, Some(viewed.kept()));
     }
 
     fn state(&self) -> &Arc<ReviewState> {

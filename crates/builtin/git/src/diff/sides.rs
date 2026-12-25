@@ -24,6 +24,7 @@ use super::{Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Si
 use crate::{
     Git, base,
     repository::{Opened, Read, ReadError},
+    review::said,
     worker,
 };
 
@@ -199,6 +200,7 @@ impl Git {
             Ok(Err(error)) => return Err(Problem::Unreadable(error.0)),
             Err(worker::Gone) => return Err(Problem::Unreadable("reading git panicked".into())),
         };
+        let read = self.with_the_server(key, read).await?;
         let old = side(&read.old_path, read.old_label, read.old)?;
         let (new, version, language) = match (working, read.new, read.new_label) {
             (Some((content, version, language)), _, _) => {
@@ -218,6 +220,30 @@ impl Git {
             language,
             untracked: read.untracked,
         })
+    }
+
+    /// The sides whose commits the repository does not have, from the server of the merge request (G28,
+    /// docs/decisions/0200): it is read without a fetch.
+    async fn with_the_server(&self, key: &DiffKey, mut read: Read2) -> Result<Read2, Problem> {
+        let (Revision::Commit(old), Revision::Commit(new)) = (&key.old, &key.new) else {
+            return Ok(read);
+        };
+        let old_path = read.old_path.clone();
+        let sides = [
+            (old, old_path.as_str(), Some(&mut read.old)),
+            (new, key.path.as_str(), read.new.as_mut()),
+        ];
+        for (commit, path, found) in sides {
+            let Some(found) = found.filter(|found| matches!(found, Found::Unknown)) else {
+                continue;
+            };
+            let text = self.file_of_the_server(commit, path).await;
+            *found = match text.map_err(|trouble| Problem::OfTheServer(said(&trouble)))? {
+                Some(bytes) => Found::Bytes(bytes),
+                None => Found::Absent,
+            };
+        }
+        Ok(read)
     }
 
     /// Two files of the disk or of the editor: no repository is asked (U49).

@@ -109,6 +109,8 @@ pub enum Operation {
     /// The commits of the server come into the current branch after a refused push, and the push again (G25,
     /// `crate::push::rejected`).
     UpdateAndPush(Box<crate::push::rejected::Update>),
+    /// The branch of a merge request is fetched, then checked out or shown in the log (G28, `crate::review::branch`).
+    Review(Box<crate::review::branch::ReviewBranch>),
     /// The changes of these files of the project go back to HEAD (Rollback of the window Commit, UI-27,
     /// `crate::commit::rollback`).
     Rollback {
@@ -137,6 +139,7 @@ impl Operation {
                 | Self::PushTo(_)
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
+                | Self::Review(_)
                 | Self::UpdateBranch { .. }
         )
     }
@@ -153,6 +156,7 @@ impl Operation {
                 | Self::PushTo(_)
                 | Self::ForcePush(_)
                 | Self::UpdateAndPush(_)
+                | Self::Review(_)
                 | Self::Pull
         )
     }
@@ -174,6 +178,7 @@ impl Operation {
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Review(branch) => branch.then == crate::review::branch::Then::Checkout,
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push
@@ -202,6 +207,7 @@ impl Operation {
             Self::CheckoutAndUpdate { branch } => with_branch("progress.checkout-update", branch),
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
+            Self::Review(branch) => with_branch("progress.review-branch", &branch.local()),
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull | Self::UpdateAndPush(_) => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
@@ -218,7 +224,7 @@ impl Operation {
     /// The same with the progress of `git`: `Push: Writing objects 45%`.
     fn with_progress(&self, progress: &Progress) -> Option<Message> {
         let key = match self {
-            Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
+            Self::Fetch | Self::UpdateBranch { .. } | Self::Review(_) => "progress.fetch-phase",
             Self::Pull | Self::CheckoutAndUpdate { .. } | Self::UpdateAndPush(_) => {
                 "progress.pull-phase"
             }
@@ -744,6 +750,7 @@ impl Git {
                 self.update_and_push(operation, update, before.as_ref())
                     .await
             }
+            Operation::Review(branch) => self.take_the_branch(operation, branch).await,
             Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,

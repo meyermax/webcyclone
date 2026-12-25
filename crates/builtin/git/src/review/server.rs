@@ -1,7 +1,13 @@
 //! A server of a hosting as the person logged in to it (G27, docs/decisions/0200): its address, the token, the requests
 //! and why one of them failed. What the servers say and how is in `gitlab.rs`.
 
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    future::poll_fn,
+    pin::pin,
+    sync::Arc,
+    task::Poll,
+};
 
 use serde_json::Value;
 use webcyclone_plugin_api::{hosting::Kind, processes::Processes};
@@ -99,6 +105,27 @@ impl Server {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Answer, Trouble> {
+        answer(self.send(method, path, body).await?)
+    }
+
+    /// The bytes of a file, whatever they are.
+    pub(super) async fn bytes(&self, path: &str) -> Result<Vec<u8>, Trouble> {
+        let response = self.send(Method::Get, path, None).await?;
+        match response.status {
+            200..300 => Ok(response.body),
+            _ => match answer(response) {
+                Err(trouble) => Err(trouble),
+                Ok(_) => Err(Trouble::Unreadable),
+            },
+        }
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Response, Trouble> {
         let (api, headers) = match self.kind {
             Kind::GitLab => (
                 format!("{}/api/v4", self.address),
@@ -124,7 +151,7 @@ impl Server {
             headers,
             body: body.map(Value::to_string),
         };
-        answer(http::send(&self.processes, request).await?)
+        Ok(http::send(&self.processes, request).await?)
     }
 }
 
@@ -196,6 +223,35 @@ fn words(value: &Value) -> String {
         said.extend(errors.map(str::to_owned));
     }
     said.join("; ")
+}
+
+/// Two requests at the same time.
+pub(super) async fn both<A, B>(
+    one: impl Future<Output = A>,
+    other: impl Future<Output = B>,
+) -> (A, B) {
+    let (mut one, mut other) = (pin!(one), pin!(other));
+    let (mut first, mut second) = (None, None);
+    poll_fn(|context| {
+        if first.is_none()
+            && let Poll::Ready(answer) = one.as_mut().poll(context)
+        {
+            first = Some(answer);
+        }
+        if second.is_none()
+            && let Poll::Ready(answer) = other.as_mut().poll(context)
+        {
+            second = Some(answer);
+        }
+        match (first.take(), second.take()) {
+            (Some(one), Some(other)) => Poll::Ready((one, other)),
+            (one, other) => {
+                (first, second) = (one, other);
+                Poll::Pending
+            }
+        }
+    })
+    .await
 }
 
 /// A part of an address: everything but the letters, the digits and `-._~` is written by its bytes, `/` too.
