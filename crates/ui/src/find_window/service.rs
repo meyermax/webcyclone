@@ -351,9 +351,9 @@ impl Service {
         Some(place)
     }
 
-    /// The place after the one of the node `selected`, or before it, in the order of the window; it is selected. Without a
-    /// place there, the first one or the last one.
-    pub fn next(&self, selected: Option<&str>, forward: bool) -> Option<Location> {
+    /// The place after the one of the node `selected`, or before it, in the order of the window, and its node, which the
+    /// window selects. Without a place there, the first one or the last one.
+    pub fn next(&self, selected: Option<&str>, forward: bool) -> Option<(Location, String)> {
         let mut searches = self.searches();
         searches.keep_selected(selected.map(str::to_owned));
         let search = searches.front()?;
@@ -362,9 +362,7 @@ impl Service {
         let place = search.found().places.get(number)?.location.clone();
         let node = search.id_of(number);
         searches.keep_selected(Some(node.clone()));
-        drop(searches);
-        let _ = self.tool_windows.select(FIND_WINDOW.into(), node);
-        Some(place)
+        Some((place, node))
     }
 
     /// Whether nothing is done with the places of a node (N33).

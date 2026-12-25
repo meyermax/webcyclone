@@ -48,6 +48,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
             t!("settings_names.terminal_programs_write_the_clipboard")
         }
         "editor.autosave" => t!("settings_names.editor_autosave"),
+        "editor.autosave-on-switch" => t!("settings_names.editor_autosave_on_switch"),
+        "editor.autosave-after" => t!("settings_names.editor_autosave_after"),
         "editor.color-scheme" => t!("settings_names.editor_color_scheme"),
         "editor.font-family" => t!("settings_names.editor_font_family"),
         "editor.font-size" => t!("settings_names.editor_font_size"),
@@ -214,6 +216,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
 const CLEAR: &[&str] = &[
     "lsp.import-types",
     "editor.autosave",
+    "editor.autosave-on-switch",
     "editor.copy-line-without-selection",
     "editor.tabs-layout",
     "editor.tabs-pinned-row",

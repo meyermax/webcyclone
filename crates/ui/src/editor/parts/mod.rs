@@ -6,6 +6,7 @@
 //! The parts are asked in the order of [`PARTS`]; what one of them takes the next ones do not hear of. A part leaves out
 //! what it does not need: [`Part::NONE`] has it.
 
+pub mod autosave;
 pub mod bookmarks;
 pub mod carets;
 pub mod code_view;
@@ -119,7 +120,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 14] = [
+pub const PARTS: [Part; 15] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -135,11 +136,13 @@ pub const PARTS: [Part; 14] = [
     source::PART,
     bookmarks::PART,
     todo::PART,
+    autosave::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
 #[derive(Default)]
 pub struct OfWindow {
+    pub autosave: autosave::InWindow,
     pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
     pub code_view: code_view::InWindow,
@@ -159,6 +162,7 @@ pub struct OfWindow {
 /// What the parts keep for the tab of a document: `tab.parts`.
 #[derive(Default)]
 pub struct OfTab {
+    pub autosave: autosave::InTab,
     pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,
     pub code_view: code_view::InTab,
@@ -173,6 +177,8 @@ pub struct OfTab {
     pub tabs: tabs::InTab,
     pub todo: todo::InTab,
     pub typing: typing::InTab,
+    /// Who waits until the tab closes (U49).
+    pub visits: Vec<super::visits::Visit>,
 }
 
 /// The commands and the settings of every part, for the manifest.

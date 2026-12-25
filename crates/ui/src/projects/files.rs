@@ -1,14 +1,70 @@
 //! A path from outside the windows (U20, UI-175, docs/decisions/0190): the command of a terminal gives one, with the
 //! line, and so does the system (`open -a WebCyclone f.ts`, a drop on the icon in the Dock). A directory is a project
 //! (UI-8). A file opens in the open project it is in, the innermost one; one that is in none opens in the project in
-//! front; without a project its repository opens, or its directory.
+//! front; without a project its repository opens, or its directory, and else the file by itself ([`super::single`]).
 
 use std::path::{Component, Path, PathBuf};
 
-use rust_i18n::t;
-use webcyclone_core::{ErrorCode, api::errors::ApiError};
+use webcyclone_core::api::{errors::ApiError, text::Position};
 
 use super::directory::{self, Directory};
+use crate::editor::visits::Visit;
+
+/// The path of a file that is not there, as git gives it to the programs that compare.
+const NOTHING: &str = "/dev/null";
+
+/// Something to open that came from outside the windows.
+#[derive(Clone, Debug, Default)]
+pub struct Outside {
+    pub path: PathBuf,
+    /// Where the caret goes.
+    pub place: Option<Position>,
+    /// The old file of a comparison, whose new one is [`Self::path`] (U49).
+    pub against: Option<PathBuf>,
+    /// The directory the terminal is in: a file of no open project opens in the project that has this one.
+    pub near: Option<PathBuf>,
+    /// Who waits until the person is done with it (U49).
+    pub visit: Option<Visit>,
+    /// The person chose this file and not its project: without an open one it has a window of its own (U23, `single`).
+    pub is_single: bool,
+}
+
+impl Outside {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            ..Self::default()
+        }
+    }
+
+    /// What the person chose in a dialog of the system or in the Finder.
+    pub(super) fn single(path: PathBuf) -> Self {
+        Self {
+            is_single: true,
+            ..Self::new(path)
+        }
+    }
+
+    /// The file that says which project it is about: of a comparison with nothing, the other one.
+    pub(super) fn looked_at(&self) -> &Path {
+        match &self.against {
+            Some(old) if self.is_nothing() => old,
+            _ => &self.path,
+        }
+    }
+
+    /// The new file of a comparison is not there.
+    pub(super) fn is_nothing(&self) -> bool {
+        self.path == Path::new(NOTHING)
+    }
+
+    /// It does not open: whoever waits hears why.
+    pub(super) fn failed(&self, error: &ApiError) {
+        if let Some(visit) = &self.visit {
+            visit.failed(error);
+        }
+    }
+}
 
 /// What a path is.
 #[derive(Debug)]
@@ -42,6 +98,17 @@ pub(super) fn look(path: &Path, home: Option<&Path>) -> Result<Found, ApiError> 
     }))
 }
 
+/// The directory of a terminal, as a file in it: the project it is in is found as the one of a file.
+pub(super) fn near(directory: &Path, home: Option<&Path>) -> Option<File> {
+    let real = directory.canonicalize().ok()?.join("*");
+    let project = project_for(&real, home, |directory| directory.join(".git").exists());
+    Some(File {
+        given: directory.join("*"),
+        real,
+        project,
+    })
+}
+
 /// The directory to open for a file that no open project has: its repository, else the directory it is in.
 fn project_for(
     file: &Path,
@@ -73,16 +140,6 @@ impl File {
         });
         has.max_by_key(|(depth, _)| *depth).map(|(_, found)| found)
     }
-}
-
-/// A file outside of every project came while none is open, and nothing can be opened for it.
-pub(super) fn no_project_for(file: &Path) -> ApiError {
-    ErrorCode::ProjectNotADirectory.error(
-        t!("open.file", path = file.display().to_string()),
-        t!("open.no_project_for_the_file"),
-        t!("open.a_project"),
-        t!("open.a_project_first"),
-    )
 }
 
 #[cfg(test)]
@@ -137,5 +194,21 @@ mod tests {
         assert_eq!(opens("/home/me/notes/old/a.md"), some("/home/me/notes/old"));
         assert_eq!(opens("/home/me/.zshrc"), None);
         assert_eq!(opens("/a.txt"), None);
+    }
+
+    /// U49: a comparison is about its new file, and about the old one when the new one is not there.
+    #[test]
+    fn u49_a_comparison_is_about_a_file_that_is_there() {
+        let compared = |new: &str, old: Option<&str>| {
+            let outside = Outside {
+                against: old.map(PathBuf::from),
+                ..Outside::new(new.into())
+            };
+            outside.looked_at().display().to_string()
+        };
+        assert_eq!(compared("/a", None), "/a");
+        assert_eq!(compared("/a", Some("/b")), "/a");
+        assert_eq!(compared("/dev/null", Some("/b")), "/b");
+        assert_eq!(compared("/a", Some("/dev/null")), "/a");
     }
 }

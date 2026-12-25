@@ -61,6 +61,8 @@ pub(crate) struct State {
     question: Option<Question>,
     /// The person hid the strip: it does not come back while the window is open.
     is_hidden: bool,
+    /// There is nothing to trust: `app.trust-project` does nothing.
+    never_asks: bool,
     /// What the process trusts, as the background said it last, and the real home of the person.
     listed: Vec<Trusted>,
     home: Option<PathBuf>,
@@ -75,12 +77,21 @@ impl Default for State {
         Self {
             question: None,
             is_hidden: false,
+            never_asks: false,
             listed: Vec::new(),
             home: None,
             refused: None,
             is_followed: false,
             news: async_channel::unbounded(),
         }
+    }
+}
+
+impl State {
+    /// The window has no directory the person could trust: the files that are opened without a project.
+    pub(super) fn never_asks(&mut self) {
+        self.is_hidden = true;
+        self.never_asks = true;
     }
 }
 
@@ -110,7 +121,8 @@ pub(super) fn ask(s: &mut Window, tx: &mut Tx) {
     let Some(project) = &s.project else {
         return;
     };
-    if project.trust.is_trusted() || s.projects.trust.question.is_some() {
+    let trust = &s.projects.trust;
+    if project.trust.is_trusted() || trust.never_asks || trust.question.is_some() {
         return;
     }
     let real = project.paths.real_root();

@@ -9,6 +9,7 @@ pub mod control;
 pub mod ctl;
 mod language_servers;
 mod launcher;
+mod merge;
 pub mod permissions;
 mod plugin;
 mod plugin_tests;

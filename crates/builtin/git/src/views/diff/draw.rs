@@ -24,7 +24,7 @@ use super::{
 use crate::{
     commit::Check,
     diff::{
-        Change, Group, Problem, Side,
+        Change, Group, Problem, Revision, Side,
         commands::{
             COLLAPSE_UNCHANGED, HAS_NEXT_FILE, HAS_PREVIOUS_FILE, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
             NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
@@ -311,6 +311,8 @@ fn headers(core: &Rc<Core>, inner: &Inner, look: &Look) -> Option<El> {
         Change::Added if compared.sides.untracked => Some(Message::new("diff.change.untracked")),
         Change::Added => Some(Message::new("diff.change.added")),
         Change::Deleted => Some(Message::new("diff.change.deleted")),
+        // Two files have names of their own, which the sides show.
+        Change::Renamed if inner.key.is_of_two() => None,
         Change::Renamed => {
             let path = compared.sides.old.path.as_str();
             Some(Message::new("diff.change.renamed").with("path", path))
@@ -350,15 +352,21 @@ fn side_header(
     look: &Look,
 ) -> El {
     let given = &inner.given;
-    let working = is_new && inner.key.is_working();
+    let is_of_two = inner.key.is_of_two();
+    let working = is_new && inner.key.is_working() && !is_of_two;
     let title = match working {
         true => given.text("diff.current-version"),
         false => given.message(&side.label),
     };
-    // The file at the left.
-    let name = (!is_new).then(|| side.path.clone());
+    // The file at the left; of two files, each one its own. A text is in none.
+    let is_text = match is_new {
+        true => inner.key.new == Revision::Text,
+        false => inner.key.old == Revision::Text,
+    };
+    let name = ((!is_new || is_of_two) && !is_text).then(|| side.path.clone());
+    let read_only = !(is_new && inner.key.is_working());
     let mut label = title.clone();
-    if !working {
+    if read_only {
         label = format!("{label}, {}", given.text("diff.read-only"));
     }
     for part in name.iter().chain(&change) {
@@ -380,7 +388,7 @@ fn side_header(
     if is_new && let Some(check) = core.file_check() {
         header = header.child(file_flag(core, given, check, look));
     }
-    if !working {
+    if read_only {
         let lock = Icon::Action(ActionIcon::Locked);
         header = header.child(given.icon(&lock, look, Some(look.muted())).a11y_hidden());
     }
@@ -436,6 +444,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
                 Problem::NoRepository => Message::new("diff.problem.no-repository"),
                 Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
                 Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
+                Problem::GoneText => Message::new("diff.problem.gone-text"),
                 Problem::Unreadable(reason) => {
                     Message::new("diff.problem.unreadable").with("reason", reason.as_str())
                 }

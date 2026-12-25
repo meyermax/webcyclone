@@ -46,15 +46,28 @@ pub fn open_file(
     path: &str,
     place: Option<Position>,
 ) -> Result<(), ApiError> {
+    runner.execute_by_person(OPEN_FILE.into(), open_arguments(runner, path, place))
+}
+
+/// The arguments of [`OPEN_FILE`] for a file with the caret at a place.
+pub(crate) fn open_arguments(
+    runner: &CommandRunner,
+    path: &str,
+    place: Option<Position>,
+) -> Vec<Argument> {
     let range = place.map(|place| Range {
         start: place,
         end: place,
     });
-    open_range(runner, path, range)
+    arguments_of(runner, path, range)
+}
+
+fn open_range(runner: &CommandRunner, path: &str, range: Option<Range>) -> Result<(), ApiError> {
+    runner.execute_by_person(OPEN_FILE.into(), arguments_of(runner, path, range))
 }
 
 /// The place is passed as far as the command takes it: the parameters of the command in the registry say.
-fn open_range(runner: &CommandRunner, path: &str, range: Option<Range>) -> Result<(), ApiError> {
+fn arguments_of(runner: &CommandRunner, path: &str, range: Option<Range>) -> Vec<Argument> {
     let mut arguments = vec![Argument::new("path", path)];
     if let Some(range) = range {
         let registry = runner.catalog().registry();
@@ -77,5 +90,5 @@ fn open_range(runner: &CommandRunner, path: &str, range: Option<Range>) -> Resul
             arguments.push(Argument::new(name, i64::from(value)));
         }
     }
-    runner.execute_by_person(OPEN_FILE.into(), arguments)
+    arguments
 }

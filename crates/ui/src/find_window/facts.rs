@@ -231,6 +231,7 @@ mod tests {
     use webcyclone_core::api::languages::Location;
 
     use super::*;
+    use crate::find_window::found::Line;
 
     const CODE: &str = "\
 import { user } from './user';
@@ -250,13 +251,18 @@ const lazy = import('./user');
 
     /// The places of `user` in a code.
     fn facts(path: &str, code: &str, is_a_name: bool) -> Vec<Fact> {
+        facts_with(path, code, is_a_name, None)
+    }
+
+    /// The same places as a search for the text found them, with this line.
+    fn facts_with(path: &str, code: &str, is_a_name: bool, line: Option<Line>) -> Vec<Fact> {
         let lines = Lines::new(code);
         let found = code.match_indices("user").map(|(at, _)| Place {
             location: Location {
                 path: path.into(),
                 range: lines.range(code, at..at + 4),
             },
-            line: None,
+            line: line.clone(),
         });
         let found: Vec<Place> = found.collect();
         let mut facts = of_file(path, code, found.iter().enumerate(), is_a_name);
@@ -299,6 +305,9 @@ const lazy = import('./user');
             assert_eq!(*text, expected);
         }
         assert!(of("a.txt", false).iter().all(|used| *used == Use::Text));
+        // Beside the usages of the server the lines of a search are still texts.
+        let beside = facts_with("a.ts", CODE, true, Some(Line::default())).into_iter();
+        assert_eq!(beside.map(|fact| fact.used).collect::<Vec<_>>(), texts);
 
         let element = "const page = <user.Card user={1}>user</user.Card>;\n";
         let used: Vec<_> = facts("a.tsx", element, true).into_iter().collect();
