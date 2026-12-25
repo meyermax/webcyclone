@@ -44,6 +44,12 @@ fn project() -> TestProject {
     project.settings(&settings)
 }
 
+/// Until the person says so, nothing runs in a project.
+fn trusted(rt: &mut Runtime<State>) {
+    rt.state.project.as_ref().unwrap().trust.set(true);
+    settle(rt, 2);
+}
+
 fn found(s: &State) -> Vec<Diagnostic> {
     let services = &s.project.as_ref().expect("a project").services;
     let published = services.diagnostics.of(FILE).into_iter();
@@ -61,6 +67,9 @@ fn l25_lg072_rn21_shellcheck_looks_at_a_script() {
     let project = project();
     let mut rt = window(&project);
     open(&mut rt, FILE);
+    settle(&mut rt, 60);
+    assert_eq!(asked(&project), "", "nobody trusts the project yet");
+    trusted(&mut rt);
     wait_until(&mut rt, "the mark", |s| found(s).len() == 1);
     let problem = found(&rt.state).remove(0);
     assert_eq!(problem.severity, Severity::Information);
@@ -86,6 +95,7 @@ fn l25_lg072_rn21_shellcheck_looks_at_a_script() {
 fn l25_lg072_shfmt_formats_a_script() {
     let project = project();
     let mut rt = window(&project);
+    trusted(&mut rt);
     open(&mut rt, FILE);
     press_keys(&mut rt, "alt-cmd-l");
     until_text(&mut rt, "#!/bin/sh\necho $1\n");
@@ -113,6 +123,7 @@ fn l25_without_the_programs() {
         "[shell]\nshellcheck-path = \"/no/such/program\"\nshfmt-path = \"/no/such/program\"\n";
     let project = TestProject::new().file(FILE, TEXT).settings(none);
     let mut rt = window(&project);
+    trusted(&mut rt);
     open(&mut rt, FILE);
     press_keys(&mut rt, "alt-cmd-l");
     let note = |s: &State| s.editor.language.tools.note().map(str::to_owned);
@@ -142,6 +153,7 @@ fn l25_rn21_the_arrow_of_a_script() {
         .file(FILE, "#!/bin/sh\nexit 3\n")
         .file(".bashrc", "a=1\n");
     let mut rt = window(&project);
+    trusted(&mut rt);
     open(&mut rt, ".bashrc");
     assert_eq!(rt.state.editor.front().unwrap().language, LANGUAGE);
     assert!(rt.find(&mark_key(0)).is_none());
