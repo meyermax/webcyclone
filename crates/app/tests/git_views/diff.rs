@@ -24,7 +24,7 @@ fn show_the_diff(rt: &mut Runtime<State>, path: &str) {
 }
 
 /// What the bar says of the differences: "2 differences".
-fn differences(rt: &Runtime<State>) -> Option<String> {
+pub fn differences(rt: &Runtime<State>) -> Option<String> {
     words(rt, "diff-differences")
 }
 

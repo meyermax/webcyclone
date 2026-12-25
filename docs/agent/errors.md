@@ -4,9 +4,9 @@
 
 Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
 
-The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 342 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 345 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
 
-Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
+Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `file-templates`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `paths`, `permissions`, `plugin`, `plugins`, `port`, `processes`, `project`, `project-tree`, `recording`, `replay`, `scratches`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `todo`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`, `window`.
 
 ## `agent` — Agents started from WebCyclone
 
@@ -182,6 +182,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `editor.undo-incomplete`: an undo could not take back every edit of the step. Fix: read the document with documents.text and correct what is left.
 - `editor.unexpected-call`: the editor was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
 - `editor.usages-not-known`: a refactoring needs everybody who uses the name, and no language server says it: nothing was changed. Fix: wait until the language server is ready, then run the refactoring again; without a server edit the files yourself.
+
+## `file-templates` — Templates of files
+
+- `file-templates.unexpected-call`: the templates of files were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
 
 ## `git` — The built-in git
 
@@ -415,6 +419,10 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 
 - `replay.not-recorded`: in a replay the plugin called a service that the recording has no call of at this point; a replay runs nothing real. Fix: add the call with its answer to the recording, or record the scenario again with recording.start and recording.stop.
 
+## `scratches` — Scratch files
+
+- `scratches.unexpected-call`: the scratch files were called for something they do not contribute. Fix: report it: it is a mistake of WebCyclone.
+
 ## `search` — Search
 
 - `search.invalid-expression`: the text of a search is not a valid regular expression. Fix: correct the regular expression, or search for the text as it is.
@@ -510,6 +518,7 @@ Areas: `agent`, `app`, `background`, `bookmarks`, `call`, `changes`, `clipboard`
 - `ui.no-window`: the command needs a window of the project, and there is none. Fix: call again when the project is open in a window.
 - `ui.unknown-command`: the window was asked to run a command it does not know. Fix: take the id of the command from commands.list.
 - `ui.unknown-theme`: no registered theme has the id given to `ui.select-theme`. Fix: pass the id of a theme a plugin contributes; an empty id selects the default theme.
+- `ui.window-not-opened`: the system opened no window for a tool window that is shown in one of its own, so it is in its place again. Fix: leave the tool window in its place, or ask the person to choose View Mode again.
 
 ## `vcs` — Version control
 

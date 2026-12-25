@@ -140,10 +140,11 @@ fn e19_the_menu_names_what_there_is() {
     for theme in &THEMES {
         let title = title_of(theme);
         assert!(title != theme.name && !title.contains('.'), "{title}");
-        // Git ▸ has the commands of the plugin of git (G4).
-        let own = match theme.name == git::NAME {
-            true => "git.",
-            false => "editor.",
+        // Git ▸ has the commands of the plugin of git (G4), Local History ▸ its own (U18).
+        let own = match theme.name {
+            name if name == git::NAME => "git.",
+            "local-history" => "local-history.",
+            _ => "editor.",
         };
         assert!(theme.commands.iter().all(|id| id.starts_with(own)));
     }

@@ -6,7 +6,12 @@
 //! `tabbing_identifier`, and the system puts them together by itself. The window draws its title row under the controls
 //! of the system (`App::chrome` instead of `App::titlebar`), so the row of the tabs comes under it and not over it.
 
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+};
 
 use rune::{
     AnyWindowSpec, App, AppHandle, AppSpec, Cx, Display, MenuItem, RunOptions, Shortcut, Tx,
@@ -138,9 +143,14 @@ impl Windows for Native {
 
     fn set_menu(&self, key: &str, items: Vec<Item>) {
         if let Some(known) = self.0.borrow().get(key) {
-            let run = |command: &'static str| {
-                move |s: &mut State, tx: &mut Tx| {
-                    here::run_bound(s, command, &webcyclone_core::ContextKeys::default(), tx);
+            let run = |chosen: Chosen| {
+                move |s: &mut State, tx: &mut Tx| match &chosen {
+                    Chosen::Command(command) => here::run_from_the_menu(s, command, tx),
+                    Chosen::Project(root) => {
+                        if let Some(program) = &s.projects.program {
+                            program.open_directory(root.clone());
+                        }
+                    }
                 }
             };
             // Where the system has no such menu nothing shows it.
@@ -155,57 +165,115 @@ impl Windows for Native {
     }
 }
 
+/// What an item does when the person chooses it.
+#[derive(Clone)]
+enum Chosen {
+    Command(String),
+    /// Opens the project, or brings it to the front.
+    Project(PathBuf),
+}
+
 /// The items of the system. A key goes to the window first (`keys_first`): the keymap decides what it does there, and
 /// the item only shows it.
 fn of_the_system<S: 'static, F>(
     items: Vec<Item>,
-    run: impl Fn(&'static str) -> F,
+    run: impl Fn(Chosen) -> F,
     window: Option<WindowHandle>,
 ) -> Vec<MenuItem<S>>
 where
     F: Fn(&mut S, &mut Tx) + Send + Sync + 'static,
 {
-    let place = |item: MenuItem<S>, place: Place| match place {
-        Place::Application => item,
-        Place::File => item.menu("File"),
-        // After Zoom, which Rune puts after Minimize.
-        Place::Window => item.menu("Window").after("performZoom:"),
-    };
-    let items = items.into_iter().map(|item| {
-        let made = match item.what {
-            What::Line => MenuItem::separator(),
-            What::Command {
-                id,
-                title,
-                keys,
-                is_enabled,
-            } => {
-                let made = MenuItem::with_action(title, run(id))
-                    .id(id)
-                    .enabled(is_enabled);
-                let shortcut = keys.and_then(|keys| keys.to_string().parse::<Shortcut>().ok());
-                match shortcut {
-                    Some(shortcut) => made.key_equivalent(shortcut).keys_first(),
-                    None => made,
-                }
-            }
-            What::OfWindow {
-                act,
-                title,
-                is_enabled,
-            } => {
-                let window = window.clone();
-                let made = MenuItem::with_action(title, move |_: &mut S, tx: &mut Tx| match act {
-                    Act::FullScreen => tx.toggle_full_screen(),
-                    // Nothing to merge is no error.
-                    Act::MergeAll => drop(window.as_ref().map(WindowHandle::merge_all_windows)),
-                });
-                made.id(act.id()).enabled(is_enabled)
-            }
-        };
-        place(made, item.place)
+    let items = items.into_iter().map(|Item { place, what }| {
+        let made = made(what, id_of(place), &run, window.as_ref());
+        match place {
+            Place::Application => made,
+            // After what Rune puts there itself.
+            Place::Dock => made.dock(),
+            Place::Edit => made.menu("Edit").after("selectAll:"),
+            Place::Window => made.menu("Window").after("performZoom:"),
+            place => made.menu(id_of(place)),
+        }
     });
     items.collect()
+}
+
+/// What the system calls a menu; Rune finds the ones that are there by it.
+pub(super) fn id_of(place: Place) -> &'static str {
+    match place {
+        Place::Application => "Application",
+        Place::File => "File",
+        Place::Edit => "Edit",
+        Place::View => "View",
+        Place::Navigate => "Navigate",
+        Place::Code => "Code",
+        Place::Refactor => "Refactor",
+        Place::Tools => "Tools",
+        Place::Git => "Git",
+        Place::Window => "Window",
+        Place::Help => "Help",
+        Place::Dock => "Dock",
+    }
+}
+
+/// An item in the menu `inside`: a command may be in two menus, and an id is of one item.
+fn made<S: 'static, F>(
+    what: What,
+    inside: &str,
+    run: &impl Fn(Chosen) -> F,
+    window: Option<&WindowHandle>,
+) -> MenuItem<S>
+where
+    F: Fn(&mut S, &mut Tx) + Send + Sync + 'static,
+{
+    match what {
+        What::Line => MenuItem::separator(),
+        What::Command {
+            id,
+            title,
+            keys,
+            is_enabled,
+            is_on,
+        } => {
+            let made = MenuItem::with_action(title, run(Chosen::Command(id.clone())))
+                .id(format!("{inside}/{id}"))
+                .enabled(is_enabled);
+            let made = match is_on {
+                Some(is_on) => made.checked(is_on),
+                None => made,
+            };
+            let shortcut = keys.and_then(|keys| keys.to_string().parse::<Shortcut>().ok());
+            match shortcut {
+                Some(shortcut) => made.key_equivalent(shortcut).keys_first(),
+                None => made,
+            }
+        }
+        What::OfWindow {
+            act,
+            title,
+            is_enabled,
+        } => {
+            let window = window.cloned();
+            let made = MenuItem::with_action(title, move |_: &mut S, tx: &mut Tx| match act {
+                Act::FullScreen => tx.toggle_full_screen(),
+                Act::TabBar => drop(window.as_ref().map(WindowHandle::toggle_tab_bar)),
+                // Nothing to merge is no error.
+                Act::MergeAll => drop(window.as_ref().map(WindowHandle::merge_all_windows)),
+            });
+            made.id(act.id()).enabled(is_enabled)
+        }
+        What::Project { root, title } => {
+            let id = format!("{inside}/{}", root.display());
+            MenuItem::with_action(title, run(Chosen::Project(root))).id(id)
+        }
+        What::Under { title, items } => {
+            let id = format!("{inside}/{title}");
+            let items: Vec<_> = items
+                .into_iter()
+                .map(|item| made(item, &id, run, window))
+                .collect();
+            MenuItem::submenu(title, items).id(id)
+        }
+    }
 }
 
 /// The part of the program without a window: it hears what the windows do not, and does the jobs of the program that are
@@ -214,6 +282,9 @@ struct Host {
     program: Program,
     /// What the jobs run with: a window without a project, which nobody sees.
     state: State,
+    /// The menu while no window is in front, and the recent projects it has.
+    menu: Rc<OnceCell<AppHandle<Host>>>,
+    recent: Vec<PathBuf>,
 }
 
 /// How often the part without a window looks whether the program has any left, where the system does not keep a program
@@ -226,9 +297,12 @@ fn host(program: &Program) -> App<Host> {
     let here = here::Here::new(program.clone(), HOST, WindowKind::Welcome);
     let mut state = State::without_project(Some(here));
     state.program = program.0.behind.clone();
+    let menu = Rc::<OnceCell<_>>::default();
     let state = Host {
         program: program.clone(),
         state,
+        menu: menu.clone(),
+        recent: Vec::new(),
     };
     program.0.rings.add(HOST, state.state.bell.clone());
     let spec = AppSpec {
@@ -236,6 +310,7 @@ fn host(program: &Program) -> App<Host> {
         poll: Some(|s: &mut Host, _now, tx: &mut Tx| {
             s.program.hear();
             s.program.do_jobs(&mut s.state, tx);
+            follow_recent(s);
             ends_without_windows(s, tx);
             false
         }),
@@ -251,20 +326,53 @@ fn host(program: &Program) -> App<Host> {
             true
         })
         .on_open_files(|s: &mut Host, paths, _tx| open_all(&s.program, paths));
-    let process = program.process();
-    let items = menu::items(Of::Nothing, false, &process.keymap.keymap());
-    let run = |command: &'static str| {
-        move |s: &mut Host, tx: &mut Tx| match command {
-            plugin::OPEN => super::single::ask(Some(s.program.clone()), tx),
-            plugin::OPEN_PROJECT => here::ask_for_directory(Some(s.program.clone()), tx),
-            command => s.program.run_without_window(command),
-        }
-    };
+    let _ = menu.set(app.handle());
     let mut app = app;
-    for item in of_the_system(items, run, None) {
+    for item in without_a_window(program, &[]) {
         app = app.menu_item(item);
     }
     app
+}
+
+/// The menu while no window is in front, with these of the recent projects.
+fn without_a_window(program: &Program, recent: &[PathBuf]) -> Vec<MenuItem<Host>> {
+    let process = program.process();
+    let items = menu::items(&menu::Facts {
+        of: Of::Nothing,
+        is_full_screen: false,
+        has_others: false,
+        keymap: &process.keymap.keymap(),
+        registry: &process.registry,
+        context: &webcyclone_core::ContextKeys::default(),
+        marks: &HashMap::new(),
+        recent,
+    });
+    let run = |chosen: Chosen| {
+        move |s: &mut Host, tx: &mut Tx| match &chosen {
+            Chosen::Command(command) if command == plugin::OPEN => {
+                super::single::ask(Some(s.program.clone()), tx);
+            }
+            Chosen::Command(command) if command == plugin::OPEN_PROJECT => {
+                here::ask_for_directory(Some(s.program.clone()), tx);
+            }
+            Chosen::Command(command) => s.program.run_without_window(command),
+            Chosen::Project(root) => s.program.open_directory(root.clone()),
+        }
+    };
+    of_the_system(items, run, None)
+}
+
+/// The recent projects are read later than the program starts, and are others with each one that opens.
+fn follow_recent(s: &mut Host) {
+    let (recent, _) = s.program.recent();
+    if s.recent == recent {
+        return;
+    }
+    if let Some(menu) = s.menu.get() {
+        // Where the system has no such menu nothing shows it.
+        let _ = menu.set_menu(without_a_window(&s.program, &recent));
+    }
+    s.recent = recent;
 }
 
 /// On macOS a program without windows goes on, elsewhere it ends with the last of them.
@@ -360,6 +468,34 @@ fn place_of(placement: &WindowPlacement, displays: &[Display]) -> Option<WindowP
         return None;
     }
     place_on(bounds(placement), &screens(displays))
+}
+
+/// The left and the top edge, the width and the height of a window that stands as the person placed it: one that fills the
+/// screen or is hidden does not.
+pub(crate) fn stands_at(placement: &WindowPlacement) -> Option<[f32; 4]> {
+    let is_placed = !(placement.maximized || placement.minimized || placement.full_screen);
+    let bounds = bounds(placement);
+    is_placed.then_some([bounds.x, bounds.y, bounds.width, bounds.height])
+}
+
+/// These bounds on the display with their middle, whole; `None`: there is no such display now.
+pub(crate) fn on_a_display(bounds: [f32; 4]) -> Option<[f32; 4]> {
+    on_a_screen(bounds, &screens(&rune::displays()))
+}
+
+fn on_a_screen([x, y, width, height]: [f32; 4], screens: &[Screen]) -> Option<[f32; 4]> {
+    let middle = (x + width / 2., y + height / 2.);
+    let screen = screens.iter().find(|screen| {
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = screen.bounds;
+        (x..x + width).contains(&middle.0) && (y..y + height).contains(&middle.1)
+    })?;
+    let fitting = fit(Rect::new(x, y, width, height), screen.work_area);
+    Some([fitting.x, fitting.y, fitting.width, fitting.height])
 }
 
 fn bounds(placement: &WindowPlacement) -> Rect {

@@ -1,7 +1,10 @@
-//! The bookmarks of a project (N39, NV-92, NV-93, NV-94, docs/decisions/0185): lines of files in lists, each with a
-//! description and a sign if the person gave them. Nothing here draws or asks anybody.
+//! The bookmarks of a project (N39, NV-92, NV-93, NV-94, docs/decisions/0185): lines of files, whole files and folders
+//! (N54, NV-95) in lists, each with a description and a sign if the person gave them. Nothing here draws or asks anybody.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 use webcyclone_core::api::{positions, text::TextEdit};
 
@@ -23,13 +26,24 @@ pub fn is_a_sign(sign: char) -> bool {
     sign.is_ascii_digit() || sign.is_ascii_uppercase()
 }
 
-/// A line of a file the person marked.
+/// What a bookmark is of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Of {
+    #[default]
+    Line,
+    /// A file as a whole (NV-95): it has no line, and nothing in the editors shows it.
+    File,
+    Directory,
+}
+
+/// A line of a file, a file or a folder the person marked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bookmark {
     pub id: u64,
+    pub of: Of,
     /// As the documents name it.
     pub path: String,
-    /// From zero.
+    /// From zero; zero without a line.
     pub line: u32,
     /// Empty: the person wrote none.
     pub description: String,
@@ -46,12 +60,41 @@ impl Bookmark {
     pub fn new(path: &str, line: u32) -> Self {
         Self {
             id: 0,
+            of: Of::Line,
             path: path.to_owned(),
             line,
             description: String::new(),
             sign: None,
             text: None,
             touched: None,
+        }
+    }
+
+    /// The one of a file or of a folder.
+    pub fn whole(path: &str, of: Of) -> Self {
+        Self {
+            of,
+            ..Self::new(path, 0)
+        }
+    }
+
+    pub fn is_of_a_line(&self) -> bool {
+        self.of == Of::Line
+    }
+
+    fn is_at(&self, path: &str, line: u32) -> bool {
+        self.is_of_a_line() && self.line == line && self.path == path
+    }
+
+    fn is_the_whole(&self, path: &str) -> bool {
+        !self.is_of_a_line() && self.path == path
+    }
+
+    /// Whether both mark the same.
+    fn is_like(&self, other: &Self) -> bool {
+        match other.of {
+            Of::Line => self.is_at(&other.path, other.line),
+            Of::File | Of::Directory => self.is_the_whole(&other.path),
         }
     }
 }
@@ -77,7 +120,29 @@ pub struct Bookmarks {
     version: u64,
     /// Grows with each text of a line that is learnt.
     learnt: u64,
+    /// The bookmarks before a file came anew from the disk, while that may be a part of a switch of the branch
+    /// ([`Self::from_the_disk`]).
+    before: Option<Before>,
 }
+
+/// How long the files of another branch may take to come before the branch has its new name.
+const SWITCHING: Duration = Duration::from_secs(60);
+
+/// The bookmarks of the files that came anew from the disk, as they were before, with their lists.
+#[derive(Clone, Debug)]
+struct Before {
+    since: Instant,
+    bookmarks: Vec<(u64, Bookmark)>,
+}
+
+impl PartialEq for Before {
+    /// What was before says nothing of what is there now.
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Before {}
 
 impl Default for Bookmarks {
     fn default() -> Self {
@@ -92,6 +157,7 @@ impl Default for Bookmarks {
             by_file: false,
             version: 0,
             learnt: 0,
+            before: None,
         }
     }
 }
@@ -135,18 +201,12 @@ impl Bookmarks {
         self.learnt = own.learnt + 1;
         let mut has_any = false;
         for bookmark in own.lists.into_iter().flat_map(|list| list.bookmarks) {
-            if self.at(&bookmark.path, bookmark.line).is_none()
-                && let Some(id) = self.add(&bookmark.path, bookmark.line)
-            {
-                has_any = true;
-                let sign = bookmark.sign.filter(|sign| self.signed(*sign).is_none());
-                let new = self.all_mut().find(|bookmark| bookmark.id == id);
-                *new.expect("the new one") = Bookmark {
-                    id,
-                    sign,
-                    ..bookmark
-                };
+            if self.all().any(|there| there.is_like(&bookmark)) {
+                continue;
             }
+            // A sign of the last run stays where it was.
+            let sign = bookmark.sign.filter(|sign| self.signed(*sign).is_none());
+            has_any |= self.add(Bookmark { sign, ..bookmark }).is_some();
         }
         has_any
     }
@@ -195,17 +255,22 @@ impl Bookmarks {
         self.all().find(|bookmark| bookmark.id == id)
     }
 
-    /// The bookmarks of a file, in the order of their lines.
+    /// The bookmarks of the lines of a file, in their order.
     pub fn in_file(&self, path: &str) -> Vec<&Bookmark> {
-        let there = self.all().filter(|bookmark| bookmark.path == path);
+        let there = self.all();
+        let there = there.filter(|bookmark| bookmark.is_of_a_line() && bookmark.path == path);
         let mut there: Vec<&Bookmark> = there.collect();
         there.sort_by_key(|bookmark| bookmark.line);
         there
     }
 
     pub fn at(&self, path: &str, line: u32) -> Option<&Bookmark> {
-        self.all()
-            .find(|bookmark| bookmark.line == line && bookmark.path == path)
+        self.all().find(|bookmark| bookmark.is_at(path, line))
+    }
+
+    /// The bookmark of a file or of a folder.
+    pub fn whole(&self, path: &str) -> Option<&Bookmark> {
+        self.all().find(|bookmark| bookmark.is_the_whole(path))
     }
 
     pub fn signed(&self, sign: char) -> Option<&Bookmark> {
@@ -217,8 +282,34 @@ impl Bookmarks {
         match self.at(path, line).map(|bookmark| bookmark.id) {
             Some(id) => self.remove(id),
             None => {
-                self.add(path, line);
+                self.add(Bookmark::new(path, line));
             }
+        }
+    }
+
+    /// NV-95: a file or a folder gets a bookmark, or loses the one it has. The ones of the lines stay.
+    pub fn toggle_whole(&mut self, path: &str, of: Of) {
+        match self.whole(path).map(|bookmark| bookmark.id) {
+            Some(id) => self.remove(id),
+            None => {
+                self.add(Bookmark::whole(path, of));
+            }
+        }
+    }
+
+    /// NV-95: a new list with these files, as many of them as there is room for.
+    pub fn add_files(&mut self, name: &str, paths: &[String]) {
+        let Some(id) = self.add_list(name) else {
+            return;
+        };
+        let room = LIMIT.saturating_sub(self.all().count());
+        let marked = paths.iter().take(room).map(|path| Bookmark {
+            id: self.new_id(),
+            ..Bookmark::whole(path, Of::File)
+        });
+        let marked = marked.collect();
+        if let Some(list) = self.lists.iter_mut().find(|list| list.id == id) {
+            list.bookmarks = marked;
         }
     }
 
@@ -236,7 +327,8 @@ impl Bookmarks {
         {
             return self.remove(id);
         }
-        let Some(id) = there.map(|(id, _)| id).or_else(|| self.add(path, line)) else {
+        let id = there.map(|(id, _)| id);
+        let Some(id) = id.or_else(|| self.add(Bookmark::new(path, line))) else {
             return;
         };
         for bookmark in self.all_mut() {
@@ -250,17 +342,14 @@ impl Bookmarks {
     }
 
     /// A bookmark at the end of the default list; `None`: there are too many.
-    fn add(&mut self, path: &str, line: u32) -> Option<u64> {
+    fn add(&mut self, bookmark: Bookmark) -> Option<u64> {
         if self.all().count() >= LIMIT {
             return None;
         }
         let id = self.new_id();
         let default = self.default;
         let list = self.lists.iter_mut().find(|list| list.id == default)?;
-        list.bookmarks.push(Bookmark {
-            id,
-            ..Bookmark::new(path, line)
-        });
+        list.bookmarks.push(Bookmark { id, ..bookmark });
         self.version += 1;
         Some(id)
     }
@@ -285,7 +374,9 @@ impl Bookmarks {
 
     pub fn remove_file(&mut self, list: u64, path: &str) {
         if let Some(list) = self.lists.iter_mut().find(|it| it.id == list) {
-            list.bookmarks.retain(|bookmark| bookmark.path != path);
+            // The bookmark of the file itself has a row of its own.
+            let is_there = |it: &Bookmark| it.is_of_a_line() && it.path == path;
+            list.bookmarks.retain(|bookmark| !is_there(bookmark));
             self.version += 1;
         }
     }
@@ -314,7 +405,7 @@ impl Bookmarks {
         let mut is_changed = false;
         for list in &mut self.lists {
             list.bookmarks.retain_mut(|bookmark| {
-                if bookmark.path != path {
+                if !bookmark.is_of_a_line() || bookmark.path != path {
                     return true;
                 }
                 for edit in edits {
@@ -362,7 +453,9 @@ impl Bookmarks {
     /// ones that an edit replaced goes there.
     pub fn learn<'a>(&mut self, path: &str, text_of: impl Fn(u32) -> &'a str) {
         let (mut is_new, mut is_moved) = (false, false);
-        for bookmark in self.all_mut().filter(|bookmark| bookmark.path == path) {
+        let of_the_file =
+            |bookmark: &&mut Bookmark| bookmark.is_of_a_line() && bookmark.path == path;
+        for bookmark in self.all_mut().filter(of_the_file) {
             let touched = bookmark.touched.take();
             let mut text = short(text_of(bookmark.line));
             if let (Some((first, last)), Some(own)) = (touched, &bookmark.text)
@@ -387,7 +480,8 @@ impl Bookmarks {
 
     /// The files with bookmarks whose lines nobody has read yet.
     pub fn unread(&self) -> BTreeSet<String> {
-        let unread = self.all().filter(|bookmark| bookmark.text.is_none());
+        let lines = self.all().filter(|bookmark| bookmark.is_of_a_line());
+        let unread = lines.filter(|bookmark| bookmark.text.is_none());
         unread.map(|bookmark| bookmark.path.clone()).collect()
     }
 
@@ -406,6 +500,55 @@ impl Bookmarks {
     /// The person deleted these files.
     pub fn deleted(&mut self, is_gone: impl Fn(&str) -> bool) {
         self.keep(|bookmark| !is_gone(&bookmark.path));
+    }
+
+    /// A file is about to come anew from the disk. When the person switches the branch, its files come first and move the
+    /// bookmarks, and only then the branch has its new name: the bookmarks of the old one are kept as they were before.
+    pub fn from_the_disk(&mut self, path: &str, now: Instant) {
+        let is_old = |before: &mut Before| now.duration_since(before.since) > SWITCHING;
+        self.before.take_if(is_old);
+        let before = self.before.get_or_insert_with(|| Before {
+            since: now,
+            bookmarks: Vec::new(),
+        });
+        if before.bookmarks.iter().any(|(_, it)| it.path == path) {
+            return;
+        }
+        for list in &self.lists {
+            let there = list.bookmarks.iter();
+            let there = there.filter(|it| it.is_of_a_line() && it.path == path);
+            before
+                .bookmarks
+                .extend(there.map(|it| (list.id, it.clone())));
+        }
+    }
+
+    /// The bookmarks as they were before the files of another branch came ([`Self::from_the_disk`]): their lines are the old
+    /// ones, and the ones whose lines the other branch has not are there again.
+    pub fn before_the_switch(&self, now: Instant) -> Self {
+        let mut own = self.clone();
+        let before = own.before.take();
+        let before = before.filter(|before| now.duration_since(before.since) <= SWITCHING);
+        for (list, bookmark) in before.into_iter().flat_map(|before| before.bookmarks) {
+            if let Some(there) = own.all_mut().find(|it| it.id == bookmark.id) {
+                there.line = bookmark.line;
+            } else if let Some(list) = own.lists.iter_mut().find(|it| it.id == list) {
+                list.bookmarks.push(bookmark);
+            }
+        }
+        own
+    }
+
+    /// NV-96: the bookmarks of another branch take the place of these.
+    pub fn switched_to(&mut self, others: Self) {
+        let own = std::mem::replace(self, others);
+        self.version = own.version + 1;
+        self.learnt = own.learnt + 1;
+    }
+
+    /// The branch has its new name: what was before the switch is of no use any more.
+    pub fn is_switched(&mut self) {
+        self.before = None;
     }
 
     /// A new list at the end; nothing for an empty name.
@@ -489,8 +632,9 @@ impl Bookmarks {
     /// Puts the bookmarks of each list in the order of their files and lines.
     pub fn sort(&mut self) {
         for list in &mut self.lists {
-            let order = |a: &Bookmark, b: &Bookmark| (&a.path, a.line).cmp(&(&b.path, b.line));
-            list.bookmarks.sort_by(order);
+            // A file goes before its lines.
+            let place = |it: &Bookmark| (it.path.clone(), it.is_of_a_line(), it.line);
+            list.bookmarks.sort_by_cached_key(place);
         }
         self.version += 1;
     }
@@ -788,5 +932,154 @@ mod tests {
         let id = bookmarks.at("a.ts", 1).unwrap().id;
         bookmarks.describe(id, &format!("  {}", "é".repeat(LENGTH + 1)));
         assert_eq!(bookmarks.get(id).unwrap().description, "é".repeat(LENGTH));
+    }
+
+    /// N54, NV-95: a file and a folder have a bookmark of their own: the lines of the file, their edits and the steps
+    /// between them know nothing of it; it goes with the name of the file, and away with the file.
+    #[test]
+    fn n54_nv95_a_file_and_a_folder_have_bookmarks() {
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle_whole("src", Of::Directory);
+        bookmarks.toggle("src/a.ts", 0);
+        bookmarks.toggle_whole("src/a.ts", Of::File);
+        bookmarks.toggle("src/a.ts", 4);
+        let kinds = |bookmarks: &Bookmarks| -> Vec<(String, Of, u32)> {
+            let all = bookmarks.all();
+            all.map(|it| (it.path.clone(), it.of, it.line)).collect()
+        };
+        let at = |path: &str, of, line| (path.to_owned(), of, line);
+        assert_eq!(
+            kinds(&bookmarks),
+            [
+                at("src", Of::Directory, 0),
+                at("src/a.ts", Of::Line, 0),
+                at("src/a.ts", Of::File, 0),
+                at("src/a.ts", Of::Line, 4)
+            ]
+        );
+        let lines: Vec<u32> = bookmarks
+            .in_file("src/a.ts")
+            .iter()
+            .map(|it| it.line)
+            .collect();
+        assert_eq!(lines, [0, 4]);
+        assert_eq!(bookmarks.at("src/a.ts", 0).unwrap().of, Of::Line);
+        assert_eq!(bookmarks.whole("src/a.ts").unwrap().of, Of::File);
+        assert!(bookmarks.at("src", 0).is_none() && bookmarks.whole("b.ts").is_none());
+        bookmarks.learn("src/a.ts", |_| "text");
+        assert_eq!(bookmarks.whole("src/a.ts").unwrap().text, None);
+        assert_eq!(bookmarks.unread().len(), 0, "nobody reads a file for them");
+        // The first line goes with its bookmark, the file stays marked.
+        bookmarks.edited("src/a.ts", &[edit((0, 0), (1, 0), "")]);
+        assert_eq!(
+            kinds(&bookmarks),
+            [
+                at("src", Of::Directory, 0),
+                at("src/a.ts", Of::File, 0),
+                at("src/a.ts", Of::Line, 3)
+            ]
+        );
+        bookmarks.renamed(|path| path.strip_prefix("src").map(|rest| format!("lib{rest}")));
+        bookmarks.sort();
+        assert_eq!(
+            kinds(&bookmarks),
+            [
+                at("lib", Of::Directory, 0),
+                at("lib/a.ts", Of::File, 0),
+                at("lib/a.ts", Of::Line, 3)
+            ]
+        );
+        let list = bookmarks.lists()[0].id;
+        bookmarks.remove_file(list, "lib/a.ts");
+        assert!(bookmarks.whole("lib/a.ts").is_some(), "only its lines go");
+        bookmarks.toggle_whole("lib/a.ts", Of::File);
+        bookmarks.deleted(|path| path == "lib");
+        assert_eq!(kinds(&bookmarks), []);
+    }
+
+    /// N54, NV-95: what was marked before the bookmarks of the last run came stays, once.
+    #[test]
+    fn n54_nv95_the_bookmarks_of_files_come_back() {
+        let mut kept = Bookmarks::default();
+        kept.toggle_whole("a.ts", Of::File);
+        kept.toggle("a.ts", 0);
+        let mut bookmarks = Bookmarks::default();
+        for path in ["a.ts", "b.ts"] {
+            bookmarks.toggle_whole(path, Of::File);
+        }
+        bookmarks.toggle("b.ts", 0);
+        assert!(bookmarks.put_back(kept));
+        let all: Vec<_> = bookmarks
+            .all()
+            .map(|it| (it.path.as_str(), it.of))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                ("a.ts", Of::File),
+                ("a.ts", Of::Line),
+                ("b.ts", Of::File),
+                ("b.ts", Of::Line)
+            ]
+        );
+    }
+
+    /// N54, NV-95: the open tabs are a list of files; there are never more bookmarks than there may be.
+    #[test]
+    fn n54_nv95_a_list_of_files() {
+        let mut bookmarks = Bookmarks::default();
+        bookmarks.toggle("a.ts", 1);
+        bookmarks.add_files("  ", &["a.ts".into()]);
+        assert_eq!(bookmarks.lists().len(), 1, "a list has a name");
+        bookmarks.add_files("Review", &["a.ts".into(), "b.ts".into()]);
+        let list = &bookmarks.lists()[1];
+        assert_eq!(list.name, "Review");
+        let files: Vec<_> = list.bookmarks.iter().map(|it| (&*it.path, it.of)).collect();
+        assert_eq!(files, [("a.ts", Of::File), ("b.ts", Of::File)]);
+        assert_ne!(list.bookmarks[0].id, list.bookmarks[1].id);
+        let many: Vec<String> = (0..LIMIT).map(|at| format!("{at}.ts")).collect();
+        bookmarks.add_files("Many", &many);
+        assert_eq!(bookmarks.all().count(), LIMIT);
+        assert_eq!(bookmarks.lists()[2].bookmarks.len(), LIMIT - 3);
+    }
+
+    /// N54, NV-96: the files of another branch come before its name does: the bookmarks of the old branch are the ones
+    /// from before that, without what the person did not touch. After a while a file from the disk is only that.
+    #[test]
+    fn n54_nv96_the_lines_before_the_switch() {
+        let mut bookmarks = Bookmarks::default();
+        for line in [2, 5] {
+            bookmarks.toggle("a.ts", line);
+        }
+        bookmarks.toggle("b.ts", 1);
+        let start = Instant::now();
+        bookmarks.from_the_disk("a.ts", start);
+        bookmarks.edited("a.ts", &[edit((1, 0), (3, 0), "")]);
+        assert_eq!(places(&bookmarks), [("a.ts", 3, None), ("b.ts", 1, None)]);
+        // The same file comes once more: the first time counts.
+        bookmarks.from_the_disk("a.ts", start + SWITCHING / 2);
+        bookmarks.edited("a.ts", &[edit((0, 0), (0, 0), "\n")]);
+        let before = bookmarks.before_the_switch(start + SWITCHING);
+        let mut lines = places(&before);
+        lines.sort_unstable();
+        assert_eq!(
+            lines,
+            [("a.ts", 2, None), ("a.ts", 5, None), ("b.ts", 1, None)]
+        );
+        assert_eq!(places(&bookmarks), [("a.ts", 4, None), ("b.ts", 1, None)]);
+
+        let late = start + SWITCHING + Duration::from_secs(1);
+        assert_eq!(
+            places(&bookmarks.before_the_switch(late)),
+            places(&bookmarks)
+        );
+        // Another file later: what was remembered long ago is not of this switch.
+        bookmarks.from_the_disk("b.ts", late);
+        bookmarks.edited("b.ts", &[edit((0, 0), (0, 0), "\n")]);
+        let before = bookmarks.before_the_switch(late);
+        assert_eq!(places(&before), [("a.ts", 4, None), ("b.ts", 1, None)]);
+        bookmarks.is_switched();
+        let before = bookmarks.before_the_switch(late);
+        assert_eq!(places(&before), [("a.ts", 4, None), ("b.ts", 2, None)]);
     }
 }

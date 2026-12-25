@@ -21,7 +21,10 @@ use webcyclone_core::{
 };
 
 use super::patterns::{Patterns, Sign};
-use crate::editor::{code_view::todo::todos_of, structure::Structure};
+use crate::{
+    editor::{code_view::todo::todos_of, structure::Structure},
+    scopes::{self, Scopes},
+};
 
 /// A note in a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +90,8 @@ pub enum Scope {
     Changed,
     /// The directory of the document in front, with what is below it.
     Directory,
+    /// A scope of the person or of the project ([`crate::scopes`]): [`Shown::named`] says which; not in [`Scope::ALL`].
+    Named,
 }
 
 impl Scope {
@@ -98,6 +103,7 @@ impl Scope {
             Self::Viewed => "viewed",
             Self::Changed => "changed",
             Self::Directory => "directory",
+            Self::Named => "named",
         }
     }
 
@@ -111,6 +117,7 @@ impl Scope {
             Self::Viewed => t!("editor.todo.scopes.viewed"),
             Self::Changed => t!("editor.todo.scopes.changed"),
             Self::Directory => t!("editor.todo.scopes.directory"),
+            Self::Named => t!("editor.todo.tabs.scope"),
         };
         name.into_owned()
     }
@@ -121,11 +128,20 @@ impl Scope {
 pub struct Shown {
     pub tab: Tab,
     pub scope: Scope,
+    /// The name of the scope, for [`Scope::Named`].
+    pub named: Option<String>,
     /// The filter by its name, or a pattern as it is written.
     pub filter: Option<String>,
     pub by_folder: bool,
     /// The editors show the note that is selected.
     pub scrolls: bool,
+}
+
+impl Shown {
+    pub fn scope_name(&self) -> String {
+        let named = self.named.clone().filter(|_| self.scope == Scope::Named);
+        named.unwrap_or_else(|| self.scope.name())
+    }
 }
 
 /// What is to be looked at in the files.
@@ -161,6 +177,7 @@ pub struct Notes {
     /// The row the person selected last, for Autoscroll to Source.
     pub selected: Option<String>,
     pub patterns: Arc<Patterns>,
+    pub scopes: Scopes,
     pub shown: Shown,
 }
 
@@ -285,6 +302,8 @@ impl Notes {
     /// The files whose notes are shown, in the order of the tree.
     pub fn found(&self, statuses: &Statuses) -> Vec<Found<'_>> {
         let directory = self.front().map(folder_of);
+        let named = self.shown.named.as_deref();
+        let named = named.and_then(|name| scopes::find(&self.scopes, name));
         let is_shown = |path: &str| match (self.shown.tab, self.shown.scope) {
             (Tab::Project | Tab::File, _) => true,
             (Tab::Changes, _) => !matches!(
@@ -295,6 +314,7 @@ impl Notes {
                 let below = path.strip_prefix(directory);
                 directory.is_empty() || below.is_some_and(|rest| rest.starts_with('/'))
             }),
+            (Tab::Scope, Scope::Named) => named.is_some_and(|scope| scope.has(path)),
             (Tab::Scope, _) => self.listed.iter().any(|listed| listed == path),
         };
         let paths: Vec<&str> = match self.shown.tab {
@@ -403,7 +423,7 @@ impl Notes {
             (count, 1) => t!("editor.todo.found_in_one", count = count),
             (count, files) => t!("editor.todo.found", count = count, files = files),
         };
-        let scope = (self.shown.tab == Tab::Scope).then(|| self.shown.scope.name());
+        let scope = (self.shown.tab == Tab::Scope).then(|| self.shown.scope_name());
         let is_cut = self.is_cut && self.shown.tab != Tab::File;
         let cut = is_cut.then(|| t!("editor.todo.cut").into_owned());
         let details = [scope, self.shown.filter.clone(), cut];

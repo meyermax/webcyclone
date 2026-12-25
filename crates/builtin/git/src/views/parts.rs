@@ -4,11 +4,11 @@
 use std::rc::Rc;
 
 use rune::{Color, El, TextStyle, TxHandler, el, row, text};
-use webcyclone_plugin_api::{icons::Icon, texts::Message};
+use webcyclone_plugin_api::{icons::Icon, texts::Message, themes::ColorRole};
 use webcyclone_view_api::{Glyph, Look, Texts, ViewHost};
 
 use super::with;
-use crate::commit::Check;
+use crate::{commit::Check, log::ChangeKind};
 
 /// The size of the pictures of a bar, and of its small text.
 pub(super) const PICTURE: f32 = 16.;
@@ -248,6 +248,17 @@ pub(super) fn small(words: impl Into<String>, color: Color) -> El {
     text(words.into())
         .font(TextStyle::new(SMALL_TEXT, 400.))
         .color(color)
+}
+
+/// The color of a file by what a commit did to it, and the key of the words that a reader of the screen hears.
+pub(super) fn of_change(kind: ChangeKind) -> (ColorRole, &'static str) {
+    match kind {
+        ChangeKind::Added => (ColorRole::VcsAdded, "log.change.added"),
+        ChangeKind::Modified => (ColorRole::VcsModified, "log.change.modified"),
+        ChangeKind::Deleted => (ColorRole::VcsDeleted, "log.change.deleted"),
+        ChangeKind::Renamed => (ColorRole::VcsRenamed, "log.change.renamed"),
+        ChangeKind::Copied => (ColorRole::VcsAdded, "log.change.copied"),
+    }
 }
 
 /// The box of a flag of three states, `side` points square, dim when it cannot be changed. The one who draws it gives it

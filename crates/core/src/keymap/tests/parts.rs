@@ -13,7 +13,7 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 16] = [
+pub(super) const PARTS: [Part; 20] = [
     COMPLETION,
     FIND,
     CARETS,
@@ -28,8 +28,12 @@ pub(super) const PARTS: [Part; 16] = [
     SOURCE,
     RECENT,
     SCHEMES,
+    SCRATCHES,
+    LOCAL_HISTORY,
     TOOL_WINDOWS,
     ROWS,
+    MOUSE,
+    WAY,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -37,7 +41,7 @@ pub(super) const PARTS: [Part; 16] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 13] = [
+pub(super) const CLASHES: [Clashes; 14] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -51,7 +55,32 @@ pub(super) const CLASHES: [Clashes; 13] = [
     PROBLEMS_CLASHES,
     SOURCE_CLASHES,
     RECENT_CLASHES,
+    LOCAL_HISTORY_CLASHES,
 ];
+
+/// What the mouse does (U46, docs/decisions/0191).
+const MOUSE: Part = Part {
+    commands: &[],
+    macos: &[
+        "cmd-click editor.go-to-declaration",
+        "alt-cmd-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+    windows_linux: &[
+        "ctrl-click editor.go-to-declaration",
+        "ctrl-alt-click editor.go-to-implementation",
+        "button4 navigation.back",
+        "button5 navigation.forward",
+    ],
+};
+
+/// The navigation bar (U38, docs/decisions/0191).
+const WAY: Part = Part {
+    commands: &["ui.navigation-bar"],
+    macos: &["cmd-up ui.navigation-bar"],
+    windows_linux: &["alt-home ui.navigation-bar"],
+};
 
 /// The trees and the lists of the tool windows (U6, U9, U35, docs/decisions/0189).
 const ROWS: Part = Part {
@@ -93,6 +122,26 @@ const SCHEMES: Part = Part {
         "alt-shift-0 ui.zoom-reset",
     ],
 };
+
+/// The scratch files (U47, docs/decisions/0193).
+const SCRATCHES: Part = Part {
+    commands: &["scratches.new"],
+    macos: &["cmd-shift-n scratches.new"],
+    windows_linux: &["ctrl-alt-shift-insert scratches.new"],
+};
+
+/// The local history (U18, docs/decisions/0193).
+const LOCAL_HISTORY: Part = Part {
+    commands: &["local-history.show-project"],
+    macos: &["alt-shift-c local-history.show-project"],
+    windows_linux: &["alt-shift-c local-history.show-project"],
+};
+
+/// The local history.
+const LOCAL_HISTORY_CLASHES: Clashes = &[
+    // Show Project History (U18, docs/decisions/0193).
+    (Platform::Macos, "alt-shift-c Typing"),
+];
 
 /// The tool windows (U3, docs/decisions/0188).
 const TOOL_WINDOWS: Part = Part {
@@ -366,9 +415,11 @@ const CODE_VIEW: Part = Part {
         "editor.call-hierarchy",
         "editor.decrease-font-size",
         "editor.go-to-related-symbol",
+        "editor.go-to-source-definition",
         "editor.hierarchy-jump-to-source",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
+        "editor.method-hierarchy",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
         "editor.quick-definition",
@@ -382,8 +433,10 @@ const CODE_VIEW: Part = Part {
         "cmd-y editor.quick-definition-of-file",
         "ctrl-alt-h editor.call-hierarchy",
         "ctrl-h editor.type-hierarchy",
+        "cmd-shift-h editor.method-hierarchy",
         "f4 editor.hierarchy-jump-to-source",
         "ctrl-cmd-up editor.go-to-related-symbol",
+        "f4 editor.go-to-source-definition",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
@@ -395,8 +448,10 @@ const CODE_VIEW: Part = Part {
         "ctrl-shift-i editor.quick-definition-of-file",
         "ctrl-alt-h editor.call-hierarchy",
         "ctrl-h editor.type-hierarchy",
+        "ctrl-shift-h editor.method-hierarchy",
         "f4 editor.hierarchy-jump-to-source",
         "ctrl-alt-home editor.go-to-related-symbol",
+        "f4 editor.go-to-source-definition",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",

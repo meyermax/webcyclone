@@ -486,7 +486,8 @@ fn ag5_a_plugin_does_not_ask_for_a_command_that_only_a_person_runs() {
     // A tool of the person too: it has any name (R32, docs/decisions/0202).
     let tool = "external-tools.run-anything";
     for command_of_a_person in crate::permissions::PERSON_ONLY_COMMANDS
-        .into_iter()
+        .iter()
+        .copied()
         .chain([tool])
     {
         let registry = Registry::new();

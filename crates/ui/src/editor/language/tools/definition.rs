@@ -1,6 +1,8 @@
 //! What Quick Definition asks (N4, NV-21, NV-22, docs/decisions/0186): where the name at the caret is declared, and what
 //! implements it. The declaration is shown as soon as it is known, the implementations come after it.
 
+pub(in crate::editor) mod of_row;
+
 use std::ops::Range as Offsets;
 
 use webcyclone_core::api::languages::{Location, Target};
@@ -16,6 +18,8 @@ pub(in crate::editor) struct Definitions {
     pub range: Offsets<usize>,
     pub name: String,
     pub places: Vec<Location>,
+    /// The row of the list of completion they are of; `None`: of the name at the caret.
+    pub row: Option<usize>,
     /// The first answer opens the popup, a later one adds to the one that is open.
     pub is_first: bool,
     pub is_last: bool,
@@ -58,6 +62,7 @@ pub(in crate::editor) fn ask_definition(editor: &mut Editor, target: Target) {
                 range,
                 name: asked.name,
                 places: once(places),
+                row: None,
                 is_first: true,
                 is_last: implemented.is_none(),
             },

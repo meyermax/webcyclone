@@ -1594,6 +1594,11 @@ pub(super) fn refused_bindings(
                 meets && both.is_none_or(|both| can_hold(&both))
             });
         let problem = match taken {
+            // `keymap.wit` promises a plugin keys only.
+            _ if keys.is_of_the_mouse() => Some(format!(
+                "`{}` is of the mouse, whose clicks and buttons only a person binds",
+                binding.keys
+            )),
             Some((_, _, command)) => Some(format!(
                 "`{}` is taken on {here} by `{command}` of WebCyclone where the binding works too",
                 binding.keys

@@ -167,8 +167,11 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
                     palette.live.is_some() && sources.any(|it| private(it.plugin.as_str()));
                 card = card.child(rows(s, palette, &title, most, is_private, look));
             }
+            let hint = (palette.kind == Kind::FindAction && !palette.rows.is_empty())
+                .then(|| keys_hint(look));
             card.children(note.map(|note| said(note, look).role("status").px(16.).py(12.)))
                 .children(code)
+                .children(hint)
         }
     };
     if let Some(item) = &palette.above {
@@ -176,6 +179,18 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
         return Some(card.anchored(status_bar::item_key(item), Side::Top, Align::Start, 6.));
     }
     Some(surface::over(LAYER_ID, look, card))
+}
+
+/// The line under the list of Find Action: what gives the highlighted action its keys (UI-131).
+fn keys_hint(look: &Look) -> El {
+    let keys = webcyclone_core::Keys::parse("alt-enter").map(|keys| super::keys::label(&keys));
+    let says = rust_i18n::t!("find_action.assign_keys", keys = keys.unwrap_or_default());
+    text(says.into_owned())
+        .key("find-action-keys-hint")
+        .font(SMALL)
+        .color(look.muted())
+        .px(16.)
+        .py(8.)
 }
 
 /// The title of what a plugin asks.
@@ -405,8 +420,11 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     let on = palette.selected == Some(index);
     let decor = &found.decor;
     let stands_out = found.available && !decor.faint && !decor.struck;
+    let signs = decor.signs.as_ref();
     let color = match stands_out {
-        true => look.popup_text(),
+        true => signs
+            .and_then(|signs| signs.color(look))
+            .unwrap_or_else(|| look.popup_text()),
         false => look.muted(),
     };
     // Only what a source of search found shows what of it matches: the lists of commands and of files do not.
@@ -451,6 +469,10 @@ fn row_of(index: usize, found: &Row, palette: &Palette, look: &Look) -> El {
     } else if palette.kind == Kind::Everywhere(Tab::All) {
         // The names of the actions are under the ones of the files.
         line = line.child(el().w(ICON));
+    }
+    if let Some(signs) = signs {
+        line = signs.told(line);
+        line = line.children(signs.lock(look, format!("palette-row-{index}-lock")));
     }
     let mut name = rich(found.label.as_str(), spans)
         .key(format!("palette-row-{index}-name"))

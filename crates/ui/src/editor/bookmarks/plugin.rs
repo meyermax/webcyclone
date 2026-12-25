@@ -19,6 +19,7 @@ use webcyclone_core::api::{
     pick_list_handler::PickListHandler,
     pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
+    settings::Setting,
     text::{Position, Range},
     texts::Label,
     tool_window_handler::ToolWindowHandler,
@@ -30,9 +31,15 @@ use webcyclone_core::api::{
 };
 use webcyclone_view_api::MainThreadCommands;
 
-use super::model::{Bookmark, Bookmarks, List};
+use super::{
+    branches::BY_BRANCH,
+    model::{Bookmark, Bookmarks, List, Of},
+};
 use crate::{
-    editor::{language::windows::open_arguments, plugin::OPEN_FILE},
+    editor::{
+        language::windows::open_arguments,
+        plugin::{OPEN_FILE, PATH},
+    },
     key_contexts,
 };
 
@@ -53,6 +60,10 @@ pub const EDIT_DESCRIPTION: &str = "bookmarks.edit-description";
 pub const TOGGLE_DIGIT: &str = "bookmarks.toggle-";
 pub const GO_TO_DIGIT: &str = "bookmarks.go-to-";
 
+/// The file or the folder of a row of the window Project, and the files of the open tabs in a list of their own (NV-95).
+pub const TOGGLE_ROW: &str = "bookmarks.toggle-row";
+pub const OPEN_TABS: &str = "bookmarks.open-tabs";
+
 /// The commands of the tool window.
 pub const DELETE: &str = "bookmarks.delete";
 pub const NEW_LIST: &str = "bookmarks.new-list";
@@ -67,12 +78,14 @@ pub const GROUP_BY_FILE: &str = "bookmarks.group-by-file";
 pub const DESCRIBE_AS: &str = "bookmarks.describe-as";
 pub const ADD_LIST_AS: &str = "bookmarks.add-list-as";
 pub const RENAME_LIST_AS: &str = "bookmarks.rename-list-as";
+pub const OPEN_TABS_AS: &str = "bookmarks.open-tabs-as";
 pub const DELETE_LIST: &str = "bookmarks.delete-list";
 pub const MOVE_TO_LIST: &str = "bookmarks.move-to-list";
 /// The fields, the question and the list of the lists.
 pub const DESCRIPTION: &str = "bookmarks.description";
 pub const NAME_OF_NEW: &str = "bookmarks.name-of-new";
 pub const NEW_NAME: &str = "bookmarks.new-name";
+pub const NAME_OF_TABS: &str = "bookmarks.name-of-tabs";
 pub const ASK_TO_DELETE: &str = "bookmarks.ask-to-delete";
 pub const LISTS: &str = "bookmarks.lists";
 
@@ -85,6 +98,15 @@ pub const TO: &str = "to";
 /// the focus is in one place (docs/decisions/0140).
 const IN_WINDOW: &str = "tool-window == bookmarks.window";
 const KEYS: &str = "tool-window == bookmarks.window && !editor && !terminal && !view";
+
+/// The window Project of the plugin `project-tree`: where its rows are a file or a folder, and where the keys of its rows
+/// work, as that plugin says it.
+pub const PROJECT_WINDOW: &str = "project-tree.project";
+const ON_A_ROW: &str = "tool-window == project-tree.project && !several-elements && (project-element == file || project-element == directory)";
+const KEYS_OF_ROWS: &str =
+    "tool-window == project-tree.project && !editor && !terminal && !view && !find-in-files";
+/// Shows a folder in that window.
+const SELECT_IN_PROJECT: &str = "project-tree.select-path";
 
 /// The commands that the window does, with the keys of their titles.
 const HERE: [(&str, &str); 4] = [
@@ -154,7 +176,7 @@ const OF_THE_WINDOW: [(&str, &str); 8] = [
 const GROUPS: [(i32, &[&str]); 4] = [
     (10, &[EDIT_DESCRIPTION, DELETE]),
     (20, &[MOVE_TO, MOVE_UP, MOVE_DOWN]),
-    (30, &[NEW_LIST, MAKE_DEFAULT]),
+    (30, &[NEW_LIST, OPEN_TABS, MAKE_DEFAULT]),
     (40, &[SORT, GROUP_BY_FILE]),
 ];
 
@@ -265,6 +287,30 @@ fn contributions() -> Vec<Contribution> {
         ),
         command(SHOW, "editor.bookmarks.commands.show", None, &[]),
         command(
+            TOGGLE_ROW,
+            "editor.bookmarks.commands.toggle",
+            Some(ON_A_ROW),
+            &[(ELEMENT, false)],
+        ),
+        // Its group comes after the ones of the window Project and of git (crates/builtin/project_tree/src/menu.rs).
+        MenuItem {
+            command: TOGGLE_ROW.into(),
+            menu: Menu::ToolWindow(PROJECT_WINDOW.into()),
+            group: 80,
+            order: 0,
+        }
+        .into(),
+        command(OPEN_TABS, "editor.bookmarks.commands.open_tabs", None, &[]),
+        Setting {
+            key: BY_BRANCH.into(),
+            kind: ValueKind::Boolean,
+            default: false.into(),
+            description_key: "editor.bookmarks.by_branch".into(),
+            choices: Vec::new(),
+            program: false,
+        }
+        .into(),
+        command(
             EDIT_DESCRIPTION,
             "editor.bookmarks.commands.edit_description",
             Some(described.as_str()),
@@ -304,6 +350,12 @@ fn contributions() -> Vec<Contribution> {
             &[(TEXT, true)],
         ),
         command(
+            OPEN_TABS_AS,
+            "editor.bookmarks.commands.open_tabs",
+            None,
+            &[(TEXT, true)],
+        ),
+        command(
             DELETE_LIST,
             "editor.bookmarks.commands.delete",
             None,
@@ -318,6 +370,7 @@ fn contributions() -> Vec<Contribution> {
         prompt(DESCRIPTION, "editor.bookmarks.description", DESCRIBE_AS),
         prompt(NAME_OF_NEW, "editor.bookmarks.name_of_new", ADD_LIST_AS),
         prompt(NEW_NAME, "editor.bookmarks.new_name", RENAME_LIST_AS),
+        prompt(NAME_OF_TABS, "editor.bookmarks.name_of_tabs", OPEN_TABS_AS),
         Confirmation {
             id: ASK_TO_DELETE.into(),
             title_key: "editor.bookmarks.delete_list.title".into(),
@@ -374,6 +427,20 @@ fn contributions() -> Vec<Contribution> {
             );
         }
     }
+    for (keys, platforms) in [
+        ("f3", vec![Platform::Macos]),
+        ("f11", vec![Platform::Windows, Platform::Linux]),
+    ] {
+        all.push(
+            KeyBinding {
+                command: TOGGLE_ROW.into(),
+                keys: keys.into(),
+                platforms,
+                context: Some(KEYS_OF_ROWS.into()),
+            }
+            .into(),
+        );
+    }
     for (command, keys) in BINDINGS {
         // A binding added later is stronger: the first of the list last.
         for keys in keys.iter().rev() {
@@ -429,9 +496,24 @@ pub fn name_of(list: &List, project: &str) -> String {
     }
 }
 
-/// What a bookmark says: its sign, its description or what stands in its line, and where it is.
+/// The folder of a path, unless that is the project itself, and the name in it.
+fn parts_of(path: &str) -> (Option<&str>, &str) {
+    match path.rsplit_once('/') {
+        Some((directory, name)) => (Some(directory), name),
+        None => (None, path),
+    }
+}
+
+/// What a bookmark says: its sign, its description or what stands in its line, and where it is. A file and a folder say
+/// their names.
 fn said(bookmark: &Bookmark) -> (String, String) {
-    let name = bookmark.path.rsplit('/').next().unwrap_or_default();
+    let (directory, name) = parts_of(&bookmark.path);
+    if !bookmark.is_of_a_line() {
+        return match bookmark.description.as_str() {
+            "" => (name.to_owned(), directory.unwrap_or_default().to_owned()),
+            description => (description.to_owned(), bookmark.path.clone()),
+        };
+    }
     let place = format!("{name}:{}", bookmark.line + 1);
     let text = bookmark.text.as_deref().unwrap_or_default();
     let label = match (bookmark.description.as_str(), text) {
@@ -462,8 +544,12 @@ pub fn nodes(all: &Bookmarks, parent: Option<&Node>, project: &str) -> Vec<TreeN
     };
     let of_a_bookmark = |bookmark: &Bookmark| {
         let (label, place) = said(bookmark);
-        let icon = Icon::File(bookmark.path.clone());
-        node(Node::Bookmark(bookmark.id), label, Some(place), icon)
+        let place = Some(place).filter(|place| !place.is_empty());
+        TreeNode {
+            // The name has the color of the state of the file.
+            path: (bookmark.of == Of::File).then(|| bookmark.path.clone()),
+            ..node(Node::Bookmark(bookmark.id), label, place, icon_of(bookmark))
+        }
     };
     let in_list = |id: &u64| all.list(*id).map_or(&[][..], |list| &list.bookmarks[..]);
     match parent {
@@ -477,39 +563,62 @@ pub fn nodes(all: &Bookmarks, parent: Option<&Node>, project: &str) -> Vec<TreeN
             lists.collect()
         }
         Some(Node::List(id)) if all.is_by_file() => {
-            // The files in the order of their first bookmarks.
+            // The files in the order of their first bookmarks; a marked file or folder has a row of its own.
             let mut files: Vec<&str> = Vec::new();
+            let mut rows = Vec::new();
             for bookmark in in_list(id) {
-                if !files.contains(&bookmark.path.as_str()) {
-                    files.push(&bookmark.path);
+                let path = bookmark.path.as_str();
+                if !bookmark.is_of_a_line() {
+                    rows.push(of_a_bookmark(bookmark));
+                } else if !files.contains(&path) {
+                    files.push(path);
+                    let (directory, name) = parts_of(path);
+                    rows.push(TreeNode {
+                        path: Some(path.to_owned()),
+                        ..node(
+                            Node::File(*id, path.to_owned()),
+                            name.to_owned(),
+                            directory.map(str::to_owned),
+                            Icon::File(path.to_owned()),
+                        )
+                    });
                 }
             }
-            let files = files.into_iter().map(|path| {
-                let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-                let detail = (!directory.is_empty()).then(|| directory.to_owned());
-                let icon = Icon::File(path.to_owned());
-                TreeNode {
-                    path: Some(path.to_owned()),
-                    ..node(
-                        Node::File(*id, path.to_owned()),
-                        name.to_owned(),
-                        detail,
-                        icon,
-                    )
-                }
-            });
-            files.collect()
+            rows
         }
         Some(Node::List(id)) => in_list(id).iter().map(of_a_bookmark).collect(),
         Some(Node::File(id, path)) => {
-            let there = in_list(id).iter().filter(|bookmark| bookmark.path == *path);
+            let there = in_list(id).iter();
+            let there = there.filter(|it| it.is_of_a_line() && it.path == *path);
             there.map(of_a_bookmark).collect()
         }
         Some(Node::Bookmark(_)) => Vec::new(),
     }
 }
 
-/// The place of a bookmark, for the command that opens it.
+fn icon_of(bookmark: &Bookmark) -> Icon {
+    match bookmark.of {
+        Of::Line | Of::File => Icon::File(bookmark.path.clone()),
+        Of::Directory => Icon::Directory,
+    }
+}
+
+/// What goes to a bookmark: a line and a file are in the editors, where the caret of a file stays as it was; a folder is
+/// in the window Project.
+fn opening(bookmark: &Bookmark) -> CommandTarget {
+    let path = || vec![Argument::new(PATH, bookmark.path.as_str())];
+    let (command, arguments) = match bookmark.of {
+        Of::Line => (OPEN_FILE, open_arguments(&place_of(bookmark))),
+        Of::File => (OPEN_FILE, path()),
+        Of::Directory => (SELECT_IN_PROJECT, path()),
+    };
+    CommandTarget {
+        command: command.into(),
+        arguments,
+    }
+}
+
+/// The place of a bookmark.
 pub fn place_of(bookmark: &Bookmark) -> Location {
     Location {
         path: bookmark.path.clone(),
@@ -545,14 +654,14 @@ impl Handler {
             let (label, _) = said(bookmark);
             PickItem {
                 label: Label::Data(label),
-                detail: Some(format!("{}:{}", bookmark.path, bookmark.line + 1)),
-                icon: Some(Icon::File(bookmark.path.clone())),
+                detail: Some(match bookmark.is_of_a_line() {
+                    true => format!("{}:{}", bookmark.path, bookmark.line + 1),
+                    false => bookmark.path.clone(),
+                }),
+                icon: Some(icon_of(bookmark)),
                 group_key: None,
                 pinned: false,
-                command: CommandTarget {
-                    command: OPEN_FILE.into(),
-                    arguments: open_arguments(&place_of(bookmark)),
-                },
+                command: opening(bookmark),
             }
         });
         items.collect()
@@ -671,11 +780,11 @@ impl ToolWindowHandler for Handler {
                     Some(Node::Bookmark(id)) => bookmarks.get(id),
                     _ => None,
                 };
-                let place = found.map(place_of);
+                let target = found.map(opening);
                 drop(bookmarks);
                 let commands = &self.parts.host.commands;
-                place.map_or(Ok(()), |place| {
-                    commands.execute(OPEN_FILE.into(), open_arguments(&place))
+                target.map_or(Ok(()), |target| {
+                    commands.execute(target.command, target.arguments)
                 })
             }
             _ => Ok(()),
@@ -780,5 +889,60 @@ mod tests {
                 ("a.ts:3".to_owned(), Some("a.ts:3"))
             ]
         );
+    }
+
+    /// N54, NV-95: a file and a folder say their names and where they are; by files they have rows of their own beside the
+    /// file whose lines are marked. Enter opens a file where its caret was, and shows a folder in the window Project.
+    #[test]
+    fn n54_nv95_the_rows_of_files_and_folders() {
+        let mut all = Bookmarks::default();
+        all.toggle_whole("src/lib", Of::Directory);
+        all.toggle("src/a.ts", 5);
+        all.toggle_whole("src/a.ts", Of::File);
+        all.toggle_whole("b.ts", Of::File);
+        let described = all.whole("b.ts").unwrap().id;
+        all.describe(described, "the start");
+        let list = Node::List(all.lists()[0].id);
+        let rows = nodes(&all, Some(&list), "shop");
+        let row = |label: &str, detail| (label.to_owned(), Some(detail));
+        assert_eq!(
+            labels(&rows),
+            [
+                row("lib", "src"),
+                row("a.ts:6", "a.ts:6"),
+                row("a.ts", "src"),
+                row("the start", "b.ts")
+            ]
+        );
+        assert_eq!(rows[0].icon, Some(Icon::Directory));
+        assert_eq!(rows[2].icon, Some(Icon::File("src/a.ts".into())));
+        let paths: Vec<_> = rows.iter().map(|row| row.path.as_deref()).collect();
+        assert_eq!(paths, [None, None, Some("src/a.ts"), Some("b.ts")]);
+        all.group_by_file();
+        let rows = nodes(&all, Some(&list), "shop");
+        assert_eq!(
+            labels(&rows),
+            [
+                row("lib", "src"),
+                row("a.ts", "src"),
+                row("a.ts", "src"),
+                row("the start", "b.ts")
+            ]
+        );
+        let is_expandable: Vec<bool> = rows.iter().map(|row| row.expandable).collect();
+        assert_eq!(is_expandable, [false, true, false, false]);
+        let of_the_file = nodes(&all, Node::of(&rows[1].id).as_ref(), "shop");
+        assert_eq!(labels(&of_the_file), [row("a.ts:6", "a.ts:6")]);
+
+        let target = |path: &str| {
+            let target = opening(all.whole(path).unwrap());
+            let names = target.arguments.iter().map(|it| it.name.clone());
+            (target.command.clone(), names.collect::<Vec<_>>())
+        };
+        assert_eq!(target("b.ts"), (OPEN_FILE.into(), vec![PATH.into()]));
+        let folder = (SELECT_IN_PROJECT.into(), vec![PATH.into()]);
+        assert_eq!(target("src/lib"), folder);
+        let line = opening(all.at("src/a.ts", 5).unwrap());
+        assert!(line.arguments.len() > 1, "{line:?}");
     }
 }

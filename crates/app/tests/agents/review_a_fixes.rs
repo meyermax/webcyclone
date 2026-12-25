@@ -840,7 +840,7 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent() {
 
 /// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
 /// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
-const NOT_PROGRAMS: [(&str, &str); 22] = [
+const NOT_PROGRAMS: &[(&str, &str)] = &[
     (
         "editor.color-scheme",
         "the name of a scheme of colors (U43)",
@@ -881,6 +881,10 @@ const NOT_PROGRAMS: [(&str, &str); 22] = [
         "the modules nothing is imported from by itself (N25)",
     ),
     (
+        "local-history.exclude",
+        "the masks of the files without a history (U18)",
+    ),
+    (
         "project-tree.nesting-rules",
         "the ends of the names of the files that stand under another one (U31)",
     ),
@@ -911,6 +915,10 @@ const NOT_PROGRAMS: [(&str, &str); 22] = [
         "the kinds of notifications that have no card (U40)",
     ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
+    (
+        "git.protected-branches",
+        "patterns of the names of branches (G25)",
+    ),
 ];
 
 /// AG-5, SEC-1 (review A, findings 2, 3 and O1, docs/decisions/0102), the guard of the class: a setting whose value is

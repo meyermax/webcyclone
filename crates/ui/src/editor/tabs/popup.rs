@@ -93,6 +93,13 @@ impl<T: Copy> Popup<T> {
         self.highlighted
     }
 
+    /// Highlights a line that can be chosen.
+    pub fn highlight(&mut self, line: usize) {
+        if self.choices().contains(&line) {
+            self.highlighted = Some(line);
+        }
+    }
+
     pub fn typed(&self) -> &str {
         self.typed.as_deref().unwrap_or_default()
     }

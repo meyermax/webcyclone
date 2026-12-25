@@ -1,8 +1,10 @@
 //! The window without a project (UI-8, docs/decisions/0038): what the program shows when it starts without a directory and
-//! when the last project closes. Two actions, Open Project… and Recent Projects, with their keys beside them, on the
-//! ground of the editors, as in `main`. The messages of the start and of an opening that did not work are its cards.
+//! when the last project closes. At its left there is Open Project… with its keys; at its right the recent projects with
+//! their paths, one click away, and a field that looks for one (U21, docs/decisions/0191): the list of the button of a
+//! project (`crate::switcher`), as a part of this window. The messages of the start and of an opening that did not work
+//! are its cards.
 
-use rune::{El, TextStyle, Tx, TxHandler, col, row, text};
+use rune::{El, TextStyle, Tx, TxHandler, col, el, row, text};
 use rust_i18n::t;
 use webcyclone_core::ContextKeys;
 
@@ -11,26 +13,29 @@ use crate::{
     dialog::button,
     palettes::keys,
     surface::{self, Face},
+    switcher,
     window::State,
 };
 
 /// The content of the window: its label says that no project is open.
 pub const WELCOME_ID: &str = "welcome";
-/// The buttons of its two actions.
+/// The button of its action.
 pub const WELCOME_OPEN_ID: &str = "welcome-open-project";
-pub const WELCOME_RECENT_ID: &str = "welcome-recent-projects";
 
 /// The size of the window.
-pub const SIZE: (f32, f32) = (760., 480.);
+pub const SIZE: (f32, f32) = (860., 540.);
 
-/// Where the content begins: at the left, so that the cards of the messages at the right do not cover the buttons
-/// (docs/decisions/0044).
-const LEFT: f32 = 64.;
+/// Where the action begins and how wide its part is: at the left, so that the cards of the messages at the right do not
+/// cover it (docs/decisions/0044).
+const LEFT: f32 = 40.;
+const WIDTH: f32 = 320.;
 
 pub(super) fn view(s: &State) -> El {
     let look = &s.look;
     let title = t!("welcome.title").into_owned();
-    col()
+    let list = switcher::of_the_window(s).map(|list| list.grow(1.).min_w(0.).h_full());
+    let line = el().w(1.).h_full().fill(look.border());
+    row()
         .key(WELCOME_ID)
         .role("group")
         .label(title.clone())
@@ -38,6 +43,15 @@ pub(super) fn view(s: &State) -> El {
         .min_h(0.)
         .w_full()
         .fill(look.editor_card())
+        .child(actions(s, title))
+        .children(list.into_iter().flat_map(|list| [line.clone(), list]))
+}
+
+fn actions(s: &State, title: String) -> El {
+    let look = &s.look;
+    col()
+        .w(WIDTH)
+        .h_full()
         .justify_center()
         .pl(LEFT)
         .gap(24.)
@@ -57,35 +71,19 @@ pub(super) fn view(s: &State) -> El {
                         .a11y_hidden(),
                 ),
         )
-        .child(
-            col()
-                .gap(12.)
-                .child(action(
-                    s,
-                    WELCOME_OPEN_ID,
-                    plugin::OPEN_PROJECT,
-                    t!("commands.open_project").into_owned(),
-                    true,
-                ))
-                .child(action(
-                    s,
-                    WELCOME_RECENT_ID,
-                    plugin::RECENT_PROJECTS,
-                    t!("commands.recent_projects").into_owned(),
-                    false,
-                )),
-        )
+        .child(open(s))
 }
 
-/// A button of a command with its keys beside it.
-fn action(s: &State, key: &str, command: &'static str, label: String, is_main: bool) -> El {
+/// Open Project… with its keys beside it.
+fn open(s: &State) -> El {
+    let command = plugin::OPEN_PROJECT;
     let keymap = s.projects.process().map(|process| process.keymap.keymap());
     let shortcut = keymap.and_then(|keymap| keymap.shortcuts(command).first().map(keys::label));
     let mut line = row().center_y().gap(12.).child(button(
         &s.look,
-        key,
-        label,
-        is_main,
+        WELCOME_OPEN_ID,
+        t!("commands.open_project").into_owned(),
+        true,
         move |s: &mut State, tx: &mut Tx| {
             here::run_bound(s, command, &ContextKeys::default(), tx);
         },

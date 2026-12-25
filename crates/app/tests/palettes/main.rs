@@ -262,7 +262,7 @@ fn ru6_nav6_the_list_follows_the_last_key_within_100_ms() {
 }
 
 /// UI-1 (`main`: `ui1_gpui_reads_the_default_keymaps_as_the_core_does`): every binding of the default keymap and of the
-/// built-in plugins in force is a chord Rune matches, or a double tap.
+/// built-in plugins in force is a chord Rune matches, a double tap or what the mouse does.
 #[test]
 fn ru6_ui1_rune_reads_every_binding_of_the_built_in_plugins() {
     let project = project();
@@ -281,6 +281,10 @@ fn ru6_ui1_rune_reads_every_binding_of_the_built_in_plugins() {
             continue;
         }
         for keystroke in binding.keys.keystrokes() {
+            // The window hears the mouse itself.
+            if keystroke.is_of_the_mouse() {
+                continue;
+            }
             assert!(
                 palettes::keys::chord(keystroke).is_some(),
                 "{} of {}",

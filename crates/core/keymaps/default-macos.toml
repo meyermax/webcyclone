@@ -350,7 +350,7 @@ keys = "ctrl-m"
 command = "navigation.recent-files"
 keys = "cmd-e"
 
-# OpenIDEA, navigate.back (see NOTICE); the mouse buttons and gestures of the source are left out.
+# OpenIDEA, navigate.back (see NOTICE); the gestures of the source are left out, its mouse buttons are at the end of this file.
 [[bindings]]
 command = "navigation.back"
 keys = "cmd-["
@@ -847,6 +847,11 @@ keys = "ctrl-h"
 context = "editor"
 
 [[bindings]]
+command = "editor.method-hierarchy"
+keys = "cmd-shift-h"
+context = "editor"
+
+[[bindings]]
 command = "editor.hierarchy-jump-to-source"
 keys = "f4"
 context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !find-in-files"
@@ -854,6 +859,11 @@ context = "tool-window == editor.hierarchy && !editor && !terminal && !view && !
 [[bindings]]
 command = "editor.go-to-related-symbol"
 keys = "ctrl-cmd-up"
+context = "editor"
+
+[[bindings]]
+command = "editor.go-to-source-definition"
+keys = "f4"
 context = "editor"
 
 # The keys of the reference (E16, docs/decisions/0180); the source has none for these commands.
@@ -1248,6 +1258,20 @@ keys = "ctrl-alt--"
 command = "ui.zoom-reset"
 keys = "ctrl-alt-0"
 
+# --- The scratch files (docs/decisions/0193).
+
+# OpenIDEA, NewScratchFile (see NOTICE).
+[[bindings]]
+command = "scratches.new"
+keys = "cmd-shift-n"
+
+# --- The local history (docs/decisions/0193).
+
+# OpenIDEA, RecentChanges (see NOTICE).
+[[bindings]]
+command = "local-history.show-project"
+keys = "alt-shift-c"
+
 # --- The tool windows (docs/decisions/0188).
 
 # OpenIDEA, MaximizeToolWindow (see NOTICE).
@@ -1279,3 +1303,35 @@ context = "tool-window == project-tree.project"
 command = "editor.speed-search"
 keys = "cmd-f"
 context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"
+
+# --- The mouse (docs/decisions/0191): a click with modifiers in a text of the editor, and the buttons at the side.
+
+# OpenIDEA, navigate.declaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "cmd-click"
+context = "editor"
+
+# OpenIDEA, navigate.implementation (see NOTICE).
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "alt-cmd-click"
+context = "editor"
+
+# OpenIDEA, navigate.back (see NOTICE).
+[[bindings]]
+command = "navigation.back"
+keys = "button4"
+
+# OpenIDEA, navigate.forward (see NOTICE).
+[[bindings]]
+command = "navigation.forward"
+keys = "button5"
+
+# --- The navigation bar (docs/decisions/0191): not in a field, where the keys move the caret.
+
+# OpenIDEA, ShowNavBar (see NOTICE).
+[[bindings]]
+command = "ui.navigation-bar"
+keys = "cmd-up"
+context = "main-window && !find-in-file && !find-in-files && !code-preview && !terminal"

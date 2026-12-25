@@ -450,6 +450,23 @@ mod tests {
         args.iter().map(OsString::from).collect()
     }
 
+    /// U20: the application of a binary, which `open` starts; a binary that is elsewhere has none.
+    #[test]
+    fn u20_ui177_the_application_of_a_binary() {
+        let of = |binary: &str| bundle_of(Path::new(binary)).map(Path::to_owned);
+        let app = Path::new("/Applications/WebCyclone.app");
+        let binary = "/Applications/WebCyclone.app/Contents/MacOS/webcyclone";
+        assert_eq!(of(binary).as_deref(), Some(app));
+        for elsewhere in [
+            "/Applications/WebCyclone.app/Contents/Helpers/webcyclone",
+            "/work/target/Contents/MacOS/webcyclone",
+            "/work/target/debug/webcyclone",
+            "webcyclone",
+        ] {
+            assert_eq!(of(elsewhere), None, "{elsewhere}");
+        }
+    }
+
     fn path(cwd: &Path, name: &str, line: Option<u32>, column: Option<u32>) -> OpenPath {
         OpenPath {
             path: cwd.join(name).to_str().unwrap().to_owned(),

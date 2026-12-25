@@ -340,16 +340,17 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
     let of_a_file = [
         "New ▸ File or Directory…, Directory…, —, TypeScript File…, TSX File…, JavaScript File…, HTML File…, CSS File…, \
-         JSON File…, —, package.json File, EditorConfig File",
+         JSON File…, —, package.json File, EditorConfig File, —, File from Template…",
         "—",
         "Cut File",
         "Copy File",
-        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root, Copy GitLab or GitHub Link",
         "Paste File",
         "—",
         "Find Usages",
         "Find in Files…",
         "Replace in Files…",
+        "Import Hierarchy",
         "—",
         "Refactor ▸ Rename File…, Move…, Copy File To…, —, Safe Delete…",
         "—",
@@ -363,9 +364,56 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Open In ▸ Reveal in Finder, Associated Application, Terminal, File Path…, GitHub or GitLab",
         #[cfg(not(feature = "builtin-terminal"))]
         "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
+        "—",
+        "Local History ▸ Show History, Put Label…",
     ];
-    // Nothing of git: the project has no repository (G4).
-    assert_eq!(window.menu_of("notes.txt"), of_a_file);
+    // There is no Git ▸: the project has no repository (G4). Files are compared without one.
+    let of_others = [
+        "—",
+        "Compare Files",
+        "Compare File with Editor",
+        "—",
+        "Toggle Bookmark",
+    ];
+    let shown = window.menu_of("notes.txt");
+    assert_eq!(shown[..of_a_file.len()], of_a_file);
+    assert_eq!(shown[of_a_file.len()..], of_others);
+}
+
+/// U38: the right button on a step of the navigation bar has the menu of its row in the tree, and an item of it is about
+/// the step.
+#[test]
+fn u38_a_step_of_the_navigation_bar_has_the_menu_of_its_row() {
+    use webcyclone_ui::navigation_bar::{MENU, SUBMENU, item_key, step_key};
+    let mut window = window();
+    let of_a_directory = window.menu_of("src/a");
+    press_keys(&mut window.rt, "escape");
+    open_file(&mut window.rt, "src/a/deep.ts");
+    let (x, y) = window.rt.find(&step_key(2)).expect("the step of src/a");
+    window.rt.secondary_down(x, y);
+    window.rt.secondary_up(x, y);
+    settle(&mut window.rt, 2);
+    let lines = window.rt.state.navigation_bar.menu();
+    let lines = lines.expect("the menu is open").to_vec();
+    assert_eq!(shown_in_menu(&lines), of_a_directory);
+    assert!(window.rt.find(MENU).is_some());
+
+    let item = "project-tree.reveal-in-finder";
+    open_the_submenu_of(&mut window.rt, &lines, item, |name| {
+        format!("{MENU}-theme-{name}")
+    });
+    // One item is no submenu: without the terminal there is only this one.
+    assert_eq!(
+        window.rt.find(SUBMENU).is_some(),
+        cfg!(feature = "builtin-terminal")
+    );
+    click(&mut window.rt, &item_key(item));
+    let shown = window.project.root().join("src/a");
+    let project = &window.project;
+    wait_until(&mut window.rt, "it is shown", |_| {
+        project.revealed().last() == Some(&shown)
+    });
+    assert!(window.rt.state.navigation_bar.menu().is_none());
 }
 
 /// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the
@@ -490,7 +538,10 @@ fn u9_new_makes_a_file_of_a_kind() {
     let lines = window.rt.state.tool_windows.menu(TREE);
     let shown = shown_in_menu(&lines.unwrap_or_default());
     assert_eq!(shown[..2], ["File or Directory…", "Directory…"]);
-    assert_eq!(shown.last().map(String::as_str), Some("EditorConfig File"));
+    assert_eq!(
+        shown[shown.len() - 3..],
+        ["EditorConfig File", "—", "File from Template…"]
+    );
     let highlighted = |window: &Window, kind: &str| {
         let item = menu_item_key(TREE, &format!("project-tree.{kind}"));
         element(&window.rt, &item).test_id.as_deref() == Some(SELECTED)
@@ -1240,7 +1291,7 @@ fn u10_several_rows_are_selected_with_the_pointer_and_the_keys() {
     for words in [
         "Cut File",
         "Copy File",
-        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root, Copy GitLab or GitHub Link (off)",
         "Refactor ▸ Rename File… (off), Move…, Copy File To… (off), —, Safe Delete…",
         "Find Usages (off)",
         "Reformat Code (off)",
@@ -1387,9 +1438,10 @@ fn u7_the_menu_of_the_title_orders_the_rows() {
              Always Select Opened File",
             "—",
             "File Nesting…",
-            // What the menu of every tool window ends with (U1, U3).
+            // What the menu of every tool window ends with (U1, U3, U25).
             "—",
             "Move To ▸ Left Top, Left Bottom, Bottom Left, Bottom Right, Right Top, Right Bottom",
+            "View Mode ▸ Dock Pinned, Dock Unpinned, Undock, Float, Window",
             "Resize ▸ Stretch Tool Window, Shrink Tool Window, —, Maximize Tool Window",
             "—",
             "Hide",
