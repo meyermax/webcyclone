@@ -52,7 +52,7 @@ pub const IN_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log";
 /// A selected file of a commit of the log; in the history of a file the one of the selected commit (G15).
 pub const ON_A_FILE: &str = "tool-window == git.log && git-log-file";
 /// The commits of the log and of the history of a file.
-const ON_COMMITS: &str =
+pub(crate) const ON_COMMITS: &str =
     "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history)";
 /// The key of the key context of the log, and the ones it adds while a filter is chosen: Reset is there only then.
 pub const KEY: &str = "git-log";

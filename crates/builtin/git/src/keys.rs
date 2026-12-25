@@ -19,7 +19,9 @@ use crate::{
     files, history,
     log::commands as log,
     push::commands as push,
+    review::commands as review,
     smart, stash,
+    tasks::commands as tasks,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -131,6 +133,26 @@ pub const WRITES: &[&str] = &[
     // Git ▸ of a file (G4, docs/decisions/0196).
     files::ADD,
     files::ROLLBACK,
+    // The page of a merge request (G28, docs/decisions/0200).
+    review::CHECKOUT,
+    review::SHOW_IN_LOG,
+    review::RESOLVE,
+    review::APPROVE,
+    review::TAKE_APPROVAL_BACK,
+    review::MERGE,
+    review::REBASE,
+    review::CLOSE,
+    review::REOPEN,
+    review::POST,
+    review::REVIEW_MYSELF,
+    review::TOGGLE_REVIEWER,
+    review::ASK_AGAIN,
+    review::SEND_DRAFTS,
+    review::ATTACH_FILE,
+    review::CREATE_NOW,
+    // A task gets a branch, and its issue another state (R33, docs/decisions/0206).
+    tasks::OPEN_NOW,
+    tasks::TAKE_STEP,
     // The list Branches (G1, docs/decisions/0195).
     branch_list::CHECKOUT_REVISION,
     branch_list::CHECKOUT_REVISION_NAMED,
@@ -164,6 +186,12 @@ const ON_A_FILE_OF_THE_PROJECT: &str =
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
     "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
+/// The window Merge Requests (G27).
+const IN_THE_REVIEWS: &str = "tool-window == git.merge-requests && !editor && !view";
+/// The page of a merge request, and its files (G28).
+const ON_THE_PAGE_OF_A_REVIEW: &str = "view == git.review && !editor && !tool-window";
+const IN_THE_FILES_OF_A_REVIEW: &str =
+    "view == git.review && git-review-files && !editor && !tool-window";
 /// The history of a file (G15), and the commits of it and of the log.
 const IN_THE_HISTORY: &str =
     "tool-window == git.log && tool-window-tab == history && !editor && !view";
@@ -519,6 +547,51 @@ pub(crate) const KEYS: &[Keys] = &[
         &["f4", "cmd-down"],
         &["f4"],
         Some(ON_A_FILE_OF_THE_LOG),
+    ),
+    // The window Merge Requests (G27, docs/decisions/0200): the search and Refresh of every list of the reference.
+    keys(
+        review::FOCUS_SEARCH,
+        "Find",
+        &["cmd-f"],
+        &["ctrl-f"],
+        Some(IN_THE_REVIEWS),
+    ),
+    keys(
+        review::REFRESH,
+        "Refresh",
+        &["cmd-r"],
+        &["ctrl-f5"],
+        Some(IN_THE_REVIEWS),
+    ),
+    // The page of a merge request (G28): Space marks a file as the boxes of the window Commit do.
+    keys(
+        review::TOGGLE_VIEWED,
+        "Tree.tsx: Space",
+        &["space"],
+        &["space"],
+        Some(IN_THE_FILES_OF_A_REVIEW),
+    ),
+    keys(
+        review::REFRESH,
+        "Refresh",
+        &["cmd-r"],
+        &["ctrl-f5"],
+        Some(ON_THE_PAGE_OF_A_REVIEW),
+    ),
+    // The tasks (R33, docs/decisions/0206): the keys of the reference, which the data does not have.
+    keys(
+        tasks::OPEN,
+        "tasks.goto.task",
+        &["alt-shift-n"],
+        &["alt-shift-n"],
+        None,
+    ),
+    keys(
+        tasks::SWITCH,
+        "tasks.switch",
+        &["alt-shift-t"],
+        &["alt-shift-t"],
+        None,
     ),
 ];
 

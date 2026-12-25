@@ -4,6 +4,7 @@
 use super::*;
 use crate::{
     history::show::{ALL_BRANCHES, ALL_FILES, CLOSE, HISTORY_TAB},
+    hosting::{COPY_COMMIT, OPEN_COMMIT},
     views::{HISTORY_BAR, HISTORY_PATH},
 };
 
@@ -140,15 +141,17 @@ fn g15_gt121_the_menu_and_the_way_to_the_log() {
     let history = ask(&mut window, asked("src/a.ts", None));
     right_click(&mut window.rt, &commit_key(1));
     window.settle();
-    let on = |all_files: bool| {
+    let on = |is_one: bool| {
         [
             (SHOW_DIFF, true),
             (file::COMPARE_WITH_LOCAL, true),
             (file::COMPARE_BEFORE, true),
             (file::OPEN_REVISION, true),
             (file::GET, true),
-            (ALL_FILES, all_files),
+            (ALL_FILES, is_one),
             (COPY_REVISION, true),
+            (COPY_COMMIT, is_one),
+            (OPEN_COMMIT, is_one),
         ]
         .map(|(command, available)| (command.to_owned(), available))
     };
