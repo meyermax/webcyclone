@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     color_schemes,
-    editor::language::{documentation, parameters, tools::related},
+    editor::language::{documentation, hierarchy, parameters, tools::related},
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
 };
@@ -39,6 +39,33 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         documentation::window::TOGGLE,
         "editor.code_view.commands.documentation",
+    ),
+    (hierarchy::CALLS, "editor.code_view.commands.call_hierarchy"),
+    (hierarchy::TYPES, "editor.code_view.commands.type_hierarchy"),
+    (hierarchy::TOGGLE, "editor.code_view.hierarchy.title"),
+    (
+        hierarchy::VIEW_OPTIONS,
+        "editor.code_view.commands.hierarchy_view_options",
+    ),
+    (
+        hierarchy::EXPAND_ALL,
+        "editor.code_view.commands.hierarchy_expand_all",
+    ),
+    (
+        hierarchy::REFRESH,
+        "editor.code_view.commands.hierarchy_refresh",
+    ),
+    (
+        hierarchy::JUMP,
+        "editor.code_view.commands.hierarchy_jump_to_source",
+    ),
+    (
+        hierarchy::BASE_ON_THIS,
+        "editor.code_view.commands.hierarchy_base_on_this",
+    ),
+    (
+        hierarchy::SHOW_IN_EDITOR,
+        "editor.code_view.commands.hierarchy_show_in_editor",
     ),
     (
         definition::QUICK_DEFINITION,
@@ -191,6 +218,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         "editor.code_view.settings.code_vision_implementations",
     ),
     (
+        hierarchy::BY_NAME,
+        false,
+        "editor.code_view.settings.hierarchy_by_name",
+    ),
+    (
+        hierarchy::TO_SOURCE,
+        false,
+        "editor.code_view.settings.hierarchy_to_source",
+    ),
+    (
         hints::PARAMETERS,
         true,
         "editor.code_view.settings.inlay_hints_parameters",
@@ -297,6 +334,16 @@ type Choice = (&'static str, &'static str);
 
 /// The settings with choices; the first one is what they are at first.
 const CHOICES: &[(&str, &str, &[Choice])] = &[
+    (
+        hierarchy::SCOPE,
+        "editor.code_view.settings.hierarchy_scope",
+        &[
+            ("all", "editor.code_view.choices.hierarchy_all"),
+            ("project", "editor.code_view.choices.hierarchy_project"),
+            ("tests", "editor.code_view.choices.hierarchy_tests"),
+            ("file", "editor.code_view.choices.hierarchy_file"),
+        ],
+    ),
     (
         documentation::FONT_SIZE,
         "editor.code_view.settings.documentation_font_size",
@@ -442,18 +489,27 @@ pub fn contributions() -> Vec<Contribution> {
             title_key: title.into(),
             condition: match id {
                 // A tool window opens from anywhere.
-                documentation::window::TOGGLE => None,
+                documentation::window::TOGGLE | hierarchy::TOGGLE => None,
+                // The window runs it for a row of its own.
+                hierarchy::SHOW_IN_EDITOR => None,
+                id if hierarchy::IN_THE_WINDOW.contains(&id) => {
+                    Some(hierarchy::CONDITION.to_owned())
+                }
                 // The status bar runs it wherever the focus is.
                 encoding::CHOOSE => None,
                 definition::QUICK_DEFINITION_OF_FILE => Some(definition::ON_A_FILE.to_owned()),
                 _ => Some(EDITOR.to_owned()),
             },
             parameters: match id {
-                definition::QUICK_DEFINITION_OF_FILE => vec![Parameter {
-                    name: ELEMENT.into(),
-                    kind: ValueKind::Text,
-                    required: false,
-                }],
+                id if id == definition::QUICK_DEFINITION_OF_FILE
+                    || hierarchy::OF_A_ROW.contains(&id) =>
+                {
+                    vec![Parameter {
+                        name: ELEMENT.into(),
+                        kind: ValueKind::Text,
+                        required: false,
+                    }]
+                }
                 _ => Vec::new(),
             },
         }

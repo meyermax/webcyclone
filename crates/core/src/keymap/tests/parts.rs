@@ -310,20 +310,26 @@ const TYPING: Part = Part {
 /// The part `code_view`.
 const CODE_VIEW: Part = Part {
     commands: &[
+        "editor.call-hierarchy",
         "editor.decrease-font-size",
         "editor.go-to-related-symbol",
+        "editor.hierarchy-jump-to-source",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
         "editor.quick-definition",
         "editor.quick-definition-of-file",
+        "editor.type-hierarchy",
     ],
     macos: &[
         "alt-space editor.quick-definition",
         "cmd-y editor.quick-definition",
         "alt-space editor.quick-definition-of-file",
         "cmd-y editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
         "ctrl-cmd-up editor.go-to-related-symbol",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
@@ -334,6 +340,9 @@ const CODE_VIEW: Part = Part {
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
         "ctrl-shift-i editor.quick-definition-of-file",
+        "ctrl-alt-h editor.call-hierarchy",
+        "ctrl-h editor.type-hierarchy",
+        "f4 editor.hierarchy-jump-to-source",
         "ctrl-alt-home editor.go-to-related-symbol",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
