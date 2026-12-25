@@ -6,6 +6,7 @@
 pub mod card;
 pub mod find;
 pub mod languages;
+pub mod queries;
 
 #[cfg(test)]
 mod tests;
@@ -57,14 +58,20 @@ pub const TAKE_AWAY: &str = "editor.uninject-language";
 pub const EDIT: &str = "editor.edit-fragment";
 const LANGUAGE: &str = "language";
 
-/// The rules until the person writes other ones: the tags that the libraries have.
-const AT_FIRST: [&str; 6] = [
+/// The rules until the person writes other ones: the tags that the libraries have, and the queries without a tag.
+const AT_FIRST: [&str; 11] = [
     "tag sql: SQL",
     "tag gql: GraphQL",
     "tag graphql: GraphQL",
     "tag html: HTML",
     "tag css: CSS",
     "tag styled.*: CSS",
+    // `styled(Button)`, also with `.attrs(…)` after it.
+    "tag styled()*: CSS",
+    "tag keyframes: CSS",
+    "tag createGlobalStyle: CSS",
+    "text query: SQL",
+    "text query: GraphQL",
 ];
 /// A longer string keeps its one color: it is read whole whenever it changes.
 const LONGEST: usize = 64 * 1024;
