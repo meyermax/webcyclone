@@ -24,6 +24,7 @@ use crate::editor::{
         declarations::{MOVE_SYMBOL, taken::movable_at},
         file_names::called_after,
         paths::{directory, last},
+        signature::{changing::UPDATE_USAGES, former::Former},
     },
     syntax::{Role, names::Declares},
 };
@@ -34,6 +35,8 @@ pub struct Asked {
     text: Arc<str>,
     caret: usize,
     unit: String,
+    /// The signature that the person changes in the text (N49).
+    former: Option<Former>,
 }
 
 /// A row of the list.
@@ -70,6 +73,7 @@ pub fn asked_at(editor: &Editor) -> Option<Asked> {
         text: tab.edit.text.as_str().into(),
         caret: edit.focus,
         unit: unit_of(tab),
+        former: tab.parts.refactor.watched.former().cloned(),
     })
 }
 
@@ -104,10 +108,26 @@ impl Asked {
             command,
             args: Vec::new(),
         });
-        let commands = conversions
+        let commands = self
+            .calls_that_follow(&code)
+            .into_iter()
+            .chain(conversions)
             .chain(self.file_after_the_class(&code))
             .chain(self.to_another_file(&code));
         edits.chain(commands.map(Row::Command)).collect()
+    }
+
+    /// The calls follow the signature of the function at the caret, which the person changed in the text (N49, NV-149).
+    fn calls_that_follow(&self, code: &Code) -> Option<Refactoring> {
+        let former = self.former.as_ref()?;
+        let (function, _) = former.change(&self.record.language, code, self.caret)?;
+        let name = code.of(function.declared.name);
+        let title = t!("editor.refactor.intentions.update_usages", name = name).into_owned();
+        Some(Refactoring {
+            title,
+            command: UPDATE_USAGES,
+            args: Vec::new(),
+        })
     }
 
     /// The declaration whose name is at the caret goes to another file (N19, NV-140).
@@ -192,6 +212,7 @@ mod tests {
             text: text.as_str().into(),
             caret: marked.find('‸').expect("a caret"),
             unit: "  ".into(),
+            former: None,
         };
         asked.rows()
     }

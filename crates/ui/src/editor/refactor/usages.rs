@@ -24,7 +24,7 @@ use super::{
 pub type Said = BTreeMap<String, (Arc<str>, Vec<Range<usize>>)>;
 
 /// The server knows nothing of a name that other files can say: what is done would miss them.
-fn not_known(path: &str, name: &str) -> ApiError {
+pub(super) fn not_known(path: &str, name: &str) -> ApiError {
     ApiError {
         code: "editor.usages-not-known".into(),
         place: format!("document {path}"),
@@ -76,7 +76,11 @@ impl Services {
     }
 
     /// The texts of the places that the server gave.
-    async fn take_in(&self, said: &mut Said, found: Vec<Location>) -> Result<(), ApiError> {
+    pub(super) async fn take_in(
+        &self,
+        said: &mut Said,
+        found: Vec<Location>,
+    ) -> Result<(), ApiError> {
         for place in found {
             if !said.contains_key(&place.path) {
                 let text = self.documents.read(place.path.clone()).await?;
