@@ -236,6 +236,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
 | `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
 | `git.rollback` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
+| `git.rollback-file` | asks the person to confirm that the changes of files go back to the last commit | ask the person to do it in WebCyclone |
 | `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |

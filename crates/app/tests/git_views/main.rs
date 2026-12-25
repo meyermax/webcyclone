@@ -14,6 +14,7 @@ mod checkout;
 mod clone;
 mod commit;
 mod diff;
+mod files;
 mod hosting;
 mod kit;
 mod log;

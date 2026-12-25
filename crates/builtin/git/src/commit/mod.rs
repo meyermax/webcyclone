@@ -26,12 +26,13 @@ use std::{
 
 pub mod choice;
 pub(crate) mod commands;
+mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
 pub mod tree;
 pub(crate) mod write;
 
-pub use choice::{Check, Choice, GroupKey, Resolved, after_commit, group_keys, resolve};
+pub use choice::{Check, Choice, GroupKey, Resolved, group_keys, resolve};
 pub use commands::{
     CHANGES_KEY, COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, DROP_SHELVED, EXCLUDE_ALL, EXPAND_ALL,
     GROUP_BY_DIRECTORY, INCLUDE_ALL, JUMP_TO_SOURCE, REFRESH, ROLLBACK, ROLLBACK_CONFIRMED,
@@ -40,7 +41,11 @@ pub use commands::{
 };
 pub use tree::{Row, RowKind, Rows, Section, Tree};
 
-use crate::{failure::Failure, repository::Operation};
+use crate::{
+    diff::{Group, Lines},
+    failure::Failure,
+    repository::Operation,
+};
 
 /// What a commit of a file would do against HEAD.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -235,6 +240,8 @@ pub struct State {
     pub shelf_news: u64,
     /// What a command asked the tab of the shelf to do.
     pub shelf_request: Option<ShelfRequest>,
+    /// The files Commit File… is about, until their changes are read (GT-32).
+    wish: Option<only::Wish>,
     rows: Option<Arc<Rows>>,
 }
 
@@ -596,11 +603,29 @@ impl Commit {
         self.changed(state);
     }
 
-    /// Whether a group of a file is in the commit; `None` for a file that is not a change.
-    pub fn group_chosen(&self, in_project: &str, key: GroupKey) -> Option<bool> {
+    /// Puts lines of a group of a file in or leaves them out (G5).
+    pub fn set_lines(
+        &self,
+        in_project: &str,
+        keys: &[GroupKey],
+        of: (GroupKey, &Group),
+        lines: &Lines,
+        chosen: bool,
+    ) {
+        let mut state = self.lock();
+        let tree = state.tree.clone().unwrap_or_default();
+        let change = tree.change(in_project);
+        if let Some(change) = change.filter(|_| !state.is_locked()) {
+            state.choice.set_lines(change, keys, of, lines, chosen);
+            self.changed(state);
+        }
+    }
+
+    /// What a group of a file is in the commit; `None` for a file that is not a change.
+    pub fn group(&self, in_project: &str, key: GroupKey) -> Option<Resolved> {
         let state = self.lock();
         let change = state.tree.as_ref()?.change(in_project)?;
-        Some(state.choice.group_chosen(change, key, state.is_locked()))
+        Some(state.choice.group(change, key, state.is_locked()))
     }
 
     /// Whether the groups can be chosen now: no operation waits.
