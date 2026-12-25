@@ -580,9 +580,9 @@ impl Git {
         let apply = ["stash", "apply", &part].map(str::to_owned).to_vec();
         self.run_git(operation, Access::Write, apply).await?;
         let name = super::parse_message(&entry.message).0;
-        let told = |id| Told::new(id).with("file", path).with("stash", name);
+        let done = |id| Told::new(id).with("file", path).with("stash", name);
         if !drops || alive.is_none() {
-            return Ok(Some(told("git.unshelved-file")));
+            return Ok(Some(done("git.unshelved-file")));
         }
         // The rest is made before the entry goes: whatever fails, the changes are somewhere.
         let rest = match others.is_empty() {
@@ -597,7 +597,7 @@ impl Git {
             self.store_an_entry(operation, &rest, &entry.message, Some(entry.time))
                 .await?;
         }
-        Ok(Some(told("git.unshelved-file-taken-out")))
+        Ok(Some(done("git.unshelved-file-taken-out")))
     }
 
     async fn save_files(

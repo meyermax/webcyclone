@@ -22,7 +22,7 @@
 //! - `git.shelve` puts the checked files into the stash with the message of the commit, or asks for one;
 //! - `git.group-changes-by-directory` shows the files under their directories or in a list, kept for the next start;
 //! - `git.show-ignored-files` shows what the repository ignores in a section of its own (`super::ignored`);
-//! - `git.show-commit`, `git.message-history`, `git.use-message` and `git.toggle-hooks` are about the message and the hooks
+//! - `git.show-commit-window`, `git.message-history`, `git.use-message` and `git.toggle-hooks` are about the message and the hooks
 //!   (`super::message`);
 //! - `git.show-commit-checks`, the flags `git.check-…` and `git.commit-anyway` are about what is looked at before a commit
 //!   (`super::checks`);

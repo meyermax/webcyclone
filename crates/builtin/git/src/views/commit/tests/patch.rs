@@ -68,6 +68,8 @@ fn g42_gt67_the_files_of_a_patch() {
     assert_eq!(chosen(&commit), all);
     window.press(Key::Enter);
     click(&mut window.rt, APPLY_CHOSEN);
+    // The button took the focus.
+    focus(&mut window.rt, PATCH_LIST);
     window.press(Key::Escape);
     click(&mut window.rt, CANCEL);
     assert_eq!(

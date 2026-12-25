@@ -1,6 +1,6 @@
 //! The message of the next commit beside what the person types (G7, docs/decisions/0196):
 //!
-//! - `git.show-commit`, Commit…, brings the person into the field of the message with what is chosen as it is; the same
+//! - `git.show-commit-window`, Commit…, brings the person into the field of the message with what is chosen as it is; the same
 //!   keys commit from there (GT-40);
 //! - `git.message-history` lists the messages of the commits made here before, the latest first, and one that is chosen
 //!   goes into the field with `git.use-message` (GT-41). What was typed there is not lost: it is in the list then;
@@ -26,7 +26,8 @@ use super::{
 };
 use crate::Git;
 
-pub const SHOW: &str = "git.show-commit";
+/// `git.show-commit` is of the log: it selects a commit there.
+pub const SHOW: &str = "git.show-commit-window";
 pub const HISTORY: &str = "git.message-history";
 pub const USE: &str = "git.use-message";
 pub const TOGGLE_HOOKS: &str = "git.toggle-hooks";

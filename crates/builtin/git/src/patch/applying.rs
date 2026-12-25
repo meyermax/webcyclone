@@ -73,7 +73,7 @@ impl Applying {
     }
 
     pub fn kind(&self, index: usize) -> PatchKind {
-        let kind = self.files.get(index).map(PatchedFile::kind);
+        let kind = self.files.get(index).map(|file| file.kind());
         match (kind.unwrap_or(PatchKind::Modified), self.reversed) {
             (PatchKind::Added, true) => PatchKind::Deleted,
             (PatchKind::Deleted, true) => PatchKind::Added,
