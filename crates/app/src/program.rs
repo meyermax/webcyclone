@@ -162,6 +162,10 @@ impl Program {
             answers.read_now();
             rust_toolchain.read_now();
         });
+        #[cfg(feature = "builtin-terminal")]
+        if let Some(user) = &user {
+            crate::shell_scripts::keep_in(user.data_dir());
+        }
         crate::terminate::quit_when_asked(&program);
         // The repository of the configuration (docs/decisions/0094): one that is there is opened for the person; the
         // server of the control API makes it when it starts, unless `--safe-mode`.

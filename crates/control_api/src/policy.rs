@@ -435,6 +435,8 @@ pub const CLOSED: &[Closed] = &[
     clipboard("editor.paste"),
     clipboard("terminal.copy"),
     clipboard("terminal.paste"),
+    clipboard("terminal.copy-output"),
+    clipboard("terminal.copy-command"),
     // What is selected in the console of the window Git (UI-25, docs/decisions/0150).
     clipboard("git.console-copy"),
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
@@ -449,6 +451,8 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "terminal.rename-tab-to with `text`, the name",
     ),
+    // The list at the cursor of the shell (U29).
+    asks("terminal.complete", CHOOSE, RUN_IT_YOURSELF),
     // A new tab with another shell or with `ssh` (U55): the list, the field for a server, and what they start.
     asks("terminal.new-predefined-session", CHOOSE, RUN_IT_YOURSELF),
     asks("terminal.start-ssh-session", TYPE, RUN_IT_YOURSELF),

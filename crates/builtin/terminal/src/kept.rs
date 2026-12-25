@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 
 use alacritty_terminal::{
-    grid::Dimensions,
+    grid::{Dimensions, Row},
     index::{Column, Line},
     term::{
         Term, TermMode,
@@ -23,7 +23,7 @@ use webcyclone_plugin_api::{
     storage::{Storage, Store},
 };
 
-use crate::{limits::MARKS_LIMIT, sessions::Runs, settings::Restore};
+use crate::{blocks::Blocks, limits::MARKS_LIMIT, sessions::Runs, settings::Restore};
 
 /// The key of the list of the tabs.
 const TABS: &str = "tabs";
@@ -200,15 +200,26 @@ pub fn forget(storage: &dyn Storage, restore: Restore) {
 
 /// The last lines of the model with their colors, as a program would write them; the model that parses them has the same
 /// text whatever its width is. `None` while a program has the second screen (an editor, a pager): the output is behind it.
-pub fn output_of<T>(term: &Term<T>) -> Option<String> {
+///
+/// An output that is folded is there whole: the next run has no commands to unfold.
+pub fn output_of<T>(term: &Term<T>, blocks: &Blocks) -> Option<String> {
     if term.mode().contains(TermMode::ALT_SCREEN) {
         return None;
     }
     let mut lines = Vec::new();
     let mut left = OUTPUT_LIMIT;
     let rows = term.topmost_line().0..=term.bottommost_line().0;
-    for row in rows.rev() {
-        let line = line_of(term, Line(row));
+    let rows = rows.rev().map(|row| &term.grid()[Line(row)]);
+    let rows = rows.flat_map(|row| {
+        match blocks.folded_in(row) {
+            Some(folded) => folded,
+            None => std::slice::from_ref(row),
+        }
+        .iter()
+        .rev()
+    });
+    for row in rows {
+        let line = line_of(row);
         // The room under the last line is no output.
         if lines.is_empty() && line == "\r\n" {
             continue;
@@ -224,9 +235,8 @@ pub fn output_of<T>(term: &Term<T>) -> Option<String> {
 }
 
 /// A row of the grid; one that goes on in the next row has no end of the line.
-fn line_of<T>(term: &Term<T>, line: Line) -> String {
-    let row = &term.grid()[line];
-    let columns = term.columns();
+fn line_of(row: &Row<Cell>) -> String {
+    let columns = row.len();
     let goes_on = row[Column(columns - 1)].flags.contains(Flags::WRAPLINE);
     let is_blank =
         |cell: &Cell| cell.c == ' ' && cell.zerowidth().is_none() && style(cell).is_empty();
@@ -490,7 +500,7 @@ mod tests {
                     漢字 and e\u{301} go on and on and on and on and on to the next row\r\n\
                     $ ";
         let first = parsed(30, 10, text);
-        let kept = output_of(&first).unwrap();
+        let kept = output_of(&first, &Blocks::default()).unwrap();
         assert!(kept.ends_with("$\r\n"), "{kept:?}");
         for columns in [30, 80] {
             let (one, other) = (parsed(columns, 10, text), parsed(columns, 10, &kept));
@@ -506,7 +516,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(output_of(&parsed(30, 10, "")).as_deref(), Some(""));
+        assert_eq!(
+            output_of(&parsed(30, 10, ""), &Blocks::default()).as_deref(),
+            Some("")
+        );
     }
 
     /// U27: the end of a long output is kept, whole lines of it, not more than the limits; behind the second screen there
@@ -514,15 +527,21 @@ mod tests {
     #[test]
     fn u27_the_output_has_its_limits() {
         let lines: String = (0..3000).map(|line| format!("line {line}\r\n")).collect();
-        let kept = output_of(&parsed(80, 24, &lines)).unwrap();
+        let kept = output_of(&parsed(80, 24, &lines), &Blocks::default()).unwrap();
         assert_eq!(kept.lines().count(), OUTPUT_LINES);
         assert!(kept.starts_with("line 2000\r\n"), "{:?}", &kept[..20]);
         assert!(kept.ends_with("line 2999\r\n"));
 
         let wide = format!("{}\r\n", "x".repeat(400));
-        let kept = output_of(&parsed(400, 24, &wide.repeat(900))).unwrap();
+        let kept = output_of(&parsed(400, 24, &wide.repeat(900)), &Blocks::default()).unwrap();
         assert_eq!(kept.len(), OUTPUT_LIMIT / wide.len() * wide.len());
 
-        assert_eq!(output_of(&parsed(80, 24, "before\r\n\x1b[?1049hvim")), None);
+        assert_eq!(
+            output_of(
+                &parsed(80, 24, "before\r\n\x1b[?1049hvim"),
+                &Blocks::default()
+            ),
+            None
+        );
     }
 }
