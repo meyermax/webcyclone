@@ -18,6 +18,7 @@ use crate::{
     branches::{LOCAL, REMOTE},
     hosting::{COPY_COMMIT, OPEN_COMMIT},
     log::{Label, LabelKind, commands::COPY_REVISION},
+    patch::{COPY_OF_COMMIT, CREATE_OF_COMMIT},
 };
 
 /// More branches or tags than these go into a submenu of their own.
@@ -148,6 +149,8 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
     let groups = [
         vec![
             item(COPY_REVISION, "commands.log-copy-revision"),
+            of_changes(item(CREATE_OF_COMMIT, "history.menu.create-patch"), false),
+            of_changes(item(COPY_OF_COMMIT, "history.menu.copy-patch"), false),
             of_changes(item(CHERRY_PICK, "history.menu.cherry-pick"), place.is_head),
         ],
         vec![
@@ -367,6 +370,8 @@ mod tests {
         ];
         let mut expected = vec![
             "log-copy-revision 01234567 main",
+            "create-patch 01234567 main",
+            "copy-patch 01234567 main",
             "cherry-pick 01234567 main",
             "—",
             "checkout-revision 01234567",
@@ -392,9 +397,9 @@ mod tests {
             is_head: true,
             ..place
         };
-        expected[1] = "cherry-pick 01234567 main (gray)";
-        expected[16] = "rebase-onto 01234567 main (gray)";
-        expected.insert(9, "undo-commit 01234567 main");
+        expected[3] = "cherry-pick 01234567 main (gray)";
+        expected[18] = "rebase-onto 01234567 main (gray)";
+        expected.insert(11, "undo-commit 01234567 main");
         assert_eq!(read(&menu(&at_head)), expected);
         let detached = Place {
             current: None,
@@ -402,6 +407,8 @@ mod tests {
         };
         let expected = [
             "log-copy-revision 01234567 HEAD",
+            "create-patch 01234567 HEAD",
+            "copy-patch 01234567 HEAD",
             "cherry-pick 01234567 HEAD (gray)",
             "—",
             "checkout-revision 01234567 (gray)",
@@ -429,10 +436,10 @@ mod tests {
             is_head: false,
             ..detached
         };
-        assert_eq!(read(&menu(&elsewhere))[3], "checkout-revision 01234567");
+        assert_eq!(read(&menu(&elsewhere))[5], "checkout-revision 01234567");
     }
 
-    /// G9, GT-92, GT-93, GT-95: a merge has no changes of its own to pick, to revert or to undo; the last commit is not
+    /// G9, GT-92, GT-93, GT-95: a merge has no changes of its own for a patch, to pick, to revert or to undo; the last commit is not
     /// undone once a server has it, and is reverted then.
     #[test]
     fn g9_what_may_be_done_with_a_merge_and_with_a_pushed_commit() {
@@ -459,12 +466,14 @@ mod tests {
         ];
         let with =
             |first: &[&'static str], last: &[&'static str]| [first, &not_anew[..], last].concat();
-        assert_eq!(grays(&merge), with(&["cherry-pick", "revert"], &[]));
+        let of_its_changes = ["create-patch", "copy-patch", "cherry-pick", "revert"];
+        assert_eq!(grays(&merge), with(&of_its_changes, &[]));
         let last = Place {
             is_head: true,
             ..merge
         };
-        let of_the_last = with(&["cherry-pick", "revert", "undo-commit"], &["rebase-onto"]);
+        let of_the_last = [&of_its_changes[..], &["undo-commit"]].concat();
+        let of_the_last = with(&of_the_last, &["rebase-onto"]);
         assert_eq!(grays(&last), of_the_last);
         let labels = [
             label(LabelKind::Current, "main"),
@@ -504,7 +513,7 @@ mod tests {
         };
         let lines = menu(&place);
         let shown = read(&lines);
-        assert_eq!(shown[3], "checkout  ▸ checkout");
+        assert_eq!(shown[5], "checkout  ▸ checkout");
         assert_eq!(
             of_the_labels(&lines),
             [
