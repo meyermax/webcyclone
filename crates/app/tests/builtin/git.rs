@@ -17,6 +17,7 @@ mod files;
 mod history;
 mod history_changes;
 mod log;
+mod log_filters;
 mod look_c;
 mod network;
 mod repository;

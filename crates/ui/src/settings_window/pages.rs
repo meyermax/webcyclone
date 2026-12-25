@@ -545,6 +545,7 @@ const PLACES: &[(&str, &[Group])] = &[
                 "git.cherry-pick-suffix",
                 "git.cherry-pick-empty",
                 "git.issue-links",
+                "git.log-branch-click",
             ],
         )],
     ),

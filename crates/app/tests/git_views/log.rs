@@ -412,7 +412,7 @@ fn rs5_ui26_the_filters_from_find_action_the_keys_and_the_buttons() {
     let project = repository();
     let mut rt = started(&project);
     #[cfg(target_os = "macos")]
-    command_key(&mut rt, 'f', false, false);
+    command_key(&mut rt, 'l', false, false);
     #[cfg(not(target_os = "macos"))]
     find_action(&mut rt, "Search Git Log by Text or Hash");
     wait_for(&mut rt, "the field", |rt| is_focused(rt, SEARCH));
@@ -805,4 +805,39 @@ fn rs5_ui25_the_tabs_of_the_window_and_the_focus() {
     execute(&mut rt, TOGGLE, Vec::new());
     wait_for(&mut rt, "the console again", |rt| has(rt, CONSOLE));
     assert!(!has(&rt, LIST));
+}
+
+/// G44, GT-74, GT-75: Go to Hash/Branch/Tag selects the commit and leaves the log as it is; Select… of the filter Branch
+/// takes several branches, and the button says them.
+#[test]
+fn g44_go_to_a_branch_and_several_branches() {
+    let project = repository();
+    let mut rt = started(&project);
+    #[cfg(target_os = "macos")]
+    command_key(&mut rt, 'f', false, false);
+    #[cfg(not(target_os = "macos"))]
+    find_action(&mut rt, "Go to Hash/Branch/Tag…");
+    dialog(&mut rt, Kind::Prompt, "Go to Hash/Branch/Tag");
+    type_text(&mut rt, "topic");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let row = subjects(&rt).iter().position(|subject| subject == "first");
+    let first = commit_key(row.expect("the first commit"));
+    wait_for(&mut rt, "the commit of the branch", |rt| {
+        element(rt, &first).selected == Some(true)
+    });
+    assert_eq!(subjects(&rt).len(), 6);
+    assert_eq!(filter(&rt, CHOOSE_BRANCH), "Branch");
+
+    click(&mut rt, &filter_key(CHOOSE_BRANCH));
+    dialog(&mut rt, Kind::PickList, "Show the Commits of a Branch");
+    type_text(&mut rt, "Select");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    dialog(&mut rt, Kind::Prompt, "Branches of the Log");
+    type_text(&mut rt, "feature/login, -origin/main");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the commits of one without the other", |rt| {
+        subjects(rt) == ["login"]
+    });
+    let chosen = "Branch: feature/login, -origin/main";
+    assert_eq!(filter(&rt, CHOOSE_BRANCH), chosen);
 }

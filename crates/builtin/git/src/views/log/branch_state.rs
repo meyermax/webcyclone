@@ -15,7 +15,10 @@ use crate::{
     branch_actions::MenuOf,
     branch_tree::{Current, Group, HEAD, Listing, RefKind, Row, RowKind, TAG, Tree, shown_name},
     branches::{LOCAL, REMOTE},
-    log::{LogSource, News, TreeRequest},
+    log::{
+        LogSource, News, TreeRequest,
+        select::{self, Part},
+    },
 };
 
 /// The keys of the store of the plugin: `true` when the tree is hidden, and its width in points.
@@ -49,6 +52,8 @@ pub(super) struct BranchState {
     pub(super) read_once: bool,
     pub(super) hidden: bool,
     pub(super) place: Rc<Place>,
+    /// The branch whose last commit the log is to go to (G44).
+    pub(super) goes_to: Option<String>,
     /// Grows with every change of what the rows show.
     pub(super) version: u64,
 }
@@ -69,6 +74,7 @@ impl BranchState {
             problem: None,
             read_once: false,
             place: Rc::default(),
+            goes_to: None,
             version: 0,
         };
         refs.read();
@@ -165,8 +171,12 @@ impl BranchState {
         self.followed = Some(filter.branch.clone());
         match filter.branch.as_deref() {
             Some(branch) => {
-                // Compare with Current shows two branches: the row is the first one.
-                let branch = branch.split_once("...").map_or(branch, |(one, _)| one);
+                // Compare with Current shows two branches, and a filter may have several (G44): the row is the first one.
+                let branch = match select::parts(branch).next() {
+                    Some(Part::Take(name) | Part::Leave(name)) => name,
+                    Some(Part::After { from: name, .. } | Part::Either { one: name, .. }) => name,
+                    None => branch,
+                };
                 if self.selected.as_deref() == Some(branch) {
                     return;
                 }
@@ -187,8 +197,14 @@ impl BranchState {
         self.version += 1;
     }
 
-    /// The filter of the log by the selected branch; the tree does not follow it back.
+    /// The filter of the log by the selected branch; the tree does not follow it back. When the setting says so, the log
+    /// goes to the last commit of the branch and stays as it is (G44).
     fn set_filter(&mut self, branch: Option<String>) {
+        if self.source.goes_to_branches() {
+            self.goes_to = branch;
+            self.alarm.ring();
+            return;
+        }
         self.followed = Some(branch.clone());
         self.source.state().set_branch(branch);
     }

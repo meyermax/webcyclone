@@ -3,12 +3,13 @@
 
 use std::sync::{Arc, atomic::AtomicBool};
 
-use webcyclone_plugin_api::{BoxFuture, commands::Argument};
+use webcyclone_plugin_api::{BoxFuture, commands::Argument, values::Value};
 
 use super::{
     AskedFile, Combined, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading,
     References,
     about::{Containing, Signature},
+    commands::{BRANCH_CLICK_SETTING, CLICK_GOES},
     details,
     file::OfAFile,
     history::{self, FileHistory},
@@ -147,6 +148,11 @@ impl LogSource for GitLog {
     fn run_on_file(&self, command: &str, file: &Combined) -> BoxFuture<'static, ()> {
         let (git, command, file) = (self.0.clone(), command.to_owned(), file.clone());
         Box::pin(async move { git.run_on_file(&command, file).await })
+    }
+
+    fn goes_to_branches(&self) -> bool {
+        let click = self.0.host.settings.get(BRANCH_CLICK_SETTING.into());
+        matches!(click, Ok(Value::Text(click)) if click == CLICK_GOES)
     }
 
     fn history_of(&self, asked: &AskedFile) -> Option<Arc<dyn LogSource>> {

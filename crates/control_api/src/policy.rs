@@ -911,6 +911,27 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the changes of the file are thrown away",
         "git restore --source=<commit> --worktree -- <path> in your own terminal",
     ),
+    // The fields of the filters of the log and Go to Hash/Branch/Tag (G44, docs/decisions/0197).
+    asks(
+        "git.log-select-branches",
+        TYPE,
+        "git.log-branches-typed with `text`, such as main, -topic, a..b",
+    ),
+    asks(
+        "git.log-select-users",
+        TYPE,
+        "git.log-authors-typed with `text`, the names with commas between them",
+    ),
+    asks(
+        "git.log-select-paths",
+        TYPE,
+        "git.log-paths-typed with `text`, the paths with commas between them",
+    ),
+    asks(
+        "git.log-go-to",
+        TYPE,
+        "git.log-go-to-revision with `text`: a hash, a branch, a tag",
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",

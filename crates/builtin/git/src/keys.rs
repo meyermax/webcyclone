@@ -159,7 +159,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 30] = [
+pub(crate) const KEYS: [Keys; 31] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -329,15 +329,22 @@ pub(crate) const KEYS: [Keys; 30] = [
         &["ctrl-alt-r"],
         Some(IN_A_DIFFERENCE),
     ),
-    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log, which the field
-    // "Text or hash" does: the keys focus it. Show Diff of a file of a commit and Copy Revision Number are the actions
+    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log (G44), and other keys
+    // to the field "Text or hash". Show Diff of a file of a commit and Copy Revision Number are the actions
     // of the log of the data; Jump to Source, Copy Path, Expand and Collapse All of the files of a commit have no keys
     // there.
     keys(
-        log::FOCUS_SEARCH,
+        log::GO_TO,
         "vcs.log.goToRef",
         &["cmd-f"],
         &["ctrl-f"],
+        Some(IN_THE_LOG),
+    ),
+    keys(
+        log::FOCUS_SEARCH,
+        "vcs.log.focusTextFilter",
+        &["cmd-l"],
+        &["ctrl-l"],
         Some(IN_THE_LOG),
     ),
     keys(

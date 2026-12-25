@@ -135,6 +135,8 @@ struct Fake {
     history: Mutex<Option<Arc<Fake>>>,
     /// The commits that the history of a file shows in the log.
     shown_in_log: Mutex<Vec<String>>,
+    /// A press on a branch goes to its commit (G44).
+    goes_to_branches: AtomicBool,
 }
 
 /// The number of a commit of the test.
@@ -168,6 +170,7 @@ impl Fake {
             file: OnceLock::new(),
             history: Mutex::default(),
             shown_in_log: Mutex::default(),
+            goes_to_branches: AtomicBool::new(false),
         })
     }
 
@@ -300,6 +303,10 @@ impl LogSource for Fake {
     fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
         self.urls.lock().unwrap().push(url.to_owned());
         Box::pin(async {})
+    }
+
+    fn goes_to_branches(&self) -> bool {
+        self.goes_to_branches.load(Ordering::SeqCst)
     }
 
     fn file(&self) -> Option<&AskedFile> {
@@ -2474,4 +2481,42 @@ fn g14_the_commands_of_a_file_get_the_selected_one() {
     assert_eq!(ran(&mut window), expected);
     window.click(&file_key(1));
     assert!(ran(&mut window).is_empty(), "a folder");
+}
+
+/// G44, GT-69: when the setting says so, a press on a branch goes to its last commit, and the log stays as it is; else it
+/// filters the log.
+#[test]
+fn g44_gt69_a_press_on_a_branch_goes_to_its_commit() {
+    let mut window = open_with(20, (1200., 700.), false);
+    let source = window.source.clone();
+    source.goes_to_branches.store(true, Ordering::SeqCst);
+    window.click(&commit_key(4));
+    window.click(&branch_key(MAIN));
+    assert_eq!(source.filter(source.readings() - 1), Filter::default());
+    assert_eq!(source.state.filter(), Filter::default());
+    assert_eq!(window.selected(), Some(0));
+    assert_eq!(
+        window.element().as_deref(),
+        Some(MAIN),
+        "the tree has it selected"
+    );
+    source.goes_to_branches.store(false, Ordering::SeqCst);
+    window.click(&branch_key(HEAD));
+    assert_eq!(source.state.filter().branch.as_deref(), Some(HEAD));
+}
+
+/// G44: the row of the tree is the first of several branches; the buttons say several values with commas.
+#[test]
+fn g44_the_bar_and_the_tree_with_several_values() {
+    let mut window = open_with(5, (1600., 700.), false);
+    let state = window.source.state.clone();
+    state.set_branch(Some(format!("{MAIN} -refs/tags/v1")));
+    state.set_author(Some("Анна\nBoris".into()));
+    state.set_path(Some("docs\nsrc".into()));
+    window.settle();
+    let label_of = |command: &str| label(&window.rt, &filter_key(command)).unwrap();
+    let labels = [CHOOSE_BRANCH, CHOOSE_USER, CHOOSE_PATHS].map(label_of);
+    let expected = ["Branch: main, -v1", "User: Анна, Boris", "Paths: docs, src"];
+    assert_eq!(labels, expected);
+    assert!(is_selected(&window.rt, &branch_key(MAIN)));
 }

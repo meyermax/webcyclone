@@ -28,7 +28,7 @@ use super::{
 };
 use crate::log::{
     ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
-    ObjectId, Part, Reading, References, Zone, graph::Graph, several::combined,
+    ObjectId, Part, Reading, References, Zone, graph::Graph, select::leaves_out, several::combined,
 };
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
@@ -232,6 +232,11 @@ impl Model {
     pub(super) fn selected_commit(&self) -> Option<ObjectId> {
         let commit = self.rows.commits.get(self.selected?)?;
         Some(commit.id)
+    }
+
+    /// The commit of a branch, a tag or HEAD by its full name.
+    pub(super) fn commit_of(&self, name: &str) -> Option<ObjectId> {
+        self.rows.refs.tips(Some(name)).first().copied()
     }
 
     /// The rows of the selected commits from the top down.
@@ -554,9 +559,13 @@ impl Model {
         };
         self.looking = None;
         let started = !self.rows.tips.is_empty() || self.rows.done;
+        // What a branch that is left out reaches is not among the tips (G44): with one the log is read again.
+        let branch = self.rows.filter.branch.as_deref();
+        let leaves_out = branch.is_some_and(leaves_out);
         let same = |refs: &References| {
-            refs.tips(self.rows.filter.branch.as_deref()) == self.rows.tips
+            refs.tips(branch) == self.rows.tips
                 && self.incoming.is_none()
+                && (!leaves_out || *refs == *self.rows.refs)
         };
         match refs {
             Some(refs) if started && self.problem.is_none() && same(&refs) => {

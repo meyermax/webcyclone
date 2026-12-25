@@ -17,7 +17,10 @@ use std::{
     ops::Range,
 };
 
-use crate::branches::{LOCAL, Local, REMOTE, Remote};
+use crate::{
+    branches::{LOCAL, Local, REMOTE, Remote},
+    log::select,
+};
 
 /// The full name of a tag: `refs/tags/<name>`.
 pub const TAG: &str = "refs/tags/";
@@ -573,9 +576,12 @@ pub fn shown_name(full: &str) -> &str {
 /// The filter of the log by a branch as the button of the filter shows it: `feature/a`, `HEAD`, and `a ⇄ main` for
 /// a comparison (`<one>...<other>`).
 pub fn shown_filter(branch: &str) -> String {
-    match branch.split_once("...") {
-        Some((one, other)) => format!("{} ⇄ {}", shown_name(one), shown_name(other)),
-        None => shown_name(branch).to_owned(),
+    let mut parts = select::parts(branch);
+    match (parts.next(), parts.next()) {
+        (Some(select::Part::Either { one, other }), None) => {
+            format!("{} ⇄ {}", shown_name(one), shown_name(other))
+        }
+        _ => select::shown(branch),
     }
 }
 

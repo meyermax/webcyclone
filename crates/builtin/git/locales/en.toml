@@ -9,6 +9,10 @@ cherry-pick-suffix = "Cherry-Pick adds the line \"cherry picked from commit …\
 cherry-pick-empty = "What Cherry-Pick does with a commit that changes nothing on the branch"
 cherry-pick-empty-skip = "Skip it"
 cherry-pick-empty-commit = "Make an empty commit"
+# A press on a branch of the tree (G44).
+log-branch-click = "What a click on a branch in the window Git does with the log"
+log-branch-click-filter = "Show the commits of the branch only"
+log-branch-click-go = "Go to its last commit"
 # The numbers of tasks as links (G13).
 issue-links = "Numbers of tasks that are links in the messages of commits: a regular expression, \";;\" and the address, where $0 is the whole number and $1 the first group. For Jira: [A-Z]+-\\d+ ;; https://jira.example.com/browse/$0"
 
@@ -209,6 +213,15 @@ log-jump-to-source = "Jump to Source of Commit File"
 log-copy-path = "Copy Path of Commit File"
 log-copy-revision = "Copy Revision Number"
 log-date = "Filter Git Log by Date"
+# Several values of a filter, and Go to Hash/Branch/Tag (G44).
+log-select-branches = "Select Branches of Git Log…"
+log-select-users = "Select Users of Git Log…"
+log-select-paths = "Select Paths of Git Log…"
+log-branches-typed = "Filter Git Log by Branches"
+log-authors-typed = "Filter Git Log by Users"
+log-paths-typed = "Filter Git Log by Several Paths"
+log-go-to = "Go to Hash/Branch/Tag…"
+log-go-to-revision = "Go to Commit in Git Log"
 log-path = "Filter Git Log by Path"
 log-text = "Filter Git Log by Text or Hash"
 log-date-range = "Filter Git Log by Days"
@@ -642,6 +655,21 @@ branch-placeholder = "Filter branches"
 author-title = "Show the Commits of an Author"
 author-placeholder = "Filter authors"
 all-branches = "All Branches"
+# Several values of a filter (G44).
+head = "HEAD (the current branch)"
+head-chosen = "HEAD (the current branch) (shown)"
+select-branches = "Select…"
+select-users = "Select…"
+select-paths = "Select…"
+branches-prompt-title = "Branches of the Log"
+branches-prompt-placeholder = "main, -topic without its commits, a..b"
+branch-unknown = "Git does not know a branch, a tag or a commit %{name}"
+users-prompt-title = "Authors of the Log"
+users-prompt-placeholder = "Names with commas between them, or me"
+author-unknown = "Nobody whose name has %{name} made a commit here"
+author-ambiguous = "%{name} is in several names, such as %{one} and %{other}: type more of it"
+paths-prompt-title = "Paths of the Log"
+paths-prompt-placeholder = "Folders and files from the root of the repository, with commas between them"
 all-authors = "All Authors"
 chosen = "%{name} (shown)"
 # The author of the configuration of git (UI-26).
@@ -804,6 +832,12 @@ panel-bar = "Changes of the commit"
 clear = "Clear"
 # What changes the width of the panel of the commit (docs/decisions/0167).
 panel-edge = "Width of the panel of the commit"
+
+# Go to Hash/Branch/Tag (G44).
+[log.go-to]
+title = "Go to Hash/Branch/Tag"
+placeholder = "A hash or its start, a branch, a tag, HEAD~1"
+unknown = "Git does not know a commit %{name}"
 
 # The bar of the panel of the commit and the menu of a file (UI-26), in the words of the reference.
 [log.panel]

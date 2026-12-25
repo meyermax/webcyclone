@@ -317,6 +317,11 @@ impl Log {
         let mut changed = self.take_news();
         changed |= self.model.borrow_mut().look();
         changed |= self.refs.borrow_mut().look();
+        let goes_to = self.refs.borrow_mut().goes_to.take();
+        let goes_to = goes_to.and_then(|branch| self.model.borrow().commit_of(&branch));
+        if let Some(commit) = goes_to {
+            self.source.state().select(commit.to_string());
+        }
         // A commit that is not under the filter took the filters away: the log is read again at once.
         changed | self.take_news()
     }

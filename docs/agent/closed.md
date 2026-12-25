@@ -222,6 +222,21 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
+| `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
+| `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
+| `git.log-push-up-to-here` | asks the person to confirm that a part of the branch is pushed | ask the person to do it in WebCyclone |
+| `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
+| `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.choose-reset` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.reset-hard` | asks the person to confirm that the changes of files are thrown away | ask the person to do it in WebCyclone |
+| `git.log-compare-versions` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
+| `git.log-compare-local` | opens a list where a person chooses | git.branch-file-diff with `branch`, the commit, and `path` |
+| `git.log-file-get` | asks the person to confirm that the changes of the file are thrown away | git restore --source=<commit> --worktree -- <path> in your own terminal |
+| `git.log-select-branches` | opens a field where a person types | git.log-branches-typed with `text`, such as main, -topic, a..b |
+| `git.log-select-users` | opens a field where a person types | git.log-authors-typed with `text`, the names with commas between them |
+| `git.log-select-paths` | opens a field where a person types | git.log-paths-typed with `text`, the paths with commas between them |
+| `git.log-go-to` | opens a field where a person types | git.log-go-to-revision with `text`: a hash, a branch, a tag |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |
 | `git.log-choose-user` | opens a list where a person chooses | git.log-author with `author`, the name the log shows, or empty for all |
 | `git.log-choose-date` | opens a list where a person chooses | git.log-date with `date`: 24h, 7d, 30d or empty; git.log-date-range with `text`, such as 2026-12-01..2026-12-15 |

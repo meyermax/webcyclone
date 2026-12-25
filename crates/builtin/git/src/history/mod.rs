@@ -519,7 +519,7 @@ impl Git {
     }
 
     /// The full id of the commit that a name of git names.
-    async fn commit_named(&self, name: String) -> Option<String> {
+    pub(crate) async fn commit_named(&self, name: String) -> Option<String> {
         let opened = self.state().repository.clone()?;
         let read = self.read.run(move |_| {
             let repository = opened.repository.to_thread_local();

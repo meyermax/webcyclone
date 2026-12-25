@@ -20,7 +20,7 @@ use gix::bstr::ByteSlice as _;
 
 use super::{
     ChangeKind, Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References,
-    TextFilter, details::changed_files, graph::Layout,
+    TextFilter, details::changed_files, graph::Layout, select,
 };
 use crate::repository::{Read, ReadError};
 
@@ -147,7 +147,7 @@ pub(crate) fn read_from(
     let mut reader = Reader::new(filter);
     let mut paths = filter.path.as_deref().map(|path| match file {
         Some(file) => Paths::Followed(FileChanges::new(path, file)),
-        None => Paths::Named(PathChanges::new(path)),
+        None => Paths::Named(select::values(path).map(PathChanges::new).collect()),
     });
     // The commits the walk went through.
     let mut walked = 0_usize;
@@ -178,7 +178,13 @@ pub(crate) fn read_from(
             let shown = selection.takes(&info.id, &name, time, decoded.message)
                 && match &mut paths {
                     Some(Paths::Named(paths)) => {
-                        paths.changed(&repository, info.id, decoded.tree(), &parents)?
+                        // Each of them is asked: it keeps what it finds for the parents.
+                        let mut is_changed = false;
+                        for path in paths {
+                            is_changed |=
+                                path.changed(&repository, info.id, decoded.tree(), &parents)?;
+                        }
+                        is_changed
                     }
                     Some(Paths::Followed(file)) => {
                         file.changed(&repository, info.id, decoded.tree(), &parents)?
@@ -212,20 +218,24 @@ pub(crate) fn read_from(
 }
 
 /// What the walk of a comparison `<one>...<other>` does not go into: their merge bases and what is below them, the
-/// commits both have (UI-24, decision 46 of docs/plans/stage-6b.md). Nothing for any other filter.
+/// commits both have (UI-24, decision 46 of docs/plans/stage-6b.md); and into the branches that are left out (G44).
 fn hidden(repository: &gix::Repository, refs: &References, branch: Option<&str>) -> Vec<ObjectId> {
-    let Some((one, other)) = branch.and_then(|branch| branch.split_once("...")) else {
+    let Some(branch) = branch else {
         return Vec::new();
     };
-    let (one, other) = (refs.tips(Some(one)), refs.tips(Some(other)));
-    let (Some(one), Some(other)) = (one.first(), other.first()) else {
-        return Vec::new();
-    };
-    let bases = repository.merge_bases_many(*one, &[*other]);
-    bases.map_or_else(
-        |_| Vec::new(),
-        |bases| bases.into_iter().map(|base| base.detach()).collect(),
-    )
+    let mut hidden = select::left_out(branch, refs);
+    for part in select::parts(branch) {
+        let select::Part::Either { one, other } = part else {
+            continue;
+        };
+        let (one, other) = (refs.tips(Some(one)), refs.tips(Some(other)));
+        if let (Some(one), Some(other)) = (one.first(), other.first())
+            && let Ok(bases) = repository.merge_bases_many(*one, &[*other])
+        {
+            hidden.extend(bases.into_iter().map(|base| base.detach()));
+        }
+    }
+    hidden
 }
 
 /// What the filters but the branch take (UI-26, docs/decisions/0151): an author, a text or the start of an id, a time.
@@ -266,7 +276,7 @@ impl Selection {
         if self
             .author
             .as_deref()
-            .is_some_and(|wanted| wanted != author)
+            .is_some_and(|wanted| select::values(wanted).all(|wanted| wanted != author))
         {
             return false;
         }
@@ -326,7 +336,7 @@ impl Text {
 
 /// How a reading looks at the path of its filter.
 enum Paths<'a> {
-    Named(PathChanges),
+    Named(Vec<PathChanges>),
     Followed(FileChanges<'a>),
 }
 

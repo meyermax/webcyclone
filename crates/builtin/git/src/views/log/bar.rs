@@ -29,6 +29,7 @@ use crate::{
             CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
             RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
+        select::shown_values,
     },
 };
 
@@ -75,7 +76,7 @@ pub(super) fn view(
         Chosen {
             title: "log.filter.user-button",
             with_value: "log.filter.author",
-            value: filter.author.clone(),
+            value: filter.author.as_deref().map(shown_values),
             choose: CHOOSE_USER,
             reset: RESET_USER,
         },
@@ -89,7 +90,7 @@ pub(super) fn view(
         Chosen {
             title: "log.filter.paths-button",
             with_value: "log.filter.paths",
-            value: filter.path.clone(),
+            value: filter.path.as_deref().map(shown_values),
             choose: CHOOSE_PATHS,
             reset: RESET_PATHS,
         },

@@ -33,6 +33,7 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "git.cherry-pick-suffix" => t!("settings_names.git_cherry_pick_suffix"),
         "git.cherry-pick-empty" => t!("settings_names.git_cherry_pick_empty"),
         "git.issue-links" => t!("settings_names.git_issue_links"),
+        "git.log-branch-click" => t!("settings_names.git_log_branch_click"),
         "lsp.typescript-server" => t!("settings_names.lsp_typescript_server"),
         "lsp.typescript-server-python" => t!("settings_names.lsp_typescript_server_python"),
         "lsp.node" => t!("settings_names.lsp_node"),

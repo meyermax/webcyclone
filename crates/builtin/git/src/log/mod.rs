@@ -19,6 +19,7 @@ pub mod history;
 pub mod issues;
 pub mod paths;
 pub mod search;
+pub mod select;
 pub mod several;
 pub(crate) mod source;
 
@@ -42,6 +43,7 @@ use about::{Containing, Signature};
 pub use details::{ChangeKind, ChangedFile, Details};
 use graph::Graph;
 use issues::Issues;
+use select::Part;
 pub use several::Combined;
 
 use crate::diff::{DiffKey, DiffSource};
@@ -56,10 +58,11 @@ pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
 pub struct Filter {
     /// A branch by its full name (`refs/heads/main`, `refs/remotes/origin/main`): the commits it reaches. `HEAD`: the
     /// ones HEAD reaches. `<one>...<other>`, as `git log` writes it: the commits of either that the other does not
-    /// have (Compare with Current of the tree of the branches, UI-24). None: every branch, every tag and HEAD.
+    /// have (Compare with Current of the tree of the branches, UI-24). Several of them, `-<one>` and `<one>..<other>` with
+    /// a space between ([`select`], G44). None: every branch, every tag and HEAD.
     pub branch: Option<String>,
-    /// The commits of one author by the name the log shows; then the list is flat, without the graph
-    /// (docs/decisions/0050: the commits of an author are not closed under their parents).
+    /// The commits of an author by the name the log shows, or of several, a name a line (G44); then the list is flat,
+    /// without the graph (docs/decisions/0050: the commits of an author are not closed under their parents).
     pub author: Option<String>,
     /// The field "Text or hash" (UI-26, docs/decisions/0151): the commits whose message has the text, or whose id
     /// starts with it. None while the field is empty.
@@ -67,7 +70,7 @@ pub struct Filter {
     /// The commits whose author made them in a time (UI-26): the date the log shows.
     pub date: Option<DateFilter>,
     /// A folder or a file by its path from the root of the repository, with `/` (UI-26): the commits that changed
-    /// it, as `git log --full-history -- <path>` has them.
+    /// it, as `git log --full-history -- <path>` has them. Several, a path a line (G44): that changed one of them.
     pub path: Option<String>,
 }
 
@@ -213,25 +216,19 @@ pub struct References {
 }
 
 impl References {
-    /// The commits the log of `branch` starts at; every reference and HEAD for none. Sorted, without twins.
+    /// The commits the log of the filter Branch starts at; every reference and HEAD for none, and for a filter that only
+    /// leaves branches out (G44). Sorted, without twins.
     pub fn tips(&self, branch: Option<&str>) -> Vec<ObjectId> {
-        // Compare with Current of the tree of the branches (UI-24): the commits of either.
-        if let Some((one, other)) = branch.and_then(|branch| branch.split_once("...")) {
-            let mut tips = self.tips(Some(one));
-            tips.extend(self.tips(Some(other)));
-            tips.sort_unstable();
-            tips.dedup();
-            return tips;
-        }
-        let mut tips: Vec<ObjectId> = match branch {
-            // The row of HEAD of the tree of the branches (UI-24).
-            Some(crate::branch_tree::HEAD) => self.head.into_iter().collect(),
-            Some(branch) => self
-                .names
-                .iter()
-                .filter(|(name, _)| name == branch)
-                .map(|(_, id)| *id)
-                .collect(),
+        let names = branch.into_iter().flat_map(select::parts);
+        let names = names.flat_map(|part| match part {
+            Part::Take(name) | Part::After { to: name, .. } => [Some(name), None],
+            // Compare with Current of the tree of the branches (UI-24): the commits of either.
+            Part::Either { one, other } => [Some(one), Some(other)],
+            Part::Leave(_) => [None, None],
+        });
+        let mut names = names.flatten().peekable();
+        let mut tips: Vec<ObjectId> = match names.peek() {
+            Some(_) => names.flat_map(|name| self.commits_of(name)).collect(),
             None => self
                 .names
                 .iter()
@@ -242,6 +239,18 @@ impl References {
         tips.sort_unstable();
         tips.dedup();
         tips
+    }
+
+    /// The commit of a name of the filter Branch: a full name, the row of HEAD of the tree (UI-24), or an id.
+    fn commits_of(&self, name: &str) -> Vec<ObjectId> {
+        if name == crate::branch_tree::HEAD {
+            return self.head.into_iter().collect();
+        }
+        if let Ok(id) = ObjectId::from_hex(name.as_bytes()) {
+            return vec![id];
+        }
+        let names = self.names.iter().filter(|(full, _)| full == name);
+        names.map(|(_, id)| *id).collect()
     }
 }
 
@@ -355,6 +364,11 @@ pub trait LogSource: Send + Sync {
     /// The name of the folder of the working tree: the root of the files of a commit (UI-26).
     fn root_name(&self) -> Option<String> {
         None
+    }
+
+    /// A press on a branch of the tree goes to its last commit and does not filter the log (G44): what the setting says.
+    fn goes_to_branches(&self) -> bool {
+        false
     }
 
     /// The references of the tree of the branches at the left (UI-24, docs/decisions/0149), read in the background;
