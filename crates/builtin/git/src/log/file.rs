@@ -14,7 +14,7 @@ use super::{
     issues::Issues,
     source::GitLog,
 };
-use crate::{Git, branch_tree::HEAD, diff::DiffSource};
+use crate::{Git, branch_tree::HEAD, diff::DiffSource, jira::Card};
 
 /// What the window keeps of the tab is under names of its own.
 const KEPT: &str = "file-history.";
@@ -114,6 +114,10 @@ impl LogSource for FileLog {
 
     fn signature(&self, commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
         self.log.signature(commit)
+    }
+
+    fn cards(&self, message: &str) -> BoxFuture<'static, Option<Vec<Card>>> {
+        self.log.cards(message)
     }
 
     fn open_diff(&self, files: &[Combined], at: usize) {
