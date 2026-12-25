@@ -155,7 +155,10 @@ impl Accounts {
     pub async fn server(&self, account: &Account) -> Result<Option<Server>, ApiError> {
         let token = self.0.secrets.get(account.secret()).await?;
         let token = token.and_then(|token| Token::new(&token));
-        Ok(token.map(|token| self.server_with(account.kind, &account.address, token)))
+        Ok(token.map(|token| {
+            let server = self.server_with(account.kind, &account.address, token);
+            server.of(account.person.clone())
+        }))
     }
 
     /// The server with a token that is not kept yet.

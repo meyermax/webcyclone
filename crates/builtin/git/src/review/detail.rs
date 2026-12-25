@@ -1,6 +1,8 @@
 //! One review as its page shows it (G28, docs/decisions/0200): its state and what keeps it from being merged, its files,
 //! its commits and its conversation, the same for both hostings.
 
+use webcyclone_plugin_api::texts::Message;
+
 use super::model::{Person, Review, Time};
 use crate::log::ChangedFile;
 
@@ -44,6 +46,8 @@ pub enum Obstacle {
     Checking,
     /// The person may not merge into the target.
     NotAllowed,
+    /// The rules of the target branch are not met; the server does not say which.
+    Rules,
     /// Another reason, by the name that the server gives it.
     Other(String),
 }
@@ -58,6 +62,8 @@ pub struct Approvals {
     pub is_mine: bool,
     /// The person may approve it.
     pub may: bool,
+    /// The server lets the person take their approval back.
+    pub may_take_back: bool,
 }
 
 /// What a reviewer said.
@@ -191,6 +197,12 @@ pub enum Entry {
         what: String,
         time: Time,
     },
+    /// The same in the words of the program: the server gives the parts of it only.
+    Did {
+        by: Person,
+        did: Message,
+        time: Time,
+    },
     /// Closed, merged, or opened again.
     Stage {
         by: Person,
@@ -203,7 +215,7 @@ pub enum Entry {
 impl Entry {
     pub fn time(&self) -> Time {
         match self {
-            Self::Event { time, .. } | Self::Stage { time, .. } => *time,
+            Self::Event { time, .. } | Self::Did { time, .. } | Self::Stage { time, .. } => *time,
             Self::Conversation(conversation) => {
                 let first = conversation.notes.first();
                 first.map_or(0, |note| note.created)
@@ -228,10 +240,10 @@ pub enum Act {
     Post {
         title: String,
     },
-    /// All the reviewers from now on, by their ids.
-    Reviewers(Vec<u64>),
-    /// A reviewer who said something is asked to look again: the id.
-    AskAgain(u64),
+    /// All the reviewers from now on.
+    Reviewers(Vec<Person>),
+    /// A reviewer who said something is asked to look again.
+    AskAgain(Person),
     Say(Say),
 }
 
@@ -261,6 +273,7 @@ pub enum Say {
     },
     /// The picture is there, or is not any more.
     React {
+        conversation: String,
         note: u64,
         name: String,
         /// The person, by the id on the server.
@@ -269,6 +282,11 @@ pub enum Say {
     },
     /// All the drafts become comments that everybody sees.
     SendDrafts,
+    /// It should not be merged as it is, and why; the commits up to `head`.
+    AskForChanges {
+        head: String,
+        body: String,
+    },
 }
 
 /// Which note, as the server finds it.

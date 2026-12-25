@@ -36,7 +36,7 @@ use crate::{
     commit::Check,
     review::{
         Offered, Place, Project, ReviewSource,
-        commands::{CREATE_NOW, Choice, LOG_IN, NEW, NEW_SET, TITLE as NAME, VALUE, WHAT},
+        commands::{CREATE_NOW, Choice, LOG_IN, LOGIN, NEW, NEW_SET, TITLE as NAME, VALUE, WHAT},
         create::{Beginning, NewReview},
         model::{Person, prefix},
         said,
@@ -210,7 +210,13 @@ impl Model {
     }
 
     /// Takes a row of a list: a branch, a person or a label more or less, a template.
-    fn set(&mut self, source: &dyn ReviewSource, choice: Choice, value: &str, name: &str) {
+    fn set(
+        &mut self,
+        source: &dyn ReviewSource,
+        choice: Choice,
+        value: &str,
+        (login, name): (&str, &str),
+    ) {
         let toggled = |people: &mut Vec<Person>| {
             let Ok(id) = value.parse::<u64>() else {
                 return;
@@ -220,7 +226,7 @@ impl Model {
             if people.len() == before {
                 people.push(Person {
                     id,
-                    login: String::new(),
+                    login: login.to_owned(),
                     name: name.to_owned(),
                 });
             }
@@ -412,9 +418,10 @@ impl NativeView for NewReviewPage {
             NEW_SET => {
                 let choice = text(WHAT).and_then(|id| Choice::of(&id));
                 if let Some((choice, value)) = choice.zip(text(VALUE)) {
-                    let name = text(NAME).unwrap_or_default();
+                    let of = |name: &str| text(name).unwrap_or_default();
+                    let (login, name) = (of(LOGIN), of(NAME));
                     let mut model = core.model.borrow_mut();
-                    model.set(&*core.source, choice, &value, &name);
+                    model.set(&*core.source, choice, &value, (&login, &name));
                 }
             }
             command if Choice::ALL.iter().any(|one| one.choose() == command) => {
@@ -634,7 +641,7 @@ impl Drawing<'_> {
                 .child(cross.a11y_hidden())
                 .on_press(TxHandler::any(move |_tx: &mut Tx| {
                     let mut model = core.model.borrow_mut();
-                    model.set(&*core.source, choice, &value, "");
+                    model.set(&*core.source, choice, &value, ("", ""));
                 }))
         });
         let line = self.line(choice.title()).children(chosen);

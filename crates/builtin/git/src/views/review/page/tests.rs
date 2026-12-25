@@ -1032,3 +1032,74 @@ fn g55_gt202_the_issue_of_a_merge_request() {
     let plain = opened(|_| {});
     assert!(found(&plain.rt, &key).is_none());
 }
+
+// GitHub (G54): the page is the same, what the server does not have is not offered.
+
+fn on_github(place: Place) -> Place {
+    match place {
+        Place::LoggedIn(mut project) => {
+            project.account.kind = webcyclone_plugin_api::hosting::Kind::GitHub;
+            Place::LoggedIn(project)
+        }
+        other => other,
+    }
+}
+
+/// GT-196: Request Changes asks for the words; there are no drafts one by one, no files, no approval to take back.
+#[test]
+fn g54_gt196_the_page_of_a_pull_request() {
+    let mut window = opened_at(on_github(logged_in()), |source| {
+        let detail = &mut *source.detail.lock().unwrap();
+        let approvals = Approvals {
+            is_mine: true,
+            may: true,
+            ..Approvals::default()
+        };
+        detail.as_mut().unwrap().approvals = Some(approvals);
+        let did = webcyclone_plugin_api::texts::Message::new("review.did-force-push");
+        *source.timeline.lock().unwrap() = vec![
+            Entry::Did {
+                by: somebody(1, "Ann"),
+                did,
+                time: 1,
+            },
+            conversation(
+                "review-9",
+                vec![note(9, person("ivanova", "Анна"), "No")],
+                None,
+            ),
+        ];
+    });
+    assert_eq!(window.rt.state.view.title(), "#12 Pay by card");
+    assert!(!window.has(TAKE_APPROVAL_BACK) && !window.has(REVIEW_MYSELF));
+    click(&mut window.rt, timeline_tab());
+    let said = window.words(TIMELINE);
+    assert!(
+        said.contains("Ann replaced the commits of the branch"),
+        "{said}"
+    );
+    assert!(
+        found(&window.rt, &edit_key(9)).is_none(),
+        "the words of a review"
+    );
+    assert!(found(&window.rt, &react_menu_key(9)).is_none());
+
+    click(&mut window.rt, &button_key(ASK_FOR_CHANGES));
+    assert_eq!(window.host.take_ran(), [ASK_FOR_CHANGES]);
+    run(&mut window.rt, ASK_FOR_CHANGES);
+    assert!(element(&window.rt, COMMENT).focused);
+    assert!(found(&window.rt, SAY_LATER).is_none());
+    assert!(!window.has(ATTACH));
+    window.type_text("No");
+    click(&mut window.rt, SAY);
+    let asked = Say::AskForChanges {
+        head: "e".repeat(40),
+        body: "No".into(),
+    };
+    assert_eq!(window.says(), [asked]);
+
+    let mut gitlab = opened(|_| {});
+    assert!(!gitlab.has(ASK_FOR_CHANGES));
+    run(&mut gitlab.rt, ASK_FOR_CHANGES);
+    assert!(found(&gitlab.rt, COMMENT).is_none());
+}

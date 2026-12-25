@@ -174,6 +174,7 @@ fn approvals(value: &Value) -> Option<Approvals> {
         left: value["approvals_left"].as_u64().unwrap_or_default() as u32,
         is_mine: value["user_has_approved"].as_bool() == Some(true),
         may: value["user_can_approve"].as_bool() == Some(true),
+        may_take_back: true,
     })
 }
 
@@ -195,7 +196,7 @@ fn pipeline(value: &Value) -> Option<Pipeline> {
 }
 
 /// All the parts of a list, page after page.
-pub(super) async fn all(server: &Server, path: &str) -> Result<Vec<Value>, Trouble> {
+pub(in crate::review) async fn all(server: &Server, path: &str) -> Result<Vec<Value>, Trouble> {
     let mut found = Vec::new();
     let mut page = 1;
     for _ in 0..PAGES {
@@ -422,7 +423,9 @@ pub(in crate::review) async fn act(
     act: &Act,
 ) -> Result<(), Trouble> {
     match act {
-        Act::AskAgain(person) => return ask_again(server, project, number, *person).await,
+        Act::AskAgain(person) => {
+            return ask_again(server, project, number, person.id).await;
+        }
         Act::Say(say) => return talk::say(server, &address(project, number), say).await,
         _ => {}
     }
@@ -475,8 +478,13 @@ fn request(act: &Act) -> (Method, &'static str, Value) {
         // Not by this way: `ask_again`, `talk::say`.
         Act::AskAgain(_) | Act::Say(_) => (Method::Get, "", Value::Null),
         // An empty list is said by a zero.
-        Act::Reviewers(ids) if ids.is_empty() => (Method::Put, "", json!({"reviewer_ids": [0]})),
-        Act::Reviewers(ids) => (Method::Put, "", json!({"reviewer_ids": ids})),
+        Act::Reviewers(people) if people.is_empty() => {
+            (Method::Put, "", json!({"reviewer_ids": [0]}))
+        }
+        Act::Reviewers(people) => {
+            let ids: Vec<u64> = people.iter().map(|person| person.id).collect();
+            (Method::Put, "", json!({"reviewer_ids": ids}))
+        }
         Act::Approve { head } => (Method::Post, "/approve", json!({"sha": head})),
         Act::TakeApprovalBack => (Method::Post, "/unapprove", json!({})),
         Act::Rebase => (Method::Put, "/rebase", json!({})),
@@ -692,7 +700,11 @@ mod tests {
         assert_eq!(body["merge_commit_message"], Value::Null);
         let (.., body) = request(&merge(Some("Pay"), false));
         assert_eq!(body["merge_commit_message"], "Pay");
-        let (.., body) = request(&Act::Reviewers(vec![7, 8]));
+        let person = |id| Person {
+            id,
+            ..Person::default()
+        };
+        let (.., body) = request(&Act::Reviewers(vec![person(7), person(8)]));
         assert_eq!(body, json!({"reviewer_ids": [7, 8]}));
         let (.., body) = request(&Act::Reviewers(Vec::new()));
         assert_eq!(body, json!({"reviewer_ids": [0]}), "nobody");

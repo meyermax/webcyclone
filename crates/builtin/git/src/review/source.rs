@@ -15,7 +15,7 @@ use super::{
     commands::NEW,
     create::{Beginning, Creation, NewReview},
     detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions},
-    gitlab::{self, page as of_gitlab},
+    either,
     model::{Filter, Page, Person, Time},
     seen::Seen,
     server::{Server, Token, Trouble},
@@ -86,7 +86,7 @@ impl Git {
         path: &str,
     ) -> Result<Option<Vec<u8>>, Trouble> {
         let (server, project) = self.server_of_the_project().await?;
-        of_gitlab::text(&server, &project.path, commit, path).await
+        either::text(&server, &project.path, commit, path).await
     }
 
     fn viewed_of(&self, project: &Project) -> Viewed {
@@ -170,10 +170,7 @@ impl ReviewSource for GitReviews {
             let server = git
                 .accounts
                 .server_with(kind, &account.address, token.clone());
-            account.person = match kind {
-                Kind::GitLab => gitlab::me(&server).await?,
-                Kind::GitHub => return Err(Trouble::NotFound),
-            };
+            account.person = either::me(&server).await?;
             let kept = git.accounts.keep(account, &token).await;
             kept.map_err(|error| Trouble::Refused {
                 status: 0,
@@ -194,8 +191,7 @@ impl ReviewSource for GitReviews {
         let (git, project, filter) = (self.0.clone(), project.clone(), filter.clone());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            let me = &project.account.person.login;
-            let page = gitlab::reviews(&server, &project.path, me, &filter, page).await;
+            let page = either::reviews(&server, &project.path, &filter, page).await;
             let mut page = page?;
             let mut seen = git.seen_of(&project);
             if seen.mark(&mut page.reviews) {
@@ -213,7 +209,7 @@ impl ReviewSource for GitReviews {
         let (git, project) = (self.0.clone(), project.clone());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            of_gitlab::detail(&server, &project.path, number).await
+            either::detail(&server, &project.path, number).await
         })
     }
 
@@ -227,7 +223,7 @@ impl ReviewSource for GitReviews {
         let commit = commit.map(str::to_owned);
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            of_gitlab::files(&server, &project.path, number, commit.as_deref()).await
+            either::files(&server, &project.path, number, commit.as_deref()).await
         })
     }
 
@@ -239,7 +235,7 @@ impl ReviewSource for GitReviews {
         let (git, project) = (self.0.clone(), project.clone());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            of_gitlab::commits(&server, &project.path, number).await
+            either::commits(&server, &project.path, number).await
         })
     }
 
@@ -251,7 +247,7 @@ impl ReviewSource for GitReviews {
         let (git, project) = (self.0.clone(), project.clone());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            of_gitlab::timeline(&server, &project.path, number).await
+            either::timeline(&server, &project.path, number).await
         })
     }
 
@@ -264,7 +260,7 @@ impl ReviewSource for GitReviews {
         let (git, project) = (self.0.clone(), project.clone());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            of_gitlab::act(&server, &project.path, number, &act).await?;
+            either::act(&server, &project.path, number, &act).await?;
             git.reviews.changed(number);
             git.look_for_the_review(true);
             Ok(())
@@ -275,7 +271,7 @@ impl ReviewSource for GitReviews {
         let (git, project) = (self.0.clone(), project.clone());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            gitlab::people(&server, &project.path).await
+            either::people(&server, &project.path).await
         })
     }
 
@@ -297,7 +293,7 @@ impl ReviewSource for GitReviews {
         let (git, project, name) = (self.0.clone(), project.clone(), name.to_owned());
         Box::pin(async move {
             let server = git.server_of(&project.account).await?;
-            gitlab::new::template(&server, &project.path, &name).await
+            either::template(&server, &project.path, &name).await
         })
     }
 
@@ -348,7 +344,7 @@ impl ReviewSource for GitReviews {
                 false => format!("{}/{file}", git.host.project.root().await),
             };
             let server = git.server_of(&project.account).await?;
-            gitlab::talk::upload(&server, &project.path, &file).await
+            either::upload(&server, &project.path, &file).await
         })
     }
 

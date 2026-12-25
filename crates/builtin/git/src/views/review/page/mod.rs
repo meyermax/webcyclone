@@ -22,12 +22,14 @@ use crate::{
     review::{
         ReviewSource,
         commands::{
-            APPROVE, ASK_AGAIN, ATTACH, ATTACH_FILE, BROWSE, CHECKOUT, CHOOSE_COMMIT, CLOSE,
-            COMMIT, COPY_ADDRESS, MERGE, OPEN_PIPELINE, PAGE, PERSON, POST, REBASE, REFRESH,
-            REOPEN, REQUEST, RESOLVE, REVIEW_MYSELF, SEND_DRAFTS, SHOW_COMMIT, SHOW_IN_LOG,
-            TAKE_APPROVAL_BACK, TEXT, TOGGLE_REVIEWER, TOGGLE_VIEWED, WRITE,
+            APPROVE, ASK_AGAIN, ASK_FOR_CHANGES, ATTACH, ATTACH_FILE, BROWSE, CHECKOUT,
+            CHOOSE_COMMIT, CLOSE, COMMIT, COPY_ADDRESS, LOGIN, MERGE, OPEN_PIPELINE, PAGE, PERSON,
+            POST, REBASE, REFRESH, REOPEN, REQUEST, RESOLVE, REVIEW_MYSELF, SEND_DRAFTS,
+            SHOW_COMMIT, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TEXT, TITLE, TOGGLE_REVIEWER,
+            TOGGLE_VIEWED, WRITE,
         },
         detail::{Act, Say},
+        model::Person,
     },
 };
 
@@ -379,7 +381,13 @@ impl NativeView for ReviewPage {
                 _ => None,
             }
         };
-        let person = || text(PERSON)?.parse::<u64>().ok();
+        let person = || {
+            Some(Person {
+                id: text(PERSON)?.parse().ok()?,
+                login: text(LOGIN).unwrap_or_default(),
+                name: text(TITLE).unwrap_or_default(),
+            })
+        };
         // What the server is asked to do is made of what the person sees.
         let act = {
             let model = core.model.borrow();
@@ -395,7 +403,7 @@ impl NativeView for ReviewPage {
                 POST => model.post(),
                 REVIEW_MYSELF => model.review_myself(),
                 TOGGLE_REVIEWER => person().and_then(|person| model.toggle_reviewer(person)),
-                ASK_AGAIN => person().and_then(|person| model.ask_again(person)),
+                ASK_AGAIN => person().and_then(|person| model.ask_again(person.id)),
                 SEND_DRAFTS => (model.drafts() > 0).then_some(Act::Say(Say::SendDrafts)),
                 _ => None,
             }
@@ -435,6 +443,13 @@ impl NativeView for ReviewPage {
             WRITE => {
                 core.show(Half::Timeline);
                 core.write(What::New);
+            }
+            ASK_FOR_CHANGES => {
+                let head = core.model.borrow().asks_for_changes_of();
+                if let Some(head) = head {
+                    core.show(Half::Timeline);
+                    core.write(What::Changes(head));
+                }
             }
             // The plugin asks for the file, and the answer comes with the other command.
             ATTACH => {}

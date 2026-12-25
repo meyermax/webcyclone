@@ -6,7 +6,10 @@ use std::{fmt, future::poll_fn, pin::pin, sync::Arc, task::Poll};
 use serde_json::Value;
 use webcyclone_plugin_api::{hosting::Kind, processes::Processes};
 
-use super::http::{self, Body, Method, NoAnswer, Request, Response};
+use super::{
+    http::{self, Body, Method, NoAnswer, Request, Response},
+    model::Person,
+};
 
 /// What proves who the person is. It is written nowhere: not in the journal, not in a file, not in an answer to an agent.
 #[derive(Clone, PartialEq, Eq)]
@@ -73,6 +76,8 @@ impl From<NoAnswer> for Trouble {
 #[derive(Clone)]
 pub struct Server {
     pub kind: Kind,
+    /// Who the person is there; nobody yet while they log in.
+    pub(super) me: Person,
     /// `https://gitlab.example.com`, without a slash at the end; a server may live under a path.
     pub address: String,
     token: Token,
@@ -90,10 +95,16 @@ impl Server {
     pub fn new(kind: Kind, address: &str, token: Token, processes: Arc<dyn Processes>) -> Self {
         Self {
             kind,
+            me: Person::default(),
             address: address.trim_end_matches('/').to_owned(),
             token,
             processes,
         }
+    }
+
+    pub(super) fn of(mut self, me: Person) -> Self {
+        self.me = me;
+        self
     }
 
     /// Sends a request to the programs of the server: `path` begins after the address of all of them.
@@ -108,7 +119,21 @@ impl Server {
 
     /// The bytes of a file, whatever they are.
     pub(super) async fn bytes(&self, path: &str) -> Result<Vec<u8>, Trouble> {
-        let response = self.send(Method::Get, path, None).await?;
+        let (api, mut headers) = self.programs();
+        // GitHub gives a file inside of JSON unless it is asked for as it is.
+        for (name, value) in &mut headers {
+            if *name == "Accept" {
+                *value = "application/vnd.github.raw+json".into();
+            }
+        }
+        let request = Request {
+            method: Method::Get,
+            address: format!("{api}/{path}"),
+            headers,
+            user: None,
+            body: Body::Nothing,
+        };
+        let response = http::send(&self.processes, request).await?;
         match response.status {
             200..300 => Ok(response.body),
             _ => match answer(response) {

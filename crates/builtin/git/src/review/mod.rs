@@ -17,6 +17,8 @@ pub mod commands;
 pub mod create;
 pub mod current;
 pub mod detail;
+mod either;
+mod github;
 mod gitlab;
 pub mod http;
 pub mod model;

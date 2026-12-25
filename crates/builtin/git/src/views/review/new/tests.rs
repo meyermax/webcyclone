@@ -54,6 +54,7 @@ impl Opened {
             argument(WHAT, choice.id()),
             argument(VALUE, value),
             argument(NAME, name),
+            argument(LOGIN, &name.to_lowercase()),
         ];
         self.rt.state.view.run(NEW_SET, args).unwrap();
         self.rt.invalidate();
@@ -117,6 +118,7 @@ fn g30_gt189_a_merge_request_is_created() {
         (vec![1], vec![2])
     );
     assert_eq!(new.labels, ["shop"]);
+    assert_eq!(new.reviewers[0].login, "bob", "GitHub knows people by it");
 }
 
 /// GT-189: another branch brings its own words, but not over the ones that the person typed.

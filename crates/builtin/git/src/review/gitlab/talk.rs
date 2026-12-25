@@ -152,6 +152,7 @@ pub(super) async fn say(server: &Server, path: &str, say: &Say) -> Result<(), Tr
         name,
         me,
         is_there: false,
+        ..
     } = say
     {
         let path = format!("{path}/notes/{note}/award_emoji");
@@ -166,6 +167,10 @@ pub(super) async fn say(server: &Server, path: &str, say: &Say) -> Result<(), Tr
         let path = format!("{path}/{id}");
         server.ask(Method::Delete, &path, None).await?;
         return Ok(());
+    }
+    // The page offers it on GitHub only.
+    if let Say::AskForChanges { .. } = say {
+        return Err(Trouble::NotFound);
     }
     let (method, rest, body) = request(say);
     server
@@ -229,6 +234,8 @@ fn request(say: &Say) -> (Method, String, Value) {
             json!({"name": name}),
         ),
         Say::SendDrafts => (Method::Post, "/draft_notes/bulk_publish".into(), json!({})),
+        // Not by this way: `say`.
+        Say::AskForChanges { .. } => (Method::Get, String::new(), Value::Null),
     }
 }
 
@@ -433,6 +440,7 @@ mod tests {
         assert_eq!((method, &*rest), (Method::Put, "/discussions/d1"));
         assert_eq!(body, json!({"resolved": true}));
         let (_, rest, body) = request(&Say::React {
+            conversation: "d1".into(),
             note: 7,
             name: "heart".into(),
             me: 1,

@@ -61,6 +61,8 @@ pub(super) enum What {
     /// The conversation, by its id.
     Answer(String),
     Edit(NoteId),
+    /// Why it should not be merged as it is, up to the commit.
+    Changes(String),
 }
 
 /// The field while the person writes.
@@ -106,6 +108,10 @@ impl Writing {
             },
             What::Edit(note) => Say::Edit {
                 note: note.clone(),
+                body,
+            },
+            What::Changes(head) => Say::AskForChanges {
+                head: head.clone(),
                 body,
             },
         })

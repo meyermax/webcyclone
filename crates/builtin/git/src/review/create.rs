@@ -3,7 +3,7 @@
 
 use webcyclone_plugin_api::errors::ApiError;
 
-use super::{Project, commands::NEW, gitlab, model::Person, server::Trouble};
+use super::{Project, commands::NEW, either, model::Person, server::Trouble};
 use crate::{
     Git,
     branches::{self, LOCAL},
@@ -108,7 +108,7 @@ impl Git {
         target: Option<String>,
     ) -> Result<Beginning, Trouble> {
         let server = self.server_of(&project.account).await?;
-        let habits = gitlab::new::habits(&server, &project.path).await?;
+        let habits = either::habits(&server, &project.path).await?;
         let source = match source {
             Some(source) => source,
             None => self.branch_now().unwrap_or_default(),
@@ -118,7 +118,7 @@ impl Git {
         let (title, description) = words_of(&commits, &source);
         let existing = match source.is_empty() {
             true => None,
-            false => gitlab::of_a_branch(&server, &project.path, &source).await?,
+            false => either::of_a_branch(&server, &project.path, &source).await?,
         };
         Ok(Beginning {
             commits: commits.len(),
@@ -182,7 +182,7 @@ impl Git {
         }
         let created = async {
             let server = self.server_of(&creation.project.account).await?;
-            gitlab::new::create(&server, &creation.project.path, &new).await
+            either::create(&server, &creation.project.path, &new).await
         };
         let created = created.await;
         let number = created.as_ref().ok().copied();

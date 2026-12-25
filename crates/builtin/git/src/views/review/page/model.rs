@@ -170,10 +170,25 @@ impl Model {
         self.number
     }
 
+    /// The hosting: what the page offers differs a little.
+    pub(super) fn kind(&self) -> Kind {
+        let kind = self.project().map(|project| project.account.kind);
+        kind.unwrap_or(Kind::GitLab)
+    }
+
     /// What stands before the number: `!12` on GitLab, `#12` on GitHub.
     pub(super) fn prefix(&self) -> char {
-        let kind = self.project().map(|project| project.account.kind);
-        prefix(kind.unwrap_or(Kind::GitLab))
+        prefix(self.kind())
+    }
+
+    /// The last commit that the person saw, when they may ask for changes: GitHub has a review for it.
+    pub(super) fn asks_for_changes_of(&self) -> Option<String> {
+        let detail = self.detail.get()?;
+        let may = detail
+            .approvals
+            .as_ref()
+            .is_some_and(|approvals| approvals.may);
+        (may && self.kind() == Kind::GitHub).then(|| detail.revisions.head.clone())
     }
 
     pub(super) fn project(&self) -> Option<&Project> {
@@ -440,11 +455,12 @@ impl Model {
     }
 
     /// The reaction of the person comes, or goes when it is there.
-    pub(super) fn react(&self, note: &Note, name: &str) -> Option<Say> {
+    pub(super) fn react(&self, conversation: &str, note: &Note, name: &str) -> Option<Say> {
         let me = self.project()?.account.person.id;
         let own = note.reactions.iter().find(|one| one.name == name);
         let is_there = own.is_some_and(|one| one.by.iter().any(|by| by.id == me));
         Some(Say::React {
+            conversation: conversation.to_owned(),
             note: note.id,
             name: name.to_owned(),
             me,
@@ -480,7 +496,7 @@ impl Model {
         }
         let approvals = detail.approvals.as_ref()?;
         match (approvals.is_mine, approvals.may) {
-            (true, _) => Some(Act::TakeApprovalBack),
+            (true, _) => approvals.may_take_back.then_some(Act::TakeApprovalBack),
             (false, true) => Some(Act::Approve {
                 head: detail.revisions.head.clone(),
             }),
@@ -528,24 +544,29 @@ impl Model {
     }
 
     /// A person becomes a reviewer, or is none any more.
-    pub(super) fn toggle_reviewer(&self, person: u64) -> Option<Act> {
+    pub(super) fn toggle_reviewer(&self, person: Person) -> Option<Act> {
         let detail = self.detail.get()?;
-        let mut ids: Vec<u64> = detail.reviewers.iter().map(|one| one.person.id).collect();
-        let before = ids.len();
-        ids.retain(|id| *id != person);
-        if ids.len() == before {
-            ids.push(person);
+        let people = detail.reviewers.iter().map(|one| one.person.clone());
+        let mut people: Vec<Person> = people.collect();
+        let before = people.len();
+        people.retain(|one| one.id != person.id);
+        if people.len() == before {
+            people.push(person);
         }
-        (detail.review.stage == Stage::Open).then_some(Act::Reviewers(ids))
+        (detail.review.stage == Stage::Open).then_some(Act::Reviewers(people))
     }
 
     /// The person becomes a reviewer; `None`: they are one, or it is their own review.
     pub(super) fn review_myself(&self) -> Option<Act> {
-        let (me, detail) = (self.project()?.account.person.id, self.detail.get()?);
-        let is_there = detail.reviewers.iter().any(|one| one.person.id == me);
-        match is_there || detail.review.author.id == me {
+        let (me, detail) = (&self.project()?.account.person, self.detail.get()?);
+        // GitHub asks nobody to review by themselves: who may, reviews.
+        if self.kind() == Kind::GitHub {
+            return None;
+        }
+        let is_there = detail.reviewers.iter().any(|one| one.person.id == me.id);
+        match is_there || detail.review.author.id == me.id {
             true => None,
-            false => self.toggle_reviewer(me),
+            false => self.toggle_reviewer(me.clone()),
         }
     }
 
@@ -553,8 +574,9 @@ impl Model {
     pub(super) fn ask_again(&self, person: u64) -> Option<Act> {
         let detail = self.detail.get()?;
         let mut said = detail.reviewers.iter();
-        let has_said = said.any(|one| one.person.id == person && one.verdict != Verdict::Waits);
-        (has_said && detail.review.stage == Stage::Open).then_some(Act::AskAgain(person))
+        let one = said.find(|one| one.person.id == person && one.verdict != Verdict::Waits)?;
+        let person = one.person.clone();
+        (detail.review.stage == Stage::Open).then_some(Act::AskAgain(person))
     }
 
     /// Close an open one, open a closed one again.

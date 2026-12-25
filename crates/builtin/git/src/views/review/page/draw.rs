@@ -35,9 +35,10 @@ use crate::{
     commit::Check,
     review::{
         commands::{
-            APPROVE, ASK_AGAIN, BROWSE, CHECKOUT, CHOOSE_COMMIT, CLOSE, COPY_ADDRESS, FILES_KEY,
-            LOG_IN, MERGE, OPEN_ISSUE, OPEN_PIPELINE, POST, REBASE, REFRESH, REOPEN, REQUEST,
-            RESOLVE, REVIEW_MYSELF, SHOW_IN_LOG, TAKE_APPROVAL_BACK, TOGGLE_VIEWED,
+            APPROVE, ASK_AGAIN, ASK_FOR_CHANGES, BROWSE, CHECKOUT, CHOOSE_COMMIT, CLOSE,
+            COPY_ADDRESS, FILES_KEY, LOG_IN, MERGE, OPEN_ISSUE, OPEN_PIPELINE, POST, REBASE,
+            REFRESH, REOPEN, REQUEST, RESOLVE, REVIEW_MYSELF, SHOW_IN_LOG, TAKE_APPROVAL_BACK,
+            TOGGLE_VIEWED,
         },
         detail::{Act, Detail, Obstacle, Progress, Reviewer, Verdict},
         model::Stage,
@@ -362,6 +363,7 @@ fn of_obstacle(obstacle: &Obstacle) -> Message {
         Obstacle::ChangesRequested => Message::new("review.changes-requested"),
         Obstacle::Checking => Message::new("review.checking"),
         Obstacle::NotAllowed => Message::new("review.not-allowed"),
+        Obstacle::Rules => Message::new("review.needs-the-rules"),
         Obstacle::Other(name) => Message::new("review.not-ready").with("reason", name.as_str()),
     }
 }
@@ -456,6 +458,10 @@ fn buttons(core: &Rc<Core>, given: &Given, model: &Model, detail: &Detail, look:
         }
         Some(_) => acts.push(act(APPROVE, "commands.review-approve", Face::Plain)),
         None => {}
+    }
+    if model.asks_for_changes_of().is_some() {
+        let title = "commands.review-ask-for-changes";
+        acts.push(act(ASK_FOR_CHANGES, title, Face::Plain));
     }
     if model.may_merge() && model.merging.is_none() {
         acts.push(act(MERGE, "commands.review-merge", Face::Main));

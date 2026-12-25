@@ -10,7 +10,7 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 
-use super::{Place, ReviewState, commands::OPEN_CURRENT, gitlab, model::prefix, server::Trouble};
+use super::{Place, ReviewState, commands::OPEN_CURRENT, either, model::prefix, server::Trouble};
 use crate::{Git, repository::Head};
 
 pub const ITEM: &str = "git.review-of-branch";
@@ -142,7 +142,7 @@ impl Git {
             return Ok(Some((number, prefix)));
         }
         let (server, project) = self.server_of_the_project().await?;
-        let found = gitlab::of_a_branch(&server, &project.path, &branch.source).await?;
+        let found = either::of_a_branch(&server, &project.path, &branch.source).await?;
         Ok(found.map(|number| (number, prefix)))
     }
 

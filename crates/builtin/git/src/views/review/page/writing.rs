@@ -9,6 +9,7 @@ use std::rc::Rc;
 use rune::{
     El, Key, KeyEvent, KeyHandler, ScrollSpec, TextEdit, Tx, TxHandler, col, row, text_input,
 };
+use webcyclone_plugin_api::hosting::Kind;
 use webcyclone_view_api::{
     Look, Says as _,
     controls::{self, Face},
@@ -144,9 +145,12 @@ fn buttons(core: &Rc<Core>, given: &Given, model: &Model, writing: &Writing, loo
         })
     };
     let say = |is_draft| Wants::Say { is_draft };
+    // GitHub keeps no drafts one by one, and takes no files from a program.
+    let is_gitlab = model.kind() == Kind::GitLab;
     let (main, has_a_draft) = match &writing.what {
-        What::New | What::Answer(_) => ("review.comment-now", true),
+        What::New | What::Answer(_) => ("review.comment-now", is_gitlab),
         What::Edit(_) => ("review.save", false),
+        What::Changes(_) => ("review.ask-for-changes", false),
     };
     let mut line = row()
         .w_full()
@@ -165,6 +169,7 @@ fn buttons(core: &Rc<Core>, given: &Given, model: &Model, writing: &Writing, loo
     }
     line = line.child(button(LEAVE, "reviews.cancel", Face::Plain, Wants::Leave));
     match model.is_uploading() {
+        _ if !is_gitlab => line,
         true => {
             let words = small(given.text("review.uploading"), look.muted());
             line.child(words.role("status"))

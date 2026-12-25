@@ -36,7 +36,7 @@ use super::{
     Place, Project,
     accounts::page_of_tokens,
     branch::{ReviewBranch, Then},
-    gitlab, http,
+    either, http,
     model::{Label, Mine, Person, Stage},
     said,
     server::Trouble,
@@ -105,6 +105,8 @@ const ATTACH_PROMPT: &str = "git.review-attach-path";
 pub const TEXT: &str = "text";
 /// Asks a reviewer who said something to look again.
 pub const ASK_AGAIN: &str = "git.review-ask-again";
+/// Begins the words of a review that asks for changes (G54).
+pub const ASK_FOR_CHANGES: &str = "git.review-ask-for-changes";
 /// Checks the branch out and merges the target into it: the conflicts are resolved in the window of the conflicts.
 pub const RESOLVE: &str = "git.review-resolve-conflicts";
 pub const LOG_IN: &str = "git.review-log-in";
@@ -120,7 +122,7 @@ pub const USE_ACCOUNT: &str = "git.review-use-account";
 const BY: &str = "by";
 pub const VALUE: &str = "value";
 const SERVER: &str = "server";
-const LOGIN: &str = "login";
+pub const LOGIN: &str = "login";
 /// The parameters of [`OPEN`] and of [`SHOW_COMMIT`].
 const NUMBER: &str = "number";
 pub const COMMIT: &str = "commit";
@@ -134,7 +136,7 @@ const ON_A_NEW_ONE: &str = "view == git.review-new";
 const IN_EITHER: &str = "tool-window == git.merge-requests || view == git.review";
 
 /// What a view does on the main thread, or first says which merge request it is about.
-const OF_THE_VIEW: [&str; 29] = [
+const OF_THE_VIEW: [&str; 30] = [
     FOCUS_SEARCH,
     REFRESH,
     BROWSE,
@@ -164,6 +166,7 @@ const OF_THE_VIEW: [&str; 29] = [
     ATTACH_FILE,
     CREATE_NOW,
     NEW_SET,
+    ASK_FOR_CHANGES,
 ];
 
 /// The lists of the tab of a new merge request (G30).
@@ -328,6 +331,15 @@ pub fn of_stage(stage: Option<Stage>) -> (&'static str, &'static str) {
     }
 }
 
+/// A person in the arguments of a command: both hostings have what they know them by.
+fn arguments_of(person: &Person) -> Vec<Argument> {
+    vec![
+        Argument::new(PERSON, person.id.to_string()),
+        Argument::new(LOGIN, person.login.clone()),
+        Argument::new(TITLE, person.name.clone()),
+    ]
+}
+
 pub(crate) fn contributions() -> Vec<Contribution> {
     let command = |id: &str, title: &str, condition: Option<&str>| -> Contribution {
         Command {
@@ -429,12 +441,19 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(REQUEST, "commands.review-request", on_the_page),
-        with_one(
-            TOGGLE_REVIEWER,
-            "commands.review-toggle-reviewer",
-            on_the_page,
-            PERSON,
-        ),
+        Command {
+            id: TOGGLE_REVIEWER.into(),
+            title_key: "commands.review-toggle-reviewer".into(),
+            condition: on_the_page.map(str::to_owned),
+            parameters: [PERSON, LOGIN, TITLE]
+                .map(|name| Parameter {
+                    name: name.into(),
+                    kind: ValueKind::Text,
+                    required: false,
+                })
+                .into(),
+        }
+        .into(),
         PickList {
             id: REVIEWERS.into(),
             title_key: "review.reviewers".into(),
@@ -445,6 +464,11 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         with_one(ASK_AGAIN, "commands.review-ask-again", on_the_page, PERSON),
         command(RESOLVE, "commands.review-resolve-conflicts", on_the_page),
         command(WRITE, "commands.review-comment", on_the_page),
+        command(
+            ASK_FOR_CHANGES,
+            "commands.review-ask-for-changes",
+            on_the_page,
+        ),
         command(SEND_DRAFTS, "commands.review-send-drafts", on_the_page),
         command(ATTACH, "commands.review-attach", on_the_page),
         with_one(ATTACH_FILE, "commands.review-attach-file", None, TEXT),
@@ -477,7 +501,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             id: NEW_SET.into(),
             title_key: "commands.review-new-set".into(),
             condition: None,
-            parameters: [WHAT, VALUE, TITLE]
+            parameters: [WHAT, VALUE, TITLE, LOGIN]
                 .map(|name| Parameter {
                     name: name.into(),
                     kind: ValueKind::Text,
@@ -711,27 +735,28 @@ impl Git {
     /// The people of the project; the ones who are reviewers are first and say so.
     async fn reviewer_items(&self) -> Vec<PickItem> {
         let now = self.reviews.offered().reviewers;
-        let item = |label: Shown, detail: Option<String>, command: &str, person: Option<u64>| {
-            let person = person.map(|id| Argument::new(PERSON, id.to_string()));
-            PickItem {
-                label,
-                detail,
-                icon: None,
-                group_key: None,
-                pinned: false,
-                command: CommandTarget {
-                    command: command.into(),
-                    arguments: person.into_iter().collect(),
-                },
-            }
-        };
+        let item =
+            |label: Shown, detail: Option<String>, command: &str, person: Option<&Person>| {
+                let arguments = person.map(arguments_of).unwrap_or_default();
+                PickItem {
+                    label,
+                    detail,
+                    icon: None,
+                    group_key: None,
+                    pinned: false,
+                    command: CommandTarget {
+                        command: command.into(),
+                        arguments,
+                    },
+                }
+            };
         let of = |person: &Person, is_there: bool| {
             let detail = match is_there {
                 true => format!("✓ {}", person.login),
                 false => person.login.clone(),
             };
             let label = Shown::Data(person.shown().to_owned());
-            item(label, Some(detail), TOGGLE_REVIEWER, Some(person.id))
+            item(label, Some(detail), TOGGLE_REVIEWER, Some(person))
         };
         let mut rows: Vec<PickItem> = now.iter().map(|person| of(person, true)).collect();
         match self.people_of_the_project().await {
@@ -817,6 +842,8 @@ impl Git {
     async fn items_for_a_new_one(&self, choice: Choice) -> Vec<PickItem> {
         let now = self.reviews.offered().new;
         let item = |shown: &str, detail: String, value: &str, is_chosen: bool| {
+            // Of a person it is the login, which GitHub knows them by.
+            let login = Argument::new(LOGIN, detail.clone());
             let detail = match is_chosen {
                 true => format!("✓ {detail}"),
                 false => detail,
@@ -834,6 +861,7 @@ impl Git {
                         argument(WHAT, choice.id()),
                         argument(VALUE, value),
                         argument(TITLE, shown),
+                        login,
                     ],
                 },
             }
@@ -906,7 +934,7 @@ impl Git {
 
     async fn templates_of_the_project(&self) -> Result<Vec<String>, Trouble> {
         let (server, project) = self.server_of_the_project().await?;
-        gitlab::new::templates(&server, &project.path).await
+        either::templates(&server, &project.path).await
     }
 
     /// The accounts, the ones that are used first, and what is done with them.
@@ -955,11 +983,11 @@ impl Git {
 
     async fn people_of_the_project(&self) -> Result<Vec<Person>, Trouble> {
         let (server, project) = self.server_of_the_project().await?;
-        gitlab::people(&server, &project.path).await
+        either::people(&server, &project.path).await
     }
 
     async fn labels_of_the_project(&self) -> Result<Vec<Label>, Trouble> {
         let (server, project) = self.server_of_the_project().await?;
-        gitlab::labels(&server, &project.path).await
+        either::labels(&server, &project.path).await
     }
 }
