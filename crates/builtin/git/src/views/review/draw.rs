@@ -460,13 +460,21 @@ impl Drawing<'_> {
         let branches = Message::new("reviews.branches")
             .with("source", review.source.as_str())
             .with("target", review.target.as_str());
-        let branches = given.message(&branches);
+        // The list of GitHub does not say them.
+        let branches = match review.source.is_empty() {
+            true => String::new(),
+            false => given.message(&branches),
+        };
         let (press, menu) = (self.core.clone(), self.core.clone());
         row()
             .role("listitem")
             .label(spoken.join(", "))
             .description(branches.clone())
-            .help(format!("{}\n{branches}", review.title))
+            .help(
+                format!("{}\n{branches}", review.title)
+                    .trim_end()
+                    .to_owned(),
+            )
             .says_selected(selected)
             .w_full()
             .h(ROW)

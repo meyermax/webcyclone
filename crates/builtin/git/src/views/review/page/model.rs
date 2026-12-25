@@ -546,8 +546,10 @@ impl Model {
     /// A person becomes a reviewer, or is none any more.
     pub(super) fn toggle_reviewer(&self, person: Person) -> Option<Act> {
         let detail = self.detail.get()?;
-        let people = detail.reviewers.iter().map(|one| one.person.clone());
-        let mut people: Vec<Person> = people.collect();
+        // On GitHub who has reviewed is not asked any more: to name them would ask them again.
+        let is_asked = |verdict| self.kind() != Kind::GitHub || verdict == Verdict::Waits;
+        let people = detail.reviewers.iter().filter(|one| is_asked(one.verdict));
+        let mut people: Vec<Person> = people.map(|one| one.person.clone()).collect();
         let before = people.len();
         people.retain(|one| one.id != person.id);
         if people.len() == before {

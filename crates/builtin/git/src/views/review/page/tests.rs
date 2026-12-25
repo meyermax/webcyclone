@@ -1109,3 +1109,34 @@ fn g54_gt196_the_page_of_a_pull_request() {
     run(&mut gitlab.rt, ASK_FOR_CHANGES);
     assert!(found(&gitlab.rt, COMMENT).is_none());
 }
+
+/// Another reviewer is asked alone: who has answered already is not asked again by it.
+#[test]
+fn g54_gt196_a_reviewer_is_asked_alone() {
+    let mut window = opened_at(on_github(logged_in()), |source| {
+        let detail = &mut *source.detail.lock().unwrap();
+        let one = |id, name, verdict| Reviewer {
+            person: somebody(id, name),
+            verdict,
+        };
+        detail.as_mut().unwrap().reviewers = vec![
+            one(1, "Ann", Verdict::Approved),
+            one(2, "Bob", Verdict::Waits),
+        ];
+    });
+    let eve = [(PERSON, "3"), (LOGIN, "eve")];
+    let args = eve.map(|(name, value)| Argument::new(name, value.to_owned()));
+    window
+        .rt
+        .state
+        .view
+        .run(TOGGLE_REVIEWER, args.into())
+        .unwrap();
+    let acts = window.acts();
+    let [Act::Reviewers(people)] = &acts[..] else {
+        panic!("{acts:?}");
+    };
+    let logins: Vec<&str> = people.iter().map(|one| one.login.as_str()).collect();
+    assert_eq!(logins, ["bob", "eve"]);
+    settle(&mut window.rt, 3);
+}
