@@ -834,7 +834,8 @@ fn text(args: &[Argument], name: &str) -> Option<String> {
     })
 }
 
-/// A file or a directory of the project that is there.
+/// A file or a directory of the project that is there; a scratch file (`crate::scratches`) has its absolute path for a
+/// name.
 #[derive(Clone, Debug)]
 pub struct Found {
     /// From the root of the project.
@@ -1013,7 +1014,7 @@ fn no_directory(command: &str, name: &str) -> ApiError {
 }
 
 /// Where `found` goes: a path of the project that is not there, in a directory that is, and not inside `found`.
-fn target(
+pub(crate) fn target(
     paths: &ProjectPaths,
     command: &str,
     found: &Found,
@@ -1294,6 +1295,7 @@ pub(super) async fn to_the_trash(
     found: &Found,
 ) -> Result<(), Option<ApiError>> {
     let file = found.file.clone();
+    let is_outside = Path::new(&found.name).is_absolute();
     let trashed = writes::write(
         &found.file,
         writes::Place::Project,
@@ -1301,7 +1303,9 @@ pub(super) async fn to_the_trash(
         writes::Patience::Again,
         None,
         move || {
-            is_inside(&paths, &file)?;
+            if !is_outside {
+                is_inside(&paths, &file)?;
+            }
             told(&file, writes::trash(&file))
         },
     );

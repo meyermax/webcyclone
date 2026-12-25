@@ -490,6 +490,12 @@ pub const OTHER: &[OtherCode] = &[
         fix: "ask the person to open the project with the newer WebCyclone",
     },
     OtherCode {
+        code: "scratches.unexpected-call",
+        from: From::BuiltIn,
+        meaning: "the scratch files were called for something they do not contribute",
+        fix: REPORT,
+    },
+    OtherCode {
         code: "todo.unexpected-call",
         from: From::BuiltIn,
         meaning: "the list of the TODO items was called for something it does not contribute",

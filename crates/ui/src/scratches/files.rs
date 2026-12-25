@@ -9,7 +9,7 @@ use std::{
     time::SystemTime,
 };
 
-use webcyclone_core::{Paths, api::errors::ApiError, error::ErrorCode, writes};
+use webcyclone_core::{ErrorCode, Paths, api::errors::ApiError, writes};
 
 /// Among the data of the program.
 const DIRECTORY: &str = "scratches";

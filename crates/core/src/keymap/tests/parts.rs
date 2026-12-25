@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 14] = [
+pub(super) const PARTS: [Part; 15] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT, SCHEMES,
+    SOURCE, RECENT, SCHEMES, SCRATCHES,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -59,6 +59,13 @@ const SCHEMES: Part = Part {
         "alt-shift-- ui.zoom-out",
         "alt-shift-0 ui.zoom-reset",
     ],
+};
+
+/// The scratch files (U47, docs/decisions/0193).
+const SCRATCHES: Part = Part {
+    commands: &["scratches.new"],
+    macos: &["cmd-shift-n scratches.new"],
+    windows_linux: &["ctrl-alt-shift-insert scratches.new"],
 };
 
 /// The part `completion`.

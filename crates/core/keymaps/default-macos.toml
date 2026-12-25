@@ -1247,3 +1247,10 @@ keys = "ctrl-alt--"
 [[bindings]]
 command = "ui.zoom-reset"
 keys = "ctrl-alt-0"
+
+# --- The scratch files (docs/decisions/0193).
+
+# OpenIDEA, NewScratchFile (see NOTICE).
+[[bindings]]
+command = "scratches.new"
+keys = "cmd-shift-n"

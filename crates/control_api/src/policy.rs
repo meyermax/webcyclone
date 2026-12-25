@@ -174,6 +174,7 @@ const IN_THE_TERMINAL: &str = "run the program yourself and look through what it
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
 const MARKS: &str = "changes the bookmarks of the person";
+const A_FILE_OF_YOUR_OWN: &str = "write a file where you need it and show it with editor.open-file";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
 /// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
@@ -340,6 +341,21 @@ pub const CLOSED: &[Closed] = &[
         "editor.delete-file",
         "asks the person whether to move a file or a directory of the project to the Trash",
         "ask the person to delete it in the window Project",
+    ),
+    person(
+        "scratches.rename-as",
+        "gives a scratch file of the person another name",
+        ASK,
+    ),
+    person(
+        "scratches.move-as",
+        "makes a scratch file of the person a file of the project",
+        ASK,
+    ),
+    person(
+        "scratches.delete",
+        "asks the person whether to move a scratch file to the Trash",
+        ASK,
     ),
     person(
         "editor.safe-delete",
@@ -556,6 +572,20 @@ pub const CLOSED: &[Closed] = &[
     asks("bookmarks.add-list-as", MARKS, ASK),
     asks("bookmarks.rename-list-as", MARKS, ASK),
     asks("bookmarks.move-to-list", MARKS, ASK),
+    // The scratch files of the person (docs/decisions/0193).
+    asks("scratches.new", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "scratches.make",
+        "makes a scratch file of the person",
+        A_FILE_OF_YOUR_OWN,
+    ),
+    asks(
+        "scratches.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("scratches.rename", TYPE, ASK),
+    asks("scratches.move-to-project", TYPE, ASK),
     // The notes of the project (docs/decisions/0185).
     asks(
         "todo.filter",

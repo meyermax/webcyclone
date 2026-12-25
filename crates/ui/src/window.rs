@@ -37,7 +37,7 @@ use crate::{
     navigation, palettes,
     program::Program,
     project::{Project, Requests, Startup},
-    projects, schemes, settings_window, shell, switcher, terminal,
+    projects, schemes, scratches, settings_window, shell, switcher, terminal,
     theme::{self, Look, ThemeChanges},
     tool_windows::{self, Pending},
     view_modes,
@@ -551,6 +551,10 @@ pub fn run_command(
         Done::NotMine(args) => args,
     };
     let args = match navigation::run(s, command, args, tx) {
+        Done::Did(result) => return result,
+        Done::NotMine(args) => args,
+    };
+    let args = match scratches::run(s, command, args, tx) {
         Done::Did(result) => return result,
         Done::NotMine(args) => args,
     };

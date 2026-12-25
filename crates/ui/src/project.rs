@@ -495,9 +495,19 @@ pub fn open(
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     let (plugin, bookmarks) = editor::bookmarks::plugin::plugin(
         registry.host_of(&host, editor::bookmarks::plugin::PLUGIN),
-        window,
+        window.clone(),
         &name.to_string_lossy(),
     );
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::scratches::plugin(crate::scratches::Parts {
+        host: registry.host_of(&host, crate::scratches::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+        window,
+    });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 

@@ -390,6 +390,7 @@ impl Editor {
             ..Self::default()
         };
         editor.parts.kinds.open_outside = project.open_file.clone();
+        crate::scratches::are_own(&mut editor, project.user.as_ref());
         editor
     }
 

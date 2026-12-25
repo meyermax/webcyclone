@@ -1,0 +1,17 @@
+# The texts of the scratch files and of the plugin `scratches` (U47, docs/decisions/0193): only the tables below.
+[scratches]
+title = "Scratch Files"
+which_language = "New Scratch File"
+new_name = "Rename Scratch File"
+place = "Path in the Project"
+no_name = "Type a name without / and without a dot at its start"
+is_taken = "There is a file with this name"
+no_directory = "The project has no such directory"
+not_in_the_project = "Type a path in the project"
+
+[scratches.commands]
+new = "New Scratch File…"
+show = "Scratch Files…"
+rename = "Rename Scratch File…"
+move = "Move Scratch File to the Project…"
+delete = "Delete Scratch File…"

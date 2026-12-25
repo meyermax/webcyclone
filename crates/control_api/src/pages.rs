@@ -150,6 +150,7 @@ fn area_title(area: &str) -> &'static str {
         "project-tree" => "The project tree",
         "recording" => "Recordings of the calls of a plugin",
         "replay" => "Replays of recordings (`plugins.test`)",
+        "scratches" => "Scratch files",
         "search" => "Search",
         "secrets" => "Secrets of plugins",
         "settings" => "Settings",
