@@ -216,6 +216,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
 pub fn messages(s: &mut State, messages: Vec<Message>, tx: &mut Tx) -> bool {
     let now = tx.clock();
     for message in messages {
+        crate::projects::logs::said(&message);
         s.shell.messages.push(message.clone());
         s.shell.cards.message(message, now);
     }

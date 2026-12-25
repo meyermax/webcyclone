@@ -78,6 +78,11 @@ impl ContextKeys {
         self.keys.contains_key(key)
     }
 
+    /// Whether every condition says the same about both: they differ in the selected element at most.
+    pub fn has_the_keys_of(&self, other: &Self) -> bool {
+        self.keys == other.keys
+    }
+
     pub fn has_value(&self, key: &str, value: &str) -> bool {
         self.keys
             .get(key)

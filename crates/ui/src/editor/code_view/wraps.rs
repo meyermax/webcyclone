@@ -403,6 +403,12 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
     Some(sight::keep(tab, height, top))
 }
 
+/// Whether the long lines of the tab in front go on below.
+pub fn is_on(editor: &crate::editor::Editor) -> bool {
+    let tab = editor.front();
+    tab.is_some_and(|tab| tab.parts.code_view.wraps.is_on())
+}
+
 /// Does a command of the soft wrap; `false`: it is not one of them.
 pub fn run(s: &mut State, command: &str, tx: &mut Tx) -> bool {
     match command {

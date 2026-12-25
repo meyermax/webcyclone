@@ -255,6 +255,11 @@ fn check(entry: &Entry<Command>, context: &ContextKeys) -> Result<(), ApiError> 
     }
 }
 
+/// Whether the condition of a command holds in this context; a condition that cannot be read never does.
+pub fn is_available(entry: &Entry<Command>, context: &ContextKeys) -> bool {
+    check(entry, context).is_ok()
+}
+
 fn condition(entry: &Entry<Command>) -> Result<Option<Condition>, ApiError> {
     let condition = entry.value.condition.as_deref().map(Condition::parse);
     condition

@@ -424,17 +424,8 @@ fn rs3_ui8_the_menu_follows_the_window_and_the_keymap() {
     let mut desk = Desk::start(&person, None);
     desk.settle(2);
     let find = |desk: &Desk, key: &str, wanted: &str| {
-        let items = desk.menu(key).into_iter();
-        let mut found = items.filter_map(|item| match item.what {
-            menu::What::Command {
-                id,
-                is_enabled,
-                keys,
-                ..
-            } if id == wanted => Some((is_enabled, keys.is_some())),
-            _ => None,
-        });
-        found.next()
+        let item = menu::find(&desk.menu(key), wanted)?;
+        Some((item.is_enabled, item.keys.is_some()))
     };
     assert_eq!(find(&desk, WELCOME, OPEN_PROJECT), Some((true, true)));
     let closes = find(&desk, WELCOME, CLOSE_PROJECT);
@@ -456,8 +447,8 @@ fn rs12_ui8_the_menu_says_what_the_full_screen_does() {
     let mut desk = Desk::start(&person, Some(a.root()));
     let key = desk.key_of(a.root());
     let says = |desk: &Desk, wanted: &str| {
-        let mut items = desk.menu(&key).into_iter();
-        items.any(|item| matches!(item.what, menu::What::OfWindow { title, .. } if title == wanted))
+        let paths = menu::paths(&desk.menu(&key));
+        paths.contains(&format!("View > Appearance > {wanted}"))
     };
     let (enter, exit) = ("Enter Full Screen", "Exit Full Screen");
     desk.wait("the menu is there", |desk| says(desk, enter));

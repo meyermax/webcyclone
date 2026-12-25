@@ -47,6 +47,7 @@ pub mod desk;
 pub mod directory;
 mod files;
 mod here;
+pub mod logs;
 pub mod menu;
 pub mod native;
 pub mod plugin;
@@ -754,6 +755,7 @@ impl Program {
             state.has_focus = false;
             here::follow_the_person(&mut state);
         }
+        logs::project(&directory.real, true);
         let place = left.window.clone();
         let mut set = self.0.set.borrow_mut();
         set.open.push(Open {
@@ -1114,6 +1116,16 @@ impl Program {
 
     // Closing and quitting.
 
+    /// Close All Projects, and Close Other Projects with the window that stays (U41): each window closes as with Close
+    /// Project, so each asks about its own documents, and the ones that stay open are the ones where the person said so.
+    fn close_all(&self, but: Option<&str>) {
+        for open in self.open_projects() {
+            if but != Some(open.key.as_str()) {
+                self.post(&open.key, Mail::Run(plugin::CLOSE_PROJECT.to_owned()));
+            }
+        }
+    }
+
     /// The window of a project is about to close: the last one leaves the window without a project, opened first, so the
     /// program is never without a window (UI-8).
     fn closing(&self, key: &str) {
@@ -1142,6 +1154,7 @@ impl Program {
             return;
         };
         let open = set.open.remove(at);
+        logs::project(&open.directory.real, false);
         set.closed.retain(|known| known.root != open.state.root);
         set.closed.insert(0, open.state);
         set.retitle();

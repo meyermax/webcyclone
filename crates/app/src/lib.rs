@@ -28,7 +28,7 @@ pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
 };
-use webcyclone_core::{Paths, Registry, api::errors::ApiError};
+use webcyclone_core::{Paths, Registry, api::errors::ApiError, program_log};
 use webcyclone_ui::{
     Startup,
     projects::{Setup, native},
@@ -100,6 +100,16 @@ pub fn run(options: cli::Options) {
     // The socket of the control API adds connections to the 256 files an application from Finder may open.
     control::raise_descriptor_limit();
     terminate::listen();
+    // A run of the tools of Rune is not the program of the person.
+    if rune.is_empty()
+        && let Ok(user) = Paths::of_user()
+    {
+        program_log::begin(user.data_dir());
+        program_log::say(
+            program_log::Level::Info,
+            &webcyclone_ui::projects::logs::build(),
+        );
+    }
     rune::prewarm_gpu();
     native::run(setup(safe_mode), project, rune, cli::refuse);
 }

@@ -138,9 +138,14 @@ impl Windows for Native {
 
     fn set_menu(&self, key: &str, items: Vec<Item>) {
         if let Some(known) = self.0.borrow().get(key) {
-            let run = |command: &'static str| {
-                move |s: &mut State, tx: &mut Tx| {
-                    here::run_bound(s, command, &webcyclone_core::ContextKeys::default(), tx);
+            let run = |chosen: Chosen| {
+                move |s: &mut State, tx: &mut Tx| match &chosen {
+                    Chosen::Command(command) => here::run_from_the_menu(s, command, tx),
+                    Chosen::Project(root) => {
+                        if let Some(program) = &s.projects.program {
+                            program.open_directory(root.clone());
+                        }
+                    }
                 }
             };
             // Where the system has no such menu nothing shows it.
@@ -155,57 +160,113 @@ impl Windows for Native {
     }
 }
 
+/// What an item does when the person chooses it.
+#[derive(Clone)]
+enum Chosen {
+    Command(String),
+    /// Opens the project, or brings it to the front.
+    Project(PathBuf),
+}
+
 /// The items of the system. A key goes to the window first (`keys_first`): the keymap decides what it does there, and
 /// the item only shows it.
 fn of_the_system<S: 'static, F>(
     items: Vec<Item>,
-    run: impl Fn(&'static str) -> F,
+    run: impl Fn(Chosen) -> F,
     window: Option<WindowHandle>,
 ) -> Vec<MenuItem<S>>
 where
     F: Fn(&mut S, &mut Tx) + Send + Sync + 'static,
 {
-    let place = |item: MenuItem<S>, place: Place| match place {
-        Place::Application => item,
-        Place::File => item.menu("File"),
-        // After Zoom, which Rune puts after Minimize.
-        Place::Window => item.menu("Window").after("performZoom:"),
-    };
-    let items = items.into_iter().map(|item| {
-        let made = match item.what {
-            What::Line => MenuItem::separator(),
-            What::Command {
-                id,
-                title,
-                keys,
-                is_enabled,
-            } => {
-                let made = MenuItem::with_action(title, run(id))
-                    .id(id)
-                    .enabled(is_enabled);
-                let shortcut = keys.and_then(|keys| keys.to_string().parse::<Shortcut>().ok());
-                match shortcut {
-                    Some(shortcut) => made.key_equivalent(shortcut).keys_first(),
-                    None => made,
-                }
-            }
-            What::OfWindow {
-                act,
-                title,
-                is_enabled,
-            } => {
-                let window = window.clone();
-                let made = MenuItem::with_action(title, move |_: &mut S, tx: &mut Tx| match act {
-                    Act::FullScreen => tx.toggle_full_screen(),
-                    // Nothing to merge is no error.
-                    Act::MergeAll => drop(window.as_ref().map(WindowHandle::merge_all_windows)),
-                });
-                made.id(act.id()).enabled(is_enabled)
-            }
-        };
-        place(made, item.place)
+    let items = items.into_iter().map(|Item { place, what }| {
+        let made = made(what, id_of(place), &run, window.as_ref());
+        match place {
+            Place::Application => made,
+            // After what Rune puts there itself.
+            Place::Edit => made.menu("Edit").after("selectAll:"),
+            Place::Window => made.menu("Window").after("performZoom:"),
+            place => made.menu(id_of(place)),
+        }
     });
     items.collect()
+}
+
+/// What the system calls a menu; Rune finds the ones that are there by it.
+fn id_of(place: Place) -> &'static str {
+    match place {
+        Place::Application => "Application",
+        Place::File => "File",
+        Place::Edit => "Edit",
+        Place::View => "View",
+        Place::Navigate => "Navigate",
+        Place::Code => "Code",
+        Place::Refactor => "Refactor",
+        Place::Tools => "Tools",
+        Place::Git => "Git",
+        Place::Window => "Window",
+        Place::Help => "Help",
+    }
+}
+
+/// An item in the menu `inside`: a command may be in two menus, and an id is of one item.
+fn made<S: 'static, F>(
+    what: What,
+    inside: &str,
+    run: &impl Fn(Chosen) -> F,
+    window: Option<&WindowHandle>,
+) -> MenuItem<S>
+where
+    F: Fn(&mut S, &mut Tx) + Send + Sync + 'static,
+{
+    match what {
+        What::Line => MenuItem::separator(),
+        What::Command {
+            id,
+            title,
+            keys,
+            is_enabled,
+            is_on,
+        } => {
+            let made = MenuItem::with_action(title, run(Chosen::Command(id.clone())))
+                .id(format!("{inside}/{id}"))
+                .enabled(is_enabled);
+            let made = match is_on {
+                Some(is_on) => made.checked(is_on),
+                None => made,
+            };
+            let shortcut = keys.and_then(|keys| keys.to_string().parse::<Shortcut>().ok());
+            match shortcut {
+                Some(shortcut) => made.key_equivalent(shortcut).keys_first(),
+                None => made,
+            }
+        }
+        What::OfWindow {
+            act,
+            title,
+            is_enabled,
+        } => {
+            let window = window.cloned();
+            let made = MenuItem::with_action(title, move |_: &mut S, tx: &mut Tx| match act {
+                Act::FullScreen => tx.toggle_full_screen(),
+                Act::TabBar => drop(window.as_ref().map(WindowHandle::toggle_tab_bar)),
+                // Nothing to merge is no error.
+                Act::MergeAll => drop(window.as_ref().map(WindowHandle::merge_all_windows)),
+            });
+            made.id(act.id()).enabled(is_enabled)
+        }
+        What::Project { root, title } => {
+            let id = format!("{inside}/{}", root.display());
+            MenuItem::with_action(title, run(Chosen::Project(root))).id(id)
+        }
+        What::Under { title, items } => {
+            let id = format!("{inside}/{title}");
+            let items: Vec<_> = items
+                .into_iter()
+                .map(|item| made(item, &id, run, window))
+                .collect();
+            MenuItem::submenu(title, items).id(id)
+        }
+    }
 }
 
 /// The part of the program without a window: it hears what the windows do not, and does the jobs of the program that are
@@ -252,11 +313,24 @@ fn host(program: &Program) -> App<Host> {
         })
         .on_open_files(|s: &mut Host, paths, _tx| open_all(&s.program, paths));
     let process = program.process();
-    let items = menu::items(Of::Nothing, false, &process.keymap.keymap());
-    let run = |command: &'static str| {
-        move |s: &mut Host, tx: &mut Tx| match command {
-            plugin::OPEN_PROJECT => here::ask_for_directory(Some(s.program.clone()), tx),
-            command => s.program.run_without_window(command),
+    let items = menu::items(&menu::Facts {
+        of: Of::Nothing,
+        is_full_screen: false,
+        has_others: false,
+        keymap: &process.keymap.keymap(),
+        registry: &process.registry,
+        context: &webcyclone_core::ContextKeys::default(),
+        marks: &HashMap::new(),
+        // They are read later than the program starts; the list with all of them has an item.
+        recent: &[],
+    });
+    let run = |chosen: Chosen| {
+        move |s: &mut Host, tx: &mut Tx| match &chosen {
+            Chosen::Command(command) if command == plugin::OPEN_PROJECT => {
+                here::ask_for_directory(Some(s.program.clone()), tx);
+            }
+            Chosen::Command(command) => s.program.run_without_window(command),
+            Chosen::Project(root) => s.program.open_directory(root.clone()),
         }
     };
     let mut app = app;
