@@ -32,7 +32,7 @@ const WRITES: [&str; 14] = [
 ];
 
 /// The files that write around `writes`, with why (docs/decisions/0114, the table of the report).
-const AROUND: [(&str, &str); 12] = [
+const AROUND: [(&str, &str); 13] = [
     ("crates/core/src/writes.rs", "the calls themselves"),
     (
         "crates/core/src/downloads.rs",
@@ -41,6 +41,11 @@ const AROUND: [(&str, &str); 12] = [
     (
         "crates/core/src/downloads/archive.rs",
         "SEC-3: as downloads.rs",
+    ),
+    (
+        "crates/core/src/program_log.rs",
+        "the log of the program: a line that cannot be written is lost without a word, and the next one looks for the \
+         file again (docs/decisions/0191)",
     ),
     (
         "crates/config_repository/src/repository.rs",

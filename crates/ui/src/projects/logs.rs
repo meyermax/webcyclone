@@ -4,6 +4,7 @@
 
 use std::{
     fs,
+    io::Write as _,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, SystemTime},
@@ -14,7 +15,7 @@ use webcyclone_core::{
     ErrorCode, Registry, TrustLevel,
     api::errors::ApiError,
     program_log::{self, Level},
-    reveal_with_the_system,
+    reveal_with_the_system, writes,
 };
 
 use super::{News, Program, aside};
@@ -135,15 +136,16 @@ fn collected(directory: &Path, about: &str, at: SystemTime) -> std::io::Result<P
     let moment = moment.split('.').next().unwrap_or(&moment).replace(':', "");
     let name = format!("webcyclone-logs-{moment}");
     let folder = directory.join(&name);
-    fs::create_dir_all(&folder)?;
+    writes::create_dir_all(&folder, None)?;
     let packed = (|| {
-        fs::write(folder.join(ABOUT), about)?;
+        writes::create(&folder.join(ABOUT))?.write_all(about.as_bytes())?;
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
             let file = entry.file_name();
             // The log and the older ones; not the archives of the last times.
             if file.to_string_lossy().starts_with(program_log::FILE) {
-                fs::copy(entry.path(), folder.join(file))?;
+                let mut copy = writes::create(&folder.join(file))?;
+                std::io::copy(&mut fs::File::open(entry.path())?, &mut copy)?;
             }
         }
         pack(directory, &name)
