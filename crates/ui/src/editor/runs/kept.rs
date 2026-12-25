@@ -52,13 +52,17 @@ pub fn of_the_store(text: Option<&str>) -> Kept {
         let tables = array(key).filter_map(Value::as_table);
         tables.filter_map(|run| read(run).ok()).collect()
     };
-    let at_start = array("at-start").filter_map(Value::as_str);
+    let texts = |key: &str| {
+        let texts = array(key).filter_map(Value::as_str);
+        texts.map(str::to_owned).collect()
+    };
     let selected = table.get("selected").and_then(Value::as_str);
     Kept::Read(List {
         all: runs("run"),
         selected: selected.map(str::to_owned),
         templates: runs("template"),
-        at_start: at_start.map(str::to_owned).collect(),
+        at_start: texts("at-start"),
+        recent: texts("recent"),
     })
 }
 
@@ -71,10 +75,11 @@ pub fn for_the_store(list: &List) -> String {
     if !templates.is_empty() {
         table.insert("template".into(), Value::Array(templates));
     }
-    let at_start = list.at_start.iter().cloned().map(Value::String);
-    let at_start: Vec<Value> = at_start.collect();
-    if !at_start.is_empty() {
-        table.insert("at-start".into(), Value::Array(at_start));
+    for (key, texts) in [("at-start", &list.at_start), ("recent", &list.recent)] {
+        if !texts.is_empty() {
+            let texts = texts.iter().cloned().map(Value::String);
+            table.insert(key.into(), Value::Array(texts.collect()));
+        }
     }
     if let Some(selected) = &list.selected {
         table.insert("selected".into(), Value::String(selected.clone()));
@@ -334,6 +339,7 @@ mod tests {
             selected: Some("b".into()),
             templates: vec![run("command", "exit 1", false)],
             at_start: vec!["b".into()],
+            recent: vec!["ls".into()],
         };
         let Kept::Read(kept) = of_the_store(Some(&for_the_store(&list))) else {
             panic!("it is there");
@@ -341,6 +347,7 @@ mod tests {
         assert_eq!(names(&kept), ["a"]);
         assert_eq!(kept.templates, list.templates);
         assert_eq!(kept.at_start, ["b"]);
+        assert_eq!(kept.recent, ["ls"]);
         assert_eq!(kept.selected.as_deref(), Some("b"));
         assert_eq!(of_the_store(Some("version = 2")), Kept::Newer);
         assert_eq!(of_the_store(None), Kept::Nothing);

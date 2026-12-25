@@ -49,15 +49,18 @@ const ICON: f32 = 16.;
 const LONGEST_NAME: f32 = 200.;
 
 /// The picture of a run by its kind.
-pub fn picture_of(kind: &Kind) -> Picture {
-    let icon = match kind {
+pub fn icon_of(kind: &Kind) -> Icon {
+    match kind {
         Kind::Node { file, .. } => Icon::File(file.clone()),
         Kind::Npm { .. } => Icon::Action(ActionIcon::Package),
         Kind::Tests(_) => Icon::Action(ActionIcon::Run),
         Kind::Command { .. } => Icon::Action(ActionIcon::Terminal),
         Kind::Compound { .. } => Icon::Directory,
-    };
-    icons::picture(&icon)
+    }
+}
+
+pub fn picture_of(kind: &Kind) -> Picture {
+    icons::picture(&icon_of(kind))
 }
 
 /// What the program of a run does now, beside its name.

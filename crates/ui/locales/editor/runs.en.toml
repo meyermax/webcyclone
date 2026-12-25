@@ -19,6 +19,9 @@ debug = "Debug"
 stop = "Stop"
 start = "Run by Name"
 edit = "Edit Configurations…"
+anything = "Run Anything"
+script = "Run a Script"
+line = "Run a Line"
 rerun = "Rerun the Last One"
 choose_and_run = "Choose and Run…"
 choose_and_debug = "Choose and Debug…"
@@ -92,6 +95,16 @@ npm = "npm"
 tests = "Tests"
 command = "Shell Script"
 compound = "Compound"
+
+# One field for the runs, the scripts and any line.
+[editor.runs.anything]
+placeholder = "Run anything: a run, a script or a command"
+recent = "Recent"
+runs = "Run Configurations"
+scripts = "Scripts"
+line = "in the root of the project"
+nothing = "Type a command: it runs in the root of the project"
+hint = "%{keys} debugs"
 
 [editor.runs.states]
 starting = "starts"

@@ -206,7 +206,12 @@ pub struct List {
     pub templates: Vec<Configuration>,
     /// The names of the runs that start when the project opens (RN-22). Only the person says it, no file of the project.
     pub at_start: Vec<String>,
+    /// The lines that the person typed into Run Anything (RN-27), the last one first.
+    pub recent: Vec<String>,
 }
+
+/// So many lines are kept in [`List::recent`].
+const LIMIT_OF_RECENT: usize = 20;
 
 impl List {
     pub fn get(&self, name: &str) -> Option<&Configuration> {
@@ -312,6 +317,13 @@ impl List {
         });
         self.selected = Some(name.clone());
         name
+    }
+
+    /// A line that the person typed and ran.
+    pub fn typed(&mut self, line: &str) {
+        self.recent.retain(|it| it != line);
+        self.recent.insert(0, line.to_owned());
+        self.recent.truncate(LIMIT_OF_RECENT);
     }
 
     /// Takes a run away; the runs that name it go without it.
@@ -479,6 +491,20 @@ mod tests {
         assert_eq!(started(&list, "all").unwrap(), ["server"]);
         assert_eq!(list.selected.as_deref(), Some("server"));
         assert_eq!(list.at_start, ["server"]);
+    }
+
+    /// RN-27: a line that is typed again is the first one, once; the oldest ones go.
+    #[test]
+    fn r15_rn27_the_recent_lines() {
+        let mut list = List::default();
+        for number in 0..30 {
+            list.typed(&format!("line {number}"));
+        }
+        list.typed("line 20");
+        assert_eq!(list.recent.len(), LIMIT_OF_RECENT);
+        assert_eq!(list.recent[..3], ["line 20", "line 29", "line 28"]);
+        let again = list.recent.iter().filter(|line| *line == "line 20").count();
+        assert_eq!(again, 1);
     }
 
     /// RN-13: a run of the code begins with the template of its kind, and is the same run after the person changed its options.

@@ -71,6 +71,15 @@ const TO_RUN: &str = "runs.to-run";
 const TO_DEBUG: &str = "runs.to-debug";
 const RUNNING: &str = "runs.running";
 
+/// One field for all of it (R15), and what its rows do besides [`START`]: a script by [`PACKAGE`] and [`SCRIPT`], a [`LINE`]
+/// for the shell.
+pub const RUN_ANYTHING: &str = "runs.run-anything";
+pub const RUN_SCRIPT: &str = "runs.run-script";
+pub const RUN_LINE: &str = "runs.run-line";
+pub const PACKAGE: &str = "package";
+pub const SCRIPT: &str = "script";
+pub const LINE: &str = "line";
+
 /// Asks for `$Prompt$` of a run (RN-19): the answer comes to [`START`] as [`TEXT`].
 pub const PROMPT: &str = "runs.prompt";
 pub const TEXT: &str = "text";
@@ -293,7 +302,7 @@ type Described = (
     [&'static str; 2],
 );
 
-const COMMANDS: [Described; 17] = [
+const COMMANDS: [Described; 20] = [
     (
         RUN,
         "editor.runs.commands.run",
@@ -314,6 +323,14 @@ const COMMANDS: [Described; 17] = [
     ),
     (START, "editor.runs.commands.start", None, ["", ""]),
     (EDIT, "editor.runs.commands.edit", None, ["", ""]),
+    (
+        RUN_ANYTHING,
+        "editor.runs.commands.anything",
+        None,
+        ["ctrl ctrl", "ctrl ctrl"],
+    ),
+    (RUN_SCRIPT, "editor.runs.commands.script", None, ["", ""]),
+    (RUN_LINE, "editor.runs.commands.line", None, ["", ""]),
     (RERUN, "editor.runs.commands.rerun", None, ["", ""]),
     (
         CHOOSE_AND_RUN,
@@ -460,6 +477,12 @@ fn contributions() -> Vec<Contribution> {
                         parameter(TEXT, false),
                     ],
                     STOP => vec![parameter(LAUNCH, false)],
+                    RUN_SCRIPT => vec![
+                        parameter(PACKAGE, true),
+                        parameter(SCRIPT, true),
+                        parameter(HOW, false),
+                    ],
+                    RUN_LINE => vec![parameter(LINE, true), parameter(HOW, false)],
                     RERUN => vec![parameter(TERMINAL, false)],
                     _ if is_of_a_row(id) => vec![parameter(ELEMENT, false)],
                     _ => Vec::new(),

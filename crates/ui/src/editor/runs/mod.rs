@@ -3,6 +3,7 @@
 //!
 //! - [`plugin`]: the commands with their keys, the settings.
 //! - [`kept`]: where the runs are: the store of the person, the files of the project.
+//! - [`anything`]: the field that runs everything.
 //! - [`code`]: the runs that the code has by itself: a test, a script, a file.
 //! - [`commit`]: what runs before a commit.
 //! - [`launch`]: the one start of them all, and what goes on.
@@ -12,6 +13,7 @@
 //!
 //! Here is what the window does with them, on its main thread: the commands, and what it follows between two frames.
 
+pub mod anything;
 pub mod code;
 pub mod commit;
 pub mod kept;
@@ -80,6 +82,8 @@ pub struct InWindow {
     has_its_window: bool,
     /// The runs that start with the project (RN-22), until it is trusted.
     at_start: Vec<String>,
+    /// What Run Anything knows.
+    pub anything: anything::Known,
     /// Run/Debug Configurations, while it is open.
     pub window: Option<Box<window::Window>>,
 }
@@ -287,7 +291,7 @@ pub fn run(
     s: &mut State,
     command: &str,
     args: &[Argument],
-    _: &mut Tx,
+    tx: &mut Tx,
 ) -> Option<Result<(), ApiError>> {
     if !plugin::is_window_command(command) {
         return None;
@@ -323,6 +327,23 @@ pub fn run(
             }
         }
         plugin::EDIT => window::open(s, None),
+        plugin::RUN_ANYTHING => anything::open(s, tx),
+        plugin::RUN_SCRIPT => {
+            let of = |name: &str| text_of(args, name).unwrap_or_default();
+            let manifest = format!("{}/package.json", of(plugin::PACKAGE));
+            let manifest = manifest.trim_start_matches('/');
+            let run = code::of_a_script(manifest, of(plugin::SCRIPT));
+            start_the_code(s, run, how_of(args));
+        }
+        plugin::RUN_LINE => {
+            let line = text_of(args, plugin::LINE).unwrap_or_default().trim();
+            if !line.is_empty() {
+                parts.runs.change(|list| list.typed(line));
+                let line = line.to_owned();
+                let run = Configuration::new(line.clone(), Kind::Command { line });
+                begin(s, Wanted::Own(Box::new(run)), how_of(args), String::new());
+            }
+        }
         plugin::RERUN => {
             let number = text_of(args, plugin::TERMINAL).and_then(|number| number.parse().ok());
             let before = parts.launches.lock().in_the_terminal(number).cloned();
@@ -490,7 +511,7 @@ pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
     for name in at_start {
         start(s, &name, How::Run);
     }
-    is_news | margin::follow(&mut s.editor.tabs)
+    is_news | margin::follow(&mut s.editor.tabs) | anything::poll(s)
 }
 
 /// The runs of the person go into the store, the ones for everybody into their files.

@@ -16,6 +16,7 @@ use crate::{
         menu::view as text_menu,
         test_runs::tests::{plays_at, with_a_terminal},
     },
+    palettes,
     shell::title_menu,
     testing::{
         TestProject, click, element, headless, open_file, press_keys, settle, shown_in_menu,
@@ -658,4 +659,46 @@ fn r17_rn22_the_runs_that_start_with_the_project() {
     rt.state.project.as_ref().unwrap().trust.set(true);
     until_over(&mut rt, 1);
     assert_eq!(launches(&rt.state)[0].0, "two");
+}
+
+/// RN-27: Run Anything has the runs, the scripts and the typed line; Enter runs the row, Shift+Enter debugs it, and a line is
+/// among the recent ones the next time.
+#[test]
+fn r15_rn27_run_anything() {
+    let project = project();
+    let mut rt = window(&project, "main.js");
+    add(&mut rt, vec![command("api", "exit 0")]);
+    let open = |rt: &mut Runtime<State>| {
+        run(rt, plugin::RUN_ANYTHING, Vec::new());
+        wait_until(rt, "the scripts", |s| {
+            let labels = palettes::labels(s);
+            labels.iter().any(|label| label == "npm run build")
+        });
+    };
+    open(&mut rt);
+    assert_eq!(
+        palettes::labels(&rt.state),
+        ["api", "npm run build", "npm run start:dev"]
+    );
+    type_text(&mut rt, "start");
+    settle(&mut rt, 2);
+    assert_eq!(palettes::labels(&rt.state), ["npm run start:dev", "start"]);
+    press_keys(&mut rt, "enter");
+    until_over(&mut rt, 1);
+    assert_eq!(asked(project.root()), ["run start:dev"]);
+    assert_eq!(selected(&rt.state).as_deref(), Some("start:dev"));
+
+    open(&mut rt);
+    type_text(&mut rt, "echo hi > said");
+    settle(&mut rt, 2);
+    press_keys(&mut rt, "enter");
+    until_over(&mut rt, 2);
+    let said = fs::read_to_string(project.root().join("said")).unwrap();
+    assert_eq!(said, "hi\n");
+    assert_eq!(names(&rt.state), ["api", "start:dev"], "a line is no run");
+    open(&mut rt);
+    assert_eq!(palettes::labels(&rt.state)[0], "echo hi > said");
+    press_keys(&mut rt, "escape");
+    settle(&mut rt, 2);
+    assert!(rt.state.palettes.open.is_none());
 }
