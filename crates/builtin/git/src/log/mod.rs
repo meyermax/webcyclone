@@ -45,7 +45,6 @@ pub use details::{ChangeKind, ChangedFile, Details};
 use graph::Graph;
 use issues::Issues;
 use look::Look;
-use select::Part;
 pub use several::Combined;
 
 use crate::{
@@ -231,10 +230,10 @@ impl References {
     pub fn tips(&self, branch: Option<&str>) -> Vec<ObjectId> {
         let names = branch.into_iter().flat_map(select::parts);
         let names = names.flat_map(|part| match part {
-            Part::Take(name) | Part::After { to: name, .. } => [Some(name), None],
+            select::Part::Take(name) | select::Part::After { to: name, .. } => [Some(name), None],
             // Compare with Current of the tree of the branches (UI-24): the commits of either.
-            Part::Either { one, other } => [Some(one), Some(other)],
-            Part::Leave(_) => [None, None],
+            select::Part::Either { one, other } => [Some(one), Some(other)],
+            select::Part::Leave(_) => [None, None],
         });
         let mut names = names.flatten().peekable();
         let mut tips: Vec<ObjectId> = match names.peek() {

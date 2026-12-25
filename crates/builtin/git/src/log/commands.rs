@@ -259,17 +259,26 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(GO_TO_REVISION, "commands.log-go-to-revision", &["text"]),
         prompt(
             BRANCHES_PROMPT,
-            ("log.filter.branches-prompt-title", "log.filter.branches-prompt-placeholder"),
+            (
+                "log.filter.branches-prompt-title",
+                "log.filter.branches-prompt-placeholder",
+            ),
             FILTER_BRANCHES,
         ),
         prompt(
             USERS_PROMPT,
-            ("log.filter.users-prompt-title", "log.filter.users-prompt-placeholder"),
+            (
+                "log.filter.users-prompt-title",
+                "log.filter.users-prompt-placeholder",
+            ),
             FILTER_AUTHORS,
         ),
         prompt(
             PATHS_PROMPT,
-            ("log.filter.paths-prompt-title", "log.filter.paths-prompt-placeholder"),
+            (
+                "log.filter.paths-prompt-title",
+                "log.filter.paths-prompt-placeholder",
+            ),
             FILTER_PATHS,
         ),
         prompt(
@@ -312,10 +321,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         .into(),
         prompt(
             DATE_PROMPT,
-            ("log.filter.date-prompt-title", "log.filter.date-prompt-placeholder"),
+            (
+                "log.filter.date-prompt-title",
+                "log.filter.date-prompt-placeholder",
+            ),
             FILTER_DATE_RANGE,
         ),
-        .into(),
     ]
 }
 
