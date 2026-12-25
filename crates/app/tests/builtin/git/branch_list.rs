@@ -90,12 +90,15 @@ fn g1_a_tag_a_branch_or_a_commit_is_checked_out_by_its_name() {
 
     go_to(&running, "v9");
     go_to(&running, "--force");
+    // It is there, and is no commit.
+    go_to(&running, "HEAD^{tree}");
     go_to(&running, " ");
     assert_eq!(
         running.host.take_log(),
         [
             "ask-text git.checkout-revision-name \"v9\" error branches.errors.no-revision",
             "ask-text git.checkout-revision-name \"--force\" error branches.errors.no-revision",
+            "ask-text git.checkout-revision-name \"HEAD^{tree}\" error branches.errors.no-revision",
             "ask-text git.checkout-revision-name \" \" error branches.errors.no-revision-typed",
         ]
     );

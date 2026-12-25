@@ -5,7 +5,7 @@
 
 use serde_json::json;
 
-use crate::control_actions::{call, start};
+use crate::agents::control_actions::{call, start};
 
 /// AG-4 (review A): every change of an agent rolls back with one command. The repository of the configuration runs the
 /// `git` that `settings.toml` names, read again at each operation; a `git.path` an agent sets is then the `git` of
@@ -73,7 +73,7 @@ fn ag4_ag5_review_a_the_undo_of_the_person_runs_no_program_an_agent_named() {
     );
     // The end of the Undo, which the person is told, not its first file (docs/decisions/0102): the task that tells
     // must not outlive the test.
-    crate::control_actions::settle_until(&running, "the undo of the person", |running| {
+    crate::agents::control_actions::settle_until(&running, "the undo of the person", |running| {
         let told = running
             .app
             .services
@@ -97,7 +97,7 @@ fn ag4_ag5_review_a_the_undo_of_the_person_runs_no_program_an_agent_named() {
 #[test]
 fn ag5_review_a_no_program_an_agent_names_starts_without_the_person() {
     let (_profile, running) = start(|_| {});
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     let path = call(
         &running,
         "settings.set",
@@ -118,7 +118,7 @@ fn ag5_review_a_no_program_an_agent_names_starts_without_the_person() {
         running.frame();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let started: Vec<String> = crate::played::played()
+    let started: Vec<String> = crate::agents::played::played()
         .running()
         .into_iter()
         .map(|(command, _)| format!("{} {:?}", command.program, command.arguments))
@@ -193,19 +193,19 @@ export default {
 "#;
 
 fn start_leak() -> (
-    std::rc::Rc<crate::support::Profile>,
-    crate::support::Running,
+    std::rc::Rc<crate::agents::support::Profile>,
+    crate::agents::support::Running,
 ) {
-    let profile = crate::support::Profile::new();
+    let profile = crate::agents::support::Profile::new();
     let folder = profile.plugins().join("acme.leak");
-    crate::control_actions::write(&folder.join("plugin.toml"), LEAK);
-    crate::control_actions::write(
+    crate::agents::control_actions::write(&folder.join("plugin.toml"), LEAK);
+    crate::agents::control_actions::write(
         &folder.join("strings/en.toml"),
         "name = \"Leak\"\ngo = \"Go\"\n",
     );
-    crate::control_actions::write(&folder.join("src/main.ts"), LEAK_MAIN);
+    crate::agents::control_actions::write(&folder.join("src/main.ts"), LEAK_MAIN);
     let mut startup = profile.startup();
-    startup.plugins.cache = Some(crate::control_actions::cache());
+    startup.plugins.cache = Some(crate::agents::control_actions::cache());
     startup.plugins.decision = Some(std::sync::Arc::new(
         webcyclone_plugin_host::lifecycle::GrantAsked,
     ));
@@ -215,7 +215,7 @@ fn start_leak() -> (
         webcyclone_app::agent_changes::start(&paths, true, cx);
     });
     running.settle();
-    crate::control_actions::settle_until(&running, "acme.leak granted", |running| {
+    crate::agents::control_actions::settle_until(&running, "acme.leak granted", |running| {
         running
             .app
             .plugins
@@ -226,7 +226,7 @@ fn start_leak() -> (
     (profile, running)
 }
 
-fn log_of(running: &crate::support::Running, plugin: &str) -> Vec<String> {
+fn log_of(running: &crate::agents::support::Running, plugin: &str) -> Vec<String> {
     let log = call(running, "plugins.log", json!({"plugin": plugin})).unwrap();
     log["lines"]
         .as_array()
@@ -249,14 +249,14 @@ fn ag5_review_a_code_an_agent_makes_run_gets_no_clipboard() {
         .runner
         .execute_by_person("acme.leak.wake".into(), vec![])
         .unwrap();
-    crate::control_actions::settle_until(&running, "woken by the person", |running| {
+    crate::agents::control_actions::settle_until(&running, "woken by the person", |running| {
         log_of(running, "acme.leak")
             .iter()
             .any(|line| line.starts_with("command:"))
     });
     running.copy(COPIED);
     call(&running, "plugins.reload", json!({"plugin": "acme.leak"})).unwrap();
-    crate::control_actions::settle_until(&running, "loaded again", |running| {
+    crate::agents::control_actions::settle_until(&running, "loaded again", |running| {
         log_of(running, "acme.leak")
             .iter()
             .any(|line| line.starts_with("loaded:"))
@@ -267,7 +267,7 @@ fn ag5_review_a_code_an_agent_makes_run_gets_no_clipboard() {
         json!({"key": "acme.leak.go", "value": true}),
     )
     .unwrap();
-    crate::control_actions::settle_until(&running, "told of the setting", |running| {
+    crate::agents::control_actions::settle_until(&running, "told of the setting", |running| {
         log_of(running, "acme.leak")
             .iter()
             .any(|line| line.starts_with("changed:"))
@@ -336,21 +336,21 @@ export default {
 #[test]
 fn ag10_review_a_the_clipboard_given_by_another_plugin_is_not_recorded() {
     const COPIED: &str = "the person's password hunter2-hunter2";
-    let profile = crate::support::Profile::new();
+    let profile = crate::agents::support::Profile::new();
     for (id, manifest, main) in [
         ("acme.giver", GIVER, GIVER_MAIN),
         ("acme.taker", TAKER, TAKER_MAIN),
     ] {
         let folder = profile.plugins().join(id);
-        crate::control_actions::write(&folder.join("plugin.toml"), manifest);
-        crate::control_actions::write(
+        crate::agents::control_actions::write(&folder.join("plugin.toml"), manifest);
+        crate::agents::control_actions::write(
             &folder.join("strings/en.toml"),
             "name = \"A plugin\"\ngo = \"Go\"\n",
         );
-        crate::control_actions::write(&folder.join("src/main.ts"), main);
+        crate::agents::control_actions::write(&folder.join("src/main.ts"), main);
     }
     let mut startup = profile.startup();
-    startup.plugins.cache = Some(crate::control_actions::cache());
+    startup.plugins.cache = Some(crate::agents::control_actions::cache());
     startup.plugins.decision = Some(std::sync::Arc::new(
         webcyclone_plugin_host::lifecycle::GrantAsked,
     ));
@@ -360,7 +360,7 @@ fn ag10_review_a_the_clipboard_given_by_another_plugin_is_not_recorded() {
         webcyclone_app::agent_changes::start(&paths, true, cx);
     });
     running.settle();
-    crate::control_actions::settle_until(&running, "both registered", |running| {
+    crate::agents::control_actions::settle_until(&running, "both registered", |running| {
         let statuses = running.app.plugins.statuses();
         ["acme.giver", "acme.taker"].iter().all(|id| {
             statuses
@@ -380,7 +380,7 @@ fn ag10_review_a_the_clipboard_given_by_another_plugin_is_not_recorded() {
         .runner
         .execute_by_person("acme.giver.give".into(), vec![])
         .unwrap();
-    crate::control_actions::settle_until(&running, "acme.taker took it", |running| {
+    crate::agents::control_actions::settle_until(&running, "acme.taker took it", |running| {
         log_of(running, "acme.taker")
             .iter()
             .any(|line| line.starts_with("took"))
@@ -403,8 +403,8 @@ fn ag10_review_a_the_clipboard_given_by_another_plugin_is_not_recorded() {
 fn ag5_review_a_a_plugin_the_person_turned_off_stays_off() {
     let (_profile, running) = start_leak();
     let turned_off = running.app.plugins.set_enabled("acme.leak", false);
-    crate::control_actions::wait(&running, turned_off).unwrap();
-    let state = |running: &crate::support::Running| {
+    crate::agents::control_actions::wait(&running, turned_off).unwrap();
+    let state = |running: &crate::agents::support::Running| {
         let statuses = running.app.plugins.statuses().into_iter();
         statuses
             .filter(|status| status.id == "acme.leak")
@@ -467,7 +467,7 @@ fn ag5_review_a_a_plugin_the_person_turned_off_stays_off() {
 #[test]
 fn ag4_ag5_review_a_changes_commit_takes_names_of_the_configuration_only() {
     let (profile, running) = start(|config| {
-        crate::control_actions::write(
+        crate::agents::control_actions::write(
             &config.join("plugins/acme.mine/plugin.toml"),
             "id = \"acme.mine\"\n",
         );
@@ -528,19 +528,19 @@ fn ag4_ag5_review_a_changes_commit_takes_names_of_the_configuration_only() {
 /// call an agent started shows the tab and does not take the focus: the person goes on typing where they were.
 #[test]
 fn ag5_ui1_review_a_a_run_in_the_terminal_in_a_call_of_an_agent_takes_no_focus() {
-    let profile = crate::support::Profile::new();
+    let profile = crate::agents::support::Profile::new();
     let folder = profile.plugins().join("acme.runner");
-    crate::control_actions::write(
+    crate::agents::control_actions::write(
         &folder.join("plugin.toml"),
         "id = \"acme.runner\"\nname-key = \"name\"\nversion = \"1.0.0\"\napi-version = \"0.4.0\"\n\
          implementation = \"ts\"\n\n[permissions]\nprocesses = [\"echo\"]\n\n\
          [[command]]\nid = \"acme.runner.go\"\ntitle-key = \"go\"\n",
     );
-    crate::control_actions::write(
+    crate::agents::control_actions::write(
         &folder.join("strings/en.toml"),
         "name = \"Runner\"\ngo = \"Go\"\n",
     );
-    crate::control_actions::write(
+    crate::agents::control_actions::write(
         &folder.join("src/main.ts"),
         r#"import { terminals, type Plugin } from "webcyclone:plugin";
 export default {
@@ -556,7 +556,7 @@ export default {
 "#,
     );
     let mut startup = profile.startup();
-    startup.plugins.cache = Some(crate::control_actions::cache());
+    startup.plugins.cache = Some(crate::agents::control_actions::cache());
     startup.plugins.decision = Some(std::sync::Arc::new(
         webcyclone_plugin_host::lifecycle::GrantAsked,
     ));
@@ -567,7 +567,7 @@ export default {
         webcyclone_app::agent_changes::start(&paths, true, cx);
     });
     running.settle();
-    crate::control_actions::settle_until(&running, "acme.runner granted", |running| {
+    crate::agents::control_actions::settle_until(&running, "acme.runner granted", |running| {
         running
             .app
             .plugins
@@ -575,7 +575,7 @@ export default {
             .iter()
             .any(|status| status.id == "acme.runner" && status.granted.is_some())
     });
-    running.open_file(crate::support::FILE);
+    running.open_file(crate::agents::support::FILE);
     let before = running.context();
     call(
         &running,
@@ -583,7 +583,7 @@ export default {
         json!({"command": "acme.runner.go"}),
     )
     .unwrap();
-    crate::control_actions::settle_until(&running, "the run", |running| {
+    crate::agents::control_actions::settle_until(&running, "the run", |running| {
         log_of(running, "acme.runner")
             .iter()
             .any(|line| line.starts_with("ran") || line.starts_with("refused"))

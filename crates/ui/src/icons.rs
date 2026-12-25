@@ -64,6 +64,9 @@ const OWN: &[(&str, &str)] = &[
         MUTE_BREAKPOINTS,
         include_str!("../assets/icons/mute-breakpoints.svg"),
     ),
+    (CLOCK_BIG, include_str!("../assets/icons/clock@20x20.svg")),
+    (TODO, include_str!("../assets/icons/todo.svg")),
+    (TODO_BIG, include_str!("../assets/icons/todo@20x20.svg")),
 ];
 
 const TSX: &str = "webcyclone/icons/file-tsx.svg";
@@ -103,6 +106,10 @@ const FUNNEL: &str = "webcyclone/icons/funnel.svg";
 const BOOKMARK: &str = "webcyclone/icons/bookmark.svg";
 const BELL: &str = "webcyclone/icons/bell.svg";
 const BELL_BIG: &str = "webcyclone/icons/bell@20x20.svg";
+// The windows of the core that the contract has no picture for (docs/decisions/0188).
+const CLOCK_BIG: &str = "webcyclone/icons/clock@20x20.svg";
+const TODO: &str = "webcyclone/icons/todo.svg";
+const TODO_BIG: &str = "webcyclone/icons/todo@20x20.svg";
 
 /// The icons of Lucide that `main` draws in the views of plugins, by way of gpui-kit (docs/decisions/0173): the files of
 /// `assets/icons/lucide` as the set has them.
@@ -773,6 +780,17 @@ pub fn pause() -> Picture {
 /// Mute Breakpoints of the debugger (R9).
 pub fn mute_breakpoints() -> Picture {
     Picture::mask(MUTE_BREAKPOINTS, Tone::Plain)
+}
+
+/// The picture of a tool window with the icon that its plugin gave it. The contract has none for some windows of the core
+/// (`icons.wit`), and the nearest one is the picture of another window: they have drawings of their own.
+pub fn of_window(id: &str, icon: Option<&Icon>) -> Option<Picture> {
+    match id {
+        crate::shell::history::WINDOW => Some(bell()),
+        crate::local_history::WINDOW => Some(Picture::tool_window(CLOCK, CLOCK_BIG)),
+        crate::editor::todo::plugin::WINDOW => Some(Picture::tool_window(TODO, TODO_BIG)),
+        _ => icon.map(picture),
+    }
 }
 
 /// The cross of a card, of a list: closes it.

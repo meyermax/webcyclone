@@ -73,7 +73,7 @@ fn e2_rename_file_of_a_tab_renames_its_file() {
 #[cfg(feature = "builtin-terminal")]
 #[test]
 fn e2_open_in_terminal_of_a_tab_is_in_the_directory_of_its_file() {
-    use crate::played::{played, terminal_with_played_shells};
+    use crate::tool_windows::played::{played, terminal_with_played_shells};
     let (_project, mut rt) = window(TestProject::new().with_plugins(
         webcyclone_app::register_builtin_plugins,
         terminal_with_played_shells,

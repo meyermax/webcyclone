@@ -26,7 +26,7 @@ use webcyclone_ui::{
     tool_windows::{menu_item_key, menu_item_of_key, menu_key, submenu_key},
 };
 
-use crate::{
+use crate::git_views::{
     kit::{answer, dialog, find_action, git, has, press, type_text, wait_for},
     log::{
         TOPIC, branch, commit, repository, right_click, started, started_with, subjects,
@@ -340,7 +340,7 @@ fn g10_gt100_the_keys_of_compare_versions() {
     };
     press(&mut rt, Key::Up, shift);
     settle(&mut rt, 3);
-    crate::kit::command_key(&mut rt, 'd', false, false);
+    crate::git_views::kit::command_key(&mut rt, 'd', false, false);
     dialog(&mut rt, Kind::PickList, "Differences of Two Commits");
 }
 

@@ -422,7 +422,7 @@ impl Process {
         let projects = std::env::join_paths(projects).unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
-                "a_process_of_the_application",
+                "control::a_process_of_the_application",
                 "--exact",
                 "--ignored",
                 "--nocapture",

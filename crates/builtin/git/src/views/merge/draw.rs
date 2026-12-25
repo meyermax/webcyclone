@@ -18,7 +18,7 @@ use webcyclone_view_api::{
 };
 
 use super::{
-    Core, Inner, Kinds, Of, Shown,
+    Core, Inner, Kinds, Of, Shown, details,
     rows::{Changed, Row, Rows},
 };
 use crate::{
@@ -120,7 +120,8 @@ pub(super) fn view(core: &Rc<Core>, field: &TextEdit, look: &Look) -> El {
     };
     let mut root = root
         .child(bar(core, &inner, of, look))
-        .child(headers(given, look))
+        .child(headers(&inner, look))
+        .children(details::view(core, &inner, look))
         .child(body(core, &inner, of, look).grow(1.).min_h(0.));
     root = match inner.written.is_some() {
         true => root.child(written(core, field, given, look)),
@@ -151,7 +152,7 @@ fn on_key(core: &Rc<Core>, event: &KeyEvent) -> bool {
 }
 
 /// A button runs its command in the tab, as its keys do.
-fn command(given: &Given, command: &'static str) -> TxHandler {
+pub(super) fn command(given: &Given, command: &'static str) -> TxHandler {
     let given = given.clone();
     TxHandler::any(move |tx: &mut Tx| {
         tx.focus(ROOT, false);
@@ -260,25 +261,29 @@ fn bar(core: &Rc<Core>, inner: &Inner, of: &Of, look: &Look) -> El {
         )
 }
 
-fn headers(given: &Given, look: &Look) -> El {
-    let cell = |key: &str| {
+fn headers(inner: &Inner, look: &Look) -> El {
+    let cell = |key: &str, side: Option<Side>| {
+        let title = small(inner.given.text(key), look.muted()).truncate();
         row()
             .grow(1.)
             .flex_basis(0.)
             .min_w(0.)
             .px(EDGE)
-            .child(small(given.text(key), look.muted()).truncate())
+            .gap(8.)
+            .center_y()
+            .child(title.min_w(0.).shrink())
+            .children(side.and_then(|side| details::link(inner, side, look)))
     };
     row()
         .w_full()
         .h(HEADER)
         .center_y()
         .border_sides([0., 0., 1., 0.], look.border())
-        .child(cell("merge.yours-read-only"))
+        .child(cell("merge.yours-read-only", Some(Side::Yours)))
         .child(el().w(LANE).shrink_by(0.))
-        .child(cell("merge.result"))
+        .child(cell("merge.result", None))
         .child(el().w(LANE).shrink_by(0.))
-        .child(cell("merge.theirs-read-only"))
+        .child(cell("merge.theirs-read-only", Some(Side::Theirs)))
 }
 
 /// Which text a line is of.

@@ -69,7 +69,7 @@ fn with_server(answers: &str) -> TestProject {
     let server = include_str!("../support/language_server.pl");
     std::fs::write(place(&project).join("server.pl"), server).expect("written");
     std::fs::write(place(&project).join("answers"), answers).expect("written");
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     project
 }
 
@@ -106,17 +106,17 @@ fn show_the_project(rt: &mut Runtime<State>) {
 #[test]
 fn u37_a_file_with_errors_is_marked_in_the_tree_and_on_its_tab() {
     let project = with_compiler(OF_C);
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     let mut rt = open(&project);
     open_file(&mut rt, "src/c.ts");
-    crate::double_click(&mut rt, &row_key(crate::TREE, "src"));
+    crate::tool_windows::double_click(&mut rt, &row_key(crate::tool_windows::TREE, "src"));
     wait_until(&mut rt, "the files of the directory", |s| {
-        let rows = s.tool_windows.rows(crate::TREE);
+        let rows = s.tool_windows.rows(crate::tool_windows::TREE);
         rows.iter().any(|row| row.trim() == "c.ts")
     });
     settle(&mut rt, 2);
     let tab = rt.state.editor.named("src/c.ts").expect("the tab").id;
-    let of_the_tree = |path: &str| row_key(crate::TREE, path);
+    let of_the_tree = |path: &str| row_key(crate::tool_windows::TREE, path);
     let places = ["", "src", "src/c.ts", "src/a.ts", "tsconfig.json"].map(of_the_tree);
     let marked = |rt: &Runtime<State>| -> Vec<bool> {
         let places = places.iter().cloned().chain([format!("tab-{tab}")]);
@@ -143,7 +143,7 @@ fn u37_a_file_with_errors_is_marked_in_the_tree_and_on_its_tab() {
 #[test]
 fn n12_the_project_is_checked_while_its_tab_is_shown() {
     let project = with_compiler(OF_C);
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     let mut rt = open(&project);
     show(&mut rt);
     settle(&mut rt, 30);
@@ -198,7 +198,7 @@ fn n12_the_configurations_that_are_referred_to_are_checked() {
     let project = with_compiler(OF_C)
         .file("tsconfig.json", references)
         .file("tsconfig.app.json", "{}");
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     let mut rt = open(&project);
     show_the_project(&mut rt);
     wait_until(&mut rt, "the errors of the project", |s| {
@@ -228,7 +228,7 @@ fn n12_a_project_that_is_not_checked_says_why() {
     ];
     for (project, is_trusted, why) in cases {
         if is_trusted {
-            crate::trusted(&project);
+            crate::tool_windows::trusted(&project);
         }
         let mut rt = open(&project);
         show_the_project(&mut rt);
@@ -254,7 +254,7 @@ fn n12_a_project_that_is_not_checked_says_why() {
     });
 
     let project = with_compiler("Segmentation fault\n");
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     let mut rt = open(&project);
     show_the_project(&mut rt);
     wait_until(&mut rt, "the failure", |s| {
@@ -455,7 +455,7 @@ const OF_A: &str = r#"[{"filePath": "{root}/src/a.ts", "messages": [
 #[test]
 fn n44_inspect_code_runs_eslint_of_the_project() {
     let project = with_eslint(OF_A);
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     let mut rt = open(&project);
     open_file(&mut rt, "src/a.ts");
     show(&mut rt);
@@ -527,7 +527,7 @@ fn n44_the_window_says_why_nothing_is_inspected() {
     assert_eq!(linted(&project), [""; 0]);
     drop(rt);
 
-    crate::trusted(&project);
+    crate::tool_windows::trusted(&project);
     let bin = project.root().join("node_modules/eslint/bin");
     std::fs::write(bin.join("broken"), "").expect("written");
     let mut rt = open(&project);

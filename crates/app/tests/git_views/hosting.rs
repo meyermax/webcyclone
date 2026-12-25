@@ -4,7 +4,7 @@
 use webcyclone_core::api::{commands::Argument, notifications::Notifications as _};
 use webcyclone_ui::{editor::menu::open_in::HOSTING, testing::open_file};
 
-use crate::kit::{FILE, execute, git, quit, repository, wait_for, window};
+use crate::git_views::kit::{FILE, execute, git, quit, repository, wait_for, window};
 
 /// G31, U35: Open In ▸ GitHub or GitLab asks the plugin git, which knows the GitLab of a company, the pages of
 /// directories, and that a commit is not on the server yet: for the text and for a row of the window Project.
