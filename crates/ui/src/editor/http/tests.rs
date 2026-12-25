@@ -8,6 +8,13 @@ use std::{
 };
 
 use rune::{Key, Mods, Runtime};
+use webcyclone_core::{
+    TrustLevel,
+    api::{
+        settings::Setting,
+        values::{Value, ValueKind},
+    },
+};
 
 use super::{
     BAR, ENVIRONMENT_BUTTON, NEW_FILE, SEND_ALL_BUTTON,
@@ -301,6 +308,19 @@ fn node(project: TestProject) -> TestProject {
 /// The window with a file of requests in a project that the person trusts.
 fn with(project: &TestProject) -> Runtime<State> {
     let mut rt = window(project);
+    // The Node.js of the person is a setting of the servers of the languages, which this window has not.
+    let node = Setting {
+        key: "lsp.node".into(),
+        kind: ValueKind::Text,
+        default: Value::Text(String::new()),
+        description_key: "node".into(),
+        choices: Vec::new(),
+        program: true,
+    };
+    let servers = webcyclone_core::testing::plugin("lsp", vec![node.into()]);
+    let registry = &rt.state.project.as_ref().unwrap().registry;
+    let registered = registry.register(servers, TrustLevel::BuiltIn);
+    registered.expect("the setting");
     open(&mut rt, FILE);
     settle(&mut rt, 2);
     trust(&rt);
@@ -319,9 +339,11 @@ fn r28_rn99_the_scripts_of_a_request() {
     let mut rt = with(&project);
     click(&mut rt, SEND_ALL_BUTTON);
     wait_until(&mut rt, "the answer", |s| {
-        outcomes(s).first().is_some_and(|it| it.ends_with(" 200"))
+        outcomes(s).first().is_some_and(|it| !it.ends_with("waits"))
     });
     settle(&mut rt, 4);
+    let outcome = outcomes(&rt.state).remove(0);
+    assert!(outcome.ends_with(" 200"), "{outcome}");
     let first = asked.lock().unwrap()[0].clone();
     assert!(first.starts_with("GET /items/7?g "), "{first}");
     let modules = std::fs::read_to_string(project.root().join("api/modules.txt")).unwrap();
