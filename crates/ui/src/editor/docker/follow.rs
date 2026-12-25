@@ -39,7 +39,7 @@ const EVENTS: [&str; 14] = [
 /// Several events come together: the lists are read after the last of them.
 const PAUSE: Duration = Duration::from_millis(300);
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Known {
     pub things: Things,
     /// Why there is nothing, for the person.
