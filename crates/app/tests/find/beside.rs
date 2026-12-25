@@ -160,6 +160,23 @@ fn n7_what_is_typed_in_the_code_goes_to_the_disk() {
     assert!(window.rt.state.editor.tabs.is_empty());
 }
 
+/// N7: a file that opens before what was typed beside the list went to the disk has it in its tab: nothing is lost.
+#[test]
+fn n7_what_was_just_typed_goes_with_the_file_into_its_tab() {
+    let mut window = window();
+    window.with_code_beside();
+    let guide = window.file(GUIDE);
+    window.type_in_the_code("typed");
+    let text = window.code_text();
+    assert_eq!(window.file(GUIDE), guide, "not on the disk yet");
+    open_file(&mut window.rt, GUIDE);
+    wait_until(&mut window.rt, "the text in the tab", |s| {
+        s.editor.front().is_some_and(|tab| tab.edit.text == text)
+    });
+    settle(&mut window.rt, 2);
+    assert_eq!(window.code_text(), text);
+}
+
 /// N7: an open file has it in its tab at once, with its Undo; what is typed in the tab is in the code beside the list.
 #[test]
 fn n7_an_open_file_is_edited_in_its_tab() {

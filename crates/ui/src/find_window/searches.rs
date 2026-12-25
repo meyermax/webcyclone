@@ -335,8 +335,7 @@ impl Search {
             let path = place.location.path.as_str();
             let file = self.known.files.get(path);
             let fact = file.and_then(|file| file.places.get(&number));
-            // The matches of a line of Find in Files are one place already.
-            if self.shows.has(Switch::MergeLines) && place.line.is_none() {
+            if self.shows.has(Switch::MergeLines) {
                 let by_type = self.shows.has(Switch::UsageType);
                 let used = fact.filter(|_| by_type).map(|fact| fact.used);
                 let line = (path, place.location.range.start.line, used);
@@ -612,6 +611,43 @@ mod tests {
         assert_eq!(searches.to_select(), Some(format!("{second}/usage:0")));
     }
 
+    /// N33: a text that the window wrote itself does not make the search outdated, the one of somebody else does.
+    #[test]
+    fn n33_what_the_window_wrote_is_no_news() {
+        let mut searches = Searches::default();
+        let id = searches.add(found("a"));
+        let search = searches.get_mut(id).unwrap();
+        search.rewritten("a.ts", 7, false, Clone::clone);
+        assert!(!search.changed("a.ts", Some(7)) && !search.is_outdated());
+        assert!(search.changed("a.ts", Some(8)) && search.is_outdated());
+    }
+
+    /// N32: more places of a file may come after it was read: it is read again for them.
+    #[test]
+    fn n32_a_file_with_new_places_is_read_again() {
+        let mut searches = Searches::default();
+        searches.show_so(Shows::default().with(Switch::UsageType, true));
+        let id = searches.add(found("a"));
+        let search = searches.get_mut(id).unwrap();
+        assert_eq!(search.unknown().files, ["a.ts"]);
+        let before = search.found().clone();
+        let facts = crate::find_window::facts::of_file(
+            "a.ts",
+            "a; a;",
+            before.places.iter().enumerate(),
+            true,
+        );
+        search.learn(Known {
+            files: HashMap::from([("a.ts".to_owned(), Arc::new(facts))]),
+            ..Known::default()
+        });
+        assert!(search.unknown().files.is_empty());
+        let mut more = found("a");
+        more.places.push(more.places[0].clone());
+        searches.update(id, more);
+        assert_eq!(searches.get(id).unwrap().unknown().files, ["a.ts"]);
+    }
+
     /// N36: a search takes the place of the one in front, or of the last one when that is pinned; pinned ones stay, and the
     /// same search stays in its tab.
     #[test]
@@ -857,6 +893,30 @@ mod tests {
         assert_eq!(search.tree().places(), [0, 3, 1, 2]);
         assert_eq!(search.remove(&[3, 1]), Some(2));
         assert_eq!(search.tree().places(), [0, 2]);
+    }
+
+    /// N32: a file that a tool made is left out whole, with the usages of which nothing is known.
+    #[test]
+    fn n32_generated_files_are_left_out() {
+        let mut searches = Searches::default();
+        let tab = searches.add(found("user"));
+        assert!(searches.show_so(Shows::default().with(Switch::Generated, false)));
+        let search = searches.get_mut(tab).unwrap();
+        let learn = |search: &mut Search, is_generated| {
+            let file = OfFile {
+                is_generated,
+                places: HashMap::new(),
+            };
+            search.learn(Known {
+                files: HashMap::from([("a.ts".to_owned(), Arc::new(file))]),
+                modules: HashMap::new(),
+            });
+        };
+        learn(search, false);
+        assert_eq!(search.tree().places(), [0]);
+        learn(search, true);
+        assert_eq!(search.tree().places(), [0; 0]);
+        assert!(says(search).contains("1 hidden"));
     }
 
     /// N32: a row that is removed takes the other usages of its line with it.

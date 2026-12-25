@@ -426,6 +426,13 @@ mod tests {
         assert_eq!(replaced("a\naa\na", &lines), "b\naa\nb");
     }
 
+    /// N35: a line of the query ends as the lines of the text do, as in the search.
+    #[test]
+    fn n35_a_query_of_two_lines_has_either_line_break() {
+        let both = rewrite("a;\nb", "c", |_| {}).unwrap();
+        assert_eq!(replaced("a;\nb; a;\r\nb;", &both), "c; c;");
+    }
+
     /// N11: Replace changes the matches of one line, all of them, and nothing when the first one is not there any more.
     #[test]
     fn n11_one_line_is_replaced_while_it_is_there() {
@@ -435,6 +442,11 @@ mod tests {
         assert_eq!(
             rewritten(text, &edits).0,
             "user;\n  client = client;\nuser;"
+        );
+        // A line that two sources found is replaced once.
+        assert_eq!(
+            user.edits("a.ts", text, Some(&[at(1, 2), at(1, 2)])).0,
+            edits
         );
         for place in [at(1, 1), at(7, 0)] {
             let left = user.edits("a.ts", text, Some(std::slice::from_ref(&place)));
