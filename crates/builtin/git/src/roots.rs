@@ -12,7 +12,7 @@ use std::{
 
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
-    contributions::Contribution,
+    manifest::Contribution,
     settings::Setting,
     values::{Value, ValueKind},
 };
