@@ -266,6 +266,9 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
 | `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
+| `git.new-branch-only` | opens a field where a person types | git.create-branch with `text`, the name, and `stay`, any text |
+| `git.clean-up-branches` | opens a list where a person chooses | git.delete-branch with `branch`; `git branch --merged` in a terminal names the merged ones |
+| `git.delete-merged-branches` | asks the person to confirm that the merged branches are deleted | git.delete-branch with `branch`, one after another |
 | `git.branch-tracked` | opens a list where a person chooses | git.set-tracked-branch with `branch` and `upstream`, such as origin/main, or without it to track none |
 | `git.delete-tracked-branch` | asks the person to confirm that a branch goes on the server | ask the person to do it in WebCyclone |
 | `git.restore-branch-on-server` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
