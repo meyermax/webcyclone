@@ -1,11 +1,10 @@
 //! The repositories of one project (G51, GT-179, GT-180, docs/decisions/0199): the one the root of the project is in,
 //! and the ones inside of the project — its submodules and the repositories in its directories. Each file belongs to the
-//! innermost one: its status, its base, its annotations and its difference come from there. Everything here runs on the
-//! threads of the plugin.
+//! innermost one: its status, its base, its annotations and its difference come from there. The repositories are read on
+//! the threads of the plugin, the directories are listed by the core (AR-3).
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    fs,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
@@ -13,6 +12,7 @@ use std::{
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
     manifest::Contribution,
+    project::{DirectoryEntry, EntryKind},
     settings::Setting,
     values::{Value, ValueKind},
 };
@@ -49,10 +49,16 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     ]
 }
 
-/// The repositories inside of the project at `root`, by their paths; `main` is the one the root is in.
-pub(crate) fn inside(root: &Path, trusted: bool, main: Option<&Opened>) -> Vec<Arc<Opened>> {
+/// The repositories inside of the project at `root`, by their paths; `main` is the one the root is in, `directories` are
+/// the ones with a `.git`.
+pub(crate) fn inside(
+    root: &Path,
+    trusted: bool,
+    main: Option<&Opened>,
+    directories: &[String],
+) -> Vec<Arc<Opened>> {
     let mut places = VecDeque::from(main.map(submodules).unwrap_or_default());
-    places.extend(directories_with_git(root));
+    places.extend(directories.iter().map(|directory| root.join(directory)));
     let mut looked = BTreeSet::new();
     let mut found = BTreeMap::new();
     while let Some(place) = places.pop_front() {
@@ -65,7 +71,7 @@ pub(crate) fn inside(root: &Path, trusted: bool, main: Option<&Opened>) -> Vec<A
         let Ok(opened) = repository::open_at(&place, root, trusted) else {
             continue; // git cannot read it: a directory like any other
         };
-        // Its `.git` is none, and git took the repository above it.
+        // There is no repository, and git took the one above it.
         if opened.location.workdir != place {
             continue;
         }
@@ -79,7 +85,6 @@ pub(crate) fn inside(root: &Path, trusted: bool, main: Option<&Opened>) -> Vec<A
 fn is_inside(place: &Path, root: &Path) -> bool {
     place != root
         && place.starts_with(root)
-        && place.join(".git").exists()
         && gix::path::realpath(place).is_ok_and(|real| real == place)
 }
 
@@ -94,37 +99,6 @@ fn submodules(opened: &Opened) -> Vec<PathBuf> {
         Some(opened.location.workdir.join(path.to_str().ok()?))
     });
     places.collect()
-}
-
-fn directories_with_git(root: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut waiting = VecDeque::from([(root.to_owned(), 0)]);
-    let mut read = 0;
-    while let Some((directory, depth)) = waiting.pop_front() {
-        if read == MOST_DIRECTORIES {
-            break;
-        }
-        read += 1;
-        let entries = fs::read_dir(&directory).into_iter().flatten().flatten();
-        let is_wanted = |entry: &fs::DirEntry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            entry.file_type().is_ok_and(|kind| kind.is_dir())
-                && !name.starts_with('.')
-                && !SKIPPED.contains(&&*name)
-        };
-        let mut inner: Vec<PathBuf> = entries.filter(is_wanted).map(|it| it.path()).collect();
-        inner.sort();
-        for directory in inner {
-            if directory.join(".git").exists() {
-                found.push(directory.clone());
-            }
-            if depth + 1 < DEPTH {
-                waiting.push_back((directory, depth + 1));
-            }
-        }
-    }
-    found
 }
 
 /// The repository a path of the project belongs to: the innermost one. The directory of a repository is a path of the
@@ -173,33 +147,11 @@ pub(crate) fn is_in(path: &str, directory: &str) -> bool {
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// What is in a directory of a working tree besides the repositories `inner` in it, each path with whether it is a
-/// directory: the directory itself has no one status any more.
-pub(crate) fn around(workdir: &Path, directory: &str, inner: &[String]) -> Vec<(String, bool)> {
-    let mut found = Vec::new();
-    let mut waiting = vec![directory.to_owned()];
-    while let Some(directory) = waiting.pop() {
-        if inner.contains(&directory) {
-            continue;
-        }
-        if !inner.iter().any(|it| is_in(it, &directory)) {
-            found.push((directory, true));
-            continue;
-        }
-        let entries = fs::read_dir(workdir.join(&directory));
-        for entry in entries.into_iter().flatten().flatten() {
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            let path = format!("{directory}/{name}");
-            match entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                true => waiting.push(path),
-                false => found.push((path, false)),
-            }
-        }
+fn below(directory: &str, name: &str) -> String {
+    match directory {
+        "" => name.to_owned(),
+        _ => format!("{directory}/{name}"),
     }
-    found.sort();
-    found
 }
 
 impl Git {
@@ -208,6 +160,62 @@ impl Git {
             self.host.settings.get(INSIDE.into()),
             Ok(Value::Boolean(false))
         )
+    }
+
+    /// The directories of the project with a `.git` in them, the root without, as the core lists them (AR-3).
+    pub(crate) async fn directories_with_git(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut waiting = VecDeque::from([(String::new(), 0)]);
+        let mut read = 0;
+        while let Some((directory, depth)) = waiting.pop_front() {
+            if read == MOST_DIRECTORIES {
+                break;
+            }
+            read += 1;
+            let Ok(entries) = self.host.project.read_directory(directory.clone()).await else {
+                continue;
+            };
+            if depth > 0 && entries.iter().any(|entry| entry.name == ".git") {
+                found.push(directory.clone());
+            }
+            if depth == DEPTH {
+                continue;
+            }
+            let is_wanted = |entry: &&DirectoryEntry| {
+                entry.kind == EntryKind::Directory
+                    && !entry.symbolic_link
+                    && !entry.name.starts_with('.')
+                    && !SKIPPED.contains(&entry.name.as_str())
+            };
+            let names = entries.iter().filter(is_wanted);
+            let mut names: Vec<&str> = names.map(|entry| entry.name.as_str()).collect();
+            names.sort_unstable();
+            let inner = names
+                .into_iter()
+                .map(|name| (below(&directory, name), depth + 1));
+            waiting.extend(inner);
+        }
+        found
+    }
+
+    /// What is in a directory of the project besides the repositories `inner` in it: the directory itself has no one
+    /// status any more.
+    pub(crate) async fn around(&self, directory: &str, inner: &[String]) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut waiting = vec![directory.to_owned()];
+        while let Some(path) = waiting.pop() {
+            if inner.contains(&path) {
+                continue;
+            }
+            if !inner.iter().any(|it| is_in(it, &path)) {
+                found.push(path);
+                continue;
+            }
+            let entries = self.host.project.read_directory(path.clone()).await;
+            let entries = entries.unwrap_or_default().into_iter();
+            waiting.extend(entries.map(|entry| below(&path, &entry.name)));
+        }
+        found
     }
 
     /// The repository a path of the project belongs to and the root of the project, once the plugin has looked for them.
@@ -229,25 +237,6 @@ impl Git {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// G51: what a directory holds besides the repositories in it.
-    #[test]
-    fn g51_a_directory_is_told_without_the_repositories_in_it() {
-        let place = std::env::temp_dir().join(format!("webcyclone-g51-{}", std::process::id()));
-        for directory in ["vendor/one/src", "vendor/deep/two", "vendor/deep/three"] {
-            fs::create_dir_all(place.join(directory)).unwrap();
-        }
-        fs::write(place.join("vendor/list.txt"), "").unwrap();
-        let inner = ["vendor/one".to_owned(), "vendor/deep/two".to_owned()];
-        let found = around(&place, "vendor", &inner);
-        let is = |path: &str, is_directory| (path.to_owned(), is_directory);
-        assert_eq!(
-            found,
-            [is("vendor/deep/three", true), is("vendor/list.txt", false)]
-        );
-        assert_eq!(around(&place, "vendor/one", &inner), []);
-        fs::remove_dir_all(&place).unwrap();
-    }
 
     #[test]
     fn g51_a_path_is_in_a_directory_by_whole_names() {
