@@ -161,10 +161,10 @@ impl Git {
             Revision::Text => return self.with_a_text(key).await,
             _ => {}
         }
-        // A commit is one of the repository the window works with; a file has its own (G51).
+        // A file has its repository, and so has a commit, whichever one the window works with (G51).
         let known = match key.is_working() {
             true => self.known_repository_of(&key.path).await,
-            false => self.known_repository().await,
+            false => self.known_repository_with(key.commit()).await,
         };
         let (opened, root) = known.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {

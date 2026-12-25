@@ -363,6 +363,8 @@ struct State {
     repository: Option<Arc<Opened>>,
     /// Every repository of the project: the one of its root first, then the ones inside by their paths (G51).
     roots: Vec<Arc<Opened>>,
+    /// The directory of the repository that the person chose in this run (G51).
+    chosen: Option<String>,
     snapshot: Option<Snapshot>,
     /// The flag of the status that runs: a newer one sets it.
     status_stop: Option<Arc<AtomicBool>>,
@@ -396,6 +398,7 @@ impl Default for State {
             root: None,
             repository: None,
             roots: Vec::new(),
+            chosen: None,
             snapshot: None,
             status_stop: None,
             stopped_in_a_row: 0,
@@ -612,7 +615,7 @@ impl Git {
             watched.push(root.join(".git").to_string_lossy().into_owned());
         }
         let roots: Vec<Arc<Opened>> = main.into_iter().chain(inside).collect();
-        let Some(opened) = roots.first().cloned() else {
+        let Some(opened) = self.the_chosen_of(&roots) else {
             return self.forget_repository(&root);
         };
         watched.extend(roots.iter().flat_map(|opened| opened.location.watched()));

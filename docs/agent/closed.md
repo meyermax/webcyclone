@@ -264,6 +264,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.add-new-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
 | `git.remove-deleted-files` | answers a question that WebCyclone asked the person | run `git add` or `git rm --cached` in the directory of the project |
 | `git.update-by` | answers a question that WebCyclone asked the person | git.pull |
+| `git.choose-repository` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `git.work-with-repository` | changes which repository the person works with | run `git` in the directory of the repository |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |

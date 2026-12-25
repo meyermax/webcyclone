@@ -80,7 +80,7 @@ impl Git {
     /// The files of the entry of the stash whose commit, or the commit of whose untracked files, `id` is, as the tab
     /// Shelf lists them; `None` when `id` is no such commit.
     async fn shelved_files_of(&self, id: &str) -> Option<Vec<DiffKey>> {
-        let (opened, _) = self.known_repository().await?;
+        let (opened, _) = self.known_repository_with(Some(id)).await?;
         let id = id.to_owned();
         let read = self
             .read
@@ -104,7 +104,7 @@ impl Git {
 
     /// The files a commit changed, as the panel of the commit of the log reads them.
     async fn files_of_commit(&self, id: &str) -> Option<Vec<DiffKey>> {
-        let (opened, _) = self.known_repository().await?;
+        let (opened, _) = self.known_repository_with(Some(id)).await?;
         let commit = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
         let read = self
             .read
@@ -129,10 +129,10 @@ impl Git {
         let (path, line) = match key.is_working() {
             true => (key.path.clone(), line),
             false => {
-                let location = self
-                    .location()
-                    .ok_or_else(|| not_there(key, "no repository"))?;
-                let path = location
+                let known = self.known_repository_with(key.commit()).await;
+                let (opened, _) = known.ok_or_else(|| not_there(key, "no repository"))?;
+                let path = opened
+                    .location
                     .in_project(&key.path)
                     .ok_or_else(|| not_there(key, "the file is outside of the project"))?;
                 let to_working = key.to_the_working_tree(path.clone());

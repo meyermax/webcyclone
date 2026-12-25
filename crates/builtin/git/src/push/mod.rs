@@ -15,7 +15,7 @@ pub mod force;
 pub mod rejected;
 pub(crate) mod source;
 
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::BoxFuture;

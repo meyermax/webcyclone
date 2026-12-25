@@ -33,6 +33,22 @@ pub enum Revision {
     Text,
 }
 
+impl Revision {
+    fn commit(&self) -> Option<&str> {
+        match self {
+            Self::Commit(id) | Self::ParentOf(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+impl DiffKey {
+    /// The full id of a commit that the key names: its repository has the files.
+    pub(crate) fn commit(&self) -> Option<&str> {
+        self.new.commit().or_else(|| self.old.commit())
+    }
+}
+
 /// What a tab of a difference compares.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DiffKey {

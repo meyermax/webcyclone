@@ -307,11 +307,14 @@ fn g24_gt164_the_target_is_changed_in_place() {
         ..goes("origin", "topic").target
     };
     let branch = "main".to_owned();
-    assert_eq!(window.pushed(), [Order {
-        repository: Some("/project".into()),
-        branch,
-        target
-    }]);
+    assert_eq!(
+        window.pushed(),
+        [Order {
+            repository: Some("/project".into()),
+            branch,
+            target
+        }]
+    );
 }
 
 /// GT-164: Push while the name is typed takes the name first, and nothing is sent until its commits are read.

@@ -265,6 +265,12 @@ impl Git {
             }
             SHOW_COMMIT => {
                 let revision = text(arguments, "revision").unwrap_or_default();
+                // The commit of an annotation is one of the repository of the file (G51).
+                match self.work_with_the_one_of(&text(arguments, "path").unwrap_or_default()) {
+                    Ok(true) => {}
+                    Ok(false) => return Some(Ok(())),
+                    Err(error) => return Some(Err(error)),
+                }
                 self.log.select(revision);
                 windows.show(WINDOW.into(), true)
             }

@@ -3,14 +3,21 @@
 
 use std::path::Path;
 
-use webcyclone_builtin_git::{PROVIDER, repository::Kind, roots::INSIDE};
+use webcyclone_builtin_git::{
+    PROVIDER,
+    diff::{self, Content, DiffKey},
+    push,
+    repository::Kind,
+    roots::{CHOOSE, INSIDE, REPOSITORIES, WORK_WITH},
+};
 use webcyclone_core::{
-    api::{values::Value, vcs_handler::VcsHandler},
+    api::{commands::Argument, texts::Label, values::Value, vcs_handler::VcsHandler},
     testing::{eventually, wait},
 };
 
 use super::{
     branching::start_in,
+    network::{clone, reference, server},
     support::{Fixture, Running, Start, write},
 };
 
@@ -67,7 +74,7 @@ fn g51_gt179_a_repository_in_a_directory_has_its_files() {
         statuses.retain(|status| !status.ends_with(" ignored"));
         statuses
     };
-    eventually("the statuses of both", || {
+    eventually(|| {
         own(&running)
             == [
                 "a.txt modified",
@@ -110,7 +117,7 @@ fn g51_gt179_a_commit_in_a_repository_inside_is_seen() {
     let before = running.git.snapshot().unwrap();
     fixture.git(&library, &["commit", "-q", "-am", "second"]);
     running.statuses_become(&[]);
-    eventually("the base of the new commit", || {
+    eventually(|| {
         let base = running.base("ui/a.txt").unwrap().expect("a base");
         base.content == b"changed\n"
     });
@@ -155,9 +162,7 @@ fn g51_gt180_a_submodule_is_a_repository_of_the_project() {
         "nothing to commit around it"
     );
     fixture.git(&inside, &["commit", "-q", "-am", "second"]);
-    eventually("another commit of the submodule", || {
-        to_commit(&running) == ["deep/in/the/project/lib"]
-    });
+    eventually(|| to_commit(&running) == ["deep/in/the/project/lib"]);
     assert_eq!(running.statuses(), Vec::<String>::new());
 }
 
@@ -182,9 +187,7 @@ fn g51_gt179_a_project_without_a_repository_has_the_ones_inside() {
 
     // The root becomes a repository: the window works with that one.
     fixture.git(&root, &["init", "-q", "-b", "main"]);
-    eventually("the repository of the root", || {
-        running.git.location().is_some_and(|it| it.workdir == root)
-    });
+    eventually(|| running.git.location().is_some_and(|it| it.workdir == root));
 }
 
 /// GT-179: what git ignores around a repository stays ignored, and the files of the repository are not.
@@ -215,7 +218,7 @@ fn g51_gt179_the_setting_leaves_one_repository() {
     let running = start_in(&fixture, &root, Start::default());
     running.statuses_become(&["ui/a.txt modified"]);
     running.host.settings.set(INSIDE, Value::Boolean(false));
-    eventually("one repository", || places(&running) == [""]);
+    eventually(|| places(&running) == [""]);
     running.settled();
     assert!(!running.statuses().contains(&"ui/a.txt modified".to_owned()));
     assert_eq!(running.base("ui/a.txt").unwrap(), None);
@@ -244,4 +247,184 @@ fn g51_sec2_the_programs_of_a_repository_inside_wait_for_trust() {
     let _ = running.base("ui/a.txt").unwrap();
     let _ = wait(running.git.annotations(PROVIDER.into(), "ui/a.txt".into()));
     assert!(!ran.exists(), "a program of the repository ran");
+}
+
+fn work_with(running: &Running, place: &str) {
+    let place = vec![Argument::new("path", place)];
+    running.command(WORK_WITH, place).unwrap();
+    running.settled();
+}
+
+/// The list of the repositories: the current one is marked.
+fn listed(running: &Running) -> Vec<String> {
+    let items = running.host.calls.pick_list_items(REPOSITORIES, None);
+    let items = wait(items.unwrap()).unwrap().into_iter();
+    let shown = items.map(|item| {
+        let label = match &item.label {
+            Label::Message(message) => running.host.registry.message("git", message, "en"),
+            Label::Data(data) => data.clone(),
+        };
+        let detail = item.detail.unwrap_or_default();
+        format!("{label} {detail}")
+    });
+    shown.collect()
+}
+
+/// GT-179: the window works with one repository of several, which the person chooses: the branch, the changes and the
+/// difference of a commit are of that one; the message the person typed stays, what Amend did does not.
+#[test]
+fn g51_gt179_the_window_works_with_the_chosen_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    fixture.git(&library, &["switch", "-q", "-c", "topic"]);
+    fixture.commit(&library, "b.txt", "library\n", "in the library");
+    write(&library.join("a.txt"), "changed\n");
+    write(&root.join("new.txt"), "new\n");
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    assert_eq!(running.branch_item().as_deref(), Some("shop: main"));
+    assert_eq!(running.picks(None)[0], "!Repository: shop…");
+    assert_eq!(listed(&running), ["shop (current) ", "ui ui"]);
+    running.command(CHOOSE, Vec::new()).unwrap();
+    assert!(
+        running
+            .host
+            .take_log()
+            .iter()
+            .any(|line| line.contains(REPOSITORIES))
+    );
+
+    running.git.commit().set_message("Half a message".into());
+    assert!(running.git.commit().set_amend(true));
+    work_with(&running, "ui");
+    assert_eq!(running.git.location().unwrap().workdir, library);
+    assert_eq!(running.branch_item().as_deref(), Some("ui: topic"));
+    eventually(|| to_commit(&running) == ["a.txt"]);
+    {
+        let state = running.git.commit().lock();
+        assert_eq!(
+            (state.message.as_str(), state.amend),
+            ("Half a message", false)
+        );
+        assert_eq!(
+            state.last_commit.as_ref().unwrap().message.trim(),
+            "in the library"
+        );
+    }
+    running.statuses_become(&["new.txt untracked", "ui/a.txt modified"]);
+
+    // A tab with a commit of the other repository still has it.
+    work_with(&running, "");
+    assert_eq!(running.git.location().unwrap().workdir, root);
+    let key = DiffKey::in_commit(&head(&fixture, &library), "b.txt", None);
+    let sides = wait(diff::source(&running.git).read(&key)).unwrap();
+    assert_eq!(
+        sides.new.content,
+        Content::Bytes(b"library\n".as_slice().into())
+    );
+}
+
+/// GT-179: one repository has nothing to choose from, and its branch is said as before.
+#[test]
+fn g51_gt179_one_repository_is_not_chosen() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    assert_eq!(running.branch_item().as_deref(), Some("main"));
+    assert!(!running.picks(None)[0].contains("Repository"));
+    running.command(CHOOSE, Vec::new()).unwrap();
+    assert!(running.the_told().starts_with("git.one-repository: "));
+}
+
+/// GT-179: a click on an annotation shows the commit in the repository of the file.
+#[test]
+fn g51_gt179_an_annotation_leads_to_its_repository() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    let running = start_in(&fixture, &root, Start::default());
+    let show = |path: &str, revision: String| {
+        let place = vec![
+            Argument::new("path", path),
+            Argument::new("revision", revision),
+        ];
+        running.command("git.show-commit", place).unwrap();
+        running.settled();
+        running.git.location().unwrap().workdir
+    };
+    assert_eq!(show("a.txt", head(&fixture, &root)), root);
+    assert_eq!(show("ui/a.txt", head(&fixture, &library)), library);
+}
+
+/// GT-179: a push the person looked at in one repository does nothing in another one.
+#[test]
+fn g51_gt179_a_push_is_for_the_repository_it_was_shown_for() {
+    let fixture = Fixture::new();
+    let (origin, work) = server(&fixture);
+    let library = clone(&fixture, &origin, "work/library");
+    fixture.commit(&work, "one.txt", "1\n", "one");
+    fixture.commit(&library, "two.txt", "2\n", "two");
+    let before = reference(&fixture, &origin, "refs/heads/main");
+    let running = start_in(&fixture, &work, Start::default());
+    running.settled();
+    let source = push::source(&running.git);
+    let plan = wait(source.plan("", None)).unwrap();
+    assert_eq!(plan.commits[0].subject, "one");
+    let order = push::Order {
+        repository: plan.repository,
+        branch: plan.branch,
+        target: plan.goes.unwrap().target,
+    };
+    work_with(&running, "library");
+    source.push(order.clone());
+    running.operated();
+    let told = running.the_told();
+    assert!(told.starts_with("git.push-another-repository: "), "{told}");
+    source.push_by_force(order.clone(), "");
+    running.operated();
+    let told = running.the_told();
+    assert!(told.starts_with("git.push-another-repository: "), "{told}");
+    assert_eq!(reference(&fixture, &origin, "refs/heads/main"), before);
+    work_with(&running, "");
+    source.push(order);
+    running.operated();
+    assert_eq!(
+        reference(&fixture, &origin, "refs/heads/main"),
+        Some(head(&fixture, &work))
+    );
+}
+
+/// GT-179: while git works in a repository the window stays with it, and the person is told so.
+#[test]
+fn g51_gt179_another_repository_waits_for_the_operation() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    fixture.repository("shop/ui");
+    let go = fixture.path("go");
+    let script = format!("while [ ! -e '{}' ]; do sleep 0.05; done", go.display());
+    fixture.hook(&root, "post-checkout", &script);
+    let running = start_in(&fixture, &root, Start::default());
+    running.settled();
+    let name = vec![Argument::new("text", "topic")];
+    // Not `Running::command`, which waits for the operation.
+    let run = |command: &str, arguments| {
+        let call = running.host.calls.run_command(command, arguments).unwrap();
+        wait(call).unwrap();
+    };
+    run("git.create-branch", name);
+    assert!(running.git.is_operating());
+    run(WORK_WITH, vec![Argument::new("path", "ui")]);
+    assert_eq!(running.git.location().unwrap().workdir, root);
+    assert!(
+        running
+            .told()
+            .iter()
+            .any(|told| told.starts_with("git.repository-busy: "))
+    );
+    write(&go, "");
+    running.operated();
+    work_with(&running, "ui");
+    assert_eq!(running.git.location().unwrap().inside, "ui");
 }

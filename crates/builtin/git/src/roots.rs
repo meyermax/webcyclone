@@ -11,20 +11,40 @@ use std::{
 
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
+    commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
+    errors::ApiError,
+    icons::{ActionIcon, Icon},
     manifest::Contribution,
+    notifications::Notification,
+    pick_lists::{PickAnchor, PickItem, PickList},
     project::{DirectoryEntry, EntryKind},
+    search::CommandTarget,
     settings::Setting,
+    storage::Store,
+    texts::{Label, Message},
     values::{Value, ValueKind},
 };
 
 use crate::{
-    Git,
-    repository::{self, Opened, Read},
+    Git, Wanted,
+    repository::{self, Location, Opened, Read},
     status::{self, Statuses},
+    worker,
 };
 
 /// Whether the repositories in the directories of the project are looked for.
 pub const INSIDE: &str = "git.repositories-inside";
+
+/// The window works with one repository: its branch, its log, its changes. These choose which.
+pub const CHOOSE: &str = "git.choose-repository";
+pub const WORK_WITH: &str = "git.work-with-repository";
+/// The list of the repositories of the project.
+pub const REPOSITORIES: &str = "git.repositories";
+/// The parameter: the directory of the repository in the project, empty for the one of its root.
+const PLACE: &str = "path";
+/// Where the project remembers the choice.
+const KEPT: &str = "repository";
 
 /// How many directories below the root of the project a repository is looked for. A submodule is found at any depth.
 const DEPTH: usize = 3;
@@ -36,7 +56,40 @@ const MOST: usize = 32;
 const SKIPPED: [&str; 2] = ["node_modules", "target"];
 
 pub(crate) fn contributions() -> Vec<Contribution> {
+    let command = |id: &str, title: &str, parameters| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters,
+        }
+        .into()
+    };
+    let says = |id: &str, text: &str| -> Contribution {
+        Notification {
+            id: id.into(),
+            severity: Severity::Information,
+            text_key: text.into(),
+            actions: Vec::new(),
+        }
+        .into()
+    };
+    let place = Parameter {
+        name: PLACE.into(),
+        kind: ValueKind::Text,
+        required: true,
+    };
     vec![
+        command(CHOOSE, "commands.choose-repository", Vec::new()),
+        command(WORK_WITH, "commands.work-with-repository", vec![place]),
+        PickList {
+            id: REPOSITORIES.into(),
+            title_key: "repositories.title".into(),
+            placeholder_key: Some("repositories.filter".into()),
+        }
+        .into(),
+        says("git.one-repository", "repositories.one"),
+        says("git.repository-busy", "repositories.busy"),
         Setting {
             key: INSIDE.into(),
             kind: ValueKind::Boolean,
@@ -147,6 +200,25 @@ pub(crate) fn is_in(path: &str, directory: &str) -> bool {
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// The name of a repository: the one of its directory.
+fn name(location: &Location) -> String {
+    let name = location.workdir.file_name();
+    name.map_or_else(
+        || location.workdir.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The repository that has a commit, by its full id: `first` when it does, or when none does.
+fn with_commit(first: &Arc<Opened>, roots: &[Arc<Opened>], commit: &str) -> Arc<Opened> {
+    let Ok(id) = gix::ObjectId::from_hex(commit.as_bytes()) else {
+        return first.clone();
+    };
+    let has = |opened: &&Arc<Opened>| opened.repository.to_thread_local().find_object(id).is_ok();
+    let mut all = std::iter::once(first).chain(roots);
+    all.find(has).unwrap_or(first).clone()
+}
+
 fn below(directory: &str, name: &str) -> String {
     match directory {
         "" => name.to_owned(),
@@ -224,6 +296,191 @@ impl Git {
         let state = self.state();
         let of_path = of_path(&state.roots, &root, path).cloned();
         Some((of_path.unwrap_or(current), root))
+    }
+
+    /// The repository that has a commit, by its full id, and the root of the project: a tab may show a commit of another
+    /// repository than the one the window works with now.
+    pub(crate) async fn known_repository_with(
+        &self,
+        commit: Option<&str>,
+    ) -> Option<(Arc<Opened>, PathBuf)> {
+        let (current, root) = self.known_repository().await?;
+        let roots = self.state().roots.clone();
+        let (Some(commit), true) = (commit, roots.len() > 1) else {
+            return Some((current, root));
+        };
+        let (first, commit) = (current.clone(), commit.to_owned());
+        let read = self
+            .read
+            .run(move |_| with_commit(&first, &roots, &commit))
+            .await;
+        Some(match read {
+            Ok(opened) => (opened, root),
+            Err(worker::Gone) => (current, root),
+        })
+    }
+
+    /// The branch as the status bar says it: with its repository when the project has several.
+    pub(crate) fn with_repository(&self, branch: &str) -> String {
+        let state = self.state();
+        match &state.repository {
+            Some(opened) if state.roots.len() > 1 => {
+                format!("{}: {branch}", name(&opened.location))
+            }
+            _ => branch.to_owned(),
+        }
+    }
+
+    /// The item of the list of branches that leads to the other repositories, when there are some.
+    pub(crate) fn repository_item(&self) -> Option<PickItem> {
+        let state = self.state();
+        let opened = state
+            .repository
+            .as_ref()
+            .filter(|_| state.roots.len() > 1)?;
+        let label = Message::new("repositories.item").with("name", name(&opened.location));
+        Some(PickItem {
+            label: Label::Message(label),
+            detail: None,
+            icon: None,
+            group_key: None,
+            pinned: true,
+            command: CommandTarget {
+                command: CHOOSE.into(),
+                arguments: Vec::new(),
+            },
+        })
+    }
+
+    /// `None` for another list.
+    pub(crate) fn repository_items(&self, list: &str) -> Option<Vec<PickItem>> {
+        let current = self.location();
+        let items = self.locations().into_iter().map(|location| {
+            let name = name(&location);
+            let label = match Some(&location) == current.as_ref() {
+                true => Label::Message(Message::new("branches.current").with("branch", name)),
+                false => Label::Data(name),
+            };
+            PickItem {
+                label,
+                detail: Some(location.inside.clone()).filter(|inside| !inside.is_empty()),
+                icon: Some(Icon::Action(ActionIcon::Branch)),
+                group_key: None,
+                pinned: false,
+                command: CommandTarget {
+                    command: WORK_WITH.into(),
+                    arguments: vec![Argument::new(PLACE, location.inside)],
+                },
+            }
+        });
+        (list == REPOSITORIES).then(|| items.collect())
+    }
+
+    /// `None` for another command.
+    pub(crate) async fn repository_command(
+        &self,
+        command: &str,
+        arguments: &[Argument],
+    ) -> Option<Result<(), ApiError>> {
+        if !matches!(command, CHOOSE | WORK_WITH) {
+            return None;
+        }
+        if self.known_repository().await.is_none() {
+            return Some(self.say("git.no-repository-branches"));
+        }
+        match command {
+            CHOOSE if self.locations().len() < 2 => Some(self.say("git.one-repository")),
+            CHOOSE => {
+                let lists = &self.host.pick_lists;
+                Some(lists.show(REPOSITORIES.into(), None, PickAnchor::Center))
+            }
+            _ => {
+                let place = arguments.iter().find_map(|argument| match &argument.value {
+                    Value::Text(place) if argument.name == PLACE => Some(place.as_str()),
+                    _ => None,
+                });
+                Some(self.work_with(place.unwrap_or_default()).map(|_| ()))
+            }
+        }
+    }
+
+    /// The window works with the repository that a file of the project is in, as after a click on an annotation. `false`:
+    /// not now, and the person was told why.
+    pub(crate) fn work_with_the_one_of(&self, path: &str) -> Result<bool, ApiError> {
+        let place = {
+            let state = self.state();
+            let root = state.root.as_ref().filter(|_| !path.is_empty());
+            let opened = root.and_then(|root| of_path(&state.roots, root, path));
+            opened.map(|opened| opened.location.inside.clone())
+        };
+        match place {
+            Some(place) => self.work_with(&place),
+            None => Ok(true),
+        }
+    }
+
+    /// From now on the window works with the repository in this directory of the project. An operation that runs or waits
+    /// was asked for in the one before, so it ends first; what was asked about that one goes away, since an answer would be
+    /// about this one.
+    fn work_with(&self, place: &str) -> Result<bool, ApiError> {
+        let opened = {
+            let state = self.state();
+            let mut roots = state.roots.iter();
+            let opened = roots
+                .find(|opened| opened.location.inside == place)
+                .cloned();
+            let current = state.repository.as_ref();
+            match opened {
+                Some(opened) if current.is_some_and(|now| Arc::ptr_eq(now, &opened)) => {
+                    return Ok(true);
+                }
+                opened => opened,
+            }
+        };
+        let Some(opened) = opened else {
+            return self.say("git.no-repository-branches").map(|()| false);
+        };
+        if self.branching.operations.is_busy() {
+            return self.say("git.repository-busy").map(|()| false);
+        }
+        {
+            let mut state = self.state();
+            state.repository = Some(opened);
+            state.snapshot = None;
+            state.chosen = Some(place.to_owned());
+        }
+        let storage = &self.host.storage;
+        let _ = storage.set(Store::Project, KEPT.into(), Some(place.to_owned()));
+        *self.pushing() = Default::default();
+        self.forget_the_files();
+        for contribution in crate::contributions() {
+            if let Contribution::Notification(asks) = contribution
+                && !asks.actions.is_empty()
+            {
+                let _ = self.host.notifications.hide(asks.id);
+            }
+        }
+        self.commit.another_repository();
+        self.log.set_branch(None);
+        self.log.set_path(None);
+        self.want(Wanted::DISCOVER).map(|()| true)
+    }
+
+    /// Which of the repositories the window works with: the one an operation runs in, the one the person chose, now or in
+    /// an earlier run, else the first one.
+    pub(crate) fn the_chosen_of(&self, roots: &[Arc<Opened>]) -> Option<Arc<Opened>> {
+        let of = |place: &str| roots.iter().find(|opened| opened.location.inside == place);
+        let busy = self.branching.operations.is_busy();
+        let current = self.location().filter(|_| busy);
+        if let Some(opened) = current.and_then(|location| of(&location.inside)) {
+            return Some(opened.clone());
+        }
+        let chosen = self.state().chosen.clone().or_else(|| {
+            let kept = self.host.storage.get(Store::Project, KEPT.into());
+            kept.ok().flatten()
+        });
+        let chosen = chosen.and_then(|place| of(&place));
+        chosen.or_else(|| roots.first()).cloned()
     }
 
     /// Where every repository of the project is, by their paths.

@@ -432,7 +432,8 @@ impl Git {
         let short_id = |commit: &str| commit.chars().take(8).collect::<String>();
         let (branch, text, tooltip) = match &snapshot.head {
             Head::Branch { name, .. } | Head::Unborn { name } => {
-                let message = |key: &str| Message::new(key).with("branch", name.clone());
+                let shown = self.with_repository(name);
+                let message = |key: &str| Message::new(key).with("branch", shown.clone());
                 let (text, tooltip) = match snapshot.upstream.as_ref() {
                     Some(upstream) => {
                         let (ahead, behind) = upstream.ahead_behind.unwrap_or((0, 0));
@@ -463,7 +464,8 @@ impl Git {
                     _ => None,
                 };
                 let branch = rebased.unwrap_or_else(|| id.clone());
-                let text = Message::new("status.detached").with("commit", id.clone());
+                let text =
+                    Message::new("status.detached").with("commit", self.with_repository(&id));
                 let tooltip = Message::new("status.tooltip-detached").with("commit", id);
                 (branch, text, tooltip)
             }
@@ -615,6 +617,7 @@ impl Git {
                     Some(_) => self.conflict_items().await,
                     None => Vec::new(),
                 };
+                items.extend(self.repository_item());
                 items.extend(all_items(&branches, current.as_deref()));
                 items
             }
@@ -787,6 +790,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.update_command(&command, &args) {
                         return done;
                     }
+                    // Which repository of the project the window works with (G51).
+                    if let Some(done) = self.repository_command(&command, &args).await {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;
@@ -845,6 +852,9 @@ impl PickListHandler for Git {
                         return items;
                     }
                     if let Some(items) = self.update_items(&list) {
+                        return Ok(items);
+                    }
+                    if let Some(items) = self.repository_items(&list) {
                         return Ok(items);
                     }
                     if let Some(items) = self.signature_items(&list).await {

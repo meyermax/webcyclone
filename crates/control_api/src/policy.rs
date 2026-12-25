@@ -177,6 +177,8 @@ const LOOK_AT_THE_REMOTES: &str = "run `git remote -v` in the directory of the p
 const OF_THE_WINDOW: &str = "says what the person did in the window";
 const ANSWERS_FOR: &str = "answers a question that WebCyclone asked the person";
 const ADD_IT_YOURSELF: &str = "run `git add` or `git rm --cached` in the directory of the project";
+const OTHER_REPOSITORY: &str = "changes which repository the person works with";
+const ANY_DIRECTORY: &str = "run `git` in the directory of the repository";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
@@ -980,6 +982,9 @@ pub const CLOSED: &[Closed] = &[
     asks("git.add-new-files", ANSWERS_FOR, ADD_IT_YOURSELF),
     asks("git.remove-deleted-files", ANSWERS_FOR, ADD_IT_YOURSELF),
     asks("git.update-by", ANSWERS_FOR, "git.pull"),
+    // The person sees one repository of several: the branch, the log, the changes (G51).
+    asks("git.choose-repository", CHOOSE, ASK),
+    asks("git.work-with-repository", OTHER_REPOSITORY, ANY_DIRECTORY),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(

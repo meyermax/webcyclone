@@ -494,6 +494,22 @@ impl Commit {
         self.changed(state);
     }
 
+    /// The window works with another repository: nothing of the one before is left but the message the person typed (G51).
+    pub fn another_repository(&self) {
+        let mut state = self.lock();
+        if state.amend {
+            Self::amend_off(&mut state);
+        }
+        state.tree = None;
+        state.repository = None;
+        state.operation = None;
+        state.last_commit = None;
+        state.choice = Choice::default();
+        state.cursor = None;
+        state.said = None;
+        self.changed(state);
+    }
+
     pub fn set_operation(&self, operation: Option<Operation>) {
         let mut state = self.lock();
         if state.operation == operation {

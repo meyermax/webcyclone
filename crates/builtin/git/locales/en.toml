@@ -86,6 +86,8 @@ push-rejected-force = "Force Push the Rejected Commits…"
 create-repository = "Create Git Repository"
 configure-gpg-key = "Configure GPG Key…"
 gpg-key-chosen = "Sign the Commits with a Key"
+choose-repository = "Choose Repository…"
+work-with-repository = "Work with a Repository"
 files-made = "Files Were Created"
 files-deleted = "Files Were Deleted"
 add-new-files = "Add the New Files to Git"
@@ -405,6 +407,7 @@ rejected-force = "Force Push…"
 rejected-settings = "Settings…"
 nothing-rejected = "No push was rejected since the project is open"
 another-branch = "Nothing is pushed: %{branch}, whose push was rejected, is not the current branch any more"
+another-repository = "Nothing is pushed: the window works with another repository than the one whose %{branch} you looked at"
 
 [pages]
 no-repository = "There is no page to show: the project is not in a Git repository"
@@ -824,6 +827,14 @@ settings = "Settings…"
 
 [update]
 title = "Update Project"
+
+# Several repositories in one project (G51).
+[repositories]
+title = "Repositories of the Project"
+filter = "Filter repositories"
+item = "Repository: %{name}…"
+one = "The project has one repository"
+busy = "Git still works in the repository of now. Choose another one when it is done"
 
 # What the signatures of the commits are worth, and the key that signs (G56, GT-174).
 [signatures]
