@@ -223,7 +223,7 @@ fn l3_lg062_sec2_a_schema_comes_when_the_person_lets_it() {
 
     // The list of the values, in the quotes that are there.
     put_caret(&mut rt, text.find("quick").unwrap());
-    run(&mut rt, "editor.complete", Vec::new());
+    run(&rt, "editor.complete", Vec::new());
     lists(&mut rt, &["fast", "slow"]);
     settle(&mut rt, 2);
     press_keys(&mut rt, "enter");
