@@ -25,9 +25,14 @@ pub fn read(text: &str, now: &Shown) -> Option<Shown> {
     }
     let is_true = |key: &str| table.get(key).and_then(Value::as_bool) == Some(true);
     let text = |key: &str| table.get(key).and_then(Value::as_str);
+    let named = text("named-scope");
     Some(Shown {
         tab: now.tab,
-        scope: text("scope").and_then(Scope::of).unwrap_or_default(),
+        scope: match named {
+            Some(_) => Scope::Named,
+            None => text("scope").and_then(Scope::of).unwrap_or_default(),
+        },
+        named: named.map(str::to_owned),
         filter: text("filter").map(str::to_owned),
         by_folder: is_true("by-folder"),
         scrolls: is_true("autoscroll"),
@@ -40,6 +45,9 @@ pub fn written(shown: &Shown) -> String {
     table.insert("by-folder".into(), Value::Boolean(shown.by_folder));
     table.insert("autoscroll".into(), Value::Boolean(shown.scrolls));
     table.insert("scope".into(), Value::String(shown.scope.id().into()));
+    if let (Scope::Named, Some(name)) = (shown.scope, &shown.named) {
+        table.insert("named-scope".into(), Value::String(name.clone()));
+    }
     if let Some(filter) = &shown.filter {
         table.insert("filter".into(), Value::String(filter.clone()));
     }
@@ -58,6 +66,7 @@ mod tests {
         let shown = Shown {
             tab: Tab::Changes,
             scope: Scope::Viewed,
+            named: None,
             filter: Some("my \"own\"".into()),
             by_folder: true,
             scrolls: true,

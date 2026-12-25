@@ -669,6 +669,8 @@ pub fn is_window_command(command: &str) -> bool {
         || navigation::is_window_command(command)
         || crate::editor::bookmarks::plugin::is_window_command(command)
         || command == crate::editor::plugin::GO_TO_LINE
+        // It is about the text that is selected in the keystroke (U47).
+        || command == crate::scratches::NEW
         // Their question is about the text of the keystroke (S1).
         || crate::editor::language::COMMANDS.iter().any(|(id, _)| *id == command)
         // They change the text between the letters that are typed.

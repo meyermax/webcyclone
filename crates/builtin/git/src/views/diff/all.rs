@@ -868,7 +868,7 @@ fn body(all: &Rc<All>, inner: &Inner, look: &Look) -> El {
             let Some(compared) = of.compared().filter(|_| file.problem.is_none()) else {
                 return match (&file.problem, file.is_read) {
                     (None, _) | (_, false) => word("diff.loading"),
-                    (Some(problem), true) => Err(given.message(&draw::said_of(problem))),
+                    (Some(problem), true) => Err(given.message(&problem.message())),
                 };
             };
             if compared.difference.is_binary() {

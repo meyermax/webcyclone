@@ -55,6 +55,27 @@ fn u48_ui167_a_pause_in_the_typing_saves() {
     assert_eq!(on_the_disk(&project, "b.ts"), "3b\n");
 }
 
+/// U48, UI-167: a window where nothing moves draws no frames, so the pause asks for the one at its end.
+#[test]
+fn u48_ui167_the_window_wakes_at_the_end_of_the_pause() {
+    let project = project("autosave = false\nautosave-after = 5");
+    let mut rt = window(&project);
+    open(&mut rt, "a.ts");
+    type_text(&mut rt, "1");
+    // Nothing blinks without the focus.
+    rt.update(|_, tx| tx.blur());
+    settle(&mut rt, 60);
+    let next = rt.next_wake().map(|wake| wake.as_secs_f64());
+    assert!(
+        next.is_some_and(|wake| (3.5..=4.0).contains(&wake)),
+        "{next:?}"
+    );
+    rt.frame(next.unwrap_or_default() + 0.01);
+    wait_until(&mut rt, "a.ts is saved", |s| {
+        s.editor.named("a.ts").is_some_and(|tab| !tab.is_modified())
+    });
+}
+
 /// U48: a pause saves nothing when the person did not ask for it, and a file that is gone from the disk does not come
 /// back by itself.
 #[test]

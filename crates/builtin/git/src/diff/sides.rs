@@ -22,7 +22,9 @@ use webcyclone_plugin_api::{
     vcs::Annotation,
 };
 
-use super::{Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides};
+use super::{
+    Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides, texts::Given,
+};
 use crate::{
     Git, base,
     repository::{Opened, Read, ReadError},
@@ -149,6 +151,21 @@ impl DiffSource for GitSource {
         revision: &str,
     ) -> BoxFuture<'static, Result<(), ApiError>> {
         self.of_a_line(crate::blame::options::PREVIOUS, key, revision)
+    }
+
+    fn swap(&self, key: &DiffKey) -> Option<DiffKey> {
+        self.0.swap_sides(key)
+    }
+
+    fn paste(&self, key: &DiffKey, old: bool) -> BoxFuture<'static, Result<(), ApiError>> {
+        let (git, key) = (self.0.clone(), key.clone());
+        Box::pin(async move { git.paste_into(&key, old).await })
+    }
+
+    fn three_sides(&self, key: &DiffKey) -> BoxFuture<'static, Result<(), ApiError>> {
+        let given = self.0.texts.of(key).unwrap_or_default();
+        let sides = [given.old, given.new].map(Option::unwrap_or_default);
+        Box::pin(std::future::ready(self.0.go_on_with_three(sides)))
     }
 
     fn collapsed(&self) -> bool {
@@ -280,10 +297,8 @@ impl Git {
     /// The two sides of `key` as they are now (GIT-3). Waits for the first look for the repository, so that
     /// a difference opened right at the start does not say that there is none.
     pub(crate) async fn sides(&self, key: &DiffKey) -> Result<Sides, Problem> {
-        match key.old {
-            Revision::File => return self.two_files(key).await,
-            Revision::Text => return self.with_a_text(key).await,
-            _ => {}
+        if key.is_of_two() {
+            return self.of_two(key).await;
         }
         let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
         let path = match key.is_working() {
@@ -347,41 +362,41 @@ impl Git {
         })
     }
 
-    /// Two files of the disk or of the editor: no repository is asked (U49).
-    async fn two_files(&self, key: &DiffKey) -> Result<Sides, Problem> {
-        let (old, ..) = self.working_side(key.old_path()).await?;
-        let (new, version, language) = self.working_side(&key.path).await?;
+    /// Two files of the disk or of the editor, or texts that came with a command (U49, U48, U19): no repository is asked.
+    async fn of_two(&self, key: &DiffKey) -> Result<Sides, Problem> {
+        let given = match key.old.is_given() || key.new.is_given() {
+            true => self.texts.of(key).ok_or(Problem::GoneText)?,
+            false => Given::default(),
+        };
+        let (old, _, old_language) = self
+            .side_of_two(&key.old, key.old_path(), given.old)
+            .await?;
+        let (new, version, language) = self.side_of_two(&key.new, &key.path, given.new).await?;
         Ok(Sides {
-            old: Side::new(key.old_path(), name_of(key.old_path()), old),
-            new: Side::new(key.path.clone(), name_of(&key.path), new),
+            old,
+            new,
             version,
-            language,
+            // A text has the language of the file it is compared with, or the one that came with it.
+            language: language.or(old_language).unwrap_or(given.language),
             untracked: false,
         })
     }
 
-    /// A text that came with a command, against the file of the disk or of the editor, or against another text (U48).
-    async fn with_a_text(&self, key: &DiffKey) -> Result<Sides, Problem> {
-        let given = self.texts.of(key).ok_or(Problem::GoneText)?;
-        let text_side = |title: &str, text: &Arc<str>| {
-            let label = Message::new("diff.side.text").with("title", title);
-            Side::new(title, label, Content::Bytes(text.as_bytes().into()))
-        };
-        let (new, version, language) = match &given.new {
-            Some(text) => (text_side(&key.path, text), None, given.language),
-            None => {
-                let (new, version, language) = self.working_side(&key.path).await?;
-                let side = Side::new(key.path.clone(), name_of(&key.path), new);
-                (side, version, language)
-            }
-        };
-        Ok(Sides {
-            old: text_side(key.old_path(), &given.old),
-            new,
-            version,
-            language,
-            untracked: false,
-        })
+    /// A side of two: its text, the version of its open document, its language when it is a file.
+    async fn side_of_two(
+        &self,
+        revision: &Revision,
+        path: &str,
+        given: Option<Arc<str>>,
+    ) -> Result<(Side, Option<u32>, Option<String>), Problem> {
+        let label = name_of_side(revision, path);
+        if revision.is_given() {
+            let text = given.ok_or(Problem::GoneText)?;
+            let content = Content::Bytes(text.as_bytes().into());
+            return Ok((Side::new(path, label, content), None, None));
+        }
+        let (content, version, language) = self.working_side(path).await?;
+        Ok((Side::new(path, label, content), version, Some(language)))
     }
 
     /// The repository of the project and its root, once the plugin has looked for it.
@@ -401,7 +416,10 @@ impl Git {
     }
 
     /// The working file: the text of its open document, else the one on the disk.
-    async fn working_side(&self, path: &str) -> Result<(Content, Option<u32>, String), Problem> {
+    pub(super) async fn working_side(
+        &self,
+        path: &str,
+    ) -> Result<(Content, Option<u32>, String), Problem> {
         let documents = &self.host.documents;
         if path == NOTHING {
             return Ok((Content::Absent, None, documents.language_of(path.into())));
@@ -438,6 +456,20 @@ pub(crate) fn name_of(path: &str) -> Message {
     match path {
         NOTHING => Message::new("diff.side.no-file"),
         _ => Message::new("diff.side.file").with("name", name),
+    }
+}
+
+/// What a side of two is called: a file by its name, a text by what is known of it.
+pub(crate) fn name_of_side(revision: &Revision, path: &str) -> Message {
+    match revision {
+        Revision::Text => Message::new("diff.side.text").with("title", path),
+        Revision::Clipboard => Message::new("diff.side.clipboard"),
+        Revision::Selection => {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            Message::new("diff.side.selection").with("name", name)
+        }
+        Revision::Pasted => Message::new("diff.side.pasted"),
+        _ => name_of(path),
     }
 }
 
@@ -532,7 +564,12 @@ fn blob_at(repository: &gix::Repository, revision: &Revision, path: &str) -> Rea
                 None => None,
             }
         }
-        Revision::WorkingTree | Revision::File | Revision::Text => {
+        Revision::WorkingTree
+        | Revision::File
+        | Revision::Text
+        | Revision::Clipboard
+        | Revision::Selection
+        | Revision::Pasted => {
             return Err(ReadError(
                 "the working tree is not in the repository".into(),
             ));
@@ -610,11 +647,10 @@ fn label(repository: &gix::Repository, revision: &Revision) -> Message {
             Err(_) => Message::new("diff.side.unborn"),
         },
         Revision::Index => Message::new("diff.side.index"),
-        Revision::WorkingTree | Revision::File | Revision::Text => {
-            Message::new("diff.side.working")
-        }
         Revision::Commit(id) => Message::new("diff.side.commit").with("revision", short(id)),
         Revision::ParentOf(id) => Message::new("diff.side.parent").with("revision", short(id)),
+        // Not of the repository.
+        _ => Message::new("diff.side.working"),
     }
 }
 

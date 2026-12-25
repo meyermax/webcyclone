@@ -55,6 +55,7 @@ pub mod guides;
 pub mod history;
 pub mod language;
 mod on_disk;
+pub(crate) mod own_files;
 pub mod plugin;
 pub mod requests;
 pub mod sample;
@@ -402,6 +403,8 @@ impl Editor {
             ..Self::default()
         };
         editor.parts.kinds.open_outside = project.open_file.clone();
+        crate::scratches::are_own(&mut editor, project.user.as_ref());
+        crate::file_templates::are_own(&mut editor, project.user.as_ref());
         editor
     }
 

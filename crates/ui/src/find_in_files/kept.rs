@@ -127,6 +127,9 @@ impl FindInFiles {
             .into_iter()
             .find(|it| text("file-set") == Some(it.name()));
         self.file_set = set.unwrap_or_default();
+        if let Some(name) = text("named-scope") {
+            (self.file_set, self.named) = (FileSet::Named, Some(name.to_owned()));
+        }
         let context = Context::ALL
             .into_iter()
             .find(|it| text("context") == Some(it.name()));
@@ -171,6 +174,9 @@ impl FindInFiles {
             ("context", self.context.name()),
         ] {
             settings.insert(key.into(), name.into());
+        }
+        if let (FileSet::Named, Some(name)) = (self.file_set, &self.named) {
+            settings.insert("named-scope".into(), name.as_str().into());
         }
         // The last one of the file is the newest: it is added last.
         let list = |used: &Used| {
