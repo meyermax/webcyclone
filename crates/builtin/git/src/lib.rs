@@ -908,6 +908,9 @@ impl Git {
             return;
         }
         let (mut files, mut changes) = (Vec::new(), Vec::new());
+        // The changes of the other repositories, for the window Commit (G51).
+        let mut others = Vec::new();
+        let here = (statuses.len() > 1).then(|| roots::name(&current.location));
         let mut outside = commit::Outside::default();
         let inner = statuses
             .iter()
@@ -924,8 +927,9 @@ impl Git {
             }
             let statuses = self.names_of_the_disk(statuses).await;
             files.extend(statuses.files);
-            if Arc::ptr_eq(&opened, &current) {
-                (changes, outside) = (statuses.changes, statuses.outside);
+            match Arc::ptr_eq(&opened, &current) {
+                true => (changes, outside) = (statuses.changes, statuses.outside),
+                false => others.push((opened, statuses.changes)),
             }
         }
         files.sort_by(|one, other| one.path.cmp(&other.path));
@@ -933,6 +937,8 @@ impl Git {
         self.look_at_the_files(&changes);
         // The same walk for the window Commit (step 6).
         self.commit.set_outside(outside);
+        let others = self.elsewhere(others).await;
+        self.commit.set_elsewhere(here, others);
         if self.commit.set_changes(changes) {
             self.keep_lists();
         }
