@@ -197,17 +197,17 @@ impl Services {
         let mut read: BTreeMap<String, Option<Code>> = BTreeMap::new();
         read.insert(path.to_owned(), Some(code.clone()));
         let mut callers = Callers::default();
-        let mut waiting = VecDeque::from([(None, data)]);
+        let mut waiting = VecDeque::from([(None::<usize>, data)]);
         while let Some((of, data)) = waiting.pop_front() {
             let level = calls.hierarchy_calls(&provider, &data, CallDirection::Incoming)?;
             for HierarchyCall { item, places } in level.await? {
                 let file = item.location.path;
                 if let Some(of) = of {
-                    let called: &mut Vec<Location> = &mut callers.found[of].called;
-                    called.extend(places.iter().map(|range| Location {
+                    let called = places.iter().map(|range| Location {
                         path: file.clone(),
                         range: *range,
-                    }));
+                    });
+                    callers.found[of].called.extend(called);
                 }
                 if !read.contains_key(&file) {
                     let text = self.documents.read(file.clone()).await?;
