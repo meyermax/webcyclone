@@ -244,6 +244,7 @@ mod tests {
             stage: Stage::Open,
             is_draft: true,
             has_conflicts: true,
+            is_new: false,
             author: person(1, "ivanova", "M. Ivanova"),
             assignees: vec![person(2, "petrov", "")],
             reviewers: Vec::new(),

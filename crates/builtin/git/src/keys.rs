@@ -163,7 +163,7 @@ const IN_THE_PUSH: &str = "view == git.push-window && !editor && !tool-window";
 const NOT_IN_THE_NAME: &str =
     "view == git.push-window && !git-push-naming && !editor && !tool-window";
 
-pub(crate) const KEYS: [Keys; 34] = [
+pub(crate) const KEYS: [Keys; 36] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",

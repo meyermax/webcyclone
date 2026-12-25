@@ -51,7 +51,7 @@ pub(super) fn view(
         .label(title.clone())
         .w_full()
         .max_w(WIDTH)
-        .p(16.)
+        .padding(16.)
         .gap(8.)
         .child(text(title).font(TextStyle::new(UI_TEXT_SIZE, 600.)))
         .child(plain("reviews.server").color(look.muted()))

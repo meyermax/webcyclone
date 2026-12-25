@@ -183,7 +183,7 @@ fn answer(response: Response) -> Result<Answer, Trouble> {
             value: value.ok_or(Trouble::Unreadable)?,
         }),
         // A redirect is not followed: the page of a login, or another address of the server.
-        300..400 => Err(Trouble::Unreadable),
+        300..=399 => Err(Trouble::Unreadable),
         401 => Err(Trouble::WrongToken),
         403 => Err(Trouble::Forbidden(words())),
         404 => Err(Trouble::NotFound),
