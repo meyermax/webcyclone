@@ -13,7 +13,7 @@ use super::{
     BAR, ENVIRONMENT_BUTTON, NEW_FILE, SEND_ALL_BUTTON,
     client::Outcome,
     mark_key,
-    window::{BODY, HEADERS_TAB, NOT_RUN, OPEN, PICTURE, STATUS, WINDOW},
+    window::{BODY, HEADERS_TAB, OPEN, PICTURE, STATUS, TESTS, TESTS_TAB, WINDOW},
 };
 use crate::{
     editor::{
@@ -42,10 +42,13 @@ fn server() -> (String, Arc<Mutex<Vec<String>>>) {
             let whole = String::from_utf8_lossy(&bytes[..read]).into_owned();
             let first = whole.lines().next().unwrap_or_default().to_owned();
             writes.lock().unwrap().push(whole);
-            let is_a_picture = first.contains("/logo");
-            let (kind, body) = match is_a_picture {
-                true => ("image/svg+xml", LOGO.to_owned()),
-                false => (
+            let (kind, body) = match first.split(' ').nth(1).unwrap_or_default() {
+                "/logo" => ("image/svg+xml", LOGO.to_owned()),
+                "/token" => (
+                    "application/json",
+                    r#"{"access_token":"t0k","expires_in":600}"#.to_owned(),
+                ),
+                _ => (
                     "application/json",
                     format!("{{\"asked\":\"{first}\",\"ok\":true}}"),
                 ),
@@ -57,7 +60,7 @@ fn server() -> (String, Arc<Mutex<Vec<String>>>) {
             };
             let _ = write!(
                 stream,
-                "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nX-Shop: 1\r\n\
+                "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nX-Shop: 1\r\nSet-Cookie: seen=1; Path=/\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
@@ -237,11 +240,11 @@ fn r27_rn96_a_file_is_written_as_any_code() {
     });
 }
 
-/// R27, RN-97: an answer that is a picture is seen in the window; a script of the request is not run, and that is said.
+/// R27, RN-97: an answer that is a picture is seen in the window.
 #[test]
-fn r27_rn97_a_picture_and_a_script() {
+fn r27_rn97_a_picture_in_the_window() {
     let (site, _asked) = server();
-    let text = format!("GET {site}/logo\n\n> {{% client.log(1) %}}\n");
+    let text = format!("GET {site}/logo\n");
     let project = TestProject::new().file(FILE, &text);
     let mut rt = window(&project);
     open(&mut rt, FILE);
@@ -257,7 +260,6 @@ fn r27_rn97_a_picture_and_a_script() {
         thread::sleep(std::time::Duration::from_millis(3));
     }
     assert_eq!(element(&rt, PICTURE).label.as_deref(), Some("16 × 8"));
-    assert!(rt.presented(NOT_RUN).is_some());
     // Its text is a click away: the file is an SVG.
     assert!(rt.presented(BODY).is_none());
 }
@@ -276,4 +278,151 @@ fn r27_rn96_a_file_outside_of_the_project() {
         });
     }
     assert!(front_text(&rt).starts_with("### New Request\nGET "));
+}
+
+/// What every script leaves here: the variable that the request needs, two checks and a line.
+const LEFT: &str = r#"{"globals":{"token":"g"},"variables":{"id":7},"tests":[{"name":"it is there","error":null},{"name":"it is new","error":"too old"}],"log":["said"]}"#;
+
+/// A program for the scripts: it writes down the module that it gets, and leaves [`LEFT`] behind the mark of it.
+fn node(project: TestProject) -> TestProject {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let program = project.root().join("node-of-the-test");
+    let script = format!(
+        "#!/bin/sh\ncat > module.txt\nmark=$(sed -n 's/^const \\$mark = \"\\(.*\\)\";$/\\1/p' module.txt)\n\
+         cat module.txt >> modules.txt\nprintf '\\n%s%s\\n' \"$mark\" '{LEFT}'\n"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let program = program.display().to_string();
+    project.settings(&format!("[lsp]\nnode = {program:?}\n"))
+}
+
+/// The window with a file of requests in a project that the person trusts.
+fn with(project: &TestProject) -> Runtime<State> {
+    let mut rt = window(project);
+    open(&mut rt, FILE);
+    settle(&mut rt, 2);
+    trust(&rt);
+    rt
+}
+
+/// R28, RN-99: the script before a request gives it a variable, the one after it knows the answer; the window has what they
+/// checked and wrote.
+#[test]
+fn r28_rn99_the_scripts_of_a_request() {
+    let (site, asked) = server();
+    let text = format!(
+        "< {{% before() %}}\nGET {site}/items/{{{{id}}}}?{{{{token}}}}\n\n> {{% after() %}}\n"
+    );
+    let project = node(TestProject::new().file(FILE, &text));
+    let mut rt = with(&project);
+    click(&mut rt, SEND_ALL_BUTTON);
+    wait_until(&mut rt, "the answer", |s| {
+        outcomes(s).first().is_some_and(|it| it.ends_with(" 200"))
+    });
+    settle(&mut rt, 4);
+    let first = asked.lock().unwrap()[0].clone();
+    assert!(first.starts_with("GET /items/7?g "), "{first}");
+    let modules = std::fs::read_to_string(project.root().join("api/modules.txt")).unwrap();
+    let (before, after) = modules.split_once("before()").unwrap();
+    assert!(before.contains("\"response\":null"));
+    assert!(after.contains("\"status\":200") && after.trim_end().ends_with("after()"));
+    let tab = element(&rt, TESTS_TAB).label.clone();
+    assert_eq!(tab.as_deref(), Some("Tests 2 of 4"));
+    click(&mut rt, TESTS_TAB);
+    settle(&mut rt, 2);
+    assert!(rt.presented(TESTS).is_some() && rt.presented(BODY).is_none());
+    let checked = {
+        let answers = rt.state.editor.parts.http.client.window.answers.borrow();
+        answers.shown().unwrap().checked.clone().unwrap()
+    };
+    assert_eq!(checked.log, ["said", "said"]);
+    assert_eq!(checked.tests[1].error.as_deref(), Some("too old"));
+    assert_eq!(checked.error, None);
+}
+
+/// R28, RN-101: the token of a sign-in is asked for once and goes with every request; the cookies of an answer come back
+/// with the next one, unless the request does not want them.
+#[test]
+fn r28_rn101_the_token_and_the_cookies() {
+    let (site, asked) = server();
+    let text = format!(
+        "GET {site}/a\nAuthorization: Bearer {{{{$auth.token(\"shop\")}}}}\n\n###\nGET {site}/b\n\
+         Authorization: Bearer {{{{$auth.token(\"shop\")}}}}\n\n###\n# @no-cookie-jar\nGET {site}/c\n"
+    );
+    let private = format!(
+        r#"{{"$shared": {{"Security": {{"Auth": {{"shop": {{"Type": "OAuth2", "Grant Type": "Client Credentials",
+            "Token URL": "{site}/token", "Client ID": "web", "Client Secret": "x"}}}}}}}}}}"#
+    );
+    let project = TestProject::new().file(FILE, &text);
+    let project = project.file("http-client.private.env.json", &private);
+    let mut rt = with(&project);
+    click(&mut rt, SEND_ALL_BUTTON);
+    wait_until(&mut rt, "the answers", |s| {
+        let outcomes = outcomes(s);
+        outcomes.len() == 3 && outcomes.iter().all(|it| it.ends_with(" 200"))
+    });
+    let asked = asked.lock().unwrap().clone();
+    let first = |request: &String| request.lines().next().unwrap_or_default().to_owned();
+    let lines: Vec<String> = asked.iter().map(first).collect();
+    let expected = ["POST /token", "GET /a", "GET /b", "GET /c"];
+    assert_eq!(lines, expected.map(|line| format!("{line} HTTP/1.1")));
+    assert!(asked[0].contains("Authorization: Basic d2ViOng="));
+    assert!(asked[1].contains("Authorization: Bearer t0k") && asked[2].contains("Bearer t0k"));
+    assert!(asked[2].contains("Cookie: seen=1") && !asked[3].contains("Cookie:"));
+}
+
+/// R28, RN-100: a command of curl is pasted as its request; the request goes to the clipboard as a command with its values.
+#[test]
+fn r28_rn100_curl_comes_and_goes() {
+    let (_project, mut rt, text) = started("http://127.0.0.1:1");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let end = text.len();
+    let put_caret = |rt: &mut Runtime<State>, at: usize| {
+        rt.update(move |s, _| {
+            let id = s.editor.front.unwrap();
+            s.editor.tab_mut(id).unwrap().edit.set_caret(at);
+            s.editor.touched();
+        });
+        settle(rt, 2);
+    };
+    put_caret(&mut rt, end);
+    rt.update(|s, _| {
+        let id = s.editor.front.unwrap();
+        crate::editor::typing::copying::paste(&mut s.editor, id, "curl -L -H 'X-A: 1' http://a/b");
+    });
+    settle(&mut rt, 2);
+    assert!(front_text(&rt).ends_with("GET http://a/b\nX-A: 1\n"));
+    put_caret(&mut rt, text.find("/items").unwrap());
+    run(&rt, super::COPY_AS_CURL, Vec::new());
+    wait_until(&mut rt, "it is in the clipboard", |s| {
+        note(s).is_some_and(|it| it.contains("in the clipboard"))
+    });
+    let expected = "curl http://127.0.0.1:1/items \\\n  --location";
+    let copied = clipboard.content().map(|content| content.text().to_owned());
+    assert_eq!(copied.as_deref(), Some(expected));
+}
+
+/// R28, RN-100: the collection of Postman in front becomes a file of requests; a file of something else is told.
+#[test]
+fn r28_rn100_a_collection_of_postman_opens() {
+    let collection = r#"{"info": {}, "item": [{"name": "List", "request": {"method": "GET", "url": "http://a"}}]}"#;
+    let project = TestProject::new().file("shop.json", collection);
+    let project = project.file("other.json", "{}\n");
+    let mut rt = window(&project);
+    open(&mut rt, "other.json");
+    run(&rt, super::IMPORT_POSTMAN, Vec::new());
+    wait_until(&mut rt, "why it is none", |s| {
+        note(s).is_some_and(|it| it.starts_with("This is no file of Postman"))
+    });
+    open(&mut rt, "shop.json");
+    run(&rt, super::IMPORT_POSTMAN, Vec::new());
+    wait_until(&mut rt, "the requests", |s| {
+        let front = s.editor.front();
+        front.is_some_and(|tab| {
+            tab.language == "http" && tab.edit.text == "### List\nGET http://a\n"
+        })
+    });
 }
