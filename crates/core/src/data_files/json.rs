@@ -43,7 +43,7 @@ pub fn slot(text: &str, tree: &Tree, at: usize) -> Option<Slot> {
     let Some(id) = tree.at(at) else {
         // A file without a value yet.
         let is_empty = tree.root().is_none() && text[..at].trim().is_empty();
-        return is_empty.then(|| Slot::Value {
+        return is_empty.then_some(Slot::Value {
             parent: None,
             step: None,
             written: Written {
