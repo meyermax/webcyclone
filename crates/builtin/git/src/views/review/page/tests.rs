@@ -445,15 +445,19 @@ fn g28_gt187_the_reviewers() {
     assert!(found(&window.rt, &again(2)).is_none());
     assert!(found(&window.rt, &again(3)).is_none());
     click(&mut window.rt, &again(1));
-    assert_eq!(window.acts(), [Act::AskAgain(1)]);
+    assert_eq!(window.acts(), [Act::AskAgain(somebody(1, "Ann"))]);
 
     click(&mut window.rt, &button_key(REVIEW_MYSELF));
     assert_eq!(window.host.take_ran(), [REVIEW_MYSELF]);
     run(&mut window.rt, REVIEW_MYSELF);
-    assert_eq!(window.acts(), [Act::Reviewers(vec![1, 2, 7])]);
+    let ids = |window: &Opened| match &window.acts()[..] {
+        [Act::Reviewers(people)] => people.iter().map(|one| one.id).collect::<Vec<u64>>(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(ids(&window), [1, 2, 7]);
     settle(&mut window.rt, 3);
     window.run_with(TOGGLE_REVIEWER, PERSON, "2");
-    assert_eq!(window.acts(), [Act::Reviewers(vec![1])]);
+    assert_eq!(ids(&window), [1]);
     window.run_with(ASK_AGAIN, PERSON, "2");
     assert!(window.acts().is_empty(), "who said nothing has the request");
     click(&mut window.rt, &button_key(REQUEST));
@@ -479,6 +483,7 @@ fn g28_gt187_the_approval() {
     approved.approvals = Some(Approvals {
         is_mine: true,
         may: false,
+        may_take_back: true,
         ..Approvals::default()
     });
     *window.source.detail.lock().unwrap() = Ok(approved);
@@ -898,6 +903,7 @@ fn g29_gt185_the_reactions() {
     let crab = react_key(1, "crab");
     assert_eq!(is_checked(&window.rt, &crab).as_deref(), Some("unchecked"));
     let react = |name: &str, is_there| Say::React {
+        conversation: "d1".into(),
         note: 1,
         name: name.into(),
         me: me.id,

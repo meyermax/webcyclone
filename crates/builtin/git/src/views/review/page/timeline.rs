@@ -133,7 +133,9 @@ pub(super) fn view(
         }
     }
     let content = content.child(match &model.writing {
-        Some(new) if new.what == What::New => writing::view(core, given, model, new, comment, look),
+        Some(new) if matches!(new.what, What::New | What::Changes(_)) => {
+            writing::view(core, given, model, new, comment, look)
+        }
         _ => {
             let title = "commands.review-comment";
             row().child(super::draw::act(core, given, look, WRITE, title, Face::Plain).key(ADD))
@@ -253,6 +255,7 @@ impl Drawing<'_> {
         };
         match entry {
             Entry::Event { by, what, time } => event(by, what.clone(), *time),
+            Entry::Did { by, did, time } => event(by, self.given.message(did), *time),
             Entry::Stage { by, stage, time } => {
                 let what = match stage {
                     Stage::Open => "review.reopened",
@@ -376,7 +379,9 @@ impl Drawing<'_> {
             false => &note.author,
         };
         let id = id_of(conversation, note);
-        let is_mine = note.is_draft || model.is_me(note.author.id);
+        // The words of a review of GitHub are not changed by a program.
+        let is_a_review = conversation.id.starts_with("review-");
+        let is_mine = note.is_draft || (model.is_me(note.author.id) && !is_a_review);
         let name = text(author.shown().to_owned()).font(TextStyle::new(UI_TEXT_SIZE, 600.));
         let mut head = row()
             .w_full()
@@ -422,25 +427,31 @@ impl Drawing<'_> {
                 ));
         }
         block = block.child(head).child(words(note.body.trim(), look));
-        match note.is_draft {
+        match note.is_draft || is_a_review {
             true => block,
-            false => block.child(self.reactions(note)),
+            false => block.child(self.reactions(&conversation.id, note)),
         }
     }
 
     /// The reactions that are there with how many people left them, and the button that offers the others.
-    fn reactions(&self, note: &Note) -> El {
+    fn reactions(&self, conversation: &str, note: &Note) -> El {
         let (given, look) = (self.given, self.look);
         let is_offering = self.model.reacting == Some(note.id);
         let mut line = row().w_full().min_w(0.).gap(4.).center_y().flex_wrap();
         for reaction in &note.reactions {
-            let who: Vec<&str> = reaction.by.iter().map(Person::shown).collect();
+            let who = reaction.by.iter().map(Person::shown);
+            let who: Vec<&str> = who.filter(|name| !name.is_empty()).collect();
             let words = format!("{} {}", picture(&reaction.name), reaction.by.len());
             let is_mine = reaction.by.iter().any(|by| self.model.is_me(by.id));
             let spoken = Message::new("review.reaction")
                 .with("name", reaction.name.as_str())
                 .with("people", who.join(", "));
-            let chip = self.reaction(note, &reaction.name, words, given.message(&spoken));
+            let chip = self.reaction(
+                conversation,
+                note,
+                &reaction.name,
+                (words, given.message(&spoken)),
+            );
             let chip = chip.says_checked(is_mine).border(1., look.border());
             line = line.child(match is_mine {
                 true => chip.fill(look.selected_row()),
@@ -451,7 +462,8 @@ impl Drawing<'_> {
             let is_there = |name: &str| note.reactions.iter().any(|one| one.name == name);
             let others = REACTIONS.iter().filter(|(name, _)| !is_there(name));
             return line.children(others.map(|(name, picture)| {
-                self.reaction(note, name, (*picture).to_owned(), (*name).to_owned())
+                let words = ((*picture).to_owned(), (*name).to_owned());
+                self.reaction(conversation, note, name, words)
             }));
         }
         let id = note.id;
@@ -463,8 +475,15 @@ impl Drawing<'_> {
         ))
     }
 
-    fn reaction(&self, note: &Note, name: &str, words: String, spoken: String) -> El {
-        let (core, say) = (self.core.clone(), self.model.react(note, name));
+    fn reaction(
+        &self,
+        conversation: &str,
+        note: &Note,
+        name: &str,
+        (words, spoken): (String, String),
+    ) -> El {
+        let say = self.model.react(conversation, note, name);
+        let core = self.core.clone();
         pressed(react_key(note.id, name), self.look)
             .label(spoken.clone())
             .help(spoken)
