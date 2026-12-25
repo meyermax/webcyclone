@@ -647,6 +647,7 @@ fn r9_rn48_the_values_of_a_call() {
     wait_until(&mut rt, "the field", |s| s.palettes.open.is_some());
     let open = rt.state.palettes.open.as_ref().unwrap();
     assert_eq!((open.kind, open.query.text.as_str()), (Kind::Prompt, "1"));
+    press_keys(&mut rt, "cmd-a");
     type_text(&mut rt, "nope");
     press_keys(&mut rt, "enter");
     wait_until(&mut rt, "what is wrong", |s| {

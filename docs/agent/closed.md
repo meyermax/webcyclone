@@ -126,6 +126,8 @@ And every command `external-tools.run-…`: it starts a program that the person 
 | `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `debugger.copy-value` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `debugger.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.branch-copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.review-copy-url` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -214,8 +216,6 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.set-expression` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.set-value` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `debugger.set-value-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
-| `debugger.copy-value` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
-| `debugger.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
 | `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |
