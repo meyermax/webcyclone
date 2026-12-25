@@ -80,7 +80,8 @@ fn r19_rn125_a_trace_from_the_clipboard() {
     press_keys(&mut rt, "alt-cmd-up");
     at(&mut rt, "src/a.ts", 2);
 
-    webcyclone_ui::testing::quit(rt);
+    webcyclone_ui::testing::quit(&mut rt.state);
+    drop(rt);
     let mut rt = webcyclone_ui::testing::headless(State::opening(project.startup(), None), false);
     webcyclone_ui::testing::until_open(&mut rt);
     until(&mut rt, "the kept tabs", |rt| rt.find(SCREEN).is_some());
