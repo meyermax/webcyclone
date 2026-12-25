@@ -506,6 +506,9 @@ fn settings_page(s: &State, open: &Open, lists: &mut Vec<El>) -> El {
     if open.pages.page == Page::COLOR_SCHEME {
         content = content.child(color_schemes::page::view(s, &kit, lists));
     }
+    if open.pages.page == Page::FILE_TYPES {
+        content = content.child(types_page::view(s, &kit, lists));
+    }
     if open.pages.page == Page::GIT && has_command(s, GPG_KEY) {
         let title = t!("settings_window.gpg_key").into_owned();
         content = content.child(row().py(8.).child(command_button(s, GPG_KEY, title)));

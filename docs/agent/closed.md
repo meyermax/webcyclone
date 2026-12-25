@@ -526,6 +526,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.save-as-live-template` | opens a field where a person types the abbreviation, and writes into the templates of the user | ask the person to do it in WebCyclone |
 | `editor.edit-live-templates` | opens the file of the templates of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-external-tools` | opens the file of the external tools of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
+| `editor.edit-file-types` | opens the file of the types of files of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes` | opens the file of the scopes of the user in the editor for a person, making it if there is none | ask the person to do it in WebCyclone |
 | `editor.edit-scopes-of-the-project` | opens the file of the scopes of the project in the editor for a person, making it if there is none | write the file `.webcyclone/scopes.toml` of the project yourself |
 | `editor.find-history` | opens a list where a person chooses | read the file yourself |

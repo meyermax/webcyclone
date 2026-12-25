@@ -688,7 +688,7 @@ fn line_row(s: &State, index: usize, line: &SearchResult) -> El {
         None => name.to_owned(),
     };
     let ground = look.color(ColorRole::Warning).alpha(MATCH_SHARE);
-    let mut spans = code::spans_of(language_of(path), label, look);
+    let mut spans = code::spans_of(&language_of(path), label, look);
     let found = byte_ranges(label, &parts).into_iter();
     spans.extend(found.map(|at| Span::new(at.start, at.end).bg(ground, 0.)));
     let code = rich(label.to_owned(), spans)

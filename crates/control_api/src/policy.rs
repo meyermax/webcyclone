@@ -1739,6 +1739,11 @@ pub const CLOSED: &[Closed] = &[
         "opens the file of the external tools of the user in the editor for a person, making it if there is none",
         ASK,
     ),
+    asks(
+        "editor.edit-file-types",
+        "opens the file of the types of files of the user in the editor for a person, making it if there is none",
+        ASK,
+    ),
     // --- The part `scopes`.
     asks(
         "editor.edit-scopes",

@@ -72,7 +72,7 @@ pub fn of_file<'a>(
     places: impl Iterator<Item = (usize, &'a Place)>,
     is_a_name: bool,
 ) -> OfFile {
-    let structure = Structure::of(language_of(path), text);
+    let structure = Structure::of(&language_of(path), text);
     let lines = Lines::new(text);
     let imports = imports(text, &structure);
     let places = places.map(|(number, place)| {

@@ -102,7 +102,7 @@ impl Context {
 
 /// The kinds of the words of a file, by its name.
 pub(super) fn kinds_of(path: &str, text: &str) -> CodeKinds {
-    code::kinds_of(language_of(path), text)
+    code::kinds_of(&language_of(path), text)
 }
 
 /// A set of files with a name.

@@ -12,7 +12,7 @@ use webcyclone_core::api::{
     native_views::EditorView,
 };
 
-use super::{level, lists, lock, picture, settings, types, viewer};
+use super::{level, lists, lock, own_types, picture, settings, types, viewer};
 use crate::{
     editor::{Editor, menu::items::OPENING, no_editor, requests::Where},
     tool_windows::Native,
@@ -76,6 +76,11 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
             Some(IN_A_TEXT),
         ),
         (
+            own_types::EDIT,
+            "editor.kinds.commands.edit_file_types",
+            None,
+        ),
+        (
             level::HIGHLIGHTING_LEVEL,
             "editor.kinds.commands.highlighting_level",
             Some(IN_A_TEXT),
@@ -136,6 +141,7 @@ pub(in crate::editor) fn run(s: &mut State, command: &str) -> Option<Result<(), 
         return Some(is_done.then_some(()).ok_or_else(|| no_editor(command)));
     }
     match command {
+        own_types::EDIT => Some(own_types::edit(s)),
         SHOW_PICTURE => {
             let Some(tab) = s.editor.front() else {
                 return Some(Err(no_editor(command)));

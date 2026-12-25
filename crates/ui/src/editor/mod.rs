@@ -738,7 +738,7 @@ pub fn open(editor: &mut Editor, mut opened: requests::Opened) -> u64 {
     }
     editor.next_id += 1;
     let id = editor.next_id;
-    let language = kinds::types::language_of(editor, &opened.name);
+    let language = kinds::types::language_of_text(editor, &opened.name, &opened.read.file.text);
     let link = editor.link.as_ref();
     let version = link.map_or(1, |link| link.store.next_version());
     let properties = source::saving::opened(editor, &mut opened);

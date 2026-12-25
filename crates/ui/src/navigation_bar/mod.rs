@@ -25,6 +25,7 @@ use webcyclone_core::{
         settings::{Setting, SettingChoice},
         values::{Value, ValueKind},
     },
+    name_fits,
 };
 
 use crate::{
@@ -90,8 +91,8 @@ pub fn item_key(command: &str) -> String {
 /// The tool window whose menu a step has.
 const PROJECT: &str = "project-tree.project";
 
-/// The entries that the tree of the project does not show either.
-const NOT_SHOWN: [&str; 4] = [".git", ".hg", ".svn", ".DS_Store"];
+/// The entries that the tree of the project does not show either: its setting.
+const IGNORED: &str = "project-tree.ignored";
 
 /// A step of the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,10 +375,14 @@ fn open_list(s: &mut State) {
     s.navigation_bar.readings += 1;
     let number = s.navigation_bar.readings;
     let (files, bell) = (project.host.project.clone(), s.bell.clone());
+    let ignored = match project.host.settings.get(IGNORED.into()) {
+        Ok(Value::Texts(names)) => names,
+        _ => Vec::new(),
+    };
     let send = s.navigation_bar.came.0.clone();
     project.runtime.spawn(Box::pin(async move {
         let entries = files.read_directory(step.path.clone()).await;
-        let rows = rows_of(&step.path, entries.unwrap_or_default());
+        let rows = rows_of(&step.path, entries.unwrap_or_default(), &ignored);
         // The window may be gone.
         if send.try_send((number, rows)).is_ok() {
             bell.ring();
@@ -392,10 +397,14 @@ fn open_list(s: &mut State) {
 }
 
 /// The rows of a directory: its directories, then its files, by their names.
-fn rows_of(directory: &str, entries: Vec<DirectoryEntry>) -> Vec<Row> {
+fn rows_of(directory: &str, entries: Vec<DirectoryEntry>, ignored: &[String]) -> Vec<Row> {
     let entries = entries.into_iter();
     let mut entries: Vec<DirectoryEntry> = entries
-        .filter(|entry| !NOT_SHOWN.contains(&entry.name.as_str()))
+        .filter(|entry| {
+            !ignored
+                .iter()
+                .any(|name| name_fits(name.trim(), &entry.name))
+        })
         .filter(|entry| matches!(entry.kind, EntryKind::Directory | EntryKind::File))
         .collect();
     entries.sort_by_cached_key(|entry| {
@@ -713,7 +722,7 @@ fn scene(s: &mut State) {
         ("styles.css", EntryKind::File),
         ("view.tsx", EntryKind::File),
     ];
-    shows(s, rows_of("src", entries.map(entry).into()));
+    shows(s, rows_of("src", entries.map(entry).into(), &[]));
 }
 
 /// What the bar is called for a screen reader.
