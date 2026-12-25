@@ -25,11 +25,13 @@ pub mod http;
 pub mod lines;
 pub mod mode;
 pub mod model;
-pub mod notes;
 mod seen;
 pub mod server;
 mod source;
 pub(crate) mod viewed;
+
+// What the person writes for an agent, which no server hears (L37).
+pub mod notes;
 
 use std::{
     future::poll_fn,
