@@ -44,7 +44,8 @@ pub const QUICK_TYPE_DEFINITION: &str = "editor.quick-type-definition";
 pub const QUICK_DEFINITION_OF_FILE: &str = "editor.quick-definition-of-file";
 /// The window Project, and where the command is for.
 pub const PROJECT: &str = "project-tree.project";
-pub const ON_A_FILE: &str = "tool-window == project-tree.project && project-element == file";
+pub const ON_A_FILE: &str =
+    "tool-window == project-tree.project && !several-elements && project-element == file";
 
 /// The keys of the elements.
 pub const POPUP: &str = "quick-definition";
