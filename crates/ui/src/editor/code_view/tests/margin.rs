@@ -115,6 +115,12 @@ fn e36_ed84_the_menu_of_the_margin() {
         let items = menu.items().filter(|item| item.is_checked);
         items.map(|item| item.title.clone()).collect()
     };
+    // The breakpoint of the line has its items before these (R8).
+    let choose = |rt: &mut Runtime<State>, title: &str| {
+        let menu = rt.state.editor.parts.code_view.menu.as_ref().unwrap();
+        let at = menu.items().position(|item| item.title == title);
+        click(rt, &item_key(at.unwrap_or_else(|| panic!("no {title}"))));
+    };
     assert!(rt.find(&guide_key(2, 0)).is_some());
     open_the_menu(&mut rt);
     let expected = [
@@ -125,7 +131,7 @@ fn e36_ed84_the_menu_of_the_margin() {
         "Absolute",
     ];
     assert_eq!(checked(&rt), expected);
-    click(&mut rt, &item_key(3));
+    choose(&mut rt, "Show Line Numbers");
     until(&mut rt, LINE_NUMBERS, HIDDEN);
     assert!(rt.state.editor.parts.code_view.menu.is_none());
     assert!(numbers(&rt).is_empty());
@@ -135,11 +141,11 @@ fn e36_ed84_the_menu_of_the_margin() {
         checked(&rt),
         ["Show Indent Guides", "Sticky Lines", "Breadcrumbs"]
     );
-    click(&mut rt, &item_key(9));
+    choose(&mut rt, "Relative");
     until(&mut rt, LINE_NUMBERS, RELATIVE);
     assert_eq!(numbers(&rt)[..2], ["0", "1"], "by the distance");
     open_the_menu(&mut rt);
-    click(&mut rt, &item_key(4));
+    choose(&mut rt, "Show Indent Guides");
     until(&mut rt, INDENT_GUIDES, "false");
     assert!(rt.find(&guide_key(2, 0)).is_none());
 }

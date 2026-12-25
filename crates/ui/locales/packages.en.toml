@@ -8,6 +8,8 @@ install = "Install"
 run_install = "Run %{manager} install"
 take = "Change to %{range}"
 update = "Update to the latest version, %{range}"
+install_types = "Install TypeScript definitions %{name}"
 
 [editor.packages.commands]
 install = "Install Packages"
+install_types = "Install TypeScript Definitions of a Package"

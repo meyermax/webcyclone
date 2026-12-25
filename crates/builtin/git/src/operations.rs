@@ -61,6 +61,15 @@ pub enum Operation {
         name: String,
         from: Option<String>,
     },
+    /// The same without going there (G32, GT-06).
+    CreateOnly {
+        name: String,
+        from: Option<String>,
+    },
+    /// The merged branches that Clean Up Branches… takes, by their full names (G32, `crate::clean_up`).
+    CleanUp {
+        branches: Vec<String>,
+    },
     /// A local branch, or a branch of a remote: then the local branch of its name, which is made from it
     /// with it as the upstream when there is none. A tag by its full name and a commit by its full id are checked out
     /// without a branch (G1).
@@ -228,6 +237,8 @@ impl Operation {
             Self::Delete { .. }
             | Self::Deleting(_)
             | Self::Track { .. }
+            | Self::CreateOnly { .. }
+            | Self::CleanUp { .. }
             | Self::Fetch
             | Self::Push
             | Self::PushAmended
@@ -245,7 +256,10 @@ impl Operation {
     pub(crate) fn message(&self) -> Message {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
         match self {
-            Self::Create { name, .. } => with_branch("progress.create", name),
+            Self::Create { name, .. } | Self::CreateOnly { name, .. } => {
+                with_branch("progress.create", name)
+            }
+            Self::CleanUp { .. } => Message::new("progress.clean-up"),
             Self::Checkout { branch } if is_commit(branch) => {
                 with_branch("progress.checkout", &branch[..8])
             }
@@ -769,6 +783,21 @@ impl Git {
                 self.pull(operation, now.as_ref()).await
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
+            Operation::CreateOnly { name, from } => {
+                let mut arguments = strings(&["branch"]);
+                let there = self.start_of(name, from.as_deref()).await;
+                // The option comes before the name, the commit after it.
+                let (option, commit): (Vec<_>, Vec<_>) =
+                    there.into_iter().partition(|word| word.starts_with("--"));
+                arguments.extend(option.into_iter().chain([name.clone()]).chain(commit));
+                Some(
+                    match self.run_git(operation, Access::Write, arguments).await {
+                        Ok(_) => Told::new("git.created-branch").with("branch", name.as_str()),
+                        Err(failure) => self.failed(&failure, operation),
+                    },
+                )
+            }
+            Operation::CleanUp { branches } => Some(self.clean_up(operation, branches).await),
             Operation::Rename { branch, name } => {
                 Some(self.rename_branch(operation, branch, name).await)
             }
@@ -877,6 +906,13 @@ impl Git {
 
     async fn create_arguments(&self, name: &str, from: Option<&str>) -> Vec<String> {
         let mut arguments = ["switch", "-c", name].map(str::to_owned).to_vec();
+        arguments.extend(self.start_of(name, from).await);
+        arguments
+    }
+
+    /// Where a new branch starts, as an argument of git after its name, and whether it follows that branch.
+    async fn start_of(&self, name: &str, from: Option<&str>) -> Vec<String> {
+        let mut arguments = Vec::new();
         if let Some(from) = from {
             // A branch of a remote with another name is not the upstream of the new one: its push
             // would go there (review A, finding 1). With the same name it is, as a checkout makes it.

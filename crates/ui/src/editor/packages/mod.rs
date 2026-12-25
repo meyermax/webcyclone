@@ -9,6 +9,7 @@ mod installed;
 mod list;
 pub mod plugin;
 mod range;
+pub mod types;
 
 #[cfg(test)]
 mod tests;
