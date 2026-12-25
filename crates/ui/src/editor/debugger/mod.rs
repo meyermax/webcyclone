@@ -64,13 +64,18 @@ use crate::{
         Editor, Tab,
         bookmarks::plugin::text_of,
         caret_of,
-        code_view::{menu, rows::Rows, settings::choice},
+        code_view::{
+            menu,
+            rows::Rows,
+            settings::{choice, is_on},
+        },
         follow_the_front,
         history::{self, places::Place as Spotted},
         view::PAD_Y,
     },
     key_contexts,
     project::Project,
+    shell::moving,
     window::State,
 };
 use kept::Kept;
@@ -979,7 +984,9 @@ fn follow_the_watches(s: &mut State) {
     let breakpoints = parts.breakpoints.lock();
     let watches = &breakpoints.watches;
     let own = &mut s.editor.parts.debugger;
-    if std::mem::replace(&mut own.watched, watches.version()) == watches.version() {
+    let is_sorted = is_on(&project.settings, plugin::SORTS);
+    let was = std::mem::replace(&mut own.watched, watches.version());
+    if was == watches.version() && !parts.looking.sort(is_sorted) {
         return;
     }
     let all = watches.all().iter();
@@ -1004,6 +1011,7 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
     }
     let mut changed = own.is_debugged == runs.is_empty();
     own.is_debugged = !runs.is_empty();
+    let hides_the_window = runs.is_empty() && is_on(&project.settings, plugin::HIDES_THE_WINDOW);
     let wanted = wanted(parts, &project.settings);
     if own.told.as_ref() != Some(&wanted) {
         for run in &runs {
@@ -1094,7 +1102,10 @@ fn follow(s: &mut State, tx: &mut Tx) -> bool {
     if changed {
         show_the_variables(s);
     }
-    if shows_the_window {
+    if hides_the_window {
+        moving::press(s, moving::Press::Hide(plugin::WINDOW.into()), tx);
+    }
+    if shows_the_window && is_on(&project.settings, plugin::SHOWS_THE_WINDOW) {
         // A step does not bring back a window that the person has hidden.
         let shown = parts.host.tool_windows.show(plugin::WINDOW.into(), false);
         if let Err(error) = shown {

@@ -58,6 +58,8 @@ struct Inside {
     /// The expressions that the program works out at every stop (R21), and whether it is asked for them for now.
     watches: Vec<(u64, String)>,
     is_paused: bool,
+    /// The parts of an object are in the order of their names.
+    is_sorted: bool,
 }
 
 /// The node of a watch.
@@ -124,6 +126,7 @@ impl Looking {
                 changes: if is_of_the_stop { inside.changes } else { 0 },
                 watches: std::mem::take(&mut inside.watches),
                 is_paused: inside.is_paused,
+                is_sorted: inside.is_sorted,
             };
         }
         !is_same
@@ -177,6 +180,12 @@ impl Looking {
         inside.known.clear();
         inside.worked_out.retain(|node, _| watch_of(node).is_none());
         inside.changes += 1;
+    }
+
+    /// The parts of the objects are in the order of their names from now on, or not. Whether they were otherwise.
+    pub fn sort(&self, is_sorted: bool) -> bool {
+        let mut inside = self.lock();
+        std::mem::replace(&mut inside.is_sorted, is_sorted) != is_sorted
     }
 
     /// The watches of the project are these now.
@@ -575,7 +584,9 @@ async fn parts_of(
         .into_iter()
         .map(|property| part(id, whole, object, scope, property))
         .collect();
-    if scope.is_some() {
+    let is_a_list = whole.value.subtype.as_deref() == Some("array");
+    let is_sorted = looking.lock().is_sorted && !is_a_list;
+    if scope.is_some() || is_sorted {
         // The variables of a scope come in no order that the code has.
         parts.sort_by_cached_key(|(_, part)| (part.of, part.name.to_lowercase()));
     }

@@ -100,6 +100,8 @@ pub const TREE: &[(&str, Option<&str>)] = &[
     ("version-control", None),
     ("git", Some("version-control")),
     ("directories", None),
+    ("build", None),
+    ("debugger", Some("build")),
     ("languages", None),
     ("typescript", Some("languages")),
     ("tools", None),
@@ -152,6 +154,8 @@ fn title(page: &str) -> Option<Cow<'static, str>> {
         "version-control" => t!("settings_pages.version_control"),
         "git" => t!("settings_pages.git"),
         "directories" => t!("settings_pages.directories"),
+        "build" => t!("settings_pages.build"),
+        "debugger" => t!("settings_pages.debugger"),
         "languages" => t!("settings_pages.languages"),
         "tools" => t!("settings_pages.tools"),
         "actions-on-save" => t!("settings_pages.actions_on_save"),
@@ -168,6 +172,36 @@ type Group = (&'static str, &'static [&'static str]);
 
 /// The settings of each page, in the order they are shown.
 const PLACES: &[(&str, &[Group])] = &[
+    (
+        "debugger",
+        &[
+            (
+                "",
+                &[
+                    "debugger.show-window-at-stop",
+                    "debugger.hide-window-at-end",
+                    "debugger.click-removes-breakpoint",
+                    "debugger.skipped-files",
+                ],
+            ),
+            (
+                "values",
+                &[
+                    "debugger.show-values-inline",
+                    "debugger.values-under-the-pointer",
+                    "debugger.sort-values",
+                ],
+            ),
+            (
+                "exceptions",
+                &[
+                    "debugger.stop-on-errors",
+                    "debugger.stop-on-errors-named",
+                    "debugger.stop-on-errors-if",
+                ],
+            ),
+        ],
+    ),
     (
         "appearance",
         &[
@@ -733,6 +767,8 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "tree-views" => t!("settings_groups.tree_views"),
         "project-tree" => t!("settings_groups.project_tree"),
         "mouse" => t!("settings_groups.mouse"),
+        "values" => t!("settings_groups.values"),
+        "exceptions" => t!("settings_groups.exceptions"),
         "clipboard" => t!("settings_groups.clipboard"),
         "soft-wraps" => t!("settings_groups.soft_wraps"),
         "whitespaces" => t!("settings_groups.whitespaces"),

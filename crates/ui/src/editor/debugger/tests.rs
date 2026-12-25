@@ -1260,3 +1260,33 @@ fn r22_rn44_the_window_of_all_the_breakpoints() {
     settle(&mut rt, 2);
     assert!(rt.find(list::CARD).is_none());
 }
+
+/// R22, RN-59: with the settings the window Debug does not come at a stop and goes with the last program, a click turns a
+/// breakpoint off, and the pointer shows no value.
+#[test]
+fn r22_rn59_the_settings_of_the_debugger() {
+    let settings = "[debugger]\nshow-window-at-stop = false\nhide-window-at-end = true\n\
+                    click-removes-breakpoint = false\nvalues-under-the-pointer = false\n";
+    let project = project().settings(settings);
+    let mut rt = window(&project);
+    press_the_number(&mut rt, 2);
+    click(&mut rt, &mark_key(1));
+    settle(&mut rt, 2);
+    assert!(!all(&rt)[0].is_on, "it is off, not away");
+    let inspector = served(&mut rt, project.root());
+    stands_with_values(&inspector);
+    until_it_stands(&mut rt, true);
+    settle(&mut rt, 4);
+    let is_shown = |s: &State| s.shell.places.is_shown(WINDOW);
+    assert!(!is_shown(&rt.state));
+    let (x, y) = letter(&rt, 4, 1);
+    rt.pointer_move(x, y);
+    settle(&mut rt, 60);
+    assert!(inspector.asked("Debugger.evaluateOnCallFrame").is_empty());
+    run(&mut rt, plugin::EVALUATE, &[]);
+    wait_until(&mut rt, "the window", is_shown);
+    let opened = rt.state.project.as_ref().unwrap();
+    let runs = opened.debugger.runs.clone();
+    runs.end(runs.all()[0].id);
+    wait_until(&mut rt, "the window is hidden", |s| !is_shown(s));
+}

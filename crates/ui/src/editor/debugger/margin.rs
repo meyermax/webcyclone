@@ -9,7 +9,7 @@ use rust_i18n::t;
 use webcyclone_core::{api::themes::ColorRole, debugger::Set};
 use webcyclone_view_api::Look;
 
-use super::{Button, model::Breakpoint, model::Turned};
+use super::{Button, model::Breakpoint, model::Turned, plugin};
 use crate::{
     editor::{
         Tab,
@@ -18,6 +18,7 @@ use crate::{
             margin::open_menu,
             menu::{Act, Item, Line},
             rows::Rows,
+            settings::is_on,
         },
         splits::view::enter_tab,
         view::PAD_Y,
@@ -39,6 +40,8 @@ pub struct Shown {
     /// Where the running programs have them.
     set: Rc<BTreeMap<u64, Set>>,
     is_debugged: bool,
+    /// A click takes a breakpoint away.
+    click_removes: bool,
     /// The window: the ones of the program share a drag, and the numbers of the breakpoints are of a project.
     window: String,
 }
@@ -75,6 +78,7 @@ pub(crate) fn of(s: &State, tab: &Tab) -> Shown {
         is_muted: breakpoints.is_muted(),
         set: own.set.clone(),
         is_debugged: own.is_debugged,
+        click_removes: is_on(&project.settings, plugin::CLICK_REMOVES),
         window: s.projects.key.clone(),
     }
 }
@@ -237,7 +241,10 @@ pub(crate) fn view(
                 window: shown.window.clone(),
                 id,
             })
-            .on_press(press(Button::Remove(id)))
+            .on_press(press(match shown.click_removes {
+                true => Button::Remove(id),
+                false => Button::Turn(id, Turned::On),
+            }))
             .on_press_with(Mods::ALT, press(Button::Turn(id, Turned::On)))
             .on_secondary_press(move |s: &mut State, place: PointerPress, _: &mut Tx| {
                 enter_tab(&mut s.editor, tab);

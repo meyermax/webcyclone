@@ -119,6 +119,15 @@ pub const ALL: &str = "all";
 pub const ERROR_NAMES: &str = "debugger.stop-on-errors-named";
 /// An expression: an error stops the program only while it is true.
 pub const ERROR_CONDITION: &str = "debugger.stop-on-errors-if";
+/// The window Debug comes when a program stops, and goes when the last one is over (R22, RN-59).
+pub const SHOWS_THE_WINDOW: &str = "debugger.show-window-at-stop";
+pub const HIDES_THE_WINDOW: &str = "debugger.hide-window-at-end";
+/// The pointer that rests on a name shows its value while a program stands.
+pub const UNDER_THE_POINTER: &str = "debugger.values-under-the-pointer";
+/// The parts of an object are in the order of their names, not of the object.
+pub const SORTS: &str = "debugger.sort-values";
+/// A click on a breakpoint takes it away; else it turns it off, and the menu takes it away.
+pub const CLICK_REMOVES: &str = "debugger.click-removes-breakpoint";
 /// The files that a step does not go into, as patterns.
 pub const SKIPPED: &str = "debugger.skipped-files";
 /// The values of the variables stand after the lines of the code while a program stands (R11).
@@ -723,6 +732,9 @@ fn contributions() -> Vec<Contribution> {
         title_key: name.into(),
     };
     let texts = || Value::Texts(Vec::new());
+    let switch = |key: &str, is_on: bool, description: &str| {
+        Contribution::from(setting(key, ValueKind::Boolean, is_on.into(), description))
+    };
     all.extend([
         Contribution::from(Setting {
             choices: vec![
@@ -751,6 +763,27 @@ fn contributions() -> Vec<Contribution> {
             "editor.debugger.settings.error_condition",
         )
         .into(),
+        switch(
+            SHOWS_THE_WINDOW,
+            true,
+            "editor.debugger.settings.shows_the_window",
+        ),
+        switch(
+            HIDES_THE_WINDOW,
+            false,
+            "editor.debugger.settings.hides_the_window",
+        ),
+        switch(
+            UNDER_THE_POINTER,
+            true,
+            "editor.debugger.settings.under_the_pointer",
+        ),
+        switch(SORTS, false, "editor.debugger.settings.sorts"),
+        switch(
+            CLICK_REMOVES,
+            true,
+            "editor.debugger.settings.click_removes",
+        ),
         setting(
             VALUES_IN_THE_CODE,
             ValueKind::Boolean,

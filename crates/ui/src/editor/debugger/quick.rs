@@ -13,10 +13,12 @@ use webcyclone_core::{
 use super::{
     expression::{self, Expression},
     opened::{self, Opened, TEXT, row_key},
+    plugin,
     variables::{self, QUICK, Value},
 };
 use crate::{
     editor::{
+        code_view::settings::is_on,
         follow_the_front,
         language::{
             self,
@@ -131,7 +133,9 @@ pub(super) fn ask(s: &mut State) {
 
 /// The pointer rests at a place: the program says what the name there is, else the language does.
 fn rests(s: &mut State, at: usize) {
-    if !ask_at(s, at..at, false) {
+    let settings = s.project.as_ref().map(|project| project.settings.clone());
+    let shows = settings.is_some_and(|settings| is_on(&settings, plugin::UNDER_THE_POINTER));
+    if !shows || !ask_at(s, at..at, false) {
         documentation(s, at);
     }
 }
