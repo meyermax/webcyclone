@@ -132,3 +132,54 @@ fn u48_a_closed_tab_is_saved_whatever_the_switch_does() {
     wait_until(&mut rt, "the tab closed", |s| s.editor.tabs.is_empty());
     assert_eq!(on_the_disk(&project, "a.ts"), "1a\n");
 }
+
+/// A tab with an edit whose file another program changed.
+fn in_conflict(project: &TestProject) -> Runtime<State> {
+    let mut rt = window(project);
+    open(&mut rt, "a.ts");
+    type_text(&mut rt, "1");
+    fs::write(project.root().join("a.ts"), "theirs\n").unwrap();
+    wait_until(&mut rt, "the conflict", |s| {
+        s.editor.front().unwrap().conflict.is_some()
+    });
+    rt
+}
+
+/// U48, ED-5: after Keep Mine a text is saved also when it is the one the tab saved before: the disk has another one.
+#[test]
+fn u48_ed5_keep_mine_writes_a_text_that_was_saved_before() {
+    let project = project("autosave = false");
+    let mut rt = in_conflict(&project);
+    settle(&mut rt, 1);
+    run(&rt, "editor.undo", Vec::new());
+    wait_until(&mut rt, "the edit is taken back", |s| {
+        s.editor.front().unwrap().edit.text == "a\n"
+    });
+    run(&rt, "editor.keep-changes", Vec::new());
+    wait_until(&mut rt, "the person chose", |s| {
+        s.editor.front().unwrap().conflict.is_none()
+    });
+    assert!(is_modified(&rt, "a.ts"), "the disk has another text");
+    run(&rt, "editor.save", Vec::new());
+    wait_until(&mut rt, "saved", |s| {
+        !s.editor.front().unwrap().is_modified()
+    });
+    assert_eq!(on_the_disk(&project, "a.ts"), "a\n");
+}
+
+/// U48, ED-5: the other program takes its change back: there is nothing to choose, and the edits are saved as ever.
+#[test]
+fn u48_ed5_a_conflict_ends_when_the_disk_is_as_it_was() {
+    let project = project("autosave = false");
+    let mut rt = in_conflict(&project);
+    fs::write(project.root().join("a.ts"), "a\n").unwrap();
+    wait_until(&mut rt, "nothing to choose", |s| {
+        s.editor.front().unwrap().conflict.is_none()
+    });
+    assert!(is_modified(&rt, "a.ts"));
+    run(&rt, "editor.save", Vec::new());
+    wait_until(&mut rt, "saved", |s| {
+        !s.editor.front().unwrap().is_modified()
+    });
+    assert_eq!(on_the_disk(&project, "a.ts"), "1a\n");
+}

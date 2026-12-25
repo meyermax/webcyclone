@@ -106,13 +106,13 @@ pub(crate) fn open(
     };
     let news = link.map(|link| link.send.clone());
     let waits = visit.clone();
-    let ran = runner.execute_by_person_then(command.into(), arguments, move |ended| match ended {
-        Ok(()) => {
+    let ran = runner.execute_by_person_then(command.into(), arguments, move |error| match error {
+        None => {
             if let (Some(news), Some(visited)) = (news, visited) {
                 let _ = news.try_send(News::Visited(visited, waits));
             }
         }
-        Err(error) => waits.failed(error),
+        Some(error) => waits.failed(error),
     });
     if let Err(error) = &ran {
         visit.failed(error);

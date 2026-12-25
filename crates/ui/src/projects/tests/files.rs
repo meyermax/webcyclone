@@ -16,6 +16,14 @@ fn sent(desk: &mut Desk, paths: &[&Path]) {
         .update(move |s, _| opened_by_the_system(s, &paths));
 }
 
+/// The window in front does a command, wherever the focus is.
+fn does(desk: &mut Desk, command: &'static str) {
+    desk.front().rt.update(move |s, tx| {
+        let done = crate::window::run_command(s, command, Vec::new(), tx);
+        assert!(done.is_ok(), "{command}: {done:?}");
+    });
+}
+
 /// The document in front of the window in front.
 fn in_front(desk: &mut Desk) -> Option<String> {
     tabs(&desk.front().rt).1
@@ -73,13 +81,13 @@ fn u23_a_file_from_elsewhere_opens_in_the_window_in_front_without_the_plugins() 
     assert_eq!(text(&mut desk), "// let x = 1;\n");
     assert_eq!(messages(&desk.front().rt), Vec::<String>::new());
     // Closed and opened again it is the same.
-    desk.run("editor.save-all");
+    does(&mut desk, "editor.save-all");
     desk.wait("the file is written", |_| {
         elsewhere.read("x.ts").starts_with("//")
     });
-    desk.run("editor.close-tab");
+    does(&mut desk, "editor.close-tab");
     desk.wait("the tab goes", |desk| in_front(desk).is_none());
-    desk.run(crate::navigation::REOPEN_CLOSED_TAB);
+    does(&mut desk, crate::navigation::REOPEN_CLOSED_TAB);
     wait_for(&mut desk, &name);
     assert!(!is_known(&mut desk, &name));
 }

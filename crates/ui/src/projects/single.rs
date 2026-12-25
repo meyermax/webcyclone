@@ -21,7 +21,7 @@ const DIRECTORY: &str = "single-files";
 /// The directory of the window of the files, as it is on the disk: made when it is not there.
 pub(super) fn directory(path: &Path) -> Directory {
     // Without it the window says that its directory is not there.
-    let _ = std::fs::create_dir_all(path);
+    let _ = webcyclone_core::writes::create_dir_all(path, None);
     Directory::of(path)
 }
 

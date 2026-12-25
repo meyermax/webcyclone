@@ -1100,8 +1100,10 @@ fn written_tab(
 /// What a tab learns of its file from a look at the disk.
 fn learn(tab: &mut Tab, now: Now) {
     match now {
-        Now::Same => {}
+        // The disk has again what the tab knew: there is nothing to choose any more.
+        Now::Same => tab.conflict = None,
         Now::SameBytes(stamp) => {
+            tab.conflict = None;
             if let OnDisk::File { hash, .. } = tab.on_disk {
                 tab.on_disk = OnDisk::File { stamp, hash };
             }
@@ -1322,10 +1324,15 @@ fn keep_changes(editor: &mut Editor, id: u64) {
                 stamp: read.stamp,
                 hash: read.hash,
             };
+            // Whether the text has to be saved is about what is on the disk now: it may be what the tab saved before.
+            tab.saved = Arc::from(read.file.text);
         }
         // The file cannot be read: the save writes the text over whatever it is.
         Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted { was: None },
         None => {}
+    }
+    if let Some((tab, link)) = editor.tab_and_link(id) {
+        tab.publish(&link.store);
     }
     editor.dirty = true;
 }
