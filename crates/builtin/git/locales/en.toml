@@ -4,6 +4,17 @@ name = "Git"
 
 [settings]
 path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
+# Cherry-Pick (G9).
+cherry-pick-suffix = "Cherry-Pick adds the line \"cherry picked from commit …\" to the message when the commit is on a server"
+cherry-pick-empty = "What Cherry-Pick does with a commit that changes nothing on the branch"
+cherry-pick-empty-skip = "Skip it"
+cherry-pick-empty-commit = "Make an empty commit"
+# A press on a branch of the tree (G44).
+log-branch-click = "What a click on a branch in the window Git does with the log"
+log-branch-click-filter = "Show the commits of the branch only"
+log-branch-click-go = "Go to its last commit"
+# The numbers of tasks as links (G13).
+issue-links = "Numbers of tasks that are links in the messages of commits: a regular expression, \";;\" and the address, where $0 is the whole number and $1 the first group. For Jira: [A-Z]+-\\d+ ;; https://jira.example.com/browse/$0"
 
 push-window-after-commit = "Commit and Push shows the window Push Commits before it sends the commits. Off, they are sent at once"
 push-window-only-for-protected = "Commit and Push shows the window Push Commits only when the commits go to a protected branch"
@@ -22,6 +33,8 @@ trust = "Trust Project"
 # The log, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
 stashes = "Stashes…"
 abort = "Abort"
+# A branch that was rebased or reset from the log (G8, G9).
+history-undo = "Undo"
 
 # Why git did not do what it was asked (`failure::Reason`). The words of git are shown below the text.
 [failures]
@@ -179,8 +192,71 @@ branch-delete = "Delete Selected Branch"
 branches-expand-all = "Expand All Branches"
 branches-collapse-all = "Collapse All Branches"
 branches-toggle = "Show or Hide Branches"
+# The list Branches (G1, docs/decisions/0195).
+show-commit-window = "Commit…"
+checkout-revision = "Checkout Tag or Revision…"
+checkout-revision-named = "Checkout Tag or Revision by Name"
 rename-branch = "Rename Branch"
 branch-file-diff = "Show Diff of File with Branch"
+# A commit of the log (G8, docs/decisions/0197).
+log-checkout-revision = "Checkout Selected Revision"
+log-new-branch = "New Branch from Selected Commit…"
+log-new-tag = "New Tag on Selected Commit…"
+log-push-up-to-here = "Push All up to Selected Commit…"
+log-rebase-onto = "Rebase Current Branch onto Selected Commit…"
+create-tag = "Create Tag"
+push-up-to-confirmed = "Push up to Commit"
+rebase-onto-confirmed = "Rebase onto Commit"
+history-undo = "Undo Last Rebase or Reset"
+# G9.
+log-cherry-pick = "Cherry-Pick Selected Commit"
+log-revert = "Revert Selected Commit"
+log-reset-to-here = "Reset Current Branch to Selected Commit…"
+log-undo-commit = "Undo Last Commit"
+log-compare-versions = "Compare Selected Commits"
+log-compare-local = "Compare Selected Commit with Working Copy"
+versions-diff = "Show Diff of File in Two Commits"
+# A file of a commit (G14).
+log-file-compare-local = "Compare Commit File with Local"
+log-file-compare-before-local = "Compare Commit File Before with Local"
+log-file-open-revision = "Show File at Revision"
+log-file-get = "Get Commit File from Revision"
+get-file-confirmed = "Get Commit File from Revision, Confirmed"
+# The history of a file (G15).
+log-file-history = "Show History of Commit File up to Here"
+# Some files of a commit, and the files of a merge (G43).
+log-files-cherry-pick = "Cherry-Pick Selected Changes"
+log-files-revert = "Revert Selected Changes"
+log-changes-to-parents = "Show Changes to Parents"
+show-history = "Show History"
+history-all-branches = "Show Commits of All Branches"
+history-close = "Close Tab of Git Window"
+log-show-repository = "Show Repository at Selected Commit"
+# Commits made anew (G11, G12).
+log-edit-message = "Edit Commit Message…"
+log-squash = "Squash Selected Commits…"
+log-drop = "Drop Selected Commits"
+log-rebase-interactively = "Interactively Rebase from Selected Commit…"
+log-fixup = "Fixup of Selected Commit…"
+log-squash-into = "Squash into Selected Commit…"
+drop-confirmed = "Drop Commits, Confirmed"
+rewrite-start = "Start Rebasing"
+rewrite-reset = "Reset Rebase Plan"
+rewrite-show-commands = "View Git Commands of Rebase"
+rewrite-up = "Move Commit Up"
+rewrite-down = "Move Commit Down"
+rewrite-pick = "Pick Commit"
+rewrite-reword = "Reword Commit"
+rewrite-squash = "Squash Commit into Previous"
+rewrite-fixup = "Fixup Commit into Previous"
+rewrite-stop = "Stop to Edit Commit"
+rewrite-drop = "Drop Commit"
+history-all-files = "Show All Affected Files"
+reset-head = "Reset HEAD…"
+choose-reset = "Choose How to Reset"
+reset-to = "Reset to Commit"
+reset-hard = "Reset to Commit and Drop Changes"
+reset-hard-confirmed = "Reset to Commit and Drop Changes, Confirmed"
 # The bar of the filters of the log and the panel of its commit (UI-26, step 6b, docs/decisions/0151).
 log-focus-search = "Search Git Log by Text or Hash"
 log-toggle-regex = "Regex in Git Log Search"
@@ -205,6 +281,28 @@ copy-hosting-link = "Copy GitLab or GitHub Link"
 log-view-in-browser = "View Commit in Browser"
 log-copy-link = "Copy Link to Commit"
 log-date = "Filter Git Log by Date"
+# View Options of the log (G45).
+log-view-options = "View Options of Git Log…"
+log-show-author = "Author Column of Git Log"
+log-show-date = "Date Column of Git Log"
+log-show-hash = "Hash Column of Git Log"
+log-references-left = "References on the Left in Git Log"
+log-highlight-mine = "Highlight My Commits in Git Log"
+log-highlight-current = "Highlight Current Branch in Git Log"
+log-show-details = "Details of the Commit in Git Log"
+log-show-diff-preview = "Diff Preview in Git Log"
+log-group-directories = "Group Commit Files by Directory"
+log-first-parent = "First Parent in Git Log"
+log-no-merges = "No Merges in Git Log"
+# Several values of a filter, and Go to Hash/Branch/Tag (G44).
+log-select-branches = "Select Branches of Git Log…"
+log-select-users = "Select Users of Git Log…"
+log-select-paths = "Select Paths of Git Log…"
+log-branches-typed = "Filter Git Log by Branches"
+log-authors-typed = "Filter Git Log by Users"
+log-paths-typed = "Filter Git Log by Several Paths"
+log-go-to = "Go to Hash/Branch/Tag…"
+log-go-to-revision = "Go to Commit in Git Log"
 log-path = "Filter Git Log by Path"
 log-text = "Filter Git Log by Text or Hash"
 log-date-range = "Filter Git Log by Days"
@@ -219,8 +317,14 @@ fetch = "Fetch"
 pull = "Update Project"
 push = "Push…"
 current = "%{branch} (current)"
+recent = "Recent"
 local = "Local"
 remote = "Remote"
+tags = "Tags"
+commit = "Commit…"
+checkout-revision = "Checkout Tag or Revision…"
+revision-title = "Checkout Tag or Revision"
+revision-placeholder = "A tag, a branch or the hash of a commit"
 checkout = "Checkout"
 new-from = "New Branch from %{branch}…"
 merge = "Merge %{branch} into %{current}"
@@ -235,6 +339,8 @@ conflicts = "Conflicts"
 empty = "Type a name for the branch"
 invalid = "Git does not take %{name} as the name of a branch: no spaces, no ~ ^ : ? * [ \\, no .. and no / at the ends"
 taken = "There is a branch %{name} already"
+no-revision-typed = "Type a tag, a branch or the hash of a commit"
+no-revision = "Git finds no tag, branch or commit %{name}"
 
 # The status item of the branch.
 [status]
@@ -295,6 +401,16 @@ update-branch = "Updating %{branch}…"
 push-branch = "Pushing %{branch}…"
 force-push = "Looking what a Force Push of %{branch} replaces…"
 rename = "Renaming %{branch}…"
+# A commit of the log (G8).
+tag = "Making the tag %{tag}…"
+go-back = "Taking %{branch} back…"
+cherry-pick = "Cherry-picking…"
+revert = "Reverting…"
+reset = "Resetting to %{commit}…"
+undo-commit = "Undoing the commit %{commit}…"
+get-file = "Getting %{name}…"
+take-changes = "Applying the changes…"
+revert-changes = "Reverting the changes…"
 
 # What came of an operation.
 # The pages on GitLab and GitHub (G31, docs/decisions/0199).
@@ -348,6 +464,9 @@ not-pushed = "There is no page yet: the commit %{commit} is not on %{remote}. Pu
 copied-not-pushed = "The link is copied, but it leads nowhere yet: the commit %{commit} is not on %{remote}. Push it, and the page is there"
 
 [outcomes]
+# The links of the log (G13).
+wrong-issue-link = "This is not a link to tasks: %{pattern}. It is a regular expression, \";;\" and an address of the web"
+link-not-opened = "The link was not opened: %{reason}"
 pushed = "Pushed %{branch} to %{upstream}. Commits pushed: %{count}"
 pushed-new = "Pushed %{branch} to the new branch %{upstream}, which is its upstream from now on"
 pushed-created = "Pushed %{branch} to the new branch %{upstream}"
@@ -401,7 +520,63 @@ same-as-current = "It is the current branch: choose another one"
 renamed = "Renamed the branch %{branch} to %{name}"
 branch-updated = "Updated %{branch} from %{upstream}. Commits: %{count}"
 branch-up-to-date = "%{branch} is up to date with %{upstream}"
-no-differences = "The branch and the working tree have no differences"
+no-differences = "Nothing differs from the working tree"
+# Compare Versions of the log (G10).
+compare-two = "Select two commits to compare them"
+versions-are-same = "The files of the two commits are the same"
+# A file of a commit (G14).
+got-file = "%{path} is as it was in %{commit}"
+file-outside = "%{path} is outside of the project"
+# Some files of a commit (G43).
+changes-taken = "The changes of %{commit} are in the working tree. Files: %{count}"
+changes-reverted = "The changes of %{commit} are taken back in the working tree. Files: %{count}"
+no-changes-to-apply = "%{commit} changed nothing in these files"
+changes-do-not-apply = "The changes of %{commit} do not fit the files as they are now, so nothing was changed: %{reason}"
+changes-of-one-commit = "Select one commit to take or to revert the changes of its files"
+# Commits made anew (G11, G12).
+message-edited = "The commits of %{current} have the new message"
+commits-dropped = "Dropped from %{current}. Commits: %{count}"
+rebased-interactively = "The commits of %{current} are made anew. Dropped: %{count}"
+rebase-stopped = "The rebase waits: change the commit, then Continue in the window Commit, or Abort"
+nothing-to-rewrite = "The commits stay as they are"
+rewrite-while-waiting = "Not while a merge, a rebase, a cherry-pick or a revert waits: finish it or abort it first"
+rewrite-a-merge = "The merge %{commit} is among the commits: they are not made anew"
+squash-several = "Select several commits to make one of them"
+# Show History (G15).
+no-file-for-history = "Open a file to see its history"
+no-history = "%{path} is not in the last commit: it has no history yet"
+# A commit of the log (G8, docs/decisions/0197).
+no-commit-selected = "Select a commit in the log of the window Git first"
+checked-out-revision = "HEAD is on the commit %{commit} and on no branch. New Branch… keeps what you commit from here"
+tagged = "Made the tag %{tag} at the commit %{commit}"
+pushed-up-to = "Pushed %{branch} up to %{commit} to %{upstream}. Commits pushed: %{count}"
+pushed-up-to-new = "Pushed %{branch} up to %{commit} to the new branch %{upstream}"
+pushed-up-to-already = "Nothing to push: %{upstream} has %{commit} already"
+push-up-to-configured = "Your configuration of Git says where a push to %{remote} goes, so a part of the branch is not pushed from here. Push it in a terminal: git push %{remote} %{commit}:refs/heads/<branch>"
+not-on-the-branch = "%{commit} is not a commit of the current branch %{branch}, so nothing up to it can be pushed"
+no-branch-to-push = "HEAD is not on a branch, so there is nothing to push. Create a branch first"
+rebased-onto-commit = "Rebased %{current} onto %{commit}"
+rebase-onto-nothing = "%{current} has the commit %{commit} already: there is nothing to rebase"
+branch-moved = "%{branch} has changed since, so nothing is done"
+went-back = "%{branch} is on %{commit} again, as before"
+nothing-to-go-back = "There is nothing to undo: no branch was rebased or reset from the log since the project was opened"
+# G9.
+cherry-picked = "Cherry-picked to %{current}: %{commits}"
+cherry-picked-partly = "Cherry-picked to %{current}: %{commits}. Skipped, because they change nothing there: %{skipped}"
+cherry-pick-nothing = "Nothing is picked: %{current} has the changes of %{commits} already"
+cherry-pick-already = "%{current} has the commit %{commit} already"
+reverted = "Reverted on %{current}: %{commits}"
+reverted-partly = "Reverted on %{current}: %{commits}. Skipped, because nothing of them is left there: %{skipped}"
+revert-nothing = "Nothing is reverted: nothing of the changes of %{commits} is left on %{current}"
+revert-elsewhere = "%{current} does not have the commit %{commit}, so there is nothing to revert"
+pick-of-a-merge = "%{commit} is a merge: choose the commits that it brought instead"
+reset-done = "%{current} is on %{commit} now (%{mode}). Commits that left it: %{count}"
+reset-in-place = "%{current} stays on %{commit}, its files and its index are reset (%{mode})"
+commit-undone = "The commit %{commit} is undone: its changes and its message are in the window Commit"
+undo-not-last = "%{commit} is not the last commit of %{current}, and only the last one is undone"
+undo-pushed = "%{commit} is on a server already. Revert Commit takes its changes back with a new commit"
+undo-of-a-merge = "%{commit} is a merge, which is not undone from here. Reset Current Branch to Here on the commit before it takes it off"
+undo-first = "%{commit} is the first commit of the repository: there is nothing to go back to"
 
 # Why an operation did not work: the words of git are below the text.
 [failed]
@@ -415,8 +590,10 @@ conflict-merge = "The merge stopped with conflicts in %{files}. Resolve them, th
 conflict-rebase = "The rebase stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
 local-changes = "Your local changes would be overwritten: %{files}. Commit or stash them first"
 untracked-files = "Untracked files would be overwritten or removed: %{files}. Move or remove them first"
+conflict-cherry-pick = "The cherry-pick stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
+conflict-revert = "The revert stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
 unmerged = "There are unresolved conflicts. Resolve them, and finish the merge or the rebase in a terminal first"
-unstaged-changes = "There are uncommitted changes: a rebase needs them committed or stashed first"
+unstaged-changes = "There are uncommitted changes: git needs them committed or stashed first"
 not-fully-merged = "The branch %{branch} is not deleted: it is not fully merged, and its commits would be lost. Merge it first, or delete it in a terminal with git branch -D %{branch}"
 branch-in-worktree = "The branch %{branch} is checked out in %{worktree}"
 already-exists = "It exists already\n%{git}"
@@ -445,6 +622,10 @@ no-such-file = "There is no other file with this path"
 [diff]
 title = "%{name}: %{old} vs %{new}"
 title-of-files = "%{old} vs %{new}"
+# One version of a file (G14).
+title-of-one = "%{name} (%{revision})"
+binary-file = "A binary file: its contents are not shown."
+no-such-file = "There is no such file in this commit."
 title-of-pasted = "Blank Diff"
 title-of-three = "%{left} vs %{middle} vs %{right}"
 loading = "Comparing…"
@@ -642,6 +823,12 @@ git = "Git"
 [console]
 # The tabs of the content of the window Git (UI-25).
 tab-log = "Log"
+# The history of a file (G15).
+tab-history = "History: %{name}"
+# The files of the project at a commit (G43).
+tab-repository = "Files at %{commit}"
+# The plan of commits made anew (G11, G12).
+tab-rewrite = "Rebasing Commits"
 tab-console = "Console"
 exit-code = "Exit code %{code}"
 signal = "Ended by a signal"
@@ -658,6 +845,21 @@ branch-placeholder = "Filter branches"
 author-title = "Show the Commits of an Author"
 author-placeholder = "Filter authors"
 all-branches = "All Branches"
+# Several values of a filter (G44).
+head = "HEAD (the current branch)"
+head-chosen = "HEAD (the current branch) (shown)"
+select-branches = "Select…"
+select-users = "Select…"
+select-paths = "Select…"
+branches-prompt-title = "Branches of the Log"
+branches-prompt-placeholder = "main, -topic without its commits, a..b"
+branch-unknown = "Git does not know a branch, a tag or a commit %{name}"
+users-prompt-title = "Authors of the Log"
+users-prompt-placeholder = "Names with commas between them, or me"
+author-unknown = "Nobody whose name has %{name} made a commit here"
+author-ambiguous = "%{name} is in several names, such as %{one} and %{other}: type more of it"
+paths-prompt-title = "Paths of the Log"
+paths-prompt-placeholder = "Folders and files from the root of the repository, with commas between them"
 all-authors = "All Authors"
 chosen = "%{name} (shown)"
 # The author of the configuration of git (UI-26).
@@ -713,7 +915,7 @@ drop-button = "Drop"
 stop-title = "Stop the Git operation?"
 stop = "The files it changed so far stay as they are, half-changed."
 stop-button = "Stop"
-abort-title = "Abort the %{operation}?"
+abort-title = "Abort the operation that waits?"
 abort = "The resolved conflicts and the changes since the %{operation} stopped are lost."
 abort-button = "Abort"
 
@@ -791,7 +993,21 @@ commit-failed = "The commit could not be read: %{reason}"
 author = "%{author} <%{email}>, %{date}"
 committer = "Committed by %{committer}"
 merge = "A merge of %{count} parents: the files are against the first one"
+# What the files of a merge are (G43).
+merge-own = "A merge of %{count} parents: the files are the ones that no parent has so"
+merge-without-changes = "A merge of %{count} parents: every file is as one of them has it"
+merge-to-parents = "A merge of %{count} parents: the files are against each of them"
+changes-to = "Changes to %{commit} %{subject}"
+# Several selected commits (G10).
+more-selected = "The last %{shown} of %{count} selected commits are here"
 copy-id = "Copy"
+# The branches and the tags that have the commit (G13).
+in-no-branch = "In no branch"
+in-branch = "In the branch %{names}"
+in-branches = "In %{count} branches: %{names}"
+in-tag = "In the tag %{names}"
+in-tags = "In %{count} tags: %{names}"
+show-all = "Show all"
 files-one = "1 file"
 files-many = "%{count} files"
 renamed-from = "from %{path}"
@@ -812,16 +1028,175 @@ clear = "Clear"
 # What changes the width of the panel of the commit (docs/decisions/0167).
 panel-edge = "Width of the panel of the commit"
 
+# View Options (G45): what is there in the log, and what is not.
+[log.look]
+title = "View Options"
+placeholder = "Filter options"
+shown = "Shown"
+hidden = "Hidden"
+author = "Author"
+date = "Date"
+hash = "Hash"
+references-left = "References on the Left"
+mine = "Highlight My Commits"
+current = "Highlight Current Branch"
+details = "Details"
+diff-preview = "Diff Preview"
+directories = "Group Files by Directory"
+first-parent = "First Parent Only"
+no-merges = "No Merges"
+
+# Go to Hash/Branch/Tag (G44).
+[log.go-to]
+title = "Go to Hash/Branch/Tag"
+placeholder = "A hash or its start, a branch, a tag, HEAD~1"
+unknown = "Git does not know a commit %{name}"
+
 # The bar of the panel of the commit and the menu of a file (UI-26), in the words of the reference.
 [log.panel]
 show-diff = "Show Diff"
 expand-all = "Expand All"
 collapse-all = "Collapse All"
 
+# What the signature of a commit is worth (G13).
+[log.signature]
+signed = "%{words}: %{signer}"
+good = "The signature is good"
+unknown-key = "The signature is good, but nobody said to trust its key"
+expired = "The signature is good, but it or its key has expired"
+revoked = "The signature is good, but its key was revoked"
+bad = "The signature is bad: the commit is not the one that was signed"
+unchecked = "Signed, but the signature cannot be checked here"
+untrusted = "Signed; signatures are not checked in a project that is not trusted"
+
 [log.menu]
 show-diff = "Show Diff"
+compare-with-local = "Compare with Local"
+compare-before-with-local = "Compare Before with Local"
 jump-to-source = "Jump to Source"
+open-revision = "Open Repository Version"
+revert-files = "Revert Selected Changes"
+cherry-pick-files = "Cherry-Pick Selected Changes"
+get = "Get from Revision"
+history = "History Up to Here"
 copy-path = "Copy Path"
+
+# The menu of a commit of the log (G8, docs/decisions/0197), and what is asked before its actions.
+[history.menu]
+checkout = "Checkout"
+checkout-branch = "%{branch}"
+checkout-revision = "Checkout Revision '%{commit}'"
+show-repository = "Show Repository at Revision"
+revision = "Revision '%{commit}'"
+rebase-onto = "Rebase '%{current}' onto Selected Commit…"
+push-up-to = "Push All up to Here…"
+cherry-pick = "Cherry-Pick"
+reset-to-here = "Reset Current Branch to Here…"
+revert = "Revert Commit"
+undo-commit = "Undo Commit"
+compare-local = "Compare with Local"
+# Of several selected commits (G10).
+copy-revisions = "Copy Revision Numbers"
+compare-versions = "Compare Versions"
+revert-several = "Revert Commits"
+# Commits made anew (G11, G12).
+edit-message = "Edit Commit Message…"
+fixup = "Fixup…"
+squash-into = "Squash Into…"
+squash = "Squash Commits…"
+drop = "Drop Commit"
+drop-several = "Drop Commits"
+rebase-interactively = "Interactively Rebase from Here…"
+new-branch = "New Branch…"
+new-tag = "New Tag…"
+branch = "Branch '%{branch}'"
+tag = "Tag '%{branch}'"
+branches = "Branches"
+tags = "Tags"
+name = "%{branch}"
+
+# Drop Commits (G11).
+[history.drop]
+title = "Drop Commits"
+question = "Commits that leave %{current}, with what they changed: %{count} (%{commits}). The commits after them are made anew. Of all these a server has: %{pushed}; whoever took them has to join the new ones."
+button = "Drop"
+
+# The plan of commits made anew (G11, G12).
+[history.rewrite]
+message = "The message of %{commit}"
+squash = "The message of the commit that several become"
+list = "What becomes of the commits from %{commit} on, the oldest first. Commits: %{count}"
+pushed = "Some of these commits are on a server already: %{count}. They are made anew, so the branch is pushed with force after this, and whoever took them has to join the new ones."
+commits = "Commits of the rebase"
+pick = "Pick"
+reword = "Reword"
+squash-act = "Squash"
+fixup = "Fixup"
+stop = "Stop to Edit"
+drop = "Drop"
+up = "Move Up"
+down = "Move Down"
+reset = "Reset"
+show-commands = "View Git Commands"
+start = "Start Rebasing"
+save = "Save"
+cancel = "Cancel"
+no-message = "Type a message"
+
+[history.compare]
+title = "Differences of Two Commits"
+
+# The tab of the history of a file (G15).
+[history.file]
+bar = "History of the file"
+of-the-branch = "Commits of the current branch"
+of-all-branches = "Commits of all branches"
+up-to = "Commits up to %{commit}"
+empty = "No commit has changed this file"
+
+# The tab of the files at a commit (G43).
+[history.repository]
+bar = "Files of the project at a commit"
+at = "The files of the project as they were at %{commit}"
+
+# Get from Revision of a file with changes (G14).
+[history.get-file]
+title = "Get from Revision"
+question = "%{path} becomes as it was in %{commit}. It has changes that git does not have: they are thrown away."
+button = "Get"
+
+[history.tag]
+title = "New Tag"
+placeholder = "The name of the new tag"
+empty = "Type a name for the tag"
+invalid = "Git does not take %{name} as the name of a tag: no spaces, no ~ ^ : ? * [ \\, no .. and no / at the ends"
+taken = "There is a tag %{name} already"
+
+[history.reset]
+title = "Reset"
+placeholder = "What becomes of the changes of the commits that leave the branch"
+soft = "Soft: the files stay, the changes are staged for the next commit"
+mixed = "Mixed: the files stay, nothing is staged"
+hard = "Hard: the files become as in the commit, your changes are thrown away"
+keep = "Keep: the files become as in the commit, your changes stay; nothing is done if they clash"
+head-title = "Reset HEAD"
+head-placeholder = "A commit, a branch, a tag or HEAD~1"
+unknown = "Git does not know a commit %{name}"
+hard-title = "Reset and Throw Changes Away"
+hard-question = "The files of %{current} become as in %{commit}. Files with changes that no commit has, lost for good: %{files}. Commits that leave the branch: %{count}."
+hard-button = "Reset"
+
+[history.push-up-to]
+title = "Push All up to Here"
+question = "%{branch} goes to %{upstream} up to the commit %{commit}. Commits to push: %{count}. Commits after it, which stay here: %{later}."
+question-new = "%{branch} goes to the new branch %{upstream} up to the commit %{commit}. Commits after it, which stay here: %{later}."
+button = "Push"
+
+[history.rebase-onto]
+title = "Rebase onto Selected Commit"
+question = "Commits of %{current} that are made anew on top of %{commit}, with other hashes: %{count}. None of them is on the server."
+question-pushed = "Commits of %{current} that are made anew on top of %{commit}, with other hashes: %{count}. On the server already: %{pushed}. The branch goes there after that only with a forced push, which rewrites it for everybody."
+button = "Rebase"
 
 # What a reader of the screen hears of a changed file.
 [log.change]

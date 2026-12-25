@@ -113,7 +113,14 @@ fn rs3_ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     ];
     assert_eq!(settings(&rt).shown(), terminal);
     page(&mut rt, "Git");
-    assert_eq!(settings(&rt).shown(), ["git.path"]);
+    let of_git = [
+        "git.path",
+        "git.cherry-pick-suffix",
+        "git.cherry-pick-empty",
+        "git.issue-links",
+        "git.log-branch-click",
+    ];
+    assert_eq!(settings(&rt).shown(), of_git);
     for (query, found) in [
         (
             "shell of a new tab",

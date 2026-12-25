@@ -155,6 +155,25 @@ fn u25_the_keys_of_the_window_of_a_tool_window() {
     assert_eq!(windows(&rt), [own], "it stays open");
 }
 
+/// U40, U25: the program is in front while the window of a tool window is, and is not when that one loses the focus, though
+/// the window of the project got no frame meanwhile.
+#[test]
+fn u40_a_window_of_a_tool_window_counts_as_the_program() {
+    let project = with_t();
+    let mut rt = opened(&project);
+    let own = floating(&mut rt);
+    let is_in_front = |rt: &Runtime<State>| {
+        let project = rt.state.project.as_ref().expect("the project");
+        project.signals.is_in_front()
+    };
+    assert_eq!(rt.focused_window_key(), Some(own.as_str()));
+    assert!(is_in_front(&rt));
+    rt.with_window(&own, |own| own.window_focus(false));
+    assert!(!is_in_front(&rt), "the person went to another program");
+    rt.window_focus(true);
+    assert!(is_in_front(&rt));
+}
+
 /// U25, REL-3: a window that opens with the project does not take the focus from it.
 #[test]
 fn u25_a_window_that_was_open_does_not_take_the_focus() {

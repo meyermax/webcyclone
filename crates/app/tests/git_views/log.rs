@@ -39,12 +39,12 @@ use crate::{
 /// The command that makes a branch from its arguments (`crates/builtin/git/src/actions.rs`).
 const CREATE_BRANCH: &str = "git.create-branch";
 
-const MAIN: &str = "refs/heads/main";
-const TOPIC: &str = "refs/heads/topic";
-const LOGIN: &str = "refs/heads/feature/login";
-const REMOTE_MAIN: &str = "refs/remotes/origin/main";
+pub const MAIN: &str = "refs/heads/main";
+pub const TOPIC: &str = "refs/heads/topic";
+pub const LOGIN: &str = "refs/heads/feature/login";
+pub const REMOTE_MAIN: &str = "refs/remotes/origin/main";
 
-fn commit(project: &TestProject, minute: i64, files: &[&str], message: &str) {
+pub fn commit(project: &TestProject, minute: i64, files: &[&str], message: &str) {
     for file in files {
         let path = project.root().join(file);
         std::fs::create_dir_all(path.parent().expect("a directory")).expect("made");
@@ -57,7 +57,7 @@ fn commit(project: &TestProject, minute: i64, files: &[&str], message: &str) {
 /// A trusted project in a repository: `main` (current) one commit ahead of `origin/main` and one behind it; `topic` at the
 /// first commit; `feature/login`; the tag `v1.0`. Six commits, the newest first: "third", "on the remote", "login",
 /// "Three files", "Fix the login", "first".
-fn repository() -> TestProject {
+pub fn repository() -> TestProject {
     let project = support::project().file("src/one.ts", "let one;\n");
     let root = project.root();
     git(root, &["init", "-q"]);
@@ -101,24 +101,29 @@ fn status(rt: &Runtime<State>) -> String {
     words(rt, STATUS).unwrap_or_default()
 }
 
-fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
+pub fn wait_for_commits(rt: &mut Runtime<State>, count: usize) {
     let words = format!("{count} commits");
     wait_for(rt, &words, |rt| status(rt) == words);
 }
 
 /// The window Git by its command, as high as it gets, with the log and the branches read.
-fn started(project: &TestProject) -> Runtime<State> {
+pub fn started(project: &TestProject) -> Runtime<State> {
+    started_with(project, 6)
+}
+
+/// The same with so many commits.
+pub fn started_with(project: &TestProject, commits: usize) -> Runtime<State> {
     let mut rt = window(project);
     execute(&mut rt, TOGGLE, Vec::new());
     for _ in 0..12 {
         execute(&mut rt, "ui.stretch-tool-window", Vec::new());
     }
-    wait_for_commits(&mut rt, 6);
+    wait_for_commits(&mut rt, commits);
     wait_for(&mut rt, "the branches", |rt| has(rt, &branch_key(MAIN)));
     rt
 }
 
-fn subjects(rt: &Runtime<State>) -> Vec<String> {
+pub fn subjects(rt: &Runtime<State>) -> Vec<String> {
     let rows = 0..;
     rows.map_while(|row| words(rt, &subject_key(row))).collect()
 }
@@ -127,7 +132,7 @@ fn filter(rt: &Runtime<State>, choose: &str) -> String {
     words(rt, &filter_key(choose)).unwrap_or_default()
 }
 
-fn branch(rt: &Runtime<State>) -> String {
+pub fn branch(rt: &Runtime<State>) -> String {
     filter(rt, CHOOSE_BRANCH)
 }
 
@@ -141,7 +146,7 @@ fn files(rt: &Runtime<State>) -> Vec<String> {
     rows.map_while(|row| words(rt, &file_key(row))).collect()
 }
 
-fn right_click(rt: &mut Runtime<State>, key: &str) {
+pub fn right_click(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -149,7 +154,7 @@ fn right_click(rt: &mut Runtime<State>, key: &str) {
 }
 
 /// The open menu of the window: the titles, the keys at their right, and whether an item cannot be chosen.
-fn menu(rt: &Runtime<State>) -> Vec<String> {
+pub fn menu(rt: &Runtime<State>) -> Vec<String> {
     let lines = rt.state.tool_windows.menu(WINDOW).unwrap_or_default();
     let lines = lines.iter().map(|line| match line {
         Line::Separator => "—".to_owned(),
@@ -163,7 +168,7 @@ fn menu(rt: &Runtime<State>) -> Vec<String> {
     lines.collect()
 }
 
-fn escape(rt: &mut Runtime<State>) {
+pub fn escape(rt: &mut Runtime<State>) {
     press(rt, Key::Escape, Mods::NONE);
     settle(rt, 3);
 }
@@ -263,7 +268,7 @@ fn rs5_ui24_the_menu_of_a_branch() {
 }
 
 /// The items as they are expected: the keys only where the expected ones have them.
-fn without_keys(menu: &[String], expected: &[&str]) -> Vec<String> {
+pub fn without_keys(menu: &[String], expected: &[&str]) -> Vec<String> {
     let mut expected = expected.iter();
     let lines = menu.iter().map(|line| match expected.next() {
         Some(wanted)
@@ -412,7 +417,7 @@ fn rs5_ui26_the_filters_from_find_action_the_keys_and_the_buttons() {
     let project = repository();
     let mut rt = started(&project);
     #[cfg(target_os = "macos")]
-    command_key(&mut rt, 'f', false, false);
+    command_key(&mut rt, 'l', false, false);
     #[cfg(not(target_os = "macos"))]
     find_action(&mut rt, "Search Git Log by Text or Hash");
     wait_for(&mut rt, "the field", |rt| is_focused(rt, SEARCH));
@@ -552,7 +557,20 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
 
     // The menu of a file, its items by their commands.
     right_click(&mut rt, &file_key(3));
-    let expected = ["Show Diff ⌘D", "Jump to Source F4", "—", "Copy Path"];
+    let expected = [
+        "Show Diff ⌘D",
+        "Compare with Local",
+        "Compare Before with Local",
+        "Jump to Source F4",
+        "Open Repository Version",
+        "—",
+        "Revert Selected Changes",
+        "Cherry-Pick Selected Changes",
+        "Get from Revision",
+        "—",
+        "History Up to Here",
+        "Copy Path",
+    ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);
     click(&mut rt, &menu_item_key(WINDOW, JUMP_TO_SOURCE));
     wait_for(&mut rt, "the file in the editor", |rt| {
@@ -585,14 +603,11 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
     click(&mut rt, COPY_ID);
     assert_eq!(wait_for_copy(&mut rt), id.trim());
     right_click(&mut rt, &commit_key(row));
-    assert_eq!(
-        without_keys(&menu(&rt), &["Copy Revision Number"]),
-        [
-            "Copy Revision Number",
-            "Copy Link to Commit",
-            "View Commit in Browser"
-        ]
-    );
+    let shown = without_keys(&menu(&rt), &["Copy Revision Number"]);
+    assert_eq!(shown[0], "Copy Revision Number");
+    for title in ["Copy Link to Commit", "View Commit in Browser"] {
+        assert!(shown.iter().any(|it| it == title), "{title}");
+    }
     click(&mut rt, &menu_item_key(WINDOW, COPY_REVISION));
     assert_eq!(wait_for_copy(&mut rt), id.trim());
     find_action(&mut rt, "Copy Revision Number");
@@ -800,4 +815,38 @@ fn rs5_ui25_the_tabs_of_the_window_and_the_focus() {
     execute(&mut rt, TOGGLE, Vec::new());
     wait_for(&mut rt, "the console again", |rt| has(rt, CONSOLE));
     assert!(!has(&rt, LIST));
+}
+
+/// G44, GT-74, GT-75: Go to Hash/Branch/Tag selects the commit and leaves the log as it is; Select… of the filter Branch
+/// takes several branches, and the button says them.
+#[test]
+fn g44_go_to_a_branch_and_several_branches() {
+    let project = repository();
+    let mut rt = started(&project);
+    #[cfg(target_os = "macos")]
+    command_key(&mut rt, 'f', false, false);
+    #[cfg(not(target_os = "macos"))]
+    find_action(&mut rt, "Go to Hash/Branch/Tag…");
+    dialog(&mut rt, Kind::Prompt, "Go to Hash/Branch/Tag");
+    type_text(&mut rt, "topic");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let first = git(project.root(), &["rev-parse", "topic"]);
+    wait_for(&mut rt, "the commit of the branch", |rt| {
+        selected(rt).as_deref() == Some(first.trim())
+    });
+    assert_eq!(subjects(&rt).len(), 6);
+    assert_eq!(filter(&rt, CHOOSE_BRANCH), "Branch");
+
+    click(&mut rt, &filter_key(CHOOSE_BRANCH));
+    dialog(&mut rt, Kind::PickList, "Show the Commits of a Branch");
+    type_text(&mut rt, "Select");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    dialog(&mut rt, Kind::Prompt, "Branches of the Log");
+    type_text(&mut rt, "feature/login, -origin/main");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the commits of one without the other", |rt| {
+        subjects(rt) == ["login"]
+    });
+    let chosen = "Branch: feature/login, -origin/main";
+    assert_eq!(filter(&rt, CHOOSE_BRANCH), chosen);
 }

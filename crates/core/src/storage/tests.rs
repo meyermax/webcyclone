@@ -299,6 +299,8 @@ fn pl13_a_failed_write_keeps_the_old_file_and_the_changes() {
     assert_eq!(lock(&f.told)[0].code, "storage.unwritable");
 
     drop(refused);
+    // A write that began while the disk refused may still be under way, and this call would hear of it.
+    let _ = block_on(a.flush(Which::Global));
     block_on(a.flush(Which::Global)).unwrap();
     let text = fs::read_to_string(f.global_file("acme.a")).unwrap();
     assert!(text.contains("second") && text.contains("third"), "{text}");

@@ -563,3 +563,57 @@ fn ui10_the_operation_of_a_plugin_ends_when_the_plugin_goes() {
     assert_eq!(project.titles(), Vec::<String>::new());
     assert_eq!(project.operations.running(), 0);
 }
+
+/// U40: who hears of the ends is told once of each operation, with how long it went on from its beginning and whether it
+/// failed; not of one a person stopped, and not after it is gone.
+#[test]
+fn u40_the_end_of_an_operation_is_heard_with_how_long_it_lasted() {
+    let (runtime, operations) = store();
+    let heard: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let into = heard.clone();
+    let hears: Arc<HearsEnds> = Arc::new(move |ended: &EndedOperation| {
+        let ShownText::Core(CoreText::Data(title)) = ended.shown("en").title else {
+            panic!("a title of the test");
+        };
+        let place = ended.project.as_deref().map(Path::display);
+        let place = place.map(|place| place.to_string()).unwrap_or_default();
+        let lasted = ended.lasted.as_millis();
+        let line = format!("{title} {place} {lasted} {}", ended.has_failed);
+        crate::lock(&into).push(line);
+    });
+    operations.hear_ends(&hears);
+    let taken = || std::mem::take(&mut *crate::lock(&heard));
+
+    let of_project = operations.of_project(Path::new("/p"));
+    let (short, long) = (
+        operations.begin(titled("short")),
+        of_project.begin(titled("long")),
+    );
+    runtime.advance(100 * MS);
+    drop(short);
+    assert_eq!(
+        taken(),
+        ["short  100 false"],
+        "one that was never shown too"
+    );
+    runtime.advance(700 * MS);
+    drop(long);
+    assert_eq!(taken(), ["long /p 800 false"]);
+    runtime.advance(SHOWN_AT_LEAST * 2);
+    assert!(taken().is_empty(), "once");
+
+    let failing = operations.begin(titled("failing"));
+    runtime.advance(200 * MS);
+    failing.fail();
+    assert_eq!(taken(), ["failing  200 true"]);
+
+    let stopped = operations.begin(titled("stopped"));
+    stopped.set_stop(Some(Arc::new(|| {})));
+    assert!(operations.stop(stopped.id()));
+    drop(stopped);
+    assert!(taken().is_empty(), "the person knows of it");
+
+    drop(hears);
+    drop(operations.begin(titled("later")));
+    assert!(taken().is_empty());
+}

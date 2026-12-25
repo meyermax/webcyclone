@@ -203,7 +203,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "ui.navigation-bar",
                 ],
             ),
-            ("notifications", &["ui.quiet-notifications"]),
+            (
+                "notifications",
+                &["ui.system-notifications", "ui.quiet-notifications"],
+            ),
             // The trees of the tool windows, and the one of the project (U7).
             ("tree-views", &["editor.tree-guides", "editor.tree-compact"]),
             (
@@ -565,7 +568,19 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
-    ("git", &[("", &["git.path"])]),
+    (
+        "git",
+        &[(
+            "",
+            &[
+                "git.path",
+                "git.cherry-pick-suffix",
+                "git.cherry-pick-empty",
+                "git.issue-links",
+                "git.log-branch-click",
+            ],
+        )],
+    ),
     (
         "directories",
         &[(

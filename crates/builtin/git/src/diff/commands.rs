@@ -94,10 +94,10 @@ const NO_FILE: &str = "git.no-file-to-diff";
 /// docs/decisions/0050, docs/decisions/0061).
 const NO_REPOSITORY: &str = "git.no-repository-diff";
 
-/// The condition of the commands of a tab of a difference.
-const IN_A_DIFF: &str = "view == git.diff";
+/// The condition of the commands of a tab of a difference, and of the one beside the history of a file (G15).
+const IN_A_DIFF: &str = "view == git.diff || tool-window == git.log && tool-window-tab == history";
 /// Of two sides or of three (`three.rs`).
-const IN_ANY_DIFF: &str = "view == git.diff || view == git.three-sides";
+const IN_ANY_DIFF: &str = "view == git.diff || tool-window == git.log && tool-window-tab == history || view == git.three-sides";
 /// With a file before the one shown, or after it.
 const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";

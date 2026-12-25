@@ -7,27 +7,39 @@
 //!   commit: nothing flickers, the selection and the scroll stay.
 //! - **The repository changed.** The references are compared first: when the log starts where it did, only the labels are
 //!   taken and nothing is read.
+//! - **Several commits** (G10, docs/decisions/0197): one of them leads, the others are selected with it. The panel has the
+//!   files of all of them as one list; the details that were read for the selection are not read again when it grows.
 //! - **Show Commit** (an annotation, a hash of a text) selects a commit once it is read; when the filter leaves it out,
 //!   the filters go.
 
-use std::{collections::HashSet, rc::Rc, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    rc::Rc,
+    sync::Arc,
+};
 
 use webcyclone_plugin_api::BoxFuture;
 
 use super::{
     super::{alarm::Alarm, rows::Place},
     COMMIT_ROW, FILE_ROW,
-    tree::{TreeRow, tree_of, visible_rows},
+    about::About,
+    tree::{TreeRow, flat_of, tree_of, trees_of, visible_rows},
 };
 use crate::log::{
-    ChangeKind, ChangedFile, Commit, Details, Fed, Filter, Label, LogSource, News, ObjectId, Part,
-    Reading, References, Zone, graph::Graph,
+    ChangeKind, ChangedFile, Combined, Commit, Details, Fed, Filter, Label, LogSource, News,
+    ObjectId, Part, Reading, References, Zone, graph::Graph, look::Part as LookPart,
+    select::leaves_out, several::combined,
 };
 
 /// How many parts are taken in a frame: the rest rings again, so a long log does not hold the window.
 const PARTS: usize = 4;
+/// The key of the store of the plugin: there when the files of a merge are against each of its parents.
+const TO_PARENTS_KEY: &str = "log.changes-to-parents";
 /// How many signs of an id the words about a commit that is not there have.
 const SHORT_ID: usize = 8;
+/// How many of the selected commits the panel shows at most, the newest ones: each is read and compared with its parent.
+const SHOWN: usize = 50;
 
 /// What the list shows.
 #[derive(Default)]
@@ -45,6 +57,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+    pub(super) fn is_head(&self, id: &ObjectId) -> bool {
+        self.refs.head.as_ref() == Some(id)
+    }
+
     fn new(filter: Filter) -> Self {
         Self {
             filter,
@@ -98,28 +114,68 @@ pub(super) enum Status {
     Searching(usize),
 }
 
-/// The panel of the selected commit.
+/// The panel of the selected commits.
 pub(super) enum Panel {
     Empty,
-    Loading(ObjectId),
+    Loading(Vec<ObjectId>),
     Loaded(Box<Shown>),
     Failed(String),
 }
 
-/// The details of a commit and the tree of its files as rows.
+/// The details of the selected commits and the tree of their files as rows.
 pub(super) struct Shown {
-    pub(super) details: Details,
+    /// The newest first.
+    pub(super) commits: Vec<Details>,
+    pub(super) files: Vec<Combined>,
     pub(super) tree: Vec<TreeRow>,
     /// The rows in sight, by their index in `tree`: what is in a folder that is closed is not.
     pub(super) visible: Vec<usize>,
 }
 
 impl Shown {
-    fn new(details: Details) -> Self {
-        let tree = tree_of(&details.files);
+    /// The files of the commits as one list. Of a merge alone what it has of its own, or with `to_parents` its files
+    /// against each parent, one tree under the other (G43).
+    fn new(commits: Vec<Details>, to_parents: bool, by_directories: bool) -> Self {
+        let merge = match commits.as_slice() {
+            [merge] if !merge.against_parents.is_empty() => Some(merge),
+            _ => None,
+        };
+        let (files, tree) = match merge {
+            Some(merge) if to_parents => {
+                let lists = merge.parents.iter().zip(&merge.against_parents);
+                let paths = lists.clone().map(|(parent, files)| {
+                    let paths = files.iter().map(|file| file.path.as_str());
+                    (parent.to_string(), paths.collect::<Vec<_>>())
+                });
+                let tree = trees_of(&paths.collect::<Vec<_>>(), by_directories);
+                let files = lists.flat_map(|(parent, files)| {
+                    let files = files.iter().cloned();
+                    files.map(move |file| Combined::of_one(merge.id, file, Some(*parent)))
+                });
+                (files.collect(), tree)
+            }
+            _ => {
+                let files: Vec<Combined> = match merge {
+                    Some(merge) => {
+                        let own = merge.own_of_the_merge().into_iter();
+                        own.map(|file| Combined::of_one(merge.id, file, None))
+                            .collect()
+                    }
+                    None => combined(&commits),
+                };
+                let paths: Vec<String> = files.iter().map(|it| it.file.path.clone()).collect();
+                let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+                let tree = match by_directories {
+                    true => tree_of(&paths),
+                    false => flat_of(&paths),
+                };
+                (files, tree)
+            }
+        };
         let visible = (0..tree.len()).collect();
         Self {
-            details,
+            commits,
+            files,
             tree,
             visible,
         }
@@ -131,6 +187,9 @@ impl Shown {
     }
 }
 
+/// The details of the selected commits that are read.
+type Loading = BoxFuture<'static, Result<Vec<Details>, String>>;
+
 pub(super) struct Model {
     source: Arc<dyn LogSource>,
     alarm: Arc<Alarm>,
@@ -139,9 +198,21 @@ pub(super) struct Model {
     incoming: Option<Rows>,
     reading: Option<Reading>,
     looking: Option<BoxFuture<'static, Option<Arc<References>>>>,
-    loading: Option<(ObjectId, BoxFuture<'static, Result<Details, String>>)>,
+    loading: Option<(Vec<ObjectId>, Loading)>,
+    /// What was read of the commits that are still selected while the panel waits for the others.
+    known: HashMap<ObjectId, Details>,
     pub(super) zone: Option<Zone>,
+    /// The name of the person in the configuration of git (G45), and the question about it.
+    pub(super) me: Option<String>,
+    asking_me: Option<BoxFuture<'static, Option<String>>>,
+    /// The selected row; the one that leads when they are several (G10).
     pub(super) selected: Option<usize>,
+    /// The other selected rows.
+    others: BTreeSet<usize>,
+    /// The row that Shift selects from.
+    anchor: Option<usize>,
+    /// The others of the rows that were replaced, until they are selected again.
+    others_before: HashSet<ObjectId>,
     /// The commit that was selected under another filter: selected again if the new list has it.
     before: Option<ObjectId>,
     /// The commit Show Commit asked for, until it is read.
@@ -149,6 +220,12 @@ pub(super) struct Model {
     not_found: Option<String>,
     problem: Option<Problem>,
     pub(super) panel: Panel,
+    /// The files of a merge are against each of its parents (G43): kept for the next start.
+    pub(super) to_parents: bool,
+    /// What is looked up of the only commit of the panel (G13).
+    pub(super) about: About,
+    /// What the plugin does for the person: an address on its way to the browser, a command of a file.
+    running: Vec<BoxFuture<'static, ()>>,
     /// The selected row of the files, among the ones in sight.
     pub(super) file: usize,
     pub(super) collapsed: HashSet<String>,
@@ -165,19 +242,28 @@ impl Model {
     pub(super) fn new(source: Arc<dyn LogSource>, alarm: Arc<Alarm>) -> Self {
         let mut model = Self {
             rows: Rows::new(source.state().filter()),
+            to_parents: source.remembered(TO_PARENTS_KEY).is_some(),
             source,
             alarm,
             incoming: None,
             reading: None,
             looking: None,
             loading: None,
+            known: HashMap::new(),
             zone: None,
+            me: None,
+            asking_me: None,
             selected: None,
+            others: BTreeSet::new(),
+            anchor: None,
+            others_before: HashSet::new(),
             before: None,
             wanted: None,
             not_found: None,
             problem: None,
             panel: Panel::Empty,
+            about: About::default(),
+            running: Vec::new(),
             file: 0,
             collapsed: HashSet::new(),
             list: Rc::new(Place::of_rows(COMMIT_ROW)),
@@ -192,6 +278,50 @@ impl Model {
     pub(super) fn selected_commit(&self) -> Option<ObjectId> {
         let commit = self.rows.commits.get(self.selected?)?;
         Some(commit.id)
+    }
+
+    /// The subject of a commit that was read.
+    pub(super) fn subject_of(&self, id: &ObjectId) -> Option<&str> {
+        let row = self.rows.find(id)?;
+        Some(&self.rows.commits[row].subject)
+    }
+
+    /// The commit of a branch, a tag or HEAD by its full name.
+    pub(super) fn commit_of(&self, name: &str) -> Option<ObjectId> {
+        self.rows.refs.tips(Some(name)).first().copied()
+    }
+
+    /// The rows of the selected commits from the top down.
+    fn selected_rows(&self) -> BTreeSet<usize> {
+        let mut rows = self.others.clone();
+        rows.extend(self.selected);
+        rows
+    }
+
+    /// The selected commits from the top down: the newest first.
+    pub(super) fn selected_commits(&self) -> Vec<ObjectId> {
+        let rows = self.selected_rows().into_iter();
+        rows.filter_map(|row| Some(self.rows.commits.get(row)?.id))
+            .collect()
+    }
+
+    pub(super) fn count_selected(&self) -> usize {
+        usize::from(self.selected.is_some()) + self.others.len()
+    }
+
+    pub(super) fn is_selected(&self, row: usize) -> bool {
+        self.selected == Some(row) || self.others.contains(&row)
+    }
+
+    /// A selected commit has more than one parent.
+    pub(super) fn has_merge(&self) -> bool {
+        let mut rows = self.others.iter().copied().chain(self.selected);
+        rows.any(|row| {
+            self.rows
+                .commits
+                .get(row)
+                .is_some_and(|commit| commit.merge)
+        })
     }
 
     /// Every commit of the filter is shown.
@@ -241,15 +371,51 @@ impl Model {
         self.before = self.before.or_else(|| self.selected_commit());
         self.incoming = None;
         self.rows = Rows::new(filter);
-        self.selected = None;
+        self.select_nothing();
     }
 
     /// Takes what came since the last look; `true` when something the window shows changed.
     pub(super) fn look(&mut self) -> bool {
+        let asked = self.asking_me.as_mut();
+        let me = asked.and_then(|asked| self.alarm.look(asked.as_mut()));
+        let knows_me = me.is_some();
+        if let Some(me) = me {
+            self.asking_me = None;
+            self.me = me;
+            self.version += 1;
+        }
         let read = self.look_at_the_reading();
         let refs = self.look_at_the_references();
         let details = self.look_at_the_details();
-        read || refs || details
+        if refs {
+            self.about.ask_again(&*self.source);
+        }
+        let about = self.about.look(&self.alarm);
+        let alarm = &self.alarm;
+        self.running
+            .retain_mut(|running| alarm.look(running.as_mut()).is_none());
+        read || refs || details || about || knows_me
+    }
+
+    /// Opens an address of a message in the browser (G13).
+    pub(super) fn open_url(&mut self, url: &str) {
+        self.running.push(self.source.open_url(url));
+        self.alarm.ring();
+    }
+
+    /// A command of the selected file (G14); nothing when a folder is selected.
+    pub(super) fn run_on_file(&mut self, command: &str) {
+        let combined = self.selected_combined();
+        let running = combined.map(|combined| self.source.run_on_file(command, combined));
+        if let Some(running) = running {
+            self.running.push(running);
+            self.alarm.ring();
+        }
+    }
+
+    /// Every name of the branches and the tags of the commit (G13).
+    pub(super) fn show_all_names(&mut self) {
+        self.about.has_all_names = true;
     }
 
     fn look_at_the_reading(&mut self) -> bool {
@@ -285,6 +451,10 @@ impl Model {
                 rows.refs = refs;
                 rows.tips = tips;
                 self.zone = Some(zone);
+                if self.me.is_none() && self.asking_me.is_none() {
+                    self.asking_me = Some(self.source.me());
+                    self.alarm.ring();
+                }
             }
             Fed::Part(part) => rows.append(part),
             Fed::Done { .. } => {
@@ -320,13 +490,21 @@ impl Model {
 
     fn forget_the_commit(&mut self) {
         self.before = self.before.or_else(|| self.selected_commit());
-        self.selected = None;
+        self.select_nothing();
         self.loading = None;
         self.panel = Panel::Empty;
+        self.about = About::default();
         self.files_version += 1;
     }
 
-    /// The incoming rows replace the shown ones once they have the selected commit and the one at the top, or every
+    fn select_nothing(&mut self) {
+        self.selected = None;
+        self.others.clear();
+        self.others_before.clear();
+        self.anchor = None;
+    }
+
+    /// The incoming rows replace the shown ones once they have the selected commits and the one at the top, or every
     /// commit. The place of the person is asked for now: they may have scrolled while the log was read.
     fn swap_if_ready(&mut self) {
         let Some(incoming) = &self.incoming else {
@@ -336,7 +514,15 @@ impl Model {
         let top = self.rows.commits.get(top).map(|commit| commit.id);
         let selected = self.before.or_else(|| self.selected_commit());
         let has = |id: Option<ObjectId>| id.is_none_or(|id| incoming.find(&id).is_some());
-        if !(incoming.done || has(selected) && has(top)) {
+        let others = self.others.iter();
+        let others = others.filter_map(|row| Some(self.rows.commits.get(*row)?.id));
+        let others: HashSet<ObjectId> = others.collect();
+        let has_others = || {
+            let commits = incoming.commits.iter();
+            others.is_empty()
+                || commits.filter(|it| others.contains(&it.id)).count() == others.len()
+        };
+        if !(incoming.done || has(selected) && has(top) && has_others()) {
             return;
         }
         let Some(incoming) = self.incoming.take() else {
@@ -344,7 +530,8 @@ impl Model {
         };
         self.rows = incoming;
         self.before = selected;
-        self.selected = None;
+        self.select_nothing();
+        self.others_before = others;
         if let Some(row) = top.and_then(|id| self.rows.find(&id)) {
             self.list.scroll_to(row, within);
         }
@@ -358,7 +545,12 @@ impl Model {
         if let Some(id) = self.before {
             if let Some(row) = self.rows.find(&id) {
                 self.before = None;
-                self.select(row);
+                let before = std::mem::take(&mut self.others_before);
+                let commits = self.rows.commits.iter().enumerate();
+                let others = commits.filter(|(_, commit)| before.contains(&commit.id));
+                let others = others.map(|(row, _)| row).collect();
+                self.anchor = Some(row);
+                self.select_rows(row, others);
                 return;
             }
             if self.rows.done {
@@ -431,9 +623,16 @@ impl Model {
         };
         self.looking = None;
         let started = !self.rows.tips.is_empty() || self.rows.done;
+        // What a branch that is left out reaches is not among the tips (G44): with one the log is read again.
+        let branch = self.rows.filter.branch.as_deref();
+        let leaves_out = branch.is_some_and(leaves_out);
+        // The commits of the current branch are marked while they are read (G45).
+        let marks = self.source.state().look().has(LookPart::CurrentBranch);
         let same = |refs: &References| {
-            refs.tips(self.rows.filter.branch.as_deref()) == self.rows.tips
+            refs.tips(branch) == self.rows.tips
+                && (!marks || refs.head == self.rows.refs.head)
                 && self.incoming.is_none()
+                && (!leaves_out || *refs == *self.rows.refs)
         };
         match refs {
             Some(refs) if started && self.problem.is_none() && same(&refs) => {
@@ -450,67 +649,156 @@ impl Model {
 
     // The selection and the panel.
 
-    /// The person moves the selection: what the view meant to select itself is forgotten.
-    pub(super) fn choose(&mut self, row: usize) {
-        let Some(last) = self.rows.commits.len().checked_sub(1) else {
-            return;
-        };
-        let row = row.min(last);
-        self.before = None;
-        self.wanted = None;
-        self.select(row);
-        self.list.show(row);
+    /// The parent of the selected commit is selected, or a child of it (G45); nothing where the graph ends.
+    pub(super) fn go_along_the_graph(&mut self, down: bool) {
+        let graph = self.rows.graph.as_ref();
+        let row = self
+            .selected
+            .zip(graph)
+            .and_then(|(row, graph)| match down {
+                true => graph.parent_of(row),
+                false => graph.child_of(row),
+            });
+        if let Some(row) = row {
+            self.choose(row);
+        }
     }
 
-    pub(super) fn move_by(&mut self, delta: isize) {
-        self.choose(self.selected.unwrap_or(0).saturating_add_signed(delta));
+    /// The person moves the selection: what the view meant to select itself is forgotten. The row that is there.
+    fn moved_to(&mut self, row: usize) -> Option<usize> {
+        let last = self.rows.commits.len().checked_sub(1)?;
+        self.before = None;
+        self.wanted = None;
+        let row = row.min(last);
+        self.list.show(row);
+        Some(row)
+    }
+
+    pub(super) fn choose(&mut self, row: usize) {
+        if let Some(row) = self.moved_to(row) {
+            self.select(row);
+        }
+    }
+
+    /// Everything from the row that was chosen last without Shift to this one (G10).
+    pub(super) fn choose_up_to(&mut self, row: usize) {
+        let Some(row) = self.moved_to(row) else {
+            return;
+        };
+        let from = self.anchor.or(self.selected).unwrap_or(row);
+        let rows = from.min(row)..=from.max(row);
+        self.anchor = Some(from);
+        self.select_rows(row, rows.collect());
+    }
+
+    /// One more commit is selected, or a selected one is not any more (G10); the only one stays.
+    pub(super) fn choose_also(&mut self, row: usize) {
+        let Some(row) = self.moved_to(row) else {
+            return;
+        };
+        let mut rows = self.selected_rows();
+        let leads = match rows.remove(&row) {
+            // The one that led goes on when another one left.
+            true => {
+                let lead = self.selected.filter(|selected| *selected != row);
+                lead.or_else(|| rows.first().copied()).unwrap_or(row)
+            }
+            false => row,
+        };
+        self.anchor = Some(row);
+        self.select_rows(leads, rows);
     }
 
     fn select(&mut self, row: usize) {
-        let Some(commit) = self.rows.commits.get(row) else {
+        self.anchor = Some(row);
+        self.select_rows(row, BTreeSet::new());
+    }
+
+    /// Selects `row`, which leads, and `others`, which may have it too.
+    fn select_rows(&mut self, row: usize, mut others: BTreeSet<usize>) {
+        if self.rows.commits.get(row).is_none() {
             return;
-        };
-        let id = commit.id;
-        if self.selected != Some(row) {
-            self.selected = Some(row);
-            self.version += 1;
         }
+        others.remove(&row);
+        if self.selected != Some(row) || self.others != others {
+            self.selected = Some(row);
+            self.others = others;
+            self.version += 1;
+            // The panel says how many there are.
+            self.files_version += 1;
+        }
+        self.show_the_selected();
+    }
+
+    /// The commits the panel is to show.
+    fn commits_to_show(&self) -> Vec<ObjectId> {
+        let mut commits = self.selected_commits();
+        commits.truncate(SHOWN);
+        commits
+    }
+
+    fn show_the_selected(&mut self) {
+        let ids = self.commits_to_show();
         let already = match &self.panel {
-            Panel::Loaded(shown) => shown.details.id == id,
-            Panel::Loading(loading) => *loading == id && self.loading.is_some(),
+            Panel::Loaded(shown) => shown.commits.iter().map(|it| it.id).eq(ids.iter().copied()),
+            Panel::Loading(loading) => *loading == ids && self.loading.is_some(),
             Panel::Empty | Panel::Failed(_) => false,
         };
         if already {
             return;
         }
-        self.panel = Panel::Loading(id);
+        self.about = About::default();
+        let before = std::mem::replace(&mut self.panel, Panel::Loading(ids.clone()));
+        if let Panel::Loaded(shown) = before {
+            let commits = shown.commits.into_iter();
+            self.known
+                .extend(commits.map(|details| (details.id, details)));
+        }
+        self.known.retain(|id, _| ids.contains(id));
         self.file = 0;
         self.files_version += 1;
-        // The details of the commit before are dropped with what waited for them.
-        self.loading = Some((id, self.source.details(id)));
+        // The details that were read before are dropped with what waited for them. Each commit is asked for when the one
+        // before it is there: a selection that goes on changing leaves nothing behind.
+        let commit = |id: &ObjectId| -> BoxFuture<'static, Result<Details, String>> {
+            match self.known.get(id) {
+                Some(details) => Box::pin(std::future::ready(Ok(details.clone()))),
+                None => self.source.details(*id),
+            }
+        };
+        let commits: Vec<_> = ids.iter().map(commit).collect();
+        let loading = async move {
+            let mut read = Vec::with_capacity(commits.len());
+            for details in commits {
+                read.push(details.await?);
+            }
+            Ok(read)
+        };
+        self.loading = Some((ids, Box::pin(loading)));
         self.alarm.ring();
     }
 
     fn look_at_the_details(&mut self) -> bool {
-        let Some((id, loading)) = &mut self.loading else {
+        let Some((_, loading)) = &mut self.loading else {
             return false;
         };
-        let id = *id;
         let Some(details) = self.alarm.look(loading.as_mut()) else {
             return false;
         };
-        self.loading = None;
-        if self.selected_commit() != Some(id) {
+        let ids = self.loading.take().map(|(ids, _)| ids);
+        if ids != Some(self.commits_to_show()) {
             return false;
         }
+        self.known.clear();
         self.panel = match details {
             Ok(details) => {
                 // Every folder open for a new commit, the first file selected, not a folder above it.
                 self.collapsed.clear();
-                let shown = Shown::new(details);
+                let by_directories = self.source.state().look().has(LookPart::Directories);
+                let shown = Shown::new(details, self.to_parents, by_directories);
                 let mut rows = shown.tree.iter();
                 self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
                 self.files.scroll_to(0, 0.);
+                self.about.show(&shown.commits, &*self.source);
                 Panel::Loaded(Box::new(shown))
             }
             Err(reason) => Panel::Failed(reason),
@@ -530,14 +818,66 @@ impl Model {
 
     /// The selected row of the files, when it is a file: the file of the commit.
     pub(super) fn selected_file(&self) -> Option<&ChangedFile> {
-        let shown = self.shown()?;
-        shown.details.files.get(shown.row(self.file)?.file?)
+        Some(&self.selected_combined()?.file)
     }
 
-    /// The folder of the selected row, and whether it is open.
-    fn selected_folder(&self) -> Option<(&str, bool)> {
-        let (path, _) = self.shown()?.row(self.file)?.folder.as_ref()?;
-        Some((path, !self.collapsed.contains(path)))
+    pub(super) fn selected_combined(&self) -> Option<&Combined> {
+        let shown = self.shown()?;
+        shown.files.get(shown.row(self.file)?.file?)
+    }
+
+    /// The selected file, or every file in the selected folder (G43).
+    pub(super) fn selected_files(&self) -> Vec<Combined> {
+        let Some((shown, &at)) = self
+            .shown()
+            .and_then(|shown| Some((shown, shown.visible.get(self.file)?)))
+        else {
+            return Vec::new();
+        };
+        let depth = shown.tree[at].depth;
+        let below = shown.tree[at + 1..].iter();
+        let rows = shown.tree[at..=at]
+            .iter()
+            .chain(below.take_while(|row| row.depth > depth));
+        rows.filter_map(|row| shown.files.get(row.file?).cloned())
+            .collect()
+    }
+
+    /// The panel has a merge and no other commit.
+    pub(super) fn is_a_merge(&self) -> bool {
+        let commits = self.shown().map(|shown| shown.commits.as_slice());
+        matches!(commits, Some([merge]) if !merge.against_parents.is_empty())
+    }
+
+    /// The files of a merge against each of its parents, or what it has of its own (G43).
+    pub(super) fn toggle_parents(&mut self) {
+        self.to_parents = !self.to_parents;
+        let kept = self.to_parents.then(|| "true".to_owned());
+        self.source.remember(TO_PARENTS_KEY, kept);
+        if self.is_a_merge() {
+            self.lay_out_the_files();
+        }
+    }
+
+    /// The tree of the files again: another one of the same commits.
+    pub(super) fn lay_out_the_files(&mut self) {
+        let by_directories = self.source.state().look().has(LookPart::Directories);
+        if let Panel::Loaded(shown) = &mut self.panel {
+            let commits = std::mem::take(&mut shown.commits);
+            **shown = Shown::new(commits, self.to_parents, by_directories);
+            let mut rows = shown.tree.iter();
+            self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
+            self.collapsed.clear();
+            self.files.scroll_to(0, 0.);
+            self.files_version += 1;
+        }
+    }
+
+    /// The folder of the selected row, whether it is open, and whether it is a root.
+    fn selected_folder(&self) -> Option<(bool, bool)> {
+        let row = self.shown()?.row(self.file)?;
+        let (path, _) = row.folder.as_ref()?;
+        Some((!self.collapsed.contains(path), row.depth == 0))
     }
 
     /// Moves in the rows of the files in sight, folders too.
@@ -565,8 +905,11 @@ impl Model {
     }
 
     pub(super) fn show_diff(&self) {
-        if let (Some(shown), Some(file)) = (self.shown(), self.selected_file()) {
-            self.source.open_diff(shown.details.id, file);
+        let selected = self
+            .shown()
+            .and_then(|shown| Some((shown, shown.row(self.file)?.file?)));
+        if let Some((shown, file)) = selected {
+            self.source.open_diff(&shown.files, file);
         }
     }
 
@@ -598,7 +941,7 @@ impl Model {
 
     /// Right on a closed folder opens it; `false` elsewhere.
     pub(super) fn expand_selected(&mut self) -> bool {
-        let closed = matches!(self.selected_folder(), Some((_, false)));
+        let closed = matches!(self.selected_folder(), Some((false, _)));
         if closed {
             self.toggle_folder(self.file);
         }
@@ -607,7 +950,7 @@ impl Model {
 
     /// Left on an open folder closes it; `false` elsewhere, and on the root: Left goes back to the log then.
     pub(super) fn collapse_selected(&mut self) -> bool {
-        let open = matches!(self.selected_folder(), Some((path, true)) if !path.is_empty());
+        let open = self.selected_folder() == Some((true, false));
         if open {
             self.toggle_folder(self.file);
         }
@@ -624,9 +967,9 @@ impl Model {
         let Some(shown) = self.shown() else {
             return;
         };
-        let folders = shown.tree.iter().filter_map(|row| row.folder.as_ref());
-        let folders = folders.map(|(path, _)| path.clone());
-        self.collapsed = folders.filter(|path| !path.is_empty()).collect();
+        let folders = shown.tree.iter().filter(|row| row.depth > 0);
+        let folders = folders.filter_map(|row| row.folder.as_ref());
+        self.collapsed = folders.map(|(path, _)| path.clone()).collect();
         self.show_folders();
     }
 
