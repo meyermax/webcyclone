@@ -333,6 +333,19 @@ fn ag5_every_command_only_a_person_runs_has_its_row_and_no_other_does() {
     }
 }
 
+/// AG-5 (R32, docs/decisions/0202): a tool of the person has any name, so it has no row: every one is closed.
+#[test]
+fn ag5_r32_an_agent_runs_no_tool_of_the_person() {
+    let command = "external-tools.run-anything";
+    let error = may_execute(command, Facts::default()).unwrap_err();
+    assert_eq!(error.code, "control.person-only", "{error}");
+    assert!(webcyclone_core::is_for_a_person(command));
+    assert_eq!(
+        may_execute("external-tools-of-others.run", Facts::default()),
+        Ok(())
+    );
+}
+
 /// AG-5: a row is one command with its code, why and what to do instead; the codes are the ones the method names.
 #[test]
 fn ag5_ag6_a_closed_command_says_why_and_what_to_do_instead() {
