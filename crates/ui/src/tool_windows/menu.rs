@@ -58,7 +58,11 @@ const MENU_WIDTH: f32 = 280.;
 static THEMES: [Theme; 3] = [
     Theme {
         name: "copy-path",
-        commands: &["project-tree.copy-path", "project-tree.copy-relative-path"],
+        commands: &[
+            "project-tree.copy-path",
+            "project-tree.copy-relative-path",
+            "git.copy-hosting-link",
+        ],
     },
     Theme {
         name: "refactor",
@@ -74,6 +78,7 @@ static THEMES: [Theme; 3] = [
         commands: &[
             "project-tree.reveal-in-finder",
             "project-tree.open-in-terminal",
+            "git.open-on-hosting",
         ],
     },
 ];

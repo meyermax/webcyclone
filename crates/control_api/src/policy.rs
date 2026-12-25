@@ -173,6 +173,8 @@ const TYPE: &str = "opens a field where a person types";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
+const BROWSER: &str = "opens a page in the browser of the person";
+const GIVE_THE_ADDRESS: &str = "tell the person the address of the page";
 const MARKS: &str = "changes the bookmarks of the person";
 const BY_THE_PANEL: &str = "replaces what a person typed in the panel of the search";
 
@@ -425,6 +427,11 @@ pub const CLOSED: &[Closed] = &[
     // The path of a file and the id of a commit of the log of the window Git (UI-26, docs/decisions/0151).
     clipboard("git.log-copy-path"),
     clipboard("git.log-copy-revision"),
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    clipboard("git.copy-hosting-link"),
+    clipboard("git.log-copy-link"),
+    asks("git.open-on-hosting", BROWSER, GIVE_THE_ADDRESS),
+    asks("git.log-view-in-browser", BROWSER, GIVE_THE_ADDRESS),
     // The bar of the search in the output of the terminal (U4, docs/decisions/0190): the next match opens it too.
     asks("terminal.find", TYPE, IN_THE_TERMINAL),
     asks("terminal.find-next", TYPE, IN_THE_TERMINAL),

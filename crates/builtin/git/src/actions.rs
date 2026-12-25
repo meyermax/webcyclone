@@ -754,6 +754,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.commit_command(&command, args.clone()).await {
                         return done;
                     }
+                    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+                    if let Some(done) = self.hosting_command(&command, &args).await {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;

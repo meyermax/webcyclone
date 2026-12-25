@@ -70,6 +70,8 @@ pub mod conflicts;
 pub mod console;
 pub mod diff;
 pub mod failure;
+// The pages on GitLab and GitHub (G31, docs/decisions/0199).
+pub mod hosting;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -271,6 +273,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
     contributions.extend(branch_actions::contributions());
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    contributions.extend(hosting::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions

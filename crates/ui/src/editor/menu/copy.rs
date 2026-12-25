@@ -6,10 +6,11 @@ use std::path::PathBuf;
 
 use rune::Tx;
 use rust_i18n::t;
-use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contribution};
+use webcyclone_core::api::{
+    commands::Command, errors::ApiError, hosting::Hosting, manifest::Contribution,
+};
 
 use super::{
-    hosting::Hosting,
     references::{self, Kind, Place},
     repository::{self, Repository},
     view,

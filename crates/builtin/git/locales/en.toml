@@ -163,6 +163,11 @@ log-collapse-all = "Collapse All Commit Files"
 log-jump-to-source = "Jump to Source of Commit File"
 log-copy-path = "Copy Path of Commit File"
 log-copy-revision = "Copy Revision Number"
+# The pages on GitLab and GitHub (G31, docs/decisions/0199).
+open-on-hosting = "Open on GitLab or GitHub"
+copy-hosting-link = "Copy GitLab or GitHub Link"
+log-view-in-browser = "View Commit in Browser"
+log-copy-link = "Copy Link to Commit"
 log-date = "Filter Git Log by Date"
 log-path = "Filter Git Log by Path"
 log-text = "Filter Git Log by Text or Hash"
@@ -249,6 +254,15 @@ push-branch = "Pushing %{branch}…"
 rename = "Renaming %{branch}…"
 
 # What came of an operation.
+# The pages on GitLab and GitHub (G31, docs/decisions/0199).
+[pages]
+no-repository = "There is no page to show: the project is not in a Git repository"
+no-hosting = "There is no page to show: the repository has no remote on GitLab or GitHub"
+another-hosting = "There is no page to show: WebCyclone knows the pages of GitLab and GitHub, and not the ones of %{host}"
+not-committed = "%{path} has no page: the last commit does not have it"
+not-pushed = "There is no page yet: the commit %{commit} is not on %{remote}. Push it first"
+copied-not-pushed = "The link is copied, but it leads nowhere yet: the commit %{commit} is not on %{remote}. Push it, and the page is there"
+
 [outcomes]
 pushed = "Pushed %{branch} to %{upstream}. Commits pushed: %{count}"
 pushed-new = "Pushed %{branch} to the new branch %{upstream}, which is its upstream from now on"

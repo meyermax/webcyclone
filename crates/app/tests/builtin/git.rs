@@ -10,6 +10,7 @@ mod branch_tree;
 mod branching;
 mod commit;
 mod diff;
+mod hosting;
 mod log;
 mod look_c;
 mod network;
