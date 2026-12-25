@@ -28,6 +28,9 @@ use crate::{
     window::State,
 };
 
+/// The key context of its field: there the keys that opened it turn the members from above (NV-83).
+pub const CONTEXT: &str = "file-structure";
+
 /// What a palette is when it is File Structure.
 #[derive(Default)]
 pub struct FileStructure {

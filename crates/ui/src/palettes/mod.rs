@@ -1100,6 +1100,9 @@ fn field_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if text_options::is_shown(s) {
         context.add(text_options::CONTEXT);
     }
+    if is_open(s, Kind::FileStructure) {
+        context.add(navigation::file_structure::CONTEXT);
+    }
     if keymap_key(s, event, &context, tx) {
         return true;
     }
