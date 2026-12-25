@@ -484,7 +484,7 @@ fn g8_sec2_a_project_that_is_not_trusted() {
         ..Start::default()
     };
     let running = start_in(&fixture, &root, start);
-    for command in [history::CHECKOUT, history::PUSH_UP_TO, history::REBASE_ONTO] {
+    for command in COMMIT_ACTIONS {
         running.command(command, element(&second)).unwrap();
         let told = running.the_told();
         assert!(
@@ -495,6 +495,7 @@ fn g8_sec2_a_project_that_is_not_trusted() {
     let tag = vec![Argument::new("text", "v1")];
     running.command(history::CREATE_TAG, tag).unwrap();
     assert!(running.the_told().starts_with("git.failed.untrusted: "));
+    assert!(asked(&running).is_empty());
     assert_eq!(fixture.git(&root, &["for-each-ref"]), before);
     assert_eq!(fixture.head(&root), "topic");
 }
