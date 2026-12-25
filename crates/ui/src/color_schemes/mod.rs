@@ -328,6 +328,11 @@ pub(crate) fn chosen(s: &State) -> String {
     }
 }
 
+/// Where a scheme is in the list, by its name: the same for the files and for what the window puts between them.
+fn place_of(name: &str) -> String {
+    name.to_lowercase()
+}
+
 /// The schemes of the person as the window knows them.
 #[derive(Default)]
 pub struct ColorSchemes {
@@ -358,7 +363,7 @@ impl ColorSchemes {
         self.schemes.retain(|known| known.name != instead_of);
         self.schemes.push(Arc::new(scheme));
         self.schemes
-            .sort_by_cached_key(|scheme| scheme.name.to_lowercase());
+            .sort_by_cached_key(|scheme| place_of(&scheme.name));
         self.is_news = true;
     }
 
