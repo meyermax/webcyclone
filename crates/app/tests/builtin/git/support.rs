@@ -210,19 +210,27 @@ impl Notifications for Told {
     }
 }
 
-/// A clipboard with one text.
+/// The clipboard of the test, never the one of the system: what the plugin copied last.
 #[derive(Default)]
-pub struct MemoryClipboard(pub Mutex<Option<String>>);
+pub struct Copied(pub Mutex<Option<String>>);
 
-impl Clipboard for MemoryClipboard {
+impl Copied {
+    /// The text, once.
+    pub fn take(&self) -> Option<String> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+impl Clipboard for Copied {
     fn read_text(&self) -> BoxFuture<'_, Result<Option<String>, ApiError>> {
-        let text = self.0.lock().unwrap().clone();
-        Box::pin(async move { Ok(text) })
+        Box::pin(async { Ok(self.0.lock().unwrap().clone()) })
     }
 
     fn write_text(&self, text: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        *self.0.lock().unwrap() = Some(text);
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            *self.0.lock().unwrap() = Some(text);
+            Ok(())
+        })
     }
 }
 
@@ -262,9 +270,8 @@ pub struct Running {
     pub trust: ProjectTrust,
     pub vcs: Arc<Recorder>,
     pub told: Arc<Told>,
+    pub copied: Arc<Copied>,
     pub store: NotificationStore,
-    /// The clipboard of the test, never the one of the system.
-    pub clipboard: Arc<MemoryClipboard>,
     /// The processes of the plugin: what is waited for before the project closes (review A).
     pub processes: SystemProcesses,
     _watcher: Option<ProjectWatcher>,
@@ -302,14 +309,14 @@ pub fn start(root: &Path, how: Start) -> Running {
         store: store.clone(),
         shown: Mutex::default(),
     });
-    let clipboard = Arc::<MemoryClipboard>::default();
+    let copied = Arc::new(Copied::default());
     let system_processes = processes.clone();
     let mut services = Host {
         project,
         processes: Arc::new(processes),
         vcs: vcs.clone(),
         notifications: told.clone(),
-        clipboard: clipboard.clone(),
+        clipboard: copied.clone(),
         ..host.host()
     };
     if how.disk_documents {
@@ -338,8 +345,8 @@ pub fn start(root: &Path, how: Start) -> Running {
         trust,
         vcs,
         told,
+        copied,
         store,
-        clipboard,
         processes: system_processes,
         _watcher: project_watcher,
     }

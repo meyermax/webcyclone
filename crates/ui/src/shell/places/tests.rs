@@ -661,6 +661,20 @@ fn u54_a_window_that_is_not_pinned_hides_when_the_focus_leaves() {
     }
 }
 
+/// U54, UI-26: a side over the editors takes nothing of the room that the others share; one that is not pinned does.
+#[test]
+fn u54_a_side_over_the_editors_takes_no_room() {
+    let mut places = synced();
+    let docked = places.taken(Dock::Left, ROOM);
+    assert!(docked > 0.);
+    assert_eq!(docked, places.drawn_size(Dock::Left, ROOM));
+    places.set_mode("project", ViewMode::Undocked);
+    assert!(places.is_shown("project") && places.is_over(Dock::Left));
+    assert_eq!(places.taken(Dock::Left, ROOM), 0.);
+    places.set_mode("project", ViewMode::Unpinned);
+    assert_eq!(places.taken(Dock::Left, ROOM), docked);
+}
+
 /// U12 with UI-2: a hidden window that came first, as Notifications does, does not keep the place of one that is open at the
 /// start closed: neither for a new project, nor for one that had that window open before the first was there.
 #[test]

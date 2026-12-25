@@ -255,6 +255,9 @@ impl Git {
     async fn amend_this(&self, commit: &str) -> Result<(), ApiError> {
         let last = self.commit.lock().last_commit.clone();
         if last.is_some_and(|last| last.id == commit) {
+            if self.keeps_the_last_commit().await {
+                return Ok(());
+            }
             self.commit.amend_earlier(None);
             self.commit.set_amend(true);
         } else {

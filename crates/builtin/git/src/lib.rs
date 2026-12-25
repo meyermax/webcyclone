@@ -72,6 +72,8 @@ pub mod diff;
 pub mod failure;
 /// What is done with files from their menus (G4, docs/decisions/0196).
 pub mod files;
+// The pages on GitLab and GitHub (G31, docs/decisions/0199).
+pub mod hosting;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -79,6 +81,8 @@ mod names;
 mod operations;
 pub mod program;
 pub mod progress;
+/// What a push sends and where, before it is sent (G24, docs/decisions/0199).
+pub mod push;
 pub mod repair;
 pub mod report;
 pub mod repository;
@@ -169,6 +173,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         changes: diff::Changes::new(),
         commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
+        pushing: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         by_lines: AtomicBool::new(false),
@@ -281,6 +286,13 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(confirm::contributions());
     // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
     contributions.extend(branch_actions::contributions());
+    // The pages on GitLab and GitHub (G31, docs/decisions/0199).
+    contributions.extend(hosting::contributions());
+    // The window Push Commits (G24, docs/decisions/0199).
+    contributions.extend(push::commands::contributions());
+    // Force Push, and the ways out of a refused push (G25).
+    contributions.extend(push::force::contributions());
+    contributions.extend(push::rejected::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions
@@ -303,6 +315,8 @@ pub struct Git {
     commit: Arc<commit::Commit>,
     /// The lines that `git.show-diff` asked the tabs to show, by their keys.
     diff_lines: Mutex<HashMap<String, usize>>,
+    /// The push that the server refused, and the one the person is asked about (G25).
+    pushing: Mutex<push::rejected::Pushing>,
     /// The differences are side by side, else in one column: what the last switch chose.
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
@@ -1095,8 +1109,9 @@ mod tests {
         // a commit two on macOS and one on Windows and Linux (UI-26); Rollback of a file in the window Project (G4); Add to
         // Git of a file and of a selected change (G6); Commit… and the history of the messages (G7), and Commit has two
         // keys; Reformat Commit Message (G39); Refresh (G38); the checks before a commit (G40);
-        // Rename of the shelf (G41); Set Active, Edit and Move of the changelists (G37).
-        assert_eq!(bound, 90);
+        // Rename of the shelf (G41); Set Active, Edit and Move of the changelists (G37); Push, the
+        // name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
+        assert_eq!(bound, 98);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

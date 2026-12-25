@@ -480,7 +480,8 @@ fn refused_push(stdout: &str, stderr: &str) -> Option<Reason> {
     for line in refused {
         let reason = if line.contains("[remote rejected]") {
             Reason::RemoteRejected
-        } else if line.contains("(fetch first)") {
+        } else if line.contains("(fetch first)") || line.contains("(stale info)") {
+            // The second one is of a push with a lease: the server has not what was seen there.
             Reason::FetchFirst
         } else if line.contains("(non-fast-forward)") {
             Reason::NonFastForward

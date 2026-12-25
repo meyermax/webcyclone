@@ -760,7 +760,7 @@ fn git2_commit_and_push_to_a_bare_repository_and_a_refused_push_keeps_the_commit
     let told = running.told();
     assert_eq!(told.len(), 2, "{told:?}");
     assert!(told[0].starts_with("git.committed-pushing: "), "{told:?}");
-    assert!(told[1].starts_with("git.failed.fetch-first: "), "{told:?}");
+    assert!(told[1].starts_with("git.push-rejected: "), "{told:?}");
     assert_eq!(
         fixture.git(&work, &["log", "-1", "--format=%s"]),
         "Kept",
@@ -974,7 +974,7 @@ fn ui27_a_push_of_an_amended_commit_is_refused_in_words_and_not_forced() {
     assert!(
         told[1].starts_with(
             "git.failed.amended-push-rejected: The push of the amended commit was rejected: the remote branch has the \
-             commit as it was before the amend. WebCyclone does not force a push"
+             commit as it was before the amend. Force Push replaces it there"
         ),
         "{told:?}"
     );

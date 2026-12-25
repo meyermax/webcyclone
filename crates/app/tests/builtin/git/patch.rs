@@ -12,13 +12,7 @@ use super::{
 };
 
 fn on_the_clipboard(running: &Running) -> String {
-    running
-        .clipboard
-        .0
-        .lock()
-        .unwrap()
-        .clone()
-        .unwrap_or_default()
+    running.copied.take().unwrap_or_default()
 }
 
 fn read(path: &Path) -> String {
@@ -27,7 +21,7 @@ fn read(path: &Path) -> String {
 
 /// The window Commit with the files of a patch.
 fn show(running: &Running, text: &str) {
-    *running.clipboard.0.lock().unwrap() = Some(text.to_owned());
+    *running.copied.0.lock().unwrap() = Some(text.to_owned());
     running
         .command(patch::APPLY_FROM_CLIPBOARD, Vec::new())
         .unwrap();
@@ -185,7 +179,7 @@ fn g42_gt67_some_files_of_a_patch_made_elsewhere() {
     assert!(told.ends_with("files changed: 1"), "{told}");
     assert_eq!(status(&fixture, &root), [" M a.txt"]);
 
-    *running.clipboard.0.lock().unwrap() = Some("only words".into());
+    *running.copied.0.lock().unwrap() = Some("only words".into());
     running
         .command(patch::APPLY_FROM_CLIPBOARD, Vec::new())
         .unwrap();

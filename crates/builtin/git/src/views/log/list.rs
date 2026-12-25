@@ -22,7 +22,10 @@ use super::{
     },
     COMMIT_ROW, LIST_MIN, Log, Spot, graph, write_date,
 };
-use crate::log::{LabelKind, commands::COPY_REVISION};
+use crate::{
+    hosting::{COPY_COMMIT, OPEN_COMMIT},
+    log::{LabelKind, commands::COPY_REVISION},
+};
 
 /// The key of the list of the commits: it takes the focus of the window.
 pub const LIST: &str = "git-log-list";
@@ -163,11 +166,17 @@ fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The menu of a commit: what the registry has for it (the rest is a question to the owner, docs/decisions/0167).
 fn menu(log: &Log) -> Vec<MenuLine> {
-    vec![MenuLine::Item {
-        command: COPY_REVISION.to_owned(),
-        title: log.given.borrow().text("commands.log-copy-revision"),
+    let items = [
+        (COPY_REVISION, "commands.log-copy-revision"),
+        (COPY_COMMIT, "commands.log-copy-link"),
+        (OPEN_COMMIT, "commands.log-view-in-browser"),
+    ];
+    let items = items.map(|(command, title)| MenuLine::Item {
+        command: command.to_owned(),
+        title: log.given.borrow().text(title),
         available: true,
-    }]
+    });
+    items.into()
 }
 
 impl Drawing {

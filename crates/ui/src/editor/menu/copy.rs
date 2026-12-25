@@ -2,14 +2,18 @@
 //! clipboard, written in one of the ways of [`references`], or as the page of the lines on the hosting of the
 //! repository. What the repository says is read on a thread of the core, and the command ends when it is there.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rune::Tx;
 use rust_i18n::t;
-use webcyclone_core::api::{commands::Command, errors::ApiError, manifest::Contribution};
+use webcyclone_core::api::{
+    commands::{Argument, Command},
+    errors::ApiError,
+    hosting::Hosting,
+    manifest::Contribution,
+};
 
 use super::{
-    hosting::Hosting,
     references::{self, Kind, Place},
     repository::{self, Repository},
     view,
@@ -29,6 +33,8 @@ pub const COPY_PATH_FROM_CONTENT_ROOT: &str = "editor.copy-path-from-content-roo
 pub const COPY_PATH_FROM_REPOSITORY_ROOT: &str = "editor.copy-path-from-repository-root";
 pub const COPY_REFERENCE: &str = "editor.copy-reference";
 pub const COPY_HOSTING_LINK: &str = "editor.copy-hosting-link";
+/// The command of the plugin git that opens the page of a place.
+const PAGE_OF_GIT: &str = "git.open-on-hosting";
 
 /// What a command copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,11 +139,24 @@ impl Here {
     /// The name of the hosting and the page of the lines there.
     fn link(&self, repository: Option<&Repository>) -> Option<(&'static str, String)> {
         let repository = repository?;
-        let hosting = Hosting::of(repository.remote.as_deref()?)?;
+        let hosting = Hosting::guessed(repository.remote.as_deref()?).ok()?;
         let revision = repository.revision.as_deref()?;
         let path = self.written(Kind::RepositoryRoot, Some(repository))?;
-        let link = hosting.link(revision, &path, self.lines);
+        let link = match self.lines {
+            Some((first, last)) => hosting.link(revision, &path, first, last),
+            None => hosting.file(revision, &path),
+        };
         Some((hosting.kind.name(), link))
+    }
+
+    /// What the command [`PAGE_OF_GIT`] takes.
+    fn arguments(&self) -> Vec<Argument> {
+        let mut arguments = vec![Argument::new("element", self.name.as_str())];
+        if let Some((first, last)) = self.lines {
+            arguments.push(Argument::new("first-line", first as i64));
+            arguments.push(Argument::new("last-line", last as i64));
+        }
+        arguments
     }
 
     /// What goes on the clipboard, when there is such a way for this file.
@@ -188,7 +207,23 @@ pub(super) fn open_the_page(
         line: 1,
         lines: None,
     });
-    starts(s, What::Page, here, tx);
+    if !asks_the_plugin(s, &here) {
+        starts(s, What::Page, here, tx);
+    }
+}
+
+/// The plugin git knows more of the repository: the pages of directories, and what is not on the server yet (G31,
+/// docs/decisions/0199). `false`: the build is without it, or the file is of no project.
+fn asks_the_plugin(s: &State, here: &Here) -> bool {
+    let Some(project) = &s.project else {
+        return false;
+    };
+    let registry = project.runner.catalog().registry();
+    if Path::new(&here.name).is_absolute() || registry.find::<Command>(PAGE_OF_GIT).is_none() {
+        return false;
+    }
+    project.runner.run_with(PAGE_OF_GIT, here.arguments());
+    true
 }
 
 fn starts(s: &mut State, what: What, here: Here, tx: &mut Tx) {
@@ -267,4 +302,26 @@ fn items(s: &State, here: &Here, repository: Option<&Repository>) -> Vec<Line> {
         }))
     });
     ways.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// G31, U35: the page is of the lines of the text, and of the whole file from the window Project.
+    #[test]
+    fn g31_u35_git_is_told_the_file_and_its_lines() {
+        let mut here = Here {
+            file: "/project/src/a.ts".into(),
+            name: "src/a.ts".into(),
+            line: 7,
+            lines: Some((7, 9)),
+        };
+        let element = Argument::new("element", "src/a.ts");
+        let first = Argument::new("first-line", 7);
+        let last = Argument::new("last-line", 9);
+        assert_eq!(here.arguments(), [element.clone(), first, last]);
+        here.lines = None;
+        assert_eq!(here.arguments(), [element]);
+    }
 }

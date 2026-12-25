@@ -19,6 +19,7 @@ use crate::{
     files,
     log::commands as log,
     patch,
+    push::commands as push,
     shelf::commands as shelf,
     stash,
 };
@@ -58,10 +59,12 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 64] = [
+pub const WRITES: &[&str] = &[
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
+    push::PUSH_NOW,
+    push::PUSH_COMMITS,
     actions::PULL,
     actions::FETCH,
     actions::NEW_BRANCH,
@@ -178,7 +181,13 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 40] = [
+/// The window Push Commits (G24), and the same without the field of the name of the target, whose Escape and Enter are its
+/// own.
+const IN_THE_PUSH: &str = "view == git.push-window && !editor && !tool-window";
+const NOT_IN_THE_NAME: &str =
+    "view == git.push-window && !git-push-naming && !editor && !tool-window";
+
+pub(crate) const KEYS: &[Keys] = &[
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -255,6 +264,36 @@ pub(crate) const KEYS: [Keys; 40] = [
         &["cmd-d"],
         &["ctrl-d"],
         Some(tree::KEYS_IN_THE_TREE),
+    ),
+    // The window Push Commits (G24, docs/decisions/0199): the default button of a dialog of the reference, its Edit Target
+    // and Show Diff, and Escape.
+    keys(
+        push::PUSH_COMMITS,
+        "dialog.default",
+        &["cmd-enter"],
+        &["ctrl-enter"],
+        Some(IN_THE_PUSH),
+    ),
+    keys(
+        push::EDIT_TARGET,
+        "tree.edit",
+        &["f2"],
+        &["f2"],
+        Some(NOT_IN_THE_NAME),
+    ),
+    keys(
+        push::SHOW_DIFF,
+        "vcs.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(NOT_IN_THE_NAME),
+    ),
+    keys(
+        push::CANCEL,
+        "dialog.cancel",
+        &["escape"],
+        &["escape"],
+        Some(NOT_IN_THE_NAME),
     ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
