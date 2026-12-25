@@ -35,6 +35,7 @@ use webcyclone_core::{
         tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
         values::Value,
     },
+    run_configurations::{Configuration, Kind, Tests},
     test_runs::{
         Found, Framework, Package, Part, Place, Scope, Shows, State as Went, at_line,
         coverage::Coverage, framework_of, names, own_place, tests_of,
@@ -62,7 +63,7 @@ use crate::{
 };
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(super) mod tests;
 
 /// Opens the difference of two texts: the command of the plugin git.
 const COMPARE_TEXT: &str = "git.compare-text";
@@ -128,6 +129,12 @@ enum Wanted {
         line: Option<usize>,
         how: How,
     },
+    /// The tests of a run that the person has a name for (R3).
+    Configured {
+        tests: Tests,
+        environment: Vec<(String, String)>,
+        how: How,
+    },
     /// A file or a directory; the root: everything.
     Path {
         path: PathBuf,
@@ -162,6 +169,12 @@ fn run_here(s: &mut State, here: &Here) {
     let Some(tab) = s.editor.tab(here.tab) else {
         return;
     };
+    // The run has a name from now on, and the keys run it again (R2).
+    if let Some((name, tests)) = tests_at(tab, here.line.unwrap_or(usize::MAX)) {
+        let run = Configuration::new(name, Kind::Tests(tests));
+        super::runs::start_the_code(s, run, here.how);
+        return;
+    }
     let wanted = Wanted::InText {
         file: root.join(&tab.name),
         text: tab.snapshot.clone(),
@@ -206,12 +219,8 @@ pub(super) fn debug_at_the_caret(s: &mut State) -> bool {
 
 /// Shows the window and runs what is wanted.
 fn begin(s: &mut State, wanted: Wanted) {
-    if add_window(s)
-        && let Some(project) = &s.project
-    {
-        let _ = project.host.tool_windows.show(plugin::WINDOW.into(), false);
-        run_wanted(s, wanted);
-    }
+    show_the_window(s);
+    run_wanted(s, wanted);
 }
 
 fn run_wanted(s: &State, wanted: Wanted) {
@@ -239,7 +248,9 @@ fn run_wanted(s: &State, wanted: Wanted) {
             messages.command_failed(error);
         }
         let started = match plan(&parts, wanted) {
-            Ok(asked) => runs::start(parts, debugging, runtime, bell, asked).await,
+            Ok(asked) => runs::start(parts, debugging, runtime, bell, asked)
+                .await
+                .map(drop),
             Err(error) => Err(error),
         };
         if let Err(error) = started {
@@ -279,6 +290,32 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
     };
     match wanted {
         Wanted::Known(asked) => Ok(*asked),
+        Wanted::Configured {
+            tests,
+            environment,
+            how,
+        } => {
+            let path = root.join(&tests.path);
+            let mut asked = plan(parts, Wanted::Path { path, how })?;
+            asked.what.environment = environment;
+            if let Scope::File(file) = &asked.what.scope
+                && !tests.names.is_empty()
+            {
+                let names_of: Vec<_> = tests.names.iter().map(|name| parts_of(name)).collect();
+                let text = std::fs::read(file).unwrap_or_default();
+                let found = tests_of(&String::from_utf8_lossy(&text));
+                let mut all = 0..found.len();
+                let at = all.find(|at| names(&found, *at) == names_of);
+                let line = at.and_then(|at| u32::try_from(found[at].lines.start + 1).ok());
+                asked.what.scope = Scope::Named {
+                    file: file.clone(),
+                    names: names_of,
+                    is_suite: tests.is_suite,
+                    line,
+                };
+            }
+            Ok(asked)
+        }
         Wanted::InText {
             file,
             text,
@@ -307,6 +344,96 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
             Ok(Asked::from(what))
         }
     }
+}
+
+/// A name of a test as a run keeps it: `*` for what only the run knows of it.
+pub(super) fn name_of(parts: &[Part]) -> String {
+    let parts = parts.iter().map(|part| match part {
+        Part::Text(text) => text.replace('\\', "\\\\").replace('*', "\\*"),
+        Part::Any => "*".to_owned(),
+    });
+    parts.collect()
+}
+
+/// The parts of a name that [`name_of`] wrote.
+fn parts_of(name: &str) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut text = String::new();
+    let mut letters = name.chars();
+    while let Some(letter) = letters.next() {
+        match letter {
+            '\\' => text.extend(letters.next()),
+            '*' => {
+                if !text.is_empty() {
+                    parts.push(Part::Text(std::mem::take(&mut text)));
+                }
+                parts.push(Part::Any);
+            }
+            _ => text.push(letter),
+        }
+    }
+    if !text.is_empty() {
+        parts.push(Part::Text(text));
+    }
+    parts
+}
+
+/// The tests at a line of a tab, for a run with a name: the ones of the file when none is at the line. `None`: the text has
+/// no tests.
+pub(super) fn tests_at(tab: &super::Tab, line: usize) -> Option<(String, Tests)> {
+    let own = &tab.parts.test_runs;
+    if !own.has_marks() {
+        return None;
+    }
+    let path = tab.name.clone();
+    let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
+    Some(match at_line(&own.found, line) {
+        Some(at) => {
+            let tests = Tests {
+                path,
+                names: names(&own.found, at)
+                    .iter()
+                    .map(|name| name_of(name))
+                    .collect(),
+                is_suite: own.found[at].kind == webcyclone_core::test_runs::Kind::Suite,
+            };
+            (own.found[at].title(), tests)
+        }
+        None => {
+            let tests = Tests {
+                path,
+                ..Tests::default()
+            };
+            (file, tests)
+        }
+    })
+}
+
+/// The window is there and comes in sight: before the tests of a run start on another thread.
+pub(super) fn show_the_window(s: &mut State) {
+    if add_window(s)
+        && let Some(project) = &s.project
+    {
+        // It is one of the windows of the project now.
+        let _ = project.host.tool_windows.show(plugin::WINDOW.into(), false);
+    }
+}
+
+/// Starts the tests of a run that has a name (R3): the number of the run in the list of the tests. Reads the disk.
+pub(super) async fn start_configured(
+    parts: Parts,
+    debugging: Debugging,
+    runtime: Arc<dyn webcyclone_core::Runtime>,
+    bell: crate::bell::Bell,
+    (tests, environment, how): (Tests, Vec<(String, String)>, How),
+) -> Result<u64, ApiError> {
+    let wanted = Wanted::Configured {
+        tests,
+        environment,
+        how,
+    };
+    let asked = plan(&parts, wanted)?;
+    runs::start(parts, debugging, runtime, bell, asked).await
 }
 
 /// The tool window is one of the windows of the project from now on. Whether it is.
@@ -686,6 +813,22 @@ pub(super) fn open_written(s: &State, place: &Place) {
     if let Some(path) = path {
         open_place(project, &path, place.line, place.column);
     }
+}
+
+/// Ends the last run that goes on, wherever it was started. Whether there is one.
+pub(super) fn stop_the_last(s: &State) -> bool {
+    let Some(parts) = parts(s) else {
+        return false;
+    };
+    let running = {
+        let list = parts.runs.lock();
+        let mut running = list.runs.iter().filter(|run| !run.is_over());
+        running.next_back().map(|run| run.id)
+    };
+    if let Some(id) = running {
+        end(s, parts, parts.runs.stop(id));
+    }
+    running.is_some()
 }
 
 /// The next failed test of the window, for the keys that go through the places of every list. Whether there is one.

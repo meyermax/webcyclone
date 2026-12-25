@@ -97,7 +97,7 @@ enum Shown {
 /// The file that is shown.
 struct File {
     path: String,
-    language: &'static str,
+    language: String,
     edit: TextEdit,
     text: Arc<str>,
     lines: Lines,

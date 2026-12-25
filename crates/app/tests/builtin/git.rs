@@ -43,6 +43,7 @@ mod review_c;
 mod rewrite;
 mod rollback;
 mod roots;
+mod roots_commit;
 mod run;
 mod scale;
 mod settings;

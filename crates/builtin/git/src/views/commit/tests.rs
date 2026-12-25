@@ -3,6 +3,7 @@
 //! what the rows of this one draw.
 
 mod checks;
+mod elsewhere;
 mod lists;
 mod message;
 mod new_files;
