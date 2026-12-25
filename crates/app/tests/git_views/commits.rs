@@ -5,9 +5,9 @@
 use rune::{Key, Mods, PhysicalInput, Runtime};
 use webcyclone_builtin_git::{
     branch_actions as actions,
-    history::{self, compare, file, reset},
+    history::{self, compare, file, reset, show::CLOSE},
     log::commands::WINDOW,
-    views::{branch_key, commit::MESSAGE, commit_key, file_key},
+    views::{HISTORY_PATH, branch_key, commit::MESSAGE, commit_key, file_key, subject_key},
 };
 use webcyclone_ui::{
     State,
@@ -21,7 +21,7 @@ use webcyclone_ui::{
 
 use crate::{
     kit::{answer, dialog, find_action, git, has, press, type_text, wait_for},
-    log::{TOPIC, branch, repository, right_click, started, subjects, wait_for_commits},
+    log::{TOPIC, branch, commit, repository, right_click, started, subjects, wait_for_commits},
 };
 
 const TAG: &str = "refs/tags/v1.0";
@@ -341,4 +341,42 @@ fn g14_a_file_of_a_commit_in_the_window() {
     wait_for(&mut rt, "the file", |_| {
         std::fs::read_to_string(&path).unwrap() == before
     });
+}
+
+/// G15, GT-115, GT-120: History Up to Here of a file of a commit opens the tab of its history, with what became of the file
+/// in the selected commit beside the commits; another commit has its own. The tab closes.
+#[test]
+fn g15_the_history_of_a_file_in_the_window() {
+    let project = repository();
+    commit(&project, 6, &["src/login.ts"], "Again the login");
+    let mut rt = started(&project);
+    select(&mut rt, "Again the login");
+    wait_for(&mut rt, "the files", |rt| has(rt, &file_key(2)));
+    right_click(&mut rt, &file_key(2));
+    settle(&mut rt, 3);
+    click(&mut rt, &menu_item_key(WINDOW, file::HISTORY));
+    let subject = |rt: &Runtime<State>, row: usize| {
+        let key = subject_key(row);
+        has(rt, &key).then(|| element(rt, &key).text.unwrap_or_default())
+    };
+    wait_for(&mut rt, "the history", |rt| {
+        has(rt, HISTORY_PATH) && subject(rt, 1).as_deref() == Some("Fix the login")
+    });
+    assert_eq!(subject(&rt, 0).as_deref(), Some("Again the login"));
+    assert_eq!(subject(&rt, 2), None);
+    let shows = |rt: &Runtime<State>, line: &str| {
+        let mut texts = rt.elements().into_iter();
+        texts.any(|it| it.path.contains("git-diff") && it.text.as_deref() == Some(line))
+    };
+    let (last, first) = ("let x; // Again the login", "let x; // Fix the login");
+    wait_for(&mut rt, "both sides of the last one", |rt| {
+        shows(rt, last) && shows(rt, first)
+    });
+    click(&mut rt, &commit_key(1));
+    wait_for(&mut rt, "the first one alone", |rt| {
+        shows(rt, first) && !shows(rt, last)
+    });
+    click(&mut rt, CLOSE);
+    wait_for(&mut rt, "the log again", |rt| !has(rt, HISTORY_PATH));
+    assert_eq!(subject(&rt, 2).as_deref(), Some("Three files"));
 }

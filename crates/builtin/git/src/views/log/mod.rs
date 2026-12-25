@@ -24,12 +24,18 @@ use webcyclone_view_api::{Glyph, Look, MenuLine, UI_TEXT_SIZE, not_open};
 
 use super::{
     alarm::Alarm,
+    history::laid_out,
     parts::{Given, Picture, Tool},
 };
 use crate::{
-    history::file,
+    branch_tree::HEAD,
+    diff::DiffKey,
+    history::{
+        file,
+        show::{ALL_BRANCHES, ALL_FILES},
+    },
     log::{
-        LogSource, Zone,
+        AskedFile, LogSource, News, Zone,
         commands::{
             BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL,
             FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, USER_CHOSEN,
@@ -196,6 +202,9 @@ pub(super) struct Log {
     panel: Width,
     /// The list is too narrow for the date and the whole column of the author.
     is_narrow: Cell<bool>,
+    /// What a command asked of the window: the history of a file (G15), the log in front.
+    asked_file: RefCell<Option<AskedFile>>,
+    in_front: Cell<bool>,
 }
 
 impl Log {
@@ -213,9 +222,16 @@ impl Log {
         // Hide or Show of the past is in the store already.
         news.tree = None;
         refs.take_news(&news);
+        // Beside the history of a file is a difference, which needs more room.
+        let panel = match source.file() {
+            Some(_) => [640., 240., 2_000.],
+            None => [360., 200., 800.],
+        };
         Rc::new(Self {
             branches: Width::new(branch_state::WIDTH_KEY, [240., 120., 800.], &*source),
-            panel: Width::new(PANEL_WIDTH_KEY, [360., 200., 800.], &*source),
+            panel: Width::new(PANEL_WIDTH_KEY, panel, &*source),
+            asked_file: RefCell::new(news.file),
+            in_front: Cell::new(false),
             source,
             alarm,
             given: RefCell::default(),
@@ -236,6 +252,61 @@ impl Log {
 
     pub(super) fn give(&self, change: impl FnOnce(&mut Given)) {
         change(&mut self.given.borrow_mut());
+    }
+
+    pub(super) fn given(&self) -> Given {
+        self.given.borrow().clone()
+    }
+
+    /// The file whose history a command asked for since the last call (G15), and whether the log is to be in front.
+    pub(super) fn take_asked(&self) -> (Option<AskedFile>, bool) {
+        (self.asked_file.take(), self.in_front.take())
+    }
+
+    // The history of one file (G15).
+
+    /// What became of the file in the selected commits; `None` until they are read.
+    pub(super) fn difference(&self) -> Option<DiffKey> {
+        let model = self.model.borrow();
+        let combined = model.selected_combined()?;
+        let (oldest, newest) = (combined.oldest.to_string(), combined.newest.to_string());
+        let file = &combined.file;
+        let old_path = file.old_path.clone();
+        Some(DiffKey::of_several(
+            &oldest,
+            &newest,
+            file.path.as_str(),
+            old_path,
+        ))
+    }
+
+    pub(super) fn shows_every_branch(&self) -> bool {
+        self.source.state().filter().branch.is_none()
+    }
+
+    pub(super) fn is_of_a_file(&self) -> bool {
+        self.source.file().is_some()
+    }
+
+    /// The commits of the file with the words about the selected one, and `diff` beside them.
+    pub(super) fn view_of_a_file(self: &Rc<Self>, bar: El, diff: El, look: &Look) -> El {
+        let given = self.given();
+        let commits = list::view(self, &given, look);
+        let words = panel::words(self, &given, look);
+        let diff = col().min_w(0.).child(diff.grow(1.).min_h(0.));
+        let edge = self.edge(PANEL_EDGE, look);
+        let diff = self.side(PANEL_EDGE, diff);
+        col()
+            .key(LOG)
+            .key_context(KEY)
+            .w_full()
+            .h_full()
+            .min_h(0.)
+            .fill(look.editor_card())
+            .font(TextStyle::new(UI_TEXT_SIZE, 400.))
+            .color(look.text())
+            .child(bar)
+            .child(laid_out(commits, words, edge, diff))
     }
 
     /// Takes what came since the last frame; `true` when the tab is to be drawn again.
@@ -260,6 +331,7 @@ impl Log {
                 let was_hidden = self.refs.borrow().hidden;
                 self.model.borrow_mut().take_news(&news);
                 self.refs.borrow_mut().take_news(&news);
+                self.remember_what_was_asked(&news);
                 // The tree that had the focus is hidden: the commits have it.
                 let hides = self.refs.borrow().hidden && !was_hidden;
                 if hides && matches!(self.spot.get(), Spot::Branches | Spot::BranchSearch) {
@@ -276,6 +348,15 @@ impl Log {
             if self.alarm.look(after).is_none() {
                 return changed;
             }
+        }
+    }
+
+    fn remember_what_was_asked(&self, news: &News) {
+        if let Some(file) = &news.file {
+            self.asked_file.replace(Some(file.clone()));
+        }
+        if news.in_front || news.select.is_some() {
+            self.in_front.set(true);
         }
     }
 
@@ -428,6 +509,15 @@ impl Log {
             EXPAND_ALL => self.model.borrow_mut().expand_all(),
             COLLAPSE_ALL => self.model.borrow_mut().collapse_all(),
             JUMP_TO_SOURCE => self.model.borrow().jump_to_source(),
+            ALL_BRANCHES => {
+                let branch = self.shows_every_branch().then(|| HEAD.to_owned());
+                self.source.state().set_branch(branch);
+            }
+            ALL_FILES => {
+                if let Some(id) = self.model.borrow().selected_commit() {
+                    self.source.show_commit(id.to_string());
+                }
+            }
             command if file::OF_A_FILE.contains(&command) => {
                 self.model.borrow_mut().run_on_file(command);
             }
@@ -452,7 +542,7 @@ impl Log {
     /// The handler of a button that runs a command of the registry (UI-4). Its condition is the place of the button:
     /// `spot` takes the focus first; without one the focus stays anywhere in the tab, and comes to the commits from
     /// elsewhere.
-    fn command(self: &Rc<Self>, command: &'static str, spot: Option<Spot>) -> TxHandler {
+    pub(super) fn command(self: &Rc<Self>, command: &'static str, spot: Option<Spot>) -> TxHandler {
         let log = self.clone();
         TxHandler::any(move |tx: &mut Tx| match spot {
             None if tx.focus_within(LOG) => log.do_now(Then::Run(command)),

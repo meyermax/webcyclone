@@ -13,8 +13,8 @@ use crate::{
     diff::DiffKey,
     failure::Failure,
     log::{
-        ChangeKind, ChangedFile, Combined,
-        commands::{FILE_SELECTED, IN_THE_LOG},
+        AskedFile, ChangeKind, ChangedFile, Combined,
+        commands::{ON_A_FILE, WINDOW},
     },
     operations::{Operation, Told},
     run::{Access, GitRun},
@@ -27,8 +27,16 @@ pub const COMPARE_BEFORE: &str = "git.log-file-compare-before-local";
 pub const OPEN_REVISION: &str = "git.log-file-open-revision";
 /// The working file becomes the one of the commit.
 pub const GET: &str = "git.log-file-get";
+/// The history of the file from the commit down (G15).
+pub const HISTORY: &str = "git.log-file-history";
 /// The commands of the selected file: the view gives them the file.
-pub const OF_A_FILE: [&str; 4] = [COMPARE_WITH_LOCAL, COMPARE_BEFORE, OPEN_REVISION, GET];
+pub const OF_A_FILE: [&str; 5] = [
+    COMPARE_WITH_LOCAL,
+    COMPARE_BEFORE,
+    OPEN_REVISION,
+    GET,
+    HISTORY,
+];
 
 /// The question before changes of the working file are lost, and its command.
 pub const CONFIRM_GET: &str = "git.confirm-get-file";
@@ -40,18 +48,19 @@ const PATH: &str = "path";
 pub fn can_run(command: &str, file: &ChangedFile) -> bool {
     match command {
         COMPARE_BEFORE => !matches!(file.kind, ChangeKind::Added | ChangeKind::Copied),
+        HISTORY => true,
         _ => file.kind != ChangeKind::Deleted,
     }
 }
 
 pub(super) fn contributions() -> Vec<Contribution> {
-    let on_a_file = format!("{IN_THE_LOG} && {FILE_SELECTED}");
-    let action = |id: &str, title: &str| command(id, title, Some(&on_a_file), &[]);
+    let action = |id: &str, title: &str| command(id, title, Some(ON_A_FILE), &[]);
     vec![
         action(COMPARE_WITH_LOCAL, "commands.log-file-compare-local"),
         action(COMPARE_BEFORE, "commands.log-file-compare-before-local"),
         action(OPEN_REVISION, "commands.log-file-open-revision"),
         action(GET, "commands.log-file-get"),
+        action(HISTORY, "commands.log-file-history"),
         command(
             GET_CONFIRMED,
             "commands.get-file-confirmed",
@@ -96,10 +105,17 @@ impl Git {
         if !can_run(command, &file) {
             return;
         }
-        let newest = newest.to_string();
+        let (commit, newest) = (newest, newest.to_string());
         let done = match command {
             OPEN_REVISION => self.open_diff(&DiffKey::at(&newest, file.path), true),
             GET => self.ask_to_get(newest, file.path).await,
+            HISTORY => {
+                self.log.ask_file(AskedFile {
+                    path: file.path,
+                    from: Some(commit),
+                });
+                self.host.tool_windows.show(WINDOW.into(), true)
+            }
             _ => {
                 let location = self.location();
                 let in_project = |path: &str| location.as_ref()?.in_project(path);
@@ -240,10 +256,10 @@ mod tests {
             };
             OF_A_FILE.map(|command| can_run(command, &file))
         };
-        assert_eq!(commands(Modified), [true; 4]);
-        assert_eq!(commands(Renamed), [true; 4]);
-        assert_eq!(commands(Added), [true, false, true, true]);
-        assert_eq!(commands(Copied), [true, false, true, true]);
-        assert_eq!(commands(Deleted), [false, true, false, false]);
+        assert_eq!(commands(Modified), [true; 5]);
+        assert_eq!(commands(Renamed), [true; 5]);
+        assert_eq!(commands(Added), [true, false, true, true, true]);
+        assert_eq!(commands(Copied), [true, false, true, true, true]);
+        assert_eq!(commands(Deleted), [false, true, false, false, true]);
     }
 }

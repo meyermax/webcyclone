@@ -21,6 +21,7 @@ mod alarm;
 pub mod commit;
 mod console;
 pub mod diff;
+mod history;
 mod log;
 mod parts;
 mod rows;
@@ -32,6 +33,7 @@ mod window;
 pub use commit::{CommitWindow, add_commit_with};
 pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
 pub use diff::{DiffView, add_diff_with};
+pub use history::{HISTORY_BAR, HISTORY_PATH};
 pub use log::{
     BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, PANEL, PANEL_EDGE,
     REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key, commit_key, date_key,

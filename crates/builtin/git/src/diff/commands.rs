@@ -86,8 +86,8 @@ const NO_FILE: &str = "git.no-file-to-diff";
 /// docs/decisions/0050, docs/decisions/0061).
 const NO_REPOSITORY: &str = "git.no-repository-diff";
 
-/// The condition of the commands of a tab of a difference.
-const IN_A_DIFF: &str = "view == git.diff";
+/// The condition of the commands of a tab of a difference, and of the one beside the history of a file (G15).
+const IN_A_DIFF: &str = "view == git.diff || tool-window == git.log && tool-window-tab == history";
 /// With a file before the one shown, or after it.
 const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
 const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
@@ -354,7 +354,7 @@ impl Git {
 
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
-    async fn in_project(&self, path: &str) -> String {
+    pub(crate) async fn in_project(&self, path: &str) -> String {
         if !path.starts_with('/') {
             return path.to_owned();
         }

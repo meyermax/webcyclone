@@ -13,6 +13,7 @@
 pub mod about;
 pub mod commands;
 pub mod details;
+pub(crate) mod file;
 pub mod graph;
 pub mod history;
 pub mod issues;
@@ -25,7 +26,7 @@ use std::{
     collections::{HashMap, VecDeque},
     future::Future,
     pin::Pin,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     task::{Context, Poll, Waker},
     time::Duration,
 };
@@ -43,7 +44,7 @@ use graph::Graph;
 use issues::Issues;
 pub use several::Combined;
 
-use crate::diff::DiffKey;
+use crate::diff::{DiffKey, DiffSource};
 
 /// The log as the plugin reads it, for the window and the tests.
 pub fn source(git: &Arc<crate::Git>) -> Arc<dyn LogSource> {
@@ -316,6 +317,26 @@ pub trait LogSource: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// The only file whose history this is (G15); `None` for the log.
+    fn file(&self) -> Option<&AskedFile> {
+        None
+    }
+
+    /// Selects a commit in the log, by its full id: from the history of a file the window goes there (G15).
+    fn show_commit(&self, commit: String) {
+        self.state().select(commit);
+    }
+
+    /// The history of a file that a command asked for (G15); `None` from a source without one.
+    fn history_of(&self, _asked: &AskedFile) -> Option<Arc<dyn LogSource>> {
+        None
+    }
+
+    /// What the difference beside the history of a file is read through (G15).
+    fn differences(&self) -> Option<Arc<dyn DiffSource>> {
+        None
+    }
+
     /// Runs a command of [`crate::history::file::OF_A_FILE`] with a file of the selected commits (G14): it does once it is
     /// waited for.
     fn run_on_file(&self, _command: &str, _file: &Combined) -> BoxFuture<'static, ()> {
@@ -464,6 +485,12 @@ struct StateInner {
     compared: Vec<DiffKey>,
     /// The setting of the numbers of tasks (G13), and what it says.
     issues: (Vec<String>, Arc<Issues>),
+    /// The file whose history a command asked for (G15), and when.
+    file: Option<(u64, AskedFile)>,
+    /// When a command asked for the tab of the log.
+    in_front: u64,
+    /// The states of the histories of files, which hear of the repository and of the setting too.
+    others: Vec<Weak<LogState>>,
     wakers: Vec<Waker>,
 }
 
@@ -481,6 +508,15 @@ impl StateInner {
             self.reload = generation;
         }
     }
+}
+
+/// The file whose history a command asks for (G15).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskedFile {
+    /// From the root of the repository.
+    pub path: String,
+    /// The history goes from this commit down; `None`: from the last one of the current branch.
+    pub from: Option<ObjectId>,
 }
 
 /// What a command asks of the tree of the branches at the left of the log (UI-24, docs/decisions/0149).
@@ -504,6 +540,10 @@ pub struct News {
     pub select: Option<String>,
     /// What the tree of the branches is asked to do.
     pub tree: Option<TreeRequest>,
+    /// The file whose history is to be shown (G15).
+    pub file: Option<AskedFile>,
+    /// The tab of the log is to be in front.
+    pub in_front: bool,
 }
 
 impl LogState {
@@ -622,6 +662,35 @@ impl LogState {
     /// The references or HEAD may have changed: a commit, a fetch, a checkout.
     pub fn repository_changed(&self) {
         self.bump(|inner, generation| inner.repository = generation);
+        self.others().iter().for_each(|it| it.repository_changed());
+    }
+
+    /// A state of the history of a file: it hears of the repository as long as somebody has it (G15).
+    pub(crate) fn other(&self, filter: Filter) -> Arc<Self> {
+        let other = Self::new();
+        other.lock().filter = filter;
+        let mut inner = self.lock();
+        inner.others.retain(|other| other.strong_count() > 0);
+        inner.others.push(Arc::downgrade(&other));
+        other
+    }
+
+    fn others(&self) -> Vec<Arc<Self>> {
+        self.lock()
+            .others
+            .iter()
+            .filter_map(Weak::upgrade)
+            .collect()
+    }
+
+    /// The window shows the log and not another of its tabs (G15).
+    pub fn show_the_log(&self) {
+        self.bump(|inner, generation| inner.in_front = generation);
+    }
+
+    /// Asks for the history of a file (G15): the window shows it when it is open, or when it opens.
+    pub fn ask_file(&self, file: AskedFile) {
+        self.bump(|inner, generation| inner.file = Some((generation, file)));
     }
 
     /// Selects a commit by its full id, reading more of the log, or every branch, until it is there.
@@ -658,6 +727,7 @@ impl LogState {
     /// Something that the rows show changed, but not the log: they are drawn again.
     pub fn draw_again(&self) {
         self.bump(|_, _| {});
+        self.others().iter().for_each(|it| it.draw_again());
     }
 
     /// The authors the list of the filter offers.
@@ -690,6 +760,12 @@ impl LogState {
                 .tree
                 .filter(|(when, _)| *when > seen)
                 .map(|(_, request)| request),
+            in_front: inner.in_front > seen,
+            file: inner
+                .file
+                .as_ref()
+                .filter(|(when, _)| *when > seen)
+                .map(|(_, file)| file.clone()),
         }
     }
 

@@ -220,6 +220,11 @@ impl DiffView {
         }
     }
 
+    /// The view shows another file: the difference beside the history of a file goes along with the commits (G15).
+    pub(crate) fn go_to(&self, key: DiffKey) {
+        self.core.show_file(key, None);
+    }
+
     /// What a person sees of the tab, in a line: for the tests.
     pub fn summary(&self) -> String {
         self.core.summary()

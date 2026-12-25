@@ -123,6 +123,10 @@ const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !edito
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
     "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
+/// The history of a file (G15), and the commits of it and of the log.
+const IN_THE_HISTORY: &str =
+    "tool-window == git.log && tool-window-tab == history && !editor && !view";
+const ON_COMMITS: &str = "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history) && !git-branches && !editor && !view";
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
@@ -155,7 +159,7 @@ const fn keys(
     }
 }
 
-pub(crate) const KEYS: [Keys; 29] = [
+pub(crate) const KEYS: [Keys; 30] = [
     keys(
         commit::TOGGLE_WINDOW,
         "toolwindow.commit",
@@ -356,7 +360,14 @@ pub(crate) const KEYS: [Keys; 29] = [
         "vcs.log.copyRevision",
         &["alt-cmd-shift-c"],
         &["ctrl-alt-shift-c"],
-        Some(IN_THE_LOG),
+        Some(ON_COMMITS),
+    ),
+    keys(
+        history::show::ALL_FILES,
+        "vcs.fileHistory.showAllAffected",
+        &["ctrl-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(IN_THE_HISTORY),
     ),
     // The files of a commit of the log of the data are the same tree as the changes of the window Commit, which takes
     // F4 and Cmd+Down for Jump to Source itself (`src/ui/Tree.tsx`, `onJumpToSource` of `CommitDetails.tsx`).

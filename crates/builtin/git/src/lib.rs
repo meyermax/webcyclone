@@ -174,6 +174,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
+        file_worker: Worker::new("git.file-history"),
         search: Worker::new("git.search"),
     });
     let plugin = Plugin {
@@ -313,6 +314,8 @@ pub struct Git {
     log: Arc<log::LogState>,
     /// The thread that reads the history for the log: a long reading does not hold the other reads.
     log_worker: Worker,
+    /// The thread that reads the history of a file (G15).
+    file_worker: Worker,
     /// The thread of the search of Search Everywhere: neither the log nor the statuses wait for it (N56).
     search: Worker,
 }

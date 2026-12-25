@@ -179,6 +179,12 @@ log-file-compare-before-local = "Compare Commit File Before with Local"
 log-file-open-revision = "Show File at Revision"
 log-file-get = "Get Commit File from Revision"
 get-file-confirmed = "Get Commit File from Revision, Confirmed"
+# The history of a file (G15).
+log-file-history = "Show History of Commit File up to Here"
+show-history = "Show History"
+history-all-branches = "Show Commits of All Branches"
+history-close = "Close File History"
+history-all-files = "Show All Affected Files"
 reset-head = "Reset HEAD…"
 choose-reset = "Choose How to Reset"
 reset-to = "Reset to Commit"
@@ -360,6 +366,9 @@ versions-are-same = "The files of the two commits are the same"
 # A file of a commit (G14).
 got-file = "%{path} is as it was in %{commit}"
 file-outside = "%{path} is outside of the project"
+# Show History (G15).
+no-file-for-history = "Open a file to see its history"
+no-history = "%{path} is not in the last commit: it has no history yet"
 # A commit of the log (G8, docs/decisions/0197).
 no-commit-selected = "Select a commit in the log of the window Git first"
 checked-out-revision = "HEAD is on the commit %{commit} and on no branch. New Branch… keeps what you commit from here"
@@ -615,6 +624,8 @@ git = "Git"
 [console]
 # The tabs of the content of the window Git (UI-25).
 tab-log = "Log"
+# The history of a file (G15).
+tab-history = "History: %{name}"
 tab-console = "Console"
 exit-code = "Exit code %{code}"
 signal = "Ended by a signal"
@@ -818,6 +829,7 @@ compare-before-with-local = "Compare Before with Local"
 jump-to-source = "Jump to Source"
 open-revision = "Open Repository Version"
 get = "Get from Revision"
+history = "History Up to Here"
 copy-path = "Copy Path"
 
 # The menu of a commit of the log (G8, docs/decisions/0197), and what is asked before its actions.
@@ -847,6 +859,14 @@ name = "%{branch}"
 
 [history.compare]
 title = "Differences of Two Commits"
+
+# The tab of the history of a file (G15).
+[history.file]
+bar = "History of the file"
+of-the-branch = "Commits of the current branch"
+of-all-branches = "Commits of all branches"
+up-to = "Commits up to %{commit}"
+empty = "No commit has changed this file"
 
 # Get from Revision of a file with changes (G14).
 [history.get-file]

@@ -28,7 +28,7 @@ use super::{
     write_date,
 };
 use crate::{
-    history::file,
+    history::{file, show::ALL_FILES},
     log::{
         ChangeKind, Details, Zone,
         about::{Containing, Signature, Verdict},
@@ -322,7 +322,40 @@ fn menu(log: &Log) -> Vec<MenuLine> {
         MenuLine::Separator,
         of_the_file(file::GET, "log.menu.get"),
         MenuLine::Separator,
+        of_the_file(file::HISTORY, "log.menu.history"),
         item(COPY_PATH, "log.menu.copy-path", true),
+    ]
+}
+
+/// The menu of the selected commits of the history of a file (G15): what is done with the file in them.
+pub(super) fn menu_of_the_history(log: &Log) -> Vec<MenuLine> {
+    let given = log.given.borrow();
+    let model = log.model.borrow();
+    let file = model.selected_file();
+    let several = model.count_selected() > 1;
+    let item = |command: &str, title: &str, available: bool| MenuLine::Item {
+        command: command.to_owned(),
+        title: given.text(title),
+        available,
+    };
+    let of_the_file = |command, title| {
+        let can = file.is_some_and(|file| file::can_run(command, file));
+        item(command, title, can)
+    };
+    let numbers = match several {
+        true => "history.menu.copy-revisions",
+        false => "commands.log-copy-revision",
+    };
+    vec![
+        item(SHOW_DIFF, "log.menu.show-diff", file.is_some()),
+        of_the_file(file::COMPARE_WITH_LOCAL, "log.menu.compare-with-local"),
+        of_the_file(file::COMPARE_BEFORE, "log.menu.compare-before-with-local"),
+        of_the_file(file::OPEN_REVISION, "log.menu.open-revision"),
+        MenuLine::Separator,
+        of_the_file(file::GET, "log.menu.get"),
+        MenuLine::Separator,
+        item(ALL_FILES, "commands.history-all-files", !several),
+        item(COPY_REVISION, numbers, true),
     ]
 }
 
@@ -458,6 +491,13 @@ fn looked_up(log: &Rc<Log>, given: &Given, look: &Look) -> Vec<El> {
         }
     }
     lines
+}
+
+/// The same under the commits of the history of a file (G15); `None` until they are read.
+pub(super) fn words(log: &Rc<Log>, given: &Given, look: &Look) -> Option<El> {
+    let model = log.model.borrow();
+    let shown = model.shown()?;
+    Some(words_of(log, given, shown, look))
 }
 
 /// What is under the files: the message of the commit, or of each of the selected ones.

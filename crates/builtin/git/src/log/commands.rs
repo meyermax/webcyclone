@@ -27,7 +27,7 @@ use super::DateFilter;
 use crate::{
     Git,
     branches::{LOCAL, REMOTE},
-    history::file::OF_A_FILE,
+    history::{file::OF_A_FILE, show::OF_THE_TAB},
     run::{Access, GitRun},
 };
 
@@ -47,6 +47,11 @@ pub const LOG_AUTHORS: &str = "git.log-authors";
 
 /// The bar of the filters (UI-26). Where its commands work: the focus in the window Git with the log in front.
 pub const IN_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log";
+/// A selected file of a commit of the log; in the history of a file the one of the selected commit (G15).
+pub const ON_A_FILE: &str = "tool-window == git.log && git-log-file";
+/// The commits of the log and of the history of a file.
+const ON_COMMITS: &str =
+    "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history)";
 /// The key of the key context of the log, and the ones it adds while a filter is chosen: Reset is there only then.
 pub const KEY: &str = "git-log";
 pub const BRANCH_CHOSEN: &str = "git-log-branch";
@@ -132,6 +137,17 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
+    // The same for the history of a file (G15), whose commits have one file each.
+    let anywhere = |id: &str, title: &str, condition: &str| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: Some(condition.to_owned()),
+            parameters: Vec::new(),
+        }
+        .into()
+    };
+    let on_a_file = |id: &str, title: &str| anywhere(id, title, ON_A_FILE);
     vec![
         ToolWindow {
             id: WINDOW.into(),
@@ -182,16 +198,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         action(RESET_USER, "commands.log-reset-user", Some(USER_CHOSEN)),
         action(RESET_DATE, "commands.log-reset-date", Some(DATE_CHOSEN)),
         action(RESET_PATHS, "commands.log-reset-paths", Some(PATHS_CHOSEN)),
-        action(SHOW_DIFF, "commands.log-show-diff", Some(FILE_SELECTED)),
+        on_a_file(SHOW_DIFF, "commands.log-show-diff"),
         action(EXPAND_ALL, "commands.log-expand-all", Some(FILES_KEY)),
         action(COLLAPSE_ALL, "commands.log-collapse-all", Some(FILES_KEY)),
-        action(
-            JUMP_TO_SOURCE,
-            "commands.log-jump-to-source",
-            Some(FILE_SELECTED),
-        ),
-        action(COPY_PATH, "commands.log-copy-path", Some(FILE_SELECTED)),
-        action(COPY_REVISION, "commands.log-copy-revision", None),
+        on_a_file(JUMP_TO_SOURCE, "commands.log-jump-to-source"),
+        on_a_file(COPY_PATH, "commands.log-copy-path"),
+        anywhere(COPY_REVISION, "commands.log-copy-revision", ON_COMMITS),
         command(FILTER_DATE, "commands.log-date", &["date"]),
         command(FILTER_PATH, "commands.log-path", &["path"]),
         command(FILTER_TEXT, "commands.log-text", &["text"]),
@@ -248,6 +260,11 @@ fn item(label: Label, command: &str, argument: (&str, String)) -> PickItem {
             arguments: vec![Argument::new(argument.0, argument.1)],
         },
     }
+}
+
+/// The commands the window does, the ones of a file of a commit and of the history of a file among them.
+fn is_of_the_view(command: &str) -> bool {
+    OF_THE_VIEW.contains(&command) || OF_A_FILE.contains(&command) || OF_THE_TAB.contains(&command)
 }
 
 impl Git {
@@ -336,16 +353,14 @@ impl Git {
                 Ok(())
             }
             // What the view does: on the main thread, as the commands of the console.
-            command if OF_THE_VIEW.contains(&command) || OF_A_FILE.contains(&command) => {
-                match &self.main_thread {
-                    Some(main_thread) => {
-                        main_thread
-                            .run(command.to_owned(), arguments.to_vec())
-                            .await
-                    }
-                    None => Err(crate::diff::commands::no_views(command)),
+            command if is_of_the_view(command) => match &self.main_thread {
+                Some(main_thread) => {
+                    main_thread
+                        .run(command.to_owned(), arguments.to_vec())
+                        .await
                 }
-            }
+                None => Err(crate::diff::commands::no_views(command)),
+            },
             _ => return None,
         })
     }

@@ -20,11 +20,11 @@ use super::{
         parts::Given,
         rows::{List, PADDING},
     },
-    COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, links, write_date,
+    COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, links, panel, write_date,
 };
 use crate::{
     history::menu,
-    log::{LabelKind, issues::Issues},
+    log::{LabelKind, commands::FILE_SELECTED, issues::Issues},
 };
 
 /// The key of the list of the commits: it takes the focus of the window.
@@ -77,7 +77,10 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         key: LIST,
         role: "list",
         label: given.text("log.list-label"),
-        contexts: Vec::new(),
+        contexts: match log.is_of_a_file() && model.selected_file().is_some() {
+            true => vec![FILE_SELECTED],
+            false => Vec::new(),
+        },
         place: &model.list,
     };
     let keys = log.clone();
@@ -85,9 +88,10 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
     let words = match model.problem() {
         Some(_) => Some(("alert", super::bar::status(&model, given))),
         None if count == 0 && model.is_done() => {
-            let words = match model.rows.filter.is_empty() {
-                true => "log.empty",
-                false => "log.nothing-found",
+            let words = match (log.is_of_a_file(), model.rows.filter.is_empty()) {
+                (true, _) => "history.file.empty",
+                (false, true) => "log.empty",
+                (false, false) => "log.nothing-found",
             };
             Some(("status", given.text(words)))
         }
@@ -159,6 +163,12 @@ fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::PageDown => from.saturating_add_signed(page),
         Key::Home => 0,
         Key::End => usize::MAX,
+        // The history of a file has its difference beside it (G15).
+        Key::Enter if !event.mods.shift && log.is_of_a_file() => {
+            model.show_diff();
+            return true;
+        }
+        Key::Right if log.is_of_a_file() => return false,
         Key::Right | Key::Enter if !event.mods.shift => {
             drop(model);
             log.go_to(Spot::Files, tx);
@@ -188,8 +198,13 @@ fn on_press(log: &Log, index: usize, tx: &mut Tx) {
         (false, false) => model.choose(index),
     }
     drop(model);
-    // Twice: on to the files of the commit.
+    // Twice: on to the files of the commit, or its difference of the only file.
     let is_twice = tx.press_clicks() == 2 && !mods.shift && !is_also;
+    if is_twice && log.is_of_a_file() {
+        log.model.borrow().show_diff();
+        log.go_to(Spot::Commits, tx);
+        return;
+    }
     log.go_to(
         match is_twice {
             true => Spot::Files,
@@ -201,6 +216,9 @@ fn on_press(log: &Log, index: usize, tx: &mut Tx) {
 
 /// The menu of the selected commit (G8, docs/decisions/0197), or of the selected ones (G10).
 fn menu(log: &Log) -> Vec<MenuLine> {
+    if log.is_of_a_file() {
+        return panel::menu_of_the_history(log);
+    }
     let model = log.model.borrow();
     let count = model.count_selected();
     if count > 1 {

@@ -58,7 +58,7 @@ pub(super) fn linked(
 impl Log {
     fn follow(&self, id: &str) {
         match id.strip_prefix(COMMIT) {
-            Some(id) => self.source.state().select(id.to_owned()),
+            Some(id) => self.source.show_commit(id.to_owned()),
             None if id == SHOW_ALL => self.model.borrow_mut().show_all_names(),
             None => self.model.borrow_mut().open_url(id),
         }

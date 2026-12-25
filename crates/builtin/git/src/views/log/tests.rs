@@ -6,7 +6,7 @@ use std::{
     collections::HashMap,
     ops::Range,
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -44,6 +44,7 @@ use crate::{
     },
 };
 
+mod history_of_a_file;
 mod message;
 
 fn id(number: u32) -> ObjectId {
@@ -129,6 +130,11 @@ struct Fake {
     looked_up: Mutex<Vec<String>>,
     /// The commands of files (G14): `git.log-file-get 1..2 src/a.ts`.
     ran_on_files: Mutex<Vec<String>>,
+    /// The file whose history this is (G15), and the source of the history that is asked for next.
+    file: OnceLock<AskedFile>,
+    history: Mutex<Option<Arc<Fake>>>,
+    /// The commits that the history of a file shows in the log.
+    shown_in_log: Mutex<Vec<String>>,
 }
 
 /// The number of a commit of the test.
@@ -159,6 +165,9 @@ impl Fake {
             signature: Mutex::default(),
             looked_up: Mutex::default(),
             ran_on_files: Mutex::default(),
+            file: OnceLock::new(),
+            history: Mutex::default(),
+            shown_in_log: Mutex::default(),
         })
     }
 
@@ -291,6 +300,23 @@ impl LogSource for Fake {
     fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
         self.urls.lock().unwrap().push(url.to_owned());
         Box::pin(async {})
+    }
+
+    fn file(&self) -> Option<&AskedFile> {
+        self.file.get()
+    }
+
+    fn history_of(&self, asked: &AskedFile) -> Option<Arc<dyn LogSource>> {
+        let history = self.history.lock().unwrap().clone()?;
+        history.file.set(asked.clone()).unwrap();
+        Some(history)
+    }
+
+    fn show_commit(&self, commit: String) {
+        match self.file() {
+            Some(_) => self.shown_in_log.lock().unwrap().push(commit),
+            None => self.state.select(commit),
+        }
     }
 
     fn run_on_file(&self, command: &str, combined: &Combined) -> BoxFuture<'static, ()> {
@@ -1274,6 +1300,7 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
             JUMP_TO_SOURCE,
             file::OPEN_REVISION,
             file::GET,
+            file::HISTORY,
             COPY_PATH,
         ])
     );
@@ -1324,10 +1351,7 @@ fn rs5_ui26_a_deleted_file_has_no_source() {
     // G14: nor is it in the commit; it was there before.
     let is_there = |command: &str| items.get(command).copied();
     let of_the_file = file::OF_A_FILE.map(is_there);
-    assert_eq!(
-        of_the_file,
-        [Some(false), Some(true), Some(false), Some(false)]
-    );
+    assert_eq!(of_the_file, [false, true, false, false, true].map(Some));
     run(&mut window.rt, JUMP_TO_SOURCE);
     assert!(source.jumped.lock().unwrap().is_empty());
     run(&mut window.rt, SHOW_DIFF);

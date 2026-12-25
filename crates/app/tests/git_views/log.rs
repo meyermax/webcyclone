@@ -561,6 +561,7 @@ fn rs5_ui26_the_actions_of_the_panel_of_the_commit() {
         "—",
         "Get from Revision",
         "—",
+        "History Up to Here",
         "Copy Path",
     ];
     assert_eq!(without_keys(&menu(&rt), &expected), expected);

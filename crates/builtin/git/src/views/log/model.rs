@@ -729,7 +729,7 @@ impl Model {
         Some(&self.selected_combined()?.file)
     }
 
-    fn selected_combined(&self) -> Option<&Combined> {
+    pub(super) fn selected_combined(&self) -> Option<&Combined> {
         let shown = self.shown()?;
         shown.files.get(shown.row(self.file)?.file?)
     }

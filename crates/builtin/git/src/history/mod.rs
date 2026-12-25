@@ -14,6 +14,7 @@
 //! - [`compare`]: Compare Versions and Compare with Local;
 //! - [`file`]: a file of a commit against the working one, as it was then, and back into the working tree;
 //! - [`pick`]: Cherry-Pick and Revert Commit;
+//! - [`show`]: Show History of a file and of a folder;
 //! - [`reset`]: Reset Current Branch to Here, Reset HEAD, Undo Commit, and the way back.
 
 pub mod compare;
@@ -21,6 +22,7 @@ pub mod file;
 pub mod menu;
 pub mod pick;
 pub mod reset;
+pub mod show;
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
@@ -301,6 +303,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     ];
     contributions.extend(compare::contributions());
     contributions.extend(file::contributions());
+    contributions.extend(show::contributions());
     contributions.extend(pick::contributions());
     contributions.extend(reset::contributions());
     for (id, text_key, severity) in notifications() {
@@ -333,6 +336,7 @@ fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity
         .chain(reset::NOTIFICATIONS)
         .chain(compare::NOTIFICATIONS)
         .chain(file::NOTIFICATIONS)
+        .chain(show::NOTIFICATIONS)
 }
 
 const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
@@ -430,6 +434,9 @@ impl Git {
         command: &str,
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
+        if let Some(shown) = self.show_history_command(command, arguments).await {
+            return Some(shown);
+        }
         let of = match command {
             CREATE_TAG | PUSH_UP_TO_CONFIRMED | REBASE_ONTO_CONFIRMED | file::GET_CONFIRMED => {
                 COMMIT

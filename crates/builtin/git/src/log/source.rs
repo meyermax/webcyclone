@@ -6,12 +6,20 @@ use std::sync::{Arc, atomic::AtomicBool};
 use webcyclone_plugin_api::{BoxFuture, commands::Argument};
 
 use super::{
-    Combined, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading, References,
+    AskedFile, Combined, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading,
+    References,
     about::{Containing, Signature},
-    details, history,
+    details,
+    file::OfAFile,
+    history::{self, FileHistory},
     issues::{Issues, NOT_OPENED},
 };
-use crate::{Git, diff::DiffKey, operations::Told, worker};
+use crate::{
+    Git,
+    diff::{DiffKey, DiffSource},
+    operations::Told,
+    worker,
+};
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
@@ -29,13 +37,15 @@ impl Drop for CloseOnDrop {
     }
 }
 
-impl LogSource for GitLog {
-    fn read(&self, filter: &Filter) -> Reading {
+impl GitLog {
+    /// Reads the log in the background; with `file` the history of one file (G15).
+    pub(super) fn reading(&self, filter: &Filter, file: Option<Arc<FileHistory>>) -> Reading {
         let feed = Arc::new(Feed::default());
         let git = self.0.clone();
         let filter = filter.clone();
         let closing = CloseOnDrop(feed.clone());
         let state = git.log.clone();
+        let is_of_a_file = file.is_some();
         let opened = {
             let state = git.state();
             state.discovered.then(|| state.repository.clone())
@@ -57,18 +67,31 @@ impl LogSource for GitLog {
             let zone = jiff::tz::TimeZone::system();
             let now = jiff::Timestamp::now().as_second();
             let repository = opened.repository.to_thread_local();
-            match history::read(repository, &filter, zone, now, feed, stop) {
+            let file = file.as_deref();
+            match history::read_from(repository, &filter, file, zone, now, feed, stop) {
                 Ok(authors) => {
                     let stopped = stop.load(std::sync::atomic::Ordering::Relaxed);
-                    if filter.author.is_none() && !stopped {
+                    // Of the history of a file only its own went by.
+                    if filter.author.is_none() && file.is_none() && !stopped {
                         state.set_authors(authors);
                     }
                 }
                 Err(error) => feed.send(Fed::Failed(error.0)),
             }
         };
-        let pending = git.log_worker.run(job);
+        // The history of a file does not wait until a long log is read.
+        let worker = match is_of_a_file {
+            true => &git.file_worker,
+            false => &git.log_worker,
+        };
+        let pending = worker.run(job);
         Reading::new(feed, Box::new(pending))
+    }
+}
+
+impl LogSource for GitLog {
+    fn read(&self, filter: &Filter) -> Reading {
+        self.reading(filter, None)
     }
 
     fn refs(&self) -> BoxFuture<'static, Option<Arc<References>>> {
@@ -124,6 +147,14 @@ impl LogSource for GitLog {
     fn run_on_file(&self, command: &str, file: &Combined) -> BoxFuture<'static, ()> {
         let (git, command, file) = (self.0.clone(), command.to_owned(), file.clone());
         Box::pin(async move { git.run_on_file(&command, file).await })
+    }
+
+    fn history_of(&self, asked: &AskedFile) -> Option<Arc<dyn LogSource>> {
+        Some(Arc::new(OfAFile::new(self.0.clone(), asked)))
+    }
+
+    fn differences(&self) -> Option<Arc<dyn DiffSource>> {
+        Some(crate::diff::source(&self.0))
     }
 
     fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {

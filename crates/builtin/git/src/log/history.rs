@@ -9,15 +9,18 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
 use gix::bstr::ByteSlice as _;
 
 use super::{
-    Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References, TextFilter,
-    graph::Layout,
+    ChangeKind, Commit, Fed, Feed, Filter, Label, LabelKind, ObjectId, Part, References,
+    TextFilter, details::changed_files, graph::Layout,
 };
 use crate::repository::{Read, ReadError};
 
@@ -99,8 +102,21 @@ pub fn refs(repository: &gix::Repository) -> Read<References> {
 /// Reads the log of `filter` into `feed` by parts until it ends or `stop` is set. Gives [`Fed::Start`] first. `now` is
 /// the time of the reading in seconds since 1970-01-01 UTC: the last days of the filter of the date count from it.
 pub fn read(
+    repository: gix::Repository,
+    filter: &Filter,
+    zone: jiff::tz::TimeZone,
+    now: i64,
+    feed: &Feed,
+    stop: &AtomicBool,
+) -> Read<Vec<String>> {
+    read_from(repository, filter, None, zone, now, feed, stop)
+}
+
+/// The same; with `file` it is the history of one file (G15): the path of the filter is followed through its renames.
+pub(crate) fn read_from(
     mut repository: gix::Repository,
     filter: &Filter,
+    file: Option<&FileHistory>,
     zone: jiff::tz::TimeZone,
     now: i64,
     feed: &Feed,
@@ -108,8 +124,11 @@ pub fn read(
 ) -> Read<Vec<String>> {
     let began = Instant::now();
     repository.object_cache_size_if_unset(OBJECT_CACHE);
-    let refs = std::sync::Arc::new(refs(&repository)?);
-    let tips = refs.tips(filter.branch.as_deref());
+    let refs = Arc::new(refs(&repository)?);
+    let tips = match file.and_then(|file| file.from) {
+        Some(from) => vec![from],
+        None => refs.tips(filter.branch.as_deref()),
+    };
     let selection = match Selection::new(filter, now, &zone) {
         Ok(selection) => selection,
         Err(reason) => {
@@ -126,7 +145,10 @@ pub fn read(
         zone,
     });
     let mut reader = Reader::new(filter);
-    let mut paths = filter.path.as_deref().map(PathChanges::new);
+    let mut paths = filter.path.as_deref().map(|path| match file {
+        Some(file) => Paths::Followed(FileChanges::new(path, file)),
+        None => Paths::Named(PathChanges::new(path)),
+    });
     // The commits the walk went through.
     let mut walked = 0_usize;
     if !tips.is_empty() {
@@ -155,7 +177,12 @@ pub fn read(
             reader.saw(&name);
             let shown = selection.takes(&info.id, &name, time, decoded.message)
                 && match &mut paths {
-                    Some(paths) => paths.changed(&repository, info.id, decoded.tree(), &parents)?,
+                    Some(Paths::Named(paths)) => {
+                        paths.changed(&repository, info.id, decoded.tree(), &parents)?
+                    }
+                    Some(Paths::Followed(file)) => {
+                        file.changed(&repository, info.id, decoded.tree(), &parents)?
+                    }
                     None => true,
                 };
             walked += 1;
@@ -297,6 +324,116 @@ impl Text {
     }
 }
 
+/// How a reading looks at the path of its filter.
+enum Paths<'a> {
+    Named(PathChanges),
+    Followed(FileChanges<'a>),
+}
+
+/// What the history of one file starts at, and what it learns (G15, docs/decisions/0197).
+#[derive(Default)]
+pub(crate) struct FileHistory {
+    /// The commit it starts at; without one the branch of the filter says it.
+    pub(crate) from: Option<ObjectId>,
+    /// The names the file had in the commits of its history.
+    names: Mutex<HashMap<ObjectId, Arc<str>>>,
+}
+
+impl FileHistory {
+    pub(crate) fn starting_at(from: Option<ObjectId>) -> Self {
+        Self {
+            from,
+            ..Self::default()
+        }
+    }
+
+    /// What the file was called in a commit of its history.
+    pub(crate) fn name_in(&self, commit: &ObjectId) -> Option<Arc<str>> {
+        let names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        names.get(commit).cloned()
+    }
+}
+
+/// What a path names in the tree of a commit: the object and its mode, none when it is not there.
+type Entry = Option<(ObjectId, gix::object::tree::EntryMode)>;
+
+fn entry_at(repository: &gix::Repository, tree: ObjectId, path: &str) -> Read<Entry> {
+    let tree = repository.find_tree(tree).map_err(ReadError::of)?;
+    let entry = tree.lookup_entry_by_path(path).map_err(ReadError::of)?;
+    Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+}
+
+/// Whether a commit changed a file (G15), as `git log --follow` has it: a merge that has the file of one of its parents
+/// did not, and before a commit that renamed the file it is looked for under its earlier name. In the order of the walk a
+/// child comes before its parents and tells them the name; of several children the first one does.
+struct FileChanges<'a> {
+    path: Arc<str>,
+    history: &'a FileHistory,
+    /// The name of the file in the commits that were named as parents, and what it names there when it was looked up.
+    waiting: HashMap<ObjectId, (Arc<str>, Option<Entry>)>,
+}
+
+impl<'a> FileChanges<'a> {
+    fn new(path: &str, history: &'a FileHistory) -> Self {
+        Self {
+            path: path.trim_matches('/').into(),
+            history,
+            waiting: HashMap::new(),
+        }
+    }
+
+    fn changed(
+        &mut self,
+        repository: &gix::Repository,
+        id: ObjectId,
+        tree: ObjectId,
+        parents: &[ObjectId],
+    ) -> Read<bool> {
+        let (name, known) = match self.waiting.remove(&id) {
+            Some(waiting) => waiting,
+            None => (self.path.clone(), None),
+        };
+        let own = match known {
+            Some(entry) => entry,
+            None => entry_at(repository, tree, &name)?,
+        };
+        let mut is_changed = !parents.is_empty() || own.is_some();
+        for parent in parents {
+            let commit = repository.find_commit(*parent).map_err(ReadError::of)?;
+            let tree = commit.tree_id().map_err(ReadError::of)?.detach();
+            let before = entry_at(repository, tree, &name)?;
+            is_changed &= before != own;
+            let named = match (before, own) {
+                (None, Some(_)) => match renamed_from(repository, id, *parent, &name)? {
+                    Some(old) => (old, None),
+                    None => (name.clone(), Some(None)),
+                },
+                _ => (name.clone(), Some(before)),
+            };
+            self.waiting.entry(*parent).or_insert(named);
+        }
+        if is_changed {
+            let names = self.history.names.lock();
+            let mut names = names.unwrap_or_else(PoisonError::into_inner);
+            names.insert(id, name);
+        }
+        Ok(is_changed)
+    }
+}
+
+/// The name in the parent of a file that the commit renamed.
+fn renamed_from(
+    repository: &gix::Repository,
+    commit: ObjectId,
+    parent: ObjectId,
+    name: &str,
+) -> Read<Option<Arc<str>>> {
+    let commit = repository.find_commit(commit).map_err(ReadError::of)?;
+    let files = changed_files(repository, &commit, Some(parent))?.into_iter();
+    let mut renamed = files.filter(|file| file.kind == ChangeKind::Renamed && file.path == name);
+    Ok(renamed.next().and_then(|file| file.old_path).map(Arc::from))
+}
+
 /// Whether a commit changed a folder or a file (UI-26): `git log --full-history -- <path>` without parent rewriting
 /// takes a commit when what the path names in its tree differs from what it names in the tree of a parent — a change,
 /// an addition, a removal; so a merge that brings a change of one side is taken, and one that has the path of both
@@ -304,8 +441,7 @@ impl Text {
 /// the row of the parent: in the order of the walk every child comes before its parents.
 struct PathChanges {
     path: String,
-    /// What the path names in the tree of a commit: the object and its mode, none when it is not there.
-    entries: HashMap<ObjectId, Option<(ObjectId, gix::object::tree::EntryMode)>>,
+    entries: HashMap<ObjectId, Entry>,
 }
 
 impl PathChanges {
@@ -316,19 +452,11 @@ impl PathChanges {
         }
     }
 
-    fn entry_in_tree(
-        &self,
-        repository: &gix::Repository,
-        tree: ObjectId,
-    ) -> Read<Option<(ObjectId, gix::object::tree::EntryMode)>> {
+    fn entry_in_tree(&self, repository: &gix::Repository, tree: ObjectId) -> Read<Entry> {
         if self.path.is_empty() {
             return Ok(Some((tree, gix::object::tree::EntryKind::Tree.into())));
         }
-        let tree = repository.find_tree(tree).map_err(ReadError::of)?;
-        let entry = tree
-            .lookup_entry_by_path(&self.path)
-            .map_err(ReadError::of)?;
-        Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+        entry_at(repository, tree, &self.path)
     }
 
     fn changed(

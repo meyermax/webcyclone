@@ -1,0 +1,165 @@
+//! Show History (G15, docs/decisions/0197): the history of a file in a tab of the window Git, with its difference beside;
+//! of a folder the log with the filter of its path. History Up to Here of a file of a commit is the same from this commit
+//! down.
+
+use gix::object::Kind;
+use webcyclone_plugin_api::{
+    commands::Argument,
+    diagnostics::Severity,
+    errors::ApiError,
+    manifest::Contribution,
+    menus::{Menu, MenuItem},
+};
+
+use super::{command, pick::ELEMENTS, text};
+use crate::{
+    Git,
+    log::{AskedFile, commands::WINDOW},
+    operations::Told,
+};
+
+/// The file of the editor, the selected one of the window Project, or the one of `path`.
+pub const SHOW_HISTORY: &str = "git.show-history";
+/// The tab of the history of a file; the conditions see it as `tool-window-tab`.
+pub const HISTORY_TAB: &str = "history";
+/// Its buttons: every branch or the current one, and its end.
+pub const ALL_BRANCHES: &str = "git.history-all-branches";
+pub const CLOSE: &str = "git.history-close";
+/// Show All Affected Files: the selected commit in the log, with all of its files.
+pub const ALL_FILES: &str = "git.history-all-files";
+/// The commands that the view does.
+pub const OF_THE_TAB: [&str; 3] = [ALL_BRANCHES, CLOSE, ALL_FILES];
+
+pub const IN_THE_HISTORY: &str = "tool-window == git.log && tool-window-tab == history";
+
+const ELEMENT: &str = "element";
+const PATH: &str = "path";
+const PROJECT: &str = "project-tree.project";
+const ON_FILES: &str = "editor || tool-window == project-tree.project";
+/// The place among the items about a file that the plugin adds: between Show Diff and what changes the file.
+const GROUP: i32 = 71;
+const ORDER: i32 = 40;
+
+pub(super) fn contributions() -> Vec<Contribution> {
+    let of_the_tab = |id: &str, title: &str| command(id, title, Some(IN_THE_HISTORY), &[]);
+    let mut contributions = vec![
+        command(
+            SHOW_HISTORY,
+            "commands.show-history",
+            Some(ON_FILES),
+            &[(ELEMENT, false), (ELEMENTS, false), (PATH, false)],
+        ),
+        of_the_tab(ALL_BRANCHES, "commands.history-all-branches"),
+        of_the_tab(CLOSE, "commands.history-close"),
+        of_the_tab(ALL_FILES, "commands.history-all-files"),
+    ];
+    let menus = [Menu::Editor, Menu::ToolWindow(PROJECT.into())];
+    contributions.extend(menus.map(|menu| -> Contribution {
+        let item = MenuItem {
+            command: SHOW_HISTORY.into(),
+            menu,
+            group: GROUP,
+            order: ORDER,
+        };
+        item.into()
+    }));
+    contributions
+}
+
+pub(super) const NOTIFICATIONS: [(&str, &str, Severity); 2] = [
+    (
+        "git.no-file-for-history",
+        "outcomes.no-file-for-history",
+        Severity::Information,
+    ),
+    ("git.no-history", "outcomes.no-history", Severity::Warning),
+];
+
+/// What a path is in the last commit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    File,
+    Folder,
+    Nothing,
+}
+
+impl Git {
+    /// Shows the history of what the command is about; `None` for another command.
+    pub(super) async fn show_history_command(
+        &self,
+        command: &str,
+        arguments: &[Argument],
+    ) -> Option<Result<(), ApiError>> {
+        if command != SHOW_HISTORY {
+            return None;
+        }
+        let asked = [ELEMENT, PATH]
+            .into_iter()
+            .find_map(|name| text(arguments, name));
+        let path = match asked {
+            Some(path) => Some(path),
+            None => self.host.documents.active().map(|active| active.path),
+        };
+        Some(match path {
+            Some(path) => self.show_history(&path).await,
+            None => self.say("git.no-file-for-history"),
+        })
+    }
+
+    async fn show_history(&self, path: &str) -> Result<(), ApiError> {
+        if !self.repository_now().await {
+            return self.say("git.no-repository-branches");
+        }
+        let path = self.in_project(path).await;
+        let Some((opened, root)) = self.known_repository().await else {
+            return Ok(());
+        };
+        let Some(asked) = opened.location.in_repository(&path, &root) else {
+            self.tell(Told::new("git.file-outside").with(PATH, path));
+            return Ok(());
+        };
+        let read = self.read.run(move |_| {
+            let repository = opened.repository.to_thread_local();
+            let name = crate::names::in_index(&repository, asked.trim_matches('/'));
+            let place = match name.is_empty() {
+                true => Place::Folder,
+                false => place_in_head(&repository, &name),
+            };
+            (name, place)
+        });
+        let Ok((name, place)) = read.await else {
+            return Ok(());
+        };
+        match place {
+            Place::Nothing => {
+                self.tell(Told::new("git.no-history").with(PATH, path));
+                return Ok(());
+            }
+            // The log has the filter of a folder already; the other filters would hide a part of its history.
+            Place::Folder => {
+                self.log.clear_filters();
+                self.log.set_path(Some(name));
+                self.log.show_the_log();
+            }
+            Place::File => self.log.ask_file(AskedFile {
+                path: name,
+                from: None,
+            }),
+        }
+        self.host.tool_windows.show(WINDOW.into(), true)
+    }
+}
+
+fn place_in_head(repository: &gix::Repository, path: &str) -> Place {
+    let entry = || {
+        let tree = repository.head_tree().ok()?;
+        let entry = tree.lookup_entry_by_path(path).ok()??;
+        Some(entry.object().ok()?.kind)
+    };
+    match entry() {
+        Some(Kind::Tree) => Place::Folder,
+        Some(Kind::Blob) => Place::File,
+        // A submodule has a history of its own.
+        _ => Place::Nothing,
+    }
+}

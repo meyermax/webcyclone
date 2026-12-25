@@ -1,5 +1,5 @@
 //! The tool window Git (GIT-6, UI-25, docs/decisions/0059, 0150, 0157, 0167): the log and the console of the commands of
-//! `git` as the tabs of its title. The core draws the tabs and asks the view which one it shows
+//! `git` as the tabs of its title, and the history of a file (G15) between them while there is one. The core draws the tabs and asks the view which one it shows
 //! ([`NativeView::content_tabs`]); the view keeps both and draws the one in front, so the log goes on reading and the
 //! console on hearing its lines while the other tab is shown.
 //!
@@ -13,33 +13,38 @@ use std::{
     sync::Arc,
 };
 
-use rune::{El, TextEdit, Tx, Waker};
-use webcyclone_plugin_api::{commands::Argument, errors::ApiError};
+use rune::{El, TextEdit, Tx, Waker, el};
+use webcyclone_plugin_api::{commands::Argument, errors::ApiError, texts::Message};
 use webcyclone_view_api::{ContentTab, ContentTabs, Look, NativeView, Texts, ViewHost, not_open};
 
 use super::{
     console::{CONSOLE, ConsoleTab},
+    history::FileTab,
     log::{BRANCH_SEARCH, Log, SEARCH},
 };
 use crate::{
     console::{CLEAR, CONSOLE_TAB, COPY, Console, LOG_TAB, SCROLL_TO_END, SOFT_WRAP},
-    log::LogSource,
+    history::show::{CLOSE, HISTORY_TAB},
+    log::{AskedFile, LogSource},
 };
 
 /// The tabs of the window, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Log,
+    /// The history of a file (G15): there only once a command asked for it.
+    History,
     Console,
 }
 
 impl Tab {
-    pub const ALL: [Self; 2] = [Self::Log, Self::Console];
+    pub const ALL: [Self; 3] = [Self::Log, Self::History, Self::Console];
 
     /// What the core keeps between runs and the conditions see as `tool-window-tab`.
     pub fn id(self) -> &'static str {
         match self {
             Self::Log => LOG_TAB,
+            Self::History => HISTORY_TAB,
             Self::Console => CONSOLE_TAB,
         }
     }
@@ -51,6 +56,7 @@ impl Tab {
     fn label_key(self) -> &'static str {
         match self {
             Self::Log => "console.tab-log",
+            Self::History => "console.tab-history",
             Self::Console => "console.tab-console",
         }
     }
@@ -60,7 +66,10 @@ impl Tab {
 pub struct GitWindow {
     tab: Cell<Tab>,
     log: Rc<Log>,
+    source: Arc<dyn LogSource>,
+    history: RefCell<Option<Rc<FileTab>>>,
     console: Rc<ConsoleTab>,
+    window: RefCell<Option<Waker>>,
     /// The field "Text or hash", and the one that searches in the branches.
     search: RefCell<TextEdit>,
     branch_search: RefCell<TextEdit>,
@@ -71,8 +80,11 @@ impl GitWindow {
         let (query, _, _) = source.state().query();
         Self {
             tab: Cell::new(Tab::Log),
-            log: Log::new(source),
+            log: Log::new(source.clone()),
+            source,
+            history: RefCell::default(),
             console: ConsoleTab::new(console),
+            window: RefCell::default(),
             search: RefCell::new(TextEdit::new(query)),
             branch_search: RefCell::default(),
         }
@@ -90,13 +102,69 @@ impl GitWindow {
 
     /// Whether the log, a commit or the branches are still read, for the tests that wait.
     pub fn is_busy(&self) -> bool {
-        self.log.is_busy()
+        self.log.is_busy() || self.history().is_some_and(|history| history.log.is_busy())
+    }
+
+    /// The subjects of the commits of the history of the file, for the tests.
+    pub fn subjects_of_the_file(&self) -> Vec<String> {
+        self.history()
+            .map_or_else(Vec::new, |history| history.log.subjects())
+    }
+
+    /// What the difference beside the history of a file is, in a line, for the tests.
+    pub fn difference_beside(&self) -> Option<String> {
+        Some(self.history()?.diff()?.summary())
+    }
+
+    fn history(&self) -> Option<Rc<FileTab>> {
+        self.history.borrow().clone()
     }
 
     fn show(&self, tab: Tab) {
-        if self.tab.replace(tab) != tab && tab == Tab::Log {
-            // The window keeps the elements in sight only: the lists are at their start again.
-            self.log.come_back();
+        if self.tab.replace(tab) == tab {
+            return;
+        }
+        // The window keeps the elements in sight only: the lists are at their start again.
+        match tab {
+            Tab::Log => self.log.come_back(),
+            Tab::History => {
+                if let Some(history) = self.history() {
+                    history.come_back();
+                }
+            }
+            Tab::Console => {}
+        }
+    }
+
+    /// The tab of the history of a file, the one before is replaced.
+    fn open_history(&self, asked: AskedFile) {
+        let (source, window) = (self.source.history_of(&asked), self.window.borrow().clone());
+        if let Some((source, window)) = source.zip(window) {
+            let tab = FileTab::new(source, asked, &self.log.given(), window);
+            *self.history.borrow_mut() = Some(Rc::new(tab));
+            self.show(Tab::History);
+        }
+    }
+
+    /// What a command asked of the tabs: `true` when another one may be in front.
+    fn take_asked(&self) -> bool {
+        let (asked, in_front) = self.log.take_asked();
+        if in_front {
+            self.show(Tab::Log);
+        }
+        let is_asked = asked.is_some();
+        if let Some(asked) = asked {
+            self.open_history(asked);
+        }
+        in_front || is_asked
+    }
+
+    /// The commits in front: of the log, or of the file.
+    fn commits(&self) -> Option<Rc<Log>> {
+        match self.tab.get() {
+            Tab::Log => Some(self.log.clone()),
+            Tab::History => Some(self.history()?.log.clone()),
+            Tab::Console => None,
         }
     }
 }
@@ -122,12 +190,18 @@ impl NativeView for GitWindow {
                 let (search, branches) = (self.search.borrow(), self.branch_search.borrow());
                 self.log.view(&search, &branches, look)
             }
+            Tab::History => match self.history() {
+                Some(history) => history.view(look),
+                None => el(),
+            },
             Tab::Console => self.console.view(look),
         }
     }
 
-    fn poll(&self, _now: f64) -> bool {
+    fn poll(&self, now: f64) -> bool {
         let log = self.log.poll();
+        let asked = self.take_asked();
+        let history = self.history().is_some_and(|history| history.poll(now));
         let (console, show) = self.console.poll();
         if show {
             self.show(Tab::Console);
@@ -140,27 +214,44 @@ impl NativeView for GitWindow {
                 follow(&self.branch_search, query);
             }
         }
-        log || console || show
+        log || asked || history || console || show
     }
 
     fn settle(&self, tx: &mut Tx) {
         self.log.settle(self.tab.get() == Tab::Log, tx);
+        if self.tab.get() == Tab::History
+            && let Some(history) = self.history()
+        {
+            history.settle(tx);
+        }
         self.console.settle(tx);
     }
 
     fn run(&self, command: &str, _args: Vec<Argument>) -> Result<(), ApiError> {
         match command {
             CLEAR | SOFT_WRAP | SCROLL_TO_END | COPY => self.console.run(command),
-            _ => self.log.run(command, &mut self.search.borrow_mut()),
+            CLOSE => {
+                self.history.replace(None);
+                self.show(Tab::Log);
+                Ok(())
+            }
+            _ => match self.history().filter(|_| self.tab.get() == Tab::History) {
+                None => self.log.run(command, &mut self.search.borrow_mut()),
+                Some(history) => history.run(command),
+            },
         }
     }
 
     fn connect(&self, wake: Waker) {
+        *self.window.borrow_mut() = Some(wake.clone());
         self.log.connect(wake.clone());
         self.console.connect(wake);
     }
 
     fn texts(&self, texts: Texts) {
+        if let Some(history) = self.history() {
+            history.texts(&texts);
+        }
         let (log, console) = (texts.clone(), texts);
         self.log.give(|given| given.texts = Some(log));
         self.console.give(|given| given.texts = Some(console));
@@ -173,18 +264,28 @@ impl NativeView for GitWindow {
     }
 
     fn content_tabs(&self) -> Option<ContentTabs> {
-        let tabs = Tab::ALL.map(|tab| ContentTab {
-            id: tab.id().into(),
-            label: self.log.text(tab.label_key()),
+        let history = self.history();
+        let tabs = Tab::ALL.into_iter().filter_map(|tab| {
+            let label = Message::new(tab.label_key());
+            let label = match tab {
+                Tab::History => label.with("name", history.as_ref()?.name()),
+                Tab::Log | Tab::Console => label,
+            };
+            Some(ContentTab {
+                id: tab.id().into(),
+                label: self.log.given().message(&label),
+            })
         });
         Some(ContentTabs {
-            tabs: tabs.to_vec(),
+            tabs: tabs.collect(),
             selected: self.tab.get().id().into(),
         })
     }
 
     fn select_tab(&self, id: &str) -> Result<(), ApiError> {
-        let tab = Tab::of(id).ok_or_else(|| not_open(&format!("tab {id}")))?;
+        let is_there = |tab: &Tab| *tab != Tab::History || self.history().is_some();
+        let tab = Tab::of(id).filter(is_there);
+        let tab = tab.ok_or_else(|| not_open(&format!("tab {id}")))?;
         self.show(tab);
         Ok(())
     }
@@ -192,24 +293,15 @@ impl NativeView for GitWindow {
     /// The selected commit, or the branch while the tree of the branches has the focus: for the commands that take the
     /// element.
     fn element(&self) -> Option<String> {
-        match self.tab.get() {
-            Tab::Log => self.log.element(),
-            Tab::Console => None,
-        }
+        self.commits()?.element()
     }
 
     fn elements(&self) -> Vec<String> {
-        match self.tab.get() {
-            Tab::Log => self.log.elements(),
-            Tab::Console => Vec::new(),
-        }
+        self.commits().map_or_else(Vec::new, |log| log.elements())
     }
 
     fn focus_key(&self) -> Option<String> {
-        let key = match self.tab.get() {
-            Tab::Log => self.log.focus_key(),
-            Tab::Console => CONSOLE,
-        };
+        let key = self.commits().map_or(CONSOLE, |log| log.focus_key());
         Some(key.into())
     }
 
