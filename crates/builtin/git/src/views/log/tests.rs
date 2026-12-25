@@ -1229,7 +1229,7 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
 /// GT-72: the row of a remote has a menu, whose commands get the remote; the group Remote leads to all of them.
 #[test]
 fn g50_gt72_the_row_of_a_remote_has_a_menu() {
-    let mut window = open(&Fake::new());
+    let mut window = open_with(5, (1200., 700.), false);
     let mut menu = |id: &str| -> (Vec<String>, Option<String>) {
         right_click(&mut window.rt, &branch_key(id));
         window.settle();

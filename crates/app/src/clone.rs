@@ -51,7 +51,7 @@ async fn run(
         let directory = wanted.directory.display();
         return Err(t!("clone.taken", directory = directory).into_owned());
     }
-    let (registry, processes) = processes_of(&runtime, &wanted.directory)?;
+    let (registry, processes) = processes_of(&runtime)?;
     let git = settings.map(path_of_git).unwrap_or_default();
     let wanted = clone::Wanted {
         address: wanted.address.clone(),
@@ -73,17 +73,16 @@ async fn run(
     ran.await.map_err(|failure| words_of(&registry, &failure))
 }
 
-/// What starts git without the plugin of a project. The project is the directory that is made: no program is in it yet, so
-/// that nothing asks for its trust.
-fn processes_of(
-    runtime: &Arc<dyn Runtime>,
-    directory: &Path,
-) -> Result<(Registry, Arc<SystemProcesses>), String> {
+/// What starts git without the plugin of a project. It runs in the home of the person, which is there: the directory of a
+/// clone is not yet. Nothing of a project runs, only the git that the person names, so there is nobody to trust first.
+fn processes_of(runtime: &Arc<dyn Runtime>) -> Result<(Registry, Arc<SystemProcesses>), String> {
     let registry = Registry::new();
     let registered = registry.register(clone::plugin(), TrustLevel::BuiltIn);
     registered.map_err(|error| error.message)?;
     let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
-    let paths = ProjectPaths::new(directory).map_err(|error| error.message)?;
+    trust.set(true);
+    let home = std::env::home_dir().unwrap_or_else(|| "/".into());
+    let paths = ProjectPaths::new(&home).map_err(|error| error.message)?;
     let processes = SystemProcesses::new(registry.clone(), Arc::new(paths), trust, &**runtime);
     Ok((registry, Arc::new(processes)))
 }
@@ -97,9 +96,8 @@ fn words_of(registry: &Registry, failure: &Failure) -> String {
 pub(crate) fn test(runtime: &Arc<dyn Runtime>, path: String, say: tested::Say) {
     let threads = runtime.clone();
     runtime.spawn(Box::pin(async move {
-        // The setting is one of the person, never of a project, and there is no project here.
-        let nowhere = std::env::temp_dir().join("webcyclone-no-project");
-        let tested = match processes_of(&threads, &nowhere) {
+        // The setting is one of the person, never of a project.
+        let tested = match processes_of(&threads) {
             Ok((registry, processes)) => {
                 let tested = program::test(processes, path).await;
                 tested.map_err(|failure| words_of(&registry, &failure))

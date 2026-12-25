@@ -303,8 +303,10 @@ impl Git {
             }
             _ => return None,
         }
+        // The state is locked again when a status is wanted: the look at it ends before.
+        let has_a_repository = self.state().repository.is_some();
         // The event of the files may have come first, and its status may be over.
-        Some(match self.state().repository.is_some() {
+        Some(match has_a_repository {
             true => self.want(Wanted::STATUSES),
             false => {
                 self.waiting().forget();
