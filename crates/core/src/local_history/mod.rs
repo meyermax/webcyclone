@@ -129,7 +129,7 @@ pub fn now() -> Moment {
 fn directory_of(paths: &Paths, root: &Path) -> PathBuf {
     let name = root.file_name().unwrap_or_default().to_string_lossy();
     let name = name.replace(|it: char| !it.is_alphanumeric() && it != '-', "_");
-    let id = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    let id: [u8; 32] = Sha256::digest(root.as_os_str().as_encoded_bytes()).into();
     let id: String = id[..8].iter().map(|byte| format!("{byte:02x}")).collect();
     paths
         .data_dir()

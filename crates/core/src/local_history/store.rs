@@ -33,8 +33,9 @@ pub struct TextId([u8; 16]);
 
 impl TextId {
     pub fn of(bytes: &[u8]) -> Self {
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
         let mut id = [0; 16];
-        id.copy_from_slice(&Sha256::digest(bytes)[..16]);
+        id.copy_from_slice(&digest[..16]);
         Self(id)
     }
 
@@ -634,10 +635,10 @@ mod tests {
     /// A text that does not get shorter.
     fn noise(seed: u8, length: usize) -> Vec<u8> {
         let mut text = Vec::new();
-        let mut block = Sha256::digest([seed]);
+        let mut block: [u8; 32] = Sha256::digest([seed]).into();
         while text.len() < length {
             text.extend_from_slice(&block);
-            block = Sha256::digest(block);
+            block = Sha256::digest(block).into();
         }
         text.truncate(length);
         text
