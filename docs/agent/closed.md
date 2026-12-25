@@ -137,6 +137,8 @@ And every command `external-tools.run-…`: it starts a program that the person 
 | `git.diff-paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `debugger.copy-value` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `debugger.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `endpoints.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `docker.copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.branch-copy-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -233,19 +235,43 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `debugger.toggle-breakpoint-enabled` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.add-conditional-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
 | `debugger.add-logging-breakpoint` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.restore-breakpoint` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.mute-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.remove-all-breakpoints` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.remove-breakpoints-in-file` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.set-condition` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
 | `debugger.set-expression` | changes the breakpoints of the person | ask the person to do it in WebCyclone |
+| `debugger.set-value` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.set-value-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.evaluate-expression` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.quick-evaluate` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.show-console` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.add-to-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.new-watch` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.add-inline-watch` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.edit-watch` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.set-watch` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-watch` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.remove-all-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.move-watch-up` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.move-watch-down` | changes the watches of the person | ask the person to do it in WebCyclone |
+| `debugger.pause-watches` | changes the watches of the person | ask the person to do it in WebCyclone |
 | `debugger.debug-file` | works with the program that the person debugs | run the program yourself, or ask the person for what needs a terminal |
+| `debugger.attach-to-process` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `debugger.attach-to-another-port` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `debugger.attach-to` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.stop` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.resume` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.pause` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.step-over` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.step-out` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.smart-step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.force-step-into` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.force-step-over` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `debugger.run-to-cursor` | works with the program that the person debugs | ask the person to do it in WebCyclone |
+| `debugger.force-run-to-cursor` | works with the program that the person debugs | ask the person to do it in WebCyclone |
 | `scratches.new` | opens a list where a person chooses | write a file where you need it and show it with editor.open-file |
 | `scratches.make` | makes a scratch file of the person | write a file where you need it and show it with editor.open-file |
 | `scratches.show` | opens a list where a person chooses | editor.open-file opens a file by its path |

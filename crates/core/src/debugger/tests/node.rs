@@ -4,6 +4,7 @@
 use std::{
     fs,
     process::{Child, Command, Stdio},
+    thread,
 };
 
 use futures_lite::future::block_on;
@@ -15,6 +16,7 @@ struct Run {
     root: PathBuf,
     session: Session,
     program: Option<Child>,
+    heard: async_channel::Receiver<Said>,
 }
 
 impl Run {
@@ -36,7 +38,7 @@ impl Run {
             breakpoints: breakpoints.collect(),
             ..Wanted::default()
         };
-        let (said, _) = async_channel::unbounded();
+        let (said, heard) = async_channel::unbounded();
         let folder = place.path().join("a session");
         let session = Session::start(folder, wanted, said, || {}).unwrap();
         Self {
@@ -44,6 +46,7 @@ impl Run {
             root,
             session,
             program: None,
+            heard,
         }
     }
 
@@ -233,4 +236,349 @@ fn r12_real_the_processes_and_the_workers() {
     assert_eq!(child.name, "c.cjs");
     run.session.go(&child.key, Go::Resume);
     assert_eq!(run.ends(), "1\n1\nend\n");
+}
+
+/// R9, R10: the variables of a stopped program, what is in them, expressions, and another value for a variable and for a
+/// part of an object.
+#[test]
+#[ignore = "needs Node.js"]
+fn r9_r10_real_the_values_of_a_program() {
+    use super::super::inspect::{Manner, Place as At};
+
+    let main = "'use strict';
+class Item { #secret = 1; constructor(n) { this.n = n; } get twice() { return this.n * 2; } }
+function look(first) {
+  const map = new Map([['a', 1]]);
+  const item = new Item(3);
+  const o = { 'a b': 1, get bad() { throw new Error('no'); } };
+  let changed = 1;
+  return [o['a b'], changed];
+}
+console.log(JSON.stringify(look('x')));
+";
+    let mut run = Run::new(&[("main.js", main)], &[("main.js", 7)]);
+    run.starts("main.js");
+    let (thread, _) = run.stands(1);
+    let session = run.session.clone();
+    let stop = session.threads().remove(0).stop.unwrap();
+    let frame = &stop.frames[0];
+    let parts = |object: &str| block_on(session.parts(&thread, object)).unwrap();
+    let object_of = |remote: &Remote| remote.object.clone().unwrap();
+    let scope = &frame.scopes[0];
+    assert_eq!(scope.kind, "local");
+    let variables = parts(&object_of(&scope.object));
+    let shown = |name: &str| {
+        let found = variables.iter().find(|it| it.name == name);
+        let value = found.unwrap().value.clone().unwrap();
+        (
+            value.text.clone(),
+            value.preview.clone().unwrap_or_default(),
+        )
+    };
+    assert_eq!(shown("first"), ("x".into(), String::new()));
+    assert_eq!(shown("map"), ("Map(1)".into(), r#"{"a" => 1}"#.into()));
+    assert_eq!(shown("item").1, "{#secret: 1, n: 3}");
+    let of = |name: &str| {
+        let found = variables.iter().find(|it| it.name == name);
+        object_of(found.unwrap().value.as_ref().unwrap())
+    };
+    let names: Vec<String> = parts(&of("item")).into_iter().map(|it| it.name).collect();
+    assert_eq!(names, ["n", "#secret", "[[Prototype]]"]);
+    let bad = parts(&of("o"))
+        .into_iter()
+        .find(|it| it.name == "bad")
+        .unwrap();
+    assert!(bad.value.is_none() && bad.getter.is_some());
+    assert_eq!(
+        block_on(session.part(&thread, &of("o"), "bad")),
+        Err("Error: no".into())
+    );
+    assert_eq!(
+        block_on(session.part(&thread, &of("item"), "twice"))
+            .unwrap()
+            .text,
+        "6"
+    );
+
+    let evaluate = |expression: &str, manner: Manner| {
+        let value = block_on(session.evaluate(&thread, Some(frame), expression, manner));
+        value.map(|value| value.text)
+    };
+    let still = Manner {
+        changes_nothing: true,
+        ..Manner::default()
+    };
+    assert_eq!(evaluate("item.twice + changed", still), Ok("7".into()));
+    assert_eq!(evaluate("{a: 1}", still), Ok("Object".into()));
+    assert_eq!(
+        evaluate("nope", still),
+        Err("ReferenceError: nope is not defined".into())
+    );
+    let error = evaluate("changed = 2", still).unwrap_err();
+    assert!(error.starts_with("EvalError"), "{error}");
+    assert_eq!(evaluate("changed", still), Ok("1".into()));
+
+    let set = |place: At, expression: &str| {
+        block_on(session.set_value(&thread, frame, &place, expression)).map(|value| value.text)
+    };
+    let variable = At::Variable {
+        scope: 0,
+        name: "changed".into(),
+    };
+    assert_eq!(set(variable, "first + 'y'"), Ok("xy".into()));
+    // The object of the scope says how the variable was; the program says how it is.
+    let now = block_on(session.variables(&thread, frame, &["changed", "no name", "nope"]));
+    let now: Vec<(String, String)> = now
+        .unwrap()
+        .into_iter()
+        .map(|it| (it.name, it.value.unwrap().text))
+        .collect();
+    assert_eq!(now, [("changed".to_owned(), "xy".to_owned())]);
+    let part = At::Part {
+        object: of("o"),
+        name: "a b".into(),
+    };
+    assert_eq!(set(part, "[1, 2]"), Ok("Array(2)".into()));
+    session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "[[1,2],\"xy\"]\n");
+}
+
+/// R7, R8, RN-42, RN-54: an error stops the program by its name and under a condition; Force Run to Cursor passes a
+/// breakpoint on its way.
+#[test]
+#[ignore = "needs Node.js"]
+fn r8_real_the_errors_and_the_way_past_a_breakpoint() {
+    let main = "'use strict';
+function find(id) {
+  throw id % 2 ? new TypeError('no ' + id) : new RangeError('even ' + id);
+}
+for (const id of [3, 6, 7]) {
+  try { find(id); } catch {}
+}
+const one = 1;
+const two = 2;
+console.log(one + two);
+";
+    let mut run = Run::new(&[("main.js", main)], &[("main.js", 7)]);
+    let breakpoint = Breakpoint::new(0, run.root.join("main.js"), Spot::new(7, 0));
+    run.session.want(Wanted {
+        root: run.root.clone(),
+        breakpoints: vec![breakpoint],
+        errors: Errors::All,
+        error_names: vec!["TypeError".into()],
+        error_condition: "id > 5".into(),
+        ..Wanted::default()
+    });
+    run.starts("main.js");
+    let (thread, at) = run.stands(1);
+    assert_eq!(at, "main.js:3");
+    let stop = run.session.threads().remove(0).stop.unwrap();
+    let Why::Error(error) = &stop.why else {
+        panic!("{:?}", stop.why);
+    };
+    assert!(error.starts_with("TypeError: no 7"), "{error}");
+    let last = run.root.join("main.js");
+    run.session.go(&thread, Go::OnlyTo(last, Spot::new(9, 0)));
+    assert_eq!(run.stands(2).1, "main.js:10");
+    run.session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "3\n");
+}
+
+/// R21, RN-50: what the program writes to its console comes once, with its line; code is worked out while the program runs,
+/// and code without an end is given up in its time.
+#[test]
+#[ignore = "needs Node.js"]
+fn r21_real_the_console() {
+    use super::super::{
+        console::{Piece, What},
+        inspect::Manner,
+    };
+
+    let main = "'use strict';
+console.log('%ca%c is %o', 'color: red', '', { b: 1 });
+console.group('outer');
+console.warn('careful');
+console.groupEnd();
+console.table([{ a: 1 }]);
+console.assert(false, 'not so');
+console.trace('here');
+let n = 1;
+debugger;
+globalThis.done = () => clearInterval(timer);
+const timer = setInterval(() => {}, 1000);
+";
+    let mut run = Run::new(&[("main.js", main)], &[]);
+    run.starts("main.js");
+    let (thread, _) = run.stands(1);
+    let mut said = Vec::new();
+    while let Ok(message) = run.heard.try_recv() {
+        let Some(Place::File(path, at)) = message.message.place else {
+            panic!("{:?}", message.message);
+        };
+        assert!(path.ends_with("main.js"), "{path:?}");
+        let words = |pieces: Vec<Piece>| {
+            let words = pieces.into_iter().map(|piece| match piece {
+                Piece::Text(text, _) => text.lines().next().unwrap_or_default().to_owned(),
+                Piece::Value(value) => value.preview.unwrap_or(value.text),
+            });
+            words.collect::<String>()
+        };
+        said.push((
+            at.line + 1,
+            match message.message.what {
+                What::Says(level, pieces) => format!("{level:?} {}", words(pieces)),
+                What::Opens(pieces, _) => format!("opens {}", words(pieces)),
+                What::Closes => "closes".to_owned(),
+                What::Clears => "clears".to_owned(),
+            },
+        ));
+    }
+    // The text of a table and of a stack is made by Node.js: its own line is no line of the person.
+    let expected = [
+        (2, "Log a is {b: 1}"),
+        (3, "opens outer"),
+        (4, "Warning careful"),
+        (5, "closes"),
+        (6, "Log ┌─────────┬───┐"),
+        (7, "Error Assertion failed: not so"),
+        (8, "Log Trace: here"),
+    ];
+    let expected: Vec<(u32, String)> = expected.map(|(line, words)| (line, words.into())).into();
+    assert_eq!(said, expected);
+
+    let session = run.session.clone();
+    let stop = session.threads().remove(0).stop.unwrap();
+    let frame = Some(&stop.frames[0]);
+    let within = Manner {
+        within: Some(std::time::Duration::from_millis(200)),
+        ..Manner::default()
+    };
+    let endless = block_on(session.evaluate(&thread, frame, "while (true) {}", within));
+    assert_eq!(endless, Err("Execution was terminated".into()));
+    let after = block_on(session.evaluate(&thread, frame, "n + 1", within));
+    assert_eq!(after.unwrap().text, "2");
+    session.go(&thread, Go::Resume);
+    let code = |code: &str| block_on(session.run_code(&thread, code)).map(|value| value.text);
+    wait_for("the end of the file", || {
+        (code("typeof done") == Ok("function".into())).then_some(())
+    });
+    assert_eq!(
+        code("const own = await Promise.resolve(5); own + 1"),
+        Ok("6".into())
+    );
+    assert_eq!(code("own"), Ok("5".into()));
+    assert_eq!(code("done()"), Ok("undefined".into()));
+    drop(run.ends());
+}
+
+/// R22, RN-55: a step into the outer one of two calls, into a call that is not made, and the forced steps.
+#[test]
+#[ignore = "needs Node.js"]
+fn r22_real_the_chosen_and_the_forced_steps() {
+    let main = "'use strict';
+function add(a, b) { return a + b; }
+const o = { f(x) { debugger; return x; } };
+function run(no) {
+  debugger;
+  const r = add(add(1, 2), o.f(3)) + (no && add(4, 5));
+  const next = o.f(r);
+  return next;
+}
+console.log(run(0));
+";
+    let mut run = Run::new(&[("main.js", main)], &[]);
+    run.starts("main.js");
+    let (thread, _) = run.stands(1);
+    let session = run.session.clone();
+    let file = || run.root.join("main.js");
+    session.go(&thread, Go::Over);
+    assert_eq!(run.stands(2).1, "main.js:6");
+    let line = main.lines().nth(5).unwrap();
+    let at = |text: &str, from: usize| {
+        let column = line[from..].find(text).unwrap() + from;
+        Spot::new(5, column as u32)
+    };
+    let end = at(" + (no", 0);
+    session.go(&thread, Go::IntoCall(file(), at("add(add", 0), end));
+    // The inner `add` and `o.f` are on the way, which the step only enters and leaves.
+    assert_eq!(run.stands(3).1, "main.js:2");
+    let stop = session.threads().remove(0).stop.unwrap();
+    let sum = block_on(session.evaluate(
+        &thread,
+        Some(&stop.frames[0]),
+        "a * 10 + b",
+        Default::default(),
+    ));
+    assert_eq!(sum.unwrap().text, "33", "the outer one: 3 and 3");
+    session.go(&thread, Go::Out);
+    assert_eq!(run.stands(4).1, "main.js:6");
+    session.go(&thread, Go::IntoCall(file(), at("add(4", 0), at(";", 0)));
+    assert_eq!(run.stands(5).1, "main.js:7", "the call was not made");
+    session.go(&thread, Go::ForceOver);
+    assert_eq!(run.stands(6).1, "main.js:8", "past `debugger;`");
+    session.go(&thread, Go::Resume);
+    assert_eq!(run.ends(), "6\n");
+}
+
+/// R12, RN-61: a program that runs with `--inspect`: the debugger comes to it, stops it in a file that is loaded already, leaves
+/// it running, and comes to the next one at the same port by itself.
+#[test]
+#[ignore = "needs Node.js"]
+fn r12_real_a_program_that_runs_already() {
+    let place = tempfile::tempdir().unwrap();
+    let root = place.path().canonicalize().unwrap();
+    let main = "'use strict';
+let n = 0;
+function tick() {
+  n += 1;
+  return n;
+}
+setInterval(tick, 20);
+";
+    fs::write(root.join("main.js"), main).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let start = || {
+        let program = Command::new("node")
+            .arg(format!("--inspect=127.0.0.1:{port}"))
+            .arg("main.js")
+            .current_dir(&root)
+            .stderr(Stdio::null())
+            .spawn();
+        program.expect("Node.js in PATH")
+    };
+    let mut program = start();
+    let wanted = Wanted {
+        root: root.clone(),
+        breakpoints: vec![Breakpoint::new(1, root.join("main.js"), Spot::new(3, 0))],
+        ..Wanted::default()
+    };
+    let (said, _heard) = async_channel::unbounded();
+    let session = Session::attach(port, None, wanted.clone(), said, || {}).unwrap();
+    let stands = || {
+        wait_for("a stop", || {
+            let thread = session.threads().into_iter().next()?;
+            let place = thread.stop?.frames[0].place.clone();
+            Some((thread.key, place))
+        })
+    };
+    let (first, at) = stands();
+    assert_eq!(at, Place::File(root.join("main.js"), Spot::new(3, 2)));
+    assert_eq!(session.waits_at(), None);
+    program.kill().unwrap();
+    program.wait().unwrap();
+    wait_for("the end of it", || {
+        (session.waits_at() == Some(port)).then_some(())
+    });
+    let mut program = start();
+    let (second, _) = stands();
+    assert_ne!(first, second);
+    session.end();
+    thread::sleep(std::time::Duration::from_millis(200));
+    assert!(program.try_wait().unwrap().is_none(), "it runs on");
+    let there = super::super::attach::ask(port).unwrap();
+    assert_eq!(there[0].title, "main.js");
+    program.kill().unwrap();
+    program.wait().unwrap();
 }
