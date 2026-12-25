@@ -115,8 +115,10 @@ fn n35_a_query_has_several_lines() {
 #[test]
 fn n35_comments_strings_and_the_rest() {
     let mut window = searching("needle");
+    assert_eq!(window.lines(), NEEDLES);
     window.look_at(Context::InComments);
-    assert_eq!(window.lines(), NEEDLES[4..]);
+    let error = window.dialog().live().shown().error.clone();
+    assert_eq!(window.lines(), NEEDLES[4..], "{error:?}");
     window.look_at(Context::InStrings);
     assert_eq!(window.lines(), NEEDLES[2..4]);
     window.look_at(Context::ExceptStrings);
@@ -287,6 +289,7 @@ fn n35_the_settings_of_a_tab_have_the_scope() {
     window.look_at(Context::InComments);
     let asked = window.dialog().asked();
     window.press("cmd-enter");
+    window.until_summary("“needle”");
     window.click(&webcyclone_ui::tool_windows::rows_key(FIND_WINDOW));
     window.open();
     window.look_at(Context::Anywhere);

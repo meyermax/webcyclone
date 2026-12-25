@@ -30,6 +30,15 @@ impl Window {
         settle(&mut self.rt, 2);
     }
 
+    /// The rows of the window are so: the ones below the summary are read after it.
+    pub(super) fn until_rows(&mut self, what: &str, are: impl Fn(&[&str]) -> bool) {
+        wait_until(&mut self.rt, what, |s| {
+            let rows = s.tool_windows.rows(FIND_WINDOW);
+            are(&rows.iter().map(|row| row.trim()).collect::<Vec<_>>())
+        });
+        settle(&mut self.rt, 2);
+    }
+
     /// The tabs that are there, by their numbers, the one in front as a negative number.
     pub(super) fn tabs(&self) -> Vec<i64> {
         let tabs = (1..10).filter(|tab| self.rt.find(&tab_key(*tab)).is_some());
@@ -89,7 +98,7 @@ fn n6_each_search_in_files_has_a_tab() {
     let chosen = window.rt.state.tool_windows.selected_element(FIND_WINDOW);
     press_keys(&mut window.rt, "ctrl-right");
     window.until_summary("“again”");
-    assert_eq!(window.rows(FIND_WINDOW), rows);
+    window.until_rows("the rows of the tab", |shown| shown == rows);
     press_keys(&mut window.rt, "ctrl-right");
     window.until_summary("“needle”");
     wait_until(&mut window.rt, "what was selected", |s| {
@@ -155,7 +164,7 @@ fn n6_rerun_and_the_settings_of_a_search_in_files() {
     window.click(&tab_key(1));
     press_keys(&mut window.rt, "cmd-r");
     window.until_summary("2 matches of “again” in 1 file");
-    assert_eq!(window.rows(FIND_WINDOW).len(), 4);
+    window.until_rows("four rows", |shown| shown.len() == 4);
     assert_eq!(window.tabs(), [-1]);
 
     window.open();

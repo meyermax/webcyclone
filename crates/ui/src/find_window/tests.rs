@@ -40,12 +40,27 @@ use crate::{
 pub(crate) const USER: &str = "a.ts";
 pub(crate) const OTHER: &str = "b.ts";
 
-/// The text of [`USER`] is in front and has the focus: the keys that follow are for it, not for a tool window.
+/// The text of [`USER`] is in front and has the focus: the keys that follow are for it, not for a tool window. A search
+/// that has just come may take the focus to its window after its rows are there: the file is opened again then.
 fn back_to_the_text(rt: &mut Runtime<State>) {
-    open_file(rt, USER);
-    wait_until(rt, "the focus in the text", |s| {
-        *s.shell.places.focus() == Focus::Editors
-    });
+    for _ in 0..40 {
+        open_file(rt, USER);
+        let mut frames_in_the_text = 0;
+        for _ in 0..40 {
+            settle(rt, 1);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let is_in_the_text = *rt.state.shell.places.focus() == Focus::Editors;
+            frames_in_the_text = if is_in_the_text {
+                frames_in_the_text + 1
+            } else {
+                0
+            };
+            if frames_in_the_text == 10 {
+                return;
+            }
+        }
+    }
+    panic!("the focus is in {:?}", rt.state.shell.places.focus());
 }
 
 /// A project with a name in two files, and the provider that says where its usages are.

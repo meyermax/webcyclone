@@ -67,7 +67,7 @@ const SHOWN: usize = 80;
 #[derive(Default)]
 pub struct Replacing {
     stage: Option<Stage>,
-    made: Vec<Arc<Vec<Back>>>,
+    pub(super) made: Vec<Arc<Vec<Back>>>,
 }
 
 enum Stage {

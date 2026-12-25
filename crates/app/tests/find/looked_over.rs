@@ -106,7 +106,7 @@ fn n33_places_are_excluded_and_come_back() {
     assert_eq!(window.selected(), "1/usage:3");
     press_keys(&mut window.rt, "alt-backspace");
     window.until_summary("4 matches of “needle” in 3 files");
-    assert!(!window.rows(FIND_WINDOW).iter().any(|row| row == LONG));
+    window.until_rows("the file is gone", |shown| !shown.contains(&LONG));
     wait_until(&mut window.rt, "the next place", |s| {
         s.tool_windows.selected_element(FIND_WINDOW).as_deref() == Some("1/usage:4")
     });
@@ -119,7 +119,7 @@ fn n33_places_are_excluded_and_come_back() {
     window.secondary_click(&row_key(FIND_WINDOW, "1/usage:2"));
     window.click(&menu_item_key(FIND_WINDOW, REMOVE));
     window.until_summary("4 matches of “needle” in 3 files");
-    assert!(!window.rows(FIND_WINDOW).iter().any(|row| row == MENU));
+    window.until_rows("the file is gone", |shown| !shown.contains(&MENU));
 }
 
 /// N33: Replace All of the window changes everything but the excluded places, without another question; what was replaced
@@ -138,10 +138,9 @@ fn n33_replace_all_leaves_what_is_excluded() {
     assert_eq!(window.on_disk(GUIDE), left);
     assert_eq!(window.on_disk(MAIN), main.replace("needle", "pin"));
     window.until_summary("1 match of “needle” in 1 file, 1 excluded");
-    assert_eq!(
-        window.rows(FIND_WINDOW)[1..],
-        [GUIDE, "A NEEDLE in the guide."]
-    );
+    window.until_rows("the row that is left", |shown| {
+        shown.get(1..) == Some(&[GUIDE, "A NEEDLE in the guide."][..])
+    });
     assert!(!window.is_ready(REPLACE_ALL), "the last one is excluded");
 
     window.execute(webcyclone_ui::find_in_files::replace::UNDO, Vec::new());
