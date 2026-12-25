@@ -359,7 +359,7 @@ impl Git {
         let off = self.count(&[HEAD, &format!("^{commit}")]).await?;
         self.git(operation, &["reset", &way.option(), commit])
             .await?;
-        let told = |id: &'static str| {
+        let outcome = |id: &'static str| {
             Told::new(id)
                 .with("current", self.branch_or_head())
                 .with(COMMIT, shown(commit))
@@ -375,9 +375,9 @@ impl Git {
                     way: way.back(),
                     message: None,
                 });
-                told("git.reset-done")
+                outcome("git.reset-done")
             }
-            _ => told("git.reset-in-place"),
+            _ => outcome("git.reset-in-place"),
         })
     }
 

@@ -366,7 +366,7 @@ fn g8_gt98_the_branch_is_rebased_onto_a_commit_and_goes_back() {
     assert_eq!(
         running.the_told(),
         format!(
-            "git.went-back: topic is on {} again, as before the rebase",
+            "git.went-back: topic is on {} again, as before",
             &before[..8]
         )
     );

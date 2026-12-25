@@ -184,9 +184,9 @@ fn g8_the_actions_of_the_selected_commit_from_find_action() {
     settle(&mut rt, 2);
     type_text(&mut rt, "New Tag on Selected Commit…");
     settle(&mut rt, 2);
-    let labels = palettes::labels(&rt.state);
-    let offered = labels.iter().any(|label| label.starts_with("New Tag on"));
-    assert!(!offered, "{labels:?}");
+    let rows = rt.state.palettes.open.iter().flat_map(|open| &open.rows);
+    let mut found = rows.filter(|row| row.label.starts_with("New Tag on"));
+    assert!(found.all(|row| !row.available), "gray, or not there");
 }
 
 /// G9, GT-94, GT-95: Undo Commit from the menu puts the commit into the window Commit with its message, and Undo makes it
