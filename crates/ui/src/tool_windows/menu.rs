@@ -31,6 +31,7 @@ use crate::{
         menu::{git, marks, open_in},
         views,
     },
+    file_templates,
     menus::{
         Item, Line, Place,
         model::{Added, Press, Theme, arranged},
@@ -67,7 +68,7 @@ const MENU_WIDTH: f32 = 280.;
 
 /// The submenus of the windows, by the commands of the plugins of the build. One whose items a window has not is not
 /// shown, one with a single item is that item.
-static THEMES: [Theme; 8] = [
+static THEMES: [Theme; 9] = [
     Theme {
         name: git::NAME,
         commands: &git::COMMANDS,
@@ -85,6 +86,8 @@ static THEMES: [Theme; 8] = [
             "project-tree.new-json",
             "project-tree.new-package-json",
             "project-tree.new-editorconfig",
+            // Of the templates of the person (U32).
+            file_templates::NEW,
         ],
     },
     Theme {
@@ -146,6 +149,10 @@ static THEMES: [Theme; 8] = [
             "editor.toggle-tree-follows-editor",
         ],
     },
+    Theme {
+        name: "local-history",
+        commands: &[crate::local_history::SHOW, crate::local_history::PUT_LABEL],
+    },
 ];
 
 /// The submenu Move To of the title.
@@ -158,6 +165,7 @@ fn title_of(theme: &Theme) -> String {
         "copy-path" => t!("menus.themes.copy_path"),
         "refactor" => t!("menus.themes.refactor"),
         "open-in" => t!("menus.themes.open_in"),
+        "local-history" => t!("local_history.title"),
         "mark-directory" => t!("menus.themes.mark_directory"),
         "appearance" => t!("menus.themes.appearance"),
         "behavior" => t!("menus.themes.behavior"),

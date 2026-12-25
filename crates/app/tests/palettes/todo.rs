@@ -13,8 +13,8 @@ use webcyclone_ui::{
     code_preview::beside,
     editor::todo::plugin::WINDOW,
     shell::Focus,
-    testing::{click, press_keys},
-    tool_windows::content_tab_key,
+    testing::{click, element_text, press_keys, wait_until},
+    tool_windows::{content_tab_key, row_key},
 };
 
 const FILES: [(&str, &str); 6] = [
@@ -181,6 +181,27 @@ fn n40_nv98_the_tabs_of_the_window() {
     until_rows(&mut rt, &[]);
     click(&mut rt, &content_tab_key(WINDOW, "project"));
     until_rows(&mut rt, &ALL);
+}
+
+/// U50, NV-187: the list of the scopes has the ones of the project, and the window the notes of its files; a scope that is
+/// written anew is followed.
+#[test]
+fn u50_nv187_the_notes_of_a_scope() {
+    let scope = |files: &str| format!("[[scope]]\nname = \"Deep\"\nfiles = [\"{files}\"]\n");
+    let project = project().file(".webcyclone/scopes.toml", &scope("src/deep/"));
+    let mut rt = shown(&project);
+    wait_until(&mut rt, "the scopes", |s| {
+        s.editor.parts.scopes.all().len() == 1
+    });
+    run(&mut rt, "todo.choose-scope");
+    choose(&mut rt, "Deep");
+    until_rows(&mut rt, &ALL[..3]);
+    let summary = rt.state.tool_windows.rows(WINDOW)[0].clone();
+    let element = element_text(&rt, &row_key(WINDOW, "summary")).unwrap();
+    assert!(element.contains("Deep"), "{summary}: {element}");
+    let file = project.root().join(".webcyclone/scopes.toml");
+    std::fs::write(file, scope("one.ts")).unwrap();
+    until_rows(&mut rt, &ALL[3..]);
 }
 
 /// NV-98, NV-99: the filter of the person leaves the notes of its patterns, Show All brings the others back; the next run

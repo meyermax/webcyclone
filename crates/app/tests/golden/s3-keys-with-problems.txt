@@ -1,5 +1,6 @@
 Add Carets to Ends of Selected Lines | alt-shift-g | Default keymap | The keys type text where the binding works.
 Apply the First Quick-Fix | alt-shift-enter | Default keymap | Return to Tool Window takes these keys where both work. The keys type text where the binding works.
+Compare Files | cmd-d | Plugin Git | These keys run it where Show Diff is bound to them too.
 Cyclic Expand Word | alt-/ | Default keymap | The keys type text where the binding works.
 Cyclic Expand Word (Backward) | alt-shift-/ | Default keymap | The keys type text where the binding works.
 Extract Method… | alt-cmd-m | Default keymap | The system takes these keys: Minimize the window.
@@ -27,6 +28,8 @@ Search the Merge Requests | cmd-f | Plugin Git | These keys run it where Find in
 Select Next Tab | ctrl-right | Default keymap | The system takes these keys: Switch the desktop.
 Select Previous Tab | ctrl-left | Default keymap | The system takes these keys: Switch the desktop.
 Show Context Actions | alt-enter | Default keymap | The keys type text where the binding works.
+Show Diff | cmd-d | Plugin Git | Compare Files takes these keys where both work.
+Show Project History | alt-shift-c | Default keymap | The keys type text where the binding works.
 Start New Line | shift-enter | Default keymap | The keys type text where the binding works.
 Switch Task… | alt-shift-t | Plugin Git | The keys type text where the binding works.
 Words | alt-w | Default keymap | The keys type text where the binding works.

@@ -340,7 +340,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
     let of_a_file = [
         "New ▸ File or Directory…, Directory…, —, TypeScript File…, TSX File…, JavaScript File…, HTML File…, CSS File…, \
-         JSON File…, —, package.json File, EditorConfig File",
+         JSON File…, —, package.json File, EditorConfig File, —, File from Template…",
         "—",
         "Cut File",
         "Copy File",
@@ -364,9 +364,17 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Open In ▸ Reveal in Finder, Associated Application, Terminal, File Path…, GitHub or GitLab",
         #[cfg(not(feature = "builtin-terminal"))]
         "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
+        "—",
+        "Local History ▸ Show History, Put Label…",
     ];
-    // Nothing of git: the project has no repository (G4).
-    let of_others = ["—", "Toggle Bookmark"];
+    // There is no Git ▸: the project has no repository (G4). Files are compared without one.
+    let of_others = [
+        "—",
+        "Compare Files",
+        "Compare File with Editor",
+        "—",
+        "Toggle Bookmark",
+    ];
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
     assert_eq!(shown[of_a_file.len()..], of_others);
@@ -494,7 +502,10 @@ fn u9_new_makes_a_file_of_a_kind() {
     let lines = window.rt.state.tool_windows.menu(TREE);
     let shown = shown_in_menu(&lines.unwrap_or_default());
     assert_eq!(shown[..2], ["File or Directory…", "Directory…"]);
-    assert_eq!(shown.last().map(String::as_str), Some("EditorConfig File"));
+    assert_eq!(
+        shown[shown.len() - 3..],
+        ["EditorConfig File", "—", "File from Template…"]
+    );
     let highlighted = |window: &Window, kind: &str| {
         let item = menu_item_key(TREE, &format!("project-tree.{kind}"));
         element(&window.rt, &item).test_id.as_deref() == Some(SELECTED)

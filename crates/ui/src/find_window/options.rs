@@ -36,6 +36,7 @@ const NEW_TAB: &str = "editor.find-usages-in-new-tab";
 pub enum Files {
     /// Without the packages it depends on.
     Project,
+    /// One of [`Files::ALL`]: the usages are not looked for in a scope, [`FileSet::Named`].
     Set(FileSet),
 }
 
@@ -68,7 +69,7 @@ impl Files {
     fn title_key(self) -> &'static str {
         match self {
             Self::Project => "editor.find.usages_in_project",
-            Self::Set(FileSet::Everything) => "editor.find.usages_everywhere",
+            Self::Set(FileSet::Everything | FileSet::Named) => "editor.find.usages_everywhere",
             Self::Set(FileSet::Production) => "editor.find.usages_in_production",
             Self::Set(FileSet::Tests) => "editor.find.usages_in_tests",
             Self::Set(FileSet::Changed) => "editor.find.usages_in_changed",
@@ -87,7 +88,7 @@ impl Files {
         let tests = s.tool_windows.marks().tests().clone();
         move |path| match self {
             Self::Project => !is_of_a_library(path),
-            Self::Set(FileSet::Everything) => true,
+            Self::Set(FileSet::Everything | FileSet::Named) => true,
             Self::Set(FileSet::Production) => !is_of_a_library(path) && !tests.have(path),
             Self::Set(FileSet::Tests) => !is_of_a_library(path) && tests.have(path),
             Self::Set(FileSet::Current) => path == current,

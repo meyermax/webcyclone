@@ -120,7 +120,8 @@ pub(in crate::editor) fn close_the_deleted(editor: &mut Editor, name: &str) {
         close(editor, id);
     }
     editor.history.borrow_mut().deleted(name);
-    if let Some(link) = &editor.link {
+    // What is outside of the project is no news about its files.
+    if let (Some(link), false) = (&editor.link, Path::new(name).is_absolute()) {
         // Without waiting for the watch of the disk, which a project may not have.
         let gone = FileChange {
             path: name.to_owned(),

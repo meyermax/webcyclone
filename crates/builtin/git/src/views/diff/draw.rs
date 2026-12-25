@@ -24,12 +24,14 @@ use super::{
 use crate::{
     commit::{Check, Resolved},
     diff::{
-        Change, Group, Problem, Revision, Side,
+        Change, Group, Side,
         commands::{
             BY_LINES, COLLAPSE_UNCHANGED, HAS_NEXT_FILE, HAS_PREVIOUS_FILE, JUMP_TO_SOURCE,
             NEXT_DIFFERENCE, NEXT_FILE, OF_A_COMMIT, PREVIOUS_DIFFERENCE, PREVIOUS_FILE,
             REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
         },
+        compare::{BLANK, OF_TWO, PASTE, SWAP_SIDES},
+        three::THREE_SIDES,
     },
     views::parts::{
         self, Button, Given, Picture, SMALL_BOX, SMALL_PICTURE, Tool, WIDE_BUTTON, button_color,
@@ -129,6 +131,12 @@ pub(super) fn view(core: &Rc<Core>, look: &Look) -> El {
     }
     if inner.neighbor(true).is_some() {
         root = root.key_context(HAS_NEXT_FILE);
+    }
+    if inner.key.is_of_two() {
+        root = root.key_context(OF_TWO);
+    }
+    if inner.key.is_blank() {
+        root = root.key_context(BLANK);
     }
     if core.commit().is_some() {
         root = root.key_context(OF_A_COMMIT);
@@ -255,6 +263,31 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         true,
         Some(inner.collapsed),
     ));
+    if inner.key.is_of_two() {
+        bar = bar.child(action(
+            SWAP_SIDES,
+            given.text("commands.diff-swap-sides"),
+            Picture::Glyph(Glyph::Compare),
+            true,
+            None,
+        ));
+    }
+    if inner.key.is_blank() {
+        bar = bar.child(action(
+            PASTE,
+            given.text("commands.diff-paste"),
+            icon(ActionIcon::Add),
+            inner.pastes_into_old().is_some(),
+            None,
+        ));
+        bar = bar.child(action(
+            THREE_SIDES,
+            given.text("commands.diff-three-sides"),
+            Picture::Glyph(Glyph::Directories),
+            true,
+            None,
+        ));
+    }
     if core.commit().is_some() {
         bar = bar.child(action(
             BY_LINES,
@@ -376,11 +409,17 @@ fn side_header(
     };
     // The file at the left; of two files, each one its own. A text is in none.
     let is_text = match is_new {
-        true => inner.key.new == Revision::Text,
-        false => inner.key.old == Revision::Text,
+        true => inner.key.new.is_given(),
+        false => inner.key.old.is_given(),
     };
     let name = ((!is_new || is_of_two) && !is_text).then(|| side.path.clone());
-    let read_only = !(is_new && inner.key.is_working());
+    let is_blank = inner.key.is_blank();
+    let read_only = !(is_new && inner.key.is_working()) && !is_blank;
+    // Where the next pasted text goes.
+    let change = match inner.pastes_into_old() == Some(!is_new) {
+        true => Some(given.text("diff.paste-here")),
+        false => change,
+    };
     let mut label = title.clone();
     if read_only {
         label = format!("{label}, {}", given.text("diff.read-only"));
@@ -411,6 +450,15 @@ fn side_header(
     header = header.child(small(title, look.text()));
     for part in name.into_iter().chain(change) {
         header = header.child(small(part, look.muted()).truncate().shrink());
+    }
+    if is_blank {
+        let core = core.clone();
+        header = header.on_press(TxHandler::any(move |tx: &mut Tx| {
+            tx.focus(ROOT, false);
+            let mut inner = core.inner.borrow_mut();
+            inner.paste_into_old = Some(!is_new);
+            inner.version += 1;
+        }));
     }
     header
 }
@@ -456,17 +504,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
     let compared = match &inner.shown {
         Shown::Loading => return message(inner, Message::new("diff.loading"), look),
         Shown::Problem(problem) => {
-            let words = match problem {
-                Problem::NoRepository => Message::new("diff.problem.no-repository"),
-                Problem::OutsideOfTheRepository => Message::new("diff.problem.outside"),
-                Problem::UnknownRevision => Message::new("diff.problem.unknown-revision"),
-                Problem::GoneText => Message::new("diff.problem.gone-text"),
-                Problem::OfTheServer(why) => why.clone(),
-                Problem::Unreadable(reason) => {
-                    Message::new("diff.problem.unreadable").with("reason", reason.as_str())
-                }
-            };
-            return message(inner, words, look);
+            return message(inner, problem.message(), look);
         }
         Shown::Difference(compared) => compared,
     };
@@ -474,7 +512,12 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         return message(inner, Message::new("diff.binary"), look);
     }
     if compared.difference.groups().is_empty() {
-        return message(inner, Message::new("diff.identical"), look);
+        let nothing = compared.difference.line_count(true) == 0;
+        let words = match inner.key.is_blank() && nothing {
+            true => "diff.nothing-pasted",
+            false => "diff.identical",
+        };
+        return message(inner, Message::new(words), look);
     }
     let states = core.group_states();
     let style = TextStyle::new(look.code_size, 400.)
@@ -850,7 +893,7 @@ pub(super) fn colors(
 
 /// The spans of a line: the colors of its tokens and the backgrounds of its changed words, in pieces that do not
 /// overlap.
-pub(super) fn spans(
+pub(in crate::views) fn spans(
     length: usize,
     kinds: &[(Range<usize>, Color)],
     words: &[Range<usize>],

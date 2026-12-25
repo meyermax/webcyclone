@@ -17,6 +17,7 @@ use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
 
 pub mod changes;
 pub mod commands;
+pub mod compare;
 pub(crate) mod files;
 pub mod key;
 mod lines;
@@ -24,6 +25,7 @@ mod patch;
 pub(crate) mod sides;
 pub mod tabs;
 pub mod texts;
+pub mod three;
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
@@ -194,6 +196,22 @@ pub trait DiffSource: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Swap Sides (U19): the key of the same comparison with its sides in the places of each other, whose texts are kept
+    /// for it. `None`: nothing to swap.
+    fn swap(&self, _key: &DiffKey) -> Option<DiffKey> {
+        None
+    }
+
+    /// Puts the text of the clipboard into a side of a tab of pasted texts (U19).
+    fn paste(&self, _key: &DiffKey, _old: bool) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Goes on with three sides in a tab of its own (U19): the pasted texts of `key` are the outer ones.
+    fn three_sides(&self, _key: &DiffKey) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
     /// Whether the unchanged lines far from a change are folded: what the last switch chose (UI-28).
     fn collapsed(&self) -> bool {
         true
@@ -243,6 +261,22 @@ pub enum Problem {
     OfTheServer(Message),
     /// Something went wrong: the words of the error, as they are.
     Unreadable(String),
+}
+
+impl Problem {
+    /// What the tab says.
+    pub fn message(&self) -> Message {
+        match self {
+            Self::NoRepository => Message::new("diff.problem.no-repository"),
+            Self::OutsideOfTheRepository => Message::new("diff.problem.outside"),
+            Self::UnknownRevision => Message::new("diff.problem.unknown-revision"),
+            Self::GoneText => Message::new("diff.problem.gone-text"),
+            Self::OfTheServer(why) => why.clone(),
+            Self::Unreadable(reason) => {
+                Message::new("diff.problem.unreadable").with("reason", reason.as_str())
+            }
+        }
+    }
 }
 
 /// Two sides and the groups of changed lines between them. Made in the background: the comparison of a file
