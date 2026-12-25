@@ -178,14 +178,15 @@ impl Git {
         };
         let (before, after) = file.paths(applying.strip(), applying.is_reversed());
         let location = self.location();
-        let in_project = |path: &str| {
-            let location = location.as_ref();
-            location.and_then(|location| location.in_project(path))
+        // As the documents name it: a file of the repository out of the project by its whole path.
+        let document = |path: &str| {
+            let location = location.as_ref()?;
+            let whole = || location.workdir.join(path).to_string_lossy().into_owned();
+            Some(location.in_project(path).unwrap_or_else(whole))
         };
         let documents = &self.host.documents;
-        let old = match before.map(|path| (in_project(path), path)) {
-            Some((Some(document), _)) => documents.read(document).await.map(Some),
-            Some((None, path)) => documents.read(self.absolute(path).await).await.map(Some),
+        let old = match before.and_then(document) {
+            Some(document) => documents.read(document).await.map(Some),
             None => Ok(None),
         };
         let made = match old {
