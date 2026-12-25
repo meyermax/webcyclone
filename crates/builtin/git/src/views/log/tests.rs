@@ -4,6 +4,7 @@
 
 use std::{
     collections::HashMap,
+    ops::Range,
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -25,11 +26,13 @@ use crate::{
     log::{
         ChangeKind, ChangedFile, Combined, Commit, Date, DateFilter, Details, Fed, Feed, Filter,
         Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
+        about::{Containing, Signature},
         commands::{
             self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
             RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
         graph::Layout,
+        issues::Issues,
     },
     views::{
         GitWindow,
@@ -40,6 +43,8 @@ use crate::{
         },
     },
 };
+
+mod message;
 
 fn id(number: u32) -> ObjectId {
     let mut bytes = [0u8; 20];
@@ -112,6 +117,16 @@ struct Fake {
     own: Mutex<HashMap<u32, (String, Vec<ChangedFile>)>>,
     /// The commits whose details were read, one after the other.
     read: Mutex<Vec<u32>>,
+    /// The numbers of tasks, and the addresses that were opened (G13).
+    issues: Mutex<Arc<Issues>>,
+    urls: Mutex<Vec<String>>,
+    /// The hashes in the messages of commits.
+    hashes: Mutex<HashMap<u32, Vec<(Range<usize>, ObjectId)>>>,
+    /// What is known of any commit; with a signature all of them are signed.
+    containing: Mutex<Option<Containing>>,
+    signature: Mutex<Option<Signature>>,
+    /// What was asked: `containing 1`.
+    looked_up: Mutex<Vec<String>>,
 }
 
 /// The number of a commit of the test.
@@ -135,6 +150,12 @@ impl Fake {
             parents: Mutex::new(1),
             own: Mutex::default(),
             read: Mutex::default(),
+            issues: Mutex::default(),
+            urls: Mutex::default(),
+            hashes: Mutex::default(),
+            containing: Mutex::default(),
+            signature: Mutex::default(),
+            looked_up: Mutex::default(),
         })
     }
 
@@ -242,6 +263,8 @@ impl LogSource for Fake {
             (message, files) = own;
         }
         self.read.lock().unwrap().push(number(&commit));
+        let hashes = self.hashes.lock().unwrap().get(&number(&commit)).cloned();
+        let is_signed = self.signature.lock().unwrap().is_some();
         Box::pin(async move {
             Ok(Details {
                 id: commit,
@@ -251,9 +274,34 @@ impl LogSource for Fake {
                 time: 1_700_000_000,
                 committer: None,
                 message,
+                hashes: hashes.unwrap_or_default(),
+                is_signed,
                 files,
             })
         })
+    }
+
+    fn issues(&self) -> Arc<Issues> {
+        self.issues.lock().unwrap().clone()
+    }
+
+    fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
+        self.urls.lock().unwrap().push(url.to_owned());
+        Box::pin(async {})
+    }
+
+    fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
+        let asked = format!("containing {}", number(&commit));
+        self.looked_up.lock().unwrap().push(asked);
+        let containing = self.containing.lock().unwrap().clone();
+        Box::pin(async move { containing })
+    }
+
+    fn signature(&self, commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
+        let asked = format!("signature {}", number(&commit));
+        self.looked_up.lock().unwrap().push(asked);
+        let signature = self.signature.lock().unwrap().clone();
+        Box::pin(async move { signature })
     }
 
     fn state(&self) -> &Arc<LogState> {

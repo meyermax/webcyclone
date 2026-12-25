@@ -7,9 +7,11 @@ use webcyclone_plugin_api::{BoxFuture, commands::Argument};
 
 use super::{
     Combined, Details, Fed, Feed, Filter, LogSource, LogState, ObjectId, Reading, References,
+    about::{Containing, Signature},
     details, history,
+    issues::{Issues, NOT_OPENED},
 };
-use crate::{Git, diff::DiffKey, worker};
+use crate::{Git, diff::DiffKey, operations::Told, worker};
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
 const OPEN_FILE: &str = "editor.open-file";
@@ -104,6 +106,29 @@ impl LogSource for GitLog {
 
     fn state(&self) -> &Arc<LogState> {
         &self.0.log
+    }
+
+    fn issues(&self) -> Arc<Issues> {
+        self.0.issues()
+    }
+
+    fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
+        let (git, url) = (self.0.clone(), url.to_owned());
+        Box::pin(async move {
+            if let Err(error) = git.host.system.open_url(url).await {
+                git.tell(Told::new(NOT_OPENED).with("reason", error.message));
+            }
+        })
+    }
+
+    fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
+        let git = self.0.clone();
+        Box::pin(async move { git.containing(commit).await })
+    }
+
+    fn signature(&self, commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
+        let git = self.0.clone();
+        Box::pin(async move { git.signature(commit).await })
     }
 
     fn open_diff(&self, files: &[Combined], at: usize) {

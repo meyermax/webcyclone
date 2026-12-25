@@ -23,6 +23,7 @@ use webcyclone_plugin_api::BoxFuture;
 use super::{
     super::{alarm::Alarm, rows::Place},
     COMMIT_ROW, FILE_ROW,
+    about::About,
     tree::{TreeRow, tree_of, visible_rows},
 };
 use crate::log::{
@@ -178,6 +179,10 @@ pub(super) struct Model {
     not_found: Option<String>,
     problem: Option<Problem>,
     pub(super) panel: Panel,
+    /// What is looked up of the only commit of the panel (G13).
+    pub(super) about: About,
+    /// The addresses that are on their way to the browser.
+    opening: Vec<BoxFuture<'static, ()>>,
     /// The selected row of the files, among the ones in sight.
     pub(super) file: usize,
     pub(super) collapsed: HashSet<String>,
@@ -211,6 +216,8 @@ impl Model {
             not_found: None,
             problem: None,
             panel: Panel::Empty,
+            about: About::default(),
+            opening: Vec::new(),
             file: 0,
             collapsed: HashSet::new(),
             list: Rc::new(Place::of_rows(COMMIT_ROW)),
@@ -315,7 +322,25 @@ impl Model {
         let read = self.look_at_the_reading();
         let refs = self.look_at_the_references();
         let details = self.look_at_the_details();
-        read || refs || details
+        if refs {
+            self.about.ask_again(&*self.source);
+        }
+        let about = self.about.look(&self.alarm);
+        let alarm = &self.alarm;
+        self.opening
+            .retain_mut(|opening| alarm.look(opening.as_mut()).is_none());
+        read || refs || details || about
+    }
+
+    /// Opens an address of a message in the browser (G13).
+    pub(super) fn open_url(&mut self, url: &str) {
+        self.opening.push(self.source.open_url(url));
+        self.alarm.ring();
+    }
+
+    /// Every name of the branches and the tags of the commit (G13).
+    pub(super) fn show_all_names(&mut self) {
+        self.about.has_all_names = true;
     }
 
     fn look_at_the_reading(&mut self) -> bool {
@@ -389,6 +414,7 @@ impl Model {
         self.select_nothing();
         self.loading = None;
         self.panel = Panel::Empty;
+        self.about = About::default();
         self.files_version += 1;
     }
 
@@ -620,6 +646,7 @@ impl Model {
         if already {
             return;
         }
+        self.about = About::default();
         let before = std::mem::replace(&mut self.panel, Panel::Loading(ids.clone()));
         if let Panel::Loaded(shown) = before {
             let commits = shown.commits.into_iter();
@@ -669,6 +696,7 @@ impl Model {
                 let mut rows = shown.tree.iter();
                 self.file = rows.position(|row| row.file.is_some()).unwrap_or(0);
                 self.files.scroll_to(0, 0.);
+                self.about.show(&shown.commits, &*self.source);
                 Panel::Loaded(Box::new(shown))
             }
             Err(reason) => Panel::Failed(reason),

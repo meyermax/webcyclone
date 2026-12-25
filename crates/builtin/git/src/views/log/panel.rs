@@ -1,7 +1,8 @@
 //! The panel of the selected commit, or of several (G10, docs/decisions/0197): the files of all of them as one tree, and
 //! the message of each under it (GIT-6, UI-26, docs/decisions/0151, 0167): its bar — Show Diff, Expand All, Collapse
 //! All —, the changed files as a tree in the colors of their kinds, and under them the message, the author, the
-//! committer when it is another one, what a merge is compared with, and the id with Copy.
+//! committer when it is another one, what a merge is compared with, and the id with Copy; of the only commit also what
+//! its signature is worth, and the branches and the tags that have it (G13).
 //!
 //! Keys in the files: Up and Down, Page Up and Page Down, Home and End; Right opens a folder; Left closes it, and goes
 //! back to the commits from a file; Enter and a double click show the difference of a file, or open and close a folder.
@@ -22,16 +23,18 @@ use super::{
         parts::{Given, SMALL_TEXT, small},
         rows::{Arrow, Form, List, Row},
     },
-    BAR, FILE_ROW, Log, PANEL_EDGE, Spot, button, count_of_files, glyph, icon,
+    BAR, FILE_ROW, Log, PANEL_EDGE, Spot, button, count_of_files, glyph, icon, links,
     model::{Panel, Shown},
     write_date,
 };
 use crate::log::{
     ChangeKind, Details, Zone,
+    about::{Containing, Signature, Verdict},
     commands::{
         COLLAPSE_ALL, COPY_PATH, COPY_REVISION, EXPAND_ALL, FILE_SELECTED, FILES_KEY,
         JUMP_TO_SOURCE, SHOW_DIFF,
     },
+    issues::Issues,
 };
 
 /// The key of the panel of the selected commit.
@@ -42,6 +45,12 @@ pub const FILES: &str = "git-log-files";
 pub const MORE_SELECTED: &str = "git-log-more-selected";
 /// The key of the button Copy beside the id.
 pub const COPY_ID: &str = "git-log-copy-id";
+/// The keys of the words about the signature of the commit, and about the branches and the tags that have it (G13).
+pub const SIGNATURE: &str = "git-log-signature";
+pub const BRANCHES_WITH: &str = "git-log-branches-with";
+pub const TAGS_WITH: &str = "git-log-tags-with";
+/// The id of the link that shows every name in them.
+pub const SHOW_ALL: &str = "git-log-show-all";
 
 /// The key of a row of the files, by its place among the rows in sight.
 pub fn file_key(row: usize) -> String {
@@ -73,6 +82,9 @@ pub fn message_key(index: usize) -> String {
     }
 }
 
+/// How many names of branches and of tags are there at once, and how many of them at most.
+const FEW_NAMES: usize = 5;
+const MOST_NAMES: usize = 500;
 /// How much of the height of the panel the message and what is under it get at most.
 const WORDS: f32 = 0.45;
 
@@ -307,9 +319,10 @@ fn menu(log: &Log) -> Vec<MenuLine> {
 
 /// The message of a commit and who made it.
 fn about(
-    index: usize,
-    details: &Details,
+    log: &Rc<Log>,
+    (index, details): (usize, &Details),
     zone: Option<&Zone>,
+    issues: &Issues,
     given: &Given,
     look: &Look,
 ) -> Vec<El> {
@@ -332,6 +345,7 @@ fn about(
         .w_full()
         .wrap()
         .selectable(true);
+    let message = links::linked(message, links::of_message(details, issues), log, look);
     let lines = lines.into_iter().map(|line| {
         let line = text(line).color(look.muted()).w_full();
         line.wrap().selectable(true)
@@ -349,6 +363,94 @@ fn id_of(details: &Details, look: &Look) -> El {
         .shrink()
 }
 
+/// What the signature of a commit is worth, and who signed.
+fn signature_of(signature: &Signature, given: &Given, look: &Look) -> El {
+    let (words, color) = match signature.verdict {
+        Verdict::Good => ("log.signature.good", look.muted()),
+        Verdict::UnknownKey => ("log.signature.unknown-key", look.muted()),
+        Verdict::Expired => ("log.signature.expired", look.color(ColorRole::Warning)),
+        Verdict::Revoked => ("log.signature.revoked", look.color(ColorRole::Error)),
+        Verdict::Bad => ("log.signature.bad", look.color(ColorRole::Error)),
+        Verdict::Unchecked => ("log.signature.unchecked", look.muted()),
+        Verdict::Untrusted => ("log.signature.untrusted", look.muted()),
+    };
+    let mut words = given.text(words);
+    if !signature.signer.is_empty() {
+        let signed = Message::new("log.signature.signed")
+            .with("signer", signature.signer.as_str())
+            .with("words", words.as_str());
+        words = given.message(&signed);
+    }
+    let words = text(words).key(SIGNATURE).color(color).w_full();
+    words.wrap().selectable(true)
+}
+
+/// The words with the names of the branches or of the tags that have the commit: a few of them and a link to the rest.
+fn names_with(
+    log: &Rc<Log>,
+    (key, words): (&'static str, &str),
+    names: &[String],
+    given: &Given,
+    look: &Look,
+) -> El {
+    let has_all = log.model.borrow().about.has_all_names || names.len() <= FEW_NAMES;
+    let shown = match has_all {
+        true => names.len().min(MOST_NAMES),
+        false => FEW_NAMES,
+    };
+    let mut listed = names[..shown].join(", ");
+    if shown < names.len() {
+        listed.push('…');
+    }
+    let words = Message::new(words)
+        .with("count", names.len().to_string())
+        .with("names", listed);
+    let mut words = given.message(&words);
+    let mut link = None;
+    if !has_all {
+        words.push(' ');
+        let start = words.len();
+        words.push_str(&given.text("log.show-all"));
+        link = Some(start..words.len());
+    }
+    let line = text(words).key(key).color(look.muted()).w_full();
+    let line = line.wrap().selectable(true);
+    let link = link.map(|range| (range, SHOW_ALL.to_owned()));
+    links::linked(line, link.into_iter().collect(), log, look)
+}
+
+/// What was looked up of the only commit so far.
+fn looked_up(log: &Rc<Log>, given: &Given, look: &Look) -> Vec<El> {
+    let model = log.model.borrow();
+    let signature = model.about.signature();
+    let mut lines: Vec<El> = signature
+        .map(|signature| signature_of(signature, given, look))
+        .into_iter()
+        .collect();
+    if let Some(Containing { branches, tags }) = model.about.containing() {
+        let words = match branches.len() {
+            0 => "log.in-no-branch",
+            1 => "log.in-branch",
+            _ => "log.in-branches",
+        };
+        lines.push(names_with(
+            log,
+            (BRANCHES_WITH, words),
+            branches,
+            given,
+            look,
+        ));
+        let words = match tags.len() {
+            1 => "log.in-tag",
+            _ => "log.in-tags",
+        };
+        if !tags.is_empty() {
+            lines.push(names_with(log, (TAGS_WITH, words), tags, given, look));
+        }
+    }
+    lines
+}
+
 /// What is under the files: the message of the commit, or of each of the selected ones.
 fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
     let model = log.model.borrow();
@@ -361,16 +463,17 @@ fn words_of(log: &Rc<Log>, given: &Given, shown: &Shown, look: &Look) -> El {
         .gap(4.)
         .border_sides([1., 0., 0., 0.], look.border())
         .scroll(ScrollSpec::default());
-    let zone = model.zone.as_ref();
+    let (zone, issues) = (model.zone.as_ref(), log.source.issues());
     let words = match shown.commits.as_slice() {
         [details] => words
-            .children(about(0, details, zone, given, look))
-            .child(id_with_copy(log, given, details, look)),
+            .children(about(log, (0, details), zone, &issues, given, look))
+            .child(id_with_copy(log, given, details, look))
+            .children(looked_up(log, given, look)),
         several => {
             let commits = several.iter().enumerate().flat_map(|(index, details)| {
                 let line =
                     (index > 0).then(|| el().w_full().h(1.).shrink_by(0.).fill(look.border()));
-                let words = about(index, details, zone, given, look);
+                let words = about(log, (index, details), zone, &issues, given, look);
                 line.into_iter().chain(words).chain([id_of(details, look)])
             });
             let count = model.count_selected();

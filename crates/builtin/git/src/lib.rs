@@ -258,6 +258,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
+    contributions.extend(log::issues::contributions());
     // The tab Git of Search Everywhere (N56, docs/decisions/0185).
     contributions.push(
         SearchSource {
@@ -900,6 +901,9 @@ impl SettingsHandler for Git {
                     // Looked for again, and told about, with the next discovery.
                     return self.want(Wanted::DISCOVER);
                 }
+            }
+            if key == log::issues::SETTING {
+                self.issues_changed();
             }
             Ok(())
         })

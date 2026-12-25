@@ -34,10 +34,12 @@ use crate::log::{
     },
 };
 
+mod about;
 mod bar;
 mod branch_state;
 mod branches;
 mod graph;
+mod links;
 mod list;
 mod model;
 mod panel;
@@ -47,8 +49,12 @@ mod tree;
 
 pub use bar::{REFRESH_BUTTON, SEARCH, STATUS, filter_key, reset_key};
 pub use branches::{BRANCH_SEARCH, BRANCHES, STRIP, arrow_key, branch_key, strip_key};
+pub use links::commit_link;
 pub use list::{LIST, author_key, commit_key, date_key, labels_key, subject_key};
-pub use panel::{COPY_ID, FILES, MORE_SELECTED, PANEL, file_key, message_key, panel_button_key};
+pub use panel::{
+    BRANCHES_WITH, COPY_ID, FILES, MORE_SELECTED, PANEL, SHOW_ALL, SIGNATURE, TAGS_WITH, file_key,
+    message_key, panel_button_key,
+};
 
 use branch_state::BranchState;
 use model::Model;

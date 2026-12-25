@@ -6,7 +6,7 @@
 //! Keys: Up and Down, Page Up and Page Down, Home and End move the selection; Right and Enter, and a double click, go to
 //! the files of the commit. The right button opens the menu of the commit.
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use jiff::civil::Date;
 use rune::{
@@ -20,9 +20,12 @@ use super::{
         parts::Given,
         rows::{List, PADDING},
     },
-    COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, write_date,
+    COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, links, write_date,
 };
-use crate::{history::menu, log::LabelKind};
+use crate::{
+    history::menu,
+    log::{LabelKind, issues::Issues},
+};
 
 /// The key of the list of the commits: it takes the focus of the window.
 pub const LIST: &str = "git-log-list";
@@ -62,6 +65,8 @@ struct Drawing {
     lines: graph::Colors,
     today: Option<Date>,
     is_narrow: bool,
+    /// What is a link in a subject (G13).
+    issues: Arc<Issues>,
 }
 
 /// The list, or the words that are in its place.
@@ -106,6 +111,7 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
                 lines: graph::colors(look),
                 today: zone.map(|zone| zone.to_datetime(jiff::Timestamp::now()).date()),
                 is_narrow: log.is_narrow.get(),
+                issues: log.source.issues(),
             };
             // What the rows show beside what the model has; after midnight the words of the dates are other ones.
             let today = drawing.today.map(|today| today.to_string());
@@ -282,7 +288,11 @@ impl Drawing {
             })
             .truncate()
             .min_w(0.)
-            .shrink();
+            .shrink()
+            // Tab goes on to the next place, not over the links of every row.
+            .focusable(false);
+        let links = self.issues.links(&commit.subject);
+        let subject = links::linked(subject, links, &self.log, look);
         let mut first = row()
             .grow(1.)
             .min_w(0.)

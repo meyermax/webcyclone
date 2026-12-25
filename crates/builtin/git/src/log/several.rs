@@ -119,6 +119,8 @@ mod tests {
             time: 0,
             committer: None,
             message: String::new(),
+            hashes: Vec::new(),
+            is_signed: false,
             files: files.iter().map(|text| file(text)).collect(),
         });
         let mut commits: Vec<Details> = commits.collect();

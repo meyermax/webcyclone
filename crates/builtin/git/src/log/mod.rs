@@ -10,10 +10,12 @@
 //!   repository changed, a commit to select.
 //! - [`LogSource`]: what the view reads through: the plugin, or a source of a test.
 
+pub mod about;
 pub mod commands;
 pub mod details;
 pub mod graph;
 pub mod history;
+pub mod issues;
 pub mod paths;
 pub mod search;
 pub mod several;
@@ -35,8 +37,10 @@ pub use jiff::tz::TimeZone as Zone;
 pub use jiff::{Timestamp, civil::Date};
 use webcyclone_plugin_api::BoxFuture;
 
+use about::{Containing, Signature};
 pub use details::{ChangeKind, ChangedFile, Details};
 use graph::Graph;
+use issues::Issues;
 pub use several::Combined;
 
 use crate::diff::DiffKey;
@@ -292,6 +296,26 @@ pub trait LogSource: Send + Sync {
     /// the oldest commit that changed it to the newest one.
     fn open_diff(&self, files: &[Combined], at: usize);
 
+    /// The patterns of the numbers of tasks (G13), as the setting has them now.
+    fn issues(&self) -> Arc<Issues> {
+        Arc::default()
+    }
+
+    /// Opens an address of a message in the browser (G13): it does once it is waited for.
+    fn open_url(&self, _url: &str) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+
+    /// The branches and the tags that have a commit in their history (G13); `None` when nobody can say.
+    fn containing(&self, _commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
+        Box::pin(async { None })
+    }
+
+    /// What the signature of a commit that has one is worth (G13); `None` when nobody can say.
+    fn signature(&self, _commit: ObjectId) -> BoxFuture<'static, Option<Signature>> {
+        Box::pin(async { None })
+    }
+
     /// Jump to Source (UI-26): the file of the working tree by its path from the root of the repository, in the editor.
     fn jump_to_source(&self, _path: &str) {}
 
@@ -432,6 +456,8 @@ struct StateInner {
     tree: Option<(u64, TreeRequest)>,
     /// The files of several selected commits, as the window had them when a difference of one was opened (G10).
     compared: Vec<DiffKey>,
+    /// The setting of the numbers of tasks (G13), and what it says.
+    issues: (Vec<String>, Arc<Issues>),
     wakers: Vec<Waker>,
 }
 
@@ -611,6 +637,21 @@ impl LogState {
     pub fn compared_with(&self, key: &DiffKey) -> Option<Vec<DiffKey>> {
         let inner = self.lock();
         inner.compared.contains(key).then(|| inner.compared.clone())
+    }
+
+    /// The patterns of the numbers of tasks: made again only when the setting is another one (G13).
+    pub(crate) fn issues(&self, written: Vec<String>) -> Arc<Issues> {
+        let mut inner = self.lock();
+        if inner.issues.0 != written {
+            let issues = Arc::new(Issues::of(&written));
+            inner.issues = (written, issues);
+        }
+        inner.issues.1.clone()
+    }
+
+    /// Something that the rows show changed, but not the log: they are drawn again.
+    pub fn draw_again(&self) {
+        self.bump(|_, _| {});
     }
 
     /// The authors the list of the filter offers.

@@ -9,6 +9,8 @@ cherry-pick-suffix = "Cherry-Pick adds the line \"cherry picked from commit …\
 cherry-pick-empty = "What Cherry-Pick does with a commit that changes nothing on the branch"
 cherry-pick-empty-skip = "Skip it"
 cherry-pick-empty-commit = "Make an empty commit"
+# The numbers of tasks as links (G13).
+issue-links = "Numbers of tasks that are links in the messages of commits: a regular expression, \";;\" and the address, where $0 is the whole number and $1 the first group. For Jira: [A-Z]+-\\d+ ;; https://jira.example.com/browse/$0"
 
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
@@ -288,6 +290,9 @@ undo-commit = "Undoing the commit %{commit}…"
 
 # What came of an operation.
 [outcomes]
+# The links of the log (G13).
+wrong-issue-link = "This is not a link to tasks: %{pattern}. It is a regular expression, \";;\" and an address of the web"
+link-not-opened = "The link was not opened: %{reason}"
 pushed = "Pushed %{branch} to %{upstream}. Commits pushed: %{count}"
 pushed-new = "Pushed %{branch} to the new branch %{upstream}, which is its upstream from now on"
 pushed-created = "Pushed %{branch} to the new branch %{upstream}"
@@ -748,6 +753,13 @@ merge = "A merge of %{count} parents: the files are against the first one"
 # Several selected commits (G10).
 more-selected = "The last %{shown} of %{count} selected commits are here"
 copy-id = "Copy"
+# The branches and the tags that have the commit (G13).
+in-no-branch = "In no branch"
+in-branch = "In the branch %{names}"
+in-branches = "In %{count} branches: %{names}"
+in-tag = "In the tag %{names}"
+in-tags = "In %{count} tags: %{names}"
+show-all = "Show all"
 files-one = "1 file"
 files-many = "%{count} files"
 renamed-from = "from %{path}"
@@ -773,6 +785,17 @@ panel-edge = "Width of the panel of the commit"
 show-diff = "Show Diff"
 expand-all = "Expand All"
 collapse-all = "Collapse All"
+
+# What the signature of a commit is worth (G13).
+[log.signature]
+signed = "%{words}: %{signer}"
+good = "The signature is good"
+unknown-key = "The signature is good, but nobody said to trust its key"
+expired = "The signature is good, but it or its key has expired"
+revoked = "The signature is good, but its key was revoked"
+bad = "The signature is bad: the commit is not the one that was signed"
+unchecked = "Signed, but the signature cannot be checked here"
+untrusted = "Signed; signatures are not checked in a project that is not trusted"
 
 [log.menu]
 show-diff = "Show Diff"
