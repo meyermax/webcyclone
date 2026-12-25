@@ -61,8 +61,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     };
     let of_a_file = [
         (WITH_REVISION, "commands.compare-with-revision", 30),
-        (WITH_BRANCH, "commands.compare-with-branch", 40),
-        (GET_FROM, "commands.get-from-branch", 45),
+        (WITH_BRANCH, "commands.compare-with-branch", 34),
+        (GET_FROM, "commands.get-from-branch", 37),
         (CURRENT, "commands.show-current-revision", 60),
     ];
     let commands = of_a_file.map(|(id, title, _)| -> Contribution {
