@@ -26,6 +26,7 @@ use super::{
     form::{Form, Input},
     load::Load,
     service::Refresh,
+    speed_search::Search,
     table::{Column, PAGE, Page, PageRequest, Table},
     text::SharedString,
 };
@@ -264,6 +265,8 @@ pub(crate) struct Panel {
     kept_tab: Option<String>,
     /// The tabs of a tree.
     pub(super) tabs: Option<Arc<dyn TabsOfTree>>,
+    /// What a person types to find a row, while they do (U6).
+    pub(super) search: Option<Search>,
 }
 
 impl Panel {
@@ -301,6 +304,7 @@ impl Panel {
             viewport: None,
             kept_tab: None,
             tabs: None,
+            search: None,
         }
     }
 
@@ -396,6 +400,7 @@ impl Panel {
     /// Asks for what has to be shown and is not there; the rows that follow from it are new.
     pub(crate) fn changed(&mut self, requester: &Requester) {
         self.version = self.version.wrapping_add(1);
+        self.look_for_rows();
         let window = self.entry.value.id.clone();
         match &mut self.content {
             Content::Elements(elements) => {

@@ -18,6 +18,7 @@ mod occurrences;
 mod panel;
 pub mod sample;
 mod service;
+pub(crate) mod speed_search;
 mod statuses;
 mod table;
 mod table_view;
@@ -48,6 +49,7 @@ pub use native::check as check_native_views;
 pub(crate) use panel::Native;
 pub use panel::{KEPT_NODES, TabsOfTree, reading};
 pub use service::{Move, Pending, Refresh, ToolWindowRequests, tool_windows};
+pub use speed_search::{SPEED_SEARCH, search_key};
 pub(crate) use statuses::color as status_color;
 pub use table_view::{column_key, table_row_key};
 pub(crate) use view::check_box;
@@ -421,6 +423,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let notifications = &project.services.notifications;
         let _ = notifications.show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
     }
+    // Who went elsewhere looks for nothing any more (U6).
+    let places = &s.shell.places;
+    for (id, panel) in &mut s.tool_windows.panels {
+        changed |= !places.has_focus(id) && panel.close_search();
+    }
     changed |= view::reveal(s, tx);
     if let Some(host) = s.tool_windows.host.clone() {
         for wanted in host.take_commands() {
@@ -479,7 +486,7 @@ pub(crate) fn expand_all(s: &mut State, window: &str) {
 }
 
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
-/// tabs of the content).
+/// tabs of the content) and the search in their rows.
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
     if [NEXT_TOOL_WINDOW_TAB, PREVIOUS_TOOL_WINDOW_TAB].contains(&command)
         && s.shell.places.last() == Some(FIND_WINDOW)
@@ -513,6 +520,14 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         COLLAPSE_ALL => {
             if let Some(panel) = focused {
                 panel.collapse_all(&requester);
+            }
+            Done::Did(Ok(()))
+        }
+        SPEED_SEARCH => {
+            if let Some(panel) = focused {
+                panel.open_search();
+                let id = panel.id().to_owned();
+                take_focus(s, &id, tx);
             }
             Done::Did(Ok(()))
         }

@@ -858,3 +858,27 @@ fn u10_the_commands_take_all_the_selected_rows() {
     assert!(window.exists("lib/util.ts"));
     assert_eq!(window.cards(), [""; 0]);
 }
+
+/// U6: in the window Project the keys that act on files are the ones of the search while it is open: Backspace takes back
+/// a letter and nothing is asked about. Enter opens the file that was found.
+#[test]
+fn u6_a_file_is_found_by_typing_in_the_tree() {
+    let mut window = window();
+    window.select("src/a/deep.ts");
+    type_text(&mut window.rt, "utix");
+    let searched = |window: &Window| {
+        let searched = window.rt.state.tool_windows.searched(TREE);
+        searched.map(str::to_owned)
+    };
+    assert_eq!(searched(&window).as_deref(), Some("utix"));
+    window.until_selected("lib/util.ts");
+    press_keys(&mut window.rt, "backspace");
+    settle(&mut window.rt, 5);
+    assert_eq!(searched(&window).as_deref(), Some("uti"));
+    assert!(window.rt.find(DELETE_ID).is_none(), "nothing is deleted");
+    press_keys(&mut window.rt, "enter");
+    wait_until(&mut window.rt, "the file is open", |s| {
+        s.editor.named("lib/util.ts").is_some()
+    });
+    assert_eq!(searched(&window), None);
+}

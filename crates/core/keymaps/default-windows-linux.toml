@@ -1122,3 +1122,11 @@ keys = "alt-shift--"
 [[bindings]]
 command = "ui.zoom-reset"
 keys = "alt-shift-0"
+
+# --- The trees and the lists of the tool windows (docs/decisions/0189).
+
+# The key of the reference (U6): where the rows are, it finds a row, not a text of the editor.
+[[bindings]]
+command = "editor.speed-search"
+keys = "ctrl-f"
+context = "(tool-window-content == tree || tool-window-content == list) && !editor && !code-preview"

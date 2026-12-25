@@ -606,6 +606,11 @@ pub const CLOSED: &[Closed] = &[
     asks("editor.find", TYPE, "read the file yourself"),
     asks("editor.replace", TYPE, "edit the file yourself"),
     asks(
+        "editor.speed-search",
+        TYPE,
+        "tool-windows.content reads the rows of a tool window",
+    ),
+    asks(
         "editor.rename",
         "opens a field where a person types the new name",
         "edit the files yourself",

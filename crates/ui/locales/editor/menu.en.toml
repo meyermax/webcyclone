@@ -15,6 +15,8 @@ copy_path_from_content_root = "Copy Path From Content Root"
 copy_path_from_repository_root = "Copy Path From Repository Root"
 copy_reference = "Copy Reference"
 copy_hosting_link = "Copy GitHub or GitLab Link"
+# In the rows of a tree or of a list of a tool window (docs/decisions/0189).
+speed_search = "Find in Tool Window"
 
 [editor.menu.references]
 absolute_path = "Absolute Path"

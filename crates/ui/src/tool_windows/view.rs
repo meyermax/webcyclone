@@ -31,6 +31,7 @@ use super::{
     elements::{Element, RowView},
     form_view,
     panel::{Content, Native, Text},
+    speed_search,
     statuses::{self, Outside},
     table_view,
 };
@@ -54,6 +55,9 @@ pub const TITLE_HEIGHT: f32 = 32.;
 /// How much faster than the tabs the name of a window gives up its width in a narrow place (UI-25): the name is cut
 /// first, the tabs after it, the buttons never.
 const NAME_SHRINKS_FIRST: f32 = 1000.;
+
+/// How much of its color the ground of what is searched by typing has.
+const FOUND: f32 = 0.35;
 
 /// How much a row that Cut took is muted (UI-23).
 const CUT_OPACITY: f32 = 0.5;
@@ -186,6 +190,7 @@ pub(super) fn content(s: &State, cx: &mut Cx<State>, id: &str) -> El {
                 .min_h(0.),
         )
         .children(crate::find_window::view::below(s, id))
+        .children(speed_search::plate(panel, look))
 }
 
 /// The layer the menus of the tool windows go to (`El::overlay_target`).
@@ -560,6 +565,7 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 statuses.as_deref(),
                 cut,
                 is_excluded,
+                panel.searched().unwrap_or_default(),
                 look,
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
@@ -602,6 +608,7 @@ fn element_row(
     statuses: Option<&Statuses>,
     cut: Option<&str>,
     is_excluded: bool,
+    searched: &str,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
@@ -662,7 +669,7 @@ fn element_row(
         );
     }
     // The label keeps its width up to the whole row, the gray text gets what is left.
-    let mut label = label_of(element, look)
+    let mut label = label_of(element, searched, look)
         .key(format!("{key}/label"))
         .truncate()
         .max_w_full();
@@ -777,19 +784,21 @@ fn busy_mark(look: &Look) -> El {
         .label(t!("tool_windows.busy").into_owned())
 }
 
-/// The label of an element with its matches in bold, in the color of links.
-fn label_of(element: &Element, look: &Look) -> El {
+/// The label of an element with its matches in bold, in the color of links, and with what is searched by typing on the
+/// ground of the matches of the editor (U6).
+fn label_of(element: &Element, searched: &str, look: &Look) -> El {
     let label = text(element.label.to_string()).color(look.panel_text());
-    if element.matches.is_empty() {
+    let found = speed_search::found(searched, &element.label).unwrap_or_default();
+    if element.matches.is_empty() && found.is_empty() {
         return label;
     }
     let link = look.color(ColorRole::Link);
-    let spans: Vec<Span> = element
-        .matches
-        .iter()
-        .map(|range| Span::new(range.start, range.end).bold().color(link))
-        .collect();
-    label.spans(spans)
+    let matches = element.matches.iter();
+    let matches = matches.map(|range| Span::new(range.start, range.end).bold().color(link));
+    let ground = look.color(ColorRole::Warning).alpha(FOUND);
+    let found = found.iter();
+    let found = found.map(|range| Span::new(range.start, range.end).bg(ground, 0.));
+    label.spans(matches.chain(found).collect::<Vec<Span>>())
 }
 
 /// What a screen reader says after the label of a row: its status in version control, that it is busy.
@@ -898,6 +907,7 @@ fn on_press(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
     let Some(row) = elements.row_of(id) else {
         return;
     };
+    panel.close_search();
     panel.act(&requester, |elements| match is_several {
         true if mods.shift => elements.select_up_to(row),
         true => elements.select_also(row),
@@ -941,9 +951,8 @@ fn on_check(s: &mut State, window: &str, id: &str, tx: &mut Tx) {
 
 /// The keys of a window with the focus: the arrows move the selection, Left and Right collapse and expand, Enter
 /// activates, Page Up, Page Down, Home and End go by pages and to the ends, Space checks (UI-2); ⇧↑ and ⇧↓ select several
-/// rows (U10). A native view and a
-/// form take their keys themselves; a key with a modifier goes on to the keymap (R4), Shift+Enter too: Open in Right Split
-/// of the window Project (E26).
+/// rows (U10); what is typed is looked for in the rows (U6). A native view and a form take their keys themselves; a key
+/// with a modifier goes on to the keymap (R4), Shift+Enter too: Open in Right Split of the window Project (E26).
 fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo {
         return false;
@@ -951,9 +960,15 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if super::menu::on_key(s, window, event, tx) {
         return true;
     }
+    // Behind an open menu nothing is typed.
+    if s.tool_windows.menu.is_some() && matches!(event.key, Key::Text(_)) {
+        return true;
+    }
     if event.mods.shift && matches!(event.key, Key::Enter) {
         return false;
     }
+    // Not of what is inside the window, such as the code beside the list.
+    let is_here = tx.focused() == Some(content_key(window).as_str());
     let is_several =
         event.mods.shift && matches!(event.key, Key::Up | Key::Down) && selects_several(s, window);
     let in_sight = s
@@ -968,6 +983,9 @@ fn on_key(s: &mut State, window: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let key = &event.key;
+    if is_here && !is_several && panel.search_key(key, &requester) {
+        return true;
+    }
     if matches!(key, Key::Text(text) if text == " ") {
         return panel.toggle_check(&requester);
     }
@@ -1096,6 +1114,11 @@ impl ToolWindows {
     #[cfg(any(test, feature = "testing"))]
     pub fn selected_element(&self, window: &str) -> Option<String> {
         self.panel(window)?.selected_element()
+    }
+
+    /// What is typed to find a row of a window, while it is (U6).
+    pub fn searched(&self, window: &str) -> Option<&str> {
+        self.panel(window)?.searched()
     }
 
     /// The ids of the selected nodes of a window when there are several (U10).

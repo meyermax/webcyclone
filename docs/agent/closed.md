@@ -164,6 +164,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
 | `editor.find` | opens a field where a person types | read the file yourself |
 | `editor.replace` | opens a field where a person types | edit the file yourself |
+| `editor.speed-search` | opens a field where a person types | tool-windows.content reads the rows of a tool window |
 | `editor.rename` | opens a field where a person types the new name | edit the files yourself |
 | `editor.refactor-this` | opens the list of the refactorings, in which a person chooses one | edit the files yourself |
 | `editor.introduce-variable` | asks which expression gets a name, which a person types | edit the file yourself |
