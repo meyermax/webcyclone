@@ -13,9 +13,9 @@ pub(super) struct Part {
     pub(super) windows_linux: &'static [&'static str],
 }
 
-pub(super) const PARTS: [Part; 13] = [
+pub(super) const PARTS: [Part; 14] = [
     COMPLETION, FIND, CARETS, TYPING, CODE_VIEW, KINDS, MENU, REFACTOR, SPLITS, TABS, PROBLEMS,
-    SOURCE, RECENT,
+    SOURCE, RECENT, SCHEMES,
 ];
 
 /// The keys of the system or of typing that a part takes as the source does, as `ACCEPTED_CLASHES` has the ones from
@@ -38,6 +38,28 @@ pub(super) const CLASHES: [Clashes; 13] = [
     SOURCE_CLASHES,
     RECENT_CLASHES,
 ];
+
+/// The schemes and the zoom of the window (U43, docs/decisions/0192).
+const SCHEMES: Part = Part {
+    commands: &[
+        "ui.quick-switch-scheme",
+        "ui.zoom-in",
+        "ui.zoom-out",
+        "ui.zoom-reset",
+    ],
+    macos: &[
+        "ctrl-` ui.quick-switch-scheme",
+        "ctrl-alt-= ui.zoom-in",
+        "ctrl-alt-- ui.zoom-out",
+        "ctrl-alt-0 ui.zoom-reset",
+    ],
+    windows_linux: &[
+        "ctrl-` ui.quick-switch-scheme",
+        "alt-shift-= ui.zoom-in",
+        "alt-shift-- ui.zoom-out",
+        "alt-shift-0 ui.zoom-reset",
+    ],
+};
 
 /// The part `completion`.
 const COMPLETION_CLASHES: Clashes = &[
@@ -296,15 +318,20 @@ const TYPING: Part = Part {
 const CODE_VIEW: Part = Part {
     commands: &[
         "editor.decrease-font-size",
+        "editor.go-to-related-symbol",
         "editor.highlight-usages-in-file",
         "editor.increase-font-size",
         "editor.next-highlighted-usage",
         "editor.previous-highlighted-usage",
         "editor.quick-definition",
+        "editor.quick-definition-of-file",
     ],
     macos: &[
         "alt-space editor.quick-definition",
         "cmd-y editor.quick-definition",
+        "alt-space editor.quick-definition-of-file",
+        "cmd-y editor.quick-definition-of-file",
+        "ctrl-cmd-up editor.go-to-related-symbol",
         "cmd-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",
@@ -313,6 +340,8 @@ const CODE_VIEW: Part = Part {
     ],
     windows_linux: &[
         "ctrl-shift-i editor.quick-definition",
+        "ctrl-shift-i editor.quick-definition-of-file",
+        "ctrl-alt-home editor.go-to-related-symbol",
         "ctrl-shift-f7 editor.highlight-usages-in-file",
         "ctrl-alt-down editor.next-highlighted-usage",
         "ctrl-alt-up editor.previous-highlighted-usage",

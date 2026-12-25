@@ -118,7 +118,7 @@ pub(crate) fn of_parts(
     let Some(lexer) = code::lexer_of(language) else {
         return Vec::new();
     };
-    let theme = code::syntax_theme(look);
+    let theme = code::syntax_theme(look, language);
     let parts = parts.into_iter().enumerate();
     parts
         .flat_map(|(at, part)| {

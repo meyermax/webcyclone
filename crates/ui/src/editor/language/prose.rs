@@ -72,7 +72,7 @@ fn style(look: &Look, size: f32) -> MarkdownStyle {
         .code_block_padding(8., 6.)
         .code_block_radius(4.)
         .code_block_text(look.text())
-        .syntax_theme(code::syntax_theme(look))
+        .syntax_theme(code::syntax_theme(look, ""))
         .heading_color(look.text())
         .quote(border, 2., 8., look.muted())
         .rule(border)

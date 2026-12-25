@@ -44,7 +44,7 @@ fn ru3_ui11_ui14_the_buttons_of_the_stripes_stand_out_in_both_themes() {
     let mut rt = headless(State::opening(project.startup(), None), false);
     wait_until(&mut rt, "the project is open", |s| s.project.is_some());
     let registry = rt.state.project.as_ref().unwrap().registry.clone();
-    for id in ["themes.light", "themes.dark"] {
+    for id in ["themes.light", "themes.dark", "themes.high-contrast"] {
         let theme = registry.find::<Theme>(id).expect("a built-in theme");
         let look = Look::of(&theme.value);
         let underlay = look.underlay();

@@ -3,6 +3,7 @@
 //! (`ui2_`, `ui11_`, `pl9_`…) after the one of stage R.
 
 mod plugin;
+mod widgets;
 
 use std::sync::atomic::Ordering;
 

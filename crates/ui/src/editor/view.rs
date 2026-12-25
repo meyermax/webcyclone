@@ -39,7 +39,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
             .key(key)
             .w_full()
             .h_full()
-            .child(bar::view(s, group.id, group.tabs(), group.front()))
+            .children(tabs_of(s, group))
             .child(super::views::content(s, front).grow(1.).min_h(0.).clip_y());
     }
     let Some(front) = group.front().and_then(|front| editor.tab(front)) else {
@@ -52,12 +52,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
             .h_full()
             .fill(look.color(ColorRole::TabBarBackground));
     };
-    let mut editors =
-        col()
-            .key(key)
-            .w_full()
-            .h_full()
-            .child(bar::view(s, group.id, group.tabs(), group.front()));
+    let mut editors = col().key(key).w_full().h_full().children(tabs_of(s, group));
     if let Some(bar) = question(s, editor, front) {
         editors = editors.child(bar);
     }
@@ -68,6 +63,12 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
         .children(parts::bars(s, front))
         .child(body::view(s, front))
         .children(parts::footers(s, front))
+}
+
+/// The bar of the tabs, unless only the text is wanted (U58).
+fn tabs_of(s: &State, group: &Group) -> Option<El> {
+    let has_tabs = !s.view_modes.is_quiet();
+    has_tabs.then(|| bar::view(s, group.id, group.tabs(), group.front()))
 }
 
 /// The bar of the tab in front when its file needs a word: the question before it closes, a conflict with the disk, a
