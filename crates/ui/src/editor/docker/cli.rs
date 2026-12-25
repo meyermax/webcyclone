@@ -37,11 +37,25 @@ impl Drop for Running {
     }
 }
 
-/// The program as the person names it.
+/// Where Docker Desktop and Homebrew put it on macOS: a program that was started from the Dock has not the `PATH` of the
+/// shell.
+const KNOWN: [&str; 3] = [
+    "/usr/local/bin/docker",
+    "/opt/homebrew/bin/docker",
+    "/Applications/Docker.app/Contents/Resources/bin/docker",
+];
+
+/// The program as the person names it, or as it is found. Reads the disk: not on the thread that draws (AR-4).
 pub fn program(host: &Host) -> String {
     match host.settings.get(PATH.into()) {
         Ok(Value::Text(path)) if !path.trim().is_empty() => path.trim().to_owned(),
-        _ => NAME.to_owned(),
+        _ => {
+            // The tests never find the Docker of the computer.
+            let is_a_test = cfg!(any(test, feature = "testing"));
+            let mut known = KNOWN.iter().filter(|_| !is_a_test);
+            let found = known.find(|path| std::path::Path::new(path).is_file());
+            found.map_or(NAME, |path| *path).to_owned()
+        }
     }
 }
 

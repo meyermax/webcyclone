@@ -15,9 +15,9 @@ use std::{
 use async_channel::Sender;
 use rust_i18n::t;
 use webcyclone_core::{
-    Runtime, SettingsStore,
+    Runtime, SettingsStore, UserPath,
     api::{
-        processes::{ProcessCommand, ProcessOutput, Processes},
+        processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
         settings::Settings as _,
         values::Value,
     },
@@ -63,6 +63,8 @@ pub(super) struct Work {
     pub remembered: Arc<Mutex<Remembered>>,
     /// What runs the scripts: the Node.js of the person, as for the other tools of the project.
     pub processes: Arc<dyn Processes>,
+    /// Where it is, when the settings do not say: a program that was started from the Dock has not the `PATH` of the shell.
+    pub user_path: UserPath,
     pub runtime: Arc<dyn Runtime>,
     pub node: String,
     pub is_cancelled: Arc<AtomicBool>,
@@ -277,8 +279,16 @@ impl Work {
         module: String,
         directory: &Path,
     ) -> Result<(String, String, Option<i32>), String> {
+        let environment = match self.node.contains('/') {
+            true => Vec::new(),
+            false => {
+                let path = self.user_path.get().await;
+                vec![EnvironmentVariable::set("PATH", path.path.as_str())]
+            }
+        };
         let command = ProcessCommand {
             directory: Some(directory.to_string_lossy().into_owned()),
+            environment,
             ..ProcessCommand::new(self.node.clone(), ["--input-type=module", "-"])
         };
         let started = self.processes.start(SCRIPT.into(), command).await;

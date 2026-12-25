@@ -192,6 +192,7 @@ pub fn send(s: &mut State, at: Option<usize>) {
         aside: directory,
         remembered: client.remembered.clone(),
         processes: Arc::new(project.processes.clone()),
+        user_path: project.processes.user_path(),
         runtime: project.runtime.clone(),
         node: work::node_of(&project.settings),
         is_cancelled,

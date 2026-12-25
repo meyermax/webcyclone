@@ -9,7 +9,7 @@ use std::{
 
 use rune::{Key, Mods, Runtime};
 use webcyclone_core::{
-    TrustLevel,
+    TrustLevel, UserPath,
     api::{
         settings::Setting,
         values::{Value, ValueKind},
@@ -290,19 +290,24 @@ fn r27_rn96_a_file_outside_of_the_project() {
 /// What every script leaves here: the variable that the request needs, two checks and a line.
 const LEFT: &str = r#"{"globals":{"token":"g"},"variables":{"id":7},"tests":[{"name":"it is there","error":null},{"name":"it is new","error":"too old"}],"log":["said"]}"#;
 
-/// A program for the scripts: it writes down the module that it gets, and leaves [`LEFT`] behind the mark of it.
+/// The window has this program for its scripts.
 fn node(project: TestProject) -> TestProject {
+    let program = project.root().join("node-of-the-test");
+    write_node(&program);
+    let program = program.display().to_string();
+    project.settings(&format!("[lsp]\nnode = {program:?}\n"))
+}
+
+/// A program for the scripts: it writes down the module that it gets, and leaves [`LEFT`] behind the mark of it.
+fn write_node(program: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let program = project.root().join("node-of-the-test");
     let script = format!(
         "#!/bin/sh\ncat > module.txt\nmark=$(sed -n 's/^const \\$mark = \"\\(.*\\)\";$/\\1/p' module.txt)\n\
          cat module.txt >> modules.txt\nprintf '\\n%s%s\\n' \"$mark\" '{LEFT}'\n"
     );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let program = program.display().to_string();
-    project.settings(&format!("[lsp]\nnode = {program:?}\n"))
+    std::fs::write(program, script).unwrap();
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// The window with a file of requests in a project that the person trusts.
@@ -362,6 +367,28 @@ fn r28_rn99_the_scripts_of_a_request() {
     assert_eq!(checked.log, ["said", "said"]);
     assert_eq!(checked.tests[1].error.as_deref(), Some("too old"));
     assert_eq!(checked.error, None);
+}
+
+/// R28, RN-99: without the setting Node.js is the one that the shell of the person has: the program itself may have been
+/// started without its `PATH`.
+#[test]
+fn r28_rn99_node_is_where_the_shell_has_it() {
+    let (site, _) = server();
+    let text = format!("GET {site}/a\n\n> {{% after() %}}\n");
+    let project = TestProject::new().file(FILE, &text).file("bin/node", "");
+    write_node(&project.root().join("bin/node"));
+    let mut rt = with(&project);
+    let path = format!("{}/bin:/usr/bin:/bin", project.root().display());
+    let processes = rt.state.project.as_ref().unwrap().processes.clone();
+    let _ = processes.with_user_path(UserPath::given(path));
+    click(&mut rt, SEND_ALL_BUTTON);
+    wait_until(&mut rt, "the answer", |s| {
+        outcomes(s).first().is_some_and(|it| !it.ends_with("waits"))
+    });
+    let answers = rt.state.editor.parts.http.client.window.answers.borrow();
+    let checked = answers.shown().unwrap().checked.clone().unwrap();
+    assert_eq!(checked.error, None);
+    assert_eq!(checked.tests.len(), 2);
 }
 
 /// R28, RN-101: the token of a sign-in is asked for once and goes with every request; the cookies of an answer come back
