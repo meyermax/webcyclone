@@ -38,6 +38,7 @@ use crate::{
     editor::bookmarks::plugin::WINDOW as BOOKMARKS,
     editor::language::windows::{FIND_WINDOW, PROBLEMS_WINDOW},
     editor::todo::plugin::WINDOW as TODO,
+    local_history::WINDOW as LOCAL_HISTORY,
     look,
     navigation::STRUCTURE,
     plugin as ui,
@@ -298,6 +299,7 @@ fn ru3_ui2_ui19_every_window_has_a_button_at_its_edge_and_a_line_parts_third_par
             PROBLEMS_WINDOW,
             "t.bottom",
             TODO,
+            LOCAL_HISTORY,
             "acme.tools.bottom"
         ],
         "the ones of the plugin `editor` come first"
@@ -409,7 +411,8 @@ fn ru3_ui19_a_column_keeps_the_buttons_it_has_room_for() {
             FIND_WINDOW,
             PROBLEMS_WINDOW,
             "t.bottom",
-            TODO
+            TODO,
+            LOCAL_HISTORY,
         ]
     );
 }

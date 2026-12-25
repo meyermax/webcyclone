@@ -142,6 +142,17 @@ pub const PERSON_ONLY_COMMANDS: &[&str] = &[
     "editor.change-function",
     "editor.extract-class-interface",
     "editor.move-declarations",
+    // The same for the scratch files of the person (docs/decisions/0193).
+    "scratches.rename-as",
+    "scratches.move-as",
+    "scratches.delete",
+    "file-templates.delete",
+    // Write over files, delete them, and take away what they were: the person decides (U18, docs/decisions/0193).
+    "local-history.revert",
+    "local-history.undo-change",
+    "local-history.do-revert",
+    "local-history.clear",
+    "local-history.do-clear",
     "project-tree.cut",
     "project-tree.paste",
     "project-tree.paste-as",

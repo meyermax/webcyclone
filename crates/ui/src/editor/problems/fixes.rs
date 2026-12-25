@@ -164,7 +164,7 @@ pub fn run(
                 tools::ask_actions(&mut s.editor, Wanted::FirstFix, place);
             }
         }
-        command => return inspection::run(s, command),
+        command => return inspection::run(s, command, args),
     }
     Some(Ok(()))
 }
