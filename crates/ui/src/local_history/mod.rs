@@ -288,6 +288,7 @@ fn contributions() -> Vec<Contribution> {
         Menu::ToolWindowTitle(TitleItem {
             window: WINDOW.into(),
             setting: None,
+            value: None,
         })
     };
     let row = Some((ELEMENT, false));
