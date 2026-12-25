@@ -17,9 +17,11 @@ use webcyclone_plugin_api::{
     project::{ChangeKind, EntryKind, FileChange},
     status_bar::ProgressReport,
     texts::{Label, Message},
+    values::Value,
 };
 
 use crate::{
+    EXCLUDED,
     rules::{Chain, EXCLUDE, GIT, GITIGNORE, Rules},
     tasks::{InOrder, Signal, lock},
 };
@@ -249,9 +251,14 @@ impl Files {
                 }
                 std::mem::take(&mut state.pending)
             };
+            let excluded = match host.settings.get(EXCLUDED.into()) {
+                Ok(Value::Texts(lines)) => Rules::excluded(&lines),
+                _ => None,
+            };
             let walker = Walker {
                 host,
                 leaves_out: true,
+                excluded,
             };
             if pending.everything {
                 // Covers the rest of what was asked.
@@ -280,6 +287,7 @@ impl Files {
         let walker = Walker {
             host,
             leaves_out: false,
+            excluded: None,
         };
         loop {
             {
@@ -685,6 +693,8 @@ struct Walker<'a> {
     host: &'a Host,
     /// The rules of the project leave files and directories out.
     leaves_out: bool,
+    /// What the person leaves out (U36).
+    excluded: Option<Rules>,
 }
 
 impl Walker<'_> {
@@ -758,6 +768,11 @@ impl Walker<'_> {
                 continue;
             }
             let child = join(&path, &entry.name);
+            let is_directory = entry.kind == EntryKind::Directory;
+            let excluded = self.excluded.as_ref();
+            if excluded.is_some_and(|rules| rules.leaves_out(&child, is_directory)) {
+                continue;
+            }
             match entry.kind {
                 EntryKind::File if !chain.is_ignored(&child, false) => {
                     files.insert(Arc::from(child));

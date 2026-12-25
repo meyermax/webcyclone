@@ -5,6 +5,8 @@
 
 pub mod copy;
 pub(in crate::editor) mod items;
+pub mod marks;
+pub mod open_in;
 pub mod references;
 pub mod repository;
 pub mod view;

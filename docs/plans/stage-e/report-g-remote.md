@@ -13,7 +13,6 @@
 ## Не сделано и почему
 
 - **G31, Annotate**: колонки с авторами строк в редакторе ещё нет, поэтому нет и её меню. Кто её сделает, может дать пункту команду `git.log-view-in-browser` с параметром `element` — это коммит строки.
-- **G31, Copy Path/Reference…** в редакторе по-прежнему знает только хосты с «github» или «gitlab» в имени. Чтобы и там работал `git.example.com`, станции E2 достаточно заменить `Hosting::of` на `Hosting::guessed` в `editor/menu/copy.rs`.
 - **G24, модальное окно**: окно сделано вкладкой. Чтобы оно открывалось поверх программы, как в образце, нужен признак «это диалог» у вида плагина (`webcyclone_view_api::NativeView`) и показ такого вида карточкой — это `editor/views.rs`, файл станции E2.
 - **G24, несколько репозиториев** в одном окне: плагин пока знает один репозиторий проекта. Делается вместе с G51.
 - **G24, метки**: отправки меток (Push tags) в задаче нет, и в окне её тоже нет.
@@ -23,7 +22,7 @@
 
 ## Что посмотреть в окне
 
-- G31: правая кнопка в тексте → Open on GitLab or GitHub: страница на выделенных строках. То же на файле и на папке в дереве, в подменю Open In и Copy Path.
+- G31: правая кнопка в тексте → Open In ▸ GitHub or GitLab: страница на выделенных строках. То же на вкладке, на файле и на папке в дереве; там же Copy Path/Reference ▸ Copy GitLab or GitHub Link.
 - G31: правая кнопка по коммиту в журнале → View Commit in Browser и Copy Link to Commit.
 - G31: сделать коммит и не отправлять его: у изменённого файла вместо страницы сообщение с кнопкой Push.
 - G24: ⇧⌘K после двух-трёх коммитов: слева коммиты, справа файлы, двойной щелчок по файлу открывает разницу. Escape закрывает, ⌘Enter отправляет.
@@ -38,8 +37,8 @@
 | Файл | Что |
 | --- | --- |
 | `plugin_api/src/hosting.rs` (был `ui/src/editor/menu/hosting.rs`, E2) | Правила адресов переехали в общий крейт; добавлены папка, коммит и хосты без имени. Контракт `wit` не менялся |
-| `ui/src/editor/menu/{mod,copy}.rs` (E2) | Две строки: откуда берутся правила |
-| `ui/src/tool_windows/menu.rs` (E1) | Две команды в подменю Copy Path и Open In |
+| `ui/src/editor/menu/{mod,copy,open_in}.rs` (E2, U35) | Откуда берутся правила; страницу открывает плагин git, когда он есть; пункт GitHub or GitLab есть и у папок; Copy Link знает и `git.example.com` |
+| `ui/src/tool_windows/menu.rs` (E1) | Одна команда в подменю Copy Path |
 | `builtin/git/src/{lib,actions}.rs`, `views/log/list.rs`, `locales/en.toml` | Строки подключения и два пункта меню коммита |
 | `builtin/git/src/operations.rs`, `failure.rs` | G25: операции `ForcePush` и `UpdateAndPush`; отправка вынесена в `Git::send`, общий кусок Rebase — в `rebase_onto`; «stale info» читается как «сервер ушёл вперёд» |
 | `builtin/git/src/commit/commands.rs` (E2, `g-commit`) | G25: Amend спрашивает о защищённой ветке; сообщение об отказе после Amend переехало в `push/rejected.rs` и получило кнопку |

@@ -10,6 +10,8 @@
 //! (`native-content.key-context`); the ones the IDE keeps over the terminal are data: [`KEPT_BY_THE_IDE`].
 //!
 //! - [`session`]: one tab — the model, the task that parses, the copy of the screen for the frame;
+//! - [`marks`], [`blocks`] and [`integration`]: where the commands of the shell are in its output, their folding, and the
+//!   scripts that make the shell say it;
 //! - [`links`]: paths and links in the text of the screen;
 //! - [`shell`]: what the shell of a new tab is;
 //! - [`sessions`]: what else a tab may run, another shell or `ssh`, and the list to choose it from;
@@ -21,9 +23,12 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+pub mod blocks;
+pub mod integration;
 pub mod kept;
 pub mod limits;
 pub mod links;
+pub mod marks;
 pub mod search;
 pub mod session;
 pub mod sessions;
@@ -104,6 +109,17 @@ pub const RENAME_TAB_TO: &str = "terminal.rename-tab-to";
 pub const NAME_PROMPT: &str = "terminal.rename-tab-name";
 pub const NAME: &str = "text";
 pub const TAB: &str = "tab";
+/// The commands of the shell in the output (U29, UI-151): to the one above and to the next one; the output of one selected,
+/// copied, folded into a line or put back; the command itself copied. They are about the command that the menu was opened
+/// at, else the one of the selection, else the last one in sight.
+pub const PREVIOUS_COMMAND: &str = "terminal.previous-command";
+pub const NEXT_COMMAND: &str = "terminal.next-command";
+pub const SELECT_OUTPUT: &str = "terminal.select-output";
+pub const COPY_OUTPUT: &str = "terminal.copy-output";
+pub const COPY_COMMAND: &str = "terminal.copy-command";
+pub const FOLD_OUTPUT: &str = "terminal.fold-output";
+/// The list of what may stand at the cursor of the shell (UI-150).
+pub const COMPLETE: &str = "terminal.complete";
 /// The tab in front as a tab of the editors, and back into the window, with what runs in it (U28, UI-148).
 pub const OPEN_AS_EDITOR_TAB: &str = "terminal.open-as-editor-tab";
 pub const RETURN_TO_WINDOW: &str = "terminal.return-to-tool-window";
@@ -177,7 +193,7 @@ pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
 /// Find is Cmd+F with Cmd+G, as in the editor and in the terminals of macOS; the ones of Windows and Linux have
 /// Ctrl+Shift+F, since Ctrl+F is a key of the shell. F3 is a key of programs too (`mc`, `htop`): there the next match has
 /// it in the field of the search only ([`FIND_KEYS`]).
-pub const VIEW_KEYS: [(&str, &str, &str); 10] = [
+pub const VIEW_KEYS: [(&str, &str, &str); 12] = [
     (NEW_TAB, "cmd-t", "ctrl-shift-t"),
     (CLOSE_TAB, "cmd-w", "ctrl-f4"),
     (NEXT_TAB, "cmd-}", "alt-right"),
@@ -188,7 +204,13 @@ pub const VIEW_KEYS: [(&str, &str, &str); 10] = [
     (FIND, "cmd-f", "ctrl-shift-f"),
     (FIND_NEXT, "cmd-g", ""),
     (FIND_PREVIOUS, "cmd-shift-g", ""),
+    (PREVIOUS_COMMAND, "cmd-up", ""),
+    (NEXT_COMMAND, "cmd-down", ""),
 ];
+
+/// The keys of [`COMPLETE`] on macOS and elsewhere: the ones of the completion in the editor, where Ctrl+Space is of the
+/// system on macOS. The program gets them unless the shell of the terminal reads a line.
+pub const COMPLETE_KEYS: (&str, &str) = ("ctrl-shift-space", "ctrl-space");
 
 /// The keys that go over the terminals of a split tab, on macOS: elsewhere the system has them for its windows. In a tab
 /// with one terminal they are the shell's. They go over the editors that are split too, where the focus is there.
@@ -197,7 +219,16 @@ pub const SPLIT_KEYS: [(&str, &str); 2] =
 
 /// The commands of [`VIEW_KEYS`] that a tab of the editors has too: the others are about the tabs of the window, and the
 /// editors have the same keys for theirs.
-const OF_A_TERMINAL: [&str; 6] = [COPY, PASTE, CLEAR, FIND, FIND_NEXT, FIND_PREVIOUS];
+const OF_A_TERMINAL: [&str; 8] = [
+    COPY,
+    PASTE,
+    CLEAR,
+    FIND,
+    FIND_NEXT,
+    FIND_PREVIOUS,
+    PREVIOUS_COMMAND,
+    NEXT_COMMAND,
+];
 
 /// The key that takes a tab into the editors and back, on every platform.
 pub const EDITOR_TAB_KEYS: &str = "alt-shift-enter";
@@ -368,9 +399,9 @@ impl CommandHandler for Handler {
                 NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR | FIND
                 | FIND_NEXT | FIND_PREVIOUS | FIND_MATCH_CASE | SPLIT_RIGHT | SPLIT_DOWN
                 | MOVE_RIGHT | MOVE_DOWN | UNSPLIT | NEXT_PANE | PREVIOUS_PANE | RENAME_TAB
-                | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW => {
-                    self.main_thread.run(command, args).await
-                }
+                | RENAME_TAB_TO | OPEN_AS_EDITOR_TAB | RETURN_TO_WINDOW | PREVIOUS_COMMAND
+                | NEXT_COMMAND | SELECT_OUTPUT | COPY_OUTPUT | COPY_COMMAND | FOLD_OUTPUT
+                | COMPLETE => self.main_thread.run(command, args).await,
                 _ => Err(unexpected(&format!("command {command}"))),
             }
         })
@@ -624,6 +655,13 @@ fn contributions() -> Vec<Contribution> {
         (NEXT_PANE, "commands.next_split"),
         (PREVIOUS_PANE, "commands.previous_split"),
         (RENAME_TAB, "commands.rename_tab"),
+        (PREVIOUS_COMMAND, "commands.previous_command"),
+        (NEXT_COMMAND, "commands.next_command"),
+        (SELECT_OUTPUT, "commands.select_output"),
+        (COPY_OUTPUT, "commands.copy_output"),
+        (COPY_COMMAND, "commands.copy_command"),
+        (FOLD_OUTPUT, "commands.fold_output"),
+        (COMPLETE, "commands.complete"),
     ] {
         contributions.push(command(id, title, condition));
     }
@@ -655,6 +693,13 @@ fn contributions() -> Vec<Contribution> {
             let others_platforms = vec![Platform::Windows, Platform::Linux];
             contributions.push(keys(id, others, others_platforms, context));
         }
+    }
+    let (macos, others) = COMPLETE_KEYS;
+    for (completes, platforms) in [
+        (macos, vec![Platform::Macos]),
+        (others, vec![Platform::Windows, Platform::Linux]),
+    ] {
+        contributions.push(keys(COMPLETE, completes, platforms, EVERY_CONTEXT));
     }
     for (id, over_the_split) in SPLIT_KEYS {
         contributions.push(keys(
