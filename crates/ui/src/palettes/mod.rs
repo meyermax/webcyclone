@@ -448,7 +448,10 @@ pub fn show_request(s: &mut State, request: PickRequest, tx: &mut Tx) {
     if let (Some(palette), Some(project)) = (s.palettes.open.as_mut(), s.project.as_ref()) {
         palette.request = Some(request);
         palette.above = above;
+        // Selected, as `dialogs.ask-text` says: what is typed takes its place.
+        let all = initial.len();
         palette.query = TextEdit::new(initial);
+        palette.query.set_selection(0, all);
         pick_lists::ask(palette, project, &s.bell);
     }
     refresh(s, true);

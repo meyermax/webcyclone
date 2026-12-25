@@ -1579,12 +1579,13 @@ fn ru6_git4_a_prompt_runs_its_command_with_what_was_typed() {
     assert_eq!(palette.query.text, "kiwi");
     assert_eq!(palette.note.as_deref(), Some("There is such a fruit"));
     assert_eq!(palette.title(rt.state.project.as_ref()), "New Fruit");
-    type_text(&mut rt, "2");
+    // What is there is selected.
+    type_text(&mut rt, "fig");
     press(&mut rt, "enter");
     ran(
         &mut rt,
         &log,
-        &["run fruit.named name=Text(\"basket\") text=Text(\"kiwi2\")"],
+        &["run fruit.named name=Text(\"basket\") text=Text(\"fig\")"],
     );
     assert_eq!(open_kind(&rt), None);
     ask(&mut rt);
