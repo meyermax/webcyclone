@@ -265,12 +265,12 @@ impl Files {
                 std::mem::take(&mut state.pending)
             };
             let ignored = ignored(host);
-            let mut lines = match host.settings.get(EXCLUDED.into()) {
+            let excluded = match host.settings.get(EXCLUDED.into()) {
                 Ok(Value::Texts(lines)) => lines,
                 _ => Vec::new(),
             };
             // A line of the person may bring back what is ignored: it comes later.
-            lines.splice(..0, ignored.iter().cloned());
+            let lines: Vec<String> = ignored.iter().cloned().chain(excluded).collect();
             let excluded = Rules::excluded(&lines);
             lock(&self.state).ignored = Some(ignored);
             let walker = Walker {

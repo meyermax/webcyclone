@@ -328,7 +328,7 @@ fn u47_the_extension_is_the_one_of_the_language() {
     ];
     assert_eq!(extension_of("toml", &of_plugins), "toml");
     assert_eq!(extension_of("jakefile", &of_plugins), "txt");
-    for language in LANGUAGES {
+    for language in webcyclone_core::LANGUAGES {
         let name = format!("scratch.{}", extension_of(language, &of_plugins));
         assert_eq!(webcyclone_core::language_of(&name), language);
     }
