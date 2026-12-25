@@ -12,7 +12,7 @@ pub use super::bar::{close_key, tab_icon_key, tab_key};
 pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
 pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{
-    Conflict, Editor, Tab, bar, body, on_disk, parts,
+    Conflict, Editor, Tab, bar, beside, body, on_disk, parts,
     splits::{self, layout::Group},
     tabs,
 };
@@ -67,7 +67,7 @@ fn group_of(s: &State, group: &Group, key: String, height: f32) -> El {
     }
     editors
         .children(parts::bars(s, front))
-        .child(body::view(s, front))
+        .child(beside::view::around(s, front, body::view(s, front)))
         .children(parts::footers(s, front))
 }
 

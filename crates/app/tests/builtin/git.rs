@@ -22,6 +22,7 @@ mod hosting;
 mod log;
 mod log_filters;
 mod look_c;
+mod merge;
 mod message;
 mod network;
 mod part;

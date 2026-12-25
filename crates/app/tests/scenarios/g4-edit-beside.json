@@ -1,0 +1,5 @@
+[
+  {"t": 0.3, "type": "double-click", "key": "commit-row:file:src%2Fgreet.ts", "wait_s": 5},
+  {"t": 1.5, "type": "tap", "key": "git.diff-edit", "wait_s": 5},
+  {"t": 3.5, "type": "mark", "name": "the file beside its old version"}
+]

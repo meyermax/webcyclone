@@ -633,7 +633,7 @@ impl Git {
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
                 let waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
-                    Some(_) => self.conflict_items().await,
+                    Some(waits) => self.conflict_items(waits).await,
                     None => Vec::new(),
                 };
                 branch_list::items(&shown, waiting)
@@ -731,6 +731,15 @@ impl CommandHandler for Git {
                         return done;
                     }
                     if let Some(done) = self.conflict_command(&command).await {
+                        return done;
+                    }
+                    if let Some(done) = self.lines_command(&command).await {
+                        return done;
+                    }
+                    if let Some(done) = self.blame_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.merge_command(&command, &args).await {
                         return done;
                     }
                     // The console of the window Git (UI-25, docs/decisions/0150).

@@ -18,6 +18,7 @@ use crate::{
     diff::{commands as diff, compare},
     files, history,
     log::commands as log,
+    merge::commands as merge,
     push::commands as push,
     review::commands as review,
     stash,
@@ -78,6 +79,14 @@ pub const WRITES: &[&str] = &[
     conflicts::ABORT,
     confirm::ABORT_CONFIRMED,
     confirm::STOP_CONFIRMED,
+    conflicts::SKIP,
+    confirm::SKIP_CONFIRMED,
+    // The conflicts (docs/decisions/0198).
+    merge::ACCEPT_YOURS,
+    merge::ACCEPT_THEIRS,
+    merge::WHOLE_YOURS,
+    merge::WHOLE_THEIRS,
+    merge::APPLY,
     diff::REVERT_DIFFERENCE,
     // The tree of the branches (UI-24, docs/decisions/0149).
     tree::CHECKOUT,
@@ -164,14 +173,19 @@ const NOT_IN_AN_EDITOR: &str = "!editor";
 
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
-const IN_A_DIFFERENCE: &str = "view == git.diff && !editor && !tool-window";
-/// Of two sides or of three (U19).
-const IN_ANY_DIFFERENCE: &str =
-    "(view == git.diff || view == git.three-sides) && !editor && !tool-window";
-/// A difference opened from a list, with a file before the one it shows, or after it (UI-28).
-const WITH_A_PREVIOUS_FILE: &str =
-    "view == git.diff && git-diff-previous-file && !editor && !tool-window";
-const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !editor && !tool-window";
+const IN_A_DIFFERENCE: &str =
+    "(view == git.diff || view == git.all-diffs) && !editor && !tool-window";
+/// A difference opened from a list, with a file before the one it shows, or after it (UI-28); the tab with all the files.
+const WITH_A_PREVIOUS_FILE: &str = "(view == git.all-diffs || view == git.diff && git-diff-previous-file) && !editor && !tool-window";
+const WITH_A_NEXT_FILE: &str =
+    "(view == git.all-diffs || view == git.diff && git-diff-next-file) && !editor && !tool-window";
+
+/// The merge of a file, and the same while no text is typed there: the field has an undo of its own.
+const IN_A_MERGE: &str = "view == git.merge-of-file && !editor && !tool-window";
+const IN_THE_CHUNKS: &str =
+    "view == git.merge-of-file && git-merge-chunks && !editor && !tool-window";
+/// Of two sides or of three (U19), and the tab with all the files.
+const IN_ANY_DIFFERENCE: &str = "(view == git.diff || view == git.all-diffs || view == git.three-sides) && !editor && !tool-window";
 
 const IN_A_BLANK_DIFFERENCE: &str =
     "(view == git.diff || view == git.three-sides) && git-diff-blank && !editor && !tool-window";
@@ -460,6 +474,44 @@ pub(crate) const KEYS: &[Keys] = &[
         &["ctrl-cmd-right"],
         &["ctrl-alt-r"],
         Some(IN_A_DIFFERENCE),
+    ),
+    // The gear of the bar (GT-139, docs/decisions/0198): Show Diff Settings of the reference.
+    keys(
+        diff::SHOW_OPTIONS,
+        "Diff.ShowSettingsPopup",
+        &["cmd-shift-d"],
+        &["ctrl-shift-d"],
+        Some(IN_A_DIFFERENCE),
+    ),
+    // The merge of a file (G21, docs/decisions/0198) goes through its changes as a difference does; the data has no
+    // action for its undo, which has the keys of the system.
+    keys(
+        merge::NEXT,
+        "diff.nextDifference, vcs.nextChange",
+        &["f7", "ctrl-alt-shift-down"],
+        &["f7", "ctrl-alt-shift-down"],
+        Some(IN_A_MERGE),
+    ),
+    keys(
+        merge::PREVIOUS,
+        "diff.prevDifference, vcs.prevChange",
+        &["shift-f7", "ctrl-alt-shift-up"],
+        &["shift-f7", "ctrl-alt-shift-up"],
+        Some(IN_A_MERGE),
+    ),
+    keys(
+        merge::UNDO,
+        "the convention of the systems",
+        &["cmd-z"],
+        &["ctrl-z"],
+        Some(IN_THE_CHUNKS),
+    ),
+    keys(
+        merge::REDO,
+        "the convention of the systems",
+        &["cmd-shift-z"],
+        &["ctrl-shift-z"],
+        Some(IN_THE_CHUNKS),
     ),
     // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log (G44), and other keys
     // to the field "Text or hash". Show Diff of a file of a commit and Copy Revision Number are the actions
