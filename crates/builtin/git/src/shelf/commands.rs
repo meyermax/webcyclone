@@ -348,7 +348,7 @@ impl Git {
                 Ok(())
             }
             DROP_UNSHELVED => {
-                let unshelved = self.kept().unshelved;
+                let unshelved = self.shelf_kept().unshelved;
                 self.ask_to_drop_all(CONFIRM_DROP_UNSHELVED, |entry| {
                     unshelved.contains(&entry.id)
                 })
@@ -565,7 +565,7 @@ impl Git {
         let (wanted, others): (Vec<ShelvedFile>, Vec<ShelvedFile>) =
             files.into_iter().partition(|file| file.path == path);
         // An entry that was dropped lately gives its files too.
-        let deleted = self.kept().deleted.into_iter();
+        let deleted = self.shelf_kept().deleted.into_iter();
         let mut deleted = deleted.map(|deleted| deleted.entry);
         let alive = self.the_entry(id).await?;
         let entry = alive
@@ -644,7 +644,7 @@ impl Git {
         let Some(entry) = self.the_entry(id).await? else {
             return Ok(Some(Told::new("git.stash-gone")));
         };
-        let was_unshelved = self.kept().unshelved.contains(id);
+        let was_unshelved = self.shelf_kept().unshelved.contains(id);
         self.drop_stash(operation, id).await?;
         let line = renamed(&entry.message, name);
         self.store_an_entry(operation, id, &line, Some(entry.time))
@@ -663,7 +663,7 @@ impl Git {
         operation: &Operation,
         id: &str,
     ) -> Result<Option<Told>, Failure> {
-        let deleted = self.kept().deleted.into_iter();
+        let deleted = self.shelf_kept().deleted.into_iter();
         let mut deleted = deleted.map(|deleted| deleted.entry);
         let Some(entry) = deleted.find(|entry| entry.id == id) else {
             return Ok(Some(Told::new("git.shelved-is-gone")));

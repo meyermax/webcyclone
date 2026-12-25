@@ -269,6 +269,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
 | `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
+| `git.force-checkout` | asks the person to confirm that the changes of files are thrown away | git.smart-checkout, which keeps the changes |
+| `git.show-files-in-the-way` | opens a list where a person chooses | git.smart-checkout, which keeps the changes; `git status` in a terminal names the files |
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |

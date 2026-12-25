@@ -92,7 +92,7 @@ pub(crate) fn now() -> i64 {
 }
 
 impl Git {
-    pub(crate) fn kept(&self) -> Kept {
+    pub(crate) fn shelf_kept(&self) -> Kept {
         let text = self.host.storage.get(Store::Project, KEPT.into());
         let mut kept = Kept::parse(&text.ok().flatten().unwrap_or_default());
         kept.forget_the_old(now());
@@ -101,7 +101,7 @@ impl Git {
 
     /// Changes what is kept. A store that cannot keep it leaves the entries without their marks.
     pub(crate) fn keep(&self, change: impl FnOnce(&mut Kept)) {
-        let mut kept = self.kept();
+        let mut kept = self.shelf_kept();
         change(&mut kept);
         let storage = &self.host.storage;
         let _ = storage.set(Store::Project, KEPT.into(), kept.written());

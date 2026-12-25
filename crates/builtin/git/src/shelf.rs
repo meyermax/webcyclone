@@ -148,7 +148,7 @@ impl ShelfSource for GitShelf {
             let Some((opened, _)) = git.known_repository().await else {
                 return Ok(None);
             };
-            let kept = git.kept();
+            let kept = git.shelf_kept();
             let read = git
                 .read
                 .run(move |_| -> Read<Vec<ShelvedEntry>> {
