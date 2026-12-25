@@ -142,6 +142,46 @@ fn ag18_each_project_has_its_folder_with_its_root() {
     assert_eq!(key_of(Path::new("/work/shop")), "55b59e8ddb35f8b8");
 }
 
+/// LG-133 (L10, docs/decisions/0212): with each message of the person Claude Code runs the command of the folder, for this
+/// project; a path is one word of `sh` whatever is in it, and one that Claude Code would expand is left out.
+#[test]
+fn l10_lg133_the_folder_has_the_hook_of_the_messages() {
+    let f = fixture();
+    let executable = Path::new("/usr/local/bin/webcyclone");
+    let folder = write(&session(&f, executable, None)).unwrap();
+    let hooks = json_of(&folder.join("hooks/hooks.json"));
+    let hook = hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0].clone();
+    assert_eq!(
+        (&hook["type"], &hook["timeout"]),
+        (&"command".into(), &5.into())
+    );
+    let command = hook["command"].as_str().unwrap().to_owned();
+    let printed = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(command.replacen(
+            "\"${CLAUDE_PLUGIN_ROOT}/bin/webcyclone\"",
+            "printf '%s|'",
+            1,
+        ))
+        .output()
+        .unwrap();
+    let words = String::from_utf8(printed.stdout).unwrap();
+    let project = f.project.display();
+    assert_eq!(words, format!("ctl|--project|{project}|hook|user-prompt|"));
+
+    let expanded = f.project.with_file_name("a ${HOME} b");
+    let of_another = Session {
+        project: &expanded,
+        ..session(&f, executable, None)
+    };
+    let folder = write(&of_another).unwrap();
+    let text = read(&folder.join("hooks/hooks.json"));
+    assert!(
+        !text.contains("--project") && text.contains("hook user-prompt"),
+        "{text}"
+    );
+}
+
 /// AG-18: Claude Code expands `${VAR}` in `.mcp.json`. A root or a configuration directory with it is left out:
 /// the bridge then finds the project by the directory of the session, and the configuration comes with the
 /// environment of the tab.
