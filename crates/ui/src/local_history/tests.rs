@@ -75,6 +75,20 @@ fn rows(s: &State) -> Vec<String> {
     rows.map(|row| row.trim().to_owned()).collect()
 }
 
+/// The muted words beside the labels, from the top.
+fn details_of(rt: &Runtime<State>) -> Vec<String> {
+    let start = row_key(WINDOW, "");
+    let elements = rt.elements().into_iter().filter(|element| !element.exiting);
+    let details = elements.filter_map(|element| {
+        let key = element.key?;
+        let is_detail = key.starts_with(&start) && key.ends_with("/detail");
+        Some((element.rect[1], element.text.filter(|_| is_detail)?))
+    });
+    let mut details: Vec<(f32, String)> = details.collect();
+    details.sort_by(|(one, _), (other, _)| one.total_cmp(other));
+    details.into_iter().map(|(_, detail)| detail).collect()
+}
+
 #[track_caller]
 fn until_rows(rt: &mut Runtime<State>, count: usize) {
     wait_until(rt, &format!("{count} rows"), |s| rows(s).len() == count);
@@ -133,6 +147,8 @@ fn u18_ui159_a_file_gets_an_old_state_back() {
     });
     block_on(history(&rt).look());
     until_rows(&mut rt, 4);
+    // Undo is about the text once the focus is in it.
+    press_keys(&mut rt, "escape");
     run(&mut rt, "editor.undo", &[]);
     assert_eq!(rt.state.editor.front().unwrap().edit.text, "three\nsame\n");
 
@@ -204,9 +220,13 @@ fn u18_ui159_a_directory_gets_the_state_of_a_label_back() {
     write(&mut rt, &project, "other.ts", Some("changed"));
     run(&mut rt, SHOW, &[(ELEMENT, "src")]);
     until_rows(&mut rt, 3);
-    let texts = rt.state.tool_windows.rows(WINDOW).join("\n");
-    assert!(texts.contains("before the agent"), "{texts}");
-    assert!(!texts.contains("other.ts"), "{texts}");
+    // The last one first; the change of `other.ts` is not of the directory.
+    let details = [
+        "new.ts".to_owned(),
+        "a.ts".to_owned(),
+        "before the agent".to_owned(),
+    ];
+    assert_eq!(details_of(&rt), details);
     run(&mut rt, REVERT, &[(ELEMENT, &label)]);
     until_asked(&mut rt);
     agree(&mut rt);
@@ -259,6 +279,7 @@ fn u18_ui159_what_is_not_saved_is_not_lost() {
     wait_until(&mut rt, "the first text", |s| {
         s.editor.front().is_some_and(|tab| tab.edit.text == "one")
     });
+    press_keys(&mut rt, "escape");
     run(&mut rt, "editor.undo", &[]);
     assert_eq!(rt.state.editor.front().unwrap().edit.text, "mine two");
 }

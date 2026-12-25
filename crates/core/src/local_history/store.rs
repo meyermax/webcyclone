@@ -176,17 +176,13 @@ impl From<io::Error> for NoStore {
 /// A file only the person can read.
 fn private(path: &Path, empties: bool) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
-    options
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(empties);
+    options.read(true).truncate(empties);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    writes::open(&options, path)
+    writes::open(options.create(true).write(true), path)
 }
 
 fn line(value: &Value) -> Vec<u8> {

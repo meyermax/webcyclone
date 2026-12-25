@@ -38,7 +38,7 @@ pub(super) const PARTS: [Part; 17] = [
 type Clashes = &'static [(Platform, &'static str)];
 
 /// The lists of all the parts, in their order. A part writes into its own one below.
-pub(super) const CLASHES: [Clashes; 13] = [
+pub(super) const CLASHES: [Clashes; 14] = [
     COMPLETION_CLASHES,
     FIND_CLASHES,
     CARETS_CLASHES,
@@ -52,6 +52,7 @@ pub(super) const CLASHES: [Clashes; 13] = [
     PROBLEMS_CLASHES,
     SOURCE_CLASHES,
     RECENT_CLASHES,
+    LOCAL_HISTORY_CLASHES,
 ];
 
 /// The trees and the lists of the tool windows (U6, U9, U35, docs/decisions/0189).
@@ -108,6 +109,12 @@ const LOCAL_HISTORY: Part = Part {
     macos: &["alt-shift-c local-history.show-project"],
     windows_linux: &["alt-shift-c local-history.show-project"],
 };
+
+/// The local history.
+const LOCAL_HISTORY_CLASHES: Clashes = &[
+    // Show Project History (U18, docs/decisions/0193).
+    (Platform::Macos, "alt-shift-c Typing"),
+];
 
 /// The part `completion`.
 const COMPLETION_CLASHES: Clashes = &[

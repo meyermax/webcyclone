@@ -60,16 +60,21 @@ fn u18_ui159_a_state_is_compared_with_the_file() {
     wait_for_differences(&mut rt, 1);
     assert!(header(&rt, "new").starts_with("a.ts (20"));
 
-    std::fs::remove_file(project.root().join("a.ts")).unwrap();
-    wait_for(&mut rt, "the deletion is kept", |rt| {
+    // A file that is open nowhere: the document of an open one stays with its text.
+    write(&project, "gone.ts", "one\n");
+    wait_for(&mut rt, "the new file is kept", |rt| {
         history(rt).records().len() == 3
     });
+    std::fs::remove_file(project.root().join("gone.ts")).unwrap();
+    wait_for(&mut rt, "the deletion is kept", |rt| {
+        history(rt).records().len() == 4
+    });
     execute(&mut rt, local_history::SHOW_PROJECT, Vec::new());
-    let gone = history(&rt).records()[1].number;
+    let gone = history(&rt).records()[2].number;
     execute(
         &mut rt,
         local_history::COMPARE,
-        row(&format!("file:{gone}:a.ts")),
+        row(&format!("file:{gone}:gone.ts")),
     );
     wait_for_differences(&mut rt, 1);
 }
