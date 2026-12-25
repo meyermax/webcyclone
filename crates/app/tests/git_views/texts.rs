@@ -96,9 +96,16 @@ fn u48_two_texts_are_compared() {
     execute(&mut rt, "git.compare-text", arguments.into());
     wait_for_differences(&mut rt, 1);
     assert_eq!(title(&rt).as_deref(), Some("Before vs After"));
-    let headers = ["diff-header-old", "diff-header-new"].map(|key| words(&rt, key));
-    assert_eq!(
-        headers,
-        ["Before, read-only", "After, read-only"].map(|it| Some(it.to_owned()))
-    );
+    let headers = |rt: &Runtime<State>| {
+        let headers = ["diff-header-old", "diff-header-new"].map(|key| words(rt, key));
+        headers.map(Option::unwrap_or_default)
+    };
+    assert_eq!(headers(&rt), ["Before, read-only", "After, read-only"]);
+    // The texts go with their names (U19).
+    click(&mut rt, "git.diff-swap-sides");
+    wait_for(&mut rt, "the other way round", |rt| {
+        title(rt).as_deref() == Some("After vs Before")
+    });
+    wait_for_differences(&mut rt, 1);
+    assert_eq!(headers(&rt), ["After, read-only", "Before, read-only"]);
 }
