@@ -14,6 +14,21 @@ copy = "Copy from the Terminal"
 paste = "Paste into the Terminal"
 clear = "Clear the Terminal"
 new_tab_in_directory = "New Terminal Tab in Directory"
+find = "Find in the Terminal"
+find_next = "Find Next in the Terminal"
+find_previous = "Find Previous in the Terminal"
+find_match_case = "Find in the Terminal: Match Case"
+
+# The bar of the search in the output (docs/decisions/0190).
+[find]
+bar = "Find in the Terminal"
+query = "Search for"
+placeholder = "Search"
+close = "Close"
+no_matches = "0 results"
+matches_one = "1 result"
+matches_other = "%{count} results"
+match_of = "%{number}/%{count}"
 
 [window]
 tabs = "Terminal tabs"
