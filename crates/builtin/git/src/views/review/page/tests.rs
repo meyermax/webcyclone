@@ -744,6 +744,7 @@ fn g29_gt185_a_comment_an_answer_and_a_draft() {
     };
     assert_eq!(window.says(), [new]);
     assert!(found(&window.rt, COMMENT).is_none());
+    assert!(element(&window.rt, TIMELINE).focused, "the keys go on");
 
     click(&mut window.rt, &answer_key("d1"));
     assert!(element(&window.rt, COMMENT).focused);
@@ -762,6 +763,10 @@ fn g29_gt185_a_comment_an_answer_and_a_draft() {
         is_draft: true,
     };
     assert_eq!(window.says(), [answer]);
+    assert!(
+        element(&window.rt, COMMENT).focused,
+        "to be changed and said again"
+    );
     press(&mut window.rt, Key::Escape);
     assert!(found(&window.rt, COMMENT).is_none());
     assert!(element(&window.rt, TIMELINE).focused);
@@ -786,8 +791,10 @@ fn g29_gt185_the_notes_of_the_person() {
         conversation: "d1".into(),
         note: 2,
     };
-    let [Say::Edit { note, body }] = &window.says()[..] else {
-        panic!("no edit");
+    let says = window.says();
+    let [Say::Edit { note, body }] = &says[..] else {
+        let rects = [COMMENT, SAY, TIMELINE].map(|key| found(&window.rt, key).map(|one| one.rect));
+        panic!("{says:?} {rects:?} {}", window.words(TIMELINE));
     };
     assert_eq!(*note, own);
     assert!(body.contains('!') && body.contains("So"), "{body}");

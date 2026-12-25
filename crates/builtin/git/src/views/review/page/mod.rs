@@ -351,7 +351,12 @@ impl NativeView for ReviewPage {
         core.take_news(number);
         let mut model = core.model.borrow_mut();
         let was_there = model.detail.get().is_some();
+        let was_writing = model.writing.is_some();
         model.look(&*core.source, &core.alarm);
+        if was_writing && model.writing.is_none() {
+            // It is said, and the field goes with the focus.
+            core.focus.set(Some(TIMELINE));
+        }
         if !was_there && model.detail.get().is_some() {
             core.has_come.set(true);
         }

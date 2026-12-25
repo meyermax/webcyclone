@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use webcyclone_builtin_git::{
     tasks::commands::{CHANGE_STATE, CLOSE, OPEN, OPEN_NOW, PREPARE, SEARCH, SET, SWITCH},
     views::{
+        commit::check_key,
         jira::{SERVER, TOKEN},
         task::{BRANCH, REFUSAL},
     },
@@ -135,7 +136,7 @@ fn r33_gt203_an_issue_becomes_a_branch_with_its_number() {
     });
     write(&project, FILE, "let card;\n");
     wait_for(&mut rt, "the change", |rt| {
-        has(rt, &format!("commit-check:file:{FILE}"))
+        has(rt, &check_key(&format!("file:{FILE}")))
     });
     execute(&mut rt, "git.include-all-in-commit", Vec::new());
     execute(&mut rt, "git.commit", Vec::new());
@@ -164,6 +165,7 @@ fn r33_rn116_one_task_after_another() {
     crate::kit::quit(rt);
 
     let mut rt = window(&project);
+    execute(&mut rt, "git.toggle-commit-window", Vec::new());
     wait_for(&mut rt, "the task of the branch", |rt| {
         has(rt, MESSAGE) && message(rt) == sum
     });

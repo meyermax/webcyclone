@@ -15,7 +15,7 @@ use crate::{
         errors::ApiError,
         manifest::{Contribution, Manifest, StringResource},
         native_views::{EditorView, NativeViews},
-        project::{DirectoryEntry, EntryKind, Project},
+        project::{DirectoryEntry, EntryKind, EntryTime, Project},
         settings::{Setting, Settings},
         text::{Position, Range},
         tool_windows::ToolWindows,
@@ -445,6 +445,18 @@ impl Project for MemoryProject {
                 symbolic_link: false,
             });
             Ok(entries.collect())
+        })
+    }
+
+    /// The files have no times: each entry was changed a second after the one before it, by the names.
+    fn read_times(&self, path: String) -> BoxFuture<'_, Result<Vec<EntryTime>, ApiError>> {
+        Box::pin(async move {
+            let entries = self.read_directory(path).await?.into_iter();
+            let times = (1..).zip(entries).map(|(second, entry)| EntryTime {
+                name: entry.name,
+                modified: second * 1000,
+            });
+            Ok(times.collect())
         })
     }
 
