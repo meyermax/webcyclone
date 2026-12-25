@@ -5,13 +5,18 @@
 //! on the thread the work ended on, and the window only says whether it is in front. The words are what the work is called
 //! and the name of the project: no output, no text of a file, no reason of a failure, which may have a path or a secret.
 //!
+//! A program that rings in a terminal is told of too, whatever time it took: an agent rings when it is done or waits for an
+//! answer. The plugin shows a notification for it ([`RANG`]); the store asks here first, so a bell at a window in front
+//! leaves the mark of its tab only.
+//!
 //! The system asks the person for the permission at the first notification, not at the start. Without it nothing is shown
 //! and nothing is said: the window Notifications has what the work had to say.
 
 use std::{
+    collections::BTreeSet,
     path::Path,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -19,18 +24,25 @@ use std::{
 
 use rust_i18n::t;
 use webcyclone_core::{
-    EndedOperation, HearsEnds, Operations, SettingsLayer, SettingsStore, ShownText,
+    AskedFirst, EndedOperation, HearsEnds, NotificationStore, Operations, SettingsLayer,
+    SettingsStore, ShownText,
     api::{
         manifest::Contribution,
         settings::{Setting, Settings as _},
+        texts::MessageArgument,
         values::{Value, ValueKind},
     },
 };
+
+use super::history::kinds::{self, How};
 
 /// Whether the system says that work ended.
 pub const SETTING: &str = "ui.system-notifications";
 /// Shorter work is not worth a person's coming back.
 pub const LONG: Duration = Duration::from_secs(10);
+
+/// The notification of the terminal that a program of a tab rang, with the name of the tab.
+pub const RANG: &str = "terminal.rang";
 
 /// What the system shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,18 +88,42 @@ pub(super) fn contribution() -> Contribution {
 /// What a project has for the notifications of the system: they end with it.
 pub struct Signals {
     is_in_front: Arc<AtomicBool>,
-    /// The store of the operations keeps it no longer than this does.
+    /// The tabs that rang since the person went away: each is told once.
+    rang: Arc<Mutex<BTreeSet<String>>>,
+    /// The store of the operations keeps it no longer than this does, and the one of the notifications the next.
     _hears: Arc<HearsEnds>,
+    _asked: Arc<AskedFirst>,
 }
 
 impl Signals {
     pub(crate) fn follow(
         operations: &Operations,
         root: &Path,
+        notifications: &NotificationStore,
         settings: SettingsStore,
         signal: Signal,
     ) -> Self {
         let is_in_front = Arc::new(AtomicBool::new(true));
+        let rang: Arc<Mutex<BTreeSet<String>>> = Arc::default();
+        let asked: Arc<AskedFirst> = {
+            let (seen, told, own) = (is_in_front.clone(), rang.clone(), root.to_owned());
+            let (settings, signal) = (settings.clone(), signal.clone());
+            Arc::new(move |arguments: &[MessageArgument]| {
+                if seen.load(Ordering::SeqCst) {
+                    return false;
+                }
+                let is_off = kinds::quiet(&settings).get(RANG) == Some(&How::Off);
+                if let Some(said) = of_the_bell(arguments, &own)
+                    && !is_off
+                    && is_wanted(&settings)
+                    && locked(&told).insert(said.title.clone())
+                {
+                    signal(said);
+                }
+                true
+            })
+        };
+        notifications.ask_first(RANG, &asked);
         let (seen, own) = (is_in_front.clone(), root.to_owned());
         let hears: Arc<HearsEnds> = Arc::new(move |ended: &EndedOperation| {
             if ended.project.as_deref() != Some(&*own)
@@ -104,7 +140,9 @@ impl Signals {
         operations.hear_ends(&hears);
         Self {
             is_in_front,
+            rang,
             _hears: hears,
+            _asked: asked,
         }
     }
 
@@ -114,9 +152,32 @@ impl Signals {
     }
 
     /// One of the windows of the project is in front of the ones of other programs, or none is.
-    pub(super) fn set_in_front(&self, is_in_front: bool) {
+    pub fn set_in_front(&self, is_in_front: bool) {
         self.is_in_front.store(is_in_front, Ordering::SeqCst);
+        if is_in_front {
+            locked(&self.rang).clear();
+        }
     }
+}
+
+fn locked(rang: &Mutex<BTreeSet<String>>) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+    rang.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The name of the project for a person.
+fn name_of(root: &Path) -> std::borrow::Cow<'_, str> {
+    root.file_name()
+        .unwrap_or(root.as_os_str())
+        .to_string_lossy()
+}
+
+fn of_the_bell(arguments: &[MessageArgument], root: &Path) -> Option<Said> {
+    let tab = arguments.iter().find(|argument| argument.name == "tab")?;
+    Some(Said {
+        id: format!("bell:{}", tab.value),
+        title: tab.value.clone(),
+        body: t!("signals.rang", project = name_of(root)).into_owned(),
+    })
 }
 
 /// The person did not turn them off; a project, which comes with somebody's repository, cannot.
@@ -132,8 +193,7 @@ fn of_ended(ended: &EndedOperation, root: &Path) -> Option<Said> {
         return None;
     };
     let title = title.trim_end_matches(['…', '.', ' ']).to_owned();
-    let project = root.file_name().unwrap_or(root.as_os_str());
-    let project = project.to_string_lossy();
+    let project = name_of(root);
     let body = match ended.has_failed {
         true => t!("signals.failed", project = project),
         false => t!("signals.finished", project = project),
@@ -154,7 +214,11 @@ fn of_ended(ended: &EndedOperation, root: &Path) -> Option<Said> {
 mod tests {
     use std::sync::{Mutex, PoisonError};
 
-    use webcyclone_core::{Operation, OperationText, api::texts::Label, testing::ManualRuntime};
+    use webcyclone_core::{
+        Operation, OperationText,
+        api::{notifications::Notifications as _, texts::Label},
+        testing::ManualRuntime,
+    };
 
     use super::*;
     use crate::{
@@ -201,7 +265,8 @@ mod tests {
         let root = Path::new("/work/shop");
         let operations = all.of_project(root);
         let (shown, signal) = written();
-        let signals = Signals::follow(&all, root, settings.clone(), signal);
+        let store = &rt.state.project.as_ref().unwrap().services.notifications;
+        let signals = Signals::follow(&all, root, store, settings.clone(), signal);
         let ends_after = |operations: &Operations, title: &str, lasted: Duration| {
             let work = work(operations, title);
             runtime.advance(lasted);
@@ -245,6 +310,79 @@ mod tests {
         drop(signals);
         drop(ends_after(&operations, "Fetching…", LONG));
         assert!(taken(&shown).is_empty(), "the project closed");
+    }
+
+    /// U40, UI-88: a program that rings in a terminal is told of when the person is elsewhere, once for a tab until they
+    /// come back, and stays in the window Notifications; at a window in front nothing is said. The kind and the setting
+    /// turn it off.
+    #[test]
+    fn u40_a_bell_reaches_a_person_who_is_elsewhere() {
+        let project = TestProject::new();
+        let mut rt = headless(State::opening(project.startup(), None), false);
+        wait_until(&mut rt, "the project", |s| s.project.is_some());
+        let settings = rt.state.project.as_ref().unwrap().settings.clone();
+        let registry = webcyclone_core::Registry::new();
+        let plugin = webcyclone_core::testing::plugin("terminal", vec![kind()]);
+        let trust = webcyclone_core::TrustLevel::BuiltIn;
+        registry.register(plugin, trust).unwrap();
+        let store = NotificationStore::new(registry);
+        let (shown, signal) = written();
+        let root = Path::new("/work/shop");
+        let operations = Operations::new(ManualRuntime::new());
+        let signals = Signals::follow(&operations, root, &store, settings.clone(), signal);
+        let rings = |tab: &str| {
+            let tab = MessageArgument {
+                name: "tab".into(),
+                value: tab.into(),
+            };
+            store.show(RANG.into(), vec![tab]).unwrap();
+        };
+        let is = |tab: &str| vec![(tab.to_owned(), "Asks for you in shop".to_owned())];
+
+        rings("Claude Code");
+        assert!(taken(&shown).is_empty(), "the window is in front");
+        assert!(store.past("en").is_empty(), "the mark of the tab is enough");
+        signals.set_in_front(false);
+        rings("Claude Code");
+        assert_eq!(taken(&shown), is("Claude Code"));
+        assert_eq!(store.past("en").len(), 1);
+        rings("Claude Code");
+        assert!(taken(&shown).is_empty(), "once until the person is back");
+        rings("Local");
+        assert_eq!(taken(&shown), is("Local"));
+        signals.set_in_front(true);
+        signals.set_in_front(false);
+        rings("Claude Code");
+        assert_eq!(taken(&shown), is("Claude Code"));
+
+        let mut set = |key: &str, value: Value| {
+            let expected = Ok(value.clone());
+            let call = settings.set(SettingsLayer::User, key, value);
+            call.unwrap().detach();
+            wait_until(&mut rt, "the setting", |_| {
+                settings.get(key.into()) == expected
+            });
+            signals.set_in_front(true);
+            signals.set_in_front(false);
+        };
+        set(SETTING, Value::Boolean(false));
+        rings("Claude Code");
+        assert!(taken(&shown).is_empty(), "the person turned them off");
+        set(SETTING, Value::Boolean(true));
+        set(kinds::SETTING, Value::Texts(vec![format!("{RANG}: off")]));
+        rings("Claude Code");
+        assert!(taken(&shown).is_empty(), "the kind is off");
+    }
+
+    /// The kind of the plugin of the terminal.
+    fn kind() -> Contribution {
+        webcyclone_core::api::notifications::Notification {
+            id: RANG.into(),
+            severity: webcyclone_core::api::diagnostics::Severity::Information,
+            text_key: "title".into(),
+            actions: Vec::new(),
+        }
+        .into()
     }
 
     /// U40, SEC-2: a project cannot turn them off: its settings come with somebody's repository.
