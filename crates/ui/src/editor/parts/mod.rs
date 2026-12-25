@@ -7,6 +7,7 @@
 //! what it does not need: [`Part::NONE`] has it.
 
 pub mod autosave;
+pub mod beside;
 pub mod blame;
 pub mod bookmarks;
 pub mod carets;
@@ -122,7 +123,7 @@ impl Part {
 }
 
 /// Every part, in the order they are asked.
-pub const PARTS: [Part; 17] = [
+pub const PARTS: [Part; 18] = [
     // Before the places of the templates, whose keys the new name of a refactoring has too.
     refactor::PART,
     completion::PART,
@@ -141,12 +142,14 @@ pub const PARTS: [Part; 17] = [
     todo::PART,
     autosave::PART,
     blame::PART,
+    beside::PART,
 ];
 
 /// What the parts keep for the window: `editor.parts`.
 #[derive(Default)]
 pub struct OfWindow {
     pub autosave: autosave::InWindow,
+    pub beside: beside::InWindow,
     pub blame: blame::InWindow,
     pub bookmarks: bookmarks::InWindow,
     pub carets: carets::InWindow,
@@ -169,6 +172,7 @@ pub struct OfWindow {
 #[derive(Default)]
 pub struct OfTab {
     pub autosave: autosave::InTab,
+    pub beside: beside::InTab,
     pub blame: blame::InTab,
     pub bookmarks: bookmarks::InTab,
     pub carets: carets::InTab,

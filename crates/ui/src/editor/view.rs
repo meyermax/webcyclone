@@ -61,7 +61,7 @@ fn group_of(s: &State, group: &Group, key: String) -> El {
     }
     editors
         .children(parts::bars(s, front))
-        .child(body::view(s, front))
+        .child(beside::view::around(s, front, body::view(s, front)))
         .children(parts::footers(s, front))
 }
 

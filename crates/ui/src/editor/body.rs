@@ -13,7 +13,7 @@ use webcyclone_core::{SettingsStore, api::themes::ColorRole};
 use webcyclone_view_api::Look;
 
 use super::{
-    Tab, blame, bookmarks, changes_view, code,
+    Tab, beside, blame, bookmarks, changes_view, code,
     code_view::{
         corner,
         folding::view::{LANE, arrows, placeholders},
@@ -428,6 +428,7 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
                 .items_start()
                 .min_w_frac(1.)
                 .child(caret_band)
+                .children(beside::view::grounds(tab, rows, look, line))
                 .children(flash)
                 .children(place)
                 .children(thin_lines)

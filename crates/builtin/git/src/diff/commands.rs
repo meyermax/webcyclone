@@ -76,6 +76,8 @@ pub const JUMP_TO_SOURCE: &str = "git.diff-jump-to-source";
 pub const PREVIOUS_FILE: &str = "git.diff-previous-file";
 pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
+/// Edit of the bar (G18, docs/decisions/0198): the file in the editor with its old version beside it.
+pub const EDIT: &str = "git.diff-edit";
 /// The lists of the bar (G19, G48, docs/decisions/0198).
 pub const IGNORE_DIFFERENCES: &str = "git.diff-ignore-differences";
 pub const SHOW_OPTIONS: &str = "git.diff-options";
@@ -202,6 +204,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Some(IN_A_DIFF),
         )
         .into(),
+        command(EDIT, "commands.diff-edit", Some(IN_A_DIFF)).into(),
         command(
             IGNORE_DIFFERENCES,
             "commands.diff-ignore-differences",

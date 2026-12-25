@@ -89,6 +89,7 @@ diff-jump-to-source = "Jump to Source"
 diff-previous-file = "Compare Previous File"
 diff-next-file = "Compare Next File"
 diff-collapse-unchanged = "Collapse Unchanged Fragments"
+diff-edit = "Edit Beside the Old Version"
 diff-ignore-differences = "Ignore Differences…"
 diff-options = "Diff View Options…"
 # The window Commit (step 6 of stage 3, docs/decisions/0058).

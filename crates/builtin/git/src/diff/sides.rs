@@ -14,6 +14,7 @@ use std::{ops::ControlFlow, path::PathBuf, sync::Arc};
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
     BoxFuture,
+    commands::Argument,
     documents::DocumentEdits,
     errors::ApiError,
     text::{Position, Range, TextEdit},
@@ -29,6 +30,8 @@ use crate::{
 
 /// The path of a file that is not there, as git gives it to the programs that compare.
 const NOTHING: &str = "/dev/null";
+/// The command of the editor that opens a file with its old version beside it.
+const EDIT_BESIDE: &str = "editor.edit-beside";
 
 /// What the plugin reads the differences through: its repository and the documents of the core.
 pub(crate) struct GitSource(pub(crate) Arc<Git>);
@@ -95,6 +98,15 @@ impl DiffSource for GitSource {
     fn jump(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
         let (git, key) = (self.0.clone(), key.clone());
         Box::pin(async move { git.jump_to_source(&key, line).await })
+    }
+
+    fn edit(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        let arguments = vec![
+            Argument::new("path", key.path.as_str()),
+            Argument::new("line", i64::try_from(line).unwrap_or(i64::MAX)),
+        ];
+        let commands = self.0.host.commands.clone();
+        Box::pin(async move { commands.execute(EDIT_BESIDE.into(), arguments) })
     }
 
     fn collapsed(&self) -> bool {

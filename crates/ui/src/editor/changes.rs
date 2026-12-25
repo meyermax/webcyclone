@@ -246,7 +246,7 @@ impl Changes {
 
     /// The lines of the document that took their place.
     pub fn new_text<'a>(&self, group: &Group, text: &'a str) -> &'a str {
-        &text[line_span(text, &group.new)]
+        lines_of(text, &group.new)
     }
 
     /// The text of the document changed by these edits, one after another: the groups move at once; a comparison of the
@@ -506,6 +506,11 @@ pub(super) fn compared(
     differs || has_other_marks
 }
 
+/// The lines of a text.
+pub(super) fn lines_of<'a>(text: &'a str, lines: &Range<usize>) -> &'a str {
+    &text[line_span(text, lines)]
+}
+
 /// The bytes of the lines of a group in the text; an empty group is the start of its line.
 fn line_span(text: &str, lines: &Range<usize>) -> Range<usize> {
     let start = text::line_start(text, 0, lines.start);
@@ -516,6 +521,40 @@ fn line_span(text: &str, lines: &Range<usize>) -> Range<usize> {
 pub(super) fn revert(editor: &mut Editor, id: u64, groups: &[usize]) {
     // Whatever the person typed since the last frame moves the groups first.
     follow_the_front(editor);
+    change(editor, id, |tab| {
+        // The last one first: the places of the ones before it stay as they are.
+        let mut reverted: Vec<&Group> = groups
+            .iter()
+            .filter_map(|index| tab.changes.groups.get(*index))
+            .collect();
+        reverted.sort_by_key(|group| std::cmp::Reverse(group.new.start));
+        let edits = reverted.into_iter().map(|group| {
+            let span = line_span(&tab.snapshot, &group.new);
+            (span, tab.changes.old_text(group).to_owned())
+        });
+        edits.collect()
+    });
+}
+
+/// The old lines of a group come after its new ones (GT-136, Append): one edit of the text too.
+pub(super) fn append(editor: &mut Editor, id: u64, group: usize) {
+    follow_the_front(editor);
+    change(editor, id, |tab| {
+        let Some(group) = tab.changes.groups.get(group) else {
+            return Vec::new();
+        };
+        let end = line_span(&tab.snapshot, &group.new).end;
+        let mut old = tab.changes.old_text(group).to_owned();
+        // After a last line without a line break.
+        if end > 0 && !tab.snapshot[..end].ends_with('\n') && !old.is_empty() {
+            old = format!("\n{}", old.trim_end_matches('\n'));
+        }
+        vec![(end..end, old)]
+    });
+}
+
+/// Edits the text of a tab at the places that `edits` says, one after another.
+fn change(editor: &mut Editor, id: u64, edits: impl FnOnce(&Tab) -> Vec<(Range<usize>, String)>) {
     let Some((tab, link)) = editor.tab_and_link(id) else {
         return;
     };
@@ -524,19 +563,7 @@ pub(super) fn revert(editor: &mut Editor, id: u64, groups: &[usize]) {
         return;
     }
     let (store, told) = (link.store.clone(), link.told.clone());
-    // The last one first: the places of the ones before it stay as they are.
-    let mut reverted: Vec<&Group> = groups
-        .iter()
-        .filter_map(|index| tab.changes.groups.get(*index))
-        .collect();
-    reverted.sort_by_key(|group| std::cmp::Reverse(group.new.start));
-    let edits: Vec<(Range<usize>, String)> = reverted
-        .into_iter()
-        .map(|group| {
-            let span = line_span(&tab.snapshot, &group.new);
-            (span, tab.changes.old_text(group).to_owned())
-        })
-        .collect();
+    let edits = edits(tab);
     let in_sequence = edits
         .iter()
         .map(|(span, old)| TextEdit {

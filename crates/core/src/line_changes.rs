@@ -242,10 +242,14 @@ impl Base {
         self.starts.len()
     }
 
+    /// Where a line begins, by the bytes of the text; the end of the text for one after the last.
+    pub fn start_of(&self, line: usize) -> usize {
+        self.starts.get(line).copied().unwrap_or(self.text.len())
+    }
+
     /// The text of these lines with their line breaks.
     pub fn lines(&self, lines: Range<usize>) -> &str {
-        let at = |line: usize| self.starts.get(line).copied().unwrap_or(self.text.len());
-        let (start, end) = (at(lines.start), at(lines.end));
+        let (start, end) = (self.start_of(lines.start), self.start_of(lines.end));
         &self.text[start..end.max(start)]
     }
 }

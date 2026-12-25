@@ -52,6 +52,7 @@ struct Fake {
     other_sides: Mutex<HashMap<String, Sides>>,
     tabs: Mutex<Option<Arc<DiffTabs>>>,
     jumps: Mutex<Vec<(DiffKey, usize)>>,
+    edits: Mutex<Vec<(DiffKey, usize)>>,
     /// Why a jump or a revert does not happen.
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
@@ -78,6 +79,7 @@ impl Fake {
             other_sides: Mutex::default(),
             tabs: Mutex::default(),
             jumps: Mutex::default(),
+            edits: Mutex::default(),
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
             options: Mutex::default(),
@@ -198,6 +200,11 @@ impl DiffSource for Fake {
 
     fn jump(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
         self.jumps.lock().unwrap().push((key.clone(), line));
+        self.answer()
+    }
+
+    fn edit(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.edits.lock().unwrap().push((key.clone(), line));
         self.answer()
     }
 

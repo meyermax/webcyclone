@@ -31,7 +31,7 @@ use crate::{
     diff::{
         DiffKey, DiffSource, Difference, Group, Options, Problem, Revision,
         commands::{
-            COLLAPSE_UNCHANGED, DIFF, IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
+            COLLAPSE_UNCHANGED, DIFF, EDIT, IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
             NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_OPTIONS,
             TOGGLE_DIFF_LAYOUT,
         },
@@ -547,6 +547,25 @@ impl Core {
         read::act(&self.shared, "diff.jump-failed", jumping);
     }
 
+    /// Whether the new side is a file that can be edited.
+    fn can_edit(&self) -> bool {
+        let inner = self.inner.borrow();
+        inner.key.new == Revision::WorkingTree && inner.source_line().is_some()
+    }
+
+    /// Edit (`git.diff-edit`): the file in the editor with its old version beside it, at the line of
+    /// [`Inner::source_line`].
+    fn edit(&self) {
+        if !self.can_edit() {
+            return;
+        }
+        let mut inner = self.inner.borrow_mut();
+        let line = inner.source_line().unwrap_or(0);
+        inner.note = None;
+        let editing = self.source.edit(&inner.key, line);
+        read::act(&self.shared, "diff.jump-failed", editing);
+    }
+
     /// Takes the current group back, the first one when the person went to none (`git.revert-difference`): an edit of the
     /// open document, one step of undo, else of the file on the disk. The edit is the person's own, not a run of a
     /// program: a project that is not trusted is changed too. A difference of two revisions has nothing to revert.
@@ -920,6 +939,7 @@ impl NativeView for DiffView {
             TOGGLE_DIFF_LAYOUT => core.toggle_layout(),
             REVERT_DIFFERENCE => core.revert_current(),
             JUMP_TO_SOURCE => core.jump_to_source(),
+            EDIT => core.edit(),
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),

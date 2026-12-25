@@ -396,6 +396,7 @@ const GIT: &[Entry] = &[
     Do("git.show-diff"),
     Do("git.show-file-diff"),
     Do("editor.annotate"),
+    Do("editor.compare-beside"),
     Line,
     Do("editor.copy-hosting-link"),
     Do("git.show-console"),

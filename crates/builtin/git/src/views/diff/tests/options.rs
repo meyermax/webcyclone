@@ -281,3 +281,27 @@ fn g19_g48_the_lists_are_the_settings_of_the_plugin() {
     });
     assert_eq!(says(&rt), "Ignore Differences…: Ignore Formatting");
 }
+
+/// GT-136: Edit opens the working file at the line of the current difference; a side that is a revision has nothing to
+/// edit.
+#[test]
+fn g18_gt136_edit_is_of_the_working_file() {
+    let source = Fake::new("a\nb\nc\nd\n", "a\nB\nc\nD\n");
+    let key = DiffKey::working(PATH);
+    let (mut rt, _, host) = open(&source, &key);
+    click(&mut rt, EDIT);
+    assert_eq!(host.take_ran(), [EDIT]);
+    for command in [NEXT_DIFFERENCE, NEXT_DIFFERENCE, EDIT] {
+        run(&mut rt, command);
+    }
+    wait_until(&mut rt, "the file", |_| {
+        !source.edits.lock().unwrap().is_empty()
+    });
+    assert_eq!(*source.edits.lock().unwrap(), [(key, 3)]);
+
+    let (mut rt, _, _) = open(&source, &DiffKey::in_commit("1234567", PATH, None));
+    assert!(is_off(&rt, EDIT));
+    run(&mut rt, EDIT);
+    a_while(&mut rt);
+    assert_eq!(source.edits.lock().unwrap().len(), 1);
+}

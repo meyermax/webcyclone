@@ -200,6 +200,12 @@ pub trait DiffSource: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Edit (G18): opens the working file of `key` in the editor at the line of its new side, from zero, with its old
+    /// version beside it.
+    fn edit(&self, _key: &DiffKey, _line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
     /// Whether the unchanged lines far from a change are folded: what the last switch chose (UI-28).
     fn collapsed(&self) -> bool {
         true
