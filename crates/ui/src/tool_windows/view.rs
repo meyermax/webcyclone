@@ -1121,6 +1121,9 @@ fn rows_in_sight(panel: &Panel, row_height: f32) -> usize {
     shown.unwrap_or(PAGE_BEFORE_LAYOUT).saturating_sub(1).max(1)
 }
 
+/// The part of a point by which a row that is in sight may stand out of the window: the offsets are rounded.
+const NEARLY: f32 = 0.5;
+
 /// The selected row of a window that moved is scrolled into sight (a key, a selection of the plugin, a row that came).
 /// `shown` are the tool windows of the window of `tx`.
 pub(super) fn reveal(s: &mut State, shown: &[String], tx: &mut Tx) -> bool {
@@ -1131,33 +1134,42 @@ pub(super) fn reveal(s: &mut State, shown: &[String], tx: &mut Tx) -> bool {
         if !panel.reveal || !panel.displayed || !shown.contains(id) {
             continue;
         }
-        let row = match &mut panel.content {
-            Content::Elements(elements) => elements.selected_row(),
+        // The row of a tree may move when the levels above it come again; the one of a table is asked for once.
+        let (row, stays) = match &mut panel.content {
+            Content::Elements(elements) => (elements.selected_row(), elements.is_selection_fresh()),
             Content::Table(state) => {
                 let row = state.table.take_reveal().map(|row| row as usize);
                 table_view::show_rows_in_sight(state, panel.viewport, row_height);
-                row
+                (row, true)
             }
-            _ => None,
+            _ => (None, true),
         };
         let Some(row) = row else {
             continue;
         };
+        let is_table = matches!(panel.content, Content::Table(_));
+        let mut is_in_sight = false;
         if let Some(position) = panel.viewport {
             let top = row as f32 * row_height;
             let bottom = top + row_height;
             let (offset, height) = (position.offset[1], position.viewport[1]);
-            if top < offset {
+            if top < offset - NEARLY {
                 tx.scroll_to_y(rows_key(id), top);
-            } else if bottom > offset + height && height > 0. {
+                changed = true;
+            } else if bottom > offset + height + NEARLY && height > 0. {
                 tx.scroll_to_y(rows_key(id), bottom - height);
+                changed = true;
+            } else {
+                is_in_sight = height > 0.;
             }
+            // A window lower than a row has no place where the whole of it is in sight.
+            is_in_sight |= height > 0. && height < row_height;
         }
-        // The row may move when the levels above come again (`Panel::changed`).
-        if matches!(panel.content, Content::Table(_)) {
+        // The wish ends here, where the window went to the row, and not when the rows come: they may come in the frame that
+        // the wish came in, before anything was scrolled. What is scrolled now is seen in the next frame.
+        if is_table || (stays && is_in_sight) {
             panel.reveal = false;
         }
-        changed = true;
     }
     changed
 }
