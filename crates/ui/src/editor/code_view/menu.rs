@@ -45,6 +45,8 @@ pub enum Act {
     Documentation(documentation::Button),
     /// What an item of the window Hierarchy does.
     Hierarchy(hierarchy::Button),
+    /// What an item about a breakpoint does (R8).
+    Debugger(crate::editor::debugger::Button),
     /// What an item of the column of the authors does (G16).
     Blame(blame::column::Button),
     /// Inspect Code looks through a scope with this name (U50).
@@ -191,6 +193,7 @@ fn choose(s: &mut State, at: usize, tx: &mut Tx) {
         Some(Act::Definition(place)) => definition::choose(s, place),
         Some(Act::Documentation(button)) => documentation::press(s, button),
         Some(Act::Hierarchy(button)) => hierarchy::press(s, button, tx),
+        Some(Act::Debugger(button)) => crate::editor::debugger::press(s, button),
         Some(Act::Blame(button)) => blame::column::press(s, button, tx),
         Some(Act::Inspect(name)) => inspection::scope(s, &name),
         Some(Act::ToolWindow(press)) => moving::press(s, press, tx),

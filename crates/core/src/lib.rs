@@ -20,6 +20,7 @@ mod callers;
 mod clipboard;
 mod commands;
 mod condition;
+pub mod debugger;
 pub mod decorations;
 mod diagnostics;
 pub mod documents;
