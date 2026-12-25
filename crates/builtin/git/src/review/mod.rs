@@ -23,6 +23,7 @@ mod github;
 mod gitlab;
 pub mod http;
 pub mod lines;
+pub mod mode;
 pub mod model;
 mod seen;
 pub mod server;
@@ -177,6 +178,11 @@ pub trait ReviewSource: Send + Sync {
     fn set_viewed(&self, project: &Project, number: u64, files: &[ReviewFile], is_viewed: bool);
 
     fn state(&self) -> &Arc<ReviewState>;
+
+    /// The page has read what is said at the lines of its files: the tabs of the differences and Review Mode show it.
+    fn keep_talk(&self, talk: Talk) {
+        self.state().keep_talk(talk);
+    }
 }
 
 /// The source of the window of the plugin.
@@ -231,6 +237,10 @@ struct Inner {
     files: Vec<(Between, Vec<DiffKey>)>,
     /// What was said at the lines of the last reviews (G29).
     talks: Vec<Arc<Talk>>,
+    /// Review Mode while it is on, and what its task has to do (G52).
+    mode: (Option<mode::Mode>, mode::Wanted),
+    /// Where the person begins a conversation from the editor, until the tab of the difference takes it.
+    comment: Option<(DiffKey, usize)>,
     selected: Option<Selected>,
     /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,
@@ -394,9 +404,10 @@ impl ReviewState {
     }
 
     /// What the server said last at the lines of a review; the tabs of its differences hear of it when it is new.
-    pub(crate) fn keep_talk(&self, talk: Talk) {
+    /// `false`: nothing is new.
+    pub(crate) fn keep_talk(&self, talk: Talk) -> bool {
         if self.lock().talks.iter().any(|known| **known == talk) {
-            return;
+            return false;
         }
         self.change(|inner, _| {
             let is_another =
@@ -405,6 +416,7 @@ impl ReviewState {
             inner.talks.insert(0, Arc::new(talk));
             inner.talks.truncate(LISTS);
         });
+        true
     }
 
     /// What is said at the lines of a difference; `None`: it is of no review, or nobody has read what is said there.
