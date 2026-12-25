@@ -52,6 +52,10 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `agent.start-an-agent` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
 | `agent.start-other` | starts an agent, a program, in a tab of the terminal | you are an agent: do it yourself, or ask the person |
 | `app.copy-mcp-settings` | writes the clipboard of the system | docs.get with port.md says how an agent is connected |
+| `app.accept-agent-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `app.reject-agent-edit` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
+| `app.reject-agent-edit-with` | opens a field where a person types | ask the person to do it in WebCyclone |
+| `app.reject-agent-edit-saying` | answers a question of an agent as the person | ask the person to do it in WebCyclone |
 | `agent.open-session` | starts Claude Code, or takes the focus of the person to it | you are connected already; ask the person if another session is needed |
 | `agent.forget-session` | is about the list of the person | ask the person to do it in WebCyclone |
 | `agent.actions` | opens a list where a person chooses | you are an agent: do it yourself, or ask the person |
