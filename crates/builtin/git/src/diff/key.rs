@@ -11,6 +11,7 @@
 //! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
 //! | A file of several commits, before they are pushed (G24, docs/decisions/0199) | — | [`DiffKey::of_commits`] |
 //! | Two files, in any repository or in none (U49, docs/decisions/0190) | — | [`DiffKey::files`] |
+//! | A text somebody gave, against a file or another text (U48, docs/decisions/0193) | — | [`DiffKey::text`] |
 
 use std::fmt::Write as _;
 
@@ -27,6 +28,9 @@ pub enum Revision {
     ParentOf(String),
     /// No version of the file but another file, as the documents name it: the old side of [`DiffKey::files`].
     File,
+    /// No file at all: a text that came with the command (`git.compare-text`). The path of its side is what the person
+    /// reads about it, such as `On Disk`.
+    Text,
 }
 
 /// What a tab of a difference compares.
@@ -107,6 +111,27 @@ impl DiffKey {
         }
     }
 
+    /// The text called `title` against the file `path`, as the documents name it.
+    pub fn text(title: impl Into<String>, path: impl Into<String>) -> Self {
+        Self {
+            old_path: Some(title.into()),
+            ..Self::new(Revision::Text, Revision::WorkingTree, path)
+        }
+    }
+
+    /// Two texts, by what the person reads about them.
+    pub fn texts(old: impl Into<String>, new: impl Into<String>) -> Self {
+        Self {
+            new: Revision::Text,
+            ..Self::text(old, new)
+        }
+    }
+
+    /// Each side has a name of its own: they are no versions of one file.
+    pub fn is_of_two(&self) -> bool {
+        matches!(self.old, Revision::File | Revision::Text)
+    }
+
     /// The new side of this key against the working file `path` of the project: where Jump to Source finds the line of
     /// a side that is a revision now (UI-28).
     pub fn to_the_working_tree(&self, path: impl Into<String>) -> Self {
@@ -134,7 +159,7 @@ impl DiffKey {
     }
 
     /// The text of the key: `<old> <new> <path>`, then ` <old path>` when there is one, and `commit ` in front
-    /// for [`Self::for_commit`]. A revision is `HEAD`, `INDEX`, `WORKING`, `FILE`, a commit id or an id with `^`; in a
+    /// for [`Self::for_commit`]. A revision is `HEAD`, `INDEX`, `WORKING`, `FILE`, `TEXT`, a commit id or an id with `^`; in a
     /// path `%` is `%25` and a space `%20`, so that the spaces between the parts are the only ones.
     pub fn encode(&self) -> String {
         let mut key = String::new();
@@ -187,6 +212,7 @@ fn revision(revision: &Revision) -> String {
         Revision::Index => "INDEX".into(),
         Revision::WorkingTree => "WORKING".into(),
         Revision::File => "FILE".into(),
+        Revision::Text => "TEXT".into(),
         Revision::Commit(id) => id.clone(),
         Revision::ParentOf(id) => format!("{id}^"),
     }
@@ -199,6 +225,7 @@ fn parse_revision(text: &str) -> Option<Revision> {
         "INDEX" => Revision::Index,
         "WORKING" => Revision::WorkingTree,
         "FILE" => Revision::File,
+        "TEXT" => Revision::Text,
         id if is_id(id) => Revision::Commit(id.into()),
         parent => match parent.strip_suffix('^') {
             Some(id) if is_id(id) => Revision::ParentOf(id.into()),
@@ -244,6 +271,8 @@ mod tests {
             DiffKey::in_commit(id, "src/x:y.ts", None),
             DiffKey::of_commits("abc", id, "src/new.ts", Some("src/old name.ts".into())),
             DiffKey::files("/tmp/old name.ts", "src/new.ts"),
+            DiffKey::text("On Disk", "src/new.ts"),
+            DiffKey::texts("The first text", "100% the second"),
         ];
         for key in keys {
             let text = key.encode();

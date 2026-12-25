@@ -577,6 +577,11 @@ pub const CLOSED: &[Closed] = &[
         "look for the notes with a search in the files",
     ),
     asks(
+        "app.open",
+        "opens the window of the system where a person chooses a file or a directory",
+        ASK,
+    ),
+    asks(
         "app.open-project",
         "opens the window of the system where a person chooses a directory",
         ASK,

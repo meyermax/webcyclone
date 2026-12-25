@@ -93,6 +93,8 @@ The person sees each change of an agent in a notification with Undo, named by th
 | `git.console-copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `git.log-copy-revision` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.copy-hosting-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `git.log-copy-link` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.paste-from-history` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-path` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
 | `editor.copy-file-name` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
@@ -109,6 +111,8 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 | Command | What it does | What to do instead |
 | --- | --- | --- |
+| `git.open-on-hosting` | opens a page in the browser of the person | tell the person the address of the page |
+| `git.log-view-in-browser` | opens a page in the browser of the person | tell the person the address of the page |
 | `terminal.find` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-next` | opens a field where a person types | run the program yourself and look through what it writes |
 | `terminal.find-previous` | opens a field where a person types | run the program yourself and look through what it writes |
@@ -158,6 +162,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `bookmarks.move-to-list` | changes the bookmarks of the person | ask the person to do it in WebCyclone |
 | `todo.filter` | opens a list where a person chooses | look for the notes with a search in the files |
 | `todo.choose-scope` | opens a list where a person chooses | look for the notes with a search in the files |
+| `app.open` | opens the window of the system where a person chooses a file or a directory | ask the person to do it in WebCyclone |
 | `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
 | `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
 | `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
@@ -210,6 +215,10 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |
 | `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
 | `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+| `git.push-now` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.push-commits` | sends commits to the server, where other people see them | git.push, which shows the window where the person sends the commits |
+| `git.commit-and-push` | sends commits to the server, where other people see them | git.commit, then git.push, which shows the window where the person sends the commits |
+| `git.push-choose-target` | opens a list where a person chooses | git.push, which shows the window where the person sends the commits |
 | `editor.type-matching-completion` | opens a list where a person chooses | edit the file yourself |
 | `editor.insert-live-template` | opens a list where a person chooses | edit the file yourself |
 | `editor.surround-with-live-template` | opens a list where a person chooses | edit the file yourself |

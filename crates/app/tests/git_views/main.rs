@@ -17,4 +17,5 @@ mod kit;
 mod log;
 mod marks;
 mod push;
+mod texts;
 mod two;

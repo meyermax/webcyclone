@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use webcyclone_builtin_git::diff::{self, Content, DiffKey, Problem, Sides};
 use webcyclone_core::{
-    api::text::{Position, Range, TextEdit},
+    api::{
+        commands::Argument,
+        text::{Position, Range, TextEdit},
+    },
     testing::wait,
 };
 
@@ -148,6 +151,57 @@ fn u49_ui176_two_files_need_no_repository() {
         let sides = read(&running, &DiffKey::files("old.txt", nothing)).unwrap();
         assert_eq!(sides.new.content, Content::Absent, "{nothing}");
     }
+}
+
+/// U48: a text that came with the command is the old side of a file of the disk or of the editor, or of another text; no
+/// repository is asked. A text that is not kept any more says so, and a command without anything to compare with is
+/// refused.
+#[test]
+fn u48_a_text_is_compared_without_a_file_of_its_own() {
+    let fixture = Fixture::new();
+    let root = fixture.path("no repository");
+    std::fs::create_dir_all(&root).unwrap();
+    let running = start(&root, Start::default());
+    running.settled();
+    let documents = &running.host.documents;
+    documents.add_file("a.txt", "one\n");
+    let command = |arguments: &[(&str, &str)]| {
+        let arguments = arguments.iter();
+        let arguments = arguments.map(|(name, value)| Argument::new(*name, *value));
+        let calls = &running.host.calls;
+        wait(calls.run_command("git.compare-text", arguments.collect())?)
+    };
+    let key = DiffKey::text("On Disk", "a.txt");
+    assert_eq!(read(&running, &key), Err(Problem::GoneText));
+    let _ = command(&[("text", "zero\n"), ("title", "On Disk"), ("path", "a.txt")]);
+    let sides = read(&running, &key).unwrap();
+    assert_eq!(
+        (text(&sides.old.content), text(&sides.new.content)),
+        ("zero\n".into(), "one\n".into())
+    );
+    let names = (
+        "diff.side.text On Disk".to_owned(),
+        "diff.side.file a.txt".to_owned(),
+    );
+    assert_eq!(label(&sides), names);
+    documents.open("a.txt");
+    let open = read(&running, &key).unwrap();
+    assert!(open.version.is_some(), "a revert edits the open document");
+
+    let two = [
+        ("text", "{}"),
+        ("title", "Before"),
+        ("new-text", "[]"),
+        ("new-title", "After"),
+        ("language", "json"),
+    ];
+    let _ = command(&two);
+    let sides = read(&running, &DiffKey::texts("Before", "After")).unwrap();
+    assert_eq!(text(&sides.new.content), "[]");
+    assert_eq!((&*sides.language, sides.version), ("json", None));
+
+    let error = command(&[("text", ""), ("title", "On Disk")]).unwrap_err();
+    assert_eq!(error.code, "commands.invalid-arguments");
 }
 
 /// GIT-3: new in the index, untracked, deleted, renamed in the index, binary: each side says what it has.

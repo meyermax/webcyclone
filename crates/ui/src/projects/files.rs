@@ -1,15 +1,11 @@
 //! A path from outside the windows (U20, UI-175, docs/decisions/0190): the command of a terminal gives one, with the
 //! line, and so does the system (`open -a WebCyclone f.ts`, a drop on the icon in the Dock). A directory is a project
 //! (UI-8). A file opens in the open project it is in, the innermost one; one that is in none opens in the project in
-//! front; without a project its repository opens, or its directory.
+//! front; without a project its repository opens, or its directory, and else the file by itself ([`super::single`]).
 
 use std::path::{Component, Path, PathBuf};
 
-use rust_i18n::t;
-use webcyclone_core::{
-    ErrorCode,
-    api::{errors::ApiError, text::Position},
-};
+use webcyclone_core::api::{errors::ApiError, text::Position};
 
 use super::directory::{self, Directory};
 use crate::editor::visits::Visit;
@@ -29,6 +25,8 @@ pub struct Outside {
     pub near: Option<PathBuf>,
     /// Who waits until the person is done with it (U49).
     pub visit: Option<Visit>,
+    /// The person chose this file and not its project: without an open one it has a window of its own (U23, `single`).
+    pub is_single: bool,
 }
 
 impl Outside {
@@ -36,6 +34,14 @@ impl Outside {
         Self {
             path,
             ..Self::default()
+        }
+    }
+
+    /// What the person chose in a dialog of the system or in the Finder.
+    pub(super) fn single(path: PathBuf) -> Self {
+        Self {
+            is_single: true,
+            ..Self::new(path)
         }
     }
 
@@ -134,16 +140,6 @@ impl File {
         });
         has.max_by_key(|(depth, _)| *depth).map(|(_, found)| found)
     }
-}
-
-/// A file outside of every project came while none is open, and nothing can be opened for it.
-pub(super) fn no_project_for(file: &Path) -> ApiError {
-    ErrorCode::ProjectNotADirectory.error(
-        t!("open.file", path = file.display().to_string()),
-        t!("open.no_project_for_the_file"),
-        t!("open.a_project"),
-        t!("open.a_project_first"),
-    )
 }
 
 #[cfg(test)]

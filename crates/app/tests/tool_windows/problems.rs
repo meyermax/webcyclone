@@ -123,6 +123,11 @@ fn n12_the_project_is_checked_while_its_tab_is_shown() {
     std::fs::write(project.root().join("README.md"), "Read me.\n").expect("written");
     click(&mut rt, &content_tab_key(PROBLEMS_WINDOW, "project"));
     wait_until(&mut rt, "the errors again", |s| rows(s) == found);
+    // A check that begins after all would be seen by now.
+    for _ in 0..200 {
+        settle(&mut rt, 1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(runs(&project).len(), 1);
 
     let of_a = "src/a.ts(1,5): error TS7034: Variable 'a' implicitly has type 'any'.\n";
@@ -252,7 +257,25 @@ fn n12_a_closed_file_keeps_its_errors() {
 /// uses is none.
 #[test]
 fn n43_an_export_that_nobody_uses_is_pale() {
-    let answers = r#"{
+    let project = with_server(OF_EXPORTS).file("src/a.ts", EXPORTS);
+    let mut rt = open(&project);
+    open_file(&mut rt, "src/a.ts");
+    wait_until(&mut rt, "the hint", |s| {
+        !s.editor.language.problems.found().is_empty()
+    });
+    let found = rt.state.editor.language.problems.found();
+    let [(hint, _)] = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(hint.message, "Nothing in the project uses 'lost'.");
+    assert_eq!(hint.severity, Severity::Hint);
+    assert_eq!(hint.tags, [DiagnosticTag::Unnecessary]);
+    let place = Range::new(Position::new(1, 13), Position::new(1, 17));
+    assert_eq!(hint.range, place);
+}
+
+/// What the server says about [`EXPORTS`]: the first one is used in another file.
+const OF_EXPORTS: &str = r#"{
         "textDocument/diagnostic": {"items": []},
         "textDocument/documentSymbol a.ts": [
             {"name": "used", "kind": 14,
@@ -273,31 +296,15 @@ fn n43_an_export_that_nobody_uses_is_pale() {
              "range": {"start": {"line": 1, "character": 13}, "end": {"line": 1, "character": 17}}}
         ]
     }"#;
-    let text = "export const used = 1;\nexport const lost = 2;\n";
-    let project = with_server(answers).file("src/a.ts", text);
-    let mut rt = open(&project);
-    open_file(&mut rt, "src/a.ts");
-    wait_until(&mut rt, "the hint", |s| {
-        !s.editor.language.problems.found().is_empty()
-    });
-    let found = rt.state.editor.language.problems.found();
-    let [(hint, _)] = found else {
-        panic!("{found:?}");
-    };
-    assert_eq!(hint.message, "Nothing in the project uses 'lost'.");
-    assert_eq!(hint.severity, Severity::Hint);
-    assert_eq!(hint.tags, [DiagnosticTag::Unnecessary]);
-    let place = Range::new(Position::new(1, 13), Position::new(1, 17));
-    assert_eq!(hint.range, place);
-}
+const EXPORTS: &str = "export const used = 1;\nexport const lost = 2;\n";
 
 /// N43: a project whose configurations the server does not know all is not judged: the usages may be in another one.
 #[test]
 fn n43_a_project_the_server_does_not_know_whole_is_not_judged() {
-    let project = with_server("{\"textDocument/diagnostic\": {\"items\": []}}")
+    let project = with_server(OF_EXPORTS)
         .file("other/tsconfig.json", "{}")
         .file("other/b.ts", "let b;\n")
-        .file("src/a.ts", "export const lost = 1;\n");
+        .file("src/a.ts", EXPORTS);
     let mut rt = open(&project);
     open_file(&mut rt, "src/a.ts");
     let asked = || std::fs::read_to_string(place(&project).join("asked")).unwrap_or_default();

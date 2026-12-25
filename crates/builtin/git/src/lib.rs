@@ -172,6 +172,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
         diff_tabs: diff::DiffTabs::new(),
+        texts: diff::texts::Texts::default(),
         main_thread,
         log: log::LogState::new(),
         log_worker: Worker::new("git.log"),
@@ -307,6 +308,8 @@ pub struct Git {
     collapsed: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
     diff_tabs: Arc<diff::DiffTabs>,
+    /// The texts that came to be compared (U48).
+    texts: diff::texts::Texts,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
     /// What the commands tell the view of the log (step 8).

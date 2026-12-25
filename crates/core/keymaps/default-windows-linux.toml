@@ -5,7 +5,7 @@
 # yet are in docs/plans/stage-2/keymap-pending.toml.
 #
 # `app.quit` has no shortcut here: the source has none, and the system closes the last window with
-# its own (Alt+F4). `app.open-project`, `app.recent-projects` and `app.close-project` have none either:
+# its own (Alt+F4). `app.open`, `app.open-project`, `app.recent-projects` and `app.close-project` have none either:
 # the source has none (crates/app/tests/application/keymap.rs says why for each).
 
 # OpenIDEA, navigate.findAction (see NOTICE).
