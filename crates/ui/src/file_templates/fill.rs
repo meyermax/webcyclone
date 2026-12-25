@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::editor::completion::user::Now;
+use crate::editor::templates::live::Now;
 
 /// So many includes may be one in another: two that name each other end too.
 const DEEPEST: usize = 5;

@@ -19,7 +19,7 @@ use super::{
     history::{self, Field},
     live::place_of,
     replace,
-    within::Context,
+    within::{Context, FileSet},
 };
 use crate::{
     code_preview,

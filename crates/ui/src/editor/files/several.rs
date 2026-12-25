@@ -4,7 +4,7 @@
 use std::{
     fs,
     io::{self, Write as _},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -27,7 +27,7 @@ pub(crate) async fn make_files(
     command: &str,
     files: Vec<(String, String)>,
 ) -> Result<Vec<String>, ApiError> {
-    let mut places = Vec::new();
+    let mut places: Vec<(String, PathBuf, String)> = Vec::new();
     for (path, text) in files {
         let name = inside(paths, command, &path)?;
         let file = paths.resolve(&name)?;
