@@ -10,6 +10,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod branch_tabs;
 mod checkout;
 mod clone;
 mod commit;

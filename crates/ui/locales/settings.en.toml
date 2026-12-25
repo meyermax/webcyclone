@@ -126,6 +126,7 @@ todo_continued_lines = "Treat indented text on the following lines as part of th
 todo_filters = "Filters"
 app_control_api = "Let agents control WebCyclone"
 app_reopen_projects = "Reopen projects on startup"
+app_tabs_of_branches = "Restore the open tabs when switching branches"
 plugins_port_threshold = "When to suggest a port of a plugin"
 agent_claude_path = "Path to Claude Code"
 agent_claude_arguments = "Arguments"
