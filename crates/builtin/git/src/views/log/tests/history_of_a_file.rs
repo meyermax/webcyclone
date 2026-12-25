@@ -112,7 +112,8 @@ fn g15_gt120_the_branches_of_the_history() {
         texts.collect::<Vec<_>>()
     };
     assert_eq!(bar(&window), ["src/a.ts", "Commits of the current branch"]);
-    assert!(!is_checked(&window.rt, ALL_BRANCHES));
+    let shows_all = is_checked(&window.rt, ALL_BRANCHES);
+    assert_eq!(shows_all.as_deref(), Some("unchecked"));
     window.host.take_ran();
     window.click(ALL_BRANCHES);
     assert_eq!(window.host.take_ran(), [ALL_BRANCHES]);

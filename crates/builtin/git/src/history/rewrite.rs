@@ -598,7 +598,7 @@ impl Git {
         let read = String::from_utf8_lossy(&read).into_owned();
         let fields: Vec<&str> = read.split('\0').collect();
         let mut entries = Vec::new();
-        for fields in fields.chunks_exact(4) {
+        for fields in fields.as_chunks::<4>().0 {
             if fields[1].contains(' ') {
                 return Ok(Err(
                     Told::new("git.rewrite-a-merge").with(COMMIT, shown(fields[0]))
@@ -635,7 +635,7 @@ impl Git {
             return self.say("git.no-commit-selected");
         };
         let subject = self.read_git(&["log", "-1", "--format=%s", &commit]).await;
-        let subject = subject.map_or_else(|_| Vec::new(), |subject| subject);
+        let subject = subject.unwrap_or_default();
         let subject = String::from_utf8_lossy(&subject).trim().to_owned();
         let mark = match command {
             FIXUP => "fixup!",

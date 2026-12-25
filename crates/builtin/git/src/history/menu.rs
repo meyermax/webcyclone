@@ -442,7 +442,8 @@ mod tests {
             "drop",
             "rebase-interactively",
         ];
-        let with = |first: &[&str], last: &[&str]| [first, &not_anew[..], last].concat();
+        let with =
+            |first: &[&'static str], last: &[&'static str]| [first, &not_anew[..], last].concat();
         assert_eq!(grays(&merge), with(&["cherry-pick", "revert"], &[]));
         let last = Place {
             is_head: true,

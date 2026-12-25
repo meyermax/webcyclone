@@ -28,8 +28,8 @@ use crate::{
         Label, LabelKind, LogState, ObjectId, Part, Reading, References, Timestamp, TreeRequest,
         about::{Containing, Signature},
         commands::{
-            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, REFRESH, RESET_BRANCH,
-            RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
+            self, CHOOSE_BRANCH, CHOOSE_DATE, CHOOSE_PATHS, CHOOSE_USER, FILE_SELECTED, REFRESH,
+            RESET_BRANCH, RESET_DATE, RESET_PATHS, RESET_USER, TOGGLE_MATCH_CASE, TOGGLE_REGEX,
         },
         graph::Layout,
         issues::Issues,
@@ -2644,7 +2644,8 @@ fn g43_gt110_the_files_of_a_merge() {
     source.give_all(0, 6);
     window.settle();
     let button = panel_button_key(commands::TO_PARENTS);
-    assert!(!is_checked(&window.rt, &button));
+    let state = |window: &Opened| is_checked(&window.rt, &button);
+    assert_eq!(state(&window).as_deref(), Some("unchecked"));
     let own = ["v work 1 file", "  v src 1 file", "    a.ts"];
     assert_eq!(window.tree(FILES), own);
     run(&mut window.rt, SHOW_DIFF);
@@ -2668,7 +2669,7 @@ fn g43_gt110_the_files_of_a_merge() {
         folder("    b.ts"),
     ];
     assert_eq!(window.tree(FILES), to_parents);
-    assert!(is_checked(&window.rt, &button));
+    assert_eq!(state(&window).as_deref(), Some("checked"));
     // A folder of one of them closes alone, and its files are against this parent.
     window.click(&file_key(6));
     run(&mut window.rt, part::TAKE_FILES);
@@ -2702,7 +2703,7 @@ fn g43_gt110_the_files_of_a_merge() {
     assert!(found(&again.rt, &button).is_none());
     *source.parents.lock().unwrap() = 2;
     again.click(&commit_key(4));
-    assert!(is_checked(&again.rt, &button), "kept");
+    assert_eq!(state(&again).as_deref(), Some("checked"), "kept");
 }
 
 /// G43, GT-110: a merge that put nothing together by itself says so.

@@ -397,10 +397,6 @@ impl Log {
         }
     }
 
-    pub(super) fn text(&self, key: &str) -> String {
-        self.given.borrow().text(key)
-    }
-
     // The two fields.
 
     /// The text of the field "Text or hash" as the plugin has it.
