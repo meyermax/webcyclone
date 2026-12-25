@@ -14,11 +14,13 @@ use super::{
     plugin::{self, WINDOW},
     runs::Run,
     shown::Line,
-    view::{STATUS, TREE, line_key, row_key},
+    view::{OUTPUT, STATUS, TREE, line_key, row_key},
 };
 use crate::{
     editor::{self, code_view::menu},
-    testing::{TestProject, click, element, headless, open_file, press_keys, settle, wait_until},
+    testing::{
+        TestProject, click, element, headless, open_file, press_keys, rect, settle, wait_until,
+    },
     window::{Done, State},
 };
 
@@ -241,6 +243,11 @@ fn r14_rn73_the_window_of_a_run() {
     );
     // The frame of the stack is a link: it leads to the line.
     let frame = lines(&rt).len() - 1;
+    rt.update(|_, tx| tx.scroll_to_y(OUTPUT, 10_000.));
+    settle(&mut rt, 10);
+    let [_, top, _, height] = rect(&rt, OUTPUT);
+    let (_, y) = rt.find(&line_key(frame)).expect("the link of the frame");
+    assert!((top..top + height).contains(&y), "{y} in {top}+{height}");
     click(&mut rt, &line_key(frame));
     wait_until(&mut rt, "the failed line", |s| {
         s.editor.front().is_some_and(|tab| tab.caret_line == 3)
