@@ -830,6 +830,38 @@ impl Commit {
         self.changed(state);
     }
 
+    /// The message of a commit that was undone (G9), above what the person has typed; the one of Fixup… and Squash Into…
+    /// (G11) in the place of another such one.
+    pub fn put_message(&self, message: &str) {
+        let mut state = self.lock();
+        if state.amend {
+            Self::amend_off(&mut state);
+        }
+        let typed = state.message.trim();
+        let is_a_mark = |text: &str| {
+            let is_one_line = !text.contains('\n');
+            is_one_line && (text.starts_with("fixup! ") || text.starts_with("squash! "))
+        };
+        let goes = typed.is_empty() || typed == message || is_a_mark(typed) && is_a_mark(message);
+        state.message = match goes {
+            true => message.to_owned(),
+            false => format!("{message}\n\n{typed}"),
+        };
+        state.message_version += 1;
+        self.changed(state);
+    }
+
+    /// The commit is there again: its message goes, while it is still as it came.
+    pub fn forget_message(&self, message: &str) {
+        let mut state = self.lock();
+        if state.message != message {
+            return;
+        }
+        state.message.clear();
+        state.message_version += 1;
+        self.changed(state);
+    }
+
     /// Why the commit did not happen; the message and the choice stay.
     pub fn refused(&self, failure: Failure) {
         let mut state = self.lock();

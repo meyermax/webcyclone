@@ -110,10 +110,12 @@ fn ru7_ui1_the_same_keys_belong_to_the_terminal_or_the_editor_by_the_focus() {
 #[test]
 fn u4_ui144_find_belongs_to_the_terminal_or_the_editor_by_the_focus() {
     use webcyclone_builtin_terminal::views::{FIND_BAR, FIND_COUNT, FIND_FIELD, SCREEN};
+    use webcyclone_ui::testing::element_text;
 
     let project = project()
         .file("one.txt", "one\n")
-        .settings("[terminal]\nshell-path = \"/bin/sh\"\n");
+        // The terminal shows a line that is typed, `cat` says it once more.
+        .settings("[terminal]\nshell-path = \"/bin/cat\"\n");
     let mut rt = window(&project);
     open_file(&mut rt, "one.txt");
     click(&mut rt, "stripe-button-terminal.window");
@@ -127,13 +129,21 @@ fn u4_ui144_find_belongs_to_the_terminal_or_the_editor_by_the_focus() {
     };
     until(&mut rt, "the screen", &|rt| rt.find(SCREEN).is_some());
     settle(&mut rt, 30);
+    type_at_once(&mut rt, "aa aa");
+    super::press(&mut rt, Key::Enter);
     command(&mut rt, 'f');
     until(&mut rt, "the bar", &|rt| rt.find(FIND_FIELD).is_some());
     assert!(rt.find("find-panel").is_none(), "not the one of the editor");
     settle(&mut rt, 3);
-    type_at_once(&mut rt, "no such text");
-    until(&mut rt, "the count", &|rt| rt.find(FIND_COUNT).is_some());
+    type_at_once(&mut rt, "aa");
+    let is_at = |rt: &Runtime<State>, count: &str| {
+        let shown = element_text(rt, FIND_COUNT).unwrap_or_default();
+        shown.contains(&format!("\"{count}\""))
+    };
+    until(&mut rt, "the last match", &|rt| is_at(rt, "4/4"));
+    // The command is done before Escape: with the bar closed it would open it again.
     command(&mut rt, 'g');
+    until(&mut rt, "round to the first match", &|rt| is_at(rt, "1/4"));
     assert!(rt.find("find-panel").is_none(), "nor for the next match");
     super::press(&mut rt, Key::Escape);
     until(&mut rt, "no bar", &|rt| rt.find(FIND_BAR).is_none());

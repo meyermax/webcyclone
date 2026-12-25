@@ -262,9 +262,30 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.branches` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
 | `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
+| `git.checkout-revision` | opens a field where a person types | git.checkout-revision-named with `text`: a tag, a branch or a hash |
 | `git.branch-new` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the branch |
 | `git.branch-rename` | opens a field where a person types | git.rename-branch with `branch`, the branch, and `text`, the new name |
 | `git.branch-diff` | opens a list where a person chooses | git.branch-file-diff with `branch` and `path` |
+| `git.log-new-branch` | opens a field where a person types | git.create-branch with `text`, the name, and `from`, the commit |
+| `git.log-new-tag` | opens a field where a person types | git.create-tag with `text`, the name, and `commit` |
+| `git.log-push-up-to-here` | asks the person to confirm that a part of the branch is pushed | ask the person to do it in WebCyclone |
+| `git.log-rebase-onto` | asks the person to confirm that the commits of the branch are made anew | ask the person to do it in WebCyclone |
+| `git.log-reset-to-here` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.reset-head` | opens a field where a person types | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.choose-reset` | opens a list where a person chooses | git.reset-to with `commit` and `mode`: soft, mixed or keep |
+| `git.reset-hard` | asks the person to confirm that the changes of files are thrown away | ask the person to do it in WebCyclone |
+| `git.log-compare-versions` | opens a list where a person chooses | git.versions-diff with `old`, `new` and `path` |
+| `git.log-compare-local` | opens a list where a person chooses | git.branch-file-diff with `branch`, the commit, and `path` |
+| `git.log-file-get` | asks the person to confirm that the changes of the file are thrown away | git restore --source=<commit> --worktree -- <path> in your own terminal |
+| `git.log-edit-message` | opens a field where a person types | git commit --amend or git rebase --interactive in your own terminal |
+| `git.log-squash` | opens a field where a person types | git rebase --interactive in your own terminal |
+| `git.log-drop` | asks the person to confirm that commits leave the branch | ask the person to do it in WebCyclone |
+| `git.log-rebase-interactively` | opens a list where a person chooses | git rebase --interactive in your own terminal |
+| `git.log-view-options` | opens a list where a person chooses | git log in your own terminal: the look of the window is the person's |
+| `git.log-select-branches` | opens a field where a person types | git.log-branches-typed with `text`, such as main, -topic, a..b |
+| `git.log-select-users` | opens a field where a person types | git.log-authors-typed with `text`, the names with commas between them |
+| `git.log-select-paths` | opens a field where a person types | git.log-paths-typed with `text`, the paths with commas between them |
+| `git.log-go-to` | opens a field where a person types | git.log-go-to-revision with `text`: a hash, a branch, a tag |
 | `git.compare-selected` | opens a list where a person chooses | git.compare-files with `old` and `new` |
 | `git.compare-with` | opens a field where a person types | git.compare-files with `old` and `new` |
 | `git.log-choose-branch` | opens a list where a person chooses | git.log-branch with `branch`, a full name such as refs/heads/main, or empty for all |

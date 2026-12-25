@@ -307,6 +307,10 @@ fn reason(subcommand: &str, stdout: &str, stderr: &str) -> Reason {
     ) {
         return Reason::LocalChanges { files };
     }
+    // The words of `git reset --keep`.
+    if let Some(file) = between(stderr, "error: Entry '", "' not uptodate") {
+        return Reason::LocalChanges { files: vec![file] };
+    }
     if let Some(files) = listed_files(stderr, "untracked working tree files would be") {
         return Reason::UntrackedFiles { files };
     }
@@ -323,7 +327,8 @@ fn reason(subcommand: &str, stdout: &str, stderr: &str) -> Reason {
     {
         return Reason::Unmerged;
     }
-    if has("You have unstaged changes") {
+    // The second one is of a cherry-pick and a revert when something is staged.
+    if has("You have unstaged changes") || has("local changes would be overwritten by") {
         return Reason::UnstagedChanges;
     }
     if has("Need to specify how to reconcile divergent branches")

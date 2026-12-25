@@ -163,6 +163,22 @@ fn git4_the_refusals_of_the_branches_are_told_apart() {
         ),
         Reason::UnstagedChanges
     );
+    // G9: something is staged, and `git reset --keep` that would take a change of a file.
+    let staged = "error: your local changes would be overwritten by cherry-pick.\n\
+        hint: commit your changes or stash them to proceed.\n\
+        fatal: cherry-pick failed\n";
+    assert_eq!(
+        reason_of("cherry-pick topic", 128, "", staged),
+        Reason::UnstagedChanges
+    );
+    let keep = "error: Entry 'src/a.txt' not uptodate. Cannot merge.\n\
+        fatal: Could not reset index file to revision 'main~1'.\n";
+    assert_eq!(
+        reason_of("reset --keep main~1", 128, "", keep),
+        Reason::LocalChanges {
+            files: vec!["src/a.txt".into()]
+        }
+    );
     assert_eq!(
         reason_of(
             "switch -c feature",

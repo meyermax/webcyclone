@@ -21,9 +21,12 @@ mod alarm;
 pub mod commit;
 mod console;
 pub mod diff;
+mod history;
 mod log;
 mod parts;
 pub mod push;
+mod repository;
+mod rewrite;
 mod rows;
 mod shared;
 #[cfg(test)]
@@ -34,12 +37,16 @@ mod window;
 pub use commit::{CommitWindow, add_commit_with};
 pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
 pub use diff::{DiffView, add_diff_with};
+pub use history::{HISTORY_BAR, HISTORY_PATH};
 pub use log::{
-    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, PANEL, PANEL_EDGE,
-    REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key, commit_key, date_key,
-    file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
+    BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, OPTIONS_BUTTON, PANEL,
+    PANEL_EDGE, REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key,
+    commit_key, date_key, file_key, filter_key, hash_key, labels_key, panel_button_key, reset_key,
+    strip_key, subject_key,
 };
 pub use push::{PushWindow, add_push_with};
+pub use repository::{REPOSITORY, repository_key};
+pub use rewrite::{PLAN, PLAN_COMMANDS, PLAN_MESSAGE, PLAN_PUSHED, plan_key};
 pub use window::{GitWindow, Tab};
 
 /// The factories of the views of the plugin.

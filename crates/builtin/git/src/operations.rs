@@ -37,8 +37,10 @@ use webcyclone_plugin_api::{
 use crate::{
     Git, Wanted,
     actions::{CANCEL, OPERATION_ITEM},
+    branch_tree::TAG,
     branches::{self, LOCAL, REMOTE},
     failure::{Failure, Reason},
+    history::{Step, pick::Pick},
     log::ObjectId,
     progress::Progress,
     push::Order,
@@ -60,7 +62,8 @@ pub enum Operation {
         from: Option<String>,
     },
     /// A local branch, or a branch of a remote: then the local branch of its name, which is made from it
-    /// with it as the upstream when there is none.
+    /// with it as the upstream when there is none. A tag by its full name and a commit by its full id are checked out
+    /// without a branch (G1).
     Checkout {
         branch: String,
     },
@@ -127,6 +130,8 @@ pub enum Operation {
     /// The entries of the stash as the tab Shelf has them (G41, docs/decisions/0196).
     Shelf(crate::shelf::commands::ShelfOperation),
     Conflict(crate::conflicts::Step),
+    /// What is done with a commit of the log (G8, `crate::history`).
+    History(crate::history::Step),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
     /// `crate::repair`).
     RepairIndex,
@@ -136,33 +141,35 @@ impl Operation {
     /// The network ones are cancelled at once; the ones that change the files after a question. A pull is
     /// cancelled at once while it downloads (`Operations::set_cancellable`).
     fn is_cancellable(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::Fetch
-                | Self::Pull
-                | Self::Push
-                | Self::PushAmended
-                | Self::PushTo(_)
-                | Self::ForcePush(_)
-                | Self::UpdateAndPush(_)
-                | Self::UpdateBranch { .. }
-        )
+            | Self::Pull
+            | Self::Push
+            | Self::PushAmended
+            | Self::UpdateBranch { .. }
+            | Self::PushTo(_)
+            | Self::ForcePush(_)
+            | Self::UpdateAndPush(_) => true,
+            Self::History(step) => step.is_of_the_network(),
+            _ => false,
+        }
     }
 
     /// Whether the operation writes to the repository or to the files: then the task of the operations says so
     /// to the core for all of it, and a project that closes waits for its end (review C, finding 1). Fetch and Push
     /// only download and send; a pull says it when its download is over.
     fn writes(&self) -> bool {
-        !matches!(
-            self,
+        match self {
             Self::Fetch
-                | Self::Push
-                | Self::PushAmended
-                | Self::PushTo(_)
-                | Self::ForcePush(_)
-                | Self::UpdateAndPush(_)
-                | Self::Pull
-        )
+            | Self::Push
+            | Self::PushAmended
+            | Self::PushTo(_)
+            | Self::ForcePush(_)
+            | Self::UpdateAndPush(_)
+            | Self::Pull => false,
+            Self::History(step) => !step.is_of_the_network(),
+            _ => true,
+        }
     }
 
     /// Whether git may change the files of the working tree: the open documents are saved first, as the
@@ -186,6 +193,7 @@ impl Operation {
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
             Self::Shelf(what) => what.changes_the_work_tree(),
+            Self::History(step) => step.changes_the_work_tree(),
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push
@@ -204,6 +212,9 @@ impl Operation {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
         match self {
             Self::Create { name, .. } => with_branch("progress.create", name),
+            Self::Checkout { branch } if is_commit(branch) => {
+                with_branch("progress.checkout", &branch[..8])
+            }
             Self::Checkout { branch } => with_branch("progress.checkout", branch),
             Self::Delete { branch } => with_branch("progress.delete", branch),
             Self::Merge { branch } => with_branch("progress.merge", branch),
@@ -226,6 +237,7 @@ impl Operation {
             Self::Shelf(what) => what.message(),
             Self::Patch(what) => what.message(),
             Self::Conflict(step) => step.message(),
+            Self::History(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
@@ -240,6 +252,7 @@ impl Operation {
             Self::Push | Self::PushAmended | Self::PushTo(_) | Self::ForcePush(_) => {
                 "progress.push-phase"
             }
+            Self::History(step) if step.is_of_the_network() => "progress.push-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -255,12 +268,18 @@ impl Operation {
     }
 }
 
-/// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`.
+/// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`, `v1` of `refs/tags/v1`.
 pub fn short(branch: &str) -> &str {
     branch
         .strip_prefix(LOCAL)
         .or_else(|| branch.strip_prefix(REMOTE))
+        .or_else(|| branch.strip_prefix(TAG))
         .unwrap_or(branch)
+}
+
+/// Whether it is the full id of a commit, of SHA-1 or of SHA-256.
+fn is_commit(name: &str) -> bool {
+    matches!(name.len(), 40 | 64) && name.bytes().all(|sign| sign.is_ascii_hexdigit())
 }
 
 /// The queue of the operations and the one that runs.
@@ -769,6 +788,7 @@ impl Git {
             Operation::Shelf(what) => self.shelf_operate(operation, what).await,
             Operation::Patch(what) => self.patch_operate(operation, what).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
+            Operation::History(step) => self.history_operate(operation, step).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
     }
@@ -817,6 +837,9 @@ impl Git {
     async fn checkout_arguments(&self, branch: &str) -> Result<Vec<String>, Told> {
         if let Some(local) = branch.strip_prefix(LOCAL) {
             return Ok(vec!["switch".into(), local.into()]);
+        }
+        if branch.starts_with(TAG) || is_commit(branch) {
+            return Ok(vec!["switch".into(), "--detach".into(), branch.into()]);
         }
         let branches = self
             .read_branches()
@@ -1156,7 +1179,7 @@ impl Git {
     }
 
     /// The commits of `new` that `old` does not have, read with `gix`: what a push sent.
-    async fn count_commits(&self, old: String, new: String) -> Option<u32> {
+    pub(crate) async fn count_commits(&self, old: String, new: String) -> Option<u32> {
         let opened = self.state().repository.clone()?;
         let counted = self
             .read
@@ -1304,7 +1327,14 @@ impl Git {
     /// The notification of a failure, with what the user can do about it.
     pub(crate) fn failed(&self, failure: &Failure, operation: &Operation) -> Told {
         let id = match (&failure.reason, operation) {
-            (Reason::Conflict { .. }, Operation::Rebase { .. }) => "git.failed.conflict-rebase",
+            (
+                Reason::Conflict { .. },
+                Operation::Rebase { .. } | Operation::History(Step::RebaseOnto { .. }),
+            ) => "git.failed.conflict-rebase",
+            (Reason::Conflict { .. }, Operation::History(Step::Pick { pick, .. })) => match pick {
+                Pick::Take => "git.failed.conflict-cherry-pick",
+                Pick::Revert => "git.failed.conflict-revert",
+            },
             (Reason::Conflict { .. }, _) => "git.failed.conflict-merge",
             (Reason::Cancelled, _) => "git.cancelled",
             // The remote has the commit before the amend (UI-27, decision 59).

@@ -8,7 +8,7 @@ use rune::Runtime;
 use super::*;
 use crate::{
     console::{CONSOLE_TAB, RunLog},
-    log::{ChangedFile, Details, Filter, LogSource, LogState, ObjectId, Reading, References},
+    log::{Combined, Details, Filter, LogSource, LogState, ObjectId, Reading, References},
     views::{
         GitWindow,
         testing::{
@@ -41,7 +41,7 @@ impl LogSource for NoLog {
         &self.0
     }
 
-    fn open_diff(&self, _commit: ObjectId, _file: &ChangedFile) {}
+    fn open_diff(&self, _files: &[Combined], _at: usize) {}
 }
 
 struct Opened {

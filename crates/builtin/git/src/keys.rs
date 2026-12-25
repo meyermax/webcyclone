@@ -12,11 +12,11 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree,
+    actions, branch_actions as tree, branch_list,
     commit::{checks, choosing, commands as commit, form, lists, message, selected},
     confirm, conflicts,
     diff::{commands as diff, compare},
-    files,
+    files, history,
     log::commands as log,
     patch,
     push::commands as push,
@@ -104,6 +104,37 @@ pub const WRITES: &[&str] = &[
     commit::UNSHELVE,
     commit::UNSHELVE_AND_DROP,
     commit::DROP_SHELVED,
+    // A commit of the log (G8, docs/decisions/0197).
+    history::CHECKOUT,
+    history::NEW_BRANCH,
+    history::NEW_TAG,
+    history::CREATE_TAG,
+    history::PUSH_UP_TO,
+    history::PUSH_UP_TO_CONFIRMED,
+    history::REBASE_ONTO,
+    history::REBASE_ONTO_CONFIRMED,
+    history::GO_BACK,
+    history::pick::CHERRY_PICK,
+    history::pick::REVERT,
+    history::reset::RESET_TO_HERE,
+    history::reset::UNDO_COMMIT,
+    history::reset::RESET_HEAD,
+    history::reset::CHOOSE_RESET,
+    history::reset::RESET_TO,
+    history::reset::RESET_HARD,
+    history::reset::RESET_HARD_CONFIRMED,
+    history::file::GET,
+    history::file::GET_CONFIRMED,
+    history::part::TAKE_FILES,
+    history::part::REVERT_FILES,
+    history::rewrite::EDIT_MESSAGE,
+    history::rewrite::SQUASH,
+    history::rewrite::DROP,
+    history::rewrite::DROP_CONFIRMED,
+    history::rewrite::INTERACTIVE,
+    history::rewrite::FIXUP,
+    history::rewrite::SQUASH_INTO,
+    history::rewrite::START,
     // Git ▸ of a file (G4, docs/decisions/0196).
     files::ADD,
     files::ROLLBACK,
@@ -134,6 +165,9 @@ pub const WRITES: &[&str] = &[
     // The patches (G42).
     patch::CREATE_AS,
     patch::APPLY_CHOSEN,
+    // The list Branches (G1, docs/decisions/0195).
+    branch_list::CHECKOUT_REVISION,
+    branch_list::CHECKOUT_REVISION_NAMED,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -160,9 +194,19 @@ const ON_A_FILE_OF_THE_PROJECT: &str =
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
     "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
+/// The history of a file (G15), and the commits of it and of the log.
+const IN_THE_HISTORY: &str =
+    "tool-window == git.log && tool-window-tab == history && !editor && !view";
+const ON_COMMITS: &str = "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history) && !git-branches && !editor && !view";
+/// One commit selected in the log, and the plan of commits made anew (G11, G12).
+const ON_A_COMMIT_OF_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log && !several-elements && !git-log-file && !git-branches && !editor && !view";
+const IN_THE_PLAN: &str =
+    "tool-window == git.log && tool-window-tab == rewrite && !editor && !view";
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
+/// Several commits selected in the log (G10); a file of theirs has Show Diff under the same keys.
+const ON_COMMITS_OF_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log && several-elements && !git-log-file && !git-branches && !editor && !view";
 
 /// The shortcuts of a command.
 pub(crate) struct Keys {
@@ -306,11 +350,12 @@ pub(crate) const KEYS: &[Keys] = &[
     ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
-    // The data has none on macOS.
+    // The data has none on macOS, where the system takes the same keys with Cmd for the windows of a program: the ones of
+    // the other systems (G1, docs/decisions/0195).
     keys(
         actions::SHOW_BRANCHES,
         "vcs.branches",
-        &[],
+        &["ctrl-shift-`"],
         &["ctrl-shift-`"],
         None,
     ),
@@ -509,15 +554,22 @@ pub(crate) const KEYS: &[Keys] = &[
         &["ctrl-alt-r"],
         Some(IN_A_DIFFERENCE),
     ),
-    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log, which the field
-    // "Text or hash" does: the keys focus it. Show Diff of a file of a commit and Copy Revision Number are the actions
+    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log (G44), and other keys
+    // to the field "Text or hash". Show Diff of a file of a commit and Copy Revision Number are the actions
     // of the log of the data; Jump to Source, Copy Path, Expand and Collapse All of the files of a commit have no keys
     // there.
     keys(
-        log::FOCUS_SEARCH,
+        log::GO_TO,
         "vcs.log.goToRef",
         &["cmd-f"],
         &["ctrl-f"],
+        Some(IN_THE_LOG),
+    ),
+    keys(
+        log::FOCUS_SEARCH,
+        "vcs.log.focusTextFilter",
+        &["cmd-l"],
+        &["ctrl-l"],
         Some(IN_THE_LOG),
     ),
     keys(
@@ -527,12 +579,55 @@ pub(crate) const KEYS: &[Keys] = &[
         &["ctrl-d"],
         Some(ON_A_FILE_OF_THE_LOG),
     ),
+    // Compare Versions of two selected commits (G10): the keys of Show Diff there.
+    keys(
+        history::compare::COMPARE_VERSIONS,
+        "vcs.log.changes.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(ON_COMMITS_OF_THE_LOG),
+    ),
     keys(
         log::COPY_REVISION,
         "vcs.log.copyRevision",
         &["alt-cmd-shift-c"],
         &["ctrl-alt-shift-c"],
-        Some(IN_THE_LOG),
+        Some(ON_COMMITS),
+    ),
+    keys(
+        history::rewrite::EDIT_MESSAGE,
+        "vcs.log.editCommitMessage",
+        &["f2", "shift-f6"],
+        &["f2", "shift-f6"],
+        Some(ON_A_COMMIT_OF_THE_LOG),
+    ),
+    keys(
+        history::rewrite::START,
+        "vcs.rebase.start",
+        &["cmd-enter"],
+        &["ctrl-enter"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::rewrite::UP,
+        "vcs.rebase.moveUp",
+        &["alt-up"],
+        &["alt-up"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::rewrite::DOWN,
+        "vcs.rebase.moveDown",
+        &["alt-down"],
+        &["alt-down"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::show::ALL_FILES,
+        "vcs.fileHistory.showAllAffected",
+        &["ctrl-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(IN_THE_HISTORY),
     ),
     // The files of a commit of the log of the data are the same tree as the changes of the window Commit, which takes
     // F4 and Cmd+Down for Jump to Source itself (`src/ui/Tree.tsx`, `onJumpToSource` of `CommitDetails.tsx`).

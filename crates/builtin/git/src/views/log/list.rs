@@ -3,10 +3,11 @@
 //! and are cut, then the subject; the names of the authors are cut in their column; the date goes where there is room
 //! for neither, since the panel of the commit has it.
 //!
-//! Keys: Up and Down, Page Up and Page Down, Home and End move the selection; Right and Enter, and a double click, go to
-//! the files of the commit. The right button opens the menu of the commit.
+//! Keys: Up and Down, Page Up and Page Down, Home and End move the selection; Left goes to the parent of the commit and
+//! Right to a child of it (G45); Enter and a double click go to the files of the commit. The right button opens the menu
+//! of the commit.
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use jiff::civil::Date;
 use rune::{
@@ -20,11 +21,16 @@ use super::{
         parts::Given,
         rows::{List, PADDING},
     },
-    COMMIT_ROW, LIST_MIN, Log, Spot, graph, write_date,
+    COMMIT_ROW, LIST_MIN, Log, Spot, branches, graph, links, panel, write_date,
 };
 use crate::{
-    hosting::{COPY_COMMIT, OPEN_COMMIT},
-    log::{LabelKind, commands::COPY_REVISION},
+    history::menu,
+    log::{
+        LabelKind,
+        commands::FILE_SELECTED,
+        issues::Issues,
+        look::{Look as Parts, Part},
+    },
 };
 
 /// The key of the list of the commits: it takes the focus of the window.
@@ -48,6 +54,17 @@ pub fn date_key(index: usize) -> String {
     format!("git-log-date-{index}")
 }
 
+/// The key of the hash of a commit (G45).
+pub fn hash_key(index: usize) -> String {
+    format!("git-log-hash-{index}")
+}
+
+/// How much of the accent the ground of a commit of the current branch has.
+const OF_THE_BRANCH: f32 = 0.07;
+/// The weight of the subject of a commit of the person.
+const MINE: f32 = 600.;
+const HASH: f32 = 70.;
+const HASH_SIGNS: usize = 8;
 const AUTHOR: f32 = 150.;
 const DATE: f32 = 130.;
 /// The width of the author while the list is narrow, and how wide the list is when it is not.
@@ -65,6 +82,11 @@ struct Drawing {
     lines: graph::Colors,
     today: Option<Date>,
     is_narrow: bool,
+    /// What is a link in a subject (G13).
+    issues: Arc<Issues>,
+    /// What the person wants to see (G45), and their name.
+    parts: Parts,
+    me: Option<String>,
 }
 
 /// The list, or the words that are in its place.
@@ -75,7 +97,10 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
         key: LIST,
         role: "list",
         label: given.text("log.list-label"),
-        contexts: Vec::new(),
+        contexts: match log.is_of_a_file() && model.selected_file().is_some() {
+            true => vec![FILE_SELECTED],
+            false => Vec::new(),
+        },
         place: &model.list,
     };
     let keys = log.clone();
@@ -83,9 +108,10 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
     let words = match model.problem() {
         Some(_) => Some(("alert", super::bar::status(&model, given))),
         None if count == 0 && model.is_done() => {
-            let words = match model.rows.filter.is_empty() {
-                true => "log.empty",
-                false => "log.nothing-found",
+            let words = match (log.is_of_a_file(), model.rows.filter.is_empty()) {
+                (true, _) => "history.file.empty",
+                (false, true) => "log.empty",
+                (false, false) => "log.nothing-found",
             };
             Some(("status", given.text(words)))
         }
@@ -109,6 +135,9 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
                 lines: graph::colors(look),
                 today: zone.map(|zone| zone.to_datetime(jiff::Timestamp::now()).date()),
                 is_narrow: log.is_narrow.get(),
+                issues: log.source.issues(),
+                parts: log.source.state().look(),
+                me: model.me.clone(),
             };
             // What the rows show beside what the model has; after midnight the words of the dates are other ones.
             let today = drawing.today.map(|today| today.to_string());
@@ -143,40 +172,134 @@ pub(super) fn view(log: &Rc<Log>, given: &Given, look: &Look) -> El {
 }
 
 fn on_key(log: &Rc<Log>, event: &KeyEvent, tx: &mut Tx) -> bool {
-    if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.shift {
+    if event.mods.cmd || event.mods.ctrl || event.mods.alt {
         return false;
     }
     let mut model = log.model.borrow_mut();
     let page = model.list.page();
-    match &event.key {
-        Key::Up => model.move_by(-1),
-        Key::Down => model.move_by(1),
-        Key::PageUp => model.move_by(-page),
-        Key::PageDown => model.move_by(page),
-        Key::Home => model.choose(0),
-        Key::End => model.choose(usize::MAX),
-        Key::Right | Key::Enter => {
+    let from = model.selected.unwrap_or(0);
+    let row = match &event.key {
+        Key::Up => from.saturating_sub(1),
+        Key::Down => from + 1,
+        Key::PageUp => from.saturating_add_signed(-page),
+        Key::PageDown => from.saturating_add_signed(page),
+        Key::Home => 0,
+        Key::End => usize::MAX,
+        // The history of a file has its difference beside it (G15).
+        Key::Enter if !event.mods.shift && log.is_of_a_file() => {
+            model.show_diff();
+            return true;
+        }
+        // To the parent and to a child (G45).
+        Key::Left | Key::Right if !event.mods.shift => {
+            model.go_along_the_graph(event.key == Key::Left);
+            return true;
+        }
+        Key::Enter if !event.mods.shift => {
             drop(model);
             log.go_to(Spot::Files, tx);
+            return true;
         }
         _ => return false,
+    };
+    match event.mods.shift {
+        true => model.choose_up_to(row),
+        false => model.choose(row),
     }
     true
 }
 
-/// The menu of a commit: what the registry has for it (the rest is a question to the owner, docs/decisions/0167).
+/// A press on a commit: with Cmd (Ctrl on Windows and Linux) it joins the selected ones or leaves them, with Shift
+/// everything up to it is selected (G10).
+fn on_press(log: &Log, index: usize, tx: &mut Tx) {
+    let mods = tx.mods();
+    let is_also = match cfg!(target_os = "macos") {
+        true => mods.cmd,
+        false => mods.ctrl,
+    };
+    let mut model = log.model.borrow_mut();
+    match (mods.shift, is_also) {
+        (true, _) => model.choose_up_to(index),
+        (false, true) => model.choose_also(index),
+        (false, false) => model.choose(index),
+    }
+    drop(model);
+    // Twice: on to the files of the commit, or its difference of the only file.
+    let is_twice = tx.press_clicks() == 2 && !mods.shift && !is_also;
+    if is_twice && log.is_of_a_file() {
+        log.model.borrow().show_diff();
+        log.go_to(Spot::Commits, tx);
+        return;
+    }
+    log.go_to(
+        match is_twice {
+            true => Spot::Files,
+            false => Spot::Commits,
+        },
+        tx,
+    );
+}
+
+/// The menu of the selected commit (G8, docs/decisions/0197), or of the selected ones (G10).
 fn menu(log: &Log) -> Vec<MenuLine> {
-    let items = [
-        (COPY_REVISION, "commands.log-copy-revision"),
-        (COPY_COMMIT, "commands.log-copy-link"),
-        (OPEN_COMMIT, "commands.log-view-in-browser"),
-    ];
-    let items = items.map(|(command, title)| MenuLine::Item {
-        command: command.to_owned(),
-        title: log.given.borrow().text(title),
-        available: true,
+    if log.is_of_a_file() {
+        return panel::menu_of_the_history(log);
+    }
+    let model = log.model.borrow();
+    let count = model.count_selected();
+    if count > 1 {
+        let lines = menu::menu_of_several(count, model.has_merge());
+        return in_words(lines, &log.given.borrow());
+    }
+    let Some(id) = model.selected_commit() else {
+        return Vec::new();
+    };
+    let refs = log.refs.borrow();
+    let lines = menu::menu(&menu::Place {
+        commit: &id.to_string(),
+        labels: model.rows.labels(&id),
+        current: refs.current(),
+        is_head: model.rows.is_head(&id),
+        is_merge: model.has_merge(),
     });
-    items.into()
+    in_words(lines, &log.given.borrow())
+}
+
+fn in_words(lines: Vec<menu::Line>, given: &Given) -> Vec<MenuLine> {
+    let lines = lines.into_iter().map(|line| match line {
+        menu::Line::Separator => MenuLine::Separator,
+        menu::Line::Item {
+            command,
+            message,
+            available,
+        } => MenuLine::Item {
+            command: command.to_owned(),
+            title: given.message(&message),
+            available,
+        },
+        menu::Line::ItemOf {
+            command,
+            message,
+            available,
+            element,
+        } => MenuLine::ItemOf {
+            command: command.to_owned(),
+            title: given.message(&message),
+            available,
+            element,
+            context: branches::CONTEXT.to_owned(),
+        },
+        menu::Line::Submenu {
+            name,
+            message,
+            lines,
+        } => MenuLine::Submenu {
+            name,
+            title: given.message(&message),
+            lines: in_words(lines, given),
+        },
+    });
+    lines.collect()
 }
 
 impl Drawing {
@@ -186,7 +309,7 @@ impl Drawing {
         let Some(commit) = model.rows.commits.get(index) else {
             return el().h(COMMIT_ROW);
         };
-        let selected = model.selected == Some(index);
+        let selected = model.is_selected(index);
         let author = model.rows.author(commit).to_owned();
         let date = write_date(commit.time, model.zone.as_ref(), &self.given, self.today);
         let labels = model.rows.labels(&commit.id);
@@ -201,6 +324,8 @@ impl Drawing {
             let names: Vec<&str> = labels.iter().map(|label| label.name.as_str()).collect();
             spoken = spoken.with("labels", names.join(", "));
         }
+        let has = |part: Part| self.parts.has(part);
+        let is_mine = has(Part::MyCommits) && self.me.as_deref() == Some(author.as_str());
         let subject = text(commit.subject.to_string())
             .key(subject_key(index))
             .color(match commit.merge {
@@ -209,14 +334,20 @@ impl Drawing {
             })
             .truncate()
             .min_w(0.)
-            .shrink();
-        let mut first = row()
-            .grow(1.)
-            .min_w(0.)
-            .pl(4.)
-            .gap(4.)
-            .center_y()
-            .child(subject);
+            .shrink()
+            // Tab goes on to the next place, not over the links of every row.
+            .focusable(false);
+        let subject = match is_mine {
+            true => subject.font(TextStyle::new(UI_TEXT_SIZE, MINE)),
+            false => subject,
+        };
+        let links = self.issues.links(&commit.subject);
+        let subject = links::linked(subject, links, &self.log, look);
+        let mut first = row().grow(1.).min_w(0.).pl(4.).gap(4.).center_y();
+        let mut subject = Some(subject);
+        if !has(Part::ReferencesOnTheLeft) {
+            first = first.children(subject.take());
+        }
         if !labels.is_empty() {
             let mut plates = row()
                 .key(labels_key(index))
@@ -230,6 +361,7 @@ impl Drawing {
             }
             first = first.child(plates);
         }
+        first = first.children(subject);
         let author_width = match self.is_narrow {
             true => AUTHOR_IN_NARROW,
             false => AUTHOR,
@@ -244,35 +376,41 @@ impl Drawing {
             line = line.child(graph::cell(lines, index, &self.lines));
         }
         // The columns are as wide as in the reference; a name that is cut does not touch the date.
-        line = line
-            .child(first)
-            .child(gap())
-            .child(column(author, author_key(index), author_width - PADDING))
-            .child(gap());
-        if !self.is_narrow {
+        line = line.child(first).child(gap());
+        if has(Part::Hash) {
+            let hash = commit.id.to_hex_with_len(HASH_SIGNS).to_string();
+            line = line.child(column(hash, hash_key(index), HASH)).child(gap());
+        }
+        if has(Part::Author) {
+            let author = column(author, author_key(index), author_width - PADDING);
+            line = line.child(author).child(gap());
+        }
+        if has(Part::Date) && !self.is_narrow {
             line = line.child(column(date, date_key(index), DATE)).child(gap());
         }
-        line = match selected {
-            true => line.fill(look.selected_row()),
-            false => line.hover(look.hover()),
+        let is_on_the_branch = commit.is_current && has(Part::CurrentBranch);
+        line = match (selected, is_on_the_branch) {
+            (true, _) => line.fill(look.selected_row()),
+            (false, true) => {
+                let ground = look.accent().alpha(OF_THE_BRANCH);
+                line.fill(ground).hover(look.hover())
+            }
+            (false, false) => line.hover(look.hover()),
         };
         let (press, menu_log) = (self.log.clone(), self.log.clone());
         line.role("listitem")
             .label(self.given.message(&spoken))
             .says_selected(selected)
             .on_press(TxHandler::any(move |tx: &mut Tx| {
-                press.model.borrow_mut().choose(index);
-                // Twice: on to the files of the commit.
-                press.go_to(
-                    match tx.press_clicks() {
-                        2 => Spot::Files,
-                        _ => Spot::Commits,
-                    },
-                    tx,
-                );
+                on_press(&press, index, tx);
             }))
             .on_secondary_press_local_handler(PointerHandler::any(move |press, tx: &mut Tx| {
-                menu_log.model.borrow_mut().choose(index);
+                // On one of several selected commits the menu is about all of them.
+                let mut model = menu_log.model.borrow_mut();
+                if model.count_selected() < 2 || !model.is_selected(index) {
+                    model.choose(index);
+                }
+                drop(model);
                 let at = press.window();
                 menu_log.open_menu(Spot::Commits, (at.x, at.y), menu(&menu_log), tx);
             }))
