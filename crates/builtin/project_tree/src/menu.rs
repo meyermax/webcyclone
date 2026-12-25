@@ -228,17 +228,15 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into(),
     );
-    for (id, text) in [(INTO_ITSELF, "notifications.into-itself")] {
-        contributions.push(
-            Notification {
-                id: id.into(),
-                severity: Severity::Information,
-                text_key: text.into(),
-                actions: Vec::new(),
-            }
-            .into(),
-        );
-    }
+    contributions.push(
+        Notification {
+            id: INTO_ITSELF.into(),
+            severity: Severity::Information,
+            text_key: "notifications.into-itself".into(),
+            actions: Vec::new(),
+        }
+        .into(),
+    );
     for (group, commands) in GROUPS {
         for (order, command) in commands.iter().enumerate() {
             contributions.push(

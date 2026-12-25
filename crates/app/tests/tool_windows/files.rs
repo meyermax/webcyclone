@@ -20,13 +20,15 @@ use webcyclone_ui::{
     },
     palettes::Kind,
     testing::{
-        TestProject, WAIT, click, element_text, focused, open_file, open_the_submenu_of,
+        TestProject, WAIT, click, element, element_text, focused, open_file, open_the_submenu_of,
         press_keys, settle, shown_in_menu, type_text, wait_until,
     },
     tool_windows::{
         NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, rows_key, submenu_key,
     },
 };
+
+use webcyclone_view_api::SELECTED;
 
 use super::{TREE, double_click, open, support};
 
@@ -90,6 +92,14 @@ impl Window {
             rows.iter().any(|row| row.trim() == name)
         });
         settle(&mut self.rt, 1);
+    }
+
+    /// The row of a path, when another one with the same name may be there.
+    fn until_row_of(&mut self, path: &str) {
+        let key = row_key(TREE, path);
+        self.until(&format!("the row of {path}"), |window| {
+            window.rt.find(&key).is_some()
+        });
     }
 
     /// The core did it: the tree has the row and selected it.
@@ -168,11 +178,11 @@ impl Window {
         settle(&mut self.rt, 1);
     }
 
-    /// The names of the rows from the top down.
+    /// The names of the rows from the top down, below the one of the project.
     fn until_rows(&mut self, expected: &[&str]) {
         wait_until(&mut self.rt, "the rows are in the order", |s| {
             let rows = s.tool_windows.rows(TREE);
-            let names = rows.iter().map(|row| row.trim());
+            let names = rows.iter().skip(1).map(|row| row.trim());
             names.eq(expected.iter().copied())
         });
     }
@@ -213,13 +223,18 @@ impl Window {
         });
     }
 
-    /// The tab of a file that is in front already gets the focus, which the window Project has.
+    /// The file comes to the front and gets the focus, which the window Project may have.
     fn focus_editor(&mut self, path: &str) {
-        let before = focused(&mut self.rt);
         open_file(&mut self.rt, path);
         let deadline = Instant::now() + WAIT;
-        while focused(&mut self.rt) == before {
-            assert!(Instant::now() < deadline, "the focus stays in {before:?}");
+        loop {
+            let front = self.rt.state.editor.front().map(|tab| tab.name.clone());
+            let focus = focused(&mut self.rt);
+            if front.as_deref() == Some(path) && focus.as_deref() == Some("input") {
+                break;
+            }
+            let now = Instant::now();
+            assert!(now < deadline, "{front:?} with the focus in {focus:?}");
             settle(&mut self.rt, 1);
         }
     }
@@ -286,6 +301,15 @@ impl Window {
             cards.iter().any(|card| card.text.contains(said))
         });
         assert_eq!(self.cards().len(), 1, "one card: {:?}", self.cards());
+    }
+
+    /// A notification, which is not the card of a command that failed.
+    fn until_told(&mut self, said: &str) {
+        wait_until(&mut self.rt, &format!("{said:?} is told"), |s| {
+            let told = &s.shell.cards.notifications;
+            told.iter().any(|told| told.text.contains(said))
+        });
+        assert_eq!(self.cards(), [""; 0]);
     }
 
     /// The question of Delete, when it is open: its title and its text.
@@ -470,8 +494,7 @@ fn u9_new_makes_a_file_of_a_kind() {
     assert_eq!(shown.last().map(String::as_str), Some("EditorConfig File"));
     let highlighted = |window: &Window, kind: &str| {
         let item = menu_item_key(TREE, &format!("project-tree.{kind}"));
-        let item = element_text(&window.rt, &item).expect("the item is drawn");
-        item.contains("\"selected\"")
+        element(&window.rt, &item).test_id.as_deref() == Some(SELECTED)
     };
     assert!(highlighted(&window, "new"));
     type_text(&mut window.rt, "cs");
@@ -803,8 +826,8 @@ fn u33_copied_rows_are_files_for_the_other_programs() {
         let root = window.project.root();
         let expected = ["src/a/deep.ts", "notes.txt"].map(|path| root.join(path));
         assert_eq!(real(content.files()), real(&expected), "{keys}");
-        let lines: Vec<&Path> = content.text().lines().map(Path::new).collect();
-        assert_eq!(lines, content.files(), "{keys}");
+        let lines: Vec<PathBuf> = content.text().lines().map(PathBuf::from).collect();
+        assert_eq!(real(&lines), real(&expected), "{keys}");
     }
     assert_eq!(window.cards(), [""; 0]);
 }
@@ -873,7 +896,7 @@ fn u33_paste_without_files_says_so() {
     window.clipboard.set_text("some words");
     window.select("lib");
     press_keys(&mut window.rt, "cmd-v");
-    window.until_card("Nothing to paste");
+    window.until_told("Nothing to paste");
 }
 
 /// U33, UI-60: files that come with the pointer from the file manager are copied into the directory under it, which is
@@ -1515,7 +1538,8 @@ fn u11_several_rows_are_dragged_into_a_directory() {
     window.until_read("lib/two.txt", "2\n");
     assert!(!window.exists("one.txt") && !window.exists("two.txt"));
     assert!(window.exists("lib/util.ts"));
-    window.until_row("two.txt");
+    window.until_row_of("lib/one.txt");
+    window.until_row_of("lib/two.txt");
 
     window.select("lib/one.txt");
     window.press_with(also(), "lib/two.txt");
