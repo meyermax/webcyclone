@@ -906,6 +906,10 @@ const NOT_PROGRAMS: [(&str, &str); 22] = [
         "ui.hidden-status-widgets",
         "the items that the status bar does not show (U57)",
     ),
+    (
+        "ui.quiet-notifications",
+        "the kinds of notifications that have no card (U40)",
+    ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
     (
         "git.protected-branches",
