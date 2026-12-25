@@ -13,8 +13,8 @@
 
 use std::sync::Arc;
 
-use rune::{Chord, KeyEvent, Tx};
-use webcyclone_core::{Condition, ContextKeys, Keymap, Keys, Keystroke};
+use rune::{Chord, KeyEvent, Mods, PointerButton, Tx};
+use webcyclone_core::{Condition, ContextKeys, Keymap, Keys, Keystroke, Modifiers};
 
 use super::double_tap::{Input, Modifier, Recognizer};
 use crate::key_contexts;
@@ -46,6 +46,8 @@ struct Bound {
 enum Pressed {
     Chords(Vec<Chord>),
     Twice(Modifier),
+    /// A click with modifiers or a side button (U46).
+    Mouse(Keystroke),
 }
 
 /// A chord whose first keystrokes were typed.
@@ -197,6 +199,14 @@ impl Bindings {
         Some(self.command(index, &pending.context))
     }
 
+    /// The command of what the mouse did, with the highest priority of the ones that work where it did it.
+    pub fn of_the_mouse(&self, did: &Keystroke, context: &ContextKeys) -> Option<&str> {
+        let found = self.bound.iter().rev().find(|bound| {
+            matches!(&bound.keys, Pressed::Mouse(bound) if bound == did) && holds(bound, context)
+        })?;
+        Some(&found.command)
+    }
+
     fn command(&self, index: usize, context: &ContextKeys) -> (String, ContextKeys) {
         (self.bound[index].command.clone(), context.clone())
     }
@@ -267,8 +277,108 @@ fn pressed(keys: &Keys) -> Option<Pressed> {
     if let Some(modifier) = Modifier::of(keys) {
         return Some(Pressed::Twice(modifier));
     }
+    if let [did] = keys.keystrokes()
+        && did.is_of_the_mouse()
+    {
+        return Some(Pressed::Mouse(did.clone()));
+    }
     let chords = keys.keystrokes().iter().map(chord);
     Some(Pressed::Chords(chords.collect::<Option<Vec<_>>>()?))
+}
+
+/// What the first button of the mouse did, `clicks` times in a row with these modifiers held; `None`: more often than a
+/// keymap can say.
+pub fn click(clicks: u32, mods: Mods) -> Option<Keystroke> {
+    let key = match clicks {
+        1 => "click",
+        2 => "doubleclick",
+        3 => "tripleclick",
+        _ => return None,
+    };
+    Some(Keystroke {
+        modifiers: modifiers(mods),
+        key: key.to_owned(),
+    })
+}
+
+/// Counts the clicks in a row with Shift held: Rune says of each of them in a text that it is the first one.
+#[derive(Default)]
+pub(crate) struct Clicks {
+    count: u32,
+    /// When and where the last one was, and what was held.
+    last: Option<(f64, (f32, f32), Mods)>,
+}
+
+impl Clicks {
+    /// How many this one is, which Rune takes for the one number `said`; `interval` is the longest pause between two.
+    pub(crate) fn count(
+        &mut self,
+        said: u32,
+        (x, y): (f32, f32),
+        mods: Mods,
+        now: f64,
+        interval: f64,
+    ) -> u32 {
+        if !mods.shift {
+            self.last = None;
+            return said;
+        }
+        let goes_on = self.last.is_some_and(|(then, (old_x, old_y), held)| {
+            let is_near = (x - old_x).abs() <= NEAR && (y - old_y).abs() <= NEAR;
+            held == mods && now - then <= interval && is_near
+        });
+        self.count = if goes_on { self.count + 1 } else { 1 };
+        self.last = Some((now, (x, y), mods));
+        self.count
+    }
+}
+
+/// How far the pointer may go between two clicks in a row.
+const NEAR: f32 = 4.;
+
+/// A press of a button at the side of the mouse; `None`: another button.
+pub fn side_button(button: PointerButton, mods: Mods) -> Option<Keystroke> {
+    let key = match button {
+        PointerButton::Back => "button4",
+        PointerButton::Forward => "button5",
+        _ => return None,
+    };
+    Some(Keystroke {
+        modifiers: modifiers(mods),
+        key: key.to_owned(),
+    })
+}
+
+/// The modifiers as the keymap names them; Rune reports Command on macOS as `cmd`, and Control elsewhere too.
+pub fn modifiers(mods: Mods) -> Modifiers {
+    Modifiers {
+        function: false,
+        ctrl: mods.ctrl,
+        alt: mods.alt,
+        cmd: match cfg!(target_os = "macos") {
+            true => mods.cmd || mods.logo,
+            false => mods.logo,
+        },
+        shift: mods.shift,
+    }
+}
+
+/// How a person reads what the mouse does: `⌘Click`.
+fn mouse_label(did: &Keystroke) -> String {
+    let title = match did.key.as_str() {
+        "click" => rust_i18n::t!("mouse.click"),
+        "doubleclick" => rust_i18n::t!("mouse.double_click"),
+        "tripleclick" => rust_i18n::t!("mouse.triple_click"),
+        "button4" => rust_i18n::t!("mouse.button_4"),
+        _ => rust_i18n::t!("mouse.button_5"),
+    };
+    // The modifiers as beside any other key, which is one letter long.
+    let with_a_letter = chord(&Keystroke {
+        key: "a".to_owned(),
+        ..did.clone()
+    });
+    let held = with_a_letter.map(|chord| chord.label()).unwrap_or_default();
+    format!("{}{title}", held.strip_suffix('A').unwrap_or_default())
 }
 
 /// The chord of Rune of a keystroke of the core: the same modifiers (`cmd` of the core is Command on macOS and Super
@@ -341,6 +451,7 @@ pub fn label(keys: &Keys) -> String {
         .keystrokes()
         .iter()
         .map(|keystroke| match chord(keystroke) {
+            _ if keystroke.is_of_the_mouse() => mouse_label(keystroke),
             Some(chord) => chord.label(),
             None => keystroke.to_string(),
         });

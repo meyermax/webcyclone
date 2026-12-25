@@ -380,6 +380,42 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
     assert_eq!(shown[of_a_file.len()..], of_others);
 }
 
+/// U38: the right button on a step of the navigation bar has the menu of its row in the tree, and an item of it is about
+/// the step.
+#[test]
+fn u38_a_step_of_the_navigation_bar_has_the_menu_of_its_row() {
+    use webcyclone_ui::navigation_bar::{MENU, SUBMENU, item_key, step_key};
+    let mut window = window();
+    let of_a_directory = window.menu_of("src/a");
+    press_keys(&mut window.rt, "escape");
+    open_file(&mut window.rt, "src/a/deep.ts");
+    let (x, y) = window.rt.find(&step_key(2)).expect("the step of src/a");
+    window.rt.secondary_down(x, y);
+    window.rt.secondary_up(x, y);
+    settle(&mut window.rt, 2);
+    let lines = window.rt.state.navigation_bar.menu();
+    let lines = lines.expect("the menu is open").to_vec();
+    assert_eq!(shown_in_menu(&lines), of_a_directory);
+    assert!(window.rt.find(MENU).is_some());
+
+    let item = "project-tree.reveal-in-finder";
+    open_the_submenu_of(&mut window.rt, &lines, item, |name| {
+        format!("{MENU}-theme-{name}")
+    });
+    // One item is no submenu: without the terminal there is only this one.
+    assert_eq!(
+        window.rt.find(SUBMENU).is_some(),
+        cfg!(feature = "builtin-terminal")
+    );
+    click(&mut window.rt, &item_key(item));
+    let shown = window.project.root().join("src/a");
+    let project = &window.project;
+    wait_until(&mut window.rt, "it is shown", |_| {
+        project.revealed().last() == Some(&shown)
+    });
+    assert!(window.rt.state.navigation_bar.menu().is_none());
+}
+
 /// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the
 /// row of the project for all of it.
 #[test]

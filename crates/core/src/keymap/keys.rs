@@ -64,7 +64,25 @@ const NAMED: [&str; 18] = [
     "up",
 ];
 
+/// The names of what the mouse does (U46, docs/decisions/0191): its first button pressed once, twice or three times with
+/// modifiers held, and the buttons at its side, which most mice have for Back and Forward.
+const CLICKS: [&str; 3] = ["click", "doubleclick", "tripleclick"];
+const SIDE_BUTTONS: [&str; 2] = ["button4", "button5"];
+
+impl Keystroke {
+    /// Whether it is of the mouse, not of the keyboard.
+    pub fn is_of_the_mouse(&self) -> bool {
+        let key = self.key.as_str();
+        CLICKS.contains(&key) || SIDE_BUTTONS.contains(&key)
+    }
+}
+
 impl Keys {
+    /// Whether they are of the mouse: then there is one keystroke.
+    pub fn is_of_the_mouse(&self) -> bool {
+        self.0.iter().any(Keystroke::is_of_the_mouse)
+    }
+
     /// Reads keys as WebCyclone writes them. A refusal of keys as people write them — `Ctrl+Alt+D`, `Cmd-Shift-K`,
     /// `control-a`, `⌘⇧P` — proposes the same keys written so that they are read: "write `ctrl-alt-d`". Keys that
     /// a refusal names in backticks are always read without an error: an agent that follows the fix does not end in
@@ -120,6 +138,10 @@ fn as_written(text: &str) -> Result<Keys, SyntaxError> {
     let keystrokes = sources.into_iter();
     let keystrokes = keystrokes.map(|(start, source)| keystroke(text, start, source));
     let keystrokes = keystrokes.collect::<Result<Vec<_>, _>>()?;
+    if keystrokes.len() > 1 && keystrokes.iter().any(Keystroke::is_of_the_mouse) {
+        let fix = "write the click or the button alone, with its modifiers";
+        return Err(error(text, 0, "the mouse is no part of a chord", fix));
+    }
     if keystrokes.is_empty() {
         return Err(error(text, 0, "there are no keys", "correct the keys"));
     }
@@ -289,11 +311,17 @@ fn keystroke(text: &str, start: usize, source: &str) -> Result<Keystroke, Syntax
         (Some(character), None) => !character.is_uppercase() && !character.is_control(),
         _ => NAMED.contains(&key) || is_function_key(key),
     };
-    if is_key {
-        return Ok(Keystroke {
-            modifiers,
-            key: key.to_owned(),
-        });
+    let read = Keystroke {
+        modifiers,
+        key: key.to_owned(),
+    };
+    if CLICKS.contains(&key) && !(modifiers.ctrl || modifiers.alt || modifiers.cmd) {
+        let message = format!("`{source}` puts the caret or selects");
+        let fix = format!("hold a modifier: `cmd-{source}`, `ctrl-{source}` or `alt-{source}`");
+        return Err(error(text, start, message, fix));
+    }
+    if is_key || read.is_of_the_mouse() {
+        return Ok(read);
     }
     Err(wrong_key(text, offset, key))
 }
@@ -313,8 +341,10 @@ fn wrong_key(text: &str, offset: usize, key: &str) -> SyntaxError {
     let is_read = |keys: &str| as_written(keys).is_ok();
     let one_key = || {
         format!(
-            "a single character, `f1` to `f35` or one of: {}",
-            NAMED.join(", ")
+            "a single character, `f1` to `f35` or one of: {}, {}, {}",
+            NAMED.join(", "),
+            CLICKS.join(", "),
+            SIDE_BUTTONS.join(", ")
         )
     };
     let lower = key.to_lowercase();
@@ -408,6 +438,34 @@ mod tests {
         let keys = Keys::parse(text);
         keys.unwrap_or_else(|error| panic!("{text}: {error:?}"))
             .to_string()
+    }
+
+    /// U46: a click with modifiers and a side button are keys that stand alone.
+    #[test]
+    fn u46_ui132_the_mouse_has_keys() {
+        for keys in [
+            "cmd-click",
+            "alt-cmd-doubleclick",
+            "ctrl-shift-tripleclick",
+            "button4",
+        ] {
+            assert_eq!(printed(keys), keys);
+            assert!(Keys::parse(keys).unwrap().is_of_the_mouse(), "{keys}");
+        }
+        assert_eq!(printed("shift-button5"), "shift-button5");
+        assert!(!Keys::parse("cmd-b").unwrap().is_of_the_mouse());
+        for wrong in [
+            "click",
+            "shift-click",
+            "doubleclick",
+            "cmd-k cmd-click",
+            "button6",
+        ] {
+            assert!(Keys::parse(wrong).is_err(), "{wrong}");
+        }
+        let error = Keys::parse("shift-click").unwrap_err();
+        assert!(error.fix.contains("`cmd-shift-click`"), "{}", error.fix);
+        assert!(Keys::parse("cmd-shift-click").is_ok());
     }
 
     #[test]
