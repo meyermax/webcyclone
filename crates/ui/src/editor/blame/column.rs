@@ -45,7 +45,6 @@ const LANES: [ColorRole; 6] = [
 /// The commands of the plugin git that go further from a line of the column (GT-128, GT-131, GT-132): the contract has no
 /// name for them, and a provider without them has a shorter menu.
 pub const DIFF: &str = "git.show-diff-of-revision";
-pub const PAGE: &str = "git.open-revision-on-hosting";
 pub const PREVIOUS: &str = "git.annotate-previous-revision";
 pub const HIDE: &str = "git.hide-revision";
 pub const RESTORE: &str = "git.restore-hidden-revisions";
@@ -188,7 +187,6 @@ fn lines(s: &State, id: u64, revision: &str) -> Vec<Line> {
     // What only a provider that has these commands can do.
     let of_the_provider = [
         (DIFF, t!("editor.blame.diff"), true),
-        (PAGE, t!("editor.blame.page"), true),
         (PREVIOUS, t!("editor.blame.previous"), true),
         (HIDE, t!("editor.blame.hide"), true),
         (RESTORE, t!("editor.blame.restore"), false),

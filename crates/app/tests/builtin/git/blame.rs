@@ -309,38 +309,30 @@ fn g47_gt130_gt132_a_commit_that_only_formats_is_looked_behind() {
     assert!(running.the_told().starts_with("git.no-hidden-revisions:"));
 }
 
-/// GT-128: from a line of the column to what its commit did to the file, also under its old name, and to the page of the
-/// commit on the server; words that are no id of a commit do nothing.
+/// GT-128: from a line of the column to what its commit did to the file, also under its old name; words that are no id of a
+/// commit do nothing.
 #[test]
-fn g16_gt128_the_difference_and_the_page_of_a_commit() {
+fn g16_gt128_the_difference_of_a_commit() {
     let fixture = Fixture::new();
     let root = fixture.repository("from-the-column");
-    commit_as(&fixture, &root, "Anna", "old.js", "one\ntwo\n", "Written");
+    let text = "export const shop = 'open';\nexport const cart = 'empty';\n";
+    commit_as(&fixture, &root, "Anna", "old.js", text, "Written");
     let written = fixture.git(&root, &["rev-parse", "HEAD"]);
     fixture.git(&root, &["mv", "old.js", "a.js"]);
     fixture.git(&root, &["commit", "-q", "-m", "Renamed"]);
-    let address = "git@gitlab.example.com:group/project.git";
-    fixture.git(&root, &["remote", "add", "origin", address]);
-    let there = "refs/remotes/origin/main";
-    fixture.git(&root, &["update-ref", there, "HEAD"]);
     let running = start_in(&fixture, &root, Start::default());
-    let done = |command: &str, revision: &str| {
+    let done = |revision: &str| {
         running.host.take_log();
         let args = vec![
             Argument::new("path", "a.js"),
             Argument::new("revision", revision),
         ];
-        running.command(command, args).unwrap();
+        running.command("git.show-diff-of-revision", args).unwrap();
         running.host.take_log()
     };
-    let difference = done("git.show-diff-of-revision", &written);
     let expected = format!("open-view git.diff {written}^ {written} old.js with focus");
-    assert_eq!(difference, [expected]);
-    let page = format!("open-url https://gitlab.example.com/group/project/-/commit/{written}");
-    assert_eq!(done("git.open-revision-on-hosting", &written), [page]);
-    for command in ["git.show-diff-of-revision", "git.open-revision-on-hosting"] {
-        assert!(done(command, "--all").is_empty());
-    }
+    assert_eq!(done(&written), [expected]);
+    assert!(done("--all").is_empty());
 }
 
 /// GT-123: the commits that changed the selected lines, the newest first, with what each did to them; a commit that changed

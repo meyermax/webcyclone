@@ -25,12 +25,11 @@ pub const MOVEMENTS: &str = "git.blame-movements";
 pub const COMMIT_DATE: &str = "git.blame-commit-date";
 
 /// The menu of a line of the column: its commit is hidden from it, the hidden ones come back, the file is annotated as it
-/// was before the commit, what the commit did to the file is shown, and the page of the commit on the hosting is opened.
+/// was before the commit, and what the commit did to the file is shown.
 pub const HIDE: &str = "git.hide-revision";
 pub const RESTORE: &str = "git.restore-hidden-revisions";
 pub const PREVIOUS: &str = "git.annotate-previous-revision";
 pub const SHOW_DIFF: &str = "git.show-diff-of-revision";
-pub const OPEN_PAGE: &str = "git.open-revision-on-hosting";
 const PATH: &str = "path";
 const REVISION: &str = "revision";
 const NOTHING_HIDDEN: &str = "git.no-hidden-revisions";
@@ -168,7 +167,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             &[PATH, REVISION],
         )
         .into(),
-        command(OPEN_PAGE, "commands.log-view-in-browser", &[PATH, REVISION]).into(),
         Notification {
             id: NOTHING_HIDDEN.into(),
             severity: Severity::Information,
@@ -266,10 +264,6 @@ impl Git {
                 let (path, revision) = (argument(args, PATH), argument(args, REVISION));
                 self.show_revision(revision, path, false).await
             }
-            OPEN_PAGE => match argument(args, REVISION) {
-                revision if is_id(revision) => self.page_of_commit(revision).await,
-                _ => Ok(()),
-            },
             _ => return None,
         })
     }

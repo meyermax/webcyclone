@@ -414,7 +414,7 @@ fn g47_gt129_the_menu_of_the_column() {
     });
     assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
 
-    let of_git = [column::DIFF, column::PAGE, column::HIDE].map(|command| {
+    let of_git = [column::DIFF, column::HIDE].map(|command| {
         webcyclone_core::testing::text_command(command, &[("path", true), ("revision", true)])
     });
     let plugin = Plugin {
@@ -430,7 +430,6 @@ fn g47_gt129_the_menu_of_the_column() {
     sample.take();
     for (title, command) in [
         ("Show Diff", column::DIFF),
-        ("View Commit in Browser", column::PAGE),
         ("Hide This Revision", column::HIDE),
     ] {
         let items = open(&mut rt);
