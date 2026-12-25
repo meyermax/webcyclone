@@ -418,11 +418,18 @@ fn contributions() -> Vec<Contribution> {
             if keys.is_empty() {
                 continue;
             }
+            // In the tab of a difference and of a merge F7 goes to the next change, a stopped program or not.
+            let context = match id {
+                INTO => condition
+                    .as_ref()
+                    .map(|condition| format!("{condition} && !view")),
+                _ => condition.clone(),
+            };
             all.push(Contribution::from(KeyBinding {
                 command: id.into(),
                 keys: keys.into(),
                 platforms,
-                context: condition.clone(),
+                context,
             }));
         }
         all.push(
