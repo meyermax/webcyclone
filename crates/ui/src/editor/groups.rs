@@ -44,6 +44,8 @@ pub(super) struct Groups {
     single: Option<Group>,
     /// Closed when the last undo is over: the next one compares the files after they are written.
     writing: Option<Receiver<()>>,
+    /// Every move that has not ended keeps one of it: an undo would take back the part that is told already (U34).
+    moving: Arc<()>,
     /// What an undo asked to delete: its deletion is not undone in its turn, or the keys would go back and forth.
     unmaking: Vec<String>,
 }
@@ -143,6 +145,11 @@ impl Groups {
         });
     }
 
+    /// Files begin to move: until what this gives is dropped nothing that was done with files is taken back.
+    pub(super) fn moving(&self) -> Arc<()> {
+        self.moving.clone()
+    }
+
     /// A file or a directory moved, and the names of it were changed right before (N17): one undo takes both back.
     pub(super) fn moved(
         &mut self,
@@ -171,6 +178,9 @@ impl Groups {
     /// What was done with the files last, the end of it first, when nothing was refactored since; with `of`, only a move of
     /// this document.
     fn take_the_files(&mut self, of: Option<&str>) -> Vec<Group> {
+        if Arc::strong_count(&self.moving) > 1 {
+            return Vec::new();
+        }
         let is_it = self.kept.last().is_some_and(|last| match of {
             None => last.is_of_the_files(),
             Some(name) => {
@@ -495,6 +505,14 @@ mod tests {
         assert_eq!(taken(&mut groups), ["d"]);
         assert_eq!(taken(&mut groups), ["c", "b", "a"]);
         assert!(taken(&mut groups).is_empty());
+
+        // The second one is on its way: the undo waits for both.
+        let moving = groups.moving();
+        moved(&mut groups, "a", false);
+        assert!(taken(&mut groups).is_empty());
+        moved(&mut groups, "b", true);
+        drop(moving);
+        assert_eq!(taken(&mut groups), ["b", "a"]);
 
         moved(&mut groups, "a", false);
         moved(&mut groups, "b", true);
