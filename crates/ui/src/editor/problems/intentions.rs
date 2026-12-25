@@ -758,6 +758,8 @@ mod tests {
             ]
         ));
         assert!(joined(&mut edits, vec![of("b", vec![import.clone()])]));
+        // The same edit of some text once more meets nothing.
+        assert!(joined(&mut edits, vec![of("a", vec![edit(4, 6, "one")])]));
         let of_a = vec![import.clone(), edit(4, 6, "one"), edit(6, 8, "two")];
         assert_eq!(edits, [of("a", of_a), of("b", vec![import])]);
         assert_eq!(
@@ -796,6 +798,15 @@ mod tests {
                 Line::Removed("f".into()),
                 Line::Added("F".into()),
                 same("g"),
+            ]
+        );
+        // Nothing is said to be left out above the first change.
+        assert_eq!(
+            difference("a\nb\nc\nd\n", "a\nb\nc\nD\n"),
+            [
+                same("c"),
+                Line::Removed("d".into()),
+                Line::Added("D".into())
             ]
         );
         let meeting = [edit(0, 1, "x"), edit(0, 1, "y")];
