@@ -471,8 +471,8 @@ fn l8_lg097_when_prettier_formats() {
     assert_eq!(formatted(&played, "web/a.css", None, false), Ok(None));
     settings.set("lsp.prettier-package", "tools/prettier");
     assert_eq!(by_name("web/a.css"), css);
-    let package = &played.asked().last().unwrap()["package"];
-    assert_eq!(package, "/project/tools/prettier");
+    let asked = played.asked();
+    assert_eq!(asked.last().unwrap()["package"], "/project/tools/prettier");
     settings.set("lsp.prettier", "off");
     assert_eq!(
         by_name("web/a.css"),

@@ -1011,6 +1011,8 @@ fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does() {
             "lsp.eslint-config",
             "lsp.eslint-package",
             "lsp.node",
+            "lsp.prettier",
+            "lsp.prettier-package",
             // Whether that program checks the whole project (docs/decisions/0184).
             "lsp.project-errors",
             // Which TypeScript answers (L2, docs/decisions/0210).
