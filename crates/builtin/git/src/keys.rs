@@ -12,7 +12,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree,
+    actions, branch_actions as tree, branch_list,
     commit::commands as commit,
     confirm, conflicts,
     diff::{commands as diff, compare},
@@ -122,6 +122,9 @@ pub const WRITES: &[&str] = &[
     // A task gets a branch, and its issue another state (R33, docs/decisions/0206).
     tasks::OPEN_NOW,
     tasks::TAKE_STEP,
+    // The list Branches (G1, docs/decisions/0195).
+    branch_list::CHECKOUT_REVISION,
+    branch_list::CHECKOUT_REVISION_NAMED,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -264,11 +267,12 @@ pub(crate) const KEYS: &[Keys] = &[
     ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
-    // The data has none on macOS.
+    // The data has none on macOS, where the system takes the same keys with Cmd for the windows of a program: the ones of
+    // the other systems (G1, docs/decisions/0195).
     keys(
         actions::SHOW_BRANCHES,
         "vcs.branches",
-        &[],
+        &["ctrl-shift-`"],
         &["ctrl-shift-`"],
         None,
     ),
