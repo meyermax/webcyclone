@@ -22,7 +22,7 @@ use crate::{
         },
         structure::Structure,
     },
-    testing::{element_text, press_keys, settle, type_text, wait_until},
+    testing::{element, press_keys, settle, type_text, wait_until},
     window::State,
 };
 
@@ -317,7 +317,7 @@ fn l29_lg089_an_expression_is_tried_in_the_card() {
     let (_project, mut rt, _language) = window(text, Answers::default());
     put_caret(&mut rt, text.find("\\d").unwrap());
     choose(&mut rt, "Check RegExp");
-    let says = |rt: &Runtime<State>| element_text(rt, ANSWER).unwrap_or_default();
+    let says = |rt: &Runtime<State>| element(rt, ANSWER).text.unwrap_or_default();
     assert_eq!(says(&rt), "Type a sample to see whether it matches");
     type_text(&mut rt, "2026-12");
     answered(&mut rt);
