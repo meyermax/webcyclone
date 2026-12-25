@@ -6,6 +6,7 @@ use rune::{Align, Cx, El, KeyEvent, Side, Tx};
 use webcyclone_core::{ContextKeys, api::menus::Menu};
 
 use super::{
+    git,
     items::{THEMES, title_of},
     open_in,
 };
@@ -154,7 +155,7 @@ pub(in crate::editor) fn open_list(s: &mut State, list: List) {
 
 /// The keys of the place for the conditions of the commands: the text of the tab, whatever has the focus while the button
 /// is down.
-fn context(tab: &Tab) -> ContextKeys {
+pub(super) fn context(tab: &Tab) -> ContextKeys {
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
     keys.add(key_contexts::EDITOR);
@@ -187,14 +188,19 @@ fn added(s: &State, context: &ContextKeys) -> Vec<Added> {
     let entries = entries
         .into_iter()
         .filter(|entry| is_picture || entry.command != SHOW_PICTURE)
-        .filter(|entry| open_in::is_shown(s, &entry.command, name));
-    let added = entries.map(|entry| Added {
-        group: entry.group,
-        item: Item {
-            keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
-            is_available: entry.is_available,
-            ..Item::new(entry.command, entry.title)
-        },
+        .filter(|entry| open_in::is_shown(s, &entry.command, name))
+        .filter(|entry| git::is_shown(s, &entry.command, name));
+    let file = [(name.to_owned(), false)];
+    let added = entries.map(|entry| {
+        let (title, does) = git::item(s, &entry.command, &file).unwrap_or((entry.title, true));
+        Added {
+            group: entry.group,
+            item: Item {
+                keys: keymap.shortcuts(&entry.command).first().map(shown_keys),
+                is_available: entry.is_available && does,
+                ..Item::new(entry.command, title)
+            },
+        }
     });
     added.collect()
 }

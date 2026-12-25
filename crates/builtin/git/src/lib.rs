@@ -70,6 +70,8 @@ pub mod conflicts;
 pub mod console;
 pub mod diff;
 pub mod failure;
+/// What is done with files from their menus (G4, docs/decisions/0196).
+pub mod files;
 pub mod keys;
 pub mod log;
 mod markers;
@@ -254,6 +256,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(diff::commands::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
+    // Git ▸ of a file (G4, docs/decisions/0196).
+    contributions.extend(files::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
     contributions.extend(log::commands::contributions());
     // The tab Git of Search Everywhere (N56, docs/decisions/0185).
@@ -703,6 +707,9 @@ impl Git {
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
         self.commit.set_changes(statuses.changes);
+        if let Some(paths) = self.commit.wish_come_true() {
+            self.nothing_to_commit(&paths);
+        }
     }
 
     /// The paths of the project of a status with the names of the disk, which the tree and the tabs have

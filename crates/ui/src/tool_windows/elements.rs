@@ -464,6 +464,12 @@ impl Elements {
         paths.collect()
     }
 
+    /// The paths of the selected elements, and whether each is a directory (G4).
+    pub(super) fn selected_paths(&self) -> Vec<(String, bool)> {
+        let row = self.selected_row;
+        row.map(|row| self.paths_with(row)).unwrap_or_default()
+    }
+
     /// What the selected elements that have a path are in the project (UI-23, U10).
     pub(super) fn selected_kinds(&self) -> Vec<crate::key_contexts::ProjectElement> {
         let rows = self.selected_row.into_iter();

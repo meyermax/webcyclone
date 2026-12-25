@@ -25,7 +25,6 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     listeners::DocumentListener,
     manifest::Contribution,
-    menus::{Menu, MenuItem},
     native_views::EditorView,
     notifications::Notification,
     storage::Store,
@@ -47,8 +46,8 @@ const EXPANDED: &str = "expanded";
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
 pub const SHOW_DIFF: &str = "git.show-diff";
-/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147): the same as
-/// Show Diff with the path of the row.
+/// Show Diff of the file of a row of the window Project, an item of its menu (UI-23, docs/decisions/0147;
+/// `crate::files`): the same as Show Diff with the path of the row.
 pub const SHOW_FILE_DIFF: &str = "git.show-file-diff";
 /// The window Project, and its key of the core for what its selected row is (docs/decisions/0147).
 const ON_A_FILE_OF_THE_PROJECT: &str =
@@ -150,14 +149,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 )
                 .collect(),
             ..command(COMPARE_TEXT, "commands.compare-text", None)
-        }
-        .into(),
-        // Its group comes after the ones of the window Project (crates/builtin/project_tree/src/menu.rs).
-        MenuItem {
-            command: SHOW_FILE_DIFF.into(),
-            menu: Menu::ToolWindow("project-tree.project".into()),
-            group: 70,
-            order: 0,
         }
         .into(),
         command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_A_DIFF)).into(),
@@ -354,7 +345,7 @@ impl Git {
 
     /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
     /// however it is named.
-    async fn in_project(&self, path: &str) -> String {
+    pub(crate) async fn in_project(&self, path: &str) -> String {
         if !path.starts_with('/') {
             return path.to_owned();
         }

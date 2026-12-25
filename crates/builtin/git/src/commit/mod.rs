@@ -26,6 +26,7 @@ use std::{
 
 pub mod choice;
 pub(crate) mod commands;
+mod only;
 // Rollback of the window (UI-27, docs/decisions/0153).
 pub(crate) mod rollback;
 pub mod tree;
@@ -235,6 +236,8 @@ pub struct State {
     pub shelf_news: u64,
     /// What a command asked the tab of the shelf to do.
     pub shelf_request: Option<ShelfRequest>,
+    /// The files Commit File… is about, until their changes are read (GT-32).
+    wish: Option<only::Wish>,
     rows: Option<Arc<Rows>>,
 }
 

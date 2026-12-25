@@ -36,6 +36,15 @@ mark_tests = "Mark Directory as Test Sources Root"
 mark_resources = "Mark Directory as Resource Root"
 file_nesting = "File Nesting…"
 
+# Git ▸ of a file, a folder or several files (docs/decisions/0196).
+[editor.menu.git]
+commit_file = "Commit File…"
+commit_files = "Commit Files…"
+commit_directory = "Commit Directory…"
+add = "Add"
+rollback = "Rollback…"
+show_diff = "Show Diff"
+
 [editor.menu.references]
 absolute_path = "Absolute Path"
 file_name = "File Name"

@@ -24,7 +24,7 @@ use super::{
 };
 
 /// The plugin with the documents of the core on the disk.
-fn start_on(fixture: &Fixture, root: &Path) -> Running {
+pub(super) fn start_on(fixture: &Fixture, root: &Path) -> Running {
     start_with(fixture, root, Start::default())
 }
 
@@ -52,7 +52,7 @@ fn changes(running: &Running) -> Vec<String> {
 }
 
 /// Waits until the window shows these changes.
-fn changes_become(running: &Running, expected: &[&str]) {
+pub(super) fn changes_become(running: &Running, expected: &[&str]) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while changes(running) != expected {
         assert!(
@@ -100,7 +100,7 @@ fn head(fixture: &Fixture, root: &Path) -> String {
 }
 
 /// `git status --porcelain`, one line a file.
-fn status(fixture: &Fixture, root: &Path) -> Vec<String> {
+pub(super) fn status(fixture: &Fixture, root: &Path) -> Vec<String> {
     let status = fixture.git_raw(
         root,
         &[

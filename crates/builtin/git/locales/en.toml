@@ -94,6 +94,10 @@ show-shelf = "Show Shelf"
 refresh-commit-window = "Refresh Commit Window"
 rollback = "Rollback…"
 rollback-confirmed = "Roll Back Changes"
+# Git ▸ of a file (G4, docs/decisions/0196).
+commit-file = "Commit File…"
+add-file = "Add to Git"
+rollback-file = "Rollback File…"
 shelve = "Shelve Changes…"
 shelve-with-message = "Shelve Changes with Message"
 group-changes-by-directory = "Group Changes by Directory"
@@ -228,6 +232,7 @@ pull = "Updating the project…"
 push = "Pushing…"
 commit = "Committing…"
 rollback = "Rolling back the changes…"
+add = "Adding files to Git…"
 repair-index = "Setting the index to the last commit…"
 fetch-phase = "Fetch: %{phase} %{done}"
 pull-phase = "Update: %{phase} %{done}"
@@ -513,6 +518,11 @@ no-shelved-selected = "Select shelved changes in the tab Shelf first"
 no-shelved-file-selected = "Select a file of the shelved changes to compare"
 amended-pushing = "Amended the last commit: %{commit} %{subject}. Pushing it now; if the push fails, the commit stays"
 amended-push-rejected = "The push of the amended commit was rejected: the remote branch has the commit as it was before the amend. WebCyclone does not force a push; to replace the commit there, push with --force-with-lease in a terminal\n%{git}"
+
+# Git ▸ of a file (G4, docs/decisions/0196).
+[files.outcomes]
+nothing-to-commit = "There is nothing to commit in %{files}"
+nothing-to-add = "Git has no new files to add in %{files}"
 
 # The tool window Git (step 8 of stage 3, docs/decisions/0059).
 [tool_windows]
