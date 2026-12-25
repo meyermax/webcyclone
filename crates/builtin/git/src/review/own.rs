@@ -56,8 +56,8 @@ async fn of_account(accounts: &Accounts, account: &Account) -> Result<Vec<Own>, 
     let mut found = Vec::new();
     let mut page = 1;
     for _ in 0..PAGES {
-        let answer = server.ask(Method::Get, &path(server.kind, page), None);
-        let answer = answer.await?;
+        let path = path(server.kind, page);
+        let answer = server.ask(Method::Get, &path, None).await?;
         let all = answer.value.as_array().ok_or(Trouble::Unreadable)?;
         found.extend(all.iter().filter_map(own));
         match answer.next {
