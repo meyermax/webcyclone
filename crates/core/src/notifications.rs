@@ -195,14 +195,19 @@ impl NotificationStore {
             return;
         }
         let was_quiet = std::mem::replace(&mut state.quiet, quiet);
-        let back: Vec<String> = was_quiet.difference(&state.quiet).cloned().collect();
-        for id in &back {
-            if let Some(entry) = self.registry.find::<Notification>(id) {
-                state.shown.remove(&entry.id);
-            }
+        let changed = was_quiet.symmetric_difference(&state.quiet).cloned();
+        let mut changed: Vec<String> = changed.collect();
+        // A kind of which nothing is shown changes nothing on the screen.
+        changed.retain(|id| {
+            let entry = self.registry.find::<Notification>(id);
+            entry.is_some_and(|entry| match state.quiet.contains(id) {
+                true => state.shown.contains_key(&entry.id),
+                false => state.shown.remove(&entry.id).is_some(),
+            })
+        });
+        if !changed.is_empty() {
+            state.subscribers.notify(changed);
         }
-        let changed: Vec<String> = state.quiet.difference(&was_quiet).cloned().collect();
-        state.subscribers.notify(back.into_iter().chain(changed));
     }
 
     /// Every notification of the kind asks `asked` first (U40), as long as somebody else keeps it.

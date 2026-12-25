@@ -263,7 +263,9 @@ fn u40_one_of_a_kind_is_shown_when_who_is_asked_says_so() {
 #[test]
 fn u40_a_quiet_kind_is_in_the_history_only() {
     let store = NotificationStore::new(registry());
+    let mut updates = store.subscribe();
     store.set_quiet(BTreeSet::from(["a.missing".to_owned()]));
+    assert!(updates.try_next().is_empty(), "nothing is shown of it");
     store.show("a.missing".into(), version("7")).unwrap();
     store.show("a.update".into(), version("7")).unwrap();
     let on_the_screen = |store: &NotificationStore| -> Vec<String> {
