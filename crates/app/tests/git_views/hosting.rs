@@ -1,5 +1,5 @@
 //! The page of a place on the hosting of the repository, from the menus of the window (G31, U35, docs/decisions/0199).
-//! Nothing here is on a remote, so that no page opens in the browser of the machine.
+//! No page opens in the browser of the machine: the window of a test writes the links down (`TestProject::links`).
 
 use webcyclone_core::api::{commands::Argument, notifications::Notifications as _};
 use webcyclone_ui::{
@@ -17,7 +17,12 @@ fn g31_u35_the_window_asks_git_for_the_page() {
     let root = project.root();
     let remote = "git@git.example.com:shop/web.git";
     git(root, &["remote", "add", "origin", remote]);
+    // As a fetch left it: the server has the commit before the last one, whose files are others.
+    git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    std::fs::write(root.join(FILE), "let other;\n").unwrap();
+    git(root, &["commit", "-q", "-am", "second"]);
     let head = git(root, &["rev-parse", "HEAD"]);
+    let head = head.trim();
     let mut rt = window(&project);
     open_file(&mut rt, FILE);
     let said = format!("the commit {} is not on origin", &head[..8]);
@@ -34,6 +39,18 @@ fn g31_u35_the_window_asks_git_for_the_page() {
             cards.iter().any(|card| card.text.contains(&said))
         });
     }
-    assert!(rt.take_url_requests().is_empty());
+    assert_eq!(project.links(), Vec::<String>::new());
+
+    git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    execute(&mut rt, HOSTING, vec![Argument::new("element", "src")]);
+    wait_for(&mut rt, "the page of the directory", |_| {
+        !project.links().is_empty()
+    });
+    let page = format!("https://git.example.com/shop/web/-/tree/{head}/src");
+    assert_eq!(project.links(), [page]);
+    assert!(
+        rt.take_url_requests().is_empty(),
+        "the window opens none itself"
+    );
     quit(rt);
 }
