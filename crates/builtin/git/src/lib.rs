@@ -71,6 +71,7 @@ pub mod console;
 pub mod diff;
 pub mod failure;
 pub mod keys;
+pub mod lines_history;
 pub mod log;
 mod markers;
 pub mod merge;
@@ -256,6 +257,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
     contributions.extend(blame::options::contributions());
+    contributions.extend(lines_history::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).

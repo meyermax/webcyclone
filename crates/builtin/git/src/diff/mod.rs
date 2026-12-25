@@ -487,6 +487,35 @@ impl Difference {
         after.or_else(|| self.groups().len().checked_sub(1))
     }
 
+    /// The lines of the old side that some lines of the new side came from; `None` when all of them are new.
+    pub fn lines_on_old(&self, lines: Range<usize>) -> Option<Range<usize>> {
+        let mut old: Option<Range<usize>> = None;
+        let mut add = |range: Range<usize>| {
+            if !range.is_empty() {
+                let start = old.as_ref().map_or(range.start, |old| old.start);
+                old = Some(start..range.end);
+            }
+        };
+        let (mut at_old, mut at_new) = (0, 0);
+        let end = Group {
+            old: self.line_count(true)..self.line_count(true),
+            new: self.line_count(false)..self.line_count(false),
+        };
+        for group in self.exact.iter().chain([&end]) {
+            // The lines that did not change before the group, then the ones the group came from.
+            let first = lines.start.max(at_new);
+            let last = lines.end.min(group.new.start);
+            if first < last {
+                add(at_old + first - at_new..at_old + last - at_new);
+            }
+            if group.new.start < lines.end && group.new.end > lines.start {
+                add(group.old.clone());
+            }
+            (at_old, at_new) = (group.old.end, group.new.end);
+        }
+        old
+    }
+
     /// The line of the new side, from zero, where a line of the old side is: the first line of its group when it is
     /// in one, else as far past the group before it as on the old side (UI-28: Jump to Source of a side that is a
     /// revision goes to the line of the working file that is there now). Never past the last line of the new side.
@@ -706,5 +735,24 @@ mod tests {
         let on_new: Vec<usize> = (0..7).map(|line| difference.line_on_new(line)).collect();
         assert_eq!(on_new, [0, 3, 4, 4, 5, 6, 6]);
         assert_eq!(self::difference("a\n", "").line_on_new(0), 0);
+    }
+    /// GT-123: the selected lines in the last commit: the ones that did not change, and what a changed one was; new lines
+    /// alone were nothing.
+    #[test]
+    fn g47_gt123_the_lines_of_the_document_in_the_last_commit() {
+        // Two lines come after `a`, `c` goes, `e` changes.
+        let difference = difference("a\nb\nc\nd\ne\nf\n", "a\nx\ny\nb\nd\nE\nf\n");
+        let on_old = |lines| difference.lines_on_old(lines);
+        assert_eq!(on_old(0..1), Some(0..1));
+        assert_eq!(on_old(1..3), None);
+        assert_eq!(on_old(2..4), Some(1..2));
+        assert_eq!(
+            on_old(3..5),
+            Some(1..4),
+            "with the one that went between them"
+        );
+        assert_eq!(on_old(5..6), Some(4..5));
+        assert_eq!(on_old(6..7), Some(5..6));
+        assert_eq!(on_old(0..7), Some(0..6));
     }
 }

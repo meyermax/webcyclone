@@ -262,7 +262,7 @@ impl Git {
     }
 
     /// What a file was called in a commit, and before it when the commit renamed it.
-    async fn path_in(&self, revision: &str, path: &str) -> (String, Option<String>) {
+    pub(crate) async fn path_in(&self, revision: &str, path: &str) -> (String, Option<String>) {
         let as_now = (path.to_owned(), None);
         let Some(target) = self.target() else {
             return as_now;

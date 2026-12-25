@@ -99,6 +99,7 @@ diff-edit = "Edit Beside the Old Version"
 diff-annotate = "Annotate Both Sides"
 diff-annotate-previous = "Annotate Previous Revision"
 diff-show-commit = "Show the Commit of the Line"
+show-history-for-selection = "Show History for Selection"
 hide-revision = "Hide the Revision from the Annotations"
 restore-hidden-revisions = "Restore Hidden Revisions"
 annotate-previous-revision = "Annotate the File Before a Revision"
@@ -347,6 +348,7 @@ nothing-to-abort = "No merge, rebase, cherry-pick or revert waits to be aborted"
 skipped = "Git left the commit out and finished the operation that waited"
 nothing-to-skip = "No rebase, cherry-pick or revert waits with a commit to skip"
 no-conflicts = "No file has a conflict"
+no-history-of-lines = "The selected lines are not in the last commit: they have no history yet"
 no-hidden-revisions = "No revision is hidden from the annotations"
 all-resolved = "All conflicts are resolved: go on with the operation that waits"
 resolved = "All conflicts are resolved"
@@ -844,6 +846,15 @@ stash = "Unstash"
 modified = "Modified"
 added = "Added"
 deleted = "Deleted"
+
+# The history of some lines (G47, docs/decisions/0198).
+[lines]
+title = "History of %{name}: %{first}–%{last}"
+loading = "Reading the history of the lines…"
+problem = "The history of the lines cannot be read: %{reason}"
+none = "No commit changed these lines."
+commits = "Commits that changed the lines"
+patch = "What the commit did to the lines"
 
 # The merge of a file (G21, docs/decisions/0198).
 [merge]

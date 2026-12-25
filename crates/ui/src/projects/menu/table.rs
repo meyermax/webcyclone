@@ -387,6 +387,7 @@ const GIT: &[Entry] = &[
     // Merge and Rebase ask for a branch: they are in the list of the branches.
     Do("git.continue"),
     Do("git.abort"),
+    Do("git.skip-commit"),
     Line,
     Do("git.branches"),
     Do("git.new-branch"),
@@ -397,6 +398,8 @@ const GIT: &[Entry] = &[
     Do("git.show-file-diff"),
     Do("editor.annotate"),
     Do("editor.compare-beside"),
+    Do("git.show-history-for-selection"),
+    Do("git.resolve-conflicts"),
     Line,
     Do("editor.copy-hosting-link"),
     Do("git.show-console"),
