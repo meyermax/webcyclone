@@ -261,7 +261,7 @@ fn there(repository: &gix::Repository, target: &PushTarget) -> Read<Option<Objec
 }
 
 /// The commits that `tip` reaches and `hidden` do not, the newest first, and whether there are more than the limit.
-fn outgoing(
+pub(crate) fn outgoing(
     repository: &gix::Repository,
     tip: ObjectId,
     hidden: Vec<ObjectId>,

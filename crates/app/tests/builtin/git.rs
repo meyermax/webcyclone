@@ -12,6 +12,7 @@ mod branching;
 mod commit;
 mod commit_files;
 mod compare;
+mod delete;
 mod details;
 mod diff;
 mod file_history;

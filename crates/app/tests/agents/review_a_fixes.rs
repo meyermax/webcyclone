@@ -938,6 +938,14 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     ("ui.theme", "the id of a theme of the core or of a plugin"),
     (
+        "debugger.stop-on-errors-named",
+        "names of the errors that stop a program under the debugger (R8)",
+    ),
+    (
+        "debugger.skipped-files",
+        "masks of the files that a step does not go into (R7)",
+    ),
+    (
         "git.protected-branches",
         "patterns of the names of branches (G25)",
     ),
