@@ -8,6 +8,7 @@
 //! (`view`, `table_view`, `form_view`, `menu`) draw them with Rune, the rows in sight only (`El::virtual_rows`).
 
 mod elements;
+pub(crate) mod errors;
 mod form;
 mod form_view;
 mod host;
@@ -43,6 +44,7 @@ use webcyclone_view_api::NativeViews;
 
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
+use errors::Errors;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
 pub use menu::{NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
 pub(crate) use menu::{
@@ -101,6 +103,9 @@ pub struct ToolWindows {
     levels: options::Levels,
     /// What the directories are marked as (U36).
     marks: Marks,
+    /// The files with errors (U37), and the news of them.
+    errors: Errors,
+    diagnosed: Option<Inbox<std::collections::BTreeSet<String>>>,
     /// The menu of the right button while it is open (UI-23).
     menu: Option<menu::OpenMenu>,
     /// The news of version control: the trees are drawn again with the new statuses (GIT-1).
@@ -119,12 +124,31 @@ impl ToolWindows {
                 project.services.vcs.subscribe(),
                 |updates| Box::pin(updates.next()),
             )),
+            diagnosed: Some(forward(
+                &*project.runtime,
+                bell,
+                project.services.diagnostics.subscribe(),
+                |paths| Box::pin(paths.next()),
+            )),
+            errors: Errors::of(&project.services.diagnostics.files()),
             native_views,
             bell: bell.clone(),
             host: Some(host::Host::of(project, bell)),
             requester: Some(requester),
             answers: Some(answers),
             ..Self::default()
+        }
+    }
+
+    /// Whether a file has errors, or a file below a directory (U37).
+    pub fn has_errors(&self, path: &str) -> bool {
+        self.errors.are_in(path)
+    }
+
+    /// The rows are drawn again with what is known of their paths now.
+    fn draw_the_rows_anew(&mut self) {
+        for panel in self.panels.values_mut() {
+            panel.version = panel.version.wrapping_add(1);
         }
     }
 
@@ -404,10 +428,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             webcyclone_core::VcsUpdate::Statuses | webcyclone_core::VcsUpdate::Provider
         )
     });
-    if statuses {
-        for panel in tool_windows.panels.values_mut() {
-            panel.version = panel.version.wrapping_add(1);
-        }
+    let diagnosed = tool_windows.diagnosed.as_ref().map(Inbox::drain);
+    let diagnosed: Vec<String> = diagnosed.into_iter().flatten().flatten().collect();
+    let mut errors = false;
+    for path in diagnosed {
+        let published = project.services.diagnostics.of(&path);
+        errors |= tool_windows.errors.said(&path, &published);
+    }
+    if statuses || errors {
+        tool_windows.draw_the_rows_anew();
         changed = true;
     }
     // The tables in sight ask for the pages around the rows in sight.
@@ -437,9 +466,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let _ = notifications.show(EXPAND_SELECTED_STOPPED.into(), vec![limit]);
     }
     let levels = options::Levels::of(&project);
-    changed |= std::mem::replace(&mut s.tool_windows.levels, levels) != levels;
+    if std::mem::replace(&mut s.tool_windows.levels, levels) != levels {
+        s.tool_windows.draw_the_rows_anew();
+        changed = true;
+    }
     if let Some(marks) = s.tool_windows.marks.read(&project) {
         s.tool_windows.marks = marks;
+        s.tool_windows.draw_the_rows_anew();
         changed = true;
     }
     // Who went elsewhere looks for nothing any more (U6).

@@ -29,7 +29,7 @@ use webcyclone_view_api::{Look, PRIVATE, Says as _};
 use super::{
     Panel, ToolWindows,
     elements::{Element, RowView},
-    form_view, options,
+    errors, form_view, options,
     panel::{Content, Native, Text},
     speed_search,
     statuses::{self, Outside},
@@ -575,6 +575,11 @@ fn row_at(s: &State, window: &str, index: usize) -> El {
                 panel.searched().unwrap_or_default(),
                 levels,
                 &s.tool_windows.marks,
+                window == options::PROJECT
+                    && element
+                        .path
+                        .as_deref()
+                        .is_some_and(|path| s.tool_windows.has_errors(path)),
                 look,
             );
             // A file is moved by dragging it (N17, docs/decisions/0187).
@@ -627,6 +632,7 @@ fn element_row(
     searched: &str,
     levels: options::Levels,
     marks: &Marks,
+    has_errors: bool,
     look: &Look,
 ) -> El {
     let key = row_key(window, &element.id);
@@ -712,6 +718,9 @@ fn element_row(
     if is_excluded {
         label = label.strike(0, element.label.len(), None);
     }
+    if has_errors {
+        label = errors::marked(label, element.label.len(), look);
+    }
     // The node of the root of the project (UI-13): its path is the empty one.
     if path == Some("") {
         label = label.font(TextStyle::new(TEXT_SIZE, 700.));
@@ -759,7 +768,7 @@ fn element_row(
     }
     // What the color and the mark say, for whoever does not see them (GIT-1).
     let excluded = is_excluded.then(|| t!("find_window.is_excluded").into_owned());
-    let description = description(state, element.busy, kind, is_cut);
+    let description = description(state, has_errors, element.busy, kind, is_cut);
     if let Some(description) = description.or(excluded) {
         row = row.description(description);
     }
@@ -840,15 +849,18 @@ fn label_of(element: &Element, searched: &str, look: &Look) -> El {
 /// What a screen reader says after the label of a row: its status in version control, that it is busy.
 fn description(
     state: Option<webcyclone_core::api::vcs::FileState>,
+    has_errors: bool,
     busy: bool,
     kind: Option<String>,
     is_cut: bool,
 ) -> Option<String> {
     let status = state.map(statuses::name);
+    let errors = has_errors.then(|| t!("tool_windows.has_errors").into_owned());
     let busy = busy.then(|| t!("tool_windows.busy").into_owned());
     let cut = is_cut.then(|| t!("tool_windows.cut").into_owned());
     let parts: Vec<String> = status
         .into_iter()
+        .chain(errors)
         .chain(kind)
         .chain(busy)
         .chain(cut)
