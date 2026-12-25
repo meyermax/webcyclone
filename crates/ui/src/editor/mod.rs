@@ -39,6 +39,7 @@ use crate::{
     window::{Done, Scene, State},
 };
 
+mod autosave;
 pub mod carets;
 pub mod changes;
 pub mod changes_view;
@@ -498,6 +499,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed |= was_shown || s.editor.language.is_shown();
     }
     changed |= changes::poll(&mut s.editor, vcs_news);
+    autosave::tick(&mut s.editor, now, tx);
     changed |= flash::tick(&mut s.editor, now, tx);
     changed |= sight::tick(&mut s.editor, tx);
     changed |= splits::view::tick(&mut s.editor, tx);
@@ -1098,8 +1100,10 @@ fn written_tab(
 /// What a tab learns of its file from a look at the disk.
 fn learn(tab: &mut Tab, now: Now) {
     match now {
-        Now::Same => {}
+        // The disk has again what the tab knew: there is nothing to choose any more.
+        Now::Same => tab.conflict = None,
         Now::SameBytes(stamp) => {
+            tab.conflict = None;
             if let OnDisk::File { hash, .. } = tab.on_disk {
                 tab.on_disk = OnDisk::File { stamp, hash };
             }
@@ -1321,10 +1325,15 @@ fn keep_changes(editor: &mut Editor, id: u64) {
                 stamp: read.stamp,
                 hash: read.hash,
             };
+            // Whether the text has to be saved is about what is on the disk now: it may be what the tab saved before.
+            tab.saved = Arc::from(read.file.text);
         }
         // The file cannot be read: the save writes the text over whatever it is.
         Some(Conflict::NotText { .. }) => tab.on_disk = OnDisk::Deleted { was: None },
         None => {}
+    }
+    if let Some((tab, link)) = editor.tab_and_link(id) {
+        tab.publish(&link.store);
     }
     editor.dirty = true;
 }
@@ -1356,9 +1365,9 @@ fn reload(editor: &mut Editor, id: u64) {
     tab.publish(&store);
 }
 
-/// Saves the documents with changes, if the person wants it: the window lost the focus (ED-5).
+/// Saves the documents with changes, if the person wants it: the window lost the focus, or the terminal got it (ED-5).
 pub fn save_all_by_itself(editor: &mut Editor) {
-    if autosaves(editor) {
+    if autosaves(editor) && autosave::on_switch(editor) {
         let ids: Vec<u64> = editor.tabs.iter().map(|tab| tab.id).collect();
         for id in ids {
             save(editor, id, None);
