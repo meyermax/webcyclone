@@ -584,3 +584,44 @@ fn e28_unwrap_asks_only_when_there_is_a_choice() {
     settle(&mut rt, 3);
     assert_eq!(shown(&rt), "while (b) {\n    c‸();\n}");
 }
+
+/// L20, LG-035, ED-49: the tags of a page and of JSX are typed in pairs, with the quotes of their attributes; each setting
+/// turns its own part off.
+#[test]
+fn l20_lg035_ed49_tags_are_typed_in_pairs() {
+    let page = |typed: &str| typed_in("a.html", "‸\n", "", typed);
+    assert_eq!(page("<p class=a\">b"), "<p class=\"a\">b‸</p>\n");
+    assert_eq!(page("<p>a</"), "<p>a</p>‸\n", "typed to its end");
+    let (_project, mut rt) = with("a.html", "<p>‸</p>\n", "");
+    press_keys(&mut rt, "enter");
+    type_text(&mut rt, "a");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "<p>\n    a‸\n</p>\n");
+    assert_eq!(page("a <b"), "a <b‸\n");
+    let jsx = |settings: &str, typed: &str| typed_in("a.tsx", "a = ‸;", settings, typed);
+    assert_eq!(jsx("", "<A b={c>d"), "a = <A b={c>d‸};");
+    assert_eq!(jsx("", "<><A />"), "a = <><A />‸</>;");
+    let off = "[editor]\nclose-tags = false\nquote-attributes = false\n";
+    assert_eq!(jsx(off, "<A b="), "a = <A b=‸;");
+    assert_eq!(jsx(off, "<A>"), "a = <A>‸;");
+    assert_eq!(typed_in("a.ts", "a = ‸;", "", "<A>"), "a = <A>‸;");
+}
+
+/// L20, LG-035: the name of a tag is changed in both, one step of undo for a key; a selection is the whole name.
+#[test]
+fn l20_lg035_a_name_is_changed_in_both_tags() {
+    let (_project, mut rt) = with("a.html", "<div>\n<h1‸>a</h1>\n</div>\n", "");
+    press_keys(&mut rt, "backspace");
+    type_text(&mut rt, "2");
+    settle(&mut rt, 2);
+    assert_eq!(shown(&rt), "<div>\n<h2‸>a</h2>\n</div>\n");
+    press_keys(&mut rt, "cmd-z");
+    settle(&mut rt, 2);
+    assert_eq!(front_text(&rt), "<div>\n<h>a</h>\n</div>\n");
+    assert_eq!(
+        typed_in("a.jsx", "a = <«b»>c</b>;", "", "Menu.Item"),
+        "a = <Menu.Item‸>c</Menu.Item>;"
+    );
+    let off = "[editor]\nrename-paired-tags = false\n";
+    assert_eq!(typed_in("a.html", "<b‸>a</b>", off, "r"), "<br‸>a</b>");
+}

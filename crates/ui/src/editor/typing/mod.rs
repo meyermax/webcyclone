@@ -20,6 +20,7 @@ pub mod pieces;
 pub mod scan;
 pub mod smart_keys;
 pub mod surround;
+pub mod tags;
 
 #[cfg(test)]
 mod tests;
