@@ -36,6 +36,9 @@ const SET_PART: &str = "function (name, value) { this[name] = value; return this
 const AS_JSON: &str =
     "function () { try { return JSON.stringify(this, null, 2) } catch { return undefined } }";
 const GET_PART: &str = "function (name) { return this[name]; }";
+/// Reads variables, each apart: one that has no value yet fails alone.
+const NOW: &str = "(all => { const now = Object.create(null); \
+                   for (const [name, get] of all) { try { now[name] = get() } catch {} } return now })";
 
 impl Session {
     /// The parts of an object, or the variables of a scope by its object.
@@ -91,6 +94,25 @@ impl Session {
         worked_out(self.ask(thread, method, params).await)
     }
 
+    /// The variables of a frame as they are now, by their names; one that has no value yet is not there. The object of a
+    /// scope says how they were when the program stopped, whatever was changed since.
+    pub async fn variables(
+        &self,
+        thread: &ThreadKey,
+        frame: &Frame,
+        names: &[&str],
+    ) -> Result<Vec<Property>, String> {
+        let names = names.iter().filter(|name| is_a_name(name));
+        let read = names.map(|name| format!("[{}, () => {name}]", quoted(name)));
+        let read = read.collect::<Vec<_>>().join(", ");
+        let expression = format!("{NOW}([{read}])");
+        let now = self.evaluate(thread, Some(frame), &expression, Manner::default());
+        match now.await?.object {
+            Some(object) => self.parts(thread, &object).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// Gives a variable or a part of an object the value of an expression; the value that is there then.
     pub async fn set_value(
         &self,
@@ -132,14 +154,17 @@ fn as_an_expression(text: &str) -> String {
     }
 }
 
+fn is_a_name(name: &str) -> bool {
+    let mut signs = name.chars();
+    let first = signs.next();
+    first.is_some_and(|first| first.is_alphabetic() || matches!(first, '_' | '$'))
+        && signs.all(|sign| sign.is_alphanumeric() || matches!(sign, '_' | '$'))
+}
+
 /// The way to a part from the code: `order.items[0]["the name"]`, for a watch and for the clipboard.
 pub fn path_to(whole: &str, name: &str) -> String {
     let is_a_number = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit());
-    let mut signs = name.chars();
-    let is_a_name = signs
-        .next()
-        .is_some_and(|first| first.is_alphabetic() || matches!(first, '_' | '$' | '#'))
-        && signs.all(|sign| sign.is_alphanumeric() || matches!(sign, '_' | '$'));
+    let is_a_name = is_a_name(name.strip_prefix('#').unwrap_or(name));
     match (whole, is_a_number, is_a_name) {
         ("", _, _) => name.to_owned(),
         (whole, true, _) => format!("{whole}[{name}]"),

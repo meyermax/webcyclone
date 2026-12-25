@@ -32,6 +32,7 @@ awaited = "Async call from"
 hidden_calls = "Library frames: %{count}"
 returned = "Return value"
 works_out = "(…) press Enter to evaluate"
+no_value = "no value yet"
 
 [editor.debugger.scopes]
 local = "Local"

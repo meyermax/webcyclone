@@ -3,7 +3,7 @@
 //! nodes that were open are open again with the objects of the new stop.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -35,6 +35,8 @@ struct Inside {
     at: Option<At>,
     /// What the nodes are, as far as they were read at this stop.
     known: HashMap<String, Value>,
+    /// Something in the program was changed since it stopped.
+    is_changed: bool,
 }
 
 /// A frame of a program that stands.
@@ -79,9 +81,15 @@ impl Looking {
             _ => false,
         };
         if !is_same {
+            // Another call of the same stop: what the inspector said of it is as old.
+            let is_of_the_stop = match (&inside.at, &at) {
+                (Some(now), Some(new)) => Arc::ptr_eq(&now.stop, &new.stop),
+                _ => false,
+            };
             *inside = Inside {
                 at,
                 known: HashMap::new(),
+                is_changed: inside.is_changed && is_of_the_stop,
             };
         }
         !is_same
@@ -98,7 +106,9 @@ impl Looking {
 
     /// A value of the program was changed: the nodes are read again.
     pub fn forget(&self) {
-        self.lock().known.clear();
+        let mut inside = self.lock();
+        inside.known.clear();
+        inside.is_changed = true;
     }
 
     /// Keeps what was read, unless the program has gone on since.
@@ -289,7 +299,9 @@ fn value_at<'a>(
 /// A part of a value: a function may have to work its value out.
 struct Part {
     name: String,
+    /// `None`: it has none yet, as a `const` before its line, or [`Self::is_worked_out`].
     value: Option<Value>,
+    is_worked_out: bool,
     of: Of,
 }
 
@@ -301,8 +313,14 @@ impl Part {
                 id: id.to_owned(),
                 label: Label::Data(self.name.clone()),
                 matches: Vec::new(),
-                detail: Some(t!("editor.debugger.works_out").into_owned()),
-                icon: Some(Icon::Symbol(SymbolKind::Method)),
+                detail: Some(match self.is_worked_out {
+                    true => t!("editor.debugger.works_out").into_owned(),
+                    false => t!("editor.debugger.no_value").into_owned(),
+                }),
+                icon: Some(Icon::Symbol(match self.is_worked_out {
+                    true => SymbolKind::Method,
+                    false => SymbolKind::Variable,
+                })),
                 expandable: false,
                 expanded: false,
                 busy: false,
@@ -323,10 +341,14 @@ async fn parts_of(
     let Some(object) = &whole.value.object else {
         return Ok(Vec::new());
     };
-    let properties = at.session.parts(&at.thread, object).await?;
+    let mut properties = at.session.parts(&at.thread, object).await?;
     let scope = id
         .strip_prefix('s')
         .and_then(|number| number.parse::<usize>().ok());
+    let is_changed = looking.lock().is_changed;
+    if let Some(scope) = scope.filter(|_| is_changed) {
+        bring_up_to_date(at, scope, &mut properties).await;
+    }
     let mut parts: Vec<(String, Part)> = properties
         .into_iter()
         .map(|property| part(id, whole, object, scope, property))
@@ -347,6 +369,36 @@ async fn parts_of(
     Ok(parts)
 }
 
+/// The variables of a scope as they are now: the inspector says how they were when the program stopped, so once something
+/// was changed the program is asked for each by its name. One that an inner scope has too has no name to ask by.
+async fn bring_up_to_date(at: &At, scope: usize, properties: &mut [Property]) {
+    let Some(frame) = at.stop.frames.get(at.frame) else {
+        return;
+    };
+    // The object of the global scope is the one that the program has.
+    if frame.scopes.get(scope).is_none_or(|it| it.kind == "global") {
+        return;
+    }
+    let mut hidden = HashSet::new();
+    for inner in &frame.scopes[..scope] {
+        let Some(object) = &inner.object.object else {
+            continue;
+        };
+        let there = at.session.parts(&at.thread, object).await;
+        hidden.extend(there.unwrap_or_default().into_iter().map(|it| it.name));
+    }
+    let names = properties.iter().map(|property| property.name.as_str());
+    let names: Vec<&str> = names.filter(|name| !hidden.contains(*name)).collect();
+    // What cannot be read again stays as it was.
+    let now = at.session.variables(&at.thread, frame, &names).await;
+    for new in now.unwrap_or_default() {
+        let mut same = properties.iter_mut();
+        if let Some(old) = same.find(|old| old.name == new.name) {
+            old.value = new.value;
+        }
+    }
+}
+
 fn part(
     parent: &str,
     whole: &Value,
@@ -358,8 +410,8 @@ fn part(
         name,
         of,
         value,
+        getter,
         is_writable,
-        ..
     } = property;
     let place = match (scope, of) {
         (Some(scope), Of::Own) => Some(Place::Variable {
@@ -382,7 +434,14 @@ fn part(
         path,
         place,
     });
-    (child(parent, &name), Part { name, value, of })
+    let id = child(parent, &name);
+    let part = Part {
+        name,
+        value,
+        is_worked_out: getter.is_some(),
+        of,
+    };
+    (id, part)
 }
 
 /// The value that a function works out, when the person asks for it.
@@ -396,7 +455,7 @@ pub async fn work_out(looking: &Looking, id: &str) -> Result<(), String> {
     let (Some((_, part)), Some(object)) = (found, &whole.value.object) else {
         return Ok(());
     };
-    if part.value.is_some() {
+    if part.value.is_some() || !part.is_worked_out {
         return Ok(());
     }
     let worked_out = at.session.part(&at.thread, object, &part.name).await;

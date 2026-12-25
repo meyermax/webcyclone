@@ -481,8 +481,12 @@ fn served(rt: &mut Runtime<State>, root: &Path) -> Served {
                 r#"{"result": [
                     {"name": "order", "writable": true, "value": {"type": "object", "className": "Order", "description":
                     "Order", "objectId": "the order", "preview": {"properties": [{"name": "id", "type": "number", "value": "5"}]}}},
-                    {"name": "count", "writable": true, "value": {"type": "number", "value": 1, "description": "1"}}
+                    {"name": "count", "writable": true, "value": {"type": "number", "value": 1, "description": "1"}},
+                    {"name": "later", "writable": true}
                 ]}"#
+            }
+            "Runtime.getProperties" if has("the variables now") => {
+                r#"{"result": [{"name": "count", "value": {"type": "number", "value": 7, "description": "7"}}]}"#
             }
             "Runtime.getProperties" if has("the order") => {
                 r#"{"result": [
@@ -502,6 +506,9 @@ fn served(rt: &mut Runtime<State>, root: &Path) -> Served {
             "Debugger.evaluateOnCallFrame" if has("nope") => {
                 r#"{"result": {"type": "object", "description": "ReferenceError: nope is not defined\n    at eval"},
                     "exceptionDetails": {}}"#
+            }
+            "Debugger.evaluateOnCallFrame" if has("Object.create(null)") => {
+                r#"{"result": {"type": "object", "description": "Object", "objectId": "the variables now"}}"#
             }
             "Debugger.evaluateOnCallFrame" => {
                 r#"{"result": {"type": "number", "value": 7, "description": "7"}}"#
@@ -610,6 +617,8 @@ fn r9_rn48_the_values_of_a_call() {
     stands_with_values(&inspector);
     until_it_stands(&mut rt, true);
     until_row(&mut rt, "s0/order");
+    let later = words(&rt, &row_key(WINDOW, "s0/later"));
+    assert!(later.contains("no value yet"), "{later}");
     let value = |rt: &Runtime<State>, node: &str| {
         let parts = &rt.state.project.as_ref().unwrap().debugger;
         let known = parts.looking.known(node);
@@ -669,6 +678,16 @@ fn r9_rn48_the_values_of_a_call() {
         set.contains(r#""variableName":"count""#) && set.contains(r#""value":7"#),
         "{set}"
     );
+    // The inspector says of the variables how they were at the stop: the program is asked for them again.
+    wait_until(&mut rt, "the new value in the tree", |_| {
+        let count = looking.known("s0/count");
+        count.is_some_and(|count| count.value.text == "7")
+    });
+    let again = inspector.asked("Debugger.evaluateOnCallFrame");
+    let again = again.iter().find(|it| it.contains("Object.create(null)"));
+    let again = again.expect("the variables were asked for again");
+    let names = r#"[\"order\", () => order], [\"count\", () => count], [\"later\", () => later]"#;
+    assert!(again.contains(names), "{again}");
 
     until_row(&mut rt, "s0/order");
     let clipboard = rune::clipboard::memory();

@@ -322,6 +322,14 @@ console.log(JSON.stringify(look('x')));
         name: "changed".into(),
     };
     assert_eq!(set(variable, "first + 'y'"), Ok("xy".into()));
+    // The object of the scope says how the variable was; the program says how it is.
+    let now = block_on(session.variables(&thread, frame, &["changed", "no name", "nope"]));
+    let now: Vec<(String, String)> = now
+        .unwrap()
+        .into_iter()
+        .map(|it| (it.name, it.value.unwrap().text))
+        .collect();
+    assert_eq!(now, [("changed".to_owned(), "xy".to_owned())]);
     let part = At::Part {
         object: of("o"),
         name: "a b".into(),
