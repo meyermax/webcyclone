@@ -19,7 +19,8 @@ use webcyclone_builtin_git::{
 };
 use webcyclone_core::{
     Calls, DataStores, Paths, ProjectPaths, ProjectTrust, Registry, Runtime, SecretService,
-    StorageService, SystemProcesses, TrustLevel, api::storage::Storage as _,
+    StorageService, SystemProcesses, TrustLevel,
+    api::storage::{Storage as _, Store},
 };
 use webcyclone_ui::{
     projects::clone::{OfServer, Own, Running, Said, Say, SayOwn, Wanted},
@@ -90,7 +91,8 @@ async fn accounts_of(
     let stores = DataStores::new(Some(data), Arc::new(|_| {}), runtime.clone());
     let storage = StorageService::new(stores, Arc::new(home)).of("git");
     // It answers from memory, once the disk was read.
-    storage.flush().await.map_err(|error| error.message)?;
+    let read = storage.flush(Store::Global).await;
+    read.map_err(|error| error.message)?;
     let secrets = secrets.of("git", runtime.clone());
     let accounts = Accounts::with(Arc::new(storage), Arc::new(secrets), processes);
     Ok((registry, accounts))

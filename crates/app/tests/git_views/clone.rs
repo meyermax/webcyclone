@@ -265,7 +265,7 @@ fn g50_gt170_the_repositories_of_the_person() {
 
     desk.wait("the account without a token", |desk| {
         let elements = desk.front().rt.elements().into_iter();
-        let mut alerts = elements.filter(|it| it.role.as_deref() == Some("alert"));
+        let mut alerts = elements.filter(|it| it.role == "alert");
         alerts.any(|it| it.text.is_some_and(|text| text.contains("token")))
     });
     let asked = server.asked();
