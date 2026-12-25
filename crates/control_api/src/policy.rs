@@ -884,6 +884,11 @@ pub const CLOSED: &[Closed] = &[
         "settings.list and settings.set",
     ),
     asks(
+        "editor.hierarchy-view-options",
+        CHOOSE,
+        "settings.set for the order and the scope of the window Hierarchy",
+    ),
+    asks(
         "editor.configure-inlay-hints",
         "opens the window Settings for a person",
         "settings.list and settings.set",
