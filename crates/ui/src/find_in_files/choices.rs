@@ -1,6 +1,8 @@
 //! The two lists of Find in Files to choose from (N35): what of a text counts, and the sets of files. A button opens its
 //! list; the arrows go through it, Enter or a press takes a row, Escape closes it.
 
+use std::sync::Arc;
+
 use rune::{El, KeyEvent};
 
 use super::{
@@ -9,6 +11,7 @@ use super::{
 };
 use crate::{
     editor::find::history::{Step, list, step},
+    scopes::file::Scope,
     window::State,
 };
 
@@ -20,10 +23,15 @@ pub enum Choice {
 }
 
 impl Choice {
-    fn titles(self) -> Vec<String> {
+    /// The scopes are after the sets of the program (U50).
+    fn titles(self, scopes: &[Arc<Scope>]) -> Vec<String> {
         match self {
             Self::Context => Context::ALL.map(Context::title).into(),
-            Self::FileSet => FileSet::ALL.map(FileSet::title).into(),
+            Self::FileSet => {
+                let sets = FileSet::ALL.map(FileSet::title).into_iter();
+                let scopes = scopes.iter().map(|scope| scope.name.clone());
+                sets.chain(scopes).collect()
+            }
         }
     }
 
@@ -52,6 +60,11 @@ pub fn toggle(s: &mut State, of: Choice) {
     if was_open.is_none_or(|open| open.of != of) {
         let selected = match of {
             Choice::Context => Context::ALL.iter().position(|it| *it == dialog.context),
+            Choice::FileSet if dialog.file_set == FileSet::Named => {
+                let mut scopes = s.editor.parts.scopes.all().iter();
+                let at = scopes.position(|scope| dialog.named.as_ref() == Some(&scope.name));
+                at.map(|at| FileSet::ALL.len() + at)
+            }
             Choice::FileSet => FileSet::ALL.iter().position(|it| *it == dialog.file_set),
         };
         let selected = selected.unwrap_or(0);
@@ -64,7 +77,8 @@ pub fn key(s: &mut State, event: &KeyEvent) -> bool {
     let Some(mut open) = s.find_in_files.choosing.take() else {
         return false;
     };
-    match step(event, open.selected, open.of.titles().len()) {
+    let count = open.of.titles(s.editor.parts.scopes.all()).len();
+    match step(event, open.selected, count) {
         Step::To(selected) => open.selected = selected,
         Step::Take => {
             take(s, open.of, open.selected);
@@ -82,7 +96,16 @@ fn take(s: &mut State, of: Choice, at: usize) {
     dialog.choosing = None;
     match of {
         Choice::Context => dialog.context = Context::ALL.get(at).copied().unwrap_or_default(),
-        Choice::FileSet => dialog.file_set = FileSet::ALL.get(at).copied().unwrap_or_default(),
+        Choice::FileSet => {
+            let scopes = s.editor.parts.scopes.all();
+            let of = at.checked_sub(FileSet::ALL.len());
+            let scope = of.and_then(|at| scopes.get(at));
+            dialog.named = scope.map(|scope| scope.name.clone());
+            dialog.file_set = match scope {
+                Some(_) => FileSet::Named,
+                None => FileSet::ALL.get(at).copied().unwrap_or_default(),
+            };
+        }
     }
     search(s);
 }
@@ -93,7 +116,7 @@ pub fn overlay(s: &State) -> Option<El> {
     let take = move |s: &mut State, at: usize| take(s, of, at);
     Some(list(
         &s.look,
-        &of.titles(),
+        &of.titles(s.editor.parts.scopes.all()),
         selected,
         of.key().to_owned(),
         take,
