@@ -1098,6 +1098,12 @@ impl ToolWindows {
         self.panel(window)?.selected_element()
     }
 
+    /// The ids of the selected nodes of a window when there are several (U10).
+    pub fn several_selected(&self, window: &str) -> Vec<String> {
+        let panel = self.panel(window);
+        panel.map(Panel::several_selected).unwrap_or_default()
+    }
+
     /// Whether a window has the content of its plugin, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub fn has_content(&self, window: &str) -> bool {

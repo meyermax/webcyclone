@@ -4,7 +4,7 @@
 
 use std::{path::Path, time::Instant};
 
-use rune::{Runtime, clipboard::MemoryClipboard};
+use rune::{Mods, PhysicalInput, Runtime, clipboard::MemoryClipboard};
 use webcyclone_core::writes;
 use webcyclone_ui::{
     State,
@@ -86,6 +86,18 @@ impl Window {
     fn select(&mut self, path: &str) {
         click(&mut self.rt, &row_key(TREE, path));
         self.until_selected(path);
+    }
+
+    /// A press on a row with a modifier held (U10).
+    fn press_with(&mut self, mods: Mods, path: &str) {
+        self.rt.physical_input(PhysicalInput::Modifiers(mods));
+        click(&mut self.rt, &row_key(TREE, path));
+        self.rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+        settle(&mut self.rt, 1);
+    }
+
+    fn chosen(&self) -> Vec<String> {
+        self.rt.state.tool_windows.several_selected(TREE)
     }
 
     /// The right button on a row, and the lines of the menu.
@@ -712,5 +724,136 @@ fn rs13_ui23_open_in_terminal_opens_a_shell_in_the_directory_of_the_row() {
     let keys = webcyclone_ui::tool_windows::focused_context_keys(&window.rt.state);
     let keys = keys.expect("a tool window has the focus");
     assert_eq!(keys.values("tool-window").next(), Some("terminal.window"));
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// The key that adds a row to the selected ones: ⌘ on macOS, Ctrl elsewhere.
+fn also() -> Mods {
+    match cfg!(target_os = "macos") {
+        true => Mods {
+            cmd: true,
+            logo: true,
+            ..Mods::NONE
+        },
+        false => Mods {
+            cmd: true,
+            ctrl: true,
+            ..Mods::NONE
+        },
+    }
+}
+
+const SHIFT: Mods = Mods {
+    shift: true,
+    ..Mods::NONE
+};
+
+/// U10: ⌘ and a press add a row, ⇧ and a press and ⇧↓ select up to a row. The menu on a selected row is about all of them:
+/// what is done with one file at a time is inactive. Enter opens every file.
+#[test]
+fn u10_several_rows_are_selected_with_the_pointer_and_the_keys() {
+    let mut window = window();
+    window.select("lib/util.ts");
+    window.press_with(also(), "src/a/deep.ts");
+    window.press_with(also(), "notes.txt");
+    assert_eq!(
+        window.chosen(),
+        ["lib/util.ts", "src/a/deep.ts", "notes.txt"]
+    );
+    window.press_with(also(), "notes.txt");
+    assert_eq!(window.chosen(), ["lib/util.ts", "src/a/deep.ts"]);
+    let shown = window.menu_of("lib/util.ts");
+    assert_eq!(window.chosen(), ["lib/util.ts", "src/a/deep.ts"]);
+    let line = |words: &str| shown.iter().any(|line| line == words);
+    for words in [
+        "Cut File",
+        "Copy File",
+        "Copy Path/Reference ▸ Copy Path, Copy Path From Project Root",
+        "Refactor ▸ Rename File… (off), Move…, Copy File To… (off), —, Safe Delete…",
+        "Find Usages (off)",
+        "Reformat Code (off)",
+        "Delete…",
+        "Open in Right Split (off)",
+    ] {
+        assert!(line(words), "{words}: {shown:?}");
+    }
+    press_keys(&mut window.rt, "escape");
+    settle(&mut window.rt, 2);
+    press_keys(&mut window.rt, "enter");
+    wait_until(&mut window.rt, "both files are open", |s| {
+        s.editor.named("lib/util.ts").is_some() && s.editor.named("src/a/deep.ts").is_some()
+    });
+
+    window.select("src");
+    press_keys(&mut window.rt, "shift-down");
+    press_keys(&mut window.rt, "shift-down");
+    settle(&mut window.rt, 1);
+    assert_eq!(window.chosen(), ["src", "src/a", "src/a/deep.ts"]);
+    press_keys(&mut window.rt, "shift-up");
+    settle(&mut window.rt, 1);
+    assert_eq!(window.chosen(), ["src", "src/a"]);
+    window.press_with(SHIFT, "lib");
+    assert_eq!(window.chosen(), ["lib", "lib/util.ts", "src"]);
+    window.select("lib");
+    assert_eq!(window.chosen(), [""; 0]);
+    // The menu on another row is about that one.
+    window.press_with(also(), "src");
+    let of_one = window.menu_of("notes.txt");
+    assert_eq!(window.chosen(), [""; 0]);
+    assert!(of_one.contains(&"Find Usages".to_owned()), "{of_one:?}");
+}
+
+/// U10: Copy Path, Cut and Paste, and Delete take all the selected rows; a name that is taken is asked about, and the
+/// others go meanwhile.
+#[test]
+fn u10_the_commands_take_all_the_selected_rows() {
+    let trash = tempfile::tempdir().unwrap();
+    let trashed = writes::trash_into(trash.path());
+    let project = support::project().file("src/a/util.ts", "let other;\n");
+    let mut window = window_of(project);
+    window.select("src/a/deep.ts");
+    window.press_with(SHIFT, "src/a/util.ts");
+    window.choose("src/a/deep.ts", "project-tree.copy-relative-path");
+    let clipboard = window.clipboard.clone();
+    wait_until(&mut window.rt, "the paths on the clipboard", |_| {
+        clipboard.text().as_deref() == Some("src/a/deep.ts\nsrc/a/util.ts")
+    });
+
+    press_keys(&mut window.rt, "cmd-x");
+    wait_until(&mut window.rt, "the rows are muted", |s| {
+        s.tool_windows.cut() == Some("src/a/deep.ts\nsrc/a/util.ts")
+    });
+    let muted = |window: &Window, path: &str| {
+        webcyclone_ui::testing::element(&window.rt, &row_key(TREE, path)).opacity < 1.
+    };
+    settle(&mut window.rt, 2);
+    assert!(muted(&window, "src/a/deep.ts") && muted(&window, "src/a/util.ts"));
+    assert!(!muted(&window, "lib/util.ts"));
+    window.select("lib");
+    press_keys(&mut window.rt, "cmd-v");
+    let (typed, error) = window.asked();
+    assert_eq!(typed, "util.ts");
+    assert!(error.is_some());
+    window.answer("util2.ts");
+    window.until_read("lib/deep.ts", "let d;\n");
+    window.until_read("lib/util2.ts", "let other;\n");
+    assert_eq!(window.read("lib/util.ts"), "let u;\n");
+    wait_until(&mut window.rt, "nothing is cut", |s| {
+        s.tool_windows.cut().is_none()
+    });
+    assert!(!window.exists("src/a/deep.ts") && !window.exists("src/a/util.ts"));
+
+    window.until_row("util2.ts");
+    window.select("lib/deep.ts");
+    window.press_with(also(), "lib/util2.ts");
+    press_keys(&mut window.rt, "backspace");
+    let (title, detail) = window.until_question();
+    assert_eq!(title, "Delete 2 files and directories?");
+    assert!(detail.contains("deep.ts, util2.ts"), "{detail}");
+    click(&mut window.rt, DELETE_ID);
+    wait_until(&mut window.rt, "both are in the Trash", |_| {
+        trashed.trashed().len() == 2
+    });
+    assert!(window.exists("lib/util.ts"));
     assert_eq!(window.cards(), [""; 0]);
 }

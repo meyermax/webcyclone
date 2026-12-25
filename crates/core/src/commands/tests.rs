@@ -435,3 +435,48 @@ fn ui2_a_command_with_the_parameter_element_gets_the_selected_node_of_the_contex
         ["a.scripts"]
     );
 }
+
+/// U10: where several nodes are selected, a command with the parameter `elements` gets them all besides the one of `element`;
+/// a command without it, or one that was given an element, does not.
+#[test]
+fn u10_a_command_with_the_parameter_elements_gets_all_the_selected_nodes() {
+    let elements = |kind| Parameter {
+        name: ELEMENTS.into(),
+        kind,
+        required: false,
+    };
+    let mut all = command("a.all", None);
+    all.parameters = vec![parameter(ELEMENT, false), elements(ValueKind::Texts)];
+    let mut one = command("a.one", None);
+    one.parameters = vec![parameter(ELEMENT, false)];
+    let mut other = command("a.other", None);
+    other.parameters = vec![parameter(ELEMENT, false), elements(ValueKind::Text)];
+    let fixture = Fixture::new(vec![all, one, other]);
+    let got = |id: &str, args: Vec<Argument>, context: &ContextKeys| {
+        let got = std::cell::RefCell::new(Vec::new());
+        let done = fixture.catalog.run_here(id, args, context, |args| {
+            *got.borrow_mut() = args;
+            Ok(())
+        });
+        assert_eq!(done, Ok(Ok(())));
+        got.into_inner()
+    };
+    let several = vec!["a.ts".to_owned(), "b.ts".to_owned()];
+    let mut selected = ContextKeys::new();
+    selected.set_element("b.ts");
+    let b = Argument::new(ELEMENT, "b.ts");
+    assert_eq!(
+        got("a.all", Vec::new(), &selected),
+        std::slice::from_ref(&b)
+    );
+    selected.set_elements(several.clone());
+    let both = [b.clone(), Argument::new(ELEMENTS, several)];
+    assert_eq!(got("a.all", Vec::new(), &selected), both);
+    assert_eq!(
+        got("a.one", Vec::new(), &selected),
+        std::slice::from_ref(&b)
+    );
+    assert_eq!(got("a.other", Vec::new(), &selected), [b]);
+    let given = Argument::new(ELEMENT, "c.ts");
+    assert_eq!(got("a.all", vec![given.clone()], &selected), [given]);
+}
