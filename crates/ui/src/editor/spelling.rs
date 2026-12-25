@@ -696,6 +696,7 @@ mod tests {
         "receive",
         "text",
         "plain",
+        "read",
         "привет",
     ];
 
