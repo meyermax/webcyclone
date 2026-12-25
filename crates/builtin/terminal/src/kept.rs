@@ -497,6 +497,7 @@ mod tests {
         let text = "plain \x1b[1;31mred\x1b[0m and \x1b[38;5;208;4:3mcurly\x1b[0m\r\n\
                     \x1b[2;3;7;9;48;2;1;2;3mall of it\x1b[0m\ttab \x1b[95;104mbright\x1b[0m\r\n\
                     \r\n\
+                    a room of its own                    goes on\r\n\
                     漢字 and e\u{301} go on and on and on and on and on to the next row\r\n\
                     $ ";
         let first = parsed(30, 10, text);

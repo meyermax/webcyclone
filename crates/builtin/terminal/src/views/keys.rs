@@ -374,6 +374,41 @@ mod tests {
             }
         }
         assert_eq!(is_kept_by_the_ide(&key("ctrl-shift-t")), !MACOS);
+        assert!(is_kept_by_the_ide(&key(EDITOR_TAB_KEYS)));
+    }
+
+    /// U29, UI-150: the keys of the completions are with the space bar.
+    #[test]
+    fn u29_ui150_the_keys_of_the_completions() {
+        let (macos, others) = COMPLETE_KEYS;
+        let (own, other) = if MACOS {
+            (macos, others)
+        } else {
+            (others, macos)
+        };
+        assert!(is_for_completions(&key(own)));
+        assert!(!is_for_completions(&key(other)));
+        assert!(!is_for_completions(&key("space")));
+    }
+
+    /// U4, UI-144: Alt+C is Match Case, also where the keyboard makes another character of it; with one more modifier, or
+    /// without Alt, it is not.
+    #[test]
+    fn u4_ui144_the_key_of_match_case() {
+        let typed = |text: &str, mods| KeyEvent {
+            key: Key::Text(text.into()),
+            mods,
+        };
+        assert!(is_match_case(&typed("ç", Mods::ALT), Some('c')));
+        assert!(is_match_case(&typed("c", Mods::ALT), None));
+        assert!(is_match_case(&typed("C", Mods::ALT), None));
+        assert!(!is_match_case(&typed("ç", Mods::ALT), None));
+        assert!(!is_match_case(&typed("v", Mods::ALT), Some('v')));
+        for others in ["alt-shift-c", "ctrl-alt-c", "c"] {
+            let mods = key(others).mods;
+            assert!(!is_match_case(&typed("c", mods), Some('c')), "{others}");
+        }
+        assert!(!is_match_case(&key("alt-enter"), Some('c')));
     }
 
     #[test]
