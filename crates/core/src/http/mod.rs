@@ -3,13 +3,17 @@
 //! Request in Editor". Nothing here draws or keeps a state of the window.
 
 mod complete;
+mod curl_words;
 mod parse;
+mod postman;
 mod pretty;
 mod send;
 mod variables;
 
 pub use complete::offers;
+pub use curl_words::{from_curl, is_curl, to_curl};
 pub use parse::{Body, Field, HttpFile, Piece, Request, Tags, parse};
+pub use postman::{Imported, from_postman};
 pub use pretty::pretty_json;
 pub use send::{Answer, LONGEST_ANSWER, Outgoing, Refusal, curl, outgoing, send};
 pub use variables::{Chance, Environments, FILES, Fill, Filled, places};
