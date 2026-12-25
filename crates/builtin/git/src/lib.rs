@@ -62,6 +62,7 @@ mod base;
 pub mod blame;
 pub mod branch_actions;
 // The tree of the branches of the window Git (UI-24, step 6b, docs/decisions/0149).
+pub mod branch_list;
 pub mod branch_tree;
 pub mod branches;
 pub mod commit;
@@ -270,6 +271,7 @@ fn contributions() -> Vec<Contribution> {
     ];
     // The branches and the network (step 7 of stage 3, docs/decisions/0057).
     contributions.extend(actions::contributions());
+    contributions.extend(branch_list::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::compare::contributions());
@@ -1124,8 +1126,9 @@ mod tests {
         // the name of the branch, Show Diff and Cancel of the window Push Commits on two kinds of systems (G24).
         // The search, Refresh and the mark of a viewed file of the merge requests on two kinds of systems (G27, G28).
         // Open Task and Switch Task (R33).
-        // Compare Files and the paste into a blank difference on two kinds of systems (U19).
-        assert_eq!(bound, 90);
+        // Compare Files and the paste into a blank difference on two kinds of systems (U19). The list of the branches on
+        // macOS too (G1).
+        assert_eq!(bound, 91);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

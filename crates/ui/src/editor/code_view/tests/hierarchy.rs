@@ -231,6 +231,7 @@ fn n28_nv40_what_the_classes_do_with_a_method() {
     language.says(|answers| {
         let symbols = vec![
             symbol("Shop", SymbolKind::Class, 0),
+            symbol("close", SymbolKind::Method, 1),
             symbol("open", SymbolKind::Method, 1),
         ];
         answers.symbols.insert(FILE.into(), symbols);
@@ -399,8 +400,17 @@ import './none';
     let project = TestProject::new()
         .file(FILE, "import { main } from './main';\n")
         .file(OTHER, CALLER)
-        .file("src/main.ts", MAIN);
+        .file("src/main.ts", MAIN)
+        .file("src/page.ts", "")
+        .file(
+            "page.html",
+            "<a href=\"https://example.com/\"></a>\n<script src=\"./src/page.ts\"></script>\n",
+        );
     let mut rt = window(&project);
+    // A page of the web is no file that a page imports.
+    open(&mut rt, "page.html");
+    ran(&mut rt, IMPORTS, Vec::new());
+    wait_for_rows(&mut rt, &["page.html", "  page.ts"]);
     open(&mut rt, "src/main.ts");
     ran(&mut rt, IMPORTS, Vec::new());
     wait_for_rows(&mut rt, &["main.ts", "  react", "  a.ts", "  ./none"]);

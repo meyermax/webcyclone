@@ -37,6 +37,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git, Wanted,
     actions::{CANCEL, OPERATION_ITEM},
+    branch_tree::TAG,
     branches::{self, LOCAL, REMOTE},
     failure::{Failure, Reason},
     log::ObjectId,
@@ -60,7 +61,8 @@ pub enum Operation {
         from: Option<String>,
     },
     /// A local branch, or a branch of a remote: then the local branch of its name, which is made from it
-    /// with it as the upstream when there is none.
+    /// with it as the upstream when there is none. A tag by its full name and a commit by its full id are checked out
+    /// without a branch (G1).
     Checkout {
         branch: String,
     },
@@ -206,6 +208,9 @@ impl Operation {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
         match self {
             Self::Create { name, .. } => with_branch("progress.create", name),
+            Self::Checkout { branch } if is_commit(branch) => {
+                with_branch("progress.checkout", &branch[..8])
+            }
             Self::Checkout { branch } => with_branch("progress.checkout", branch),
             Self::Delete { branch } => with_branch("progress.delete", branch),
             Self::Merge { branch } => with_branch("progress.merge", branch),
@@ -261,12 +266,18 @@ impl Operation {
     }
 }
 
-/// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`.
+/// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`, `v1` of `refs/tags/v1`.
 pub fn short(branch: &str) -> &str {
     branch
         .strip_prefix(LOCAL)
         .or_else(|| branch.strip_prefix(REMOTE))
+        .or_else(|| branch.strip_prefix(TAG))
         .unwrap_or(branch)
+}
+
+/// Whether it is the full id of a commit, of SHA-1 or of SHA-256.
+fn is_commit(name: &str) -> bool {
+    matches!(name.len(), 40 | 64) && name.bytes().all(|sign| sign.is_ascii_hexdigit())
 }
 
 /// The queue of the operations and the one that runs.
@@ -832,6 +843,9 @@ impl Git {
     async fn checkout_arguments(&self, branch: &str) -> Result<Vec<String>, Told> {
         if let Some(local) = branch.strip_prefix(LOCAL) {
             return Ok(vec!["switch".into(), local.into()]);
+        }
+        if branch.starts_with(TAG) || is_commit(branch) {
+            return Ok(vec!["switch".into(), "--detach".into(), branch.into()]);
         }
         let branches = self
             .read_branches()

@@ -49,6 +49,8 @@ webcyclone-view-api = { version = "0.3.0", path = "crates/view_api" }
 # happy: a git dependency without one is a wildcard. The dialog of Open Project… is a feature that is off by default.
 rune = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", version = "0.0.1", features = ["native-file-dialog"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", version = "0.0.1" }
+# The notifications of the system (docs/decisions/0188): a crate of the same revision.
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "3ed4d2b45efce6b40c8e495059f2f972b6cf31e1", version = "0.0.1" }
 # String resources (QA-4).
 rust-i18n = "4.2.4"
 

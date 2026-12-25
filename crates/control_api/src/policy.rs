@@ -1015,6 +1015,11 @@ pub const CLOSED: &[Closed] = &[
         TYPE,
         "git.create-branch with `text`, the name",
     ),
+    asks(
+        "git.checkout-revision",
+        TYPE,
+        "git.checkout-revision-named with `text`: a tag, a branch or a hash",
+    ),
     // The tree of the branches of the window Git (UI-24, docs/decisions/0149): the actions that ask a person.
     asks(
         "git.branch-new",

@@ -166,6 +166,50 @@ pub struct ShownOperation {
     pub ended: bool,
 }
 
+/// An operation that is over, for who waits for the end of long ones.
+#[derive(Clone)]
+pub struct EndedOperation {
+    pub id: u64,
+    /// Whose it is; `None`: of the process.
+    pub project: Option<Arc<Path>>,
+    title: OperationText,
+    plugin: Option<(Registry, String)>,
+    /// From its beginning, also while it was not shown.
+    pub lasted: Duration,
+    pub has_failed: bool,
+}
+
+/// What an operation that is over was called and whose it was, in a language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownEnd {
+    pub title: ShownText,
+    /// As [`ShownOperation::from`].
+    pub from: Option<String>,
+}
+
+impl EndedOperation {
+    pub fn shown(&self, locale: &str) -> ShownEnd {
+        ShownEnd {
+            title: self.title.shown(locale),
+            from: third_party(self.plugin.as_ref(), locale),
+        }
+    }
+}
+
+/// Is told of every operation that ends by itself, on the thread it ends on; not of one that a person stopped.
+pub type HearsEnds = dyn Fn(&EndedOperation) + Send + Sync;
+
+/// Which third-party plugin it is, `Name (id)`.
+fn third_party(plugin: Option<&(Registry, String)>, locale: &str) -> Option<String> {
+    let (registry, plugin) = plugin?;
+    let info = registry.plugin(plugin)?;
+    if info.trust != TrustLevel::ThirdParty {
+        return None;
+    }
+    let name = registry.plugin_name(plugin, locale)?;
+    Some(format!("{name} ({plugin})"))
+}
+
 /// The operations of the process. A clone is the same store; what is begun through a clone made by
 /// [`Operations::of_project`] is of that project.
 #[derive(Clone)]
@@ -190,6 +234,8 @@ struct State {
     /// An alarm tells them later.
     telling: bool,
     subscribers: Subscribers<u64>,
+    /// Who hears of the ends; one that is gone is forgotten at the next end.
+    hears: Vec<Weak<HearsEnds>>,
     /// How many times the subscribers were told: for tests of the rate.
     told: u64,
 }
@@ -202,6 +248,7 @@ struct Running {
     stop: Option<Stop>,
     /// Which plugin does it, for the name of a third-party one.
     plugin: Option<(Registry, String)>,
+    began: Instant,
     /// Since when it is shown.
     shown: Option<Instant>,
     ended: bool,
@@ -249,6 +296,7 @@ impl Operations {
             } => Some((registry.clone(), plugin.clone())),
             OperationText::Core(_) => None,
         };
+        let began = self.inner.runtime.now();
         let id = {
             let mut state = lock(&self.inner.state);
             state.last += 1;
@@ -262,6 +310,7 @@ impl Operations {
                     fraction: None,
                     stop: None,
                     plugin,
+                    began,
                     shown: None,
                     ended: false,
                 },
@@ -305,14 +354,7 @@ impl Operations {
                 detail: running.detail.as_ref().map(|detail| detail.shown(locale)),
                 fraction: running.fraction,
                 can_stop: running.stop.is_some() && !running.ended,
-                from: running.plugin.as_ref().and_then(|(registry, plugin)| {
-                    let info = registry.plugin(plugin)?;
-                    if info.trust != TrustLevel::ThirdParty {
-                        return None;
-                    }
-                    let name = registry.plugin_name(plugin, locale)?;
-                    Some(format!("{name} ({plugin})"))
-                }),
+                from: third_party(running.plugin.as_ref(), locale),
                 ended: running.ended,
             })
             .collect()
@@ -321,6 +363,11 @@ impl Operations {
     /// The ids of the operations that change from now on, at most once in [`TOLD_EVERY`].
     pub fn subscribe(&self) -> Updates<u64> {
         lock(&self.inner.state).subscribers.add()
+    }
+
+    /// `hears` is told of the operations that end from now on, as long as somebody else keeps it.
+    pub fn hear_ends(&self, hears: &Arc<HearsEnds>) {
+        lock(&self.inner.state).hears.push(Arc::downgrade(hears));
     }
 
     /// A person pressed the button of an operation: it goes at once and its work is stopped. `false` when it cannot
@@ -393,9 +440,34 @@ impl Inner {
         }
     }
 
-    /// The work is over: an operation that was not shown goes without a word, one that ended with an error goes at
-    /// once, else it stays until it has been shown long enough.
+    /// The work is over: who waits for the ends hears of it, with nothing locked.
     fn end(self: &Arc<Self>, id: u64, failed: bool) {
+        let (ended, hears) = {
+            let mut state = lock(&self.state);
+            let Some(running) = state.running.get(&id).filter(|running| !running.ended) else {
+                return;
+            };
+            let ended = EndedOperation {
+                id,
+                project: running.project.clone(),
+                title: running.title.clone(),
+                plugin: running.plugin.clone(),
+                lasted: self.runtime.now().saturating_duration_since(running.began),
+                has_failed: failed,
+            };
+            state.hears.retain(|hears| hears.strong_count() > 0);
+            let hears: Vec<_> = state.hears.iter().filter_map(Weak::upgrade).collect();
+            (ended, hears)
+        };
+        self.go(id, failed);
+        for hears in hears {
+            hears(&ended);
+        }
+    }
+
+    /// It goes from what is shown: an operation that was not shown goes without a word, one that ended with an error goes at
+    /// once, else it stays until it has been shown long enough.
+    fn go(self: &Arc<Self>, id: u64, failed: bool) {
         let mut state = lock(&self.state);
         let now = self.runtime.now();
         let Some(running) = state.running.get_mut(&id) else {
