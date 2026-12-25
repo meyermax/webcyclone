@@ -245,6 +245,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "New Branch from origin/zeta…",
             "Merge origin/zeta into main",
             "Rebase main onto origin/zeta",
+            "Delete on the Server…",
         ]
     );
     assert_eq!(
@@ -398,7 +399,7 @@ fn git4_checkout_of_a_local_and_a_remote_branch_and_what_keeps_it_from_happening
     );
 }
 
-/// GIT-4: a branch that is not merged is not deleted, and the user is told why and what to do; a merged one is;
+/// GIT-4: a branch that is not merged is not deleted without an answer; a merged one is;
 /// one that another working tree has is not checked out.
 #[test]
 fn git4_delete_and_the_branch_of_another_working_tree() {
@@ -412,11 +413,8 @@ fn git4_delete_and_the_branch_of_another_working_tree() {
     running
         .command("git.delete-branch", branch("refs/heads/unmerged"))
         .unwrap();
-    assert_eq!(
-        running.the_told(),
-        "git.failed.not-fully-merged: The branch unmerged is not deleted: it is not fully merged, and its \
-         commits would be lost. Merge it first, or delete it in a terminal with git branch -D unmerged"
-    );
+    // The person is asked first (G3, `delete.rs`).
+    assert!(running.told().is_empty());
     assert!(
         fixture
             .git(&root, &["branch", "--list", "unmerged"])
