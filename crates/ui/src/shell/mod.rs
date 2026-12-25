@@ -521,7 +521,10 @@ fn keys_of_the_focus(s: &State) -> ContextKeys {
     let mut keys = ContextKeys::new();
     keys.add(key_contexts::MAIN_WINDOW);
     if *s.shell.places.focus() == Focus::Editors {
-        if let Some(tab) = s.editor.front() {
+        if crate::editor::markdown::hides_the_text(&s.editor) {
+            // The commands of a text would change one that the person does not see.
+            keys.set(key_contexts::VIEW, crate::editor::markdown::VIEW);
+        } else if let Some(tab) = s.editor.front() {
             keys.add(key_contexts::EDITOR);
             keys.set(key_contexts::EDITOR_LANGUAGE, tab.language.clone());
         } else if let Some(tab) = s.editor.front_view() {

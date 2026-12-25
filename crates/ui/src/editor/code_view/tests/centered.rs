@@ -56,10 +56,10 @@ fn u58_ui103_the_text_stands_in_the_middle_without_the_numbers() {
 #[test]
 fn u58_ui103_the_text_is_as_wide_as_the_lines_may_be() {
     let project = TestProject::new()
-        .file("a.md", &"word ".repeat(200))
+        .file("a.txt", &"word ".repeat(200))
         .settings("[editor]\nhard-wrap-at = 60\n");
     let mut rt = window(&project);
-    open(&mut rt, "a.md");
+    open(&mut rt, "a.txt");
     settle(&mut rt, 3);
     let id = rt.state.editor.front().unwrap().id;
     let field = |rt: &Runtime<State>| rect(rt, &text_key(id))[2];

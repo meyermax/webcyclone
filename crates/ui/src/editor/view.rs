@@ -12,7 +12,7 @@ pub use super::bar::{close_key, tab_icon_key, tab_key};
 pub(super) use super::body::{GUTTER_LEFT, STRIP_GAP};
 pub use super::body::{PAD_X, PAD_Y, scroll_key, text_key};
 use super::{
-    Conflict, Editor, Tab, bar, beside, body, on_disk, parts,
+    Conflict, Editor, Tab, bar, beside, body, markdown, on_disk, parts,
     splits::{self, layout::Group},
     tabs,
 };
@@ -25,13 +25,14 @@ use crate::{
 /// The content of the central island.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let height = cx.window_size().1;
+    let cx = &*cx;
     splits::view::view(s, &|group, key| {
-        tabs::drag::split(s, group.id, group_of(s, group, key, height))
+        tabs::drag::split(s, group.id, group_of(s, cx, group, key, height))
     })
 }
 
 /// A group of tabs: its bar and what is in front of it. The window of the system is `height` high.
-fn group_of(s: &State, group: &Group, key: String, height: f32) -> El {
+fn group_of(s: &State, cx: &Cx<State>, group: &Group, key: String, height: f32) -> El {
     let look = &s.look;
     let editor = &s.editor;
     let mut views = editor.views.iter();
@@ -67,7 +68,12 @@ fn group_of(s: &State, group: &Group, key: String, height: f32) -> El {
     }
     editors
         .children(parts::bars(s, front))
-        .child(beside::view::around(s, front, body::view(s, front)))
+        .child(markdown::view::around(
+            s,
+            cx,
+            front,
+            beside::view::around(s, front, body::view(s, front)),
+        ))
         .children(parts::footers(s, front))
 }
 
