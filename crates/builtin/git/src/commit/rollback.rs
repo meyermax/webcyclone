@@ -8,8 +8,8 @@
 //! | added; the new name of a rename | `git restore --source=HEAD --staged`: out of the index | stays, untracked |
 //! | untracked | nothing: it is not in git | stays |
 //!
-//! Nothing is deleted from the disk: the reference deletes an added file when the person ticks it in its question, which
-//! is a decision of its own (a question to the owner in the report of the step).
+//! Git deletes nothing from the disk. An added file goes to the Trash when the person asked for it where the files of the
+//! rollback are chosen (`super::choosing`, G38).
 
 use super::{Change, Kind};
 use crate::{
@@ -37,7 +37,12 @@ pub(crate) fn rollback_paths(changes: &[Change]) -> (Vec<String>, Vec<String>) {
 
 impl Git {
     /// The operation: the changes of the files of the project `paths` that are tracked now go back to HEAD.
-    pub(crate) async fn roll_back(&self, operation: &Operation, paths: &[String]) -> Option<Told> {
+    pub(crate) async fn roll_back(
+        &self,
+        operation: &Operation,
+        paths: &[String],
+        deletes_added: bool,
+    ) -> Option<Told> {
         let changes: Vec<Change> = {
             let state = self.commit.lock();
             let tree = state.tree.clone().unwrap_or_default();
@@ -57,6 +62,10 @@ impl Git {
             if let Err(failure) = self.run_git_as(operation, run).await {
                 return Some(self.failed(&failure, operation));
             }
+        }
+        if deletes_added && let Err(error) = self.delete_the_added(&changes) {
+            let files = Told::new("git.added-not-deleted");
+            return Some(files.with("reason", error.message));
         }
         let files: Vec<&str> = changes
             .iter()

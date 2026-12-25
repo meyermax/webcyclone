@@ -3,7 +3,7 @@
 //! channel that the window drains in its `poll` (`crate::bell`), and its answer comes back through a channel of its own:
 //! nothing of the core waits on the main thread, and the main thread never waits for the core (AR-4).
 
-use std::{ops::Range as Offsets, path::PathBuf};
+use std::{ops::Range as Offsets, path::PathBuf, sync::Arc};
 
 use async_channel::{Receiver, Sender};
 use webcyclone_core::{
@@ -66,6 +66,8 @@ pub enum Request {
         asked: refactor::asked::Asked,
         answer: Answer<()>,
     },
+    /// Files begin to move: while what the answer gives is kept, no undo takes back a part of them (U34).
+    Moving { answer: Answer<Arc<()>> },
     /// A file or a directory moved and the names of it were changed: one step of undo (N17).
     Refactored {
         change: refactor::paths::Move,
