@@ -12,7 +12,7 @@ use std::{
 use serde_json::{Value, json};
 use webcyclone_control_api::{table, testing::Conn};
 
-use crate::{BINARY, Bridge, ctl};
+use crate::control::{BINARY, Bridge, ctl};
 
 /// How long the program may take to start, to answer and to end: many times what it needs.
 const WAIT: Duration = Duration::from_secs(60);

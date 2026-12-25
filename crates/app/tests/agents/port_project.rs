@@ -10,7 +10,7 @@ use webcyclone_control_api::{
 };
 use webcyclone_core::api::plugins::PortState;
 
-use crate::{
+use crate::agents::{
     control_calls::Face,
     faces::{Back, Faces, start, status, write_counter},
 };

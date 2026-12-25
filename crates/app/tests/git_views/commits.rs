@@ -26,7 +26,7 @@ use webcyclone_ui::{
     tool_windows::{menu_item_key, menu_item_of_key, menu_key, submenu_key},
 };
 
-use crate::{
+use crate::git_views::{
     kit::{answer, dialog, find_action, git, has, press, type_text, wait_for},
     log::{
         TOPIC, branch, commit, repository, right_click, started, started_with, subjects,

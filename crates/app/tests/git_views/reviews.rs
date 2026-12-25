@@ -15,7 +15,7 @@ use webcyclone_ui::{
     testing::{TestProject, click, element, settle},
 };
 
-use crate::{
+use crate::git_views::{
     kit::{
         answer, dialog, execute, git, has, press, repository, trusted, type_text, wait_for, window,
         words,

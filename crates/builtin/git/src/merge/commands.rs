@@ -235,13 +235,14 @@ impl Git {
 
     /// An operation is over: the window with the conflicts opens by itself when it left some.
     pub(crate) fn after_an_operation(&self, told: &Told) {
-        const WITH_CONFLICTS: [&str; 6] = [
+        const WITH_CONFLICTS: [&str; 7] = [
             "git.failed.conflict-merge",
             "git.failed.conflict-rebase",
             "git.failed.conflict-cherry-pick",
             "git.failed.conflict-revert",
             "git.stash-conflict",
             "git.stash-conflict-kept",
+            crate::smart::CAME_BACK,
         ];
         if WITH_CONFLICTS.contains(&told.notification) && self.main_thread.is_some() {
             // A build without its views has no window to open.

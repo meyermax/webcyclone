@@ -1,7 +1,7 @@
 //! The settings of the behavior of the terminal (U30, UI-154, UI-155, docs/decisions/0190): they work without a restart.
 
 use rune::PointerButton::{Middle, Primary};
-use webcyclone_builtin_terminal::views::bell_key;
+use webcyclone_builtin_terminal::{rang::RANG, views::bell_key};
 
 use super::*;
 
@@ -164,6 +164,37 @@ fn u30_ui154_the_bell_marks_a_tab() {
     // The title comes after the bell.
     played().say("\x07\x1b]0;rang\x07");
     wait(&mut rt, "the title", |rt| tabs(rt) == ["Local*", "rang"]);
+}
+
+/// U40, UI-88: a program that rings while no window is in front is heard at once, by the name WebCyclone gave the tab and
+/// not by the title the program gave itself, once of many bells; not at a window in front, and not without the setting.
+#[test]
+fn u40_the_bell_is_heard_when_no_window_is_in_front() {
+    let project = with("");
+    let mut rt = open(&project);
+    let heard = |rt: &Runtime<Host>| {
+        let past = rt.state.project.services.notifications.past("en");
+        let bells = past.into_iter().map(|past| past.notification);
+        let bells = bells.filter(|shown| shown.id == RANG);
+        bells.map(|shown| shown.text).collect::<Vec<_>>()
+    };
+    // One bell of a second is heard.
+    let later = || std::thread::sleep(Duration::from_millis(1_100));
+    played().say("\x07first\r\n");
+    wait_for_screen(&mut rt, "first");
+    assert!(heard(&rt).is_empty(), "the window is in front");
+
+    rt.state.project.signals.set_in_front(false);
+    later();
+    played().say("\x1b]0;a secret\x07\x07\x07second\r\n");
+    wait_for_screen(&mut rt, "second");
+    assert_eq!(heard(&rt), ["Local in the terminal asks for you"]);
+
+    change(&mut rt, &project, "bell = false");
+    later();
+    played().say("\x07third\r\n");
+    wait_for_screen(&mut rt, "third");
+    assert_eq!(heard(&rt).len(), 1);
 }
 
 /// UI-154: with the setting the tab of a shell that ended closes, the last one with its window; a program of another

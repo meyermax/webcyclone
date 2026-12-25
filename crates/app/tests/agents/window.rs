@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use webcyclone_plugin_host::lifecycle::GrantAsked;
 use webcyclone_ui::{seen, testing};
 
-use crate::{
+use crate::agents::{
     faces::{Faces, start},
     support::{FILE, NOTES_FILE, Profile, THIRD_FILE},
 };

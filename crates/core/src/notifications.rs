@@ -13,7 +13,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
     time::{Duration, SystemTime},
 };
 
@@ -37,6 +37,10 @@ pub const HIDES_AFTER: Duration = Duration::from_secs(10);
 /// How many notifications the history keeps, the oldest go first.
 pub const HISTORY: usize = 100;
 
+/// Is asked with the arguments of a notification before it is shown, on the thread that shows it; `false`: it is neither
+/// shown nor kept.
+pub type AskedFirst = dyn Fn(&[MessageArgument]) -> bool + Send + Sync;
+
 /// The notifications that are shown. A clone is the same store.
 #[derive(Clone)]
 pub struct NotificationStore {
@@ -53,6 +57,8 @@ struct State {
     history: VecDeque<Past>,
     /// The kinds the person does not want on the screen.
     quiet: BTreeSet<String>,
+    /// Who is asked before one of a kind is shown.
+    asked: BTreeMap<String, Weak<AskedFirst>>,
     subscribers: Subscribers<String>,
 }
 
@@ -189,14 +195,25 @@ impl NotificationStore {
             return;
         }
         let was_quiet = std::mem::replace(&mut state.quiet, quiet);
-        let back: Vec<String> = was_quiet.difference(&state.quiet).cloned().collect();
-        for id in &back {
-            if let Some(entry) = self.registry.find::<Notification>(id) {
-                state.shown.remove(&entry.id);
-            }
+        let changed = was_quiet.symmetric_difference(&state.quiet).cloned();
+        let mut changed: Vec<String> = changed.collect();
+        // A kind of which nothing is shown changes nothing on the screen.
+        changed.retain(|id| {
+            let entry = self.registry.find::<Notification>(id);
+            entry.is_some_and(|entry| match state.quiet.contains(id) {
+                true => state.shown.contains_key(&entry.id),
+                false => state.shown.remove(&entry.id).is_some(),
+            })
+        });
+        if !changed.is_empty() {
+            state.subscribers.notify(changed);
         }
-        let changed: Vec<String> = state.quiet.difference(&was_quiet).cloned().collect();
-        state.subscribers.notify(back.into_iter().chain(changed));
+    }
+
+    /// Every notification of the kind asks `asked` first (U40), as long as somebody else keeps it.
+    pub fn ask_first(&self, kind: &str, asked: &Arc<AskedFirst>) {
+        let asked = Arc::downgrade(asked);
+        lock(&self.state).asked.insert(kind.to_owned(), asked);
     }
 
     /// The person closed the notification: it is hidden and read, and what it was about goes on.
@@ -327,6 +344,13 @@ impl NotificationStore {
 impl Notifications for NotificationStore {
     fn show(&self, notification: String, arguments: Vec<MessageArgument>) -> Result<(), ApiError> {
         let entry = self.entry(&notification)?;
+        // With nothing locked: who is asked may look at the store.
+        let asked = lock(&self.state).asked.get(&notification).cloned();
+        if let Some(asked) = asked.and_then(|asked| asked.upgrade())
+            && !asked(&arguments)
+        {
+            return Ok(());
+        }
         let entries = self.registry.all::<Notification>();
         let mut state = lock(&self.state);
         // Of the notifications that are gone.

@@ -8,7 +8,7 @@ use webcyclone_core::{
 };
 use webcyclone_ui::{State, local_history, testing::open_file};
 
-use crate::{
+use crate::git_views::{
     diff::wait_for_differences,
     kit::{execute, wait_for, window, words, write},
     support,

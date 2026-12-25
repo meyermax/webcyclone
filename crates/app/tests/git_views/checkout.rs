@@ -4,6 +4,10 @@
 //! without edits shows the text of the new branch (`crates/app/tests/application/branches.rs` of `main`).
 
 use rune::Runtime;
+use webcyclone_builtin_git::{
+    smart::{CAME_BACK, CHECKOUT_REFUSED, SMART},
+    views::conflicts,
+};
 use webcyclone_core::{api::commands::Argument, writes};
 use webcyclone_ui::{
     State,
@@ -11,8 +15,8 @@ use webcyclone_ui::{
 };
 
 use crate::git_views::kit::{
-    FILE, HEAD, OTHER_FILE, document, execute, git, on_the_disk, repository, trusted, wait_for,
-    window, write,
+    FILE, HEAD, OTHER_FILE, document, execute, git, has, on_the_disk, repository, trusted,
+    wait_for, window, write,
 };
 
 /// The branch in the status bar, and the command that checks a branch out (`crates/builtin/git/src/actions.rs`).
@@ -27,13 +31,18 @@ const NOTES: &str = "notes.md";
 /// A trusted project whose branch `other` has other texts of [`FILE`] and [`OTHER_FILE`] than `main`, which is checked
 /// out; [`NOTES`] is the same in both. Nothing is saved by itself.
 fn two_branches() -> (TestProject, Runtime<State>) {
+    two_branches_with("let other;\n")
+}
+
+/// The same with this text of [`FILE`] in `other`.
+fn two_branches_with(text: &str) -> (TestProject, Runtime<State>) {
     let project = repository().settings("[editor]\nautosave = false\n");
     let root = project.root();
     write(&project, NOTES, "notes\n");
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "notes"]);
     git(root, &["switch", "-q", "-c", "other"]);
-    write(&project, FILE, "let other;\n");
+    write(&project, FILE, text);
     write(&project, OTHER_FILE, "let changed;\n");
     git(root, &["commit", "-q", "-a", "-m", "other"]);
     git(root, &["switch", "-q", "main"]);
@@ -79,7 +88,7 @@ fn rs5_git4_a_checkout_saves_the_open_documents_and_git_keeps_what_it_would_over
     type_text(&mut rt, "// mine\n");
     assert_eq!(state(&rt, FILE), (true, false), "an edit that is not saved");
     check_out_other(&mut rt);
-    let refused = "git.failed.local-changes";
+    let refused = CHECKOUT_REFUSED;
     wait_for(&mut rt, "git refuses", |rt| told(rt, refused).is_some());
     let words = told(&rt, refused).unwrap_or_default();
     assert!(words.contains(FILE), "{words}");
@@ -97,6 +106,48 @@ fn rs5_git4_a_checkout_saves_the_open_documents_and_git_keeps_what_it_would_over
     assert_eq!(on_the_disk(&project, FILE), mine);
     assert_eq!(branch(&rt), "main");
     assert_eq!(told(&rt, "git.failed.not-saved"), None);
+}
+
+/// G2: Smart Checkout of the notification takes the edit to the other branch, and the open document shows both.
+#[test]
+fn g2_the_document_shows_the_edit_on_the_other_branch() {
+    let other = HEAD.replace("let g;", "let other;");
+    let (project, mut rt) = two_branches_with(&other);
+    open_file(&mut rt, FILE);
+    type_text(&mut rt, "// mine\n");
+    check_out_other(&mut rt);
+    wait_for(&mut rt, "git refuses", |rt| {
+        told(rt, CHECKOUT_REFUSED).is_some()
+    });
+    execute(&mut rt, SMART, Vec::new());
+    let both = format!("// mine\n{other}");
+    wait_for(&mut rt, "the document has both", |rt| {
+        branch(rt) == "other" && document(rt, FILE).as_ref() == Some(&both)
+    });
+    wait_for(&mut rt, "nothing is left to save", |rt| {
+        state(rt, FILE) == (false, false)
+    });
+    assert_eq!(on_the_disk(&project, FILE), both);
+}
+
+/// G2: an edit that conflicts with the other branch opens the window of the conflicts when it comes back.
+#[test]
+fn g2_an_edit_that_conflicts_opens_the_conflicts() {
+    let (_project, mut rt) = two_branches();
+    open_file(&mut rt, FILE);
+    type_text(&mut rt, "// mine\n");
+    check_out_other(&mut rt);
+    wait_for(&mut rt, "git refuses", |rt| {
+        told(rt, CHECKOUT_REFUSED).is_some()
+    });
+    execute(&mut rt, SMART, Vec::new());
+    wait_for(&mut rt, "the conflicts are told", |rt| {
+        told(rt, CAME_BACK).is_some_and(|words| words.contains(FILE))
+    });
+    wait_for(&mut rt, "the window of the conflicts", |rt| {
+        has(rt, conflicts::ROOT)
+    });
+    assert_eq!(branch(&rt), "other");
 }
 
 /// The edit of a file that both branches have alike is saved first and goes to the other branch with the working tree;

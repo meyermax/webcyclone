@@ -14,7 +14,7 @@ use webcyclone_app::port::{PORT_FELL_BACK, PORT_TURNED_ON, PORT_TURNED_ON_FAILED
 use webcyclone_core::api::plugins::PortState;
 use webcyclone_plugin_host::lifecycle::port::FellBack;
 
-use crate::{
+use crate::agents::{
     control_actions::{settle_until, write},
     control_calls::Face,
     faces::Faces,

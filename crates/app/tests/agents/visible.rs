@@ -9,7 +9,7 @@ use std::rc::Rc;
 use serde_json::{Value, json};
 use webcyclone_core::api::commands::Argument;
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Face, api},
     support::{Profile, Running},
 };

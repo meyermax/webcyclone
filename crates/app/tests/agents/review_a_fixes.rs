@@ -849,6 +849,12 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "the name of a scheme of colors (U43)",
     ),
     ("editor.soft-wrap-files", "the masks of the files (E40)"),
+    ("editor.spelling-words", "words of a person (L31)"),
+    ("editor.spelling-project-words", "words of a project (L31)"),
+    (
+        "editor.spelling-dictionaries",
+        "files with words, which are only read (L31)",
+    ),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
         "editor.breadcrumbs-except",

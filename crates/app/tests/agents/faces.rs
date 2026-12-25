@@ -19,7 +19,7 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::table;
 use webcyclone_core::{Paths, api::notifications::Notifications as _};
 
-use crate::{
+use crate::agents::{
     control_calls::{Api, Face, api_with},
     support::{FILE, Profile, Running},
 };

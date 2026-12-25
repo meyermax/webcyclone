@@ -17,7 +17,7 @@ use webcyclone_ui::{
 
 use webcyclone_builtin_git::views::commit::{COMMIT_BUTTON, MESSAGE, SAID, change_key};
 
-use crate::{
+use crate::git_views::{
     diff::wait_for_differences,
     kit::{
         FILE, HEAD, OTHER_FILE, git, has, repository, trusted, type_text, wait_for, window, words,

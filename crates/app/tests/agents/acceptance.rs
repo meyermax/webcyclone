@@ -36,7 +36,7 @@ use webcyclone_control_api::{
 use webcyclone_core::{ErrorCode, api::values::Value as SettingValue};
 use webcyclone_plugin_host::lifecycle::PluginState;
 
-use crate::{
+use crate::agents::{
     control_calls::Face,
     faces::{Faces, SETTINGS, edit, said, same_change, start, status, write_counter},
     support::{FILE, Profile, Running},

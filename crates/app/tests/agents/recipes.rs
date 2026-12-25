@@ -36,7 +36,7 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::{errors, reference::sorted, table};
 use webcyclone_core::{Paths, api::errors::ApiError};
 
-use crate::{
+use crate::agents::{
     control_calls::{self, Face},
     support::{Profile, Running},
 };

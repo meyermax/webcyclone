@@ -16,7 +16,7 @@ use webcyclone_core::{
     },
 };
 
-use crate::{
+use crate::agents::{
     control_calls::{Face, api, api_with, schema_problems},
     support::{FILE, OTHER_FILE, Profile, Running},
 };

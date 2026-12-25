@@ -25,7 +25,7 @@ use webcyclone_ui::{
 
 use webcyclone_plugin_host::lifecycle::PluginState;
 
-use crate::{
+use crate::agents::{
     acceptance::{forge_answer, write_takes},
     together::{Together, root},
 };

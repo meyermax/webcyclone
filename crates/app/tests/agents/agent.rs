@@ -39,7 +39,7 @@ use webcyclone_core::{
 use webcyclone_ui::projects::desk::{Directory, Person, cards as cards_of};
 use webcyclone_view_api::NativeViews;
 
-use crate::{
+use crate::agents::{
     control_calls::Answered,
     faces::Faces,
     played::played,

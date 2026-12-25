@@ -17,7 +17,7 @@ use webcyclone_app::agent_changes;
 use webcyclone_control_api::{Agent, Call, Cancel, Face, Run, policy::CLOSED};
 use webcyclone_core::{Paths, api::errors::ApiError};
 
-use crate::{
+use crate::agents::{
     support::{FILE, Profile, Running},
     waiting,
 };

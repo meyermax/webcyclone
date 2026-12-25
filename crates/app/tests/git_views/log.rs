@@ -28,7 +28,7 @@ use webcyclone_ui::{
     tool_windows::{content_tab_key, menu_item_key},
 };
 
-use crate::{
+use crate::git_views::{
     kit::{
         command_key, dialog, document, execute, find_action, git, git_at, has, press, quit,
         trusted, type_text, wait_for, window, words,
