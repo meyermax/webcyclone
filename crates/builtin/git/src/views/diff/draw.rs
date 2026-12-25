@@ -213,22 +213,26 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         .center_y()
         .fill(look.color(ColorRole::TabBarBackground))
         .border_sides([0., 0., 1., 0.], look.border());
-    let can_go = groups > 0 || previous_file.is_some();
-    bar = bar.child(action(
-        PREVIOUS_DIFFERENCE,
-        given.text("commands.previous-difference"),
-        icon(ActionIcon::Previous),
-        can_go,
-        None,
-    ));
-    let can_go = groups > 0 || next_file.is_some();
-    bar = bar.child(action(
-        NEXT_DIFFERENCE,
-        given.text("commands.next-difference"),
-        icon(ActionIcon::Next),
-        can_go,
-        None,
-    ));
+    // One version of a file is compared with nothing (G14): it has no differences to go to, to fold and to lay out.
+    let is_one = inner.key.is_one();
+    let steps = [
+        (
+            PREVIOUS_DIFFERENCE,
+            "commands.previous-difference",
+            ActionIcon::Previous,
+            previous_file.is_some(),
+        ),
+        (
+            NEXT_DIFFERENCE,
+            "commands.next-difference",
+            ActionIcon::Next,
+            next_file.is_some(),
+        ),
+    ];
+    for (id, title, picture, has_file) in steps.into_iter().filter(|_| !is_one) {
+        let can_go = groups > 0 || has_file;
+        bar = bar.child(action(id, given.text(title), icon(picture), can_go, None));
+    }
     let can_jump = inner.source_line().is_some();
     bar = bar.child(action(
         JUMP_TO_SOURCE,
@@ -256,13 +260,15 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
                 None,
             ));
     }
-    bar = bar.child(separator(look)).child(action(
-        COLLAPSE_UNCHANGED,
-        given.text("commands.diff-collapse-unchanged"),
-        icon(ActionIcon::CollapseAll),
-        true,
-        Some(inner.collapsed),
-    ));
+    if !is_one {
+        bar = bar.child(separator(look)).child(action(
+            COLLAPSE_UNCHANGED,
+            given.text("commands.diff-collapse-unchanged"),
+            icon(ActionIcon::CollapseAll),
+            true,
+            Some(inner.collapsed),
+        ));
+    }
     if inner.key.is_of_two() {
         bar = bar.child(action(
             SWAP_SIDES,
@@ -315,6 +321,9 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         );
     }
     // The layout that is shown is only marked; the other one switches to itself.
+    if is_one {
+        return bar;
+    }
     let split = inner.split;
     let layout = |key, title: String, of_split: bool| {
         let enabled = split != of_split;
@@ -377,14 +386,18 @@ fn headers(core: &Rc<Core>, inner: &Inner, look: &Look) -> Option<El> {
     let old = side_header(core, inner, &compared.sides.old, false, old_note, look);
     let new = side_header(core, inner, &compared.sides.new, true, new_note, look);
     let half = |side: El| side.grow(1.).flex_basis(0.).min_w(0.);
+    let headers = row()
+        .key("diff-headers")
+        .w_full()
+        .h(HEADER)
+        .fill(look.color(ColorRole::TabBarBackground))
+        .border_sides([0., 0., 1., 0.], look.border());
+    if inner.key.is_one() {
+        return Some(headers.child(half(new)));
+    }
     Some(
-        row()
-            .key("diff-headers")
-            .w_full()
-            .h(HEADER)
-            .fill(look.color(ColorRole::TabBarBackground))
-            .border_sides([0., 0., 1., 0.], look.border())
-            .child(match inner.split {
+        headers
+            .child(match inner.is_split() {
                 true => half(old).border_sides([0., BORDER, 0., 0.], look.border()),
                 false => half(old),
             })
@@ -412,7 +425,8 @@ fn side_header(
         true => inner.key.new.is_given(),
         false => inner.key.old.is_given(),
     };
-    let name = ((!is_new || is_of_two) && !is_text).then(|| side.path.clone());
+    let has_name = !is_new || is_of_two || inner.key.is_one();
+    let name = (has_name && !is_text).then(|| side.path.clone());
     let is_blank = inner.key.is_blank();
     let read_only = !(is_new && inner.key.is_working()) && !is_blank;
     // Where the next pasted text goes.
@@ -508,10 +522,18 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         }
         Shown::Difference(compared) => compared,
     };
+    let is_one = inner.key.is_one();
     if compared.difference.is_binary() {
-        return message(inner, Message::new("diff.binary"), look);
+        let words = match is_one {
+            true => "diff.binary-file",
+            false => "diff.binary",
+        };
+        return message(inner, Message::new(words), look);
     }
-    if compared.difference.groups().is_empty() {
+    if is_one && compared.sides.new.is_absent() {
+        return message(inner, Message::new("diff.no-such-file"), look);
+    }
+    if compared.difference.groups().is_empty() && !is_one {
         let nothing = compared.difference.line_count(true) == 0;
         let words = match inner.key.is_blank() && nothing {
             true => "diff.nothing-pasted",
@@ -544,7 +566,8 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             None => Vec::new(),
         },
         style,
-        split: inner.split,
+        split: inner.is_split(),
+        is_one,
         current: inner.current,
         line_of_the_keys: inner.line,
         by_lines: inner.by_lines,
@@ -556,7 +579,7 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         code_width: (lines.min(LONGEST_DRAWN) as f32 * digit).ceil() + EDGE,
         version: inner.version,
     });
-    let columns = match inner.split {
+    let columns = match inner.is_split() {
         true => vec![
             signs_column(&drawing),
             code_column(&drawing, Column::Old),
@@ -581,14 +604,14 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         })
         .on_wheel_any(across::wheel(core))
         .child(row().w_full().items_start().children(columns));
-    let widths = match inner.split {
+    let widths = match inner.is_split() {
         true => [EDGE + SIGN, drawing.numbers_width(), drawing.wider()],
         false => [drawing.numbers_width(), 0., 0.],
     };
     col()
         .w_full()
         .child(inner.given.scroll_bar(viewport, false, look))
-        .child(across::bars(core, inner.split, widths, look))
+        .child(across::bars(core, inner.is_split(), widths, look))
 }
 
 /// What a column of the code shows.
@@ -614,6 +637,8 @@ pub(super) struct Drawing {
     palette: Vec<Color>,
     style: TextStyle,
     split: bool,
+    /// The tab shows one version of a file.
+    is_one: bool,
     pub(super) current: Option<usize>,
     /// The line of the current group the keys are at, and whether the lines have flags (`super::lines`).
     pub(super) line_of_the_keys: Option<usize>,
@@ -720,6 +745,7 @@ impl Drawing {
         let lane = LANE * self.look.code_line + self.lines_lane();
         match self.split {
             true => 2. * (self.number_width + EDGE) + BORDER + lane + SIGN,
+            false if self.is_one => EDGE + self.number_width + lane + SIGN,
             false => EDGE + 2. * self.number_width + lane + SIGN,
         }
     }
@@ -1069,7 +1095,9 @@ fn numbers_column(drawing: &Rc<Drawing>) -> El {
                 )),
             false => {
                 let is_old = matches!(row_, Row::Changed { old: Some(_), .. });
-                let line = row().pl(EDGE).child(number(true)).child(number(false));
+                // One version of a file has one number of a line.
+                let old = (!drawing.is_one).then(|| number(true));
+                let line = row().pl(EDGE).children(old).child(number(false));
                 let line = line.child(middle).child(drawing.line_flag(index, row_));
                 let line = line.child(drawing.sign(index, row_, is_old));
                 on(line, is_old)

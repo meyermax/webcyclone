@@ -11,7 +11,7 @@
 //!   delete it. The items are read with `gix` on a thread of the plugin when the list is shown.
 //! - Every write goes through [`crate::operations`]; an action without a repository says so.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use webcyclone_plugin_api::{
     BoxFuture,
@@ -35,6 +35,7 @@ use webcyclone_plugin_api::{
 use crate::{
     Git, branch_list,
     branches::{self, LOCAL, NameProblem, REMOTE},
+    history::Rewritten,
     operations::{self, Cancelled, Operation, short},
     push::commands::PUSH_NOW,
     repository::{Head, Operation as InProgress, Snapshot},
@@ -70,6 +71,15 @@ pub const REBASE: &str = "git.rebase";
 pub(crate) struct Branching {
     shown: Mutex<Option<Status>>,
     pub(crate) operations: operations::Operations,
+    rewritten: Mutex<Option<Rewritten>>,
+}
+
+impl Branching {
+    /// The branch that may go back to where it was before its commits were made anew (G8).
+    pub(crate) fn rewritten(&self) -> MutexGuard<'_, Option<Rewritten>> {
+        let rewritten = self.rewritten.lock();
+        rewritten.unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// The contributions of the branches and of the network: a block of their own beside the ones of step 3.
@@ -149,7 +159,10 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 command: "app.trust-project".into(),
             }],
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
-            "git.failed.conflict-merge" | "git.failed.conflict-rebase" => {
+            "git.failed.conflict-merge"
+            | "git.failed.conflict-rebase"
+            | "git.failed.conflict-cherry-pick"
+            | "git.failed.conflict-revert" => {
                 vec![NotificationAction {
                     title_key: "notifications.abort".into(),
                     command: crate::conflicts::ABORT.into(),
@@ -171,7 +184,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the operations: what was done, why not, and what the action needs.
-const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 52] = [
     ("git.pushed", "outcomes.pushed", Severity::Information),
     (
         "git.pushed-new",
@@ -284,6 +297,16 @@ const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
     (
         "git.failed.conflict-rebase",
         "failed.conflict-rebase",
+        Severity::Warning,
+    ),
+    (
+        "git.failed.conflict-cherry-pick",
+        "failed.conflict-cherry-pick",
+        Severity::Warning,
+    ),
+    (
+        "git.failed.conflict-revert",
+        "failed.conflict-revert",
         Severity::Warning,
     ),
     (
@@ -684,6 +707,10 @@ impl CommandHandler for Git {
                     if let Some(done) = self.branch_tree_command(&command, &args).await {
                         return done;
                     }
+                    // What is done with a commit of the log (G8, docs/decisions/0197).
+                    if let Some(done) = self.history_command(&command, &args).await {
+                        return done;
+                    }
                     // The log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
                     if let Some(done) = self.log_command(&command, &args).await {
                         return done;
@@ -774,6 +801,12 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
                         return items;
+                    }
+                    if let Some(items) = self.compared_items(&list, context.as_deref()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.reset_items(&list, context.as_deref()) {
+                        return Ok(items);
                     }
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
                         return Ok(items);

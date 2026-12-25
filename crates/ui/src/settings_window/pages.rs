@@ -568,7 +568,19 @@ const PLACES: &[(&str, &[Group])] = &[
         )],
     ),
     ("plugins", &[("", &["plugins.port-threshold"])]),
-    ("git", &[("", &["git.path"])]),
+    (
+        "git",
+        &[(
+            "",
+            &[
+                "git.path",
+                "git.cherry-pick-suffix",
+                "git.cherry-pick-empty",
+                "git.issue-links",
+                "git.log-branch-click",
+            ],
+        )],
+    ),
     (
         "directories",
         &[(

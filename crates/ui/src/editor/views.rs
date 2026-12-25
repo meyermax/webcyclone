@@ -299,8 +299,9 @@ fn scene_marks(s: &mut State, dark: bool) {
     }
 }
 
-/// The content of the tab of a view: what the view draws, or why there is nothing.
-pub(super) fn content(s: &State, tab: &ViewTab) -> El {
+/// The content of the tab of a view: what the view draws, or why there is nothing. The window of the system is `height`
+/// high, its menu does not go below it.
+pub(super) fn content(s: &State, tab: &ViewTab, height: f32) -> El {
     // The fonts of the window measure the line of the code while the view is built.
     let mut look = s.look.clone();
     look.code_line = s.code_font.style().line_px();
@@ -332,7 +333,7 @@ pub(super) fn content(s: &State, tab: &ViewTab) -> El {
     };
     let key = content_key(tab.id);
     let mut content = col();
-    for menu in tool_windows::menus_of_a_view(s, &key) {
+    for menu in tool_windows::menus_of_a_view(s, &key, height) {
         content = content.portal(MENUS, menu);
     }
     content
