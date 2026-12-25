@@ -47,8 +47,8 @@ pub struct Here {
     pub(crate) kind: WindowKind,
     /// The project waits for the person to look at it.
     pub(crate) waits: Option<Waiting>,
-    /// The question whether the project is trusted, while it is asked.
-    pub(crate) trust: Option<trust::Question>,
+    /// The question whether the project is trusted, and what the person trusts.
+    pub(crate) trust: trust::State,
     /// What a window without a project put together works with.
     follow: Option<Following>,
     /// The tabs that are being opened again; the set keeps the project as it was left until they are.
@@ -79,7 +79,7 @@ impl Default for Here {
             key: String::new(),
             kind: WindowKind::Project,
             waits: None,
-            trust: None,
+            trust: trust::State::default(),
             follow: None,
             restoring: None,
             more_tabs: None,

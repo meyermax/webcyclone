@@ -36,6 +36,7 @@ use crate::{
         words,
     },
     seen::DOCUMENT,
+    settings_window::pages::Page,
     window::State,
 };
 
@@ -51,8 +52,8 @@ pub const CONFIGURE: &str = "editor.configure-sticky-lines";
 pub const LIMIT_STANDARD: i64 = 5;
 /// More would leave no room for the text.
 const LIMIT_MOST: i64 = 20;
-/// What the settings window looks for.
-const IN_THE_SETTINGS: &str = "sticky";
+/// The page of the settings window with its settings.
+const IN_THE_SETTINGS: Page = Page::Own("sticky-lines");
 /// How much of the color of the text lies over the ground of a sticky line.
 const SHARE: f32 = 0.05;
 /// How far a line has to be held before it is seen, in points: at its own place it is the text that is seen.

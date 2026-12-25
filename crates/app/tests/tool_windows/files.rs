@@ -214,6 +214,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Find Usages",
         "Find in Files…",
+        "Replace in Files…",
         "—",
         "Rename File…",
         "Move…",

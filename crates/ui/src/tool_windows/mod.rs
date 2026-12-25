@@ -14,6 +14,7 @@ mod host;
 mod load;
 mod menu;
 mod native;
+mod occurrences;
 mod panel;
 pub mod sample;
 mod service;
@@ -57,6 +58,7 @@ pub use view::{
 
 use crate::{
     bell::{Bell, Inbox, forward},
+    editor::language::windows::FIND_WINDOW,
     key_contexts,
     plugin::{
         COLLAPSE_ALL, EXPAND_SELECTED, EXPAND_SELECTED_STOPPED, NEXT_TOOL_WINDOW_TAB,
@@ -479,6 +481,18 @@ pub(crate) fn expand_all(s: &mut State, window: &str) {
 /// The commands of the plugin `ui` of the tool windows (`ui.expand-selected`, `ui.collapse-all`, `ui.show-cut`, the
 /// tabs of the content).
 pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Done {
+    if [NEXT_TOOL_WINDOW_TAB, PREVIOUS_TOOL_WINDOW_TAB].contains(&command)
+        && s.shell.places.last() == Some(FIND_WINDOW)
+    {
+        // The core draws the tabs of the tool window Find itself (N6).
+        let by = if command == NEXT_TOOL_WINDOW_TAB {
+            1
+        } else {
+            -1
+        };
+        crate::find_window::step_tab(s, by, tx);
+        return Done::Did(Ok(()));
+    }
     let tool_windows = &mut s.tool_windows;
     let Some(requester) = tool_windows.requester.clone() else {
         return Done::NotMine(args);
@@ -565,8 +579,14 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     if let Some(kind) = panel.selected_kind() {
         keys.set(key_contexts::PROJECT_ELEMENT, kind.as_str());
     }
-    if let Some(tab) = panel.shown_tab() {
-        keys.set(key_contexts::TOOL_WINDOW_TAB, tab);
+    // The core draws the tabs of the tool window Find itself (N6).
+    match crate::find_window::front_tab(s).filter(|_| window.id == FIND_WINDOW) {
+        Some(tab) => keys.set(key_contexts::TOOL_WINDOW_TAB, tab),
+        None => {
+            if let Some(tab) = panel.shown_tab() {
+                keys.set(key_contexts::TOOL_WINDOW_TAB, tab);
+            }
+        }
     }
     if id == crate::editor::language::windows::FIND_WINDOW
         && crate::editor::refactor::preview::is_shown(s)

@@ -889,7 +889,7 @@ fn rs12_ui12_the_words_in_sight_have_the_colors_of_main() {
             tx.scroll_to_instant(view::scroll_key(id), 0., at as f32 * line);
         });
         settle(&mut rt, 6);
-        let theme = super::code::syntax_theme(&rt.state.look);
+        let theme = super::code::syntax_theme(&rt.state.look, "typescript");
         let found = colors_of(&mut rt, &format!("const LINE_{at}:"));
         let color = |word: &str| {
             let part = found.iter().find(|(part, _)| part == word);

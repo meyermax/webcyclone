@@ -25,17 +25,22 @@ use super::{
     ask::{Question, Say},
     windows::{Shared, Usages, open_arguments},
 };
-use crate::editor::{
-    plugin::OPEN_FILE,
-    refactor::rename,
-    source::{
-        generate::{self, create::Create},
-        go_to_test,
+use crate::{
+    editor::{
+        plugin::OPEN_FILE,
+        refactor::rename,
+        source::{
+            generate::{self, create::Create},
+            go_to_test,
+        },
     },
+    find_window,
 };
 
 /// Quick Definition (N4).
 pub(in crate::editor) mod definition;
+/// Go to Related Symbol (N54).
+pub(in crate::editor) mod related;
 /// Go to Super Method (E15).
 pub(in crate::editor) mod super_method;
 
@@ -173,7 +178,7 @@ impl Tools {
 }
 
 /// What a tool says at the caret.
-pub(in crate::editor) fn say(editor: &mut Editor, text: String) {
+pub(crate) fn say(editor: &mut Editor, text: String) {
     editor.language.tools.note = Some(text);
 }
 
@@ -243,7 +248,7 @@ where
     editor.language.tools.asking = Some(question);
 }
 
-type Places = Request<Option<Answer<Vec<Location>>>>;
+pub(in crate::editor) type Places = Request<Option<Answer<Vec<Location>>>>;
 
 // The places of a name (NAV-3).
 
@@ -354,7 +359,7 @@ fn declarations(calls: &Calls, asked: &Asked, target: Target) -> Option<Places> 
 
 /// The usages without the places of the declarations of the name. The server would leave out with the declaration the
 /// lines of `import` too, so the places are left out here. Without an answer all stay.
-async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
+pub(crate) async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Places>) {
     let Some(declared) = declared else {
         return;
     };
@@ -457,19 +462,21 @@ pub(in crate::editor) fn find_usages(editor: &mut Editor) {
             Ok(request) => answered(&services, request, &title, &say).await,
             Err(error) => Err(error),
         };
+        let at = find_window::caret(&asked.record.path, asked.position);
         let name = asked.name;
         match found {
             Ok(mut locations) => {
                 without_declarations(&mut locations, declared).await;
-                match locations.is_empty() {
+                match name.is_empty() && locations.is_empty() {
                     true => Found::Note {
                         version: None,
                         text: nothing_found(Target::Usages, &title, &name),
                     },
+                    // Without usages the name may still be in the texts (`crate::find_window::options`).
                     false => Found::Usages(Usages {
                         name,
+                        at: Some(at),
                         locations,
-                        outdated: false,
                     }),
                 }
             }

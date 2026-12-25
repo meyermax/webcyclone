@@ -281,7 +281,8 @@ fn places(document: &Document, at: usize, group: Group) -> Vec<TreeNode> {
 
 impl Shared {
     fn pending(&self) -> std::sync::MutexGuard<'_, Option<Pending>> {
-        self.preview.lock().unwrap_or_else(PoisonError::into_inner)
+        let refactoring = self.find.refactoring.lock();
+        refactoring.unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Shows a refactoring in the window Find in place of what it has.
@@ -301,6 +302,8 @@ impl Shared {
         let pending = self.pending().take();
         if pending.is_some() {
             let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
+            // The searches are there again.
+            self.find.select();
         }
         pending
     }
@@ -333,7 +336,7 @@ impl Shared {
     }
 
     /// The place of a line of the preview.
-    pub(in crate::editor) fn preview_place(&self, node: &str) -> Option<Location> {
+    pub(crate) fn preview_place(&self, node: &str) -> Option<Location> {
         self.pending().as_ref()?.location(Node::read(node)?)
     }
 }

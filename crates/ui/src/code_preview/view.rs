@@ -3,20 +3,27 @@
 
 use std::ops::Range;
 
-use rune::{El, GrowthSpec, KeyEvent, ScrollPos, TextHighlight, TextStyle, Tx, col, el, row, text};
-use rune_kit::{CodeEditor, Kit};
+use rune::{
+    El, GrowthSpec, Key, KeyEvent, Mods, ScrollPos, TextHighlight, TextStyle, Tx, col, el, row,
+    text,
+};
+use rune_kit::CodeEditor;
 use rust_i18n::t;
 use webcyclone_core::api::themes::ColorRole;
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{File, Jump, Preview, Shown};
 use crate::{
+    color_schemes,
     editor::{code, view::PAD_Y, words},
     icons,
     look::{ICON_GAP, ICON_SIZE},
     scroll_bars,
     window::State,
 };
+
+/// The key context of the code: a list around it leaves the keys of a text to it.
+pub const CONTEXT: &str = "code-preview";
 
 /// The row with the name of the file.
 const TITLE_HEIGHT: f32 = 30.;
@@ -40,6 +47,8 @@ pub fn view(s: &State, preview: &Preview) -> El {
     let look = &s.look;
     let frame = col()
         .key(preview.key)
+        // The keys of the list around it are not for its text.
+        .key_context(CONTEXT)
         .role("group")
         .label(t!("code_preview.title").into_owned())
         .w_full()
@@ -58,22 +67,27 @@ pub fn view(s: &State, preview: &Preview) -> El {
         Shown::Reading => frame.child(says(t!("code_preview.reading").into_owned())),
         Shown::Failed(why) => frame.child(says(why.clone())),
         Shown::File(file) => frame
-            .child(title(&preview.title_key(), &file.path, look))
+            .child(title(preview, file, look))
             .child(code_of(s, preview, file)),
     }
 }
 
-/// The icon and the name of the file, and its directory after them.
-fn title(key: &str, path: &str, look: &Look) -> El {
-    let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let says = match directory.is_empty() {
+/// The icon and the name of the file, and its directory after them; at the right, that nothing can be typed in it.
+fn title(preview: &Preview, file: &File, look: &Look) -> El {
+    let (directory, name) = file.path.rsplit_once('/').unwrap_or(("", &file.path));
+    let mut says = match directory.is_empty() {
         true => name.to_owned(),
         false => format!("{name} {directory}"),
     };
+    let is_locked = file.is_locked && preview.editing.is_some();
+    let locked = is_locked.then(|| t!("code_preview.locked").into_owned());
+    if let Some(locked) = &locked {
+        says = format!("{says}, {locked}");
+    }
     let icon = icons::file_picture(name).element(look.dark, ICON_SIZE, None);
     let word = |of: &str| text(of).font(TEXT).truncate();
     row()
-        .key(key.to_owned())
+        .key(preview.title_key())
         .role("heading")
         .label(says)
         .w_full()
@@ -85,17 +99,22 @@ fn title(key: &str, path: &str, look: &Look) -> El {
         .child(icon.a11y_hidden())
         .child(word(name).color(look.text()).a11y_hidden())
         .child(word(directory).color(look.muted()).shrink().a11y_hidden())
+        .children(locked.map(|locked| {
+            let locked = word(&locked).color(look.muted()).a11y_hidden();
+            row().grow(1.).justify_end().child(locked)
+        }))
 }
 
 fn code_of(s: &State, preview: &Preview, file: &File) -> El {
-    let look = &s.look;
+    // The code has the ground of its color scheme, as in the editor.
+    let look = &*color_schemes::on_code(&s.look);
     let count = file.lines.count();
     let style = s.code_font.style_of(count);
     let line = style.line_px();
     let digit = rune::text::advance("0", style);
     let digits = (count.max(1).ilog10() as usize + 1).max(DIGITS);
     let margin = (digits as f32 * digit).ceil() + 2. * PAD_X;
-    let (of_the_line, muted, at) = (look.text(), look.muted(), file.line);
+    let (of_the_line, muted, at) = (look.text(), color_schemes::line_number(look), file.line);
     let numbers = col()
         .key(format!("{}-numbers", preview.key))
         .w(margin)
@@ -149,10 +168,10 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
     let marks = file.marks.iter();
     highlights
         .extend(marks.map(|mark| TextHighlight::new(mark.clone(), ground).pad(0.).radius(2.)));
-    let mine = preview.mine;
+    let (mine, is_editable) = (preview.mine, preview.is_editable());
     let editor = CodeEditor::new(&file.edit)
         .language_opt(code::lexer_of(file.language).map(str::to_owned))
-        .syntax_theme(code::syntax_theme(look))
+        .syntax_theme(code::syntax_theme(look, file.language))
         .style(style)
         .plain()
         .line_numbers(false)
@@ -161,19 +180,20 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
         .padding(PAD_X, PAD_Y)
         .key(preview.text_key())
         .label(file.path.clone())
-        .read_only(true)
+        .read_only(!preview.is_editable())
         .caret_color(look.color(ColorRole::Caret))
         .selection_color(look.color(ColorRole::Selection))
         .on_edit_opt(move |s: &mut State| match &mut mine(s)?.shown {
             Shown::File(file) => Some(&mut file.edit),
             _ => None,
         })
-        // The keymap before the field, which would take Escape and Enter.
-        .on_key(|s: &mut State, event: &KeyEvent, tx: &mut Tx| {
-            crate::palettes::on_key(s, event, tx)
+        .on_change(move |s: &mut State, _: &mut Tx| super::editing::typed(s, mine))
+        // The keymap before the field, which would take Escape and Enter; the keys that edit are the field's.
+        .on_key(move |s: &mut State, event: &KeyEvent, tx: &mut Tx| {
+            !(is_editable && edits(event)) && crate::palettes::on_key(s, event, tx)
         })
         .text_highlights(highlights)
-        .build(&Kit::neutral(look.dark))
+        .build(&code::kit(look, file.language))
         .grow(1.)
         .min_w(0.);
     let (sight, bell) = (preview.sight.clone(), s.bell.clone());
@@ -203,6 +223,11 @@ fn code_of(s: &State, preview: &Preview, file: &File) -> El {
                 .child(editor),
         );
     scroll_bars::both(viewport, 0., look)
+}
+
+/// Whether a key without Cmd, Ctrl and Alt changes a text or moves the caret in it.
+fn edits(event: &KeyEvent) -> bool {
+    matches!(event.mods, Mods::NONE | Mods::SHIFT) && event.key != Key::Escape
 }
 
 /// The step a scroll is at: the words in sight are colored anew when it changes.

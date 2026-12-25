@@ -3,11 +3,14 @@
 //! query stay until there are new ones, so that the list does not blink on every key; a new query and a closed window
 //! cancel the search. The window keeps it, and the tool window Find takes it over with Open in Find Window.
 
-use std::{cmp::Reverse, collections::BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeSet, VecDeque},
+};
 
 use async_channel::{Receiver, Sender};
 use webcyclone_core::{
-    SearchRun, SearchUpdate,
+    SearchResults, SearchRun, SearchUpdate,
     api::{
         BoxFuture,
         errors::ApiError,
@@ -16,8 +19,13 @@ use webcyclone_core::{
     },
 };
 
+use super::{
+    rewrite::Files,
+    within::{Filter, Plan, Within, module_of},
+};
 use crate::{
     bell::{Bell, Inbox, forward},
+    code_preview::Shift,
     palettes::search::KEEP,
     project::Project,
 };
@@ -27,7 +35,24 @@ use crate::{
 pub struct Asked {
     pub query: String,
     pub options: SearchOptions,
+    /// What the sources do not know of (N35).
+    pub within: Within,
 }
+
+impl Asked {
+    /// What the options say, anywhere in the text.
+    pub fn of(query: String, options: SearchOptions) -> Self {
+        let within = Within::default();
+        Self {
+            query,
+            options,
+            within,
+        }
+    }
+}
+
+/// So many lines a source is asked for when some of them do not count: it does not know which.
+const MANY: u32 = 100_000;
 
 /// What a search found so far.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -77,9 +102,19 @@ pub struct Live {
     run: Option<Run>,
 }
 
+/// What the search says.
+enum Said {
+    Lines(Vec<SearchResult>),
+    /// Why a source did not find everything.
+    Failed(ApiError),
+    /// There may be more: not everything was looked at.
+    Cut,
+    Ended,
+}
+
 /// A search that goes on. Dropping it cancels the search.
 struct Run {
-    updates: Inbox<Option<SearchUpdate>>,
+    updates: Inbox<Said>,
     /// Closes the channel that the task of the search listens to.
     _kept: Sender<()>,
 }
@@ -109,37 +144,64 @@ impl Live {
         self.asked_at.map(|asked_at| asked_at + KEEP)
     }
 
-    /// Looks for something else, `limit` lines of each source at most; the search before is cancelled.
-    pub fn start(&mut self, asked: Asked, limit: u32, project: &Project, bell: &Bell) {
-        let mut coming = Found::default();
-        self.run = None;
-        let search = &project.services.search;
-        match search.start(SearchKind::Text, &asked.query, limit, &asked.options) {
-            Ok(run) => {
-                let (kept, dropped) = async_channel::bounded(1);
-                let running = Running {
-                    run,
-                    has_ended: false,
-                    dropped,
-                };
-                self.run = Some(Run {
-                    updates: forward(&*project.runtime, bell, running, next),
-                    _kept: kept,
-                });
-            }
-            Err(error) => {
-                coming.error = Some(error);
-                coming.has_ended = true;
-            }
-        }
+    /// Looks for something else, `limit` lines of each source at most, as the plan says; the search before is cancelled.
+    pub fn start(
+        &mut self,
+        asked: Asked,
+        mut plan: Plan,
+        limit: u32,
+        project: &Project,
+        bell: &Bell,
+    ) {
+        let (kept, dropped) = async_channel::bounded(1);
+        let files = Files::of(project);
+        let running = Running {
+            search: project.services.search.clone(),
+            query: asked.query.clone(),
+            limit: limit as usize,
+            filter: plan.filter(files.clone()),
+            questions: plan.questions,
+            module_of: plan.module_of.map(|file| (files, file)),
+            run: None,
+            looked_at: 0,
+            found: 0,
+            is_cut: false,
+            has_ended: false,
+            dropped,
+        };
+        // The search before is dropped with its lines that are on the way.
+        self.run = Some(Run {
+            updates: forward(&*project.runtime, bell, running, next),
+            _kept: kept,
+        });
         self.asked = Some(asked);
         self.limit = limit;
         self.asked_at = None;
-        let is_over = coming.has_ended;
-        self.coming = Some(coming);
-        // Nothing to wait for, or nothing to keep.
-        if is_over || self.shown.lines.is_empty() {
+        self.coming = Some(Found::default());
+        // Nothing to keep.
+        if self.shown.lines.is_empty() {
             self.turn();
+        }
+    }
+
+    /// The line of a place was replaced (N11): it goes out of the list, and the ones after it in its file move with the
+    /// text, which has `added` lines more.
+    pub fn remove(&mut self, place: &Location, added: i64) {
+        let lines = &mut self.shown.lines;
+        lines.retain(|line| place_of(line) != Some(place));
+        self.follow(&Shift {
+            path: place.path.clone(),
+            line: place.range.start.line,
+            added,
+        });
+    }
+
+    /// The lines of a file moved: the places after them too.
+    pub fn follow(&mut self, shift: &Shift) {
+        for line in &mut self.shown.lines {
+            if let SearchTarget::Location(place) = &mut line.target {
+                shift.moves(place);
+            }
         }
     }
 
@@ -194,21 +256,19 @@ impl Live {
 }
 
 impl Found {
-    fn add(&mut self, update: Option<SearchUpdate>, limit: usize) {
-        match update {
-            Some(SearchUpdate::Results { results, .. }) => {
-                let results = results.into_iter().filter(|line| place_of(line).is_some());
-                self.lines.extend(results);
+    fn add(&mut self, said: Said, limit: usize) {
+        match said {
+            Said::Lines(lines) => {
+                self.lines.extend(lines);
                 // Stable: of equal ranks the earlier one stays first.
                 self.lines.sort_by_key(|line| Reverse(line.rank));
                 self.is_cut |= self.lines.len() >= limit;
             }
-            Some(SearchUpdate::Ended { result, .. }) => {
-                if let Err(error) = result {
-                    self.error.get_or_insert(error);
-                }
+            Said::Failed(error) => {
+                self.error.get_or_insert(error);
             }
-            None => self.has_ended = true,
+            Said::Cut => self.is_cut = true,
+            Said::Ended => self.has_ended = true,
         }
     }
 }
@@ -225,26 +285,109 @@ pub fn is_private(project: &Project) -> bool {
 
 /// A search as the task that forwards it has it.
 struct Running {
-    run: SearchRun,
+    search: SearchResults,
+    query: String,
+    limit: usize,
+    /// The ones that are not asked yet.
+    questions: VecDeque<SearchOptions>,
+    /// They are about the package of this file.
+    module_of: Option<(Files, String)>,
+    filter: Option<Filter>,
+    /// The answer to the question before the ones that wait.
+    run: Option<SearchRun>,
+    /// How many lines of this answer came, and how many of all of them count.
+    looked_at: usize,
+    found: usize,
+    /// A source stopped before its end, whatever counts of what it gave.
+    is_cut: bool,
     has_ended: bool,
     /// Closed when nobody waits for the search any more.
     dropped: Receiver<()>,
 }
 
-/// The next update of a run, and `None` once at its end. The task ends as soon as the search is dropped, and the calls
-/// of the sources with it: a source that finds nothing would search through a whole project first.
-fn next(running: &mut Running) -> BoxFuture<'_, Option<Option<SearchUpdate>>> {
-    Box::pin(async move {
-        if running.has_ended {
+impl Running {
+    /// How many lines a source is asked for.
+    fn at_most(&self) -> u32 {
+        let limit = u32::try_from(self.limit).unwrap_or(u32::MAX);
+        match &self.filter {
+            Some(_) => limit.max(MANY),
+            None => limit,
+        }
+    }
+
+    /// What comes next; `None` after the end.
+    async fn next(&mut self) -> Option<Said> {
+        while !self.has_ended {
+            let Some(run) = &mut self.run else {
+                match self.ask_next() {
+                    Some(Ok(run)) => self.run = Some(run),
+                    Some(Err(error)) => return Some(Said::Failed(error)),
+                    None if std::mem::take(&mut self.is_cut) => return Some(Said::Cut),
+                    None => {
+                        self.has_ended = true;
+                        return Some(Said::Ended);
+                    }
+                }
+                continue;
+            };
+            match run.next().await {
+                None => self.run = None,
+                Some(SearchUpdate::Ended { result, .. }) => {
+                    if let Err(error) = result {
+                        return Some(Said::Failed(error));
+                    }
+                }
+                Some(SearchUpdate::Results { mut results, .. }) => {
+                    self.looked_at += results.len();
+                    results.retain(|line| place_of(line).is_some());
+                    let is_full = self.looked_at >= self.at_most() as usize;
+                    if let Some(filter) = &mut self.filter {
+                        self.is_cut |= is_full;
+                        results = filter.admitted(results).await;
+                        // The sources would go on: they do not know how many lines count.
+                        if self.found + results.len() >= self.limit {
+                            self.run = None;
+                            self.questions.clear();
+                        }
+                    }
+                    self.found += results.len();
+                    if !results.is_empty() {
+                        return Some(Said::Lines(results));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Asks the next question; `None` without one, or when there are enough lines.
+    fn ask_next(&mut self) -> Option<Result<SearchRun, ApiError>> {
+        if let Some((files, file)) = self.module_of.take()
+            && let Some(directory) = module_of(&files, &file)
+        {
+            for question in &mut self.questions {
+                question.directory = Some(directory.clone());
+            }
+        }
+        if self.found >= self.limit {
             return None;
         }
-        let (run, dropped) = (&mut running.run, &running.dropped);
+        let options = self.questions.pop_front()?;
+        self.looked_at = 0;
+        let (search, limit) = (&self.search, self.at_most());
+        Some(search.start(SearchKind::Text, &self.query, limit, &options))
+    }
+}
+
+/// What a search says next, and `None` once after its end. The task ends as soon as the search is dropped, and the calls
+/// of the sources with it: a source that finds nothing would search through a whole project first.
+fn next(running: &mut Running) -> BoxFuture<'_, Option<Said>> {
+    Box::pin(async move {
+        let dropped = running.dropped.clone();
         let gone = async {
             let _ = dropped.recv().await;
             None
         };
-        let update = futures_lite::future::or(gone, async { Some(run.next().await) }).await?;
-        running.has_ended = update.is_none();
-        Some(update)
+        futures_lite::future::or(gone, running.next()).await
     })
 }

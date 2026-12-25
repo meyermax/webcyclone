@@ -1,0 +1,242 @@
+//! The short names of the settings of the program (UI-117), as the reference has them. A setting without one is named by
+//! its description, which is all the contract of the plugins has.
+
+use std::borrow::Cow;
+
+use rust_i18n::t;
+
+/// The short name of a setting.
+pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
+    Some(match key {
+        "ui.theme" => t!("settings_names.ui_theme"),
+        "ui.zoom" => t!("settings_names.ui_zoom"),
+        "ui.presentation-zoom" => t!("settings_names.ui_presentation_zoom"),
+        "ui.presentation-assistant" => t!("settings_names.ui_presentation_assistant"),
+        "ui.status-bar" => t!("settings_names.ui_status_bar"),
+        "ui.hidden-status-widgets" => t!("settings_names.ui_hidden_status_widgets"),
+        "ui.double-tap-interval" => t!("settings_names.ui_double_tap_interval"),
+        "ui.recent-files-first" => t!("settings_names.ui_recent_files_first"),
+        "ui.search-everywhere-preview" => t!("settings_names.ui_search_everywhere_preview"),
+        "ui.text-in-search-everywhere" => t!("settings_names.ui_text_in_search_everywhere"),
+        "ui.git-in-search-everywhere" => t!("settings_names.ui_git_in_search_everywhere"),
+        "todo.patterns" => t!("settings_names.todo_patterns"),
+        "todo.continued-lines" => t!("settings_names.todo_continued_lines"),
+        "todo.filters" => t!("settings_names.todo_filters"),
+        "app.control-api" => t!("settings_names.app_control_api"),
+        "app.reopen-projects" => t!("settings_names.app_reopen_projects"),
+        "plugins.port-threshold" => t!("settings_names.plugins_port_threshold"),
+        "agent.claude-path" => t!("settings_names.agent_claude_path"),
+        "agent.claude-arguments" => t!("settings_names.agent_claude_arguments"),
+        "git.path" => t!("settings_names.git_path"),
+        "lsp.typescript-server" => t!("settings_names.lsp_typescript_server"),
+        "lsp.typescript-server-python" => t!("settings_names.lsp_typescript_server_python"),
+        "lsp.node" => t!("settings_names.lsp_node"),
+        "lsp.import-paths" => t!("settings_names.lsp_import_paths"),
+        "lsp.import-endings" => t!("settings_names.lsp_import_endings"),
+        "lsp.import-types" => t!("settings_names.lsp_import_types"),
+        "lsp.import-not-from" => t!("settings_names.lsp_import_not_from"),
+        "lsp.import-order" => t!("settings_names.lsp_import_order"),
+        "lsp.import-type-order" => t!("settings_names.lsp_import_type_order"),
+        "terminal.shell-path" => t!("settings_names.terminal_shell_path"),
+        "terminal.shell-arguments" => t!("settings_names.terminal_shell_arguments"),
+        "terminal.font-family" => t!("settings_names.terminal_font_family"),
+        "terminal.font-size" => t!("settings_names.terminal_font_size"),
+        "terminal.option-as-meta" => t!("settings_names.terminal_option_as_meta"),
+        "terminal.programs-write-the-clipboard" => {
+            t!("settings_names.terminal_programs_write_the_clipboard")
+        }
+        "editor.autosave" => t!("settings_names.editor_autosave"),
+        "editor.color-scheme" => t!("settings_names.editor_color_scheme"),
+        "editor.font-family" => t!("settings_names.editor_font_family"),
+        "editor.font-size" => t!("settings_names.editor_font_size"),
+        "editor.line-spacing" => t!("settings_names.editor_line_spacing"),
+        "editor.ligatures" => t!("settings_names.editor_ligatures"),
+        "editor.wheel-changes-font-size" => t!("settings_names.editor_wheel_changes_font_size"),
+        "editor.copy-line-without-selection" => {
+            t!("settings_names.editor_copy_line_without_selection")
+        }
+        "editor.select-copied-line" => t!("settings_names.editor_select_copied_line"),
+        "editor.paste-copied-line" => t!("settings_names.editor_paste_copied_line"),
+        "editor.kept-copies" => t!("settings_names.editor_kept_copies"),
+        "editor.soft-wrap" => t!("settings_names.editor_soft_wrap"),
+        "editor.soft-wrap-files" => t!("settings_names.editor_soft_wrap_files"),
+        "editor.soft-wrap-longer-than" => t!("settings_names.editor_soft_wrap_longer_than"),
+        "editor.line-numbers" => t!("settings_names.editor_line_numbers"),
+        "editor.method-separators" => t!("settings_names.editor_method_separators"),
+        "editor.indent-guides" => t!("settings_names.editor_indent_guides"),
+        "editor.show-visual-guides" => t!("settings_names.editor_show_visual_guides"),
+        "editor.code-lens" => t!("settings_names.editor_code_lens"),
+        "editor.show-whitespaces" => t!("settings_names.editor_show_whitespaces"),
+        "editor.whitespaces-leading" => t!("settings_names.editor_whitespaces_leading"),
+        "editor.whitespaces-inner" => t!("settings_names.editor_whitespaces_inner"),
+        "editor.whitespaces-trailing" => t!("settings_names.editor_whitespaces_trailing"),
+        "editor.whitespaces-selected" => t!("settings_names.editor_whitespaces_selected"),
+        "editor.import-hints" => t!("settings_names.editor_import_hints"),
+        "editor.unambiguous-imports-on-the-fly" => {
+            t!("settings_names.editor_unambiguous_imports_on_the_fly")
+        }
+        "editor.imports-on-paste" => t!("settings_names.editor_imports_on_paste"),
+        "editor.breadcrumbs" => t!("settings_names.editor_breadcrumbs"),
+        "editor.breadcrumbs-except" => t!("settings_names.editor_breadcrumbs_except"),
+        "editor.complete-while-typing" => t!("settings_names.editor_complete_while_typing"),
+        "editor.completion-sort-by-name" => t!("settings_names.editor_completion_sort_by_name"),
+        "editor.complete-by-characters" => t!("settings_names.editor_complete_by_characters"),
+        "editor.completion-documentation" => t!("settings_names.editor_completion_documentation"),
+        "editor.completion-method-bodies" => t!("settings_names.editor_completion_method_bodies"),
+        "editor.parameter-info-while-typing" => {
+            t!("settings_names.editor_parameter_info_while_typing")
+        }
+        "editor.parameter-info-delay" => t!("settings_names.editor_parameter_info_delay"),
+        "editor.parameter-info-full" => t!("settings_names.editor_parameter_info_full"),
+        "editor.folding-arrows" => t!("settings_names.editor_folding_arrows"),
+        "editor.folding-bottom-arrows" => t!("settings_names.editor_folding_bottom_arrows"),
+        "editor.fold-file-header" => t!("settings_names.editor_fold_file_header"),
+        "editor.fold-imports" => t!("settings_names.editor_fold_imports"),
+        "editor.fold-documentation" => t!("settings_names.editor_fold_documentation"),
+        "editor.fold-method-bodies" => t!("settings_names.editor_fold_method_bodies"),
+        "editor.fold-custom-regions" => t!("settings_names.editor_fold_custom_regions"),
+        "editor.tabs-layout" => t!("settings_names.editor_tabs_layout"),
+        "editor.tabs-pinned-row" => t!("settings_names.editor_tabs_pinned_row"),
+        "editor.tabs-icons" => t!("settings_names.editor_tabs_icons"),
+        "editor.tabs-extensions" => t!("settings_names.editor_tabs_extensions"),
+        "editor.tabs-mark-modified" => t!("settings_names.editor_tabs_mark_modified"),
+        "editor.tabs-close-button" => t!("settings_names.editor_tabs_close_button"),
+        "editor.tabs-sort-alphabetically" => t!("settings_names.editor_tabs_sort_alphabetically"),
+        "editor.tabs-open-at-the-end" => t!("settings_names.editor_tabs_open_at_the_end"),
+        "editor.tabs-preview" => t!("settings_names.editor_tabs_preview"),
+        "editor.splits-go-to-open-tab" => t!("settings_names.editor_splits_go_to_open_tab"),
+        "editor.splits-even" => t!("settings_names.editor_splits_even"),
+        "editor.tabs-double-click-hides-tool-windows" => {
+            t!("settings_names.editor_tabs_double_click_hides_tool_windows")
+        }
+        "editor.tabs-limit" => t!("settings_names.editor_tabs_limit"),
+        "editor.tabs-after-closing" => t!("settings_names.editor_tabs_after_closing"),
+        "editor.inheritance-marks" => t!("settings_names.editor_inheritance_marks"),
+        "editor.gutter-implemented" => t!("settings_names.editor_gutter_implemented"),
+        "editor.gutter-implements" => t!("settings_names.editor_gutter_implements"),
+        "editor.gutter-overridden" => t!("settings_names.editor_gutter_overridden"),
+        "editor.gutter-overrides" => t!("settings_names.editor_gutter_overrides"),
+        "editor.postfix-completion" => t!("settings_names.editor_postfix_completion"),
+        "editor.postfix-key" => t!("settings_names.editor_postfix_key"),
+        "editor.pair-brackets" => t!("settings_names.editor_pair_brackets"),
+        "editor.pair-quotes" => t!("settings_names.editor_pair_quotes"),
+        "editor.surround-selection" => t!("settings_names.editor_surround_selection"),
+        "editor.tab-leaves-brackets" => t!("settings_names.editor_tab_leaves_brackets"),
+        "editor.camel-humps" => t!("settings_names.editor_camel_humps"),
+        "editor.align-on-typing" => t!("settings_names.editor_align_on_typing"),
+        "editor.reformat-on-paste" => t!("settings_names.editor_reformat_on_paste"),
+        "editor.comment-continues" => t!("settings_names.editor_comment_continues"),
+        "editor.comment-moves-caret" => t!("settings_names.editor_comment_moves_caret"),
+        "editor.paste-continues-comment" => t!("settings_names.editor_paste_continues_comment"),
+        "editor.string-becomes-template" => t!("settings_names.editor_string_becomes_template"),
+        "editor.dollar-surrounds-selection" => {
+            t!("settings_names.editor_dollar_surrounds_selection")
+        }
+        "editor.paste-escapes-in-strings" => t!("settings_names.editor_paste_escapes_in_strings"),
+        "editor.paste-html-as-jsx" => t!("settings_names.editor_paste_html_as_jsx"),
+        "editor.sticky-lines" => t!("settings_names.editor_sticky_lines"),
+        "editor.sticky-lines-limit" => t!("settings_names.editor_sticky_lines_limit"),
+        "editor.sticky-lines-except" => t!("settings_names.editor_sticky_lines_except"),
+        "editor.highlight-current-scope" => t!("settings_names.editor_highlight_current_scope"),
+        "editor.highlight-usages" => t!("settings_names.editor_highlight_usages"),
+        "editor.highlight-selected-text" => t!("settings_names.editor_highlight_selected_text"),
+        "editor.documentation-on-mouse-move" => {
+            t!("settings_names.editor_documentation_on_mouse_move")
+        }
+        "editor.documentation-delay" => t!("settings_names.editor_documentation_delay"),
+        "editor.documentation-toolbar" => t!("settings_names.editor_documentation_toolbar"),
+        "editor.documentation-font-size" => t!("settings_names.editor_documentation_font_size"),
+        "editor.next-problem" => t!("settings_names.editor_next_problem"),
+        "editor.compact-problems-widget" => t!("settings_names.editor_compact_problems_widget"),
+        "editor.indent-size" => t!("settings_names.editor_indent_size"),
+        "editor.generate-override-keyword" => {
+            t!("settings_names.editor_generate_override_keyword")
+        }
+        "editor.override-calls-parent" => t!("settings_names.editor_override_calls_parent"),
+        "editor.indent-with-tabs" => t!("settings_names.editor_indent_with_tabs"),
+        "editor.detect-indents" => t!("settings_names.editor_detect_indents"),
+        "editor.editorconfig" => t!("settings_names.editor_editorconfig"),
+        "editor.hard-wrap-at" => t!("settings_names.editor_hard_wrap_at"),
+        "editor.visual-guides" => t!("settings_names.editor_visual_guides"),
+        "editor.file-types" => t!("settings_names.editor_file_types"),
+        "editor.inlay-hints" => t!("settings_names.editor_inlay_hints"),
+        "editor.inlay-hints-parameters" => t!("settings_names.editor_inlay_hints_parameters"),
+        "editor.inlay-hints-types" => t!("settings_names.editor_inlay_hints_types"),
+        "editor.inlay-hints-except" => t!("settings_names.editor_inlay_hints_except"),
+        "editor.code-vision" => t!("settings_names.editor_code_vision"),
+        "editor.code-vision-usages" => t!("settings_names.editor_code_vision_usages"),
+        "editor.code-vision-implementations" => {
+            t!("settings_names.editor_code_vision_implementations")
+        }
+        "editor.format-on-save" => t!("settings_names.editor_format_on_save"),
+        "editor.format-on-save-scope" => t!("settings_names.editor_format_on_save_scope"),
+        "editor.format-on-save-files" => t!("settings_names.editor_format_on_save_files"),
+        "editor.optimize-imports-on-save" => t!("settings_names.editor_optimize_imports_on_save"),
+        "editor.strip-trailing-spaces" => t!("settings_names.editor_strip_trailing_spaces"),
+        "editor.remove-trailing-blank-lines" => {
+            t!("settings_names.editor_remove_trailing_blank_lines")
+        }
+        "editor.keep-spaces-at-caret" => t!("settings_names.editor_keep_spaces_at_caret"),
+        "editor.final-newline" => t!("settings_names.editor_final_newline"),
+        "navigation.structure-sort-by-visibility" => {
+            t!("settings_names.navigation_structure_sort_by_visibility")
+        }
+        "navigation.structure-sort-alphabetically" => {
+            t!("settings_names.navigation_structure_sort_alphabetically")
+        }
+        "navigation.structure-fields" => t!("settings_names.navigation_structure_fields"),
+        "navigation.structure-autoscroll-to-source" => {
+            t!("settings_names.navigation_structure_autoscroll_to_source")
+        }
+        "navigation.structure-autoscroll-from-source" => {
+            t!("settings_names.navigation_structure_autoscroll_from_source")
+        }
+        "navigation.file-structure-sort-alphabetically" => {
+            t!("settings_names.navigation_file_structure_sort_alphabetically")
+        }
+        "navigation.file-structure-narrow-down" => {
+            t!("settings_names.navigation_file_structure_narrow_down")
+        }
+        _ => return None,
+    })
+}
+
+/// The settings whose name says all their description does: it is not shown under the name.
+const CLEAR: &[&str] = &[
+    "lsp.import-types",
+    "editor.autosave",
+    "editor.copy-line-without-selection",
+    "editor.tabs-layout",
+    "editor.tabs-pinned-row",
+    "editor.tabs-icons",
+    "editor.tabs-extensions",
+    "editor.tabs-close-button",
+    "editor.tabs-sort-alphabetically",
+    "editor.tabs-open-at-the-end",
+    "editor.tabs-after-closing",
+    "editor.pair-brackets",
+    "editor.pair-quotes",
+    "editor.surround-selection",
+    "editor.tab-leaves-brackets",
+    "editor.align-on-typing",
+    "editor.comment-moves-caret",
+    "editor.paste-continues-comment",
+    "editor.string-becomes-template",
+    "editor.dollar-surrounds-selection",
+    "editor.paste-html-as-jsx",
+    "editor.sticky-lines-limit",
+    "editor.documentation-on-mouse-move",
+    "editor.documentation-font-size",
+    "editor.code-vision-usages",
+    "editor.code-vision-implementations",
+    "editor.optimize-imports-on-save",
+    "editor.remove-trailing-blank-lines",
+    "editor.final-newline",
+    "navigation.structure-sort-alphabetically",
+    "navigation.structure-fields",
+    "navigation.file-structure-sort-alphabetically",
+];
+
+pub fn is_clear(key: &str) -> bool {
+    CLEAR.contains(&key)
+}

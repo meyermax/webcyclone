@@ -50,6 +50,7 @@ const OWN: &[(&str, &str)] = &[
     (PIN, include_str!("../assets/icons/pin.svg")),
     (EYE, include_str!("../assets/icons/eye.svg")),
     (CLOCK, include_str!("../assets/icons/clock.svg")),
+    (FUNNEL, include_str!("../assets/icons/funnel.svg")),
     (BOOKMARK, include_str!("../assets/icons/bookmark.svg")),
 ];
 
@@ -75,6 +76,8 @@ const PIN: &str = "webcyclone/icons/pin.svg";
 const EYE: &str = "webcyclone/icons/eye.svg";
 // What was looked for before (docs/decisions/0182).
 const CLOCK: &str = "webcyclone/icons/clock.svg";
+// What of a text a search looks at (docs/decisions/0182).
+const FUNNEL: &str = "webcyclone/icons/funnel.svg";
 // A line that the person marked (docs/decisions/0185).
 const BOOKMARK: &str = "webcyclone/icons/bookmark.svg";
 
@@ -697,6 +700,11 @@ pub fn eye() -> Picture {
 /// The clock of a field that remembers its texts (N10).
 pub fn clock() -> Picture {
     Picture::mask(CLOCK, Tone::Plain)
+}
+
+/// The funnel of what a search lets through (N35).
+pub fn funnel() -> Picture {
+    Picture::mask(FUNNEL, Tone::Plain)
 }
 
 /// The bookmark in the place of the number of its line (N39).

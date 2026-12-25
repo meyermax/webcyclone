@@ -16,7 +16,13 @@ use webcyclone_core::{
 };
 use webcyclone_view_api::Look;
 
-use super::{folding::folds::Fold, place::cells, rows::Rows, settings::is_on, stripe};
+use super::{
+    folding::{Folding, folds::Fold},
+    place::cells,
+    rows::Rows,
+    settings::is_on,
+    stripe,
+};
 use crate::{
     editor::{
         Tab,
@@ -26,6 +32,7 @@ use crate::{
         view::{PAD_X, PAD_Y},
     },
     fonts::CodeFont,
+    settings_window::pages::Page,
     window::State,
 };
 
@@ -42,8 +49,8 @@ pub const CONFIGURE: &str = "editor.configure-soft-wrap";
 pub const MASKS_STANDARD: &[&str] = &["*.md", "*.txt", "*.rst", "*.adoc"];
 pub const LONGER_THAN_STANDARD: i64 = 100_000;
 
-/// What the settings window looks for.
-const IN_THE_SETTINGS: &str = "soft-wrap";
+/// The page of the settings window with its settings.
+const IN_THE_SETTINGS: Page = Page::Own("general");
 /// In a window that has no room for the text the lines are as wide as this.
 const LEAST: f32 = 80.;
 /// After a row that goes on below, on the line of the caret.
@@ -146,8 +153,10 @@ pub struct Wraps {
     own: Vec<(usize, usize)>,
     /// The same of the lines a fold begins on, with what stands for it and what is behind it.
     folded: Vec<(usize, usize)>,
-    /// The folds `folded` is of.
-    of: u64,
+    /// The same of the lines with an inlay hint, which has a room in them.
+    hinted: Vec<(usize, usize)>,
+    /// The folds and the rooms the two are of; `None`: they are to be measured again.
+    of: Option<u64>,
 }
 
 impl Wraps {
@@ -160,21 +169,35 @@ impl Wraps {
         self.measure.map(|measure| measure.width + 2. * PAD_X)
     }
 
+    /// How many rows a line would have without the hints in it.
+    #[cfg(test)]
+    pub(super) fn rows_without_hints(&self, line: usize) -> usize {
+        let own = self.own.iter().find(|(own, _)| *own == line);
+        own.map_or(1, |(_, rows)| *rows)
+    }
+
+    /// The field shows something else in place of parts of the text.
+    pub(super) fn measure_again(&mut self) {
+        self.of = None;
+    }
+
     /// The rows of the lines that are seen and take more than one, for the folds as they are now.
     pub(super) fn seen(&self, folds: &[Fold]) -> Vec<(usize, usize)> {
-        if folds.is_empty() {
+        if folds.is_empty() && self.hinted.is_empty() {
             return self.own.clone();
         }
-        let after = |line: usize| folds.partition_point(|fold| fold.region.last < line);
-        let is_apart = |line: usize| {
-            let fold = folds.get(after(line));
-            fold.is_none_or(|fold| line < fold.region.first)
-        };
         let begins_a_row = |line: usize| {
-            let fold = folds.get(after(line));
+            let fold = folds.get(folds.partition_point(|fold| fold.region.last < line));
             fold.is_some_and(|fold| fold.region.first == line)
         };
-        let own = self.own.iter().filter(|(line, _)| is_apart(*line));
+        // A room makes a line longer only: one that takes more rows without it does with it.
+        let has_a_hint = |line: usize| {
+            let found = self.hinted.binary_search_by_key(&line, |(line, _)| *line);
+            found.is_ok()
+        };
+        let own = self.own.iter().filter(|(line, _)| !has_a_hint(*line));
+        let own = own.chain(&self.hinted);
+        let own = own.filter(|(line, _)| is_apart(folds, *line));
         let folded = self.folded.iter().filter(|(line, _)| begins_a_row(*line));
         let mut seen: Vec<_> = own.chain(folded).copied().collect();
         seen.sort_unstable();
@@ -246,35 +269,48 @@ fn longest<'a>(lines: impl Iterator<Item = &'a str>) -> usize {
     longest.map_or(0, |line| line.chars().count())
 }
 
-/// The folds that are seen, as one number.
-fn stamp(folds: &[Fold]) -> u64 {
+/// Whether no fold begins on a line or hides it.
+fn is_apart(folds: &[Fold], line: usize) -> bool {
+    let fold = folds.get(folds.partition_point(|fold| fold.region.last < line));
+    fold.is_none_or(|fold| line < fold.region.first)
+}
+
+/// The folds that are seen and the rooms, as one number.
+fn stamp(folding: &Folding) -> u64 {
     let mut hasher = DefaultHasher::new();
-    for fold in folds {
+    for fold in folding.folds().seen() {
         (fold.region.first, fold.region.last, &fold.region.hidden).hash(&mut hasher);
     }
+    folding.rooms().hash(&mut hasher);
     hasher.finish()
 }
 
-/// Measures the lines the folds begin on.
-fn measure_the_folds(tab: &mut Tab) {
-    let folds = tab.parts.code_view.folding.folds().seen();
-    let of = stamp(folds);
-    let folded = match tab.parts.code_view.wraps.measure {
-        None => Vec::new(),
+/// Measures the lines the folds begin on, and the ones with a hint.
+fn measure_what_is_shown(tab: &mut Tab) {
+    let folding = &tab.parts.code_view.folding;
+    let folds = folding.folds().seen();
+    let of = stamp(folding);
+    let (folded, hinted) = match tab.parts.code_view.wraps.measure {
+        None => (Vec::new(), Vec::new()),
         Some(measure) => {
+            let rows_of = |line: usize| (line, measure.starts(&tab.whole_row(line)).len());
             // One that begins where the one before it ends is in its row.
             let mut before = None;
             let firsts = folds.iter().filter_map(|fold| {
                 let is_first = before.replace(fold.region.last) != Some(fold.region.first);
                 is_first.then_some(fold.region.first)
             });
-            let rows = firsts.map(|line| (line, measure.starts(&tab.whole_row(line)).len()));
-            rows.filter(|(_, rows)| *rows > 1).collect()
+            let folded = firsts.map(rows_of).filter(|(_, rows)| *rows > 1).collect();
+            let hinted = tab.parts.code_view.hints.lines().into_iter();
+            let hinted = hinted.filter(|line| is_apart(folds, *line));
+            let hinted = hinted.map(rows_of).filter(|(_, rows)| *rows > 1).collect();
+            (folded, hinted)
         }
     };
     let wraps = &mut tab.parts.code_view.wraps;
     wraps.folded = folded;
-    wraps.of = of;
+    wraps.hinted = hinted;
+    wraps.of = Some(of);
 }
 
 /// The text is another version: the lines the edit touched are measured, the ones after it go with it.
@@ -300,7 +336,7 @@ pub(in crate::editor) fn edited(tab: &mut Tab, change: &texts::Change) {
         *line = line.saturating_add_signed(change.lines);
     }
     own.splice(start..end, measure.wrapped(lines(), first));
-    measure_the_folds(tab);
+    measure_what_is_shown(tab);
 }
 
 /// Wraps the texts in sight, or stops them, when the settings, the width of their place or the font want it; `false`: they
@@ -342,6 +378,8 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
         let style = font.style_of(tab.lines);
         let gutter = Gutter::of(Some(settings), tab, style).width();
         let width = across - gutter - stripe::WIDTH - 2. * PAD_X;
+        let centered = tab.parts.code_view.centered;
+        let width = centered.map_or(width, |centered| width.min(centered.width));
         let tab_size = tab.indentation.size.max(1) as usize;
         (width.max(LEAST), style, tab_size)
     });
@@ -349,8 +387,8 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
     let now = wraps.measure;
     let now = now.map(|now| (now.width, now.style, now.tab_size));
     let is_same = now == wanted;
-    let folds = tab.parts.code_view.folding.folds().seen();
-    if is_same && (wanted.is_none() || wraps.of == stamp(folds)) {
+    let of = stamp(&tab.parts.code_view.folding);
+    if is_same && (wanted.is_none() || wraps.of == Some(of)) {
         return None;
     }
     let top = height.top_of(tab);
@@ -361,7 +399,7 @@ fn wrap(tab: &mut Tab, settings: &SettingsStore, font: &CodeFont, height: &Heigh
         wraps.measure = measure;
         wraps.own = own.unwrap_or_default();
     }
-    measure_the_folds(tab);
+    measure_what_is_shown(tab);
     Some(sight::keep(tab, height, top))
 }
 
