@@ -183,7 +183,7 @@ impl Model {
         self.place.is_some() && self.project().is_none()
     }
 
-    /// Whether the person is among the reviewers.
+    /// Whether it is the person themself.
     pub(super) fn is_me(&self, person: u64) -> bool {
         let me = self.project().map(|project| project.account.person.id);
         me == Some(person)
@@ -295,11 +295,6 @@ impl Model {
             commits: self.commits.get().cloned().unwrap_or_default(),
             reviewers: reviewers.map(|one| one.person.clone()).collect(),
         }
-    }
-
-    pub(super) fn is_reading(&self) -> bool {
-        let places = self.placing.is_some() || self.place.is_none();
-        places || self.detail.waits.is_some() || self.files.waits.is_some()
     }
 
     // What the person does.
