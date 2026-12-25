@@ -267,6 +267,8 @@ pub struct Places {
     last: Option<String>,
     /// Where the focus is.
     focus: Focus,
+    /// The tool window the focus left when it went elsewhere: to a menu or a palette over it, or on its way to the text.
+    left_for_elsewhere: Option<String>,
 }
 
 impl Default for Places {
@@ -288,6 +290,7 @@ impl Default for Places {
             maximized: None,
             last: None,
             focus: Focus::Elsewhere,
+            left_for_elsewhere: None,
         }
     }
 }
@@ -571,11 +574,17 @@ impl Places {
     /// last one to have had it.
     pub fn focus_moved(&mut self, focus: Focus) {
         // What hides by itself does so when the person goes to something else, not for a menu or a palette over it.
-        if let Focus::ToolWindow(left) = &self.focus
-            && focus != Focus::Elsewhere
-            && focus != self.focus
+        let left = match &self.focus {
+            Focus::ToolWindow(id) => Some(id.clone()),
+            Focus::Elsewhere => self.left_for_elsewhere.take(),
+            Focus::Editors => None,
+        };
+        if focus == Focus::Elsewhere {
+            self.left_for_elsewhere = left;
+        } else if let Some(left) = left
+            && focus != Focus::ToolWindow(left.clone())
         {
-            self.left_the_focus(left.clone());
+            self.left_the_focus(left);
         }
         match &focus {
             Focus::ToolWindow(id) => self.last = Some(id.clone()),

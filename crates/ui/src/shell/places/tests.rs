@@ -646,6 +646,13 @@ fn u54_a_window_that_is_not_pinned_hides_when_the_focus_leaves() {
         assert!(places.is_shown("project"));
         places.focus_moved(Focus::Editors);
         assert!(!places.is_shown("project"), "{mode:?}: the text");
+        // The focus is nowhere for a moment between a window and the text.
+        places.show("project", false);
+        places.focus_moved(project.clone());
+        places.focus_moved(Focus::Elsewhere);
+        places.focus_moved(Focus::Elsewhere);
+        places.focus_moved(Focus::Editors);
+        assert!(!places.is_shown("project"), "{mode:?}: the text at last");
         places.show("project", false);
         places.focus_moved(project);
         places.focus_moved(Focus::ToolWindow("notes".into()));

@@ -235,15 +235,15 @@ fn over(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
         .transition(Transition::none())
 }
 
-/// How long a side is, along the line of the stripe, in `room`: what its two halves share.
-fn extent(places: &places::Places, dock: Dock, room: Room) -> f32 {
+/// How long a side is, along the line of the stripe, in `room`: what its two halves and the `gap` between them share.
+fn extent(places: &places::Places, dock: Dock, room: Room, gap: f32) -> f32 {
     let is_widescreen = places.options.is_widescreen;
     match dock {
         Dock::Bottom if is_widescreen => {
             room.width - places.taken(Dock::Left, room) - places.taken(Dock::Right, room)
         }
         Dock::Bottom => room.width,
-        Dock::Left | Dock::Right if places.is_in_a_row(dock) => places.drawn_size(dock, room),
+        Dock::Left | Dock::Right if places.is_in_a_row(dock) => places.drawn_size(dock, room) - gap,
         Dock::Left | Dock::Right if is_widescreen => room.height,
         Dock::Left | Dock::Right => room.height - places.taken(Dock::Bottom, room),
     }
@@ -316,7 +316,8 @@ fn side(s: &State, cx: &mut Cx<State>, dock: Dock, room: Room) -> El {
         cards = cards.child(match second {
             None => card.grow(1.),
             Some(_) => {
-                let both = (extent(places, dock, room) - s.look.measures().gap).max(0.);
+                let gap = s.look.measures().gap;
+                let both = (extent(places, dock, room, gap) - gap).max(0.);
                 let own = both * places.share(dock);
                 if is_in_a_row {
                     card.w(own)
@@ -441,7 +442,7 @@ fn drag_line(s: &mut State, dock: Dock, drag: &mut Drag, tx: &mut Tx) {
     let room = s.shell.room.get();
     let gap = s.look.measures().gap;
     let places = &mut s.shell.places;
-    let both = (extent(places, dock, room) - gap).max(1.);
+    let both = (extent(places, dock, room, gap) - gap).max(1.);
     let travel = match places.is_in_a_row(dock) {
         true => drag.dx,
         false => drag.dy,

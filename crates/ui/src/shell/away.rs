@@ -145,6 +145,13 @@ fn name(mode: ViewMode) -> String {
 }
 
 impl Away {
+    /// The window of the project has the focus on what was asked for, so it does not go back to where it was.
+    fn has_a_new_focus(&mut self) {
+        if self.front.is_some() {
+            self.left = Some(None);
+        }
+    }
+
     /// The tool window whose window has this key.
     fn of(&self, key: Option<&str>) -> Option<&str> {
         let mut open = self.open.iter();
@@ -173,6 +180,9 @@ pub(crate) fn focus(s: &mut State, id: &str, key: String, tx: &mut Tx) {
     let there = s.shell.places.is_away(id).then(|| id.to_owned());
     if here(s, tx) == there {
         tx.focus(key, false);
+        if there.is_none() {
+            s.shell.away.has_a_new_focus();
+        }
     } else {
         s.shell.away.asked = Some((there.clone(), key));
     }
@@ -227,6 +237,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     }
     changed |= is_wanted;
     let away = &mut s.shell.away;
+    if is_wanted {
+        away.has_a_new_focus();
+    }
     if away.front.is_some() {
         if !is_wanted && away.left.is_none() {
             away.left = Some(tx.focused().map(str::to_owned));
@@ -236,6 +249,9 @@ pub(crate) fn poll(s: &mut State, tx: &mut Tx) -> bool {
         {
             tx.focus_window(main.clone());
         }
+    } else if tx.focused().is_some() {
+        // It has the focus on something again, though the system did not say that it came to the front.
+        away.left = None;
     }
     follow_the_places(s, tx) || changed
 }
