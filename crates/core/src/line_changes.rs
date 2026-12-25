@@ -164,7 +164,8 @@ pub fn group_at(groups: &[Group], line: usize) -> Option<usize> {
 
 /// The text of a base as the editor reads a document of the same encoding: `None` when it is not a text,
 /// such as a binary file, or when it is bigger than [`LARGEST`]. A file in UTF-16 keeps its byte order mark
-/// in the working tree; without one, the bytes are read in the order of the document.
+/// in the working tree; without one, the bytes are read in the order of the document. The base may be from before the
+/// file was converted to UTF-16: a text in UTF-8 is read as one.
 pub fn decode_base(bytes: &[u8], encoding: Encoding) -> Option<String> {
     if bytes.len() > LARGEST {
         return None;
@@ -178,8 +179,10 @@ pub fn decode_base(bytes: &[u8], encoding: Encoding) -> Option<String> {
         .iter()
         .any(|other| bytes.starts_with(other))
         || bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
-    let file = match has_mark || mark.is_empty() {
-        true => text_file::decode(bytes),
+    let as_it_is = text_file::decode(bytes);
+    let file = match has_mark || mark.is_empty() || as_it_is.is_ok() {
+        true => as_it_is,
+        // UTF-16 has zero bytes in every line break and space, and a text in UTF-8 has none.
         false => text_file::decode(&[mark, bytes].concat()),
     };
     file.ok().map(|file| file.text)
@@ -388,6 +391,11 @@ mod tests {
         let utf16: Vec<u8> = "я\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(
             decode_base(&utf16, Encoding::Utf16Le).as_deref(),
+            Some("я\n")
+        );
+        // The file was converted since.
+        assert_eq!(
+            decode_base("я\n".as_bytes(), Encoding::Utf16Le).as_deref(),
             Some("я\n")
         );
         assert_eq!(decode_base(&[0, 1, 2], Encoding::Utf8), None);

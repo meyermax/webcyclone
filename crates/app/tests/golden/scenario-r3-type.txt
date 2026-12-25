@@ -720,6 +720,9 @@
           "key": "body"
         },
         {
+          "actions": [
+            "context-menu"
+          ],
           "role": "group",
           "children": [
             {
@@ -750,8 +753,11 @@
                   "name": "TypeScript: no language server"
                 },
                 {
-                  "role": "group",
-                  "description": "The encoding of the file",
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "button",
+                  "description": "The encoding of the file: press to change it",
                   "key": "status-encoding",
                   "name": "UTF-8"
                 },

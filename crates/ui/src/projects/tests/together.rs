@@ -27,14 +27,14 @@ use crate::{
 const PROCESS: &str = "programs.server";
 
 /// A plugin that may run a program.
-fn with_a_process(registry: &Registry, _host: &Host) -> Vec<ApiError> {
+pub(super) fn with_a_process(registry: &Registry, _host: &Host) -> Vec<ApiError> {
     let process = core_testing::process(PROCESS).into();
     let programs = core_testing::plugin("programs", vec![process]);
     let registered = registry.register(programs, TrustLevel::BuiltIn);
     registered.err().into_iter().collect()
 }
 
-fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
+pub(super) fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
     ProcessCommand {
         program: program.into(),
         arguments: arguments.iter().map(|&argument| argument.into()).collect(),
@@ -46,7 +46,7 @@ fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
 }
 
 /// Makes a program of the project itself, which runs only in a trusted project (SEC-2); its path in the project.
-fn program_of(root: &Path) -> String {
+pub(super) fn program_of(root: &Path) -> String {
     use std::os::unix::fs::PermissionsExt as _;
 
     let file = root.join("tools/server");
@@ -62,7 +62,7 @@ fn program_of(root: &Path) -> String {
 }
 
 /// Starts the program of the plugin in the project; the error says why it does not run.
-fn start(desk: &mut Desk, root: &Path, command: ProcessCommand) -> Result<(), ApiError> {
+pub(super) fn start(desk: &mut Desk, root: &Path, command: ProcessCommand) -> Result<(), ApiError> {
     let project = desk.project(root).rt.state.project.as_ref().unwrap();
     let starting = project.processes.start(PROCESS.into(), command);
     futures_lite::future::block_on(starting).map(drop)

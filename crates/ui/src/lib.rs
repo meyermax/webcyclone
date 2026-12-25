@@ -9,6 +9,7 @@
 
 pub mod bell;
 pub mod code_preview;
+pub mod color_schemes;
 pub mod commands;
 mod dialog;
 pub mod editor;
@@ -28,6 +29,7 @@ pub mod program;
 pub mod project;
 pub mod projects;
 pub mod runtime;
+pub mod schemes;
 pub mod scroll_bars;
 pub mod seen;
 pub mod settings_window;
@@ -38,6 +40,7 @@ pub mod switcher;
 pub mod terminal;
 pub mod theme;
 pub mod tool_windows;
+pub mod view_modes;
 pub mod window;
 
 #[cfg(any(test, feature = "testing"))]

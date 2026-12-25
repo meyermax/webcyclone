@@ -156,6 +156,17 @@ pub(in crate::editor) struct Tests {
     create: Option<String>,
 }
 
+impl Tests {
+    /// Files to choose from, none to make: of Go to Related Symbol (N54).
+    pub(in crate::editor) fn of(title: String, files: Vec<String>) -> Self {
+        Self {
+            title,
+            files,
+            create: None,
+        }
+    }
+}
+
 /// A row of the list.
 pub(in crate::editor) enum Row {
     Open(String),
