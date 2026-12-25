@@ -309,6 +309,15 @@ fn u3_a_maximized_window_fills_the_room() {
     let mut rt = opened(&project);
     let editors = rect(&rt, frame::EDITORS_KEY);
     let (left, right) = (rect(&rt, stripes::LEFT_KEY), rect(&rt, stripes::RIGHT_KEY));
+    // The springs come to rest within a part of a point.
+    let is_back = |rt: &Runtime<State>, dock: Dock, before: [f32; 4]| {
+        let card = rect(rt, frame::place_key(dock));
+        let mut sides = card.into_iter().zip(before);
+        assert!(
+            sides.all(|(now, was)| near(now, was)),
+            "{card:?}, {before:?}"
+        );
+    };
     for (window, dock) in [("t.left", Dock::Left), ("t.right", Dock::Right)] {
         let before = rect(&rt, frame::place_key(dock));
         click(&mut rt, &title_key(window));
@@ -332,13 +341,7 @@ fn u3_a_maximized_window_fills_the_room() {
         assert_eq!(rt.state.shell.places.maximized(), Some(window));
         key(&mut rt, rune::Key::Escape);
         settle(&mut rt, 40);
-        let card = rect(&rt, frame::place_key(dock));
-        assert!(
-            card.into_iter()
-                .zip(before)
-                .all(|(now, was)| near(now, was)),
-            "{card:?}, {before:?}"
-        );
+        is_back(&rt, dock, before);
         assert_eq!(rt.state.shell.shown, ["t.left", "t.right"]);
     }
     rt.update(|s, _| super::super::run_command(s, &plugin::toggle("t.bottom")));
@@ -353,6 +356,6 @@ fn u3_a_maximized_window_fills_the_room() {
     assert!(near(card[0], side[0]) && near(card[1], side[1]), "{card:?}");
     assert!(near(card[1] + card[3], bottom[1] + bottom[3]), "{card:?}");
     command(&mut rt, MAXIMIZE);
-    assert_eq!(rect(&rt, frame::place_key(Dock::Bottom)), bottom);
+    is_back(&rt, Dock::Bottom, bottom);
     assert!(rt.state.shell.places.has_focus("t.bottom"));
 }
