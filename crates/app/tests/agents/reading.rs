@@ -740,7 +740,10 @@ fn ag5_ag2_reading_works_in_safe_mode() {
 /// selection and the focus, the active editor, the windows, the plugins, the notifications.
 #[test]
 fn ag2_ar4_reading_changes_nothing_a_person_sees() {
-    let (profile, running) = start();
+    let profile = Profile::new();
+    // The bulb comes when the providers answered, whenever that is: the editor asks them by itself.
+    std::fs::write(profile.settings(), "[editor]\nintention-bulb = false\n").unwrap();
+    let running = profile.start();
     let api = api(&profile, &running);
     running.open_file(OTHER_FILE);
     running.open_file(FILE);
@@ -753,11 +756,10 @@ fn ag2_ar4_reading_changes_nothing_a_person_sees() {
         None,
         vec![diagnostic(0, Severity::Error, "e")],
     );
-    // The problem, the marks of the lines and the bulb of the fixes come a moment later.
+    // The problem and the marks of the lines come a moment later.
     running.until("what the providers say is shown", |running| {
         let shown = running.state();
-        let parts = ["Errors: 1", "line-mark-1-0", "intention-bulb"];
-        parts.map(|part| shown.contains(part)) == [true; 3]
+        ["Errors: 1", "line-mark-1-0"].map(|part| shown.contains(part)) == [true; 2]
     });
     let before = running.state();
     let plugins_before = running.app.plugins.statuses();
