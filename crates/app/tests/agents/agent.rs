@@ -984,7 +984,7 @@ fn ag12_ag18_without_claude_code_the_person_sees_where_the_task_is() {
 const CODE: &str = "let a;\nlet sum = 1;\nlet c;\n";
 
 /// Claude Code runs in a tab, played, and the person is at `src/sum.ts`.
-fn at_the_code(profile: &Profile) -> Running {
+fn at_the_code(profile: &Rc<Profile>) -> Running {
     let project = profile.project();
     std::fs::create_dir_all(project.join("src")).unwrap();
     std::fs::write(project.join("src/sum.ts"), CODE).unwrap();
