@@ -45,7 +45,7 @@ pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
 
 /// The actions of the plugin that write to the repository, to the files of the project or to the network: one
 /// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
-pub const WRITES: [&str; 42] = [
+pub const WRITES: [&str; 55] = [
     commit::COMMIT,
     commit::COMMIT_AND_PUSH,
     actions::PUSH,
@@ -90,6 +90,20 @@ pub const WRITES: [&str; 42] = [
     commit::UNSHELVE,
     commit::UNSHELVE_AND_DROP,
     commit::DROP_SHELVED,
+    // The page of a merge request (G28, docs/decisions/0200).
+    review::CHECKOUT,
+    review::SHOW_IN_LOG,
+    review::RESOLVE,
+    review::APPROVE,
+    review::TAKE_APPROVAL_BACK,
+    review::MERGE,
+    review::REBASE,
+    review::CLOSE,
+    review::REOPEN,
+    review::POST,
+    review::REVIEW_MYSELF,
+    review::TOGGLE_REVIEWER,
+    review::ASK_AGAIN,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -109,6 +123,10 @@ const IN_THE_LOG: &str =
     "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
 /// The window Merge Requests (G27).
 const IN_THE_REVIEWS: &str = "tool-window == git.merge-requests && !editor && !view";
+/// The page of a merge request, and its files (G28).
+const ON_THE_PAGE_OF_A_REVIEW: &str = "view == git.review && !editor && !tool-window";
+const IN_THE_FILES_OF_A_REVIEW: &str =
+    "view == git.review && git-review-files && !editor && !tool-window";
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
@@ -393,6 +411,21 @@ pub(crate) const KEYS: [Keys; 34] = [
         &["cmd-r"],
         &["ctrl-f5"],
         Some(IN_THE_REVIEWS),
+    ),
+    // The page of a merge request (G28): Space marks a file as the boxes of the window Commit do.
+    keys(
+        review::TOGGLE_VIEWED,
+        "Tree.tsx: Space",
+        &["space"],
+        &["space"],
+        Some(IN_THE_FILES_OF_A_REVIEW),
+    ),
+    keys(
+        review::REFRESH,
+        "Refresh",
+        &["cmd-r"],
+        &["ctrl-f5"],
+        Some(ON_THE_PAGE_OF_A_REVIEW),
     ),
 ];
 

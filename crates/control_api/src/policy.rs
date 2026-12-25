@@ -173,6 +173,7 @@ const TYPE: &str = "opens a field where a person types";
 const SENDS: &str = "sends commits to the server, where other people see them";
 const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const FILTER_THE_REVIEWS: &str = "git.reviews-filter with `by`, which is state, author, assignee, reviewer or label, and `value`";
+const OTHERS_SEE: &str = "changes a merge request on the server, where other people see it";
 const ACCOUNTS: &str = "changes the accounts of the person on the servers with merge requests";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
@@ -943,6 +944,29 @@ pub const CLOSED: &[Closed] = &[
     asks("git.reviews-choose-label", CHOOSE, FILTER_THE_REVIEWS),
     asks("git.review-browse", BROWSER, GIVE_THE_ADDRESS),
     clipboard("git.review-copy-url"),
+    // The page of a merge request (G28): what other people see is done by the person only.
+    asks("git.review-approve", OTHERS_SEE, ASK),
+    asks("git.review-take-approval-back", OTHERS_SEE, ASK),
+    asks("git.review-merge", OTHERS_SEE, ASK),
+    asks("git.review-rebase", OTHERS_SEE, ASK),
+    asks("git.review-close", OTHERS_SEE, ASK),
+    asks("git.review-reopen", OTHERS_SEE, ASK),
+    asks("git.review-post", OTHERS_SEE, ASK),
+    asks("git.review-toggle-reviewer", OTHERS_SEE, ASK),
+    asks("git.review-myself", OTHERS_SEE, ASK),
+    asks("git.review-ask-again", OTHERS_SEE, ASK),
+    asks("git.review-request", CHOOSE, ASK),
+    asks(
+        "git.review-choose-commit",
+        CHOOSE,
+        "git.review-show-commit with `commit`, the id of the commit",
+    ),
+    asks("git.review-open-pipeline", BROWSER, ASK),
+    asks(
+        "git.review-toggle-viewed",
+        "says what the person has read",
+        ASK,
+    ),
     asks("git.review-accounts", CHOOSE, ASK),
     asks("git.review-use-account", ACCOUNTS, ASK),
     asks("git.review-log-in", TYPE, ASK),

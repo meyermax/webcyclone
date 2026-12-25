@@ -9,7 +9,9 @@
 //!   its address, `git.review-checkout` fetches its branch and checks it out, `git.review-show-in-log` shows it in the log.
 //! - On the page only: `git.review-approve` and `git.review-take-approval-back`, `git.review-merge`, `git.review-rebase`,
 //!   `git.review-close`, `git.review-reopen`, `git.review-post`; `git.review-open-pipeline`, `git.review-toggle-viewed`;
-//!   `git.review-choose-commit` lists the commits, a row runs `git.review-show-commit`.
+//!   `git.review-choose-commit` lists the commits, a row runs `git.review-show-commit`; `git.review-request` lists the
+//!   people, a row runs `git.review-toggle-reviewer`; `git.review-myself`, `git.review-ask-again`,
+//!   `git.review-resolve-conflicts`.
 //! - `git.review-accounts` lists the accounts of the person (GT-181): a row runs `git.review-use-account`, which makes one
 //!   the first for its server; `git.review-log-in` shows the fields of a login over the list, `git.review-make-token` opens
 //!   the page of the server where a token is made, `git.review-log-out` forgets the account and its token.
@@ -69,6 +71,18 @@ pub const CHOOSE_COMMIT: &str = "git.review-choose-commit";
 /// What a row of the commits runs; without a `commit` all the files are shown.
 pub const SHOW_COMMIT: &str = "git.review-show-commit";
 const COMMITS: &str = "git.review-commits";
+/// Lists the people of the project; a row makes one a reviewer, or none any more.
+pub const REQUEST: &str = "git.review-request";
+pub const TOGGLE_REVIEWER: &str = "git.review-toggle-reviewer";
+const REVIEWERS: &str = "git.review-reviewers";
+/// What the conditions of the keys of the files of the page ask for.
+pub const FILES_KEY: &str = "git-review-files";
+/// The person becomes a reviewer themself.
+pub const REVIEW_MYSELF: &str = "git.review-myself";
+/// Asks a reviewer who said something to look again.
+pub const ASK_AGAIN: &str = "git.review-ask-again";
+/// Checks the branch out and merges the target into it: the conflicts are resolved in the window of the conflicts.
+pub const RESOLVE: &str = "git.review-resolve-conflicts";
 pub const LOG_IN: &str = "git.review-log-in";
 pub const LOG_OUT: &str = "git.review-log-out";
 pub const MAKE_TOKEN: &str = "git.review-make-token";
@@ -86,6 +100,8 @@ const LOGIN: &str = "login";
 /// The parameters of [`OPEN`] and of [`SHOW_COMMIT`].
 const NUMBER: &str = "number";
 pub const COMMIT: &str = "commit";
+/// The id of a person on the server.
+pub const PERSON: &str = "person";
 
 /// What the commands of the window ask for, the ones of the page, and the ones of both.
 const IN_THE_WINDOW: &str = "tool-window == git.merge-requests";
@@ -93,7 +109,7 @@ const ON_THE_PAGE: &str = "view == git.review";
 const IN_EITHER: &str = "tool-window == git.merge-requests || view == git.review";
 
 /// What a view does on the main thread, or first says which merge request it is about.
-const OF_THE_VIEW: [&str; 18] = [
+const OF_THE_VIEW: [&str; 23] = [
     FOCUS_SEARCH,
     REFRESH,
     BROWSE,
@@ -112,6 +128,11 @@ const OF_THE_VIEW: [&str; 18] = [
     TOGGLE_VIEWED,
     CHOOSE_COMMIT,
     SHOW_COMMIT,
+    REQUEST,
+    TOGGLE_REVIEWER,
+    REVIEW_MYSELF,
+    ASK_AGAIN,
+    RESOLVE,
 ];
 
 /// What the list is filtered by with a list of its own.
@@ -299,6 +320,22 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             placeholder_key: None,
         }
         .into(),
+        command(REQUEST, "commands.review-request", on_the_page),
+        with_one(
+            TOGGLE_REVIEWER,
+            "commands.review-toggle-reviewer",
+            on_the_page,
+            PERSON,
+        ),
+        PickList {
+            id: REVIEWERS.into(),
+            title_key: "review.reviewers".into(),
+            placeholder_key: None,
+        }
+        .into(),
+        command(REVIEW_MYSELF, "commands.review-myself", on_the_page),
+        with_one(ASK_AGAIN, "commands.review-ask-again", on_the_page, PERSON),
+        command(RESOLVE, "commands.review-resolve-conflicts", on_the_page),
         command(ACCOUNTS, "commands.review-accounts", there),
         command(LOG_IN, "commands.review-log-in", there),
         command(LOG_OUT, "commands.review-log-out", there),
@@ -427,6 +464,10 @@ impl Git {
                 let lists = &self.host.pick_lists;
                 return lists.show(COMMITS.into(), None, PickAnchor::Center);
             }
+            REQUEST => {
+                let lists = &self.host.pick_lists;
+                return lists.show(REVIEWERS.into(), None, PickAnchor::Center);
+            }
             OPEN_PIPELINE => {
                 return match self.reviews.take_the_page() {
                     Some(address) => self.host.system.open_url(address).await,
@@ -448,6 +489,7 @@ impl Git {
             COPY_ADDRESS => self.host.clipboard.write_text(review.address).await,
             CHECKOUT => self.enqueue(branch(Then::Checkout)),
             SHOW_IN_LOG => self.enqueue(branch(Then::ShowInLog)),
+            RESOLVE => self.enqueue(branch(Then::MergeTarget)),
             _ => Ok(()),
         }
     }
@@ -477,7 +519,7 @@ impl Git {
             },
         };
         let all = item(Shown::Message(Message::new("review.all-commits")), None, "");
-        let commits = self.reviews.offered_commits().into_iter();
+        let commits = self.reviews.offered().commits.into_iter();
         let commits = commits.map(|commit| {
             let short: String = commit.id.chars().take(8).collect();
             let detail = format!("{}  {short}", commit.author);
@@ -486,11 +528,50 @@ impl Git {
         std::iter::once(all).chain(commits).collect()
     }
 
+    /// The people of the project; the ones who are reviewers are first and say so.
+    async fn reviewer_items(&self) -> Vec<PickItem> {
+        let now = self.reviews.offered().reviewers;
+        let item = |label: Shown, detail: Option<String>, command: &str, person: Option<u64>| {
+            let person = person.map(|id| Argument::new(PERSON, id.to_string()));
+            PickItem {
+                label,
+                detail,
+                icon: None,
+                group_key: None,
+                pinned: false,
+                command: CommandTarget {
+                    command: command.into(),
+                    arguments: person.into_iter().collect(),
+                },
+            }
+        };
+        let of = |person: &Person, is_there: bool| {
+            let detail = match is_there {
+                true => format!("✓ {}", person.login),
+                false => person.login.clone(),
+            };
+            let label = Shown::Data(person.shown().to_owned());
+            item(label, Some(detail), TOGGLE_REVIEWER, Some(person.id))
+        };
+        let mut rows: Vec<PickItem> = now.iter().map(|person| of(person, true)).collect();
+        match self.people_of_the_project().await {
+            Ok(people) => {
+                let others = people.iter();
+                let others = others.filter(|one| now.iter().all(|known| known.id != one.id));
+                rows.extend(others.map(|person| of(person, false)));
+            }
+            // Why the server did not say it, in the place of the rows; a press asks again.
+            Err(trouble) => rows.push(item(Shown::Message(said(&trouble)), None, REQUEST, None)),
+        }
+        rows
+    }
+
     /// The rows of a list of a filter; `None`: it is not one of them.
     pub(crate) async fn review_items(&self, list: &str) -> Option<Result<Vec<PickItem>, ApiError>> {
         match list {
             ACCOUNTS_LIST => return Some(Ok(self.account_items())),
             COMMITS => return Some(Ok(self.commit_items())),
+            REVIEWERS => return Some(Ok(self.reviewer_items().await)),
             _ => {}
         }
         let by = By::ALL.into_iter().find(|by| by.list() == list)?;

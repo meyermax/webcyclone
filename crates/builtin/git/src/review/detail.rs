@@ -60,6 +60,24 @@ pub struct Approvals {
     pub may: bool,
 }
 
+/// What a reviewer said.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing yet.
+    #[default]
+    Waits,
+    /// Left comments only.
+    Commented,
+    AsksForChanges,
+    Approved,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reviewer {
+    pub person: Person,
+    pub verdict: Verdict,
+}
+
 /// The commits that the difference of a review is between.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Revisions {
@@ -82,6 +100,8 @@ pub struct Detail {
     pub obstacles: Vec<Obstacle>,
     /// `None`: the server does not say.
     pub approvals: Option<Approvals>,
+    /// Who was asked to review it.
+    pub reviewers: Vec<Reviewer>,
     /// The person may merge it, and the server does so now.
     pub can_merge: bool,
     /// What the author asked for.
@@ -190,6 +210,10 @@ pub enum Act {
     Post {
         title: String,
     },
+    /// All the reviewers from now on, by their ids.
+    Reviewers(Vec<u64>),
+    /// A reviewer who said something is asked to look again: the id.
+    AskAgain(u64),
 }
 
 /// How a review is merged.

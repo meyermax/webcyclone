@@ -21,7 +21,7 @@ pub mod model;
 mod seen;
 pub mod server;
 mod source;
-mod viewed;
+pub(crate) mod viewed;
 
 use std::{
     future::poll_fn,
@@ -33,7 +33,7 @@ use webcyclone_plugin_api::{BoxFuture, hosting::Kind, texts::Message};
 
 use accounts::Account;
 use detail::{Act, Detail, Entry, ReviewCommit, ReviewFile, Revisions};
-use model::{Filter, Mine, Page, Review, Stage, Time};
+use model::{Filter, Mine, Page, Person, Review, Stage, Time};
 use server::Trouble;
 
 use crate::diff::{DiffKey, Revision};
@@ -85,11 +85,8 @@ pub trait ReviewSource: Send + Sync {
 
     // One review, by its number (G28).
 
-    fn detail(
-        &self,
-        project: &Project,
-        number: u64,
-    ) -> BoxFuture<'static, Result<Detail, Trouble>>;
+    fn detail(&self, project: &Project, number: u64)
+    -> BoxFuture<'static, Result<Detail, Trouble>>;
 
     /// Its files, or the ones of one of its commits.
     fn files(
@@ -184,10 +181,18 @@ struct Inner {
     /// The files that the last differences were opened from, by the two commits of each.
     files: Vec<(Between, Vec<DiffKey>)>,
     selected: Option<Selected>,
-    /// The page in the browser that a view wants to open, and the commits that it lets the person choose from.
+    /// The page in the browser that a view wants to open, and what its lists have.
     link: Option<String>,
-    commits: Vec<ReviewCommit>,
+    offered: Offered,
     wakers: Vec<Waker>,
+}
+
+/// What the lists of the page in front let the person choose from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offered {
+    pub commits: Vec<ReviewCommit>,
+    /// Who is asked to review it already.
+    pub reviewers: Vec<Person>,
 }
 
 /// Two commits that a difference of a review is between.
@@ -206,6 +211,7 @@ pub struct Selected {
     pub address: String,
     pub stage: Stage,
     pub source: String,
+    pub target: String,
     pub is_of_a_fork: bool,
 }
 
@@ -218,6 +224,7 @@ impl Selected {
             address: review.address.clone(),
             stage: review.stage,
             source: review.source.clone(),
+            target: review.target.clone(),
             is_of_a_fork: review.is_of_a_fork,
         }
     }
@@ -344,13 +351,13 @@ impl ReviewState {
         self.lock().link.take()
     }
 
-    /// The view says which commits the person chooses from.
-    pub fn offer_the_commits(&self, commits: Vec<ReviewCommit>) {
-        self.lock().commits = commits;
+    /// The view says what the person chooses from.
+    pub fn offer(&self, offered: Offered) {
+        self.lock().offered = offered;
     }
 
-    pub(crate) fn offered_commits(&self) -> Vec<ReviewCommit> {
-        self.lock().commits.clone()
+    pub(crate) fn offered(&self) -> Offered {
+        self.lock().offered.clone()
     }
 
     pub fn seen(&self) -> u64 {

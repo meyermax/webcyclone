@@ -20,13 +20,18 @@ use crate::{
     log::Zone,
     review::{
         ReviewSource,
-        commands::{BROWSE, COPY_ADDRESS, FOCUS_SEARCH, WINDOW},
+        commands::{
+            BROWSE, CHECKOUT, COPY_ADDRESS, FOCUS_SEARCH, OPEN, REFRESH, SHOW_IN_LOG, WINDOW,
+        },
     },
 };
 
 mod draw;
+#[cfg(test)]
+mod fake;
 mod login;
 mod model;
+pub mod page;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +40,7 @@ pub use draw::{
 };
 pub use login::{BACK, LOG_IN, MAKE_A_TOKEN, REFUSAL, SERVER, TOKEN};
 use model::{Model, Screen};
+pub use page::{ReviewPage, add_review_with};
 
 /// The factory of the window: for the plugin and for the tests, which give a source of their own.
 pub fn add_reviews_with(views: &mut NativeViews, source: Arc<dyn ReviewSource>) {

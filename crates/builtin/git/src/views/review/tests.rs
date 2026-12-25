@@ -1,12 +1,8 @@
 //! The window Merge Requests with a source of the test instead of a server (G27): the login, the list and its filters.
 
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::Ordering;
 
 use rune::{Key, Runtime};
-use webcyclone_plugin_api::BoxFuture;
 
 use super::{
     super::testing::{
@@ -14,125 +10,15 @@ use super::{
         is_off, is_selected, label, press, right_click, rows_of, run, settle, stage_of, told,
         words_of,
     },
+    fake::{ADDRESS, Asked, Fake, logged_in, logged_out, review},
     *,
 };
-use crate::{
-    log::LogState,
-    review::{
-        Place, Project, ReviewState,
-        accounts::Account,
-        commands::{ACCOUNTS, By, CLEAR, MAKE_TOKEN, of_mine},
-        model::{Filter, Label, Mine, Page, Person, Review, Stage},
-        server::Trouble,
-    },
+use crate::review::{
+    Place,
+    commands::{ACCOUNTS, By, CLEAR, MAKE_TOKEN, of_mine},
+    model::{Filter, Label, Mine, Page, Review, Stage},
+    server::Trouble,
 };
-
-const ADDRESS: &str = "http://localhost:8080";
-
-fn person(login: &str, name: &str) -> Person {
-    Person {
-        id: 7,
-        login: login.into(),
-        name: name.into(),
-    }
-}
-
-fn logged_in() -> Place {
-    Place::LoggedIn(Project {
-        account: Account {
-            kind: Kind::GitLab,
-            address: ADDRESS.into(),
-            person: person("ivanova", "Анна Иванова"),
-        },
-        path: "shop/site".into(),
-    })
-}
-
-fn logged_out() -> Place {
-    Place::LoggedOut {
-        kind: Kind::GitLab,
-        address: ADDRESS.into(),
-    }
-}
-
-fn review(number: u64, title: &str) -> Review {
-    Review {
-        number,
-        title: title.into(),
-        author: person("petrov", "Пётр Петров"),
-        source: format!("feature-{number}"),
-        target: "main".into(),
-        updated: 1_700_000_000,
-        address: format!("{ADDRESS}/shop/site/-/merge_requests/{number}"),
-        ..Review::default()
-    }
-}
-
-type Asked = (Filter, u32);
-
-struct Fake {
-    place: Mutex<Result<Place, String>>,
-    /// What the server answers a login.
-    login: Mutex<Result<(), Trouble>>,
-    tokens: Mutex<Vec<(String, String)>>,
-    /// The pages of the list; one that is not there is an error of the server.
-    pages: Mutex<Vec<Page>>,
-    trouble: Mutex<Option<Trouble>>,
-    asked: Mutex<Vec<Asked>>,
-    /// The readings wait for the news of `gate`.
-    is_held: AtomicBool,
-    gate: Arc<LogState>,
-    state: Arc<ReviewState>,
-}
-
-impl ReviewSource for Fake {
-    fn place(&self) -> BoxFuture<'static, Result<Place, String>> {
-        let place = self.place.lock().unwrap().clone();
-        Box::pin(async move { place })
-    }
-
-    fn log_in(
-        &self,
-        _kind: Kind,
-        address: String,
-        token: String,
-    ) -> BoxFuture<'static, Result<(), Trouble>> {
-        self.tokens.lock().unwrap().push((address, token));
-        let answer = self.login.lock().unwrap().clone();
-        if answer.is_ok() {
-            *self.place.lock().unwrap() = Ok(logged_in());
-            *self.trouble.lock().unwrap() = None;
-        }
-        Box::pin(async move { answer })
-    }
-
-    fn reviews(
-        &self,
-        _project: &Project,
-        filter: &Filter,
-        page: u32,
-    ) -> BoxFuture<'static, Result<Page, Trouble>> {
-        self.asked.lock().unwrap().push((filter.clone(), page));
-        let pages = self.pages.lock().unwrap();
-        let page = pages.get(page as usize - 1).cloned().unwrap_or_default();
-        let answer = match self.trouble.lock().unwrap().clone() {
-            Some(trouble) => Err(trouble),
-            None => Ok(page),
-        };
-        let gate = self.is_held.load(Ordering::SeqCst);
-        let gate = gate.then(|| (self.gate.clone(), self.gate.seen()));
-        Box::pin(async move {
-            if let Some((gate, seen)) = gate {
-                gate.after(seen).await;
-            }
-            answer
-        })
-    }
-
-    fn state(&self) -> &Arc<ReviewState> {
-        &self.state
-    }
-}
 
 struct Opened {
     rt: Runtime<Screened>,
@@ -141,17 +27,8 @@ struct Opened {
 }
 
 fn opened(place: Place, pages: Vec<Page>) -> Opened {
-    let source = Arc::new(Fake {
-        place: Mutex::new(Ok(place)),
-        login: Mutex::new(Ok(())),
-        tokens: Mutex::default(),
-        pages: Mutex::new(pages),
-        trouble: Mutex::default(),
-        asked: Mutex::default(),
-        is_held: AtomicBool::new(false),
-        gate: LogState::new(),
-        state: Arc::default(),
-    });
+    let source = Arc::new(Fake::new(place));
+    *source.pages.lock().unwrap() = pages;
     let view = Rc::new(ReviewsWindow::new(source.clone()));
     let (mut rt, host) = stage_of(view, (420., 600.), false);
     settle(&mut rt, 4);
@@ -281,18 +158,19 @@ fn g27_gt182_the_selected_merge_request_is_the_one_of_the_commands() {
     press(&mut window.rt, Key::Down);
     assert_eq!(selected(&window), 3, "the last one");
     press(&mut window.rt, Key::Enter);
-    assert_eq!(window.host.take_ran(), [BROWSE]);
+    assert_eq!(window.host.take_ran(), [OPEN]);
     click(&mut window.rt, &review_key(1));
     assert_eq!(selected(&window), 1);
     assert!(element(&window.rt, LIST).focused);
     assert!(window.host.take_ran().is_empty());
     double_click(&mut window.rt, &review_key(2));
-    assert_eq!(window.host.take_ran(), [BROWSE]);
+    assert_eq!(window.host.take_ran(), [OPEN]);
     right_click(&mut window.rt, &review_key(3));
     assert_eq!(selected(&window), 3);
     assert_eq!(
         window.host.take_menu(),
-        [(BROWSE.to_owned(), true), (COPY_ADDRESS.to_owned(), true)]
+        [OPEN, CHECKOUT, SHOW_IN_LOG, BROWSE, COPY_ADDRESS]
+            .map(|command| (command.to_owned(), true))
     );
 }
 

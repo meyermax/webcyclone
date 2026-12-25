@@ -1,13 +1,7 @@
 //! A server of a hosting as the person logged in to it (G27, docs/decisions/0200): its address, the token, the requests
 //! and why one of them failed. What the servers say and how is in `gitlab.rs`.
 
-use std::{
-    fmt,
-    future::poll_fn,
-    pin::pin,
-    sync::Arc,
-    task::Poll,
-};
+use std::{fmt, future::poll_fn, pin::pin, sync::Arc, task::Poll};
 
 use serde_json::Value;
 use webcyclone_plugin_api::{hosting::Kind, processes::Processes};
@@ -120,13 +114,41 @@ impl Server {
         }
     }
 
+    /// Asks the server in GraphQL, whose address is beside the ones of the other requests.
+    pub(super) async fn graph(&self, question: &Value) -> Result<Value, Trouble> {
+        let (api, headers) = self.programs();
+        let address = match self.kind {
+            Kind::GitLab => format!("{}/api/graphql", self.address),
+            Kind::GitHub => format!("{}/graphql", api.trim_end_matches("/v3")),
+        };
+        let request = Request {
+            method: Method::Post,
+            address,
+            headers,
+            body: Some(question.to_string()),
+        };
+        Ok(answer(http::send(&self.processes, request).await?)?.value)
+    }
+
     async fn send(
         &self,
         method: Method,
         path: &str,
         body: Option<&Value>,
     ) -> Result<Response, Trouble> {
-        let (api, headers) = match self.kind {
+        let (api, headers) = self.programs();
+        let request = Request {
+            method,
+            address: format!("{api}/{path}"),
+            headers,
+            body: body.map(Value::to_string),
+        };
+        Ok(http::send(&self.processes, request).await?)
+    }
+
+    /// Where the programs of the server are, and what every request says of the person.
+    fn programs(&self) -> (String, Vec<(&'static str, String)>) {
+        match self.kind {
             Kind::GitLab => (
                 format!("{}/api/v4", self.address),
                 vec![("PRIVATE-TOKEN", self.token.secret().to_owned())],
@@ -144,14 +166,7 @@ impl Server {
                     ("User-Agent", "WebCyclone".into()),
                 ],
             ),
-        };
-        let request = Request {
-            method,
-            address: format!("{api}/{path}"),
-            headers,
-            body: body.map(Value::to_string),
-        };
-        Ok(http::send(&self.processes, request).await?)
+        }
     }
 }
 

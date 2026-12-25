@@ -178,7 +178,7 @@ impl Operation {
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
-            Self::Review(branch) => branch.then == crate::review::branch::Then::Checkout,
+            Self::Review(branch) => branch.then != crate::review::branch::Then::ShowInLog,
             Self::Delete { .. }
             | Self::Fetch
             | Self::Push

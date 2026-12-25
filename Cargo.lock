@@ -5513,6 +5513,7 @@ dependencies = [
  "jiff",
  "regex",
  "rune",
+ "serde_json",
  "webcyclone-plugin-api",
  "webcyclone-view-api",
 ]

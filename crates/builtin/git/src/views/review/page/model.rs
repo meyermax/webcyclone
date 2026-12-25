@@ -3,27 +3,40 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use webcyclone_plugin_api::BoxFuture;
+use webcyclone_plugin_api::{BoxFuture, hosting::Kind};
 
-use super::super::super::{
-    alarm::Alarm,
-    log::tree::{TreeRow, tree_of, visible_rows},
+use super::{
+    super::super::{
+        alarm::Alarm,
+        log::tree::{TreeRow, tree_of, visible_rows},
+    },
+    FILES, TIMELINE,
 };
 use crate::{
     log::ChangedFile,
     review::{
-        Place, Project, ReviewSource,
-        detail::{Act, Detail, Entry, Merge, ReviewCommit, ReviewFile, Revisions},
+        Offered, Place, Project, ReviewSource, Selected,
+        detail::{
+            Act, Detail, Entry, Merge, Obstacle, Progress, ReviewCommit, ReviewFile, Revisions,
+            Verdict,
+        },
         model::Stage,
         server::Trouble,
     },
 };
+
+/// The pauses before the server is asked again: while it rebases or looks whether the review can be merged, and while
+/// the checks run.
+const SOON: f64 = 2.;
+const LATER: f64 = 30.;
 
 type Waits<T> = Option<BoxFuture<'static, Result<T, Trouble>>>;
 
 /// Something of the server: what came last, and what is on its way.
 pub(super) struct Part<T> {
     pub(super) read: Option<Result<T, Trouble>>,
+    /// Why the last reading brought nothing newer than what there is.
+    pub(super) stale: Option<Trouble>,
     waits: Waits<T>,
 }
 
@@ -31,6 +44,7 @@ impl<T> Default for Part<T> {
     fn default() -> Self {
         Self {
             read: None,
+            stale: None,
             waits: None,
         }
     }
@@ -51,8 +65,10 @@ impl<T> Part<T> {
             return false;
         };
         self.waits = None;
-        if read.is_ok() || !matches!(self.read, Some(Ok(_))) {
-            self.read = Some(read);
+        self.stale = None;
+        match read {
+            Err(trouble) if matches!(self.read, Some(Ok(_))) => self.stale = Some(trouble),
+            read => self.read = Some(read),
         }
         true
     }
@@ -74,6 +90,16 @@ pub(super) enum Half {
     Timeline,
 }
 
+impl Half {
+    /// The element that takes the focus.
+    pub(super) fn list(self) -> &'static str {
+        match self {
+            Self::Files => FILES,
+            Self::Timeline => TIMELINE,
+        }
+    }
+}
+
 /// The fields of Merge… while the person fills them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Merging {
@@ -92,6 +118,8 @@ pub(super) struct Model {
     pub(super) timeline: Part<Vec<Entry>>,
 
     pub(super) half: Half,
+    /// The timeline from its beginning, not its last entries only.
+    pub(super) shows_all: bool,
     /// The commit whose files are shown; `None`: the files of the whole review.
     pub(super) commit: Option<String>,
     tree: Vec<TreeRow>,
@@ -105,6 +133,8 @@ pub(super) struct Model {
     acting: Option<BoxFuture<'static, Result<(), Trouble>>>,
     /// Why the server did not do what the person asked for last.
     pub(super) refusal: Option<Trouble>,
+    /// The state of the review came since the last call of [`Model::again_after`].
+    has_come: bool,
     /// Grows with what the rows show.
     pub(super) version: u64,
 }
@@ -114,6 +144,18 @@ impl Model {
         Self {
             number,
             ..Self::default()
+        }
+    }
+
+    pub(super) fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// What stands before the number: `!12` on GitLab, `#12` on GitHub.
+    pub(super) fn prefix(&self) -> char {
+        match self.project().map(|project| project.account.kind) {
+            Some(Kind::GitHub) => '#',
+            _ => '!',
         }
     }
 
@@ -127,6 +169,12 @@ impl Model {
     /// The person is not logged in to the server any more, or the project has no server.
     pub(super) fn is_without_a_server(&self) -> bool {
         self.place.is_some() && self.project().is_none()
+    }
+
+    /// Whether the person is among the reviewers.
+    pub(super) fn is_me(&self, person: u64) -> bool {
+        let me = self.project().map(|project| project.account.person.id);
+        me == Some(person)
     }
 
     pub(super) fn find_the_place(&mut self, source: &dyn ReviewSource) {
@@ -177,12 +225,7 @@ impl Model {
             if let Some((detail, project)) = self.detail.get().zip(self.project()) {
                 source.has_opened(project, self.number, detail.review.updated);
             }
-            // The server rebases for a while: it is asked until it is done.
-            if self.detail.get().is_some_and(|detail| detail.is_rebasing)
-                && let Some(project) = self.project().cloned()
-            {
-                self.detail.ask(source.detail(&project, self.number));
-            }
+            self.has_come = true;
         }
         self.commits.look(alarm);
         self.timeline.look(alarm);
@@ -190,6 +233,40 @@ impl Model {
             self.show_the_files(source);
         }
         self.version += 1;
+    }
+
+    /// When the state of the review has to be asked for again, in seconds from now, once it came: the server is still at
+    /// something that the person waits for.
+    pub(super) fn again_after(&mut self) -> Option<f64> {
+        let detail = std::mem::take(&mut self.has_come).then(|| self.detail.get())??;
+        let pipeline = detail.pipeline.as_ref().map(|pipeline| pipeline.progress);
+        match pipeline {
+            _ if detail.review.stage != Stage::Open => None,
+            _ if detail.is_rebasing || detail.obstacles.contains(&Obstacle::Checking) => Some(SOON),
+            Some(Progress::Waiting | Progress::Running) => Some(LATER),
+            _ => None,
+        }
+    }
+
+    /// Asks for the state of the review only.
+    pub(super) fn read_the_state(&mut self, source: &dyn ReviewSource) {
+        if let Some(project) = self.project().cloned() {
+            self.detail.ask(source.detail(&project, self.number));
+        }
+    }
+
+    /// The review as the commands of the plugin take it.
+    pub(super) fn selected(&self) -> Option<Selected> {
+        Some(Selected::new(self.project()?, &self.detail.get()?.review))
+    }
+
+    pub(super) fn offered(&self) -> Offered {
+        let reviewers = self.detail.get().map(|detail| &detail.reviewers);
+        let reviewers = reviewers.into_iter().flatten();
+        Offered {
+            commits: self.commits.get().cloned().unwrap_or_default(),
+            reviewers: reviewers.map(|one| one.person.clone()).collect(),
+        }
     }
 
     pub(super) fn is_reading(&self) -> bool {
@@ -271,6 +348,36 @@ impl Model {
         (review.is_draft && review.stage == Stage::Open).then(|| Act::Post {
             title: review.title.clone(),
         })
+    }
+
+    /// A person becomes a reviewer, or is none any more.
+    pub(super) fn toggle_reviewer(&self, person: u64) -> Option<Act> {
+        let detail = self.detail.get()?;
+        let mut ids: Vec<u64> = detail.reviewers.iter().map(|one| one.person.id).collect();
+        let before = ids.len();
+        ids.retain(|id| *id != person);
+        if ids.len() == before {
+            ids.push(person);
+        }
+        (detail.review.stage == Stage::Open).then_some(Act::Reviewers(ids))
+    }
+
+    /// The person becomes a reviewer; `None`: they are one, or it is their own review.
+    pub(super) fn review_myself(&self) -> Option<Act> {
+        let (me, detail) = (self.project()?.account.person.id, self.detail.get()?);
+        let is_there = detail.reviewers.iter().any(|one| one.person.id == me);
+        match is_there || detail.review.author.id == me {
+            true => None,
+            false => self.toggle_reviewer(me),
+        }
+    }
+
+    /// Asks a reviewer who said something to look again.
+    pub(super) fn ask_again(&self, person: u64) -> Option<Act> {
+        let detail = self.detail.get()?;
+        let mut said = detail.reviewers.iter();
+        let has_said = said.any(|one| one.person.id == person && one.verdict != Verdict::Waits);
+        (has_said && detail.review.stage == Stage::Open).then_some(Act::AskAgain(person))
     }
 
     /// Close an open one, open a closed one again.
@@ -444,7 +551,9 @@ impl Model {
     /// Whether all, none or some of the files of a row are viewed.
     pub(super) fn is_viewed(&self, row: usize) -> Option<bool> {
         let files = self.files_of(row);
-        let viewed = files.iter().filter(|file| self.viewed.get(**file) == Some(&true));
+        let viewed = files
+            .iter()
+            .filter(|file| self.viewed.get(**file) == Some(&true));
         match viewed.count() {
             0 => Some(false),
             all if all == files.len() => Some(true),

@@ -19,7 +19,8 @@ impl Viewed {
         let reviews = kept.as_array().into_iter().flatten();
         let reviews = reviews.filter_map(|review| {
             let files = review["files"].as_object()?.iter();
-            let files = files.filter_map(|(path, mark)| Some((path.clone(), mark.as_str()?.to_owned())));
+            let files =
+                files.filter_map(|(path, mark)| Some((path.clone(), mark.as_str()?.to_owned())));
             Some((review["number"].as_u64()?, files.collect()))
         });
         Self(reviews.collect())

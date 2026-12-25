@@ -18,6 +18,9 @@ use crate::{
 pub enum Then {
     Checkout,
     ShowInLog,
+    /// It is checked out and the target is merged into it: the conflicts are resolved as the ones of any merge, and the
+    /// person pushes what came of it.
+    MergeTarget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +28,7 @@ pub struct ReviewBranch {
     kind: Kind,
     number: u64,
     source: String,
+    target: String,
     /// The branch is not one of the project any more, or never was.
     is_by_number: bool,
     pub then: Then,
@@ -36,6 +40,7 @@ impl ReviewBranch {
             kind: review.project.account.kind,
             number: review.number,
             source: review.source.clone(),
+            target: review.target.clone(),
             is_by_number: review.is_of_a_fork || review.stage != Stage::Open,
             then,
         }
@@ -58,10 +63,7 @@ impl ReviewBranch {
                 format!("refs/merge-requests/{number}/head"),
                 format!("merge-requests/{number}"),
             ),
-            (true, Kind::GitHub) => (
-                format!("refs/pull/{number}/head"),
-                format!("pull/{number}"),
-            ),
+            (true, Kind::GitHub) => (format!("refs/pull/{number}/head"), format!("pull/{number}")),
         };
         let kept = format!("refs/remotes/{remote}/{to}");
         (format!("+{from}:{kept}"), kept)
@@ -101,7 +103,11 @@ impl Git {
         };
         let (what, kept) = wanted.fetched(&remote);
         let fetch = ["fetch", "--progress", remote.as_str(), what.as_str()];
-        let fetch = fetch.map(str::to_owned).to_vec();
+        let mut fetch = fetch.map(str::to_owned).to_vec();
+        let target = format!("refs/remotes/{remote}/{}", wanted.target);
+        if wanted.then == Then::MergeTarget {
+            fetch.push(format!("+refs/heads/{}:{target}", wanted.target));
+        }
         if let Err(failure) = self.run_git(operation, Access::Network, fetch).await {
             return Some(self.failed(&failure, operation));
         }
@@ -133,6 +139,11 @@ impl Git {
                 .run_git(operation, Access::Write, forward.to_vec())
                 .await;
         }
+        if wanted.then == Then::MergeTarget {
+            // Another operation: it says itself what the conflicts are and what to do with them.
+            let merge = Operation::Merge { branch: target };
+            self.branching.operations.queue_first(merge);
+        }
         None
     }
 }
@@ -146,6 +157,7 @@ mod tests {
             kind,
             number: 12,
             source: "card/pay".into(),
+            target: "main".into(),
             is_by_number,
             then: Then::Checkout,
         }
