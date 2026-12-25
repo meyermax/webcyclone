@@ -678,6 +678,14 @@
                   "name": "Replace in Files…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-editor.import-hierarchy",
+                  "name": "Import Hierarchy"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -795,6 +803,24 @@
                   "role": "menu-item",
                   "key": "tool-window-menu-item-project-tree.project-git.show-file-diff",
                   "name": "Show Diff of Selected File"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F3"
+                    }
+                  ],
+                  "description": "F3",
+                  "key": "tool-window-menu-item-project-tree.project-bookmarks.toggle-row",
+                  "name": "Toggle Bookmark"
                 }
               ],
               "key": "tool-window-menu-project-tree.project"
