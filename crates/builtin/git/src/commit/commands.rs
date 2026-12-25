@@ -47,6 +47,7 @@ use webcyclone_plugin_api::{
 use super::{
     Change, Kind, NoAmend, Plan, SHOW_IGNORED, ShelfRequest, WindowTab,
     choosing::{CANCEL_ROLLBACK, Choosing, ROLL_BACK_CHOSEN},
+    write::Committed,
 };
 use crate::{
     Git,
@@ -741,7 +742,7 @@ impl Git {
 
     /// Why the commit did not happen, in the window, shown; where the groups of a file are to be chosen again, its
     /// difference with the flags of the groups opens too (review C, finding 9).
-    fn commit_refused(&self, failure: Failure) {
+    pub(super) fn commit_refused(&self, failure: Failure) {
         let first = match &failure.reason {
             Reason::GroupsChanged { files } => files.first().cloned(),
             _ => None,
@@ -770,6 +771,9 @@ impl Git {
 
     /// The commit, as an operation of the queue: the window says why not; what was made is told.
     pub(crate) async fn commit_operation(&self, plan: &Plan) -> Option<Told> {
+        if !plan.others.is_empty() {
+            return self.commit_in_each(plan).await;
+        }
         let committed = self.commit_plan(plan).await;
         // Also when the commit is stopped and this is never reached: `Git::operation_over`.
         self.commit.set_busy(false);
@@ -787,26 +791,7 @@ impl Git {
             committed.subject.clone(),
             &committed.left,
         );
-        if let Some(failure) = &committed.index_not_updated {
-            let files = plan
-                .files
-                .iter()
-                .map(|planned| planned.change.path.as_str());
-            self.tell(
-                Told::new("git.commit-index-not-updated")
-                    .with("commit", committed.commit.clone())
-                    .with("files", files.collect::<Vec<_>>().join(", "))
-                    .with("git", failure.text.trim()),
-            );
-        }
-        if let Some(other) = &committed.over_another {
-            // The commit came after the last check of HEAD and before git read it (review A, finding 8).
-            self.tell(
-                Told::new("git.commit-over-another")
-                    .with("commit", committed.commit.clone())
-                    .with("other", other.clone()),
-            );
-        }
+        self.tell_about(plan, &committed);
         if let (Some(earlier), false) = (&plan.joins, plan.push) {
             return Some(
                 Told::new("git.joins-earlier")
@@ -844,6 +829,32 @@ impl Git {
                 .with("count", plan.files.len().to_string())
                 .with("subject", committed.subject),
         )
+    }
+}
+
+impl Git {
+    /// What the person has to know of a commit that was made.
+    pub(super) fn tell_about(&self, plan: &Plan, committed: &Committed) {
+        if let Some(failure) = &committed.index_not_updated {
+            let files = plan
+                .files
+                .iter()
+                .map(|planned| planned.change.path.as_str());
+            self.tell(
+                Told::new("git.commit-index-not-updated")
+                    .with("commit", committed.commit.clone())
+                    .with("files", files.collect::<Vec<_>>().join(", "))
+                    .with("git", failure.text.trim()),
+            );
+        }
+        if let Some(other) = &committed.over_another {
+            // The commit came after the last check of HEAD and before git read it (review A, finding 8).
+            self.tell(
+                Told::new("git.commit-over-another")
+                    .with("commit", committed.commit.clone())
+                    .with("other", other.clone()),
+            );
+        }
     }
 }
 

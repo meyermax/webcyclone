@@ -1767,6 +1767,15 @@ busy = "Git still works in the repository of now. Choose another one when it is 
 updated = "Updated as well: %{repositories}"
 not-updated = "Not updated: %{repositories}. Git says: %{git}"
 not-fetched = "Not downloaded for %{repositories}. Git says: %{git}"
+pushed = "Pushed: %{repositories}"
+not-pushed = "Not pushed: %{repositories}. Git says: %{git}"
+nowhere-to-push = "Not pushed: %{repositories}. There is no branch there, or no remote to push it to"
+committed = "Committed in %{repositories}: %{subject}"
+committed-in-part = "Committed in %{made}, and not in %{repository}. The window Commit says why"
+committed-nowhere = "Nothing is committed: not in %{repository}. The window Commit says why"
+waits = "Conflicts or an unfinished operation: choose this repository to end it"
+to-push = "Repositories to push"
+goes = "Push the commits of this repository"
 
 # What the signatures of the commits are worth, and the key that signs (G56, GT-174).
 [signatures]

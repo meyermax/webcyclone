@@ -77,7 +77,8 @@ impl State {
         if let Some(path) = one.or(cursor.strip_prefix("ignored:")) {
             return vec![path.to_owned()];
         }
-        let changes = tree.changes_under(cursor).into_iter();
+        let elsewhere = self.under_elsewhere(cursor);
+        let changes = tree.changes_under(cursor).into_iter().chain(&elsewhere);
         changes.map(|change| change.in_project.clone()).collect()
     }
 }
