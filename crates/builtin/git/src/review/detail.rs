@@ -1,0 +1,206 @@
+//! One review as its page shows it (G28, docs/decisions/0200): its state and what keeps it from being merged, its files,
+//! its commits and its conversation, the same for both hostings.
+
+use super::model::{Person, Review, Time};
+use crate::log::ChangedFile;
+
+/// How far the checks of the last commit are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// They did not begin, or wait for a machine.
+    Waiting,
+    Running,
+    Passed,
+    Failed,
+    Cancelled,
+    Skipped,
+    /// A person has to start the next one.
+    Manual,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pipeline {
+    pub progress: Progress,
+    /// Its page in the browser.
+    pub address: String,
+}
+
+/// Why a review cannot be merged now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Obstacle {
+    Draft,
+    Conflicts,
+    /// The target has commits that the source does not; so many.
+    NeedsRebase(u32),
+    /// The checks have to pass, and they did not or are not over.
+    Checks,
+    /// The conversations have to be resolved.
+    Conversations,
+    /// So many approvals are missing.
+    Approvals(u32),
+    /// A reviewer asks for changes.
+    ChangesRequested,
+    /// The server looks whether it can be merged.
+    Checking,
+    /// The person may not merge into the target.
+    NotAllowed,
+    /// Another reason, by the name that the server gives it.
+    Other(String),
+}
+
+/// Who approved a review.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Approvals {
+    pub by: Vec<Person>,
+    /// How many are missing.
+    pub left: u32,
+    /// The person approved it.
+    pub is_mine: bool,
+    /// The person may approve it.
+    pub may: bool,
+}
+
+/// The commits that the difference of a review is between.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Revisions {
+    /// Where the source left the target: the old side.
+    pub base: String,
+    /// The target when the last commit came: GitLab wants it for the place of a comment.
+    pub start: String,
+    /// The last commit of the source: the new side.
+    pub head: String,
+}
+
+/// What the page says over the files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Detail {
+    pub review: Review,
+    /// Markdown.
+    pub description: String,
+    pub revisions: Revisions,
+    pub pipeline: Option<Pipeline>,
+    pub obstacles: Vec<Obstacle>,
+    /// `None`: the server does not say.
+    pub approvals: Option<Approvals>,
+    /// The person may merge it, and the server does so now.
+    pub can_merge: bool,
+    /// What the author asked for.
+    pub squash: bool,
+    pub removes_source: bool,
+    /// The source is in another project, a fork.
+    pub is_of_a_fork: bool,
+    /// The server rebases it now.
+    pub is_rebasing: bool,
+    /// Why the last merge or rebase on the server failed, in its words.
+    pub failure: Option<String>,
+}
+
+/// A changed file and the mark of its change: the same change has the same one, so a file that was viewed is not any more
+/// once it changes again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewFile {
+    pub changed: ChangedFile,
+    pub mark: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewCommit {
+    pub id: String,
+    /// The first parent; `None`: the first commit of a repository.
+    pub parent: Option<String>,
+    pub subject: String,
+    pub author: String,
+    pub time: Time,
+}
+
+/// Where in the files a conversation is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub path: String,
+    pub old_path: String,
+    /// From zero, the last one of the commented lines; `None`: the line is not on this side.
+    pub old_line: Option<usize>,
+    pub new_line: Option<usize>,
+    /// The commits that the person looked at.
+    pub revisions: Revisions,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub id: u64,
+    pub author: Person,
+    /// Markdown.
+    pub body: String,
+    pub created: Time,
+    pub is_edited: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conversation {
+    pub id: String,
+    /// The first one and the answers; never empty.
+    pub notes: Vec<Note>,
+    /// `None`: it is about the whole review.
+    pub spot: Option<Spot>,
+    /// `None`: nothing to resolve; else whether it is.
+    pub is_resolved: Option<bool>,
+}
+
+/// A part of the timeline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// What somebody did, in the words of the server: `approved this merge request`.
+    Event {
+        by: Person,
+        what: String,
+        time: Time,
+    },
+    /// Closed, merged, or opened again.
+    Stage {
+        by: Person,
+        stage: super::model::Stage,
+        time: Time,
+    },
+    Conversation(Conversation),
+}
+
+impl Entry {
+    pub fn time(&self) -> Time {
+        match self {
+            Self::Event { time, .. } | Self::Stage { time, .. } => *time,
+            Self::Conversation(conversation) => {
+                let first = conversation.notes.first();
+                first.map_or(0, |note| note.created)
+            }
+        }
+    }
+}
+
+/// What the person does with a review; every one of them other people see.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// The commits up to `head`, which the person looked at.
+    Approve {
+        head: String,
+    },
+    TakeApprovalBack,
+    Merge(Merge),
+    Rebase,
+    Close,
+    Reopen,
+    /// It is no draft any more; the title is the one without the mark.
+    Post {
+        title: String,
+    },
+}
+
+/// How a review is merged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Merge {
+    /// The server refuses when the source has another last commit by now.
+    pub head: String,
+    /// `None`: the message that the server makes.
+    pub message: Option<String>,
+    pub squash: bool,
+    pub removes_source: bool,
+}
