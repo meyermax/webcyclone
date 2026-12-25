@@ -90,7 +90,7 @@ fn lowercase(character: char) -> char {
 /// Where a name has what was typed, as byte ranges; `None` when it has not. The letters are side by side somewhere in the
 /// name, however large they are, or else they are the beginnings of its words in their order: `prtree` and `pt` find
 /// `project_tree`.
-pub(super) fn found(typed: &str, name: &str) -> Option<Vec<Range<usize>>> {
+pub(crate) fn found(typed: &str, name: &str) -> Option<Vec<Range<usize>>> {
     let typed: Vec<char> = typed.chars().take(TYPED_LIMIT).map(lowercase).collect();
     if typed.is_empty() {
         return Some(Vec::new());

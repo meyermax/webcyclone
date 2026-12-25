@@ -20,7 +20,7 @@ use webcyclone_ui::{
         TestProject, WAIT, click, element_text, focused, open_file, open_the_submenu_of,
         press_keys, settle, shown_in_menu, type_text, wait_until,
     },
-    tool_windows::{menu_item_key, options_key, row_key, submenu_key},
+    tool_windows::{NEW_IN_PROJECT, action_key, menu_item_key, options_key, row_key, submenu_key},
 };
 
 use super::{TREE, double_click, open, support};
@@ -252,7 +252,8 @@ impl Window {
 fn rs13_ui23_the_menu_shows_only_what_works() {
     let mut window = window();
     let of_a_file = [
-        "New File or Directory…",
+        "New ▸ File or Directory…, Directory…, —, TypeScript File…, TSX File…, JavaScript File…, HTML File…, CSS File…, \
+         JSON File…, —, package.json File, EditorConfig File",
         "—",
         "Cut File",
         "Copy File",
@@ -272,7 +273,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Open in Right Split",
         #[cfg(feature = "builtin-terminal")]
-        "Open In ▸ Reveal in Finder, Open in Terminal",
+        "Open In ▸ Reveal in Finder, Terminal",
         // One item is no menu.
         #[cfg(not(feature = "builtin-terminal"))]
         "Reveal in Finder",
@@ -390,6 +391,70 @@ fn rs13_ui13_new_makes_a_file_or_a_directory() {
     });
     assert_eq!(window.read("lib/util.ts"), "let u;\n");
     assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U9: the keys open the kinds of files over the selected row; typing goes to one of them, Enter asks for its name, and the
+/// file gets the extension of its kind. The button "+" opens the same list.
+#[test]
+fn u9_new_makes_a_file_of_a_kind() {
+    let mut window = window();
+    window.select("lib");
+    press_keys(&mut window.rt, "cmd-n");
+    let is_open = |s: &State| s.tool_windows.menu(TREE).is_some();
+    wait_until(&mut window.rt, "the list of the kinds", is_open);
+    settle(&mut window.rt, 2);
+    let lines = window.rt.state.tool_windows.menu(TREE);
+    let shown = shown_in_menu(&lines.unwrap_or_default());
+    assert_eq!(shown[..2], ["File or Directory…", "Directory…"]);
+    assert_eq!(shown.last().map(String::as_str), Some("EditorConfig File"));
+    let highlighted = |window: &Window, kind: &str| {
+        let item = menu_item_key(TREE, &format!("project-tree.{kind}"));
+        let item = element_text(&window.rt, &item).expect("the item is drawn");
+        item.contains("\"selected\"")
+    };
+    assert!(highlighted(&window, "new"));
+    type_text(&mut window.rt, "cs");
+    settle(&mut window.rt, 1);
+    assert!(highlighted(&window, "new-stylesheet"), "what was typed");
+    assert!(!highlighted(&window, "new"));
+    press_keys(&mut window.rt, "enter");
+    window.answer("themes/dark");
+    window.until_selected("lib/themes/dark.css");
+    assert_eq!(window.read("lib/themes/dark.css"), "");
+
+    click(&mut window.rt, &action_key(TREE, NEW_IN_PROJECT));
+    wait_until(&mut window.rt, "the list of the button", is_open);
+    settle(&mut window.rt, 2);
+    click(
+        &mut window.rt,
+        &menu_item_key(TREE, "project-tree.new-typescript"),
+    );
+    // The directory of the selected file.
+    window.answer("dark.d.ts");
+    window.until_selected("lib/themes/dark.d.ts");
+    assert_eq!(window.cards(), [""; 0]);
+}
+
+/// U9: a file with a name of its own is made at once with its text; one that is there is opened and stays as it is.
+#[test]
+fn u9_package_json_is_made_at_once_and_not_written_over() {
+    let mut window = window();
+    window.choose("lib", "project-tree.new-package-json");
+    window.until_selected("lib/package.json");
+    let made = window.read("lib/package.json");
+    assert!(made.contains("\"name\": \"lib\""), "{made}");
+    std::fs::write(window.project.root().join("lib/package.json"), "{}\n").expect("written");
+    window.select("lib/util.ts");
+    window.choose("lib/util.ts", "project-tree.new-package-json");
+    window.until_selected("lib/package.json");
+    assert_eq!(window.read("lib/package.json"), "{}\n");
+    assert_eq!(window.cards(), [""; 0]);
+
+    window.choose("lib", "project-tree.new-html");
+    window.answer("page");
+    window.until_selected("lib/page.html");
+    let page = window.read("lib/page.html");
+    assert!(page.contains("<title>page</title>"), "{page}");
 }
 
 /// UI-23: Copy and Paste on a directory copies the file into it and selects the copy. A copy in its own directory asks for

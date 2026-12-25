@@ -1,4 +1,4 @@
-//! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New…;
+//! The menu of the right button of the window Project and the keys of its items (UI-23, docs/decisions/0147): New ▸;
 //! Cut, Copy, Copy Path, Copy Path From Project Root, Paste; Find Usages, Find in Files…; Rename…, Move…, Copy To…;
 //! Reformat Code, Optimize Imports; Delete…, Safe Delete…; Open in Right Split, Reveal in Finder, Open in Terminal. Each
 //! item is a command of the plugin with the parameter `element`: the menu gives it the row it was opened for, its keys
@@ -21,7 +21,7 @@ use webcyclone_plugin_api::{
 };
 
 use super::{
-    DIRECTORY, ELEMENT, ELEMENTS, NEW, ProjectTree, ROOT, TEXT, WINDOW, join, parameter, parent,
+    DIRECTORY, ELEMENT, ELEMENTS, ProjectTree, ROOT, TEXT, WINDOW, join, parameter, parent,
     rows_of, text,
 };
 
@@ -99,9 +99,8 @@ const ON_A_FILE: &str =
 const KEYS: &str =
     "tool-window == project-tree.project && !editor && !terminal && !view && !find-in-files";
 
-/// The groups of the menu, in the order of the reference.
-const GROUPS: [(i32, &[&str]); 7] = [
-    (10, &[NEW]),
+/// The groups of the menu, in the order of the reference; New ▸ is over them (`new.rs`).
+const GROUPS: [(i32, &[&str]); 6] = [
     (20, &[CUT, COPY, COPY_PATH, COPY_RELATIVE_PATH, PASTE]),
     (30, &[FIND_USAGES, FIND_IN_DIRECTORY, REPLACE_IN_DIRECTORY]),
     (40, &[RENAME, MOVE, COPY_TO]),

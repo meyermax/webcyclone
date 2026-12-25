@@ -1125,6 +1125,12 @@ keys = "alt-shift-0"
 
 # --- The trees and the lists of the tool windows (docs/decisions/0189).
 
+# OpenIDEA, project.newFile (see NOTICE): in the window Project (UI-13, docs/decisions/0140).
+[[bindings]]
+command = "editor.new-in-project"
+keys = "alt-insert"
+context = "tool-window == project-tree.project"
+
 # The key of the reference (U6): where the rows are, it finds a row, not a text of the editor.
 [[bindings]]
 command = "editor.speed-search"

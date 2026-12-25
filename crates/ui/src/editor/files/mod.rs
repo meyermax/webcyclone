@@ -14,7 +14,8 @@
 //! (`core::PERSON_ONLY_COMMANDS`).
 
 use std::{
-    fmt, io,
+    fmt,
+    io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -57,8 +58,10 @@ use crate::messages::Messages;
 pub mod question;
 pub(in crate::editor) mod tabs;
 
-/// Makes an empty file (`path`), with the directories above it, and opens it.
+/// Makes a file (`path`) with the text [`BEGINS`], or an empty one, with the directories above it, and opens it.
 pub const CREATE_FILE: &str = "editor.create-file";
+/// What a new file has (U9, docs/decisions/0189).
+const BEGINS: &str = "text";
 /// Makes a directory (`path`), with the ones above it.
 pub const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Copies a file or a directory with what it has (`path`) to a path of the project that is not there (`to`).
@@ -98,7 +101,15 @@ pub(super) fn contributions() -> Vec<Contribution> {
     };
     // With required parameters: the project tree runs them with its rows, Find Action does not show them.
     vec![
-        command(CREATE_FILE, "editor.commands.create_file", &[PATH]),
+        with_choices(
+            command(CREATE_FILE, "editor.commands.create_file", &[PATH]),
+            [Parameter {
+                name: BEGINS.into(),
+                kind: ValueKind::Text,
+                required: false,
+            }]
+            .into_iter(),
+        ),
         command(
             CREATE_DIRECTORY,
             "editor.commands.create_directory",
@@ -121,6 +132,13 @@ pub(super) fn contributions() -> Vec<Contribution> {
     .into_iter()
     .chain(asked::contributions())
     .collect()
+}
+
+/// What `create` makes.
+enum Made {
+    /// With this text.
+    File(String),
+    Directory,
 }
 
 /// The commands of the files, on the threads of the core.
@@ -149,8 +167,15 @@ impl Files {
     ) -> Option<Result<Option<String>, ApiError>> {
         let path = text(args, PATH).unwrap_or_default();
         Some(match command {
-            CREATE_FILE => self.create(command, path, false).await.map(Some),
-            CREATE_DIRECTORY => self.create(command, path, true).await.map(|_| None),
+            CREATE_FILE => {
+                let begins = text(args, BEGINS).unwrap_or_default();
+                let made = self.create(command, path, Made::File(begins)).await;
+                made.map(Some)
+            }
+            CREATE_DIRECTORY => {
+                let made = self.create(command, path, Made::Directory).await;
+                made.map(|_| None)
+            }
             COPY_FILE => {
                 let to = text(args, TO).unwrap_or_default();
                 let is_on = |name| asked::said(args, name).unwrap_or_default();
@@ -299,12 +324,7 @@ impl Files {
     }
 
     /// `editor.create-file` and `editor.create-directory` (UI-13). Returns the name of what was made.
-    async fn create(
-        &self,
-        command: &str,
-        path: String,
-        is_directory: bool,
-    ) -> Result<String, ApiError> {
+    async fn create(&self, command: &str, path: String, what: Made) -> Result<String, ApiError> {
         if path.is_empty() {
             return Err(ErrorCode::ProjectInvalidPath.error(
                 format!("command {command}"),
@@ -334,13 +354,16 @@ impl Files {
                 // one card of the window (docs/decisions/0114, 0147).
                 move || {
                     is_inside(&guard, &target)?;
-                    let made = match (is_directory, target.parent()) {
-                        (true, _) => writes::create_dir_all(&target, None),
-                        (false, None) => writes::create_new(&target).map(drop),
-                        (false, Some(parent)) => writes::create_dir_all(parent, None)
-                            .and_then(|()| writes::create_new(&target).map(drop)),
+                    let made = || match &what {
+                        Made::Directory => writes::create_dir_all(&target, None),
+                        Made::File(begins) => {
+                            if let Some(parent) = target.parent() {
+                                writes::create_dir_all(parent, None)?;
+                            }
+                            writes::create_new(&target)?.write_all(begins.as_bytes())
+                        }
                     };
-                    told(&target, made)
+                    told(&target, made())
                 },
             );
             written.await.map_err(|error| match error.kind() {
@@ -603,7 +626,8 @@ impl Files {
                 plan::is_current(&services.documents, &plan).await?;
             }
             for name in made {
-                self.create(CREATE_FILE, name, false).await?;
+                let empty = Made::File(String::new());
+                self.create(CREATE_FILE, name, empty).await?;
             }
             let work = async move {
                 let file_of = |name: &str| services.file_of(name);

@@ -44,7 +44,8 @@ use webcyclone_view_api::NativeViews;
 pub use elements::KeptTree;
 pub(crate) use elements::UNFOLD_LIMIT;
 pub use form_view::{field_key, input_key, problem_key, submit_key};
-pub use menu::{menu_item_key, menu_key, shown_keys, submenu_key};
+pub(crate) use menu::contributions as list_of_new;
+pub use menu::{NEW_IN_PROJECT, menu_item_key, menu_key, shown_keys, submenu_key};
 pub(crate) use native::ViewMaker;
 pub use native::check as check_native_views;
 pub(crate) use panel::Native;
@@ -506,6 +507,10 @@ pub fn run(s: &mut State, command: &str, args: Vec<Argument>, tx: &mut Tx) -> Do
         return Done::Did(Ok(()));
     }
     if options::run(s, command) {
+        return Done::Did(Ok(()));
+    }
+    if command == NEW_IN_PROJECT {
+        menu::open_new(s, tx);
         return Done::Did(Ok(()));
     }
     let tool_windows = &mut s.tool_windows;

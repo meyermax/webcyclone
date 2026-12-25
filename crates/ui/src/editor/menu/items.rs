@@ -134,9 +134,10 @@ pub(in crate::editor) fn contributions() -> Vec<Contribution> {
         order,
     });
     let items = items.map(Contribution::from);
-    // The part has the commands of the menus and of the rows of the tool windows too (U6, U7, docs/decisions/0189).
+    // The part has the commands of the menus and of the rows of the tool windows too (U6, U7, U9, docs/decisions/0189).
     let of_the_rows = speed_search::contributions().into_iter();
     let of_the_rows = of_the_rows.chain(options::contributions());
+    let of_the_rows = of_the_rows.chain(crate::tool_windows::list_of_new());
     let commands = copy::contributions().into_iter().chain(of_the_rows);
     commands.chain(items).collect()
 }

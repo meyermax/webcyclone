@@ -9,6 +9,7 @@
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
 mod menu;
+mod new;
 mod order;
 
 use std::{
@@ -21,7 +22,6 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
-    dialogs::TextPrompt,
     document_handler::DocumentHandler,
     documents::DocumentEvent,
     errors::ApiError,
@@ -35,7 +35,6 @@ use webcyclone_plugin_api::{
     project_handler::ProjectHandler,
     settings::Setting,
     settings_handler::SettingsHandler,
-    texts::Message,
     tool_window_handler::ToolWindowHandler,
     tool_windows::{
         ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode, WindowAction,
@@ -45,12 +44,11 @@ use webcyclone_plugin_api::{
 
 const TOGGLE: &str = "project-tree.toggle";
 const WINDOW: &str = "project-tree.project";
-/// New File or Directory… (UI-13): asks for the name in the field [`NAME`], in the selected directory or the one of the
-/// selected file, else in the root.
+/// New File or Directory… (UI-13): asks for the name, in the selected directory or the one of the selected file, else in
+/// the root.
 const NEW: &str = "project-tree.new";
-/// What the field of the name runs with what the person typed.
-const CREATE: &str = "project-tree.create";
-const NAME: &str = "project-tree.name";
+/// The list of the kinds of files over the selected row: a command of the core (U9, docs/decisions/0189).
+const NEW_IN_PROJECT: &str = "editor.new-in-project";
 /// Select Opened File (UI-13): the file of the editor that has the focus, or had it last, selected in the tree with
 /// the directories above it expanded.
 const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
@@ -58,8 +56,6 @@ const SELECT_OPENED_FILE: &str = "project-tree.select-opened-file";
 /// Everywhere found does (NV-63, N34).
 const SELECT_PATH: &str = "project-tree.select-path";
 const PATH: &str = "path";
-/// Where the focus is in the window Project: its keys.
-const IN_WINDOW: &str = "tool-window == project-tree.project";
 const NO_OPENED_FILE: &str = "project-tree.no-opened-file";
 const OUTSIDE: &str = "project-tree.outside";
 
@@ -106,8 +102,6 @@ const SETTINGS: [(&str, bool, &str); 5] = [
     ),
     (FOLLOW_EDITOR, false, "settings.follow-editor"),
 ];
-const CREATE_FILE: &str = "editor.create-file";
-const CREATE_DIRECTORY: &str = "editor.create-directory";
 /// Of a tree in the tool window with the focus: the buttons give it the focus first.
 const EXPAND_SELECTED: &str = "ui.expand-selected";
 const COLLAPSE_ALL: &str = "ui.collapse-all";
@@ -186,7 +180,7 @@ fn contributions() -> Vec<Contribution> {
             // UI-13; the plus and the target of the reference (UI-18, contract 0.4.2).
             actions: vec![
                 WindowAction {
-                    command: NEW.into(),
+                    command: NEW_IN_PROJECT.into(),
                     icon: Icon::Action(ActionIcon::Add),
                 },
                 WindowAction {
@@ -223,21 +217,6 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         Command {
-            id: NEW.into(),
-            title_key: "commands.new".into(),
-            condition: None,
-            parameters: vec![parameter(ELEMENT, false)],
-        }
-        .into(),
-        // Only the field runs it: a required parameter keeps it out of Find Action.
-        Command {
-            id: CREATE.into(),
-            title_key: "commands.create".into(),
-            condition: None,
-            parameters: vec![parameter(TEXT, true), parameter(DIRECTORY, false)],
-        }
-        .into(),
-        Command {
             id: SELECT_OPENED_FILE.into(),
             title_key: "commands.select_opened_file".into(),
             condition: None,
@@ -266,13 +245,6 @@ fn contributions() -> Vec<Contribution> {
             actions: Vec::new(),
         }
         .into(),
-        TextPrompt {
-            id: NAME.into(),
-            title_key: "new.title".into(),
-            placeholder_key: Some("new.placeholder".into()),
-            command: CREATE.into(),
-        }
-        .into(),
         KeyBinding {
             command: TOGGLE.into(),
             keys: "cmd-1".into(),
@@ -287,22 +259,6 @@ fn contributions() -> Vec<Contribution> {
             context: None,
         }
         .into(),
-        // OpenIDEA, project.newFile (see NOTICE): in the window Project (UI-13, docs/decisions/0140). Select Opened
-        // File has no keys there.
-        KeyBinding {
-            command: NEW.into(),
-            keys: "cmd-n".into(),
-            platforms: vec![Platform::Macos],
-            context: Some(IN_WINDOW.into()),
-        }
-        .into(),
-        KeyBinding {
-            command: NEW.into(),
-            keys: "alt-insert".into(),
-            platforms: vec![Platform::Windows, Platform::Linux],
-            context: Some(IN_WINDOW.into()),
-        }
-        .into(),
         ProjectListener { file_changes: true }.into(),
         // Which file is in front (U7).
         DocumentListener {
@@ -313,6 +269,8 @@ fn contributions() -> Vec<Contribution> {
     ]
     .into_iter()
     .chain(options())
+    // New ▸ and what it asks (U9).
+    .chain(new::contributions())
     // The menu of the right button and the keys of its items (UI-23).
     .chain(menu::contributions())
     .collect()
@@ -534,79 +492,6 @@ impl ProjectTree {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// New File or Directory…: the field for the name, for the directory of the selected node.
-    fn ask_name(&self, args: Vec<Argument>) -> Result<(), ApiError> {
-        let element = text(&args, ELEMENT);
-        let directory = match element {
-            None => ROOT.to_owned(),
-            Some(id) if self.is_file(&id) => parent(&id),
-            Some(id) => id,
-        };
-        let args = vec![Argument::new(DIRECTORY, directory)];
-        self.host
-            .dialogs
-            .ask_text(NAME.into(), String::new(), None, args)
-    }
-
-    /// What the field gave: a file, or a directory with `/` at the end; `/` between names makes the directories above
-    /// it. A name that is not one, or one the project has, asks again with why under the field.
-    async fn create(&self, args: Vec<Argument>) -> Result<(), ApiError> {
-        let typed = text(&args, TEXT).unwrap_or_default();
-        let directory = text(&args, DIRECTORY).unwrap_or_default();
-        let again = |key: &str| {
-            let error = Message {
-                key: key.into(),
-                arguments: Vec::new(),
-            };
-            let args = vec![Argument::new(DIRECTORY, directory.clone())];
-            self.host
-                .dialogs
-                .ask_text(NAME.into(), typed.clone(), Some(error), args)
-        };
-        let name = typed.trim();
-        let is_directory = name.ends_with('/');
-        let name = name.strip_suffix('/').unwrap_or(name);
-        if name.is_empty() {
-            return again("new.empty");
-        }
-        let names: Vec<&str> = name.split('/').collect();
-        let is_name =
-            |name: &&str| !name.is_empty() && *name != "." && *name != ".." && !name.contains('\\');
-        if !names.iter().all(is_name) {
-            return again("new.not-a-name");
-        }
-        // What the project has on the way: a file where a directory has to be, or the name itself.
-        let mut at = directory.clone();
-        for (index, name) in names.iter().enumerate() {
-            let entries = match self.host.project.read_directory(at.clone()).await {
-                Ok(entries) => entries,
-                // Not there: neither is what is below it.
-                Err(_) => break,
-            };
-            let Some(found) = entries.iter().find(|entry| entry.name == *name) else {
-                break;
-            };
-            let last = index + 1 == names.len();
-            if last {
-                return again("new.taken");
-            }
-            if found.kind != EntryKind::Directory {
-                return again("new.under-a-file");
-            }
-            at = join(&at, name);
-        }
-        let path = join(&directory, name);
-        let command = match is_directory {
-            true => CREATE_DIRECTORY,
-            false => CREATE_FILE,
-        };
-        self.host
-            .commands
-            .execute(command.into(), vec![Argument::new("path", path.clone())])?;
-        // Shown when the core says it is there.
-        self.reveal(&path)
-    }
-
     /// Select Opened File: the file of the editor in front, the directories above it expanded, the window shown.
     fn select_opened_file(&self) -> Result<(), ApiError> {
         // Nothing to select: said, not an error of the command.
@@ -741,14 +626,16 @@ impl CommandHandler for ProjectTree {
         Box::pin(async move {
             match command.as_str() {
                 TOGGLE => self.host.tool_windows.toggle(WINDOW.into()),
-                NEW => self.ask_name(args),
-                CREATE => self.create(args).await,
+                new::CREATE => self.create(args).await,
                 SELECT_OPENED_FILE => self.select_opened_file(),
                 SELECT_PATH => self.select_path(&args),
-                _ => match self.run_menu_command(&command, args).await {
-                    Some(done) => done,
-                    None => Err(unexpected("command", &command)),
-                },
+                _ => {
+                    if let Some(done) = self.new_of(&command, &args).await {
+                        return done;
+                    }
+                    let done = self.run_menu_command(&command, args).await;
+                    done.unwrap_or_else(|| Err(unexpected("command", &command)))
+                }
             }
         })
     }

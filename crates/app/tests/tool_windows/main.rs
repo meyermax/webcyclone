@@ -197,7 +197,7 @@ fn ru4_ui23_the_right_button_opens_the_menu_of_the_window_project() {
     // The items of `project-tree` and of the other built-in plugins of the branch; the ones of the editor and of the
     // terminal, which are not in the branch yet, are not (R3, R5).
     for expected in [
-        "New File or Directory… ⌘N",
+        "New ▸",
         "Cut File ⌘X",
         "Copy File ⌘C",
         "Copy Path/Reference ▸",

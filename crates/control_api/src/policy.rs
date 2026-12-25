@@ -611,6 +611,51 @@ pub const CLOSED: &[Closed] = &[
     asks("editor.find", TYPE, "read the file yourself"),
     asks("editor.replace", TYPE, "edit the file yourself"),
     asks(
+        "editor.new-in-project",
+        CHOOSE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-directory",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-typescript",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-tsx",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-javascript",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-html",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-stylesheet",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
+        "project-tree.new-json",
+        TYPE,
+        "editor.create-file with `path` makes a file, editor.create-directory a directory",
+    ),
+    asks(
         "editor.speed-search",
         TYPE,
         "tool-windows.content reads the rows of a tool window",

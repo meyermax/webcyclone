@@ -17,6 +17,7 @@ copy_reference = "Copy Reference"
 copy_hosting_link = "Copy GitHub or GitLab Link"
 # In the rows of a tree or of a list of a tool window (docs/decisions/0189).
 speed_search = "Find in Tool Window"
+new_in_project = "New…"
 tree_folders_first = "Folders Always on Top"
 tree_sort_by_type = "Sort by Type"
 tree_guides = "Show Tree Indent Guides"
