@@ -500,8 +500,16 @@ console.log(run(0));
     };
     let end = at(" + (no", 0);
     session.go(&thread, Go::IntoCall(file(), at("add(add", 0), end));
-    // `debugger;` in `o.f` is on the way.
-    assert_eq!(run.stands(3).1, "main.js:3");
+    // The inner `add` and `o.f` are on the way, which the step only enters and leaves.
+    assert_eq!(run.stands(3).1, "main.js:2");
+    let stop = session.threads().remove(0).stop.unwrap();
+    let sum = block_on(session.evaluate(
+        &thread,
+        Some(&stop.frames[0]),
+        "a * 10 + b",
+        Default::default(),
+    ));
+    assert_eq!(sum.unwrap().text, "33", "the outer one: 3 and 3");
     session.go(&thread, Go::Out);
     assert_eq!(run.stands(4).1, "main.js:6");
     session.go(&thread, Go::IntoCall(file(), at("add(4", 0), at(";", 0)));

@@ -93,14 +93,18 @@ impl Console {
             "warning" => Level::Warning,
             "error" => Level::Error,
             "assert" => {
-                let said = pieces(params);
+                let mut said = pieces(params);
                 let title = match said.is_empty() {
                     true => "Assertion failed",
                     false => "Assertion failed: ",
                 };
-                let mut all = vec![Piece::Text(title.into(), Style::default())];
-                all.extend(said);
-                return Some(What::Says(Level::Error, all));
+                match said.first_mut() {
+                    Some(Piece::Text(words, style)) if *style == Style::default() => {
+                        words.insert_str(0, title);
+                    }
+                    _ => said.insert(0, Piece::Text(title.into(), Style::default())),
+                }
+                return Some(What::Says(Level::Error, said));
             }
             _ => Level::Log,
         };
