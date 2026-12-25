@@ -10,6 +10,7 @@ use webcyclone_builtin_git::{
     branch_actions as actions,
     branch_tree::{Current, Listing},
     log::{self, Fed, Filter, TreeRequest},
+    push,
 };
 use webcyclone_core::{api::commands::Argument, testing::wait};
 
@@ -286,9 +287,14 @@ fn ui24_push_of_a_branch_that_is_not_the_current_one() {
     fixture.commit(&work, "t.txt", "t\n", "topic");
     fixture.git(&work, &["switch", "-q", "main"]);
     let running = start_in(&fixture, &work, Start::default());
-    running
-        .command(actions::PUSH, element("refs/heads/topic"))
-        .unwrap();
+    // The window Push Commits shows it first (G24, docs/decisions/0199): this is its button Push.
+    let source = push::source(&running.git);
+    let plan = wait(source.plan("topic", None)).unwrap();
+    source.push(push::Order {
+        branch: plan.branch,
+        target: plan.goes.expect("a remote").target,
+    });
+    running.operated();
     assert_eq!(
         running.the_told(),
         "git.pushed-new: Pushed topic to the new branch origin/topic, which is its upstream from now on"

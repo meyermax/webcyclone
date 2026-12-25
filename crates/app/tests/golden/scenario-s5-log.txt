@@ -1525,6 +1525,22 @@
                   "description": "⌥⇧⌘C",
                   "key": "tool-window-menu-item-git.log-git.log-copy-revision",
                   "name": "Copy Revision Number"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-copy-link",
+                  "name": "Copy Link to Commit"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-git.log-git.log-view-in-browser",
+                  "name": "View Commit in Browser"
                 }
               ],
               "key": "tool-window-menu-git.log"
