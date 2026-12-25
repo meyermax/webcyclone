@@ -176,9 +176,7 @@ fn u47_ui157_every_project_shows_the_scratch_files() {
     let all = Directory::of(&first.paths()).all();
     assert_eq!(all[1].begins.as_deref(), Some("let first;"));
     assert_eq!(all[0].begins, None);
-    type_text(&mut rt, "scratch.ts");
-    press_keys(&mut rt, "down");
-    press_keys(&mut rt, "enter");
+    rt.update(|s, tx| palettes::choose(s, 2, tx));
     until_in_front(&mut rt, "scratch.ts");
     assert_eq!(text(&rt), "\n  let first;\n");
 }

@@ -224,7 +224,12 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         #[cfg(not(feature = "builtin-terminal"))]
         "Reveal in Finder",
     ];
-    let of_git = ["—", "Show Diff of Selected File"];
+    let of_git = [
+        "—",
+        "Compare Files",
+        "Compare File with Editor",
+        "Show Diff of Selected File",
+    ];
     let shown = window.menu_of("notes.txt");
     assert_eq!(shown[..of_a_file.len()], of_a_file);
     assert_eq!(shown[of_a_file.len()..], of_git);
