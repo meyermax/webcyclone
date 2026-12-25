@@ -771,6 +771,7 @@ pub fn closed(s: &mut State) {
     if !rune::quitting()
         && let Some(project) = s.project.take()
     {
+        crate::tool_windows::closes(&s.tool_windows);
         if s.projects.program.is_none()
             && let Some(behind) = &s.program
         {

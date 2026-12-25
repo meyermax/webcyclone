@@ -275,6 +275,16 @@ pub(crate) fn poll(
     changed
 }
 
+/// The project closes: the views of the tool windows give what they keep, before the stores of the plugins are written.
+pub(crate) fn closes(tool_windows: &ToolWindows) {
+    for panel in tool_windows.panels.values() {
+        if let Content::Native(Native::View(view)) = &panel.content {
+            // The end goes on without what a view that panics keeps (REL-1).
+            let _ = catch_unwind(AssertUnwindSafe(|| view.closes()));
+        }
+    }
+}
+
 /// Does a command of a plugin in one of the views of its contributions `ids` that are made: the one with the focus first,
 /// then the tab of a view in front of the editors, the window that had the focus last, the other windows in order and
 /// the other tabs, the newest first; a view that does not have the command says so and the next is asked. Without one

@@ -102,6 +102,27 @@ fn pl13_the_data_of_a_plugin_is_there_in_the_next_run() {
     );
 }
 
+/// U27, PL-13: another user of the system does not get into the directories of the stores.
+#[cfg(unix)]
+#[test]
+fn u27_pl13_the_stores_are_for_the_person_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let f = Fixture::new();
+    let stores = f.process(LONG);
+    let terminal = f.of(&stores, "terminal");
+    for which in [Which::Global, Which::Project] {
+        set(&terminal, which, "output-1", "a secret");
+        block_on(terminal.flush(which)).unwrap();
+    }
+    let global = f.global_file("terminal");
+    let directory = global.parent().unwrap();
+    for directory in [directory.to_owned(), directory.join("projects")] {
+        let mode = fs::metadata(&directory).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{directory:?}");
+    }
+}
+
 /// PL-13: a plugin reaches its own stores only; the global one is the same in every project, the one of a
 /// project is its own.
 #[test]
