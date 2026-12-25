@@ -735,6 +735,14 @@
                   "name": "Replace in Files…"
                 },
                 {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "key": "tool-window-menu-item-project-tree.project-editor.import-hierarchy",
+                  "name": "Import Hierarchy"
+                },
+                {
                   "role": "splitter"
                 },
                 {
@@ -862,6 +870,24 @@
                   "key": "tool-window-menu-theme-project-tree.project-git",
                   "name": "Git",
                   "role": "menu-item"
+                },
+                {
+                  "role": "splitter"
+                },
+                {
+                  "actions": [
+                    "click"
+                  ],
+                  "role": "menu-item",
+                  "children": [
+                    {
+                      "role": "label",
+                      "name": "F3"
+                    }
+                  ],
+                  "description": "F3",
+                  "key": "tool-window-menu-item-project-tree.project-bookmarks.toggle-row",
+                  "name": "Toggle Bookmark"
                 }
               ],
               "key": "tool-window-menu-project-tree.project"

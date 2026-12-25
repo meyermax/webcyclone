@@ -116,6 +116,7 @@ pub(crate) fn capture(s: &State, project: &Project, kept: &[TabPlace]) -> Projec
         arrangement: s
             .view_modes
             .arrangement_without_the_mode(s.shell.places.arrangement()),
+        documentation: editor::language::documentation::kept(&s.editor),
         windows: s.shell.places.known().to_vec(),
         trees: of_built_in(&project.registry, trees),
         content_tabs: tool_windows::kept_content_tabs(s)

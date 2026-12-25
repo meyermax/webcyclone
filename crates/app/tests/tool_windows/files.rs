@@ -350,6 +350,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Find Usages",
         "Find in Files…",
         "Replace in Files…",
+        "Import Hierarchy",
         "—",
         "Refactor ▸ Rename File…, Move…, Copy File To…, —, Safe Delete…",
         "—",
@@ -365,7 +366,10 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Open In ▸ Reveal in Finder, Associated Application, File Path…, GitHub or GitLab",
     ];
     // Nothing of git: the project has no repository (G4).
-    assert_eq!(window.menu_of("notes.txt"), of_a_file);
+    let of_others = ["—", "Toggle Bookmark"];
+    let shown = window.menu_of("notes.txt");
+    assert_eq!(shown[..of_a_file.len()], of_a_file);
+    assert_eq!(shown[of_a_file.len()..], of_others);
 }
 
 /// N52: the menu of a directory opens the window that asks which of its files are formatted; its key does the same, on the

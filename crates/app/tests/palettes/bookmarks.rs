@@ -383,3 +383,53 @@ fn n39_nv92_the_bookmarks_go_with_the_code_beside_them() {
     until_code(&mut rt, WINDOW, "src/one.ts", 11);
     assert_eq!(text(&mut rt), changed);
 }
+
+/// N54, NV-95: F3 on a row of the window Project marks the file or the folder, F3 again takes the bookmark off; Enter in
+/// the window Bookmarks opens the file and shows the folder in the project.
+#[test]
+fn n54_nv95_a_row_of_the_project_has_a_bookmark() {
+    const PROJECT: &str = "project-tree.project";
+    let project = places();
+    let mut rt = window(&project);
+    go_to(&mut rt, "src/two.ts", 7);
+    let show = |rt: &mut Runtime<State>, path: &str| {
+        let args = vec![webcyclone_core::api::commands::Argument::new("path", path)];
+        let project = rt.state.project.as_ref().unwrap();
+        let runner = &project.runner;
+        runner
+            .execute_by_person("project-tree.select-path".into(), args)
+            .unwrap();
+        wait_until(rt, path, |s| {
+            s.tool_windows.selected_element(PROJECT).as_deref() == Some(path)
+        });
+        settle(rt, 3);
+    };
+    for path in ["src/one.ts", "src", "src/two.ts", "src/one.ts"] {
+        show(&mut rt, path);
+        press_keys(&mut rt, "f3");
+        settle(&mut rt, 2);
+    }
+    let marked = |s: &State| -> Vec<String> {
+        let project = s.project.as_ref().unwrap();
+        let bookmarks = project.bookmarks.bookmarks.lock();
+        bookmarks.all().map(|it| it.path.clone()).collect()
+    };
+    wait_until(&mut rt, "the bookmarks", |s| {
+        marked(s) == ["src", "src/two.ts"]
+    });
+    press_keys(&mut rt, "cmd-2");
+    until_rows(&mut rt, &["src", "two.ts"]);
+    select(&mut rt, "two.ts");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the file, where its caret was", |s| {
+        super::place(s) == Some(("src/two.ts".into(), 7))
+    });
+    show(&mut rt, "src/three.ts");
+    press_keys(&mut rt, "cmd-2");
+    settle(&mut rt, 2);
+    select(&mut rt, "src");
+    press_keys(&mut rt, "enter");
+    wait_until(&mut rt, "the folder", |s| {
+        s.tool_windows.selected_element(PROJECT).as_deref() == Some("src")
+    });
+}
