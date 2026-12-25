@@ -55,6 +55,8 @@ pub const FAVORITE: &str = "git.branch-favorite";
 pub const PULL_REBASE: &str = "git.branch-pull-rebase";
 pub const PULL_MERGE: &str = "git.branch-pull-merge";
 pub const RESET_TO_TRACKED: &str = "git.branch-reset-to-tracked";
+/// A working tree with the branch (G26).
+pub const NEW_TREE: &str = "git.branch-new-worktree";
 /// A tag goes to a server, or is deleted there (G46). Push of a branch only shows the window Push.
 pub const PUSH_TAG: &str = "git.branch-push-tag";
 pub const DELETE_TAG_THERE: &str = "git.branch-delete-tag-on-server";
@@ -72,7 +74,7 @@ pub const RENAME_PROMPT: &str = "git.rename-branch-name";
 pub const DIFF_FILES: &str = "git.branch-diff-files";
 
 /// Every action of a branch, in the order of its menu.
-pub const BRANCH_ACTIONS: [&str; 21] = [
+pub const BRANCH_ACTIONS: [&str; 22] = [
     CHECKOUT,
     NEW,
     CHECKOUT_REBASE,
@@ -94,6 +96,7 @@ pub const BRANCH_ACTIONS: [&str; 21] = [
     FILES_DIFF,
     PUSH_TAG,
     DELETE_TAG_THERE,
+    NEW_TREE,
 ];
 
 /// Where the actions of a branch work: the focus in the tree of the window Git, whose key context names it
@@ -160,6 +163,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![
                 item(CHECKOUT, "branches-panel.menu.checkout"),
                 item(NEW, "branches-panel.menu.new-from"),
+                item(NEW_TREE, "worktrees.new-from"),
             ]
             .into_iter()
             .chain(
@@ -197,7 +201,10 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             ],
         ],
         MenuOf::Current => vec![
-            vec![item(NEW, "branches-panel.menu.new-from")],
+            vec![
+                item(NEW, "branches-panel.menu.new-from"),
+                item(NEW_TREE, "worktrees.new-from"),
+            ],
             vec![item(DIFF, "branches-panel.menu.diff")],
             vec![
                 item(UPDATE, "branches-panel.menu.update"),
@@ -223,6 +230,7 @@ pub fn menu(of: MenuOf, name: &str, current: &str) -> Vec<Line> {
             vec![
                 item(CHECKOUT, "branches-panel.menu.checkout"),
                 item(NEW, "branches-panel.menu.new-from"),
+                item(NEW_TREE, "worktrees.new-from"),
             ],
             has_current
                 .then(|| {
@@ -316,6 +324,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         (PULL_MERGE, "commands.branch-pull-merge"),
         (RESET_TO_TRACKED, "commands.branch-reset-to-tracked"),
         (FILES_DIFF, "commands.branch-files-diff"),
+        (NEW_TREE, "commands.branch-new-worktree"),
         (PUSH_TAG, "commands.branch-push-tag"),
         (DELETE_TAG_THERE, "commands.branch-delete-tag-on-server"),
     ];
@@ -650,6 +659,14 @@ impl Git {
                 None => self.say("git.not-a-local-branch"),
                 Some((name, _)) => self.reset_to_tracked(name).await,
             },
+            NEW_TREE => match &chosen {
+                Chosen::Detached => self.ask_for_a_tree(None),
+                // The branch of this window is taken: the new one starts at it.
+                Chosen::Local { current: true, .. } => {
+                    self.ask_for_the_branch(String::new(), None, Some(full))
+                }
+                _ => self.ask_for_a_tree(Some(full)),
+            },
             FAVORITE if matches!(chosen, Chosen::Detached) => self.say("git.no-branch-selected"),
             FAVORITE => self.toggle_favorite(&full),
             TRACKED => match chosen.local() {
@@ -928,6 +945,7 @@ mod tests {
             [
                 "checkout git.branch-checkout",
                 "new-from git.branch-new",
+                "worktrees.new-from git.branch-new-worktree",
                 "checkout-rebase git.branch-checkout-rebase",
                 "checkout-update git.branch-checkout-update",
                 "—",
@@ -954,6 +972,7 @@ mod tests {
             shown(&menu(MenuOf::Current, "main", "main")),
             [
                 "new-from git.branch-new",
+                "worktrees.new-from git.branch-new-worktree",
                 "—",
                 "diff git.branch-diff",
                 "—",
@@ -989,6 +1008,7 @@ mod tests {
             [
                 "checkout git.branch-checkout",
                 "new-from git.branch-new",
+                "worktrees.new-from git.branch-new-worktree",
                 "—",
                 "compare git.branch-compare",
                 "files-diff git.branch-files-diff",
@@ -1017,7 +1037,7 @@ mod tests {
             "tags.delete-there git.branch-delete-tag-on-server",
         ];
         assert_eq!(tag[tag.len() - 6..tag.len() - 3], own, "G46: {tag:?}");
-        assert_eq!(tag.len(), 16, "{tag:?}");
+        assert_eq!(tag.len(), 17, "{tag:?}");
         assert_eq!(
             shown(&menu(MenuOf::Detached, "HEAD", "HEAD")),
             ["new-from git.branch-new", "—", "diff git.branch-diff"]

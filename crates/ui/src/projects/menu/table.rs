@@ -408,6 +408,7 @@ const GIT: &[Entry] = &[
     Do("git.new-branch"),
     Do("git.new-tag"),
     Do("git.clean-up-branches"),
+    Do("git.worktrees"),
     Do("git.toggle-log"),
     Do("git.manage-remotes"),
     Do("git.create-repository"),

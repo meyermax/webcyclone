@@ -174,6 +174,10 @@ const TYPE: &str = "opens a field where a person types";
 const SENDS_A_REQUEST: &str = "sends a request with the values and the secrets of the person";
 const SEND_IT_YOURSELF: &str = "run `curl` yourself, or ask the person to send the request";
 const SENDS: &str = "sends commits to the server, where other people see them";
+/// The working trees (G26).
+const ANOTHER_PROJECT: &str = "opens a window with another project in front of the person";
+const MAKE_A_TREE: &str =
+    "run `git worktree list` or `git worktree add` in the directory of the project";
 /// Tags (G46).
 const MAKE_A_TAG: &str = "git.make-tag with `tag`, `commit` and `text`, the message or nothing";
 const SENDS_A_TAG: &str = "sends a tag to the server, where other people see it";
@@ -1213,6 +1217,21 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     asks("git.restore-branch-on-server", SENDS, SHOW_THE_PUSH),
+    // The working trees (G26, docs/decisions/0195).
+    asks("app.open-directory", ANOTHER_PROJECT, ASK),
+    asks("git.open-worktree", ANOTHER_PROJECT, ASK),
+    asks("git.open-worktree-of-branch", ANOTHER_PROJECT, ASK),
+    asks("git.make-worktree", ANOTHER_PROJECT, MAKE_A_TREE),
+    asks("git.worktrees", CHOOSE, MAKE_A_TREE),
+    asks("git.worktree-actions", CHOOSE, MAKE_A_TREE),
+    asks("git.new-worktree", TYPE, MAKE_A_TREE),
+    asks("git.new-worktree-named", TYPE, MAKE_A_TREE),
+    asks("git.branch-new-worktree", TYPE, MAKE_A_TREE),
+    asks(
+        "git.delete-worktree",
+        "asks the person to confirm that a directory goes with its files",
+        ASK,
+    ),
     // Tags (G46, docs/decisions/0195).
     asks("git.new-tag", TYPE, MAKE_A_TAG),
     asks("git.new-tag-named", TYPE, MAKE_A_TAG),

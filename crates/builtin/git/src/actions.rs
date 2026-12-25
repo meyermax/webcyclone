@@ -171,6 +171,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             }],
             crate::delete::DELETED => crate::delete::of_a_local(),
             "git.pulled" => crate::incoming::of_an_update(),
+            "git.failed.branch-in-worktree" => crate::worktrees::of_a_taken_branch(),
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
             "git.failed.conflict-merge"
             | "git.failed.conflict-rebase"
@@ -721,13 +722,15 @@ fn branch_actions(branch: &str, current: Option<&str>, is_favorite: bool) -> Vec
         command: target(NEW_BRANCH_ONLY, vec![Argument::new("from", branch)]),
         ..item(with("branches.new-only"), NEW_BRANCH_ONLY)
     };
+    let new_tree = item(plain("worktrees.new-from"), crate::worktrees::NEW);
     if is_current {
-        return vec![new_from, new_only, favorite];
+        return vec![new_from, new_only, new_tree, favorite];
     }
     let mut items = vec![
         item(plain("branches.checkout"), CHECKOUT),
         new_from,
         new_only,
+        new_tree,
     ];
     if current.is_some() {
         items.push(item(with("branches.merge"), MERGE));
@@ -779,6 +782,10 @@ impl CommandHandler for Git {
                     }
                     // The changes in the way of a checkout or a merge (G2, docs/decisions/0195).
                     if let Some(done) = self.smart_command(&command, &args) {
+                        return done;
+                    }
+                    // The working trees (G26, docs/decisions/0195).
+                    if let Some(done) = self.worktrees_command(&command, &args).await {
                         return done;
                     }
                     // Tags (G46, docs/decisions/0195).
@@ -954,6 +961,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.remotes_items(&list, context.clone()).await {
                         return items;
+                    }
+                    if let Some(items) = self.worktree_items(&list, context.as_deref()).await {
+                        return Ok(items);
                     }
                     if let Some(items) = self.tag_items(&list, context.as_deref()).await {
                         return Ok(items);

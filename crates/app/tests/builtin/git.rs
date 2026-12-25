@@ -53,3 +53,4 @@ mod support;
 mod tags;
 mod trust;
 mod ways;
+mod worktrees;
