@@ -39,7 +39,7 @@ use crate::{
     actions::{CANCEL, OPERATION_ITEM},
     branches::{self, LOCAL, REMOTE},
     failure::{Failure, Reason},
-    history::Step,
+    history::{Step, pick::Pick},
     progress::Progress,
     report::{self, Pushed},
     repository::{Head, Operation as InProgress},
@@ -1239,6 +1239,10 @@ impl Git {
                 Reason::Conflict { .. },
                 Operation::Rebase { .. } | Operation::History(Step::RebaseOnto { .. }),
             ) => "git.failed.conflict-rebase",
+            (Reason::Conflict { .. }, Operation::History(Step::Pick { pick, .. })) => match pick {
+                Pick::Take => "git.failed.conflict-cherry-pick",
+                Pick::Revert => "git.failed.conflict-revert",
+            },
             (Reason::Conflict { .. }, _) => "git.failed.conflict-merge",
             (Reason::Cancelled, _) => "git.cancelled",
             // The remote has the commit before the amend (UI-27, decision 59).

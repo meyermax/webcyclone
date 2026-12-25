@@ -173,6 +173,7 @@ fn menu(log: &Log) -> Vec<MenuLine> {
         labels: model.rows.labels(&id),
         current: refs.current(),
         is_head: model.rows.is_head(&id),
+        is_merge: model.is_merge(),
     });
     in_words(lines, &log.given.borrow())
 }

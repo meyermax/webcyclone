@@ -7,10 +7,16 @@
 //! ([`crate::operations`]) as one more of them ([`Step`]).
 //!
 //! What makes commits anew asks first, and says how many, and which of them are on the server. Once it is done the
-//! branch may go back to where it was, while nothing else moved it: `git reset --keep`, which leaves the changes of the
-//! files in peace or refuses.
+//! branch may go back to where it was, while nothing else moved it ([`Rewritten`]); the changes of the files are left in
+//! peace, or git refuses.
+//!
+//! - [`menu`]: the menu of a commit;
+//! - [`pick`]: Cherry-Pick and Revert Commit;
+//! - [`reset`]: Reset Current Branch to Here, Reset HEAD, Undo Commit, and the way back.
 
 pub mod menu;
+pub mod pick;
+pub mod reset;
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
@@ -23,9 +29,13 @@ use webcyclone_plugin_api::{
     values::{Value, ValueKind},
 };
 
+use self::{
+    pick::{CHERRY_PICK, Pick, REVERT},
+    reset::{RESET_TO_HERE, UNDO_COMMIT, Way},
+};
 use crate::{
     Git,
-    branch_tree::TAG,
+    branch_tree::{HEAD, TAG},
     branches::{self, Branches, LOCAL, NameProblem, PushTarget, REMOTE},
     failure::{Failure, Reason},
     operations::{Operation, Told},
@@ -42,7 +52,17 @@ pub const PUSH_UP_TO: &str = "git.log-push-up-to-here";
 pub const REBASE_ONTO: &str = "git.log-rebase-onto";
 
 /// Every action of a commit.
-pub const COMMIT_ACTIONS: [&str; 5] = [CHECKOUT, NEW_BRANCH, NEW_TAG, PUSH_UP_TO, REBASE_ONTO];
+pub const COMMIT_ACTIONS: [&str; 9] = [
+    CHECKOUT,
+    NEW_BRANCH,
+    NEW_TAG,
+    PUSH_UP_TO,
+    REBASE_ONTO,
+    CHERRY_PICK,
+    REVERT,
+    RESET_TO_HERE,
+    UNDO_COMMIT,
+];
 
 /// The field of the name of a tag and its command.
 pub const NEW_TAG_NAME: &str = "git.new-tag-name";
@@ -54,7 +74,7 @@ pub const PUSH_UP_TO_CONFIRMED: &str = "git.push-up-to-confirmed";
 pub const CONFIRM_REBASE_ONTO: &str = "git.confirm-rebase-onto";
 pub const CONFIRM_REBASE_ONTO_PUSHED: &str = "git.confirm-rebase-onto-pushed";
 pub const REBASE_ONTO_CONFIRMED: &str = "git.rebase-onto-confirmed";
-/// The branch goes back to where it was before its commits were made anew.
+/// The branch goes back to where it was before the last change of its history.
 pub const GO_BACK: &str = "git.history-undo";
 
 /// Where the actions of a commit work: in the log, but not in the tree of the branches, whose element is a branch.
@@ -85,16 +105,34 @@ pub enum Step {
     RebaseOnto {
         commit: String,
     },
+    /// Cherry-Pick or Revert; the newest first.
+    Pick {
+        pick: Pick,
+        commits: Vec<String>,
+    },
+    /// The current branch, or HEAD on a commit, goes to the commit.
+    Reset {
+        commit: String,
+        way: Way,
+    },
+    /// The last commit is taken apart.
+    Undo {
+        commit: String,
+    },
     GoBack(Rewritten),
 }
 
-/// A branch whose commits were made anew: it may go back while it is where that left it.
+/// A branch whose history was changed: it may go back while it is where that left it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewritten {
-    /// Short.
-    pub branch: String,
+    /// Short; `None` for HEAD on a commit.
+    pub branch: Option<String>,
     pub before: String,
     pub after: String,
+    /// How it goes back.
+    pub way: Way,
+    /// The message that Undo Commit gave to the window Commit.
+    pub message: Option<String>,
 }
 
 impl Step {
@@ -104,8 +142,11 @@ impl Step {
 
     pub(crate) fn changes_the_work_tree(&self) -> bool {
         match self {
-            Self::Checkout { .. } | Self::RebaseOnto { .. } | Self::GoBack(_) => true,
-            Self::Tag { .. } | Self::PushUpTo { .. } => false,
+            Self::Checkout { .. } | Self::RebaseOnto { .. } | Self::Pick { .. } => true,
+            Self::Reset { way, .. } | Self::GoBack(Rewritten { way, .. }) => {
+                way.changes_the_work_tree()
+            }
+            Self::Tag { .. } | Self::PushUpTo { .. } | Self::Undo { .. } => false,
         }
     }
 
@@ -120,8 +161,19 @@ impl Step {
             Self::RebaseOnto { commit } => {
                 Message::new("progress.rebase").with(BRANCH, shown(commit))
             }
+            Self::Pick { pick, .. } => Message::new(match pick {
+                Pick::Take => "progress.cherry-pick",
+                Pick::Revert => "progress.revert",
+            }),
+            Self::Reset { commit, .. } => {
+                Message::new("progress.reset").with(COMMIT, shown(commit))
+            }
+            Self::Undo { commit } => {
+                Message::new("progress.undo-commit").with(COMMIT, shown(commit))
+            }
             Self::GoBack(rewritten) => {
-                Message::new("progress.go-back").with(BRANCH, rewritten.branch.as_str())
+                let branch = rewritten.branch.as_deref().unwrap_or(HEAD);
+                Message::new("progress.go-back").with(BRANCH, branch)
             }
         }
     }
@@ -132,31 +184,42 @@ pub(crate) fn shown(commit: &str) -> &str {
     commit.get(..8).unwrap_or(commit)
 }
 
+/// A command with parameters of a text, but for [`pick::ELEMENTS`]; `true` for the required ones.
+fn command(
+    id: &str,
+    title: &str,
+    condition: Option<&str>,
+    parameters: &[(&str, bool)],
+) -> Contribution {
+    let parameters = parameters.iter().map(|(name, required)| Parameter {
+        name: (*name).into(),
+        kind: match *name {
+            pick::ELEMENTS => ValueKind::Texts,
+            _ => ValueKind::Text,
+        },
+        required: *required,
+    });
+    Command {
+        id: id.into(),
+        title_key: title.into(),
+        condition: condition.map(str::to_owned),
+        parameters: parameters.collect(),
+    }
+    .into()
+}
+
+fn confirmation(id: &str, title: &str, text: &str, button: &str, command: &str) -> Contribution {
+    Confirmation {
+        id: id.into(),
+        title_key: title.into(),
+        text_key: text.into(),
+        confirm_key: button.into(),
+        command: command.into(),
+    }
+    .into()
+}
+
 pub(crate) fn contributions() -> Vec<Contribution> {
-    let command = |id: &str, title: &str, condition: Option<&str>, parameters: &[(&str, bool)]| {
-        let parameters = parameters.iter();
-        Contribution::from(Command {
-            id: id.into(),
-            title_key: title.into(),
-            condition: condition.map(str::to_owned),
-            parameters: parameters
-                .map(|(name, required)| Parameter {
-                    name: (*name).into(),
-                    kind: ValueKind::Text,
-                    required: *required,
-                })
-                .collect(),
-        })
-    };
-    let confirmation = |id: &str, title: &str, text: &str, button: &str, command: &str| {
-        Contribution::from(Confirmation {
-            id: id.into(),
-            title_key: title.into(),
-            text_key: text.into(),
-            confirm_key: button.into(),
-            command: command.into(),
-        })
-    };
     let on_a_commit =
         |id: &str, title: &str| command(id, title, Some(ON_A_COMMIT), &[(ELEMENT, false)]);
     let mut contributions = vec![
@@ -220,12 +283,16 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             REBASE_ONTO_CONFIRMED,
         ),
     ];
-    for (id, text_key, severity) in NOTIFICATIONS {
+    contributions.extend(pick::contributions());
+    contributions.extend(reset::contributions());
+    for (id, text_key, severity) in notifications() {
         let actions = match id {
-            "git.rebased-onto-commit" => vec![NotificationAction {
-                title_key: "notifications.history-undo".into(),
-                command: GO_BACK.into(),
-            }],
+            "git.rebased-onto-commit" | "git.reset-done" | "git.commit-undone" => {
+                vec![NotificationAction {
+                    title_key: "notifications.history-undo".into(),
+                    command: GO_BACK.into(),
+                }]
+            }
             _ => Vec::new(),
         };
         contributions.push(
@@ -242,7 +309,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// What came of the actions, and what they need.
-pub(crate) const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
+fn notifications() -> impl Iterator<Item = (&'static str, &'static str, Severity)> {
+    let of_a_commit = NOTIFICATIONS.into_iter().chain(pick::NOTIFICATIONS);
+    of_a_commit.chain(reset::NOTIFICATIONS)
+}
+
+const NOTIFICATIONS: [(&str, &str, Severity); 14] = [
     (
         "git.no-commit-selected",
         "outcomes.no-commit-selected",
@@ -325,6 +397,11 @@ fn words(pairs: &[(&str, &str)]) -> Vec<MessageArgument> {
         .collect()
 }
 
+fn no_repository() -> Failure {
+    let text = "the project is not in a repository any more";
+    Failure::new(Reason::Other, text)
+}
+
 impl Git {
     /// Runs a command about a commit; `None` when it is not one.
     pub(crate) async fn history_command(
@@ -342,6 +419,7 @@ impl Git {
                 });
             }
             command if COMMIT_ACTIONS.contains(&command) => ELEMENT,
+            command if reset::COMMANDS.contains(&command) => COMMIT,
             _ => return None,
         };
         if !self.repository_now().await {
@@ -353,6 +431,14 @@ impl Git {
             let checkout = Operation::History(Step::Checkout { commit });
             self.tell(self.failed(&Failure::untrusted(), &checkout));
             return Some(Ok(()));
+        }
+        match command {
+            CHERRY_PICK => return Some(self.pick_command(Pick::Take, arguments).await),
+            REVERT => return Some(self.pick_command(Pick::Revert, arguments).await),
+            _ => {}
+        }
+        if let Some(done) = self.reset_command(command, arguments).await {
+            return Some(done);
         }
         let named = match text(arguments, of) {
             // A tag at the last commit.
@@ -410,8 +496,7 @@ impl Git {
     /// How many commits git lists for the revisions: `["main", "^origin/main"]`.
     async fn count(&self, revisions: &[&str]) -> Result<usize, Failure> {
         let Some(target) = self.target() else {
-            let text = "the project is not in a repository any more";
-            return Err(Failure::new(Reason::Other, text));
+            return Err(no_repository());
         };
         let arguments = ["rev-list", "--count"].iter().chain(revisions);
         let run = GitRun::new(Access::Read, arguments.copied().chain(["--"]));
@@ -628,6 +713,9 @@ impl Git {
             }
             Step::PushUpTo { branch, commit } => self.push_up_to(operation, branch, commit).await,
             Step::RebaseOnto { commit } => self.rebase_onto(operation, commit).await,
+            Step::Pick { pick, commits } => self.pick(operation, *pick, commits).await,
+            Step::Reset { commit, way } => self.reset(operation, commit, *way).await,
+            Step::Undo { commit } => self.undo(operation, commit).await,
             Step::GoBack(rewritten) => self.go_back(operation, rewritten).await,
         };
         Some(done.unwrap_or_else(|failure| self.failed(&failure, operation)))
@@ -693,31 +781,16 @@ impl Git {
         };
         if let Some(after) = after.as_ref().and_then(Head::commit) {
             *self.branching.rewritten() = Some(Rewritten {
-                branch: name.clone(),
+                branch: Some(name.clone()),
                 before: tip,
                 after: after.to_owned(),
+                way: Way::Keep,
+                message: None,
             });
         }
         Ok(Told::new("git.rebased-onto-commit")
             .with("current", name)
             .with(COMMIT, shown(commit)))
-    }
-
-    async fn go_back(&self, operation: &Operation, was: &Rewritten) -> Result<Told, Failure> {
-        let head = self.read_snapshot_now().await.map(|now| now.head);
-        let is_there = matches!(
-            &head,
-            Some(Head::Branch { name, commit }) if *name == was.branch && *commit == was.after
-        );
-        if !is_there {
-            return Ok(Told::new("git.branch-moved").with(BRANCH, was.branch.as_str()));
-        }
-        self.git(operation, &["reset", "--keep", &was.before])
-            .await?;
-        *self.branching.rewritten() = None;
-        Ok(Told::new("git.went-back")
-            .with(BRANCH, was.branch.as_str())
-            .with(COMMIT, shown(&was.before)))
     }
 }
 
@@ -729,7 +802,7 @@ mod tests {
     #[test]
     fn g8_qa4_the_texts_of_the_actions_of_a_commit_are_in_the_resources() {
         let resources = include_str!("../../locales/en.toml");
-        for (_, key, _) in NOTIFICATIONS {
+        for (_, key, _) in notifications() {
             let (table, name) = key.split_once('.').unwrap();
             let table = resources.split(&format!("\n[{table}]\n")).nth(1);
             let table = table.unwrap_or_default().split("\n[").next();

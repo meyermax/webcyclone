@@ -12,16 +12,16 @@ use super::{
     support::{Fixture, Running, Start, write},
 };
 
-fn element(name: &str) -> Vec<Argument> {
+pub fn element(name: &str) -> Vec<Argument> {
     vec![Argument::new("element", name)]
 }
 
-fn id(fixture: &Fixture, root: &Path, name: &str) -> String {
+pub fn id(fixture: &Fixture, root: &Path, name: &str) -> String {
     fixture.git(root, &["rev-parse", name])
 }
 
 /// A repository of `main` with the commits "first", "second" and "third".
-fn three(fixture: &Fixture) -> PathBuf {
+pub fn three(fixture: &Fixture) -> PathBuf {
     let root = fixture.repository("three");
     fixture.commit(&root, "b.txt", "b\n", "second");
     fixture.commit(&root, "c.txt", "c\n", "third");
@@ -29,7 +29,7 @@ fn three(fixture: &Fixture) -> PathBuf {
 }
 
 /// A clone of a bare repository with "first", and "second" and "third" that are not pushed.
-fn ahead(fixture: &Fixture) -> (PathBuf, PathBuf) {
+pub fn ahead(fixture: &Fixture) -> (PathBuf, PathBuf) {
     let seed = fixture.repository("seed");
     let (origin, work) = (fixture.path("origin.git"), fixture.path("work"));
     let clone = |options: &[&str], from: &Path, to: &Path| {
@@ -47,7 +47,7 @@ fn ahead(fixture: &Fixture) -> (PathBuf, PathBuf) {
 }
 
 /// The questions and the fields the plugin asked for since the last call.
-fn asked(running: &Running) -> Vec<String> {
+pub fn asked(running: &Running) -> Vec<String> {
     running.host.take_log()
 }
 

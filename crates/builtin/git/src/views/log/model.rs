@@ -198,6 +198,12 @@ impl Model {
         Some(commit.id)
     }
 
+    /// The selected commit has more than one parent.
+    pub(super) fn is_merge(&self) -> bool {
+        let selected = self.selected.and_then(|row| self.rows.commits.get(row));
+        selected.is_some_and(|commit| commit.merge)
+    }
+
     /// Every commit of the filter is shown.
     pub(super) fn is_done(&self) -> bool {
         self.rows.done && self.incoming.is_none()

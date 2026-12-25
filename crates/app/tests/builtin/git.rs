@@ -11,6 +11,7 @@ mod branching;
 mod commit;
 mod diff;
 mod history;
+mod history_changes;
 mod log;
 mod look_c;
 mod network;

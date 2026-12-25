@@ -1148,7 +1148,10 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     assert_eq!(menu(&mut window, &file_key(1)), []);
     let of_a_commit = [
         COPY_REVISION,
+        history::pick::CHERRY_PICK,
         history::CHECKOUT,
+        history::reset::RESET_TO_HERE,
+        history::pick::REVERT,
         history::REBASE_ONTO,
         history::PUSH_UP_TO,
         history::NEW_BRANCH,

@@ -28,6 +28,8 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "agent.claude-path" => t!("settings_names.agent_claude_path"),
         "agent.claude-arguments" => t!("settings_names.agent_claude_arguments"),
         "git.path" => t!("settings_names.git_path"),
+        "git.cherry-pick-suffix" => t!("settings_names.git_cherry_pick_suffix"),
+        "git.cherry-pick-empty" => t!("settings_names.git_cherry_pick_empty"),
         "lsp.typescript-server" => t!("settings_names.lsp_typescript_server"),
         "lsp.typescript-server-python" => t!("settings_names.lsp_typescript_server_python"),
         "lsp.node" => t!("settings_names.lsp_node"),

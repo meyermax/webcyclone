@@ -873,6 +873,26 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that the commits of the branch are made anew",
         ASK,
     ),
+    asks(
+        "git.log-reset-to-here",
+        CHOOSE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.reset-head",
+        TYPE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.choose-reset",
+        CHOOSE,
+        "git.reset-to with `commit` and `mode`: soft, mixed or keep",
+    ),
+    asks(
+        "git.reset-hard",
+        "asks the person to confirm that the changes of files are thrown away",
+        ASK,
+    ),
     // The lists of the filters of the log of the window Git (UI-26, docs/decisions/0151).
     asks(
         "git.log-choose-branch",

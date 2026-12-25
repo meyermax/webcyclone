@@ -159,7 +159,10 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 command: "app.trust-project".into(),
             }],
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
-            "git.failed.conflict-merge" | "git.failed.conflict-rebase" => {
+            "git.failed.conflict-merge"
+            | "git.failed.conflict-rebase"
+            | "git.failed.conflict-cherry-pick"
+            | "git.failed.conflict-revert" => {
                 vec![NotificationAction {
                     title_key: "notifications.abort".into(),
                     command: crate::conflicts::ABORT.into(),
@@ -181,7 +184,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the operations: what was done, why not, and what the action needs.
-const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 52] = [
     ("git.pushed", "outcomes.pushed", Severity::Information),
     (
         "git.pushed-new",
@@ -294,6 +297,16 @@ const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
     (
         "git.failed.conflict-rebase",
         "failed.conflict-rebase",
+        Severity::Warning,
+    ),
+    (
+        "git.failed.conflict-cherry-pick",
+        "failed.conflict-cherry-pick",
+        Severity::Warning,
+    ),
+    (
+        "git.failed.conflict-revert",
+        "failed.conflict-revert",
         Severity::Warning,
     ),
     (
@@ -820,6 +833,9 @@ impl PickListHandler for Git {
                     }
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
                         return items;
+                    }
+                    if let Some(items) = self.reset_items(&list, context.as_deref()) {
+                        return Ok(items);
                     }
                     if let Some(items) = self.stash_items(&list, context).await {
                         return items;

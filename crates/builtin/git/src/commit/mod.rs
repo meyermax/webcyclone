@@ -680,6 +680,32 @@ impl Commit {
         self.changed(state);
     }
 
+    /// The message of a commit that was undone (G9), above what the person has typed.
+    pub fn put_message(&self, message: &str) {
+        let mut state = self.lock();
+        if state.amend {
+            Self::amend_off(&mut state);
+        }
+        let typed = state.message.trim();
+        state.message = match typed.is_empty() || typed == message {
+            true => message.to_owned(),
+            false => format!("{message}\n\n{typed}"),
+        };
+        state.message_version += 1;
+        self.changed(state);
+    }
+
+    /// The commit is there again: its message goes, while it is still as it came.
+    pub fn forget_message(&self, message: &str) {
+        let mut state = self.lock();
+        if state.message != message {
+            return;
+        }
+        state.message.clear();
+        state.message_version += 1;
+        self.changed(state);
+    }
+
     /// Why the commit did not happen; the message and the choice stay.
     pub fn refused(&self, failure: Failure) {
         let mut state = self.lock();

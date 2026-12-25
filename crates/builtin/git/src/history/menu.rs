@@ -3,7 +3,12 @@
 
 use webcyclone_plugin_api::texts::Message;
 
-use super::{CHECKOUT, NEW_BRANCH, NEW_TAG, PUSH_UP_TO, REBASE_ONTO, shown};
+use super::{
+    CHECKOUT, NEW_BRANCH, NEW_TAG, PUSH_UP_TO, REBASE_ONTO,
+    pick::{CHERRY_PICK, REVERT},
+    reset::{RESET_TO_HERE, UNDO_COMMIT},
+    shown,
+};
 use crate::{
     branch_actions::{self as of_a_branch, MenuOf},
     branch_tree::{HEAD, TAG},
@@ -49,6 +54,8 @@ pub struct Place<'a> {
     pub current: Option<&'a str>,
     /// HEAD is here.
     pub is_head: bool,
+    /// It has more than one parent.
+    pub is_merge: bool,
 }
 
 /// A branch or a tag at the commit.
@@ -87,10 +94,27 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
             .with("current", place.current.unwrap_or(HEAD)),
         available: true,
     };
+    // The changes of a merge are the ones of its commits.
+    let of_changes = |line: Line, is_here: bool| match place.is_merge || is_here {
+        true => gray(line),
+        false => line,
+    };
     let references = references(place.labels);
     let (tags, branches): (Vec<_>, Vec<_>) = references
         .iter()
         .partition(|reference| reference.of == MenuOf::Tag);
+    let mut changes = vec![
+        item(RESET_TO_HERE, "history.menu.reset-to-here"),
+        of_changes(item(REVERT, "history.menu.revert"), false),
+    ];
+    if place.is_head {
+        // Revert is for a commit that others may have.
+        let is_pushed = branches.iter().any(|branch| branch.of == MenuOf::Remote);
+        changes.push(of_changes(
+            item(UNDO_COMMIT, "history.menu.undo-commit"),
+            is_pushed,
+        ));
+    }
     let mut history = Vec::new();
     if place.current.is_some() {
         history.push(match place.is_head {
@@ -106,8 +130,12 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
     marks.push(item(NEW_BRANCH, "history.menu.new-branch"));
     marks.push(item(NEW_TAG, "history.menu.new-tag"));
     let groups = [
-        vec![item(COPY_REVISION, "commands.log-copy-revision")],
+        vec![
+            item(COPY_REVISION, "commands.log-copy-revision"),
+            of_changes(item(CHERRY_PICK, "history.menu.cherry-pick"), place.is_head),
+        ],
         vec![checkout(place, &branches)],
+        changes,
         history,
         marks,
     ];
@@ -272,12 +300,17 @@ mod tests {
             labels: &[],
             current: Some("main"),
             is_head: false,
+            is_merge: false,
         };
         let marks = ["new-branch 01234567 main", "new-tag 01234567 main"];
         let mut expected = vec![
             "log-copy-revision 01234567 main",
+            "cherry-pick 01234567 main",
             "—",
             "checkout-revision 01234567",
+            "—",
+            "reset-to-here 01234567 main",
+            "revert 01234567 main",
             "—",
             "rebase-onto 01234567 main",
             "push-up-to 01234567 main",
@@ -289,8 +322,9 @@ mod tests {
             is_head: true,
             ..place
         };
-        expected[2] = "checkout-revision 01234567";
-        expected[4] = "rebase-onto 01234567 main (gray)";
+        expected[1] = "cherry-pick 01234567 main (gray)";
+        expected[8] = "rebase-onto 01234567 main (gray)";
+        expected.insert(7, "undo-commit 01234567 main");
         assert_eq!(read(&menu(&at_head)), expected);
         let detached = Place {
             current: None,
@@ -298,8 +332,13 @@ mod tests {
         };
         let expected = [
             "log-copy-revision 01234567 HEAD",
+            "cherry-pick 01234567 HEAD (gray)",
             "—",
             "checkout-revision 01234567 (gray)",
+            "—",
+            "reset-to-here 01234567 HEAD",
+            "revert 01234567 HEAD",
+            "undo-commit 01234567 HEAD",
             "—",
             "new-branch 01234567 HEAD",
             "new-tag 01234567 HEAD",
@@ -309,7 +348,52 @@ mod tests {
             is_head: false,
             ..detached
         };
-        assert_eq!(read(&menu(&elsewhere))[2], "checkout-revision 01234567");
+        assert_eq!(read(&menu(&elsewhere))[3], "checkout-revision 01234567");
+    }
+
+    /// G9, GT-92, GT-93, GT-95: a merge has no changes of its own to pick, to revert or to undo; the last commit is not
+    /// undone once a server has it, and is reverted then.
+    #[test]
+    fn g9_what_may_be_done_with_a_merge_and_with_a_pushed_commit() {
+        let grays = |place: &Place<'_>| {
+            let lines = read(&menu(place)).into_iter();
+            let grays = lines.filter(|line| line.ends_with("(gray)"));
+            grays
+                .map(|line| line.split(' ').next().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let merge = Place {
+            commit: ID,
+            labels: &[],
+            current: Some("main"),
+            is_head: false,
+            is_merge: true,
+        };
+        assert_eq!(grays(&merge), ["cherry-pick", "revert"]);
+        let last = Place {
+            is_head: true,
+            ..merge
+        };
+        let of_the_last = ["cherry-pick", "revert", "undo-commit", "rebase-onto"];
+        assert_eq!(grays(&last), of_the_last);
+        let labels = [
+            label(LabelKind::Current, "main"),
+            label(LabelKind::Remote, "origin/main"),
+        ];
+        let pushed = Place {
+            labels: &labels,
+            is_merge: false,
+            ..last
+        };
+        assert_eq!(
+            grays(&pushed),
+            ["cherry-pick", "undo-commit", "rebase-onto"]
+        );
+        let only_here = Place {
+            labels: &labels[..1],
+            ..pushed
+        };
+        assert_eq!(grays(&only_here), ["cherry-pick", "rebase-onto"]);
     }
 
     /// G8, GT-89, GT-99: the branches of the commit are checked out from Checkout, but for the current one; each branch
@@ -326,12 +410,13 @@ mod tests {
             labels: &labels,
             current: Some("main"),
             is_head: true,
+            is_merge: false,
         };
         let lines = menu(&place);
         let shown = read(&lines);
-        assert_eq!(shown[2], "checkout  ▸ checkout");
+        assert_eq!(shown[3], "checkout  ▸ checkout");
         assert_eq!(
-            shown[7..10],
+            shown[12..15],
             [
                 "branch main ▸ refs/heads/main",
                 "branch origin/main ▸ refs/remotes/origin/main",
@@ -370,10 +455,11 @@ mod tests {
                 labels,
                 current: None,
                 is_head: true,
+                is_merge: false,
             };
             menu(&place)
         };
-        let marks = |lines: &[Line]| read(lines)[4..].to_vec();
+        let marks = |lines: &[Line]| read(lines)[9..].to_vec();
         let few = read_with(&labels);
         assert_eq!(
             marks(&few)[..3],

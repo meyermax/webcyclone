@@ -4,6 +4,11 @@ name = "Git"
 
 [settings]
 path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
+# Cherry-Pick (G9).
+cherry-pick-suffix = "Cherry-Pick adds the line \"cherry picked from commit …\" to the message when the commit is on a server"
+cherry-pick-empty = "What Cherry-Pick does with a commit that changes nothing on the branch"
+cherry-pick-empty-skip = "Skip it"
+cherry-pick-empty-commit = "Make an empty commit"
 
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
@@ -13,7 +18,7 @@ trust = "Trust Project"
 # The log, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
 stashes = "Stashes…"
 abort = "Abort"
-# A branch that was rebased from the log (G8).
+# A branch that was rebased or reset from the log (G8, G9).
 history-undo = "Undo"
 
 # Why git did not do what it was asked (`failure::Reason`). The words of git are shown below the text.
@@ -157,7 +162,17 @@ log-rebase-onto = "Rebase Current Branch onto Selected Commit…"
 create-tag = "Create Tag"
 push-up-to-confirmed = "Push up to Commit"
 rebase-onto-confirmed = "Rebase onto Commit"
-history-undo = "Undo Rebase of Git Log"
+history-undo = "Undo Last Rebase or Reset"
+# G9.
+log-cherry-pick = "Cherry-Pick Selected Commit"
+log-revert = "Revert Selected Commit"
+log-reset-to-here = "Reset Current Branch to Selected Commit…"
+log-undo-commit = "Undo Last Commit"
+reset-head = "Reset HEAD…"
+choose-reset = "Choose How to Reset"
+reset-to = "Reset to Commit"
+reset-hard = "Reset to Commit and Drop Changes"
+reset-hard-confirmed = "Reset to Commit and Drop Changes, Confirmed"
 # The bar of the filters of the log and the panel of its commit (UI-26, step 6b, docs/decisions/0151).
 log-focus-search = "Search Git Log by Text or Hash"
 log-toggle-regex = "Regex in Git Log Search"
@@ -263,6 +278,10 @@ rename = "Renaming %{branch}…"
 # A commit of the log (G8).
 tag = "Making the tag %{tag}…"
 go-back = "Taking %{branch} back…"
+cherry-pick = "Cherry-picking…"
+revert = "Reverting…"
+reset = "Resetting to %{commit}…"
+undo-commit = "Undoing the commit %{commit}…"
 
 # What came of an operation.
 [outcomes]
@@ -333,8 +352,25 @@ no-branch-to-push = "HEAD is not on a branch, so there is nothing to push. Creat
 rebased-onto-commit = "Rebased %{current} onto %{commit}"
 rebase-onto-nothing = "%{current} has the commit %{commit} already: there is nothing to rebase"
 branch-moved = "%{branch} has changed since, so nothing is done"
-went-back = "%{branch} is on %{commit} again, as before the rebase"
-nothing-to-go-back = "There is nothing to undo: no branch was rebased from the log since the project was opened"
+went-back = "%{branch} is on %{commit} again, as before"
+nothing-to-go-back = "There is nothing to undo: no branch was rebased or reset from the log since the project was opened"
+# G9.
+cherry-picked = "Cherry-picked to %{current}: %{commits}"
+cherry-picked-partly = "Cherry-picked to %{current}: %{commits}. Skipped, because they change nothing there: %{skipped}"
+cherry-pick-nothing = "Nothing is picked: %{current} has the changes of %{commits} already"
+cherry-pick-already = "%{current} has the commit %{commit} already"
+reverted = "Reverted on %{current}: %{commits}"
+reverted-partly = "Reverted on %{current}: %{commits}. Skipped, because nothing of them is left there: %{skipped}"
+revert-nothing = "Nothing is reverted: nothing of the changes of %{commits} is left on %{current}"
+revert-elsewhere = "%{current} does not have the commit %{commit}, so there is nothing to revert"
+pick-of-a-merge = "%{commit} is a merge: choose the commits that it brought instead"
+reset-done = "%{current} is on %{commit} now (%{mode}). Commits that left it: %{count}"
+reset-in-place = "%{current} stays on %{commit}, its files and its index are reset (%{mode})"
+commit-undone = "The commit %{commit} is undone: its changes and its message are in the window Commit"
+undo-not-last = "%{commit} is not the last commit of %{current}, and only the last one is undone"
+undo-pushed = "%{commit} is on a server already. Revert Commit takes its changes back with a new commit"
+undo-of-a-merge = "%{commit} is a merge, which is not undone from here. Reset Current Branch to Here on the commit before it takes it off"
+undo-first = "%{commit} is the first commit of the repository: there is nothing to go back to"
 
 # Why an operation did not work: the words of git are below the text.
 [failed]
@@ -348,8 +384,10 @@ conflict-merge = "The merge stopped with conflicts in %{files}. Resolve them, th
 conflict-rebase = "The rebase stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
 local-changes = "Your local changes would be overwritten: %{files}. Commit or stash them first"
 untracked-files = "Untracked files would be overwritten or removed: %{files}. Move or remove them first"
+conflict-cherry-pick = "The cherry-pick stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
+conflict-revert = "The revert stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
 unmerged = "There are unresolved conflicts. Resolve them, and finish the merge or the rebase in a terminal first"
-unstaged-changes = "There are uncommitted changes: a rebase needs them committed or stashed first"
+unstaged-changes = "There are uncommitted changes: git needs them committed or stashed first"
 not-fully-merged = "The branch %{branch} is not deleted: it is not fully merged, and its commits would be lost. Merge it first, or delete it in a terminal with git branch -D %{branch}"
 branch-in-worktree = "The branch %{branch} is checked out in %{worktree}"
 already-exists = "It exists already\n%{git}"
@@ -741,6 +779,10 @@ checkout-revision = "Checkout Revision '%{commit}'"
 revision = "Revision '%{commit}'"
 rebase-onto = "Rebase '%{current}' onto Selected Commit…"
 push-up-to = "Push All up to Here…"
+cherry-pick = "Cherry-Pick"
+reset-to-here = "Reset Current Branch to Here…"
+revert = "Revert Commit"
+undo-commit = "Undo Commit"
 new-branch = "New Branch…"
 new-tag = "New Tag…"
 branch = "Branch '%{branch}'"
@@ -755,6 +797,20 @@ placeholder = "The name of the new tag"
 empty = "Type a name for the tag"
 invalid = "Git does not take %{name} as the name of a tag: no spaces, no ~ ^ : ? * [ \\, no .. and no / at the ends"
 taken = "There is a tag %{name} already"
+
+[history.reset]
+title = "Reset"
+placeholder = "What becomes of the changes of the commits that leave the branch"
+soft = "Soft: the files stay, the changes are staged for the next commit"
+mixed = "Mixed: the files stay, nothing is staged"
+hard = "Hard: the files become as in the commit, your changes are thrown away"
+keep = "Keep: the files become as in the commit, your changes stay; nothing is done if they clash"
+head-title = "Reset HEAD"
+head-placeholder = "A commit, a branch, a tag or HEAD~1"
+unknown = "Git does not know a commit %{name}"
+hard-title = "Reset and Throw Changes Away"
+hard-question = "The files of %{current} become as in %{commit}. Files with changes that no commit has, lost for good: %{files}. Commits that leave the branch: %{count}."
+hard-button = "Reset"
 
 [history.push-up-to]
 title = "Push All up to Here"

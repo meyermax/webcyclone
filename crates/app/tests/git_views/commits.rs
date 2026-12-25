@@ -4,20 +4,23 @@
 
 use rune::{Key, Mods, Runtime};
 use webcyclone_builtin_git::{
-    branch_actions as actions, history,
+    branch_actions as actions,
+    history::{self, reset},
     log::commands::WINDOW,
-    views::{branch_key, commit_key},
+    views::{branch_key, commit::MESSAGE, commit_key},
 };
 use webcyclone_ui::{
     State,
     menus::Line,
     palettes::{self, Kind},
-    testing::{TestProject, click, open_the_submenu_of, settle, shown_in_menu},
+    testing::{
+        TestProject, click, element, open_the_submenu_of, settle, shown_in_menu, wait_until,
+    },
     tool_windows::{menu_item_key, menu_item_of_key, submenu_key},
 };
 
 use crate::{
-    kit::{answer, dialog, find_action, git, press, type_text, wait_for},
+    kit::{answer, dialog, find_action, git, has, press, type_text, wait_for},
     log::{TOPIC, branch, repository, right_click, started, subjects, wait_for_commits},
 };
 
@@ -67,8 +70,13 @@ fn g8_the_menu_of_a_commit_in_the_window() {
                    Rename…, Delete (off)";
     let expected = [
         "Copy Revision Number".to_owned(),
+        "Cherry-Pick (off)".into(),
         "—".into(),
         format!("Checkout Revision '{}'", &third[..8]),
+        "—".into(),
+        "Reset Current Branch to Here…".into(),
+        "Revert Commit".into(),
+        "Undo Commit".into(),
         "—".into(),
         "Rebase 'main' onto Selected Commit… (off)".into(),
         "Push All up to Here…".into(),
@@ -83,14 +91,14 @@ fn g8_the_menu_of_a_commit_in_the_window() {
     let first = id(&project, "topic");
     let shown = shown_in_menu(&menu_of(&mut rt, "first"));
     assert_eq!(
-        shown[2],
+        shown[3],
         format!("Checkout ▸ topic, Revision '{}'", &first[..8])
     );
-    assert_eq!(shown[4], "Rebase 'main' onto Selected Commit…");
+    assert_eq!(shown[8], "Rebase 'main' onto Selected Commit…");
     let of_topic =
         "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
-    assert!(shown[7].starts_with(of_topic), "{shown:?}");
-    assert!(shown[8].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+    assert!(shown[11].starts_with(of_topic), "{shown:?}");
+    assert!(shown[12].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
 }
 
 /// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of
@@ -166,7 +174,7 @@ fn g8_the_actions_of_the_selected_commit_from_find_action() {
     wait_for(&mut rt, "the end of the operation", |rt| {
         subjects(rt).first().is_some_and(|first| first == "third")
     });
-    find_action(&mut rt, "Undo Rebase of Git Log");
+    find_action(&mut rt, "Undo Last Rebase or Reset");
     wait_for(&mut rt, "the way back", |_| id(&project, "main") == before);
 
     click(&mut rt, &branch_key(TOPIC));
@@ -178,4 +186,51 @@ fn g8_the_actions_of_the_selected_commit_from_find_action() {
     let labels = palettes::labels(&rt.state);
     let offered = labels.iter().any(|label| label.starts_with("New Tag on"));
     assert!(!offered, "{labels:?}");
+}
+
+/// G9, GT-94, GT-95: Undo Commit from the menu puts the commit into the window Commit with its message, and Undo makes it
+/// again; Reset Current Branch from Find Action chooses the way in a list, and the hard one asks first.
+#[test]
+fn g9_undo_and_reset_in_the_window() {
+    let project = repository();
+    let mut rt = started(&project);
+    let (last, shared) = (id(&project, "main"), id(&project, "main~1"));
+    menu_of(&mut rt, "third");
+    click(&mut rt, &menu_item_key(WINDOW, reset::UNDO_COMMIT));
+    wait_for(&mut rt, "the message in the window Commit", |rt| {
+        has(rt, MESSAGE) && element(rt, MESSAGE).text.as_deref() == Some("third")
+    });
+    assert_eq!(id(&project, "main"), shared);
+    find_action(&mut rt, "Undo Last Rebase or Reset");
+    wait_for(&mut rt, "the commit again", |_| {
+        id(&project, "main") == last
+    });
+    wait_for(&mut rt, "no message", |rt| {
+        element(rt, MESSAGE).text.unwrap_or_default().is_empty()
+    });
+
+    // The log stays below.
+    wait_for_commits(&mut rt, 6);
+    wait_for(&mut rt, "the last commit in the log", |rt| {
+        subjects(rt).first().is_some_and(|first| first == "third")
+    });
+    select(&mut rt, "Three files");
+    find_action(&mut rt, "Reset Current Branch to Selected Commit…");
+    let ways = dialog(&mut rt, Kind::PickList, "Reset");
+    let names: Vec<&str> = ways
+        .iter()
+        .filter_map(|way| way.split(':').next())
+        .collect();
+    assert_eq!(names, ["Soft", "Mixed", "Hard", "Keep"]);
+    rt.update(|s, tx| palettes::choose(s, 2, tx));
+    wait_until(&mut rt, "the question", |s| {
+        let open = s.palettes.open.as_ref();
+        open.is_some_and(|open| open.kind == Kind::Confirm)
+    });
+    let choices = dialog(&mut rt, Kind::Confirm, "Reset and Throw Changes Away");
+    assert_eq!(choices, ["Cancel", "Reset"]);
+    assert_eq!(id(&project, "main"), last, "not before the answer");
+    answer(&mut rt, "Reset");
+    wait_for(&mut rt, "the reset", |_| id(&project, "main") == shared);
+    assert!(!project.root().join("src/three.ts").exists());
 }
