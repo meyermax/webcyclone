@@ -143,7 +143,7 @@ impl super::Inner {
     /// The row the keys are at among the flags of the lines.
     fn row_of_the_keys(&self) -> Option<usize> {
         let first = self.rows.of_group(self.current?)?;
-        Some(first + self.line?).filter(|_| self.by_lines)
+        self.by_lines.then_some(first + self.line?)
     }
 
     fn stand_at(&mut self, index: usize, group: usize) {

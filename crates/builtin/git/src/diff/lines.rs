@@ -44,12 +44,12 @@ impl Lines {
         !self.old.is_disjoint(&other.old) || !self.new.is_disjoint(&other.new)
     }
 
-    pub fn add(&mut self, other: &Self) {
+    pub fn join(&mut self, other: &Self) {
         self.old.extend(&other.old);
         self.new.extend(&other.new);
     }
 
-    pub fn remove(&mut self, other: &Self) {
+    pub fn leave(&mut self, other: &Self) {
         self.old.retain(|line| !other.old.contains(line));
         self.new.retain(|line| !other.new.contains(line));
     }
