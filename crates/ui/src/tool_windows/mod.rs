@@ -729,6 +729,13 @@ pub fn context_keys(s: &State, id: &str) -> ContextKeys {
     {
         keys.add(key_contexts::REFACTORING_PREVIEW);
     }
+    let front = s
+        .editor
+        .front()
+        .filter(|_| id == crate::navigation::STRUCTURE);
+    if front.is_some_and(|tab| tab.parts.test_runs.has_marks()) {
+        keys.add(key_contexts::TESTS);
+    }
     keys
 }
 
