@@ -18,7 +18,7 @@ use async_channel::Sender;
 use webcyclone_core::{
     VcsUpdate,
     api::{commands::Argument, text::TextEdit, vcs::FileBase},
-    line_changes::{self, Base, Group, LineEdit},
+    line_changes::{self, Base, Group, LineEdit, words},
 };
 
 use super::{Editor, Link, News, follow_the_front, sight, tab, tab::Tab, text};
@@ -66,6 +66,8 @@ pub struct Changes {
     last_edit: Option<Instant>,
     /// The group whose panel is open, and where its bar was in the window when the person pressed it.
     panel: Option<(usize, [f32; 4])>,
+    /// The lines of the base whose groups have other spaces only (GT-135).
+    of_spaces: BTreeSet<(usize, usize)>,
 }
 
 /// Which lines of a document are lines of its base ([`Changes::base_lines`]).
@@ -114,6 +116,7 @@ impl Default for Changes {
             big_text: BIG_TEXT_LINES,
             last_edit: None,
             panel: None,
+            of_spaces: BTreeSet::new(),
         }
     }
 }
@@ -192,8 +195,27 @@ impl Changes {
         if differs {
             self.has_provider = other.has_provider;
             self.groups.clone_from(&other.groups);
+            self.of_spaces.clone_from(&other.of_spaces);
         }
         differs
+    }
+
+    /// Whether a group changed the spaces of its lines only.
+    pub fn is_of_spaces(&self, group: &Group) -> bool {
+        self.of_spaces.contains(&(group.old.start, group.old.end))
+    }
+
+    /// The panel goes on to the next change, or to the one before; round.
+    fn turn_the_panel(&mut self, forward: bool) -> Option<usize> {
+        let (index, _) = self.panel?;
+        let count = self.groups.len();
+        let next = match forward {
+            true => index + 1,
+            false => index + count - 1,
+        } % count.max(1);
+        // Where its bar is nobody knows before it is drawn: a press on it closes the panel as one elsewhere does.
+        self.panel = Some((next, [0.; 4]));
+        Some(next)
     }
 
     /// The group whose panel is open, and where its bar was when it opened.
@@ -220,6 +242,11 @@ impl Changes {
             Some(base) => base.lines(group.old.clone()),
             None => "",
         }
+    }
+
+    /// The lines of the document that took their place.
+    pub fn new_text<'a>(&self, group: &Group, text: &'a str) -> &'a str {
+        &text[line_span(text, &group.new)]
     }
 
     /// The text of the document changed by these edits, one after another: the groups move at once; a comparison of the
@@ -424,11 +451,19 @@ fn compare(tab: &mut Tab, link: &Link) {
             true => line_changes::compare(base.text(), &text),
             false => Vec::new(),
         };
+        let of_spaces = groups.iter().filter(|group| {
+            let new = &text[line_span(&text, &group.new)];
+            words::are_the_same_without_spaces(base.lines(group.old.clone()), new)
+        });
+        let of_spaces = of_spaces
+            .map(|group| (group.old.start, group.old.end))
+            .collect();
         let news = News::Compared {
             tab: id,
             question,
             version,
             groups,
+            of_spaces,
         };
         let _ = send.send(news).await;
     }));
@@ -440,7 +475,7 @@ pub(super) fn compared(
     id: u64,
     question: u64,
     version: u64,
-    mut groups: Vec<Group>,
+    (mut groups, of_spaces): (Vec<Group>, BTreeSet<(usize, usize)>),
 ) -> bool {
     let Some((tab, link)) = editor.tab_and_link(id) else {
         return false;
@@ -459,7 +494,8 @@ pub(super) fn compared(
     }
     let differs = !changes.is_compared || changes.exact != exact;
     (changes.is_compared, changes.exact) = (true, exact);
-    let has_other_marks = changes.groups != groups;
+    let has_other_marks = changes.groups != groups || changes.of_spaces != of_spaces;
+    changes.of_spaces = of_spaces;
     if has_other_marks {
         changes.groups = groups;
         changes.panel = None;
@@ -566,6 +602,20 @@ pub(super) fn go_to_change(editor: &mut Editor, forward: bool) {
     let caret = text::line_start(&tab.snapshot, 0, groups[target].new.start);
     tab.select(caret, caret);
     let id = tab.id;
+    sight::want(editor, id);
+    editor.dirty = true;
+}
+
+/// The arrows of the panel (GT-134): the caret goes to the next change, or to the one before, and its panel is open.
+pub(super) fn turn_the_panel(editor: &mut Editor, id: u64, forward: bool) {
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    let Some(group) = tab.changes.turn_the_panel(forward) else {
+        return;
+    };
+    let caret = text::line_start(&tab.snapshot, 0, tab.changes.groups[group].new.start);
+    tab.select(caret, caret);
     sight::want(editor, id);
     editor.dirty = true;
 }

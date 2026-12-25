@@ -100,8 +100,8 @@ fn g48_gt138_how_a_changed_line_is_painted() {
         });
     };
     until_marked(&mut rt, &view, &[0..6]);
-    let ground = |rt: &Runtime<Stage>| element(rt, "line-0").fill;
-    assert!(ground(&rt).is_some_and(|ground| ground != rune::Color::TRANSPARENT));
+    let has_ground = |rt: &Runtime<Stage>| element(rt, "line-0").fill != rune::Color::TRANSPARENT;
+    assert!(has_ground(&rt));
     let paint = |rt: &mut Runtime<Stage>, how: Highlighting| {
         choose(&source, rt, &view, |options| options.highlighting = how);
     };
@@ -110,9 +110,9 @@ fn g48_gt138_how_a_changed_line_is_painted() {
     paint(&mut rt, Highlighting::Lines);
     until_marked(&mut rt, &view, &[]);
     assert_eq!(groups(&view), 1);
-    assert!(ground(&rt).is_some_and(|ground| ground != rune::Color::TRANSPARENT));
+    assert!(has_ground(&rt));
     paint(&mut rt, Highlighting::Nothing);
-    assert!(ground(&rt).is_none_or(|ground| ground == rune::Color::TRANSPARENT));
+    assert!(!has_ground(&rt));
     assert!(found(&rt, &sign_key(0, false)).is_some());
 }
 

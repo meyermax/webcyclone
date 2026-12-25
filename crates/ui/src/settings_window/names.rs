@@ -30,6 +30,10 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "agent.claude-path" => t!("settings_names.agent_claude_path"),
         "agent.claude-arguments" => t!("settings_names.agent_claude_arguments"),
         "git.path" => t!("settings_names.git_path"),
+        "editor.highlight-changes" => t!("settings_names.editor_highlight_changes"),
+        "editor.highlight-whitespace-changes" => {
+            t!("settings_names.editor_highlight_whitespace_changes")
+        }
         "git.diff-ignore" => t!("settings_names.git_diff_ignore"),
         "git.diff-highlighting" => t!("settings_names.git_diff_highlighting"),
         "git.diff-context-lines" => t!("settings_names.git_diff_context_lines"),

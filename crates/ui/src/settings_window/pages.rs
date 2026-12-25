@@ -549,6 +549,13 @@ const PLACES: &[(&str, &[Group])] = &[
         &[
             ("", &["git.path"]),
             (
+                "changed-lines",
+                &[
+                    "editor.highlight-changes",
+                    "editor.highlight-whitespace-changes",
+                ],
+            ),
+            (
                 "differences",
                 &[
                     "git.diff-ignore",
@@ -688,6 +695,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "generation" => t!("settings_groups.generation"),
         "code-vision" => t!("settings_groups.code_vision"),
         "inline-blame" => t!("settings_groups.inline_blame"),
+        "changed-lines" => t!("settings_groups.changed_lines"),
         "differences" => t!("settings_groups.differences"),
         "reformat" => t!("settings_groups.reformat"),
         "clean" => t!("settings_groups.clean"),

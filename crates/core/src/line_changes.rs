@@ -10,6 +10,8 @@ use std::ops::Range;
 
 use crate::documents::text_file::{self, Encoding};
 
+pub mod words;
+
 /// A base or a text bigger than this has no marks: its comparison would take long, and the base is kept in
 /// memory. A file of 100 000 lines of code is 3–5 MiB.
 pub const LARGEST: usize = 16 * 1024 * 1024;

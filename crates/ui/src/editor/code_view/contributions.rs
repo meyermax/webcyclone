@@ -17,7 +17,10 @@ use super::{
 };
 use crate::{
     color_schemes,
-    editor::language::{documentation, hierarchy, parameters, tools::related},
+    editor::{
+        changes_view,
+        language::{documentation, hierarchy, parameters, tools::related},
+    },
     fonts::LIGATURES_SETTING,
     key_contexts::EDITOR,
 };
@@ -216,6 +219,16 @@ const SWITCHES: &[(&str, bool, &str)] = &[
         vision::IMPLEMENTATIONS,
         true,
         "editor.code_view.settings.code_vision_implementations",
+    ),
+    (
+        changes_view::HIGHLIGHTED,
+        true,
+        "editor.code_view.settings.highlight_changes",
+    ),
+    (
+        changes_view::OF_SPACES,
+        false,
+        "editor.code_view.settings.highlight_whitespace_changes",
     ),
     (
         vision::AUTHOR,

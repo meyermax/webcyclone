@@ -42,7 +42,10 @@ pub fn view(s: &State, tab: &Tab) -> El {
         .min_h(0.)
         .clip_y()
         .child(code(s, tab, &rows))
-        .children(changes_view::ruler(tab, &rows, &s.look, line, height))
+        .children(
+            changes_view::Marks::of(s.editor.link.as_ref().map(|link| &link.settings))
+                .and_then(|_| changes_view::ruler(tab, &rows, &s.look, line, height)),
+        )
         .children(stripe::stripe(s, tab, &rows, line, height))
         .children(corner::widget(s, tab));
     // The card behind it has the ground of the theme.
@@ -140,7 +143,10 @@ impl Gutter {
             lead: centered.map_or(0., |centered| centered.lead),
             blame: blame::column::width(&tab.parts.blame, style),
             marks: when(tab.parts.code_view.marks.is_on(), marks::LANE),
-            strip: when(tab.changes.is_on(), changes_view::STRIP + STRIP_GAP),
+            strip: when(
+                tab.changes.is_on() && changes_view::Marks::of(settings).is_some(),
+                changes_view::STRIP + STRIP_GAP,
+            ),
             numbers: digits + GUTTER_RIGHT,
         }
     }
@@ -190,7 +196,8 @@ fn code(s: &State, tab: &Tab, rows: &Rc<Rows>) -> El {
     let marked = bookmarks.clone();
     let (text_color, muted) = (look.text(), color_schemes::line_number(look));
     // Before the numbers, the marks of the lines that differ from the base of version control (GIT-1).
-    let strip = changes_view::strip(tab, rows, look, line);
+    let marks = changes_view::Marks::of(settings);
+    let strip = changes_view::strip(tab, rows, marks, look, line);
     let numbers = col()
         .key(format!("editor-gutter-{id}"))
         .w(numbers_width)
