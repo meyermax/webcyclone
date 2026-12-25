@@ -941,7 +941,7 @@ mod tests {
     use webcyclone_core::api::tool_windows::Dock;
 
     use super::*;
-    use crate::shell::places::{HalfState, Slot};
+    use crate::shell::places::{HalfState, Shown, Slot, ViewMode};
 
     fn state(root: &str) -> ProjectState {
         ProjectState {
@@ -970,6 +970,14 @@ mod tests {
                     front: Some("acme.todo.list".into()),
                 }],
                 shares: vec![(Dock::Left, 0.625)],
+                modes: vec![Shown {
+                    id: "terminal.terminal".into(),
+                    mode: ViewMode::Window,
+                    is_open: true,
+                    bounds: Some([100., 80., 700., 400.]),
+                }],
+                sizes: vec![("git.log".into(), 320.5)],
+                names_width: Some(72.),
             },
             windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {
