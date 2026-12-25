@@ -1395,6 +1395,8 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
     );
     let of_a_commit = [
         COPY_REVISION,
+        crate::patch::CREATE_OF_COMMIT,
+        crate::patch::COPY_OF_COMMIT,
         history::pick::CHERRY_PICK,
         history::CHECKOUT,
         history::show::SHOW_REPOSITORY,
