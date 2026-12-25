@@ -7,14 +7,10 @@ use std::rc::Rc;
 use rune::{El, Tx, TxHandler, row};
 use webcyclone_plugin_api::texts::Message;
 
-use super::{
-    Core, Go,
-    draw::{Drawing, ROOT},
-    rows::Row,
-};
+use super::{Core, Go, draw::Drawing, rows::Row};
 use crate::{
     commit::{Check, Resolved},
-    diff::{Group, Lines},
+    diff::{Difference, Lines},
     views::parts::{self, SMALL_BOX},
 };
 
@@ -23,12 +19,13 @@ pub fn line_key(group: usize, line: usize) -> String {
     format!("diff-line-{group}-{line}")
 }
 
-/// The lines that a row shows, by their places in their group, and which group; nothing for an unchanged line.
-fn of_row(row: Row, groups: &[Group]) -> Option<(usize, Lines)> {
+/// The lines that a row shows, and which group; nothing for an unchanged line. The places of the lines are the ones in the
+/// group of git, which a shown group may be a part of (G19): a commit takes lines of that one.
+fn of_row(row: Row, difference: &Difference) -> Option<(usize, Lines)> {
     let Row::Changed { group, old, new } = row else {
         return None;
     };
-    let of = groups.get(group)?;
+    let of = difference.exact().get(difference.exact_of(group))?;
     let lines = Lines {
         old: old.map(|line| line - of.old.start).into_iter().collect(),
         new: new.map(|line| line - of.new.start).into_iter().collect(),
@@ -67,12 +64,17 @@ impl Core {
             return;
         };
         let mut inner = self.inner.borrow_mut();
-        let of = inner.rows.get(index);
-        let Some((group, lines)) = of.and_then(|row| of_row(row, inner.groups())) else {
+        let (Some(row), Some(compared)) = (inner.rows.get(index), inner.compared()) else {
+            return;
+        };
+        let difference = compared.difference.clone();
+        let Some((group, lines)) = of_row(row, &difference) else {
             return;
         };
         inner.stand_at(index, group);
-        if let (Some(key), Some(of)) = (inner.keys.get(group), inner.groups().get(group)) {
+        *self.together.pressed.borrow_mut() = Some((inner.key.clone(), group));
+        let exact = difference.exact_of(group);
+        if let (Some(key), Some(of)) = (inner.keys.get(exact), difference.exact().get(exact)) {
             commit.set_lines(&inner.key.path, &inner.keys, (*key, of), &lines, chosen);
         }
     }
@@ -86,8 +88,11 @@ impl Core {
         let Some(index) = inner.row_of_the_keys() else {
             return false;
         };
-        let row = inner.rows.get(index);
-        let found = row.and_then(|row| of_row(row, inner.groups()));
+        let compared = inner.compared();
+        let found = inner
+            .rows
+            .get(index)
+            .and_then(|row| of_row(row, &compared?.difference));
         let Some((state, lines)) =
             found.and_then(|(group, lines)| Some((states.get(group)?, lines)))
         else {
@@ -107,7 +112,10 @@ impl Core {
             return false;
         }
         let rows = inner.rows.clone();
-        let is_changed = |index: &usize| matches!(rows.get(*index), Some(Row::Changed { .. }));
+        // A line that goes on below itself has one flag, at its first row.
+        let is_changed = |index: &usize| {
+            matches!(rows.get(*index), Some(Row::Changed { .. })) && rows.part(*index) == 0
+        };
         let count = rows.count();
         let next = match (inner.row_of_the_keys(), forward) {
             (Some(at), true) => (at + 1..count).find(is_changed),
@@ -166,10 +174,10 @@ impl Drawing {
     /// The place of a row in that lane: with a flag at a changed line.
     pub(super) fn line_flag(self: &Rc<Self>, index: usize, row_: Row) -> El {
         let place = row().w(self.lines_lane()).h_full().shrink_by(0.);
-        if !self.by_lines {
+        if !self.by_lines || self.goes_on(index) {
             return place;
         }
-        let found = of_row(row_, self.groups());
+        let found = of_row(row_, &self.difference);
         let state = found.as_ref().and_then(|(group, _)| {
             let states = self.states.as_ref()?;
             states.get(*group)
@@ -205,7 +213,7 @@ impl Drawing {
             true => {
                 let core = self.core.clone();
                 flag.on_press(TxHandler::any(move |tx: &mut Tx| {
-                    tx.focus(ROOT, false);
+                    tx.focus(core.together.root, false);
                     core.choose_line(index, check != Check::Checked);
                 }))
             }

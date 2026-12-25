@@ -18,7 +18,7 @@ use async_channel::Sender;
 use webcyclone_core::{
     VcsUpdate,
     api::{commands::Argument, text::TextEdit, vcs::FileBase},
-    line_changes::{self, Base, Group, LineEdit},
+    line_changes::{self, Base, Group, LineEdit, words},
 };
 
 use super::{Editor, Link, News, follow_the_front, sight, tab, tab::Tab, text};
@@ -45,8 +45,13 @@ pub struct Changes {
     /// The question of the base on its way; dropping it cancels it.
     asking: Option<Sender<()>>,
     base: Option<Arc<Base>>,
+    /// The text was compared with this base.
+    is_compared: bool,
     /// In the order of the lines.
     groups: Vec<Group>,
+    /// The same with the edits since the last comparison that touch no group: which lines are of the base. The strip does
+    /// not show them before the comparison says that they changed something.
+    exact: Vec<Group>,
     /// Bumped by every edit; a comparison is for the version it started with.
     version: u64,
     /// The edits since the text of the comparison that runs, by lines, with their versions.
@@ -61,6 +66,26 @@ pub struct Changes {
     last_edit: Option<Instant>,
     /// The group whose panel is open, and where its bar was in the window when the person pressed it.
     panel: Option<(usize, [f32; 4])>,
+    /// The lines of the base whose groups have other spaces only (GT-135).
+    of_spaces: BTreeSet<(usize, usize)>,
+}
+
+/// Which lines of a document are lines of its base ([`Changes::base_lines`]).
+#[derive(Clone, PartialEq)]
+pub struct BaseLines(Option<Arc<[Group]>>);
+
+impl BaseLines {
+    /// The line of the base that a line of the document is.
+    pub fn at(&self, line: usize) -> Option<usize> {
+        line_changes::base_line(self.0.as_ref()?, line)
+    }
+
+    /// Another one when the lines are others.
+    pub fn version(&self) -> Vec<(usize, usize, usize, usize)> {
+        let groups = self.0.iter().flat_map(|groups| groups.iter());
+        let groups = groups.map(|Group { old, new }| (old.start, old.end, new.start, new.end));
+        groups.collect()
+    }
 }
 
 /// What goes on with the comparison of the text.
@@ -80,7 +105,9 @@ impl Default for Changes {
             question: 0,
             asking: None,
             base: None,
+            is_compared: false,
             groups: Vec::new(),
+            exact: Vec::new(),
             version: 0,
             log: Vec::new(),
             comparing: Comparing::No,
@@ -89,6 +116,7 @@ impl Default for Changes {
             big_text: BIG_TEXT_LINES,
             last_edit: None,
             panel: None,
+            of_spaces: BTreeSet::new(),
         }
     }
 }
@@ -107,6 +135,41 @@ impl Changes {
     /// The text of the base.
     pub fn base_text(&self) -> Option<&str> {
         self.base.as_deref().map(Base::text)
+    }
+
+    /// The base itself: another one has other lines and another history.
+    pub fn base(&self) -> Option<&Arc<Base>> {
+        self.base.as_ref()
+    }
+
+    /// The line of the base that a line of the document is, unless it was changed, also by an edit that was not compared
+    /// yet. `None` until the first comparison.
+    pub fn base_line(&self, line: usize) -> Option<usize> {
+        self.is_compared
+            .then(|| line_changes::base_line(&self.exact, line))?
+    }
+
+    /// The same for all lines, for a view that is built later.
+    pub fn base_lines(&self) -> BaseLines {
+        BaseLines(self.is_compared.then(|| self.exact.clone().into()))
+    }
+
+    /// The lines of the base that some lines of the document came from.
+    pub fn base_range(&self, lines: Range<usize>) -> Range<usize> {
+        let of = |line| line_changes::base_line(&self.exact, line);
+        let group = |line| {
+            let mut groups = self.exact.iter();
+            groups.find(|group| group.new.contains(&line))
+        };
+        let last = lines.end.saturating_sub(1).max(lines.start);
+        let start = of(lines.start).or_else(|| Some(group(lines.start)?.old.start));
+        let end = of(last)
+            .map(|line| line + 1)
+            .or_else(|| Some(group(last)?.old.end));
+        match (start, end) {
+            (Some(start), Some(end)) if self.is_compared => start..end.max(start),
+            _ => 0..0,
+        }
     }
 
     /// A base without a provider, for the tests of the others.
@@ -132,8 +195,27 @@ impl Changes {
         if differs {
             self.has_provider = other.has_provider;
             self.groups.clone_from(&other.groups);
+            self.of_spaces.clone_from(&other.of_spaces);
         }
         differs
+    }
+
+    /// Whether a group changed the spaces of its lines only.
+    pub fn is_of_spaces(&self, group: &Group) -> bool {
+        self.of_spaces.contains(&(group.old.start, group.old.end))
+    }
+
+    /// The panel goes on to the next change, or to the one before; round.
+    fn turn_the_panel(&mut self, forward: bool) -> Option<usize> {
+        let (index, _) = self.panel?;
+        let count = self.groups.len();
+        let next = match forward {
+            true => index + 1,
+            false => index + count - 1,
+        } % count.max(1);
+        // Where its bar is nobody knows before it is drawn: a press on it closes the panel as one elsewhere does.
+        self.panel = Some((next, [0.; 4]));
+        Some(next)
     }
 
     /// The group whose panel is open, and where its bar was when it opened.
@@ -162,6 +244,11 @@ impl Changes {
         }
     }
 
+    /// The lines of the document that took their place.
+    pub fn new_text<'a>(&self, group: &Group, text: &'a str) -> &'a str {
+        lines_of(text, &group.new)
+    }
+
     /// The text of the document changed by these edits, one after another: the groups move at once; a comparison of the
     /// new text comes after ([`poll`]).
     pub(super) fn edited(&mut self, edits: &[TextEdit]) {
@@ -177,6 +264,7 @@ impl Changes {
                 new_end: start + text::count_line_feeds(edit.new_text.as_bytes()),
             };
             line_changes::shift(&mut self.groups, edit);
+            line_changes::shift_with_new(&mut self.exact, edit);
             self.log.push((self.version, edit));
         }
         // Its group may be another one now.
@@ -278,11 +366,13 @@ pub(super) fn based(editor: &mut Editor, id: u64, question: u64, base: Option<Ar
     }
     changes.asking = None;
     changes.base = base;
+    changes.is_compared = false;
     // The comparison of another base is of no use.
     changes.comparing = Comparing::No;
     changes.log.clear();
     if changes.base.is_none() {
         changes.groups.clear();
+        changes.exact.clear();
         changes.panel = None;
         return true;
     }
@@ -361,11 +451,19 @@ fn compare(tab: &mut Tab, link: &Link) {
             true => line_changes::compare(base.text(), &text),
             false => Vec::new(),
         };
+        let of_spaces = groups.iter().filter(|group| {
+            let new = &text[line_span(&text, &group.new)];
+            words::are_the_same_without_spaces(base.lines(group.old.clone()), new)
+        });
+        let of_spaces = of_spaces
+            .map(|group| (group.old.start, group.old.end))
+            .collect();
         let news = News::Compared {
             tab: id,
             question,
             version,
             groups,
+            of_spaces,
         };
         let _ = send.send(news).await;
     }));
@@ -377,7 +475,7 @@ pub(super) fn compared(
     id: u64,
     question: u64,
     version: u64,
-    mut groups: Vec<Group>,
+    (mut groups, of_spaces): (Vec<Group>, BTreeSet<(usize, usize)>),
 ) -> bool {
     let Some((tab, link)) = editor.tab_and_link(id) else {
         return false;
@@ -389,18 +487,28 @@ pub(super) fn compared(
     changes.comparing = Comparing::No;
     // The edits made while it was compared move its groups as they moved the shown ones.
     changes.log.retain(|(logged, _)| *logged > version);
+    let mut exact = groups.clone();
     for (_, edit) in &changes.log {
         line_changes::shift(&mut groups, *edit);
+        line_changes::shift_with_new(&mut exact, *edit);
     }
-    let differs = changes.groups != groups;
-    if differs {
+    let differs = !changes.is_compared || changes.exact != exact;
+    (changes.is_compared, changes.exact) = (true, exact);
+    let has_other_marks = changes.groups != groups || changes.of_spaces != of_spaces;
+    changes.of_spaces = of_spaces;
+    if has_other_marks {
         changes.groups = groups;
         changes.panel = None;
     }
     if changes.again || version != changes.version {
         want_comparison(tab, link);
     }
-    differs
+    differs || has_other_marks
+}
+
+/// The lines of a text.
+pub(super) fn lines_of<'a>(text: &'a str, lines: &Range<usize>) -> &'a str {
+    &text[line_span(text, lines)]
 }
 
 /// The bytes of the lines of a group in the text; an empty group is the start of its line.
@@ -413,6 +521,40 @@ fn line_span(text: &str, lines: &Range<usize>) -> Range<usize> {
 pub(super) fn revert(editor: &mut Editor, id: u64, groups: &[usize]) {
     // Whatever the person typed since the last frame moves the groups first.
     follow_the_front(editor);
+    change(editor, id, |tab| {
+        // The last one first: the places of the ones before it stay as they are.
+        let mut reverted: Vec<&Group> = groups
+            .iter()
+            .filter_map(|index| tab.changes.groups.get(*index))
+            .collect();
+        reverted.sort_by_key(|group| std::cmp::Reverse(group.new.start));
+        let edits = reverted.into_iter().map(|group| {
+            let span = line_span(&tab.snapshot, &group.new);
+            (span, tab.changes.old_text(group).to_owned())
+        });
+        edits.collect()
+    });
+}
+
+/// The old lines of a group come after its new ones (GT-136, Append): one edit of the text too.
+pub(super) fn append(editor: &mut Editor, id: u64, group: usize) {
+    follow_the_front(editor);
+    change(editor, id, |tab| {
+        let Some(group) = tab.changes.groups.get(group) else {
+            return Vec::new();
+        };
+        let end = line_span(&tab.snapshot, &group.new).end;
+        let mut old = tab.changes.old_text(group).to_owned();
+        // After a last line without a line break.
+        if end > 0 && !tab.snapshot[..end].ends_with('\n') && !old.is_empty() {
+            old = format!("\n{}", old.trim_end_matches('\n'));
+        }
+        vec![(end..end, old)]
+    });
+}
+
+/// Edits the text of a tab at the places that `edits` says, one after another.
+fn change(editor: &mut Editor, id: u64, edits: impl FnOnce(&Tab) -> Vec<(Range<usize>, String)>) {
     let Some((tab, link)) = editor.tab_and_link(id) else {
         return;
     };
@@ -421,19 +563,7 @@ pub(super) fn revert(editor: &mut Editor, id: u64, groups: &[usize]) {
         return;
     }
     let (store, told) = (link.store.clone(), link.told.clone());
-    // The last one first: the places of the ones before it stay as they are.
-    let mut reverted: Vec<&Group> = groups
-        .iter()
-        .filter_map(|index| tab.changes.groups.get(*index))
-        .collect();
-    reverted.sort_by_key(|group| std::cmp::Reverse(group.new.start));
-    let edits: Vec<(Range<usize>, String)> = reverted
-        .into_iter()
-        .map(|group| {
-            let span = line_span(&tab.snapshot, &group.new);
-            (span, tab.changes.old_text(group).to_owned())
-        })
-        .collect();
+    let edits = edits(tab);
     let in_sequence = edits
         .iter()
         .map(|(span, old)| TextEdit {
@@ -499,6 +629,20 @@ pub(super) fn go_to_change(editor: &mut Editor, forward: bool) {
     let caret = text::line_start(&tab.snapshot, 0, groups[target].new.start);
     tab.select(caret, caret);
     let id = tab.id;
+    sight::want(editor, id);
+    editor.dirty = true;
+}
+
+/// The arrows of the panel (GT-134): the caret goes to the next change, or to the one before, and its panel is open.
+pub(super) fn turn_the_panel(editor: &mut Editor, id: u64, forward: bool) {
+    let Some(tab) = editor.tab_mut(id) else {
+        return;
+    };
+    let Some(group) = tab.changes.turn_the_panel(forward) else {
+        return;
+    };
+    let caret = text::line_start(&tab.snapshot, 0, tab.changes.groups[group].new.start);
+    tab.select(caret, caret);
     sight::want(editor, id);
     editor.dirty = true;
 }

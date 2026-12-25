@@ -4,7 +4,10 @@
 //! without edits shows the text of the new branch (`crates/app/tests/application/branches.rs` of `main`).
 
 use rune::Runtime;
-use webcyclone_builtin_git::smart::{CHECKOUT_REFUSED, SMART};
+use webcyclone_builtin_git::{
+    smart::{CAME_BACK, CHECKOUT_REFUSED, SMART},
+    views::conflicts,
+};
 use webcyclone_core::{api::commands::Argument, writes};
 use webcyclone_ui::{
     State,
@@ -12,8 +15,8 @@ use webcyclone_ui::{
 };
 
 use crate::kit::{
-    FILE, HEAD, OTHER_FILE, document, execute, git, on_the_disk, repository, trusted, wait_for,
-    window, write,
+    FILE, HEAD, OTHER_FILE, document, execute, git, has, on_the_disk, repository, trusted,
+    wait_for, window, write,
 };
 
 /// The branch in the status bar, and the command that checks a branch out (`crates/builtin/git/src/actions.rs`).
@@ -125,6 +128,26 @@ fn g2_the_document_shows_the_edit_on_the_other_branch() {
         state(rt, FILE) == (false, false)
     });
     assert_eq!(on_the_disk(&project, FILE), both);
+}
+
+/// G2: an edit that conflicts with the other branch opens the window of the conflicts when it comes back.
+#[test]
+fn g2_an_edit_that_conflicts_opens_the_conflicts() {
+    let (_project, mut rt) = two_branches();
+    open_file(&mut rt, FILE);
+    type_text(&mut rt, "// mine\n");
+    check_out_other(&mut rt);
+    wait_for(&mut rt, "git refuses", |rt| {
+        told(rt, CHECKOUT_REFUSED).is_some()
+    });
+    execute(&mut rt, SMART, Vec::new());
+    wait_for(&mut rt, "the conflicts are told", |rt| {
+        told(rt, CAME_BACK).is_some_and(|words| words.contains(FILE))
+    });
+    wait_for(&mut rt, "the window of the conflicts", |rt| {
+        has(rt, conflicts::ROOT)
+    });
+    assert_eq!(branch(&rt), "other");
 }
 
 /// The edit of a file that both branches have alike is saved first and goes to the other branch with the working tree;

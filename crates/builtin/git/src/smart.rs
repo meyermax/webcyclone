@@ -40,6 +40,7 @@ use crate::{
     actions::text,
     diff::commands::SHOW_DIFF,
     failure::{Failure, Reason},
+    merge::commands::RESOLVE,
     operations::{Operation, Told, is_commit, is_up_to_date, short},
     repository::Operation as InProgress,
     run::{Access, GitRun, Output},
@@ -61,6 +62,8 @@ pub const CONFIRM: &str = "git.confirm-force-checkout";
 /// The notifications of the refusals.
 pub const CHECKOUT_REFUSED: &str = "git.checkout-refused";
 pub const MERGE_REFUSED: &str = "git.merge-refused";
+/// The changes met conflicts when they came back: the window of the conflicts opens too ([`crate::merge`]).
+pub const CAME_BACK: &str = "git.changes-conflict";
 
 /// The parameter of [`FORCE_CONFIRMED`]: which refusal the question was about.
 const REFUSAL: &str = "refusal";
@@ -211,7 +214,6 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
-    let stashes = || vec![action("notifications.stashes", UNSTASH)];
     vec![
         command(SMART, "commands.smart-checkout", Vec::new()),
         command(FORCE, "commands.force-checkout", Vec::new()),
@@ -256,16 +258,19 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             ],
         ),
         notification(
-            "git.changes-conflict",
+            CAME_BACK,
             Severity::Warning,
             "smart.changes-conflict",
-            stashes(),
+            vec![
+                action("commands.resolve-conflicts", RESOLVE),
+                action("notifications.stashes", UNSTASH),
+            ],
         ),
         notification(
             "git.changes-in-stash",
             Severity::Warning,
             "smart.changes-in-stash",
-            stashes(),
+            vec![action("notifications.stashes", UNSTASH)],
         ),
         notification(
             "git.changes-wait",
@@ -707,7 +712,7 @@ impl Git {
     fn came_back_with_conflicts(&self, files: &[String]) {
         let mut kept = self.kept();
         kept.away = None;
-        let told = Told::new("git.changes-conflict").with("files", named(files, ", "));
+        let told = Told::new(CAME_BACK).with("files", named(files, ", "));
         kept.news.push(told);
     }
 
@@ -781,6 +786,7 @@ impl Git {
             (std::mem::take(&mut kept.news), kept.away.take())
         };
         for told in news {
+            self.after_an_operation(&told);
             self.tell(told);
         }
         let Some(message) = away else { return };

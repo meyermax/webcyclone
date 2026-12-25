@@ -19,11 +19,14 @@ use crate::{
 
 mod alarm;
 pub mod commit;
+pub mod conflicts;
 mod console;
 pub mod diff;
 mod history;
 pub mod jira;
+pub mod lines;
 mod log;
+pub mod merge;
 mod parts;
 pub mod push;
 mod repository;
@@ -38,15 +41,18 @@ pub mod three;
 mod window;
 
 pub use commit::{CommitWindow, add_commit_with};
+pub use conflicts::add_conflicts_with;
 pub use console::{CONSOLE, LINES, NO_LINES, console_button_key, line_key};
-pub use diff::{DiffView, add_diff_with};
+pub use diff::{DiffView, add_diff_with, all::add_all_with};
 pub use history::{HISTORY_BAR, HISTORY_PATH};
+pub use lines::add_lines_with;
 pub use log::{
     BRANCH_SEARCH, BRANCHES, BRANCHES_EDGE, COPY_ID, FILES, LIST, LOG, OPTIONS_BUTTON, PANEL,
     PANEL_EDGE, REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key,
     commit_key, date_key, file_key, filter_key, hash_key, labels_key, panel_button_key, reset_key,
     strip_key, subject_key,
 };
+pub use merge::add_merge_with;
 pub use push::{PushWindow, add_push_with};
 pub use repository::{REPOSITORY, repository_key};
 pub use review::{
@@ -61,6 +67,10 @@ pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
     let console = git.queue().console().clone();
     add_window_with(views, crate::log::source(&git), console);
     add_diff_with(views, crate::diff::source(&git));
+    add_all_with(views, crate::diff::source(&git));
+    add_conflicts_with(views, crate::merge::source(&git));
+    add_merge_with(views, crate::merge::source(&git));
+    add_lines_with(views, crate::lines_history::source(&git));
     three::add_three_with(views, crate::diff::three::source(&git));
     add_commit_with(views, git.commit().clone(), crate::shelf::source(&git));
     add_push_with(views, crate::push::source(&git));

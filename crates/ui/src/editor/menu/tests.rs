@@ -146,7 +146,9 @@ fn e19_the_menu_names_what_there_is() {
             "local-history" => "local-history.",
             _ => "editor.",
         };
-        assert!(theme.commands.iter().all(|id| id.starts_with(own)));
+        // The column of the authors is drawn by the editor (G16).
+        let is_own = |id: &&str| id.starts_with(own) || *id == crate::editor::blame::ANNOTATE;
+        assert!(theme.commands.iter().all(is_own));
     }
     right_click(&mut rt, 0, 0);
     let mut shown = lines(&rt);

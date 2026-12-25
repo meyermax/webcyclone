@@ -130,6 +130,15 @@ pub enum Operation {
     Conflict(crate::conflicts::Step),
     /// The changes that kept git from an operation go away for it (G2, docs/decisions/0195).
     Changes(Box<crate::smart::Step>),
+    /// A side of whole files with a conflict, and the result of the merge of one (G20, G21, `crate::merge`).
+    Accept {
+        paths: Vec<String>,
+        side: crate::merge::Side,
+    },
+    ApplyMerge {
+        path: String,
+        text: String,
+    },
     /// What is done with a commit of the log (G8, `crate::history`).
     History(crate::history::Step),
     /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
@@ -191,7 +200,9 @@ impl Operation {
             | Self::Rollback { .. }
             // Git takes what the disk has.
             | Self::Files(_)
-            | Self::Conflict(_) => true,
+            | Self::Conflict(_)
+            | Self::Accept { .. }
+            | Self::ApplyMerge { .. } => true,
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
@@ -248,6 +259,7 @@ impl Operation {
                 Some(operation) => operation.message(),
                 None => Message::new("progress.stash"),
             },
+            Self::Accept { .. } | Self::ApplyMerge { .. } => Message::new("progress.resolve"),
             Self::History(step) => step.message(),
             Self::RepairIndex => Message::new("progress.repair-index"),
         }
@@ -533,6 +545,7 @@ impl Git {
             };
             self.operation_over(&operation);
             if let Some(told) = told {
+                self.after_an_operation(&told);
                 self.tell(told);
             }
             self.tell_of_the_changes().await;
@@ -786,6 +799,8 @@ impl Git {
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
             Operation::Changes(step) => self.smart_operate(operation, step).await,
+            Operation::Accept { paths, side } => self.accept_a_side(operation, paths, *side).await,
+            Operation::ApplyMerge { path, text } => self.apply_a_merge(operation, path, text).await,
             Operation::History(step) => self.history_operate(operation, step).await,
             Operation::RepairIndex => self.repair_index(operation).await,
         }
