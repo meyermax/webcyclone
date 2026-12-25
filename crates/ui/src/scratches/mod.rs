@@ -320,7 +320,7 @@ impl Handler {
     }
 
     fn open(&self, file: &Path) -> Result<(), ApiError> {
-        let path = Argument::new(PATH, file.to_string_lossy());
+        let path = Argument::new(PATH, file.to_string_lossy().into_owned());
         self.0.host.commands.execute(OPEN_FILE.into(), vec![path])
     }
 
