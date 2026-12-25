@@ -387,7 +387,10 @@ mod tests {
         // Nothing has more contrast than black or white.
         assert_eq!(readable(hex(0x808080), hex(0x808080), 21.), black);
         assert_eq!(readable(hex(0x808080), hex(0x404040), 21.), white);
-        assert_eq!(readable(hex(0x404040), hex(0x808080), 5.), black);
+        // To the other side of the background, and there no further than it has to.
+        let other_side = readable(hex(0x909090), hex(0x808080), 5.);
+        assert!(other_side.r < 0x10, "{other_side:?}");
+        assert!((5.0..5.1).contains(&contrast(other_side, hex(0x808080))));
     }
 
     /// RU-7, UI-5 (docs/decisions/0139): the colors of a theme are the ones the theme lists for its terminal roles, in

@@ -331,6 +331,9 @@ struct Terminal {
     focused: bool,
     /// The slot whose screen has the focus or had it last.
     focused_slot: usize,
+    /// The terminal that had the focus is drawn in another place of the window now, where Rune does not know it: the
+    /// focus has to be asked for again.
+    asks_focus: bool,
     selecting: bool,
     /// The buttons of the mouse a program heard the press of and not yet the release.
     held: Vec<Held>,
@@ -389,6 +392,7 @@ impl TerminalView {
             cursor_on: true,
             focused: false,
             focused_slot: 0,
+            asks_focus: false,
             selecting: false,
             held: Vec::new(),
             wheel: 0.,
@@ -1555,7 +1559,9 @@ impl Terminal {
     /// the focus, or this one is drawn in another place now.
     fn focus_behind(&mut self) -> Option<usize> {
         let slot = self.active_slot();
-        let is_behind = self.focused && self.focused_slot != slot;
+        // The window without a terminal hides, and the focus goes elsewhere.
+        let asks = std::mem::take(&mut self.asks_focus) && !self.tabs.is_empty();
+        let is_behind = asks || (self.focused && self.focused_slot != slot);
         is_behind.then(|| {
             self.focused_slot = slot;
             slot

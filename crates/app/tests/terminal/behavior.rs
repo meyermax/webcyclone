@@ -186,12 +186,14 @@ fn u30_ui154_an_ended_shell_closes_its_tab() {
     wait(&mut rt, "two shells", |_| played().running().len() == 2);
     played().exit(Some(3));
     wait(&mut rt, "the tab closes", |rt| tabs(rt) == ["Local*"]);
-    assert!(rt.state.moves.is_empty());
-    played().exit(Some(0));
-    wait(&mut rt, "the window hides", |rt| {
+    // The run of the other plugin showed the window.
+    let is_hidden = |rt: &Runtime<Host>| {
         let mut moves = rt.state.moves.iter();
         moves.any(|moved| matches!(moved, Move::Toggle { window, .. } if window == WINDOW))
-    });
+    };
+    assert!(!is_hidden(&rt));
+    played().exit(Some(0));
+    wait(&mut rt, "the window hides", |rt| is_hidden(rt));
     assert!(tabs(&rt).is_empty());
 }
 
@@ -242,8 +244,12 @@ fn u30_ui155_the_cursor_and_the_scrollback() {
     );
     let cell = cell_size(&rt).0.round();
     wait(&mut rt, "the underline", |rt| width(rt) == Some(cell));
+    // The screen of the smaller font took what was above it: more lines go there.
+    let lines: String = (101..=200).map(|line| format!("line {line}\r\n")).collect();
+    played().say(&lines);
+    wait_for_screen(&mut rt, "line 200");
     let rows = i32::from(played().running().last().unwrap().1.unwrap().rows);
-    assert_eq!(first(&mut rt), 100 - (rows - 1) - 5 + 1);
+    assert_eq!(first(&mut rt), 200 - (rows - 1) - 5 + 1);
     press(&mut rt, "shift-end");
     // DECSCUSR: a steady vertical line, and the cursor of the settings again.
     played().say("\x1b[6 q");

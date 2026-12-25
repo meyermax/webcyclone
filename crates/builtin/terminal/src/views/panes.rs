@@ -269,8 +269,9 @@ impl Terminal {
         self.unkept();
     }
 
-    /// The terminals of the tab in front show what they have now.
+    /// The terminals of the tab in front show what they have now, in the places they have now.
     fn draw_the_shown_again(&mut self) {
+        self.asks_focus |= self.focused;
         let shown = self.shown();
         for tab in &mut self.tabs {
             tab.fresh |= shown.contains(&tab.id);
@@ -316,6 +317,7 @@ impl Terminal {
             }
             None => self.groups.push(Group::new(id)),
         }
+        self.draw_the_shown_again();
         self.bring(id);
         self.look_again();
     }
@@ -363,7 +365,11 @@ impl Terminal {
         let of_them = self.tabs.iter().filter(|tab| ids.contains(&tab.id));
         let running = of_them.filter_map(|tab| Some((tab.id, self.running_program(tab)?)));
         let (busy, programs): (Vec<usize>, Vec<String>) = running.unzip();
-        if let Some(&busy) = busy.first().filter(|_| !asked) {
+        // The one that has the keys keeps them.
+        let front = self.active_tab().map(|tab| tab.id);
+        let of_the_question = busy.iter().find(|busy| Some(**busy) == front);
+        let of_the_question = of_the_question.or(busy.first()).copied();
+        if let Some(busy) = of_the_question.filter(|_| !asked) {
             self.bring(busy);
             self.confirming = Some(ids);
             self.notice = Some(texts::message(

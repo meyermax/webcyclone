@@ -8,7 +8,7 @@
 
 use std::{
     fs, io,
-    os::unix::fs::OpenOptionsExt as _,
+    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
 };
 
@@ -16,6 +16,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     UserPath,
     api::{notifications::Notifications as _, texts::MessageArgument},
+    writes,
 };
 use webcyclone_ui::State;
 
@@ -134,7 +135,7 @@ impl std::fmt::Display for NotPut {
 fn put(binary: &Path, directory: &Path) -> Result<PathBuf, NotPut> {
     let file = directory.join(NAME);
     let failed = |error| NotPut::Failed(file.clone(), error);
-    fs::create_dir_all(directory).map_err(failed)?;
+    writes::create_dir_all(directory, None).map_err(failed)?;
     match fs::read(&file) {
         Ok(there) if !is_ours(&there) => return Err(NotPut::Taken(file)),
         Ok(_) => {}
@@ -144,14 +145,10 @@ fn put(binary: &Path, directory: &Path) -> Result<PathBuf, NotPut> {
     }
     let partial = directory.join(format!(".{NAME}.{}", std::process::id()));
     let written = (|| {
-        let mut options = fs::OpenOptions::new();
-        let mut out = options
-            .write(true)
-            .create_new(true)
-            .mode(0o755)
-            .open(&partial)?;
+        let mut out = writes::create_new(&partial)?;
         io::Write::write_all(&mut out, script(binary).as_bytes())?;
-        fs::rename(&partial, &file)
+        out.set_permissions(fs::Permissions::from_mode(0o755))?;
+        writes::rename(&partial, &file)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&partial);
@@ -210,7 +207,7 @@ fn told(
 
 #[cfg(test)]
 mod tests {
-    use std::{os::unix::fs::PermissionsExt as _, process::Command};
+    use std::process::Command;
 
     use super::*;
 
