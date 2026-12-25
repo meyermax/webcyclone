@@ -6,6 +6,7 @@ use std::{cell::RefCell, collections::HashMap, path::PathBuf, sync::Arc};
 
 use regex::Regex;
 use webcyclone_core::{
+    SettingsStore,
     api::{
         BoxFuture, Handlers, Host, Plugin, VERSION,
         diagnostics::{Diagnostic, DiagnosticTag, Severity},
@@ -66,7 +67,12 @@ impl Parts {
 }
 
 /// `data`: where the files of the program are.
-pub fn plugin(host: Host, root: PathBuf, data: Option<PathBuf>) -> (Plugin, Parts) {
+pub fn plugin(
+    host: Host,
+    settings: SettingsStore,
+    root: PathBuf,
+    data: Option<PathBuf>,
+) -> (Plugin, Parts) {
     let bell: Arc<std::sync::Mutex<Bell>> = Arc::default();
     let (rings, of_the_news) = (bell.clone(), host.clone());
     let news = move |schemas: &Schemas| {
@@ -77,7 +83,7 @@ pub fn plugin(host: Host, root: PathBuf, data: Option<PathBuf>) -> (Plugin, Part
         bell.ring();
     };
     let aside: fn(Box<dyn FnOnce() + Send>) = |work| projects::aside(work);
-    let schemas = Schemas::new(host.clone(), root, data, aside, news);
+    let schemas = Schemas::new(host.clone(), settings, root, data, aside, news);
     let parts = Parts {
         schemas: schemas.clone(),
         bell,

@@ -22,7 +22,8 @@ use super::{
     schema::{Library, join},
 };
 use crate::{
-    api::{Host, values::Value},
+    SettingsLayer, SettingsStore,
+    api::{Host, settings::Settings as _, values::Value},
     http::send::{self, Outgoing},
     write_whole,
 };
@@ -82,6 +83,7 @@ struct Known {
 
 struct Shared {
     host: Host,
+    settings: SettingsStore,
     root: PathBuf,
     /// Of the schemas that came; `None`: the program has no place for files.
     directory: Option<PathBuf>,
@@ -107,6 +109,7 @@ enum Missing {
 impl Schemas {
     pub fn new(
         host: Host,
+        settings: SettingsStore,
         root: PathBuf,
         data: Option<PathBuf>,
         aside: Aside,
@@ -114,6 +117,7 @@ impl Schemas {
     ) -> Self {
         Self(Arc::new(Shared {
             host,
+            settings,
             root,
             directory: data.map(|data| data.join(DIRECTORY)),
             known: Mutex::default(),
@@ -150,9 +154,11 @@ impl Schemas {
         known.version += 1;
     }
 
+    /// A project that says it in its own settings is not heard: only the person lets the network be asked.
     fn network(&self) -> String {
-        match self.0.host.settings.get(NETWORK.into()) {
-            Ok(Value::Text(how)) => how,
+        let is_the_persons = self.0.settings.origin(NETWORK) == Ok(Some(SettingsLayer::User));
+        match self.0.settings.get(NETWORK.into()) {
+            Ok(Value::Text(how)) if is_the_persons => how,
             _ => ASK.to_owned(),
         }
     }

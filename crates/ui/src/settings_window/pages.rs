@@ -868,6 +868,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
 const ONLY_YOURS: &[&str] = &[
     "app.reopen-projects",
     "app.control-api",
+    "data-files.schemas-from-the-network",
     "ui.quiet-notifications",
 ];
 
