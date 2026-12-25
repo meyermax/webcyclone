@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use rune::{Cx, El, Key, KeyEvent, Mods, PointerButton, TextEdit, Tx};
 use webcyclone_core::{
-    Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, PickRequest,
+    Change, Changes, ContextKeys, ExtensionPoint, KeymapChanges, Keystroke, PickRequest,
     api::{
         commands::Argument,
         errors::ApiError,
