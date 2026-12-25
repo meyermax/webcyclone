@@ -140,7 +140,8 @@ impl Git {
         arguments.extend(options.arguments());
         arguments.extend([revision.to_owned(), "--".into(), path.to_owned()]);
         let run = GitRun::new(Access::Read, arguments);
-        let blame = self.queue.run(&opened.target(), run);
+        let target = opened.target();
+        let blame = self.queue.run(&target, run);
         let limit = self.host.background.sleep(LIMIT_MILLISECONDS);
         let output = match first(blame, limit).await {
             Some(Ok(output)) => output,
