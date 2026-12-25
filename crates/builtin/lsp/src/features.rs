@@ -540,9 +540,12 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
             if self.is_eslint(&provider) {
-                let is_wanted = kind.is_none_or(|kind| kind == CodeActionKind::QuickFix);
-                let fixes = is_wanted.then(|| self.fixes_at(&document.path, range));
-                return Ok(fixes.unwrap_or_default());
+                if kind == Some(CodeActionKind::Source) {
+                    return Ok(self.fixes_of_the_file(&document).into_iter().collect());
+                }
+                let mut fixes = self.fixes_at(&document.path, range);
+                fixes.retain(|fix| kind.is_none_or(|kind| kind == fix.kind));
+                return Ok(fixes);
             }
             self.the_server(&provider)?;
             if !self.can("codeActionProvider") {
@@ -560,7 +563,10 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
             if self.is_eslint(&provider) {
-                return self.fix_of(&document, &data);
+                return match self.do_about(&document, &data, true).await {
+                    Some(done) => done,
+                    None => self.fix_of(&document, &data),
+                };
             }
             self.the_server(&provider)?;
             self.resolve_action(document, data).await
@@ -575,8 +581,8 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
         Box::pin(async move {
             match provider.as_str() {
-                crate::PRETTIER if self.described().is_none() => {
-                    self.prettier(document, range).await
+                crate::PRETTIER | crate::PRETTIER_ASKED if self.described().is_none() => {
+                    self.prettier(&provider, document, range).await
                 }
                 provider if provider == self.ids.provider => {
                     if !self.can("documentFormattingProvider") {

@@ -1,5 +1,5 @@
 //! What a save does with a document before it is written (N22, N23, docs/decisions/0183). Save and Save All put its imports
-//! and its format in order, if the person wants it, for a limited time (AR-4). Every save, the ones the program makes by
+//! and its format in order and let the linter correct it, if the person wants it, for a limited time (AR-4). Every save, the ones the program makes by
 //! itself too, cleans the text: the blanks at the ends of the lines, the empty lines at the end of the file, its last line
 //! break. `.editorconfig` is stronger than the settings.
 
@@ -35,6 +35,8 @@ pub const CHANGED_LINES: &str = "changed-lines";
 /// The masks of the files that a save formats; none: all of them.
 pub const FORMAT_FILES: &str = "editor.format-on-save-files";
 pub const OPTIMIZE_IMPORTS: &str = "editor.optimize-imports-on-save";
+/// `eslint --fix` (L7, docs/decisions/0209).
+pub const FIX: &str = "editor.fix-on-save";
 
 /// The settings of every save.
 pub const STRIP: &str = "editor.strip-trailing-spaces";
@@ -71,6 +73,10 @@ fn steps_of(editor: &Editor, id: u64) -> Vec<Step> {
     let mut steps = Vec::new();
     if is_on(settings, OPTIMIZE_IMPORTS) {
         steps.push(Step::Imports);
+    }
+    // Before the format: Prettier has the last word about what ESLint wrote.
+    if is_on(settings, FIX) {
+        steps.push(Step::Fixes);
     }
     let is_of_the_files = match settings.get(FORMAT_FILES.into()) {
         Ok(Value::Texts(masks)) if !masks.is_empty() => wraps::is_among(&masks, &tab.name),

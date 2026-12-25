@@ -356,6 +356,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Reformat Code",
         "Optimize Imports",
+        "Reformat with Prettier",
         "—",
         "Delete…",
         "—",
@@ -372,10 +373,6 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "—",
         "Compare Files",
         "Compare File with Editor",
-        "—",
-        "Run Tests",
-        "Debug Tests",
-        "Run Tests with Coverage",
         "—",
         "Toggle Bookmark",
     ];
@@ -448,6 +445,9 @@ fn n52_the_menu_formats_the_files_of_a_directory() {
     window.select("src/a");
     press_keys(&mut window.rt, "alt-cmd-l");
     shown(&mut window, "Reformat Code: src/a");
+    window.select("src/a");
+    press_keys(&mut window.rt, "alt-shift-cmd-p");
+    shown(&mut window, "Reformat with Prettier: src/a");
 }
 
 /// N50: the keys of Find Usages, Copy File To… and Safe Delete are about the selected row; the search of the build finds
@@ -1481,8 +1481,12 @@ fn u31_the_files_of_a_source_stand_under_it_in_the_tree() {
     });
     settle(&mut window.rt, 10);
     assert_eq!(in_lib(&window), ["util.ts"], "it does not expand");
-    let menu = window.menu_of("lib/util.ts");
+    let menu = window.menu_of("lib/util.ts").into_iter();
     press_keys(&mut window.rt, "escape");
+    // Run names the file (R2).
+    let menu: Vec<String> = menu
+        .map(|line| line.replace("util.ts", "deep.ts"))
+        .collect();
     assert_eq!(menu, window.menu_of("src/a/deep.ts"));
     press_keys(&mut window.rt, "escape");
     settle(&mut window.rt, 2);

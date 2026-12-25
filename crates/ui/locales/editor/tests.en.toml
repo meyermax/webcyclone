@@ -1,6 +1,7 @@
 # The tests of the project (R13, R14, R23, R24, R25, docs/decisions/0204).
 [editor.tests]
 title = "Tests"
+of_the_commit = "Tests of the Commit"
 several = "Failed Tests"
 nothing = "No tests were run yet. Press the arrow beside a test, or run the tests of a file"
 no_framework = "no framework of tests is in package.json"
@@ -11,11 +12,8 @@ toggle_window = "Tests"
 run_here = "Run the Test at the Caret"
 run_file = "Run the Tests of the File"
 run_all = "Run All Tests"
-run_row = "Run Tests"
 cover_here = "Run the Test at the Caret with Coverage"
-cover_row = "Run Tests with Coverage"
 debug_here = "Debug the Test at the Caret"
-debug_row = "Debug Tests"
 debug_failed = "Debug Failed Tests"
 debug_selected = "Debug the Selected Test"
 hide_coverage = "Hide Coverage"
@@ -88,8 +86,6 @@ no_output = "Nothing was written"
 covered = "%{percent}% of the lines covered"
 
 [editor.tests.marks]
-run = "Run “%{name}”"
-again = "Run “%{name}”: %{state} the last time"
 ran = "The tests ran this line %{count} times"
 partly = "The tests ran this line %{count} times, not every branch of it"
 missed = "No test ran this line"
