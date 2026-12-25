@@ -14,7 +14,9 @@ use std::{
 
 use regex::{Captures, Regex, RegexBuilder};
 use webcyclone_plugin_api::{
-    manifest::{Contribution, Notification, Severity},
+    diagnostics::Severity,
+    manifest::Contribution,
+    notifications::Notification,
     settings::Setting,
     values::{Value, ValueKind},
 };

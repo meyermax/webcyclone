@@ -46,7 +46,7 @@ pub(super) fn linked(
     let color = look.color(ColorRole::Link);
     let spans = links.iter();
     let spans = spans.map(|(range, _)| Span::new(range.start, range.end).color(color));
-    let words = words.spans(spans.collect());
+    let words = words.spans(spans.collect::<Vec<_>>());
     let words = links.into_iter().fold(words, |words, (range, id)| {
         let link = Link::new(range, id).hover(LinkPaint::new().underline(color));
         words.link(link)
