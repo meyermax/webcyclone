@@ -8,7 +8,7 @@ use std::sync::Arc;
 use webcyclone_core::api::{
     BoxFuture, Handlers, Plugin, VERSION,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
     settings::Setting,
@@ -22,6 +22,8 @@ pub const QUIT: &str = "app.quit";
 pub const OPEN: &str = "app.open";
 /// Command that asks the system for a directory and opens it as a project (UI-8).
 pub const OPEN_PROJECT: &str = "app.open-project";
+/// Command that opens the directory `path` as a project, or brings its window to the front (G26).
+pub const OPEN_DIRECTORY: &str = "app.open-directory";
 /// Command that asks for the address of a repository and opens its clone as a project (G50).
 pub const CLONE: &str = "app.clone-repository";
 /// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
@@ -50,6 +52,9 @@ pub const CREATE_LAUNCHER: &str = "app.create-launcher";
 /// The setting that decides whether the start opens the projects of the last run (docs/decisions/0041): read from the
 /// settings of the person only.
 pub const REOPEN_PROJECTS: &str = "app.reopen-projects";
+
+/// The parameter of [`OPEN_DIRECTORY`].
+pub(super) const PATH: &str = "path";
 
 /// Where the plugin is: in a project, or in the windows that are not the window of a project put together — the one
 /// without a project and the ones of the projects that wait (docs/decisions/0044).
@@ -93,6 +98,21 @@ pub fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             .into()
         })
         .collect();
+    if scope == Scope::Project {
+        contributions.push(
+            Command {
+                id: OPEN_DIRECTORY.into(),
+                title_key: "commands.open_directory".into(),
+                condition: None,
+                parameters: vec![Parameter {
+                    name: PATH.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                }],
+            }
+            .into(),
+        );
+    }
     let switches = [
         (REOPEN_PROJECTS, "settings.reopen_projects"),
         (super::branch_tabs::SETTING, "settings.tabs_of_branches"),

@@ -577,6 +577,8 @@ struct StateInner {
     select: Option<(u64, String)>,
     /// The authors of the last reading of every author, for the list of the filter.
     authors: Vec<String>,
+    /// The tree of the branches has the ones of the person only (GT-70).
+    mine: bool,
     /// What a command asked of the tree of the branches (UI-24), and when.
     tree: Option<(u64, TreeRequest)>,
     /// The files of several selected commits, as the window had them when a difference of one was opened (G10).
@@ -794,6 +796,18 @@ impl LogState {
     pub fn repository_changed(&self) {
         self.bump(|inner, generation| inner.repository = generation);
         self.others().iter().for_each(|it| it.repository_changed());
+    }
+
+    /// The tree shows the branches of the person only, or all of them again (GT-70).
+    pub fn toggle_mine(&self) {
+        self.bump(|inner, generation| {
+            inner.mine = !inner.mine;
+            inner.repository = generation;
+        });
+    }
+
+    pub fn shows_mine(&self) -> bool {
+        self.lock().mine
     }
 
     /// A state of the history of a file: it hears of the repository as long as somebody has it (G15).

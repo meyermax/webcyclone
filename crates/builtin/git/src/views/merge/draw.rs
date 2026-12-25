@@ -37,7 +37,7 @@ use crate::{
             self,
             words::{Precision, changed},
         },
-        parts::{Given, Picture, SMALL_PICTURE, Tool, separator, small},
+        parts::{Given, Picture, SMALL_PICTURE, Tool, bar_height, separator, small},
     },
 };
 
@@ -231,7 +231,7 @@ fn bar(core: &Rc<Core>, inner: &Inner, of: &Of, look: &Look) -> El {
         .role("toolbar")
         .label(given.text("merge.bar"))
         .w_full()
-        .h(BAR)
+        .h(bar_height(look, BAR))
         .px(8.)
         .gap(4.)
         .center_y()

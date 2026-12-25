@@ -326,6 +326,7 @@ impl RewriteTab {
             label: given.text("history.rewrite.commits"),
             contexts: Vec::new(),
             place: &self.place,
+            look,
         };
         let (rows, keys) = (self.clone(), self.clone());
         let (row_given, row_look) = (given.clone(), look.clone());
