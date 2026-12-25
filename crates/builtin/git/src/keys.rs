@@ -12,14 +12,17 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    actions, branch_actions as tree,
+    actions, branch_actions as tree, branch_list,
     commit::commands as commit,
     confirm, conflicts,
     diff::{commands as diff, compare},
-    files,
+    files, history,
     log::commands as log,
+    merge::commands as merge,
     push::commands as push,
+    review::commands as review,
     stash,
+    tasks::commands as tasks,
 };
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
@@ -76,6 +79,14 @@ pub const WRITES: &[&str] = &[
     conflicts::ABORT,
     confirm::ABORT_CONFIRMED,
     confirm::STOP_CONFIRMED,
+    conflicts::SKIP,
+    confirm::SKIP_CONFIRMED,
+    // The conflicts (docs/decisions/0198).
+    merge::ACCEPT_YOURS,
+    merge::ACCEPT_THEIRS,
+    merge::WHOLE_YOURS,
+    merge::WHOLE_THEIRS,
+    merge::APPLY,
     diff::REVERT_DIFFERENCE,
     // The tree of the branches (UI-24, docs/decisions/0149).
     tree::CHECKOUT,
@@ -97,9 +108,63 @@ pub const WRITES: &[&str] = &[
     commit::UNSHELVE,
     commit::UNSHELVE_AND_DROP,
     commit::DROP_SHELVED,
+    // A commit of the log (G8, docs/decisions/0197).
+    history::CHECKOUT,
+    history::NEW_BRANCH,
+    history::NEW_TAG,
+    history::CREATE_TAG,
+    history::PUSH_UP_TO,
+    history::PUSH_UP_TO_CONFIRMED,
+    history::REBASE_ONTO,
+    history::REBASE_ONTO_CONFIRMED,
+    history::GO_BACK,
+    history::pick::CHERRY_PICK,
+    history::pick::REVERT,
+    history::reset::RESET_TO_HERE,
+    history::reset::UNDO_COMMIT,
+    history::reset::RESET_HEAD,
+    history::reset::CHOOSE_RESET,
+    history::reset::RESET_TO,
+    history::reset::RESET_HARD,
+    history::reset::RESET_HARD_CONFIRMED,
+    history::file::GET,
+    history::file::GET_CONFIRMED,
+    history::part::TAKE_FILES,
+    history::part::REVERT_FILES,
+    history::rewrite::EDIT_MESSAGE,
+    history::rewrite::SQUASH,
+    history::rewrite::DROP,
+    history::rewrite::DROP_CONFIRMED,
+    history::rewrite::INTERACTIVE,
+    history::rewrite::FIXUP,
+    history::rewrite::SQUASH_INTO,
+    history::rewrite::START,
     // Git ▸ of a file (G4, docs/decisions/0196).
     files::ADD,
     files::ROLLBACK,
+    // The page of a merge request (G28, docs/decisions/0200).
+    review::CHECKOUT,
+    review::SHOW_IN_LOG,
+    review::RESOLVE,
+    review::APPROVE,
+    review::TAKE_APPROVAL_BACK,
+    review::MERGE,
+    review::REBASE,
+    review::CLOSE,
+    review::REOPEN,
+    review::POST,
+    review::REVIEW_MYSELF,
+    review::TOGGLE_REVIEWER,
+    review::ASK_AGAIN,
+    review::SEND_DRAFTS,
+    review::ATTACH_FILE,
+    review::CREATE_NOW,
+    // A task gets a branch, and its issue another state (R33, docs/decisions/0206).
+    tasks::OPEN_NOW,
+    tasks::TAKE_STEP,
+    // The list Branches (G1, docs/decisions/0195).
+    branch_list::CHECKOUT_REVISION,
+    branch_list::CHECKOUT_REVISION_NAMED,
 ];
 
 /// Push everywhere but in the tree of the branches, where its keys push the selected branch (UI-24).
@@ -108,14 +173,19 @@ const NOT_IN_AN_EDITOR: &str = "!editor";
 
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
-const IN_A_DIFFERENCE: &str = "view == git.diff && !editor && !tool-window";
-/// Of two sides or of three (U19).
-const IN_ANY_DIFFERENCE: &str =
-    "(view == git.diff || view == git.three-sides) && !editor && !tool-window";
-/// A difference opened from a list, with a file before the one it shows, or after it (UI-28).
-const WITH_A_PREVIOUS_FILE: &str =
-    "view == git.diff && git-diff-previous-file && !editor && !tool-window";
-const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file && !editor && !tool-window";
+const IN_A_DIFFERENCE: &str =
+    "(view == git.diff || view == git.all-diffs) && !editor && !tool-window";
+/// A difference opened from a list, with a file before the one it shows, or after it (UI-28); the tab with all the files.
+const WITH_A_PREVIOUS_FILE: &str = "(view == git.all-diffs || view == git.diff && git-diff-previous-file) && !editor && !tool-window";
+const WITH_A_NEXT_FILE: &str =
+    "(view == git.all-diffs || view == git.diff && git-diff-next-file) && !editor && !tool-window";
+
+/// The merge of a file, and the same while no text is typed there: the field has an undo of its own.
+const IN_A_MERGE: &str = "view == git.merge-of-file && !editor && !tool-window";
+const IN_THE_CHUNKS: &str =
+    "view == git.merge-of-file && git-merge-chunks && !editor && !tool-window";
+/// Of two sides or of three (U19), and the tab with all the files.
+const IN_ANY_DIFFERENCE: &str = "(view == git.diff || view == git.all-diffs || view == git.three-sides) && !editor && !tool-window";
 
 const IN_A_BLANK_DIFFERENCE: &str =
     "(view == git.diff || view == git.three-sides) && git-diff-blank && !editor && !tool-window";
@@ -126,9 +196,25 @@ const ON_A_FILE_OF_THE_PROJECT: &str =
 /// The log of the window Git with the focus in it (UI-26), never in the tree of the branches, whose keys are others.
 const IN_THE_LOG: &str =
     "tool-window == git.log && tool-window-tab == log && !git-branches && !editor && !view";
+/// The window Merge Requests (G27).
+const IN_THE_REVIEWS: &str = "tool-window == git.merge-requests && !editor && !view";
+/// The page of a merge request, and its files (G28).
+const ON_THE_PAGE_OF_A_REVIEW: &str = "view == git.review && !editor && !tool-window";
+const IN_THE_FILES_OF_A_REVIEW: &str =
+    "view == git.review && git-review-files && !editor && !tool-window";
+/// The history of a file (G15), and the commits of it and of the log.
+const IN_THE_HISTORY: &str =
+    "tool-window == git.log && tool-window-tab == history && !editor && !view";
+const ON_COMMITS: &str = "tool-window == git.log && (tool-window-tab == log || tool-window-tab == history) && !git-branches && !editor && !view";
+/// One commit selected in the log, and the plan of commits made anew (G11, G12).
+const ON_A_COMMIT_OF_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log && !several-elements && !git-log-file && !git-branches && !editor && !view";
+const IN_THE_PLAN: &str =
+    "tool-window == git.log && tool-window-tab == rewrite && !editor && !view";
 /// A file selected in the files of the commit of the log.
 const ON_A_FILE_OF_THE_LOG: &str =
     "tool-window == git.log && git-log-file && !git-branches && !editor && !view";
+/// Several commits selected in the log (G10); a file of theirs has Show Diff under the same keys.
+const ON_COMMITS_OF_THE_LOG: &str = "tool-window == git.log && tool-window-tab == log && several-elements && !git-log-file && !git-branches && !editor && !view";
 
 /// The shortcuts of a command.
 pub(crate) struct Keys {
@@ -236,11 +322,12 @@ pub(crate) const KEYS: &[Keys] = &[
     ),
     // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
     keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
-    // The data has none on macOS.
+    // The data has none on macOS, where the system takes the same keys with Cmd for the windows of a program: the ones of
+    // the other systems (G1, docs/decisions/0195).
     keys(
         actions::SHOW_BRANCHES,
         "vcs.branches",
-        &[],
+        &["ctrl-shift-`"],
         &["ctrl-shift-`"],
         None,
     ),
@@ -387,15 +474,60 @@ pub(crate) const KEYS: &[Keys] = &[
         &["ctrl-alt-r"],
         Some(IN_A_DIFFERENCE),
     ),
-    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log, which the field
-    // "Text or hash" does: the keys focus it. Show Diff of a file of a commit and Copy Revision Number are the actions
+    // The gear of the bar (GT-139, docs/decisions/0198): Show Diff Settings of the reference.
+    keys(
+        diff::SHOW_OPTIONS,
+        "Diff.ShowSettingsPopup",
+        &["cmd-shift-d"],
+        &["ctrl-shift-d"],
+        Some(IN_A_DIFFERENCE),
+    ),
+    // The merge of a file (G21, docs/decisions/0198) goes through its changes as a difference does; the data has no
+    // action for its undo, which has the keys of the system.
+    keys(
+        merge::NEXT,
+        "diff.nextDifference, vcs.nextChange",
+        &["f7", "ctrl-alt-shift-down"],
+        &["f7", "ctrl-alt-shift-down"],
+        Some(IN_A_MERGE),
+    ),
+    keys(
+        merge::PREVIOUS,
+        "diff.prevDifference, vcs.prevChange",
+        &["shift-f7", "ctrl-alt-shift-up"],
+        &["shift-f7", "ctrl-alt-shift-up"],
+        Some(IN_A_MERGE),
+    ),
+    keys(
+        merge::UNDO,
+        "the convention of the systems",
+        &["cmd-z"],
+        &["ctrl-z"],
+        Some(IN_THE_CHUNKS),
+    ),
+    keys(
+        merge::REDO,
+        "the convention of the systems",
+        &["cmd-shift-z"],
+        &["ctrl-shift-z"],
+        Some(IN_THE_CHUNKS),
+    ),
+    // The log (UI-26, docs/decisions/0151). The data binds Find to Go to Hash/Branch/Tag in the log (G44), and other keys
+    // to the field "Text or hash". Show Diff of a file of a commit and Copy Revision Number are the actions
     // of the log of the data; Jump to Source, Copy Path, Expand and Collapse All of the files of a commit have no keys
     // there.
     keys(
-        log::FOCUS_SEARCH,
+        log::GO_TO,
         "vcs.log.goToRef",
         &["cmd-f"],
         &["ctrl-f"],
+        Some(IN_THE_LOG),
+    ),
+    keys(
+        log::FOCUS_SEARCH,
+        "vcs.log.focusTextFilter",
+        &["cmd-l"],
+        &["ctrl-l"],
         Some(IN_THE_LOG),
     ),
     keys(
@@ -405,12 +537,55 @@ pub(crate) const KEYS: &[Keys] = &[
         &["ctrl-d"],
         Some(ON_A_FILE_OF_THE_LOG),
     ),
+    // Compare Versions of two selected commits (G10): the keys of Show Diff there.
+    keys(
+        history::compare::COMPARE_VERSIONS,
+        "vcs.log.changes.showDiff",
+        &["cmd-d"],
+        &["ctrl-d"],
+        Some(ON_COMMITS_OF_THE_LOG),
+    ),
     keys(
         log::COPY_REVISION,
         "vcs.log.copyRevision",
         &["alt-cmd-shift-c"],
         &["ctrl-alt-shift-c"],
-        Some(IN_THE_LOG),
+        Some(ON_COMMITS),
+    ),
+    keys(
+        history::rewrite::EDIT_MESSAGE,
+        "vcs.log.editCommitMessage",
+        &["f2", "shift-f6"],
+        &["f2", "shift-f6"],
+        Some(ON_A_COMMIT_OF_THE_LOG),
+    ),
+    keys(
+        history::rewrite::START,
+        "vcs.rebase.start",
+        &["cmd-enter"],
+        &["ctrl-enter"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::rewrite::UP,
+        "vcs.rebase.moveUp",
+        &["alt-up"],
+        &["alt-up"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::rewrite::DOWN,
+        "vcs.rebase.moveDown",
+        &["alt-down"],
+        &["alt-down"],
+        Some(IN_THE_PLAN),
+    ),
+    keys(
+        history::show::ALL_FILES,
+        "vcs.fileHistory.showAllAffected",
+        &["ctrl-cmd-a"],
+        &["ctrl-alt-a"],
+        Some(IN_THE_HISTORY),
     ),
     // The files of a commit of the log of the data are the same tree as the changes of the window Commit, which takes
     // F4 and Cmd+Down for Jump to Source itself (`src/ui/Tree.tsx`, `onJumpToSource` of `CommitDetails.tsx`).
@@ -420,6 +595,51 @@ pub(crate) const KEYS: &[Keys] = &[
         &["f4", "cmd-down"],
         &["f4"],
         Some(ON_A_FILE_OF_THE_LOG),
+    ),
+    // The window Merge Requests (G27, docs/decisions/0200): the search and Refresh of every list of the reference.
+    keys(
+        review::FOCUS_SEARCH,
+        "Find",
+        &["cmd-f"],
+        &["ctrl-f"],
+        Some(IN_THE_REVIEWS),
+    ),
+    keys(
+        review::REFRESH,
+        "Refresh",
+        &["cmd-r"],
+        &["ctrl-f5"],
+        Some(IN_THE_REVIEWS),
+    ),
+    // The page of a merge request (G28): Space marks a file as the boxes of the window Commit do.
+    keys(
+        review::TOGGLE_VIEWED,
+        "Tree.tsx: Space",
+        &["space"],
+        &["space"],
+        Some(IN_THE_FILES_OF_A_REVIEW),
+    ),
+    keys(
+        review::REFRESH,
+        "Refresh",
+        &["cmd-r"],
+        &["ctrl-f5"],
+        Some(ON_THE_PAGE_OF_A_REVIEW),
+    ),
+    // The tasks (R33, docs/decisions/0206): the keys of the reference, which the data does not have.
+    keys(
+        tasks::OPEN,
+        "tasks.goto.task",
+        &["alt-shift-n"],
+        &["alt-shift-n"],
+        None,
+    ),
+    keys(
+        tasks::SWITCH,
+        "tasks.switch",
+        &["alt-shift-t"],
+        &["alt-shift-t"],
+        None,
     ),
 ];
 

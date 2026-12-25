@@ -71,6 +71,8 @@ fn play(script: &Path) -> String {
     if patch.exists() {
         for name in [
             &["rev-parse", "HEAD"][..],
+            // The menu of a commit has one sign more than git.
+            &["rev-parse", "--short=8", "HEAD"],
             &["rev-parse", "--short", "HEAD"],
         ] {
             let head = support::git(&project, name);

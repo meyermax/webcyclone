@@ -1,0 +1,7 @@
+[
+  {"t": 0.5, "type": "key", "name": "a", "cmd": true, "shift": true},
+  {"t": 0.9, "type": "type", "text": "log in to jira", "every": 0.02},
+  {"t": 1.8, "type": "key", "name": "Enter"},
+  {"t": 3.0, "type": "type", "text": "http://localhost", "every": 0.01},
+  {"t": 3.6, "type": "mark", "name": "login"}
+]

@@ -12,7 +12,7 @@ use std::{
 };
 
 use rune::{Key, Runtime};
-use webcyclone_plugin_api::BoxFuture;
+use webcyclone_plugin_api::{BoxFuture, vcs::Annotation};
 
 mod lines;
 
@@ -20,7 +20,7 @@ use super::*;
 use crate::{
     commit::{Change as Changed, Kind},
     diff::{
-        Change, Changes, Content, DiffTabs, Revert, Side, Sides,
+        Change, Changes, Content, DiffTabs, Options, Revert, Side, Sides,
         commands::{HAS_NEXT_FILE, HAS_PREVIOUS_FILE},
     },
     views::testing::{
@@ -28,6 +28,10 @@ use crate::{
         label, pictures_in, press, run, settle, stage_of, wait_until,
     },
 };
+
+mod all_files;
+mod of_pictures;
+mod options;
 
 const PATH: &str = "src/a.ts";
 
@@ -44,6 +48,9 @@ struct Fake {
     sides: Mutex<Result<Sides, Problem>>,
     gate: Arc<Mutex<Gate>>,
     reads: AtomicUsize,
+    /// The files that were read and the ones that a tab of their own was asked for.
+    read_files: Mutex<Vec<String>>,
+    opened: Mutex<Vec<String>>,
     reverts: Mutex<Vec<(String, Option<u32>, Revert)>>,
     line: Mutex<Option<usize>>,
     split: AtomicBool,
@@ -51,9 +58,15 @@ struct Fake {
     other_sides: Mutex<HashMap<String, Sides>>,
     tabs: Mutex<Option<Arc<DiffTabs>>>,
     jumps: Mutex<Vec<(DiffKey, usize)>>,
+    edits: Mutex<Vec<(DiffKey, usize)>>,
+    /// Who changed the lines of the sides, whether they are shown, and what was asked about them.
+    authors: Mutex<[Vec<Annotation>; 2]>,
+    annotated: AtomicBool,
+    asked: Mutex<Vec<String>>,
     /// Why a jump or a revert does not happen.
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
+    options: Mutex<Options>,
     by_lines: AtomicBool,
     commit: Mutex<Option<Arc<Commit>>>,
     /// What happens at the end of the next reading.
@@ -70,6 +83,8 @@ impl Fake {
                 wakers: Vec::new(),
             })),
             reads: AtomicUsize::new(0),
+            read_files: Mutex::default(),
+            opened: Mutex::default(),
             reverts: Mutex::default(),
             line: Mutex::default(),
             split: AtomicBool::new(true),
@@ -77,8 +92,13 @@ impl Fake {
             other_sides: Mutex::default(),
             tabs: Mutex::default(),
             jumps: Mutex::default(),
+            edits: Mutex::default(),
+            authors: Mutex::default(),
+            annotated: AtomicBool::new(false),
+            asked: Mutex::default(),
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
+            options: Mutex::default(),
             by_lines: AtomicBool::new(false),
             commit: Mutex::default(),
             at_the_end: Mutex::default(),
@@ -146,6 +166,7 @@ impl DiffSource for Fake {
             None => self.sides.lock().unwrap().clone(),
         };
         self.reads.fetch_add(1, Ordering::SeqCst);
+        self.read_files.lock().unwrap().push(key.path.clone());
         let at_the_end = self.at_the_end.lock().unwrap().take();
         Box::pin(async move {
             gate.await;
@@ -200,12 +221,59 @@ impl DiffSource for Fake {
         self.answer()
     }
 
+    fn edit(&self, key: &DiffKey, line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.edits.lock().unwrap().push((key.clone(), line));
+        self.answer()
+    }
+
+    fn open_one(&self, key: &DiffKey) -> Result<(), ApiError> {
+        self.opened.lock().unwrap().push(key.path.clone());
+        Ok(())
+    }
+
     fn collapsed(&self) -> bool {
         self.collapsed.load(Ordering::SeqCst)
     }
 
     fn set_collapsed(&self, collapsed: bool) {
         self.collapsed.store(collapsed, Ordering::SeqCst);
+    }
+
+    fn annotated(&self) -> bool {
+        self.annotated.load(Ordering::SeqCst)
+    }
+
+    fn set_annotated(&self, annotated: bool) {
+        self.annotated.store(annotated, Ordering::SeqCst);
+    }
+
+    fn annotations(
+        &self,
+        _: &DiffKey,
+    ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
+        let authors = self.authors.lock().unwrap().clone();
+        Box::pin(std::future::ready(Ok(authors)))
+    }
+
+    fn show_commit(&self, _: &DiffKey, revision: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.asked.lock().unwrap().push(format!("show {revision}"));
+        self.answer()
+    }
+
+    fn annotate_before(
+        &self,
+        _: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(format!("before {revision}"));
+        self.answer()
+    }
+
+    fn options(&self) -> Options {
+        self.options.lock().unwrap().clone()
     }
 
     fn by_lines(&self) -> bool {
@@ -718,12 +786,12 @@ fn rs2_git3_the_wheel_moves_the_code_to_a_side() {
     let (x, y) = rt.find("diff-code-old").unwrap();
     rt.wheel_xy(x.min(200.), y, -120., 0.);
     settle(&mut rt, 30);
-    assert_eq!(view.core.across.get(), [-120., 0.]);
+    assert_eq!(view.core.together.across.get(), [-120., 0.]);
     let after = ["code-old", "code-new", "numbers"].map(|column| left(&rt, column));
     assert_eq!(after, [before[0] - 120., before[1] - 120., before[2]]);
     rt.wheel_xy(x.min(200.), y, -100_000., 0.);
     settle(&mut rt, 30);
-    let most = -view.core.across.get()[0];
+    let most = -view.core.together.across.get()[0];
     // The new side is the narrower one: it ends at the edge of the view.
     let column = SIZE.0 - before[1];
     let width = element(&rt, "diff-code-old").rect[2];
@@ -733,7 +801,7 @@ fn rs2_git3_the_wheel_moves_the_code_to_a_side() {
     );
     rt.wheel_xy(x.min(200.), y, 100_000., 0.);
     settle(&mut rt, 30);
-    assert_eq!(view.core.across.get(), [0., 0.]);
+    assert_eq!(view.core.together.across.get(), [0., 0.]);
 }
 
 /// Where the thumb under a side is; `None`: the code of the side is in sight whole.
@@ -768,7 +836,7 @@ fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
     rt.pointer_down(x, y);
     settle(&mut rt, 1);
     assert_eq!(
-        view.core.across.get(),
+        view.core.together.across.get(),
         [0., 0.],
         "a press on the thumb moves nothing"
     );
@@ -778,7 +846,7 @@ fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
     let moved = thumbs(&rt);
     assert!((moved[1][0] - before[1][0] - 40.).abs() < 1., "{moved:?}");
     assert!(moved[0][0] > before[0][0] + 20., "both go: {moved:?}");
-    let shown = -view.core.across.get()[0];
+    let shown = -view.core.together.across.get()[0];
     assert!(shown > 40., "{shown}");
     // The wheel moves the thumbs too.
     rt.wheel_xy(200., body[1] + 10., 100_000., 0.);
@@ -792,7 +860,7 @@ fn e18_gt140_each_side_has_a_bar_and_they_go_together() {
     rt.pointer_up(end, y);
     settle(&mut rt, 30);
     let most = view.core.across_most.get();
-    assert_eq!(view.core.across.get(), [-most, 0.]);
+    assert_eq!(view.core.together.across.get(), [-most, 0.]);
     let short = Fake::new("a\n", "b\n");
     let (rt, ..) = open(&short, &DiffKey::working(PATH));
     assert_eq!([true, false].map(|old| across_thumb(&rt, old)), [None; 2]);
@@ -1037,6 +1105,8 @@ fn rs2_ui28_a_reading_that_ends_after_the_tab_went_on_is_dropped() {
             files: None,
             wanted: None,
             failed: None,
+            pictures: Vec::new(),
+            authors: None,
             is_reading: false,
             readings: 0,
         });
@@ -1598,6 +1668,78 @@ fn rs12_a_fold_has_an_arrow_and_a_long_one_opens_by_parts() {
         ["7 unchanged lines"],
         "only the ones at the end"
     );
+}
+
+/// G14, GT-112: a tab of one version of a file shows it whole, once, with one number of a line, and is only read: there are
+/// no differences to go to, to fold and to lay out, and the commands of these change nothing for the other tabs. Jump to
+/// Source goes to the line at the top.
+#[test]
+fn g14_gt112_one_version_of_a_file_is_shown_whole() {
+    let text: String = (0..200).map(|line| format!("line{line}\n")).collect();
+    let source = Fake::new(&text, &text);
+    let key = DiffKey::at(&"0123456789".repeat(4), PATH);
+    let (mut rt, view, _) = open(&source, &key);
+    assert_eq!(view.title(), "a.ts (0123456)");
+    assert!(found(&rt, "diff-message").is_none());
+    assert!(found(&rt, "diff-code").is_some() && found(&rt, "diff-code-old").is_none());
+    assert_eq!(
+        view.core.inner.borrow().rows.count(),
+        200,
+        "nothing is folded"
+    );
+    assert_eq!(words(&code(&rt, "code"))[..2], ["line0", "line1"]);
+    assert_eq!(words(&code(&rt, "numbers"))[..2], ["1", "2"]);
+    assert!(found(&rt, "diff-header-old").is_none());
+    let header = label(&rt, "diff-header-new").unwrap();
+    assert!(
+        header.contains("read-only") && header.contains(PATH),
+        "{header}"
+    );
+    let differences = [
+        PREVIOUS_DIFFERENCE,
+        NEXT_DIFFERENCE,
+        COLLAPSE_UNCHANGED,
+        "diff-split",
+        "diff-unified",
+    ];
+    for button in differences {
+        assert!(found(&rt, button).is_none(), "{button}");
+    }
+    for command in [COLLAPSE_UNCHANGED, TOGGLE_DIFF_LAYOUT, NEXT_DIFFERENCE] {
+        run(&mut rt, command);
+    }
+    assert!(source.collapsed() && source.split());
+    assert!(found(&rt, "diff-code").is_some());
+
+    click(&mut rt, ROOT);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    click(&mut rt, JUMP_TO_SOURCE);
+    run(&mut rt, JUMP_TO_SOURCE);
+    assert_eq!(*source.jumps.lock().unwrap(), [(key, 2)]);
+}
+
+/// G14, GT-112: a file that is not in the commit, and one that is not text, say so.
+#[test]
+fn g14_gt112_a_version_that_cannot_be_shown() {
+    let said = |content: Content| {
+        let source = Fake::new("", "");
+        let side = Side::new(PATH, Message::new("diff.side.index"), content);
+        source.set(Ok(Sides {
+            old: side.clone(),
+            new: side,
+            ..sides("", "")
+        }));
+        let key = DiffKey::at(&"0123456789".repeat(4), PATH);
+        let (rt, ..) = open(&source, &key);
+        label(&rt, "diff-message").unwrap()
+    };
+    assert_eq!(
+        said(Content::Absent),
+        "There is no such file in this commit."
+    );
+    let words = "A binary file: its contents are not shown.";
+    assert_eq!(said(Content::Binary), words);
 }
 
 /// U19, U48: Swap Sides is in the bar of two files or texts, never of the versions of one file; from a text that is in no

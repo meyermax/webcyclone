@@ -5,7 +5,7 @@ use rune::{KeyEvent, Mods};
 use super::*;
 use crate::{
     diff::{
-        Lines,
+        Ignore, Lines,
         commands::{BY_LINES, OF_A_COMMIT},
     },
     views::{diff::lines::line_key, testing::focus},
@@ -182,4 +182,20 @@ fn g5_only_a_tab_of_a_commit_has_flags() {
     let (mut rt, _, _) = open(&source, &DiffKey::for_commit(PATH));
     focus(&mut rt, ROOT);
     assert!(is_of_a_commit(&rt) && found(&rt, BY_LINES).is_some());
+}
+
+/// G5, G19: a difference that is shown may be a part of a group of git, and the flag of a line is about the line in the whole
+/// group: the lines that are not shown stay in the commit.
+#[test]
+fn g19_g5_a_line_of_a_part_of_a_group() {
+    let (source, _) = a_tab("0\na\nb\nc\n9\n", "0\n a\n b\nC\n9\n");
+    source.options.lock().unwrap().ignore = Ignore::Trim;
+    let (mut rt, view, _) = open(&source, &DiffKey::for_commit(PATH));
+    run(&mut rt, BY_LINES);
+    assert_eq!(groups(&view), 1);
+    assert_eq!(flags(&rt, &[(0, 0)]), ["checked"]);
+    click(&mut rt, &line_key(0, 0));
+    assert_eq!(state(&view, 0), left_out(&[2], &[2]));
+    assert_eq!(flags(&rt, &[(0, 0)]), ["unchecked"]);
+    assert_eq!(is_checked(&rt, &choose_key(0)).as_deref(), Some("mixed"));
 }

@@ -5,14 +5,13 @@
 //!   branch, a merge or a rebase that is in progress, and with arrows how many commits the upstream does not have
 //!   and the other way round; it follows the state of the repository the plugin reads anyway, without asking
 //!   again. A project without a repository has no item. Pressing it shows the list above it.
-//! - The list `git.branches`: New Branch…, Fetch, Update Project, Push on top whatever is typed; the local
-//!   branches, the current one first and marked, each with its upstream and the arrows; the branches of the
-//!   remotes. A branch leads to its actions, the same list with the branch as its context: check out, a new
-//!   branch from it, merge it into the current one, rebase the current one onto it, delete it. The items are
-//!   read with `gix` on a thread of the plugin when the list is shown.
+//! - The list `git.branches` ([`branch_list`]): the actions on top whatever is typed, the recent branches, the local
+//!   ones, the ones of the remotes, the tags. A branch or a tag leads to its actions, the same list with the branch as
+//!   its context: check out, a new branch from it, merge it into the current one, rebase the current one onto it,
+//!   delete it. The items are read with `gix` on a thread of the plugin when the list is shown.
 //! - Every write goes through [`crate::operations`]; an action without a repository says so.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use webcyclone_plugin_api::{
     BoxFuture,
@@ -34,8 +33,9 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    Git,
-    branches::{self, Branches, LOCAL, NameProblem, REMOTE},
+    Git, branch_list,
+    branches::{self, LOCAL, NameProblem, REMOTE},
+    history::Rewritten,
     operations::{self, Cancelled, Operation, short},
     push::commands::PUSH_NOW,
     repository::{Head, Operation as InProgress, Snapshot},
@@ -71,6 +71,15 @@ pub const REBASE: &str = "git.rebase";
 pub(crate) struct Branching {
     shown: Mutex<Option<Status>>,
     pub(crate) operations: operations::Operations,
+    rewritten: Mutex<Option<Rewritten>>,
+}
+
+impl Branching {
+    /// The branch that may go back to where it was before its commits were made anew (G8).
+    pub(crate) fn rewritten(&self) -> MutexGuard<'_, Option<Rewritten>> {
+        let rewritten = self.rewritten.lock();
+        rewritten.unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// The contributions of the branches and of the network: a block of their own beside the ones of step 3.
@@ -150,12 +159,20 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 command: "app.trust-project".into(),
             }],
             // The operation waits: going back is one press away (step 8, docs/decisions/0059).
-            "git.failed.conflict-merge" | "git.failed.conflict-rebase" => {
+            "git.failed.conflict-merge"
+            | "git.failed.conflict-rebase"
+            | "git.failed.conflict-cherry-pick"
+            | "git.failed.conflict-revert" => {
                 vec![NotificationAction {
                     title_key: "notifications.abort".into(),
                     command: crate::conflicts::ABORT.into(),
                 }]
             }
+            // A branch that the server did not have is what a merge request is made of (G30).
+            "git.pushed-new" | "git.pushed-created" => vec![NotificationAction {
+                title_key: "commands.review-create".into(),
+                command: crate::review::commands::CREATE.into(),
+            }],
             _ => Vec::new(),
         };
         contributions.push(
@@ -172,7 +189,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the operations: what was done, why not, and what the action needs.
-const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 52] = [
     ("git.pushed", "outcomes.pushed", Severity::Information),
     (
         "git.pushed-new",
@@ -288,6 +305,16 @@ const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
         Severity::Warning,
     ),
     (
+        "git.failed.conflict-cherry-pick",
+        "failed.conflict-cherry-pick",
+        Severity::Warning,
+    ),
+    (
+        "git.failed.conflict-revert",
+        "failed.conflict-revert",
+        Severity::Warning,
+    ),
+    (
         "git.failed.local-changes",
         "failed.local-changes",
         Severity::Error,
@@ -353,7 +380,7 @@ const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
     ("git.failed.other", "failed.other", Severity::Error),
 ];
 
-fn text(arguments: &[Argument], name: &str) -> Option<String> {
+pub(crate) fn text(arguments: &[Argument], name: &str) -> Option<String> {
     let argument = arguments.iter().find(|argument| argument.name == name)?;
     match &argument.value {
         Value::Text(text) => Some(text.clone()),
@@ -384,7 +411,10 @@ fn target(command: &str, arguments: Vec<Argument>) -> CommandTarget {
 }
 
 /// `origin/main ↑1 ↓2`: data, shown as it is.
-fn upstream_detail(upstream: Option<&str>, ahead_behind: Option<(u32, u32)>) -> Option<String> {
+pub(crate) fn upstream_detail(
+    upstream: Option<&str>,
+    ahead_behind: Option<(u32, u32)>,
+) -> Option<String> {
     let upstream = upstream?;
     let arrows = match ahead_behind {
         Some((0, 0)) | None => String::new(),
@@ -585,13 +615,13 @@ impl Git {
             Some(Head::Branch { name, .. } | Head::Unborn { name }) => Some(name.clone()),
             _ => None,
         };
-        let branches = match self.read_branches().await {
-            Ok(branches) => branches,
-            Err(failure) => {
+        let shown = match self.read_branch_list().await {
+            Ok(shown) => shown,
+            Err(message) => {
                 return Err(ApiError {
                     code: "git.unreadable".into(),
                     place: "plugin git, the list of branches".into(),
-                    message: failure.text,
+                    message,
                     expected: "a repository that git can read".into(),
                     fix: "check the repository with `git status` in a terminal".into(),
                     source: None,
@@ -602,66 +632,14 @@ impl Git {
             Some(branch) => branch_actions(&branch, current.as_deref()),
             None => {
                 // An operation waits after a conflict: Continue, Abort and the files first (step 8).
-                let mut items = match snapshot.and_then(|snapshot| snapshot.operation) {
-                    Some(_) => self.conflict_items().await,
+                let waiting = match snapshot.and_then(|snapshot| snapshot.operation) {
+                    Some(waits) => self.conflict_items(waits).await,
                     None => Vec::new(),
                 };
-                items.extend(all_items(&branches, current.as_deref()));
-                items
+                branch_list::items(&shown, waiting)
             }
         })
     }
-}
-
-/// New Branch…, Fetch, Update Project, Push; then the local branches, the current one first; then the ones of
-/// the remotes.
-fn all_items(branches: &Branches, current: Option<&str>) -> Vec<PickItem> {
-    let action = |key: &str, command: &str| PickItem {
-        label: plain(key),
-        detail: None,
-        icon: None,
-        group_key: None,
-        pinned: true,
-        command: target(command, Vec::new()),
-    };
-    let mut items = vec![
-        action("branches.new", NEW_BRANCH),
-        action("branches.fetch", FETCH),
-        action("branches.pull", PULL),
-        action("branches.push", PUSH),
-    ];
-    let mut local: Vec<&branches::Local> = branches.local.iter().collect();
-    // Stable: the current one first, the others by name.
-    local.sort_by_key(|branch| Some(branch.name.as_str()) != current);
-    for branch in local {
-        let full = format!("{LOCAL}{}", branch.name);
-        let label = match Some(branch.name.as_str()) == current {
-            true => {
-                Label::Message(Message::new("branches.current").with("branch", branch.name.clone()))
-            }
-            false => Label::Data(branch.name.clone()),
-        };
-        items.push(PickItem {
-            label,
-            detail: upstream_detail(branch.upstream.as_deref(), branch.ahead_behind),
-            icon: Some(Icon::Action(ActionIcon::Branch)),
-            group_key: Some("branches.local".into()),
-            pinned: false,
-            command: target(BRANCH_ACTIONS, vec![Argument::new("branch", full)]),
-        });
-    }
-    for branch in &branches.remote {
-        let full = format!("{REMOTE}{}", branch.name);
-        items.push(PickItem {
-            label: Label::Data(branch.name.clone()),
-            detail: None,
-            icon: Some(Icon::Action(ActionIcon::Branch)),
-            group_key: Some("branches.remote".into()),
-            pinned: false,
-            command: target(BRANCH_ACTIONS, vec![Argument::new("branch", full)]),
-        });
-    }
-    items
 }
 
 /// What can be done with a branch: check it out, a new branch from it, merge it, rebase onto it, delete it.
@@ -726,8 +704,16 @@ impl CommandHandler for Git {
                     "git.no-repository-branches"
                 }
                 _ => {
+                    // The list Branches (G1, docs/decisions/0195).
+                    if let Some(done) = self.branch_list_command(&command, &args).await {
+                        return done;
+                    }
                     // The tree of the branches (UI-24, step 6b, docs/decisions/0149).
                     if let Some(done) = self.branch_tree_command(&command, &args).await {
+                        return done;
+                    }
+                    // What is done with a commit of the log (G8, docs/decisions/0197).
+                    if let Some(done) = self.history_command(&command, &args).await {
                         return done;
                     }
                     // The log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
@@ -747,6 +733,15 @@ impl CommandHandler for Git {
                     if let Some(done) = self.conflict_command(&command).await {
                         return done;
                     }
+                    if let Some(done) = self.lines_command(&command).await {
+                        return done;
+                    }
+                    if let Some(done) = self.blame_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.merge_command(&command, &args).await {
+                        return done;
+                    }
                     // The console of the window Git (UI-25, docs/decisions/0150).
                     if let Some(done) = self.console_command(&command, &args).await {
                         return done;
@@ -761,6 +756,17 @@ impl CommandHandler for Git {
                     }
                     // The window Push Commits (G24, docs/decisions/0199).
                     if let Some(done) = self.push_command(&command, &args).await {
+                        return done;
+                    }
+                    // The window Merge Requests (G27, docs/decisions/0200).
+                    if let Some(done) = self.jira_command(&command).await {
+                        return done;
+                    }
+                    // The tasks (R33, docs/decisions/0206).
+                    if let Some(done) = self.task_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.review_command(&command, &args).await {
                         return done;
                     }
                     // Git ▸ of a file (G4, docs/decisions/0196).
@@ -821,10 +827,22 @@ impl PickListHandler for Git {
                     if let Some(items) = self.branch_tree_items(&list, context.clone()).await {
                         return items;
                     }
+                    if let Some(items) = self.compared_items(&list, context.as_deref()).await {
+                        return items;
+                    }
+                    if let Some(items) = self.reset_items(&list, context.as_deref()) {
+                        return Ok(items);
+                    }
                     if let Some(items) = self.compare_items(&list, context.as_deref()) {
                         return Ok(items);
                     }
                     if let Some(items) = self.push_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.review_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.task_items(&list, context.clone()).await {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {
@@ -864,44 +882,6 @@ mod tests {
                 format!("{pinned}{label}{detail} -> {}", item.command.command)
             })
             .collect()
-    }
-
-    /// GIT-4: the actions first, the current branch first and marked with its upstream and arrows, the branches
-    /// of the remotes after the local ones.
-    #[test]
-    fn git4_the_list_has_the_actions_then_the_local_and_the_remote_branches() {
-        let branches = Branches {
-            local: vec![
-                branches::Local {
-                    name: "a".into(),
-                    upstream: None,
-                    ahead_behind: None,
-                },
-                branches::Local {
-                    name: "main".into(),
-                    upstream: Some("origin/main".into()),
-                    ahead_behind: Some((2, 1)),
-                },
-            ],
-            remote: vec![branches::Remote {
-                name: "origin/main".into(),
-                remote: "origin".into(),
-                branch: "main".into(),
-            }],
-            remotes: vec!["origin".into()],
-        };
-        assert_eq!(
-            labels(&all_items(&branches, Some("main"))),
-            [
-                "!branches.new() -> git.new-branch",
-                "!branches.fetch() -> git.fetch",
-                "!branches.pull() -> git.pull",
-                "!branches.push() -> git.push",
-                "branches.current(branch=main) — origin/main ↑2 ↓1 -> git.branch-actions",
-                "a -> git.branch-actions",
-                "origin/main -> git.branch-actions",
-            ]
-        );
     }
 
     /// GIT-4: the actions of a branch: the current one has only a new branch from it; a remote one is not

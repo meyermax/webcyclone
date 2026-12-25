@@ -232,6 +232,23 @@ fn past_the_brackets(text: &str) -> &str {
 mod tests {
     use super::*;
 
+    /// N37, NV-86: what everybody sees has no lock.
+    #[test]
+    fn n37_nv86_what_not_everybody_sees_has_a_lock() {
+        for (visibility, has_one) in [
+            (Visibility::Public, false),
+            (Visibility::Protected, true),
+            (Visibility::Private, true),
+        ] {
+            let signs = Signs {
+                visibility,
+                ..Signs::default()
+            };
+            let lock = signs.lock(&Look::default(), String::new());
+            assert_eq!(lock.is_some(), has_one, "{visibility:?}");
+        }
+    }
+
     /// N37, NV-86: a declaration is what stands before the body: the parameters and the types are in it, a value, the body
     /// and the decorators are not.
     #[test]

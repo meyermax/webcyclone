@@ -80,6 +80,21 @@ pub const JUMP_TO_SOURCE: &str = "git.diff-jump-to-source";
 pub const PREVIOUS_FILE: &str = "git.diff-previous-file";
 pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
+/// Edit of the bar (G18, docs/decisions/0198): the file in the editor with its old version beside it.
+pub const EDIT: &str = "git.diff-edit";
+/// All the files of a list in one tab (G49, GT-144): its `editor-view`, the command of a tab of one file that opens it, and
+/// the commands of its own.
+pub const ALL_DIFFS: &str = "git.all-diffs";
+pub const SHOW_ALL: &str = "git.diff-show-all-files";
+pub const SHOW_ONE: &str = "git.diff-show-one-file";
+pub const FOLD_FILES: &str = "git.diff-fold-files";
+/// Who last changed the lines of both sides (G47, GT-133), and what the menu of such a line does.
+pub const ANNOTATE: &str = "git.diff-annotate";
+pub const ANNOTATE_PREVIOUS: &str = "git.diff-annotate-previous";
+pub const SHOW_ANNOTATED: &str = "git.diff-show-commit";
+/// The lists of the bar (G19, G48, docs/decisions/0198).
+pub const IGNORE_DIFFERENCES: &str = "git.diff-ignore-differences";
+pub const SHOW_OPTIONS: &str = "git.diff-options";
 /// Split Chunks into Smaller Parts (G5).
 pub const BY_LINES: &str = "git.diff-by-lines";
 /// The key a tab of a commit puts into its key context.
@@ -94,14 +109,19 @@ const NO_FILE: &str = "git.no-file-to-diff";
 /// docs/decisions/0050, docs/decisions/0061).
 const NO_REPOSITORY: &str = "git.no-repository-diff";
 
-/// The condition of the commands of a tab of a difference.
-const IN_A_DIFF: &str = "view == git.diff";
-/// Of two sides or of three (`three.rs`).
-const IN_ANY_DIFF: &str = "view == git.diff || view == git.three-sides";
+/// The condition of the commands of a tab of a difference, and of the one beside the history of a file (G15).
+const IN_A_DIFF: &str = "view == git.diff || tool-window == git.log && tool-window-tab == history";
+/// There, or in the tab with all the files.
+const IN_DIFFS: &str = "view == git.diff || tool-window == git.log && tool-window-tab == history || view == git.all-diffs";
+const IN_ALL: &str = "view == git.all-diffs";
+/// The same, or of three sides (`three.rs`).
+const IN_ANY_DIFF: &str = "view == git.diff || tool-window == git.log && tool-window-tab == history || view == git.all-diffs || view == git.three-sides";
 /// With a file before the one shown, or after it.
-const WITH_A_PREVIOUS_FILE: &str = "view == git.diff && git-diff-previous-file";
-const WITH_A_NEXT_FILE: &str = "view == git.diff && git-diff-next-file";
-const IN_A_TAB_OF_A_COMMIT: &str = "view == git.diff && git-diff-of-commit";
+const WITH_A_PREVIOUS_FILE: &str =
+    "view == git.all-diffs || view == git.diff && git-diff-previous-file";
+const WITH_A_NEXT_FILE: &str = "view == git.all-diffs || view == git.diff && git-diff-next-file";
+const IN_A_TAB_OF_A_COMMIT: &str =
+    "(view == git.diff || view == git.all-diffs) && git-diff-of-commit";
 
 /// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
 const PATH: &str = "path";
@@ -122,6 +142,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     };
     vec![
         EditorView { id: DIFF.into() }.into(),
+        EditorView {
+            id: ALL_DIFFS.into(),
+        }
+        .into(),
+        command(SHOW_ALL, "commands.diff-show-all-files", Some(IN_A_DIFF)).into(),
+        command(SHOW_ONE, "commands.diff-show-one-file", Some(IN_ALL)).into(),
+        command(FOLD_FILES, "commands.diff-fold-files", Some(IN_ALL)).into(),
         Command {
             parameters: vec![
                 optional(PATH, ValueKind::Text),
@@ -178,20 +205,20 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(
             TOGGLE_DIFF_LAYOUT,
             "commands.toggle-diff-layout",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         command(
             REVERT_DIFFERENCE,
             "commands.revert-difference",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         // The bar of the tab (UI-28).
         command(
             JUMP_TO_SOURCE,
             "commands.diff-jump-to-source",
-            Some(IN_A_DIFF),
+            Some(IN_DIFFS),
         )
         .into(),
         command(
@@ -204,9 +231,25 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         command(
             COLLAPSE_UNCHANGED,
             "commands.diff-collapse-unchanged",
+            Some(IN_DIFFS),
+        )
+        .into(),
+        command(EDIT, "commands.diff-edit", Some(IN_A_DIFF)).into(),
+        command(ANNOTATE, "commands.diff-annotate", Some(IN_A_DIFF)).into(),
+        command(
+            ANNOTATE_PREVIOUS,
+            "commands.diff-annotate-previous",
             Some(IN_A_DIFF),
         )
         .into(),
+        command(SHOW_ANNOTATED, "commands.diff-show-commit", Some(IN_A_DIFF)).into(),
+        command(
+            IGNORE_DIFFERENCES,
+            "commands.diff-ignore-differences",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        command(SHOW_OPTIONS, "commands.diff-options", Some(IN_A_DIFF)).into(),
         command(
             BY_LINES,
             "commands.diff-by-lines",
@@ -287,6 +330,15 @@ impl Git {
             .host
             .storage
             .set(Store::Global, DIFF_UNCHANGED.into(), Some(unchanged.into()));
+    }
+
+    /// Whether the differences have who changed their lines: what the last switch of this run chose.
+    pub(crate) fn diffs_are_annotated(&self) -> bool {
+        self.annotated.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_diffs_annotated(&self, annotated: bool) {
+        self.annotated.store(annotated, Ordering::SeqCst);
     }
 
     /// Whether the lines of a tab of a commit have a flag each, as the layout is kept (G5): not when nothing was chosen.
@@ -428,9 +480,18 @@ impl Git {
             | TOGGLE_DIFF_LAYOUT
             | REVERT_DIFFERENCE
             | JUMP_TO_SOURCE
+            | EDIT
             | PREVIOUS_FILE
             | NEXT_FILE
             | COLLAPSE_UNCHANGED
+            | IGNORE_DIFFERENCES
+            | SHOW_OPTIONS
+            | ANNOTATE
+            | ANNOTATE_PREVIOUS
+            | SHOW_ANNOTATED
+            | SHOW_ALL
+            | SHOW_ONE
+            | FOLD_FILES
             | BY_LINES
             | compare::SWAP_SIDES
             | three::THREE_SIDES

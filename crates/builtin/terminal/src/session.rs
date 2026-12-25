@@ -47,7 +47,7 @@ use webcyclone_plugin_api::{
 use crate::{
     PROVIDER, Signal,
     blocks::{self, Blocks, Which},
-    kept,
+    frames, kept,
     limits::{MARKS_LIMIT, OutputFilter, RawMark},
     links::{self, Found, Target},
     marks::{Completions, Mark, Own},
@@ -116,6 +116,8 @@ pub enum Told {
     Output(String),
     /// The program rang the bell (BEL).
     Bell,
+    /// The frame of a stack trace that [`Change::GoToFrame`] went to: it opens in the editor.
+    Frame(Link),
     /// The shell answered [`crate::marks::ASK`].
     Completions(Completions),
     /// The program ended: its code, none when it was killed or could not start.
@@ -164,6 +166,10 @@ pub enum Change {
     Behave(Behavior),
     /// To the beginning of the command above what is in sight, or of the next one (U29, [`crate::blocks`]).
     Go {
+        is_up: bool,
+    },
+    /// To the frame of a stack trace above or below (R19, [`crate::frames`]), as [`Told::Frame`].
+    GoToFrame {
         is_up: bool,
     },
     SelectOutput(Which),
@@ -342,6 +348,8 @@ pub struct SessionShared {
     looks_later: AtomicBool,
     /// The commands in the output, with the model in hand only as [`Self::search`].
     blocks: Mutex<Blocks>,
+    /// The person stopped the output (R6): what the program writes waits.
+    paused: AtomicBool,
     /// The setting has the marks of the shell heard.
     follows_commands: AtomicBool,
     /// What the script of the terminal in its own shell says with its marks ([`Own`]).
@@ -525,6 +533,7 @@ impl Session {
             search: Mutex::default(),
             looks_later: AtomicBool::new(false),
             blocks: Mutex::default(),
+            paused: AtomicBool::new(false),
             follows_commands: AtomicBool::new(true),
             token: OnceLock::new(),
             reads: AtomicBool::new(false),
@@ -589,6 +598,17 @@ impl Session {
         }
         self.shared.used.store(true, Ordering::Release);
         self.shared.write_checked(bytes)
+    }
+
+    /// Stops the output, or lets it go on (R6): the screen stays as it is, and the program waits once what it writes has no
+    /// more room, as after Ctrl+S.
+    pub fn pause(&self, is_paused: bool) {
+        self.shared.paused.store(is_paused, Ordering::Release);
+        self.shared.changed.notify();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.paused.load(Ordering::Acquire)
     }
 
     /// Whether a person gave the program something: a key, a paste, the mouse.
@@ -768,16 +788,9 @@ impl Session {
             .shared
             .contained(|| link_in(&term, line, column))
             .flatten()?;
-        let places = lock(&self.shared.places);
-        let row = term.grid().history_size() + line;
-        let row = row.saturating_sub(term.grid().display_offset());
-        let mut directories: Vec<PathBuf> = Vec::new();
-        let printed = places.rows.iter().find(|(after, _)| *after >= row);
-        directories.extend(printed.map(|(_, directory)| directory.clone()));
-        directories.extend(places.shell.clone());
-        directories.dedup();
+        let line = point_at(term.grid().display_offset(), line, column).line;
         Some(Link {
-            directories,
+            directories: directories_of(&term, &self.shared, line),
             ..found
         })
     }
@@ -817,8 +830,13 @@ impl Session {
             // The core forgets a run of a provider that is gone: nothing to tell then.
             let _ = terminals.ended(PROVIDER.into(), run, code);
         }
-        // The screen of an ended program stays: its size, scrolling and selection still change, off the main
-        // thread, until the tab is closed.
+        // The screen of an ended program stays.
+        Self::stay(shared, model).await;
+    }
+
+    /// The size, the scrolling and the selection of a screen without a program still change, off the main thread, until the
+    /// tab is closed.
+    pub async fn stay(shared: Arc<SessionShared>, model: Arc<FairMutex<Term<Listener>>>) {
         while shared.changed.wait().await {
             serve(&shared, &model);
         }
@@ -858,6 +876,11 @@ async fn parse(
             Ok(ProcessOutput::Exited(code)) => return code,
             Err(_) => return None,
         };
+        // The part that came while the output was stopped waits here, with all that is after it. A tab that closes goes on
+        // to the end of its program.
+        while shared.paused.load(Ordering::Acquire) && shared.changed.wait().await {
+            serve(shared, model);
+        }
         // A broken model reads to the end of its program, which the core then forgets, and parses nothing.
         let bytes = filter.filter(&bytes);
         let mut marks = filter.take_marks();
@@ -1080,6 +1103,15 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             look_again(shared);
         }
         Change::Go { is_up } => lock(&shared.blocks).go(term, is_up),
+        Change::GoToFrame { is_up } => {
+            if let Some((line, target)) = frames::go(term, is_up) {
+                shared.tell(Told::Frame(Link {
+                    cells: Vec::new(),
+                    target,
+                    directories: directories_of(term, shared, line),
+                }));
+            }
+        }
         Change::SelectOutput(which) => lock(&shared.blocks).select(term, which),
         Change::CopyOutput(which) => return lock(&shared.blocks).output(term, which),
         Change::CopyCommand(which) => return lock(&shared.blocks).command(term, which),
@@ -1199,6 +1231,17 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
     }
 }
 
+/// Where a relative path in a line of the grid is looked for: the directory it was written in, then the one of the shell.
+fn directories_of<T>(term: &Term<T>, shared: &SessionShared, line: Line) -> Vec<PathBuf> {
+    let places = lock(&shared.places);
+    let row = usize::try_from(term.grid().history_size() as i32 + line.0).unwrap_or(0);
+    let printed = places.rows.iter().find(|(after, _)| *after >= row);
+    let printed = printed.map(|(_, directory)| directory.clone());
+    let mut directories: Vec<PathBuf> = printed.into_iter().chain(places.shell.clone()).collect();
+    directories.dedup();
+    directories
+}
+
 fn link_in<T>(term: &Term<T>, line: usize, column: usize) -> Option<Link> {
     let offset = term.grid().display_offset();
     let point = point_at(offset, line, column);
@@ -1263,15 +1306,20 @@ fn osc8<T>(term: &Term<T>, hyperlink: &Hyperlink, line: usize, column: usize) ->
 }
 
 /// A logical line: the rows a long line was wrapped into, as one text, and the cell of each byte.
-struct Logical {
-    first: Line,
-    text: String,
-    map: Vec<(Line, usize)>,
+pub(crate) struct Logical {
+    pub(crate) first: Line,
+    pub(crate) text: String,
+    pub(crate) map: Vec<(Line, usize)>,
 }
 
 impl Logical {
+    /// The last row of the line.
+    pub(crate) fn last(&self) -> Line {
+        self.map.last().map_or(self.first, |(line, _)| *line)
+    }
+
     /// At most 50 rows: a longer line is searched in that part only.
-    fn of<T>(term: &Term<T>, line: Line) -> Self {
+    pub(crate) fn of<T>(term: &Term<T>, line: Line) -> Self {
         let grid = term.grid();
         let columns = term.columns();
         let wraps = |l: Line| grid[l][Column(columns - 1)].flags.contains(Flags::WRAPLINE);

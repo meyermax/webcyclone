@@ -5,22 +5,28 @@
 use std::{ops::Range, rc::Rc};
 
 use rune::{
-    Align, Color, Cursor, El, GrowthSpec, Shape, Side, TextStyle, Tx, TxHandler, col, el, row, text,
+    Align, Color, Cursor, El, GrowthSpec, Shape, Side, Span, TextStyle, Tx, TxHandler, col, el,
+    row, text,
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    api::themes::ColorRole,
-    line_changes::{Group, Kind},
+    SettingsStore,
+    api::{
+        icons::{ActionIcon, Icon},
+        themes::ColorRole,
+    },
+    line_changes::{Group, Kind, words},
 };
 use webcyclone_view_api::{Look, UI_TEXT_SIZE};
 
 use super::{
     Tab,
     changes::{self, PANEL_LINES},
-    code_view::rows::Rows,
+    code_view::{rows::Rows, settings::is_on},
     view::{PAD_Y, scroll_key},
 };
 use crate::{
+    icons,
     surface::{self, Face},
     window::State,
 };
@@ -38,6 +44,14 @@ const PANEL_WIDTH: (f32, f32) = (320., 720.);
 pub const PANEL: &str = "change-panel";
 pub const REVERT: &str = "change-revert";
 pub const SHOW_DIFF: &str = "change-show-diff";
+pub const COPY: &str = "change-copy";
+pub const PREVIOUS: &str = "change-previous";
+pub const NEXT: &str = "change-next";
+
+/// Whether the changed lines have their marks at all, and whether the ones with other spaces only have a color of their
+/// own (GT-135).
+pub const HIGHLIGHTED: &str = "editor.highlight-changes";
+pub const OF_SPACES: &str = "editor.highlight-whitespace-changes";
 
 /// The key of the bar of a group, by its place among the groups.
 pub fn bar_key(group: usize) -> String {
@@ -52,6 +66,32 @@ pub const RULER_MARKS: usize = 400;
 /// The width of the marks and the least height of one.
 pub(super) const RULER_WIDTH: f32 = 4.;
 const RULER_LEAST: f32 = 6.;
+
+/// How the marks are drawn, by the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Marks {
+    /// The changes of the spaces have a color of their own.
+    of_spaces: bool,
+}
+
+impl Marks {
+    /// `None`: nobody wants the marks. Show Diff, Next Change and Revert are there all the same.
+    pub(super) fn of(settings: Option<&SettingsStore>) -> Option<Self> {
+        let Some(settings) = settings else {
+            return Some(Self { of_spaces: false });
+        };
+        is_on(settings, HIGHLIGHTED).then(|| Self {
+            of_spaces: is_on(settings, OF_SPACES),
+        })
+    }
+
+    fn color(self, tab: &Tab, group: &Group, look: &Look) -> Color {
+        match self.of_spaces && tab.changes.is_of_spaces(group) {
+            true => look.color(ColorRole::VcsIgnored),
+            false => color(group.kind(), look),
+        }
+    }
+}
 
 pub(super) fn color(kind: Kind, look: &Look) -> Color {
     look.color(match kind {
@@ -112,24 +152,40 @@ pub(super) fn pieces(groups: &[Group], line: f32, rows: &Rows) -> Vec<Piece> {
 }
 
 /// The strip of a document, before the numbers of its lines: nothing without a provider of version control. Rune builds
+/// How the mark of a group looks: its kind and its color.
+type Drawn = (Kind, [u32; 4]);
+
 /// the pieces in sight only, so a file with thousands of changes costs a frame what one with a few does.
-pub(super) fn strip(tab: &Tab, rows: &Rows, look: &Look, line: f32) -> Option<El> {
+pub(super) fn strip(
+    tab: &Tab,
+    rows: &Rows,
+    marks: Option<Marks>,
+    look: &Look,
+    line: f32,
+) -> Option<El> {
+    let marks = marks?;
     if !tab.changes.is_on() {
         return None;
     }
     let id = tab.id;
     let groups: Rc<[Group]> = tab.changes.groups().into();
     let pieces: Rc<[Piece]> = pieces(&groups, line, rows).into();
-    let version: Vec<(u32, Option<Kind>)> = pieces
+    let colors: Rc<[Color]> = groups
+        .iter()
+        .map(|group| marks.color(tab, group, look))
+        .collect();
+    let version: Vec<(u32, Option<Drawn>)> = pieces
         .iter()
         .map(|piece| {
-            let kind = piece.group.map(|index| groups[index].kind());
-            (piece.height.to_bits(), kind)
+            let of = |index: usize| {
+                let Color { r, g, b, a } = colors[index];
+                (groups[index].kind(), [r, g, b, a].map(f32::to_bits))
+            };
+            (piece.height.to_bits(), piece.group.map(of))
         })
         .collect();
     let heights = pieces.clone();
     let named = pieces.clone();
-    let colors = [Kind::Added, Kind::Modified, Kind::Deleted].map(|kind| (kind, color(kind, look)));
     // As high as the text, so that a text scrolled sideways goes under it at every line.
     let strip = el()
         .key(format!("editor-changes-{id}"))
@@ -157,10 +213,7 @@ pub(super) fn strip(tab: &Tab, rows: &Rows, look: &Look, line: f32) -> Option<El
                 };
                 let group = &groups[index];
                 let kind = group.kind();
-                let color = colors
-                    .iter()
-                    .find(|(of, _)| *of == kind)
-                    .map_or(Color::TRANSPARENT, |(_, color)| *color);
+                let color = colors[index];
                 // A deletion is a short mark, a little wider than a bar.
                 let (left, width) = match kind {
                     Kind::Deleted => (0., BAR + 2.),
@@ -278,6 +331,7 @@ pub(crate) fn panel(s: &State) -> Option<El> {
     let (index, group, bar) = tab.changes.panel()?;
     let code = s.code_font.style();
     let old = tab.changes.old_text(group);
+    let new = tab.changes.new_text(group, &tab.snapshot);
     let count = old.split_inclusive('\n').count();
     let button = |key: &'static str, label: String, press: TxHandler| {
         surface::small(surface::button(key, label, Face::Plain, look, press))
@@ -290,7 +344,23 @@ pub(crate) fn panel(s: &State) -> Option<El> {
             .color(look.muted())
     };
     let title = label(group);
-    let mut head = row()
+    let arrow = |key: &'static str, label: String, icon: ActionIcon, forward: bool| {
+        el().key(key)
+            .role("button")
+            .label(label.clone())
+            .help(label)
+            .size(22., 22.)
+            .center()
+            .radius(4.)
+            .hover(look.hover())
+            .keyboard_focus_only()
+            .preserve_focus_on_press(true)
+            .on_press(move |s: &mut State, _: &mut Tx| {
+                changes::turn_the_panel(&mut s.editor, id, forward);
+            })
+            .child(icons::element(&Icon::Action(icon), look.dark, 16.))
+    };
+    let head = row()
         .w_full()
         .gap(8.)
         .center_y()
@@ -300,15 +370,27 @@ pub(crate) fn panel(s: &State) -> Option<El> {
                 .color(look.text())
                 .grow(1.),
         )
-        .child(button(
-            REVERT,
-            t!("editor.changes.revert").into_owned(),
-            TxHandler::new(move |s: &mut State, _: &mut Tx| {
-                changes::revert(&mut s.editor, id, &[index]);
-            }),
+        .child(arrow(
+            PREVIOUS,
+            t!("editor.changes.previous").into_owned(),
+            ActionIcon::Previous,
+            false,
+        ))
+        .child(arrow(
+            NEXT,
+            t!("editor.changes.next").into_owned(),
+            ActionIcon::Next,
+            true,
         ));
+    let mut acts = row().gap(8.).child(button(
+        REVERT,
+        t!("editor.changes.revert").into_owned(),
+        TxHandler::new(move |s: &mut State, _: &mut Tx| {
+            changes::revert(&mut s.editor, id, &[index]);
+        }),
+    ));
     if changes::has_diff(&s.editor) {
-        head = head.child(button(
+        acts = acts.child(button(
             SHOW_DIFF,
             t!("editor.changes.show_diff").into_owned(),
             TxHandler::new(move |s: &mut State, _: &mut Tx| {
@@ -316,20 +398,44 @@ pub(crate) fn panel(s: &State) -> Option<El> {
             }),
         ));
     }
+    if !old.is_empty() {
+        let copied = old.to_owned();
+        acts = acts.child(button(
+            COPY,
+            t!("editor.changes.copy").into_owned(),
+            TxHandler::new(move |_: &mut State, tx: &mut Tx| tx.copy(copied.clone())),
+        ));
+    }
     let mut lines = col().w_full();
     if group.old.is_empty() {
         lines = lines.child(small(t!("editor.changes.nothing_before").into_owned()));
     }
     let removed = look.color(ColorRole::Error).alpha(0.12);
+    // The words that the new lines do not have.
+    let gone = match new.is_empty() {
+        true => Vec::new(),
+        false => words::gone(old, new),
+    };
+    let word = look.color(ColorRole::Error).alpha(0.3);
+    let mut start = 0;
     for line in old.split_inclusive('\n').take(PANEL_LINES) {
+        let shown = line.trim_end_matches(['\n', '\r']);
+        let end = start + shown.len();
+        let inside = gone
+            .iter()
+            .map(|range| range.start.max(start)..range.end.min(end))
+            .filter(|range| range.start < range.end)
+            .map(|range| Span::new(range.start - start, range.end - start).bg(word, 0.));
         lines = lines.child(
             row().w_full().h(code.line_px()).fill(removed).child(
-                text(line.trim_end_matches(['\n', '\r']).to_owned())
+                text(shown.to_owned())
                     .font(code)
                     .color(look.text())
+                    .spans(inside.collect::<Vec<_>>())
                     .truncate(),
             ),
         );
+        start += line.len();
     }
     if count > PANEL_LINES {
         let more = count - PANEL_LINES;
@@ -367,6 +473,7 @@ pub(crate) fn panel(s: &State) -> Option<El> {
             }
         })
         .child(head)
+        .child(acts)
         .child(lines);
     Some(panel)
 }

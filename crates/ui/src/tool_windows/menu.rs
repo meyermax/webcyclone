@@ -8,14 +8,18 @@
 //! selected one (`menus.wit`). The contract has no submenus: the core knows the commands that go into one ([`THEMES`],
 //! U8, docs/decisions/0189). The menu is one of the window ([`crate::menus`]).
 
+use std::collections::BTreeMap;
+
 use rune::{Align, El, KeyContext, KeyEvent, Side, Tx};
 use rust_i18n::t;
 use webcyclone_core::{
-    ContextKeys, Keymap, Keys,
+    ContextKeys, Keymap, Keys, SettingsStore,
     api::{
         commands::Command,
         manifest::Contribution,
         menus::{Menu, TitleItem},
+        settings::Settings as _,
+        values::Value,
     },
 };
 use webcyclone_view_api::MenuLine as ViewMenuLine;
@@ -28,6 +32,7 @@ use super::{
 };
 use crate::{
     editor::{
+        code_view::settings,
         menu::{git, marks, open_in},
         views,
     },
@@ -202,6 +207,48 @@ pub(crate) struct OpenMenu {
     menu: view::Open,
     /// What the commands of the menu see: the window and its selected element when the menu opened.
     context: ContextKeys,
+    /// The items of a view that do not just run their command where the menu was opened, by the names they have in the menu.
+    own: BTreeMap<String, Does>,
+}
+
+/// What such an item does.
+enum Does {
+    /// Gives a setting this value (G19).
+    Sets(String, Value),
+    /// Runs its command about another element.
+    About(Other),
+}
+
+/// The name in a menu of the item that gives a setting a value.
+fn name_of_a_value(setting: &str, value: &Value) -> String {
+    match value {
+        Value::Text(value) => format!("{setting}={value}"),
+        Value::Integer(value) => format!("{setting}={value}"),
+        Value::Boolean(value) => format!("{setting}={value}"),
+        _ => setting.to_owned(),
+    }
+}
+
+/// The key of such an item in the menu of a view. The one of a switch has the name of its setting alone.
+pub fn menu_value_key(window: &str, setting: &str, value: &Value) -> String {
+    menu_item_key(window, &name_of_a_value(setting, value))
+}
+
+/// What an item of a view is about when it is not what the view has selected (`ViewMenuLine::ItemOf`, G8).
+struct Other {
+    command: String,
+    element: String,
+    context: String,
+}
+
+/// The name of such an item in the menu: a command may be there once for each element.
+fn name_of(command: &str, element: &str) -> String {
+    format!("{command} {element}")
+}
+
+/// The key of such an item.
+pub fn menu_item_of_key(window: &str, command: &str, element: &str) -> String {
+    menu_item_key(window, &name_of(command, element))
 }
 
 /// The right button on a row of a tree or a list, or on the empty place below the rows (`row` is `None`): the row is
@@ -283,6 +330,7 @@ pub(super) fn open_new(s: &mut State, tx: &mut Tx) {
         spot: Spot::Under(action_key(PROJECT, NEW_IN_PROJECT), Align::End),
         menu,
         context,
+        own: BTreeMap::new(),
     });
 }
 
@@ -307,6 +355,7 @@ pub(crate) fn open_list(
         spot: Spot::Under(row_key(window, element), Align::Start),
         menu,
         context,
+        own: BTreeMap::new(),
     });
 }
 
@@ -323,6 +372,7 @@ fn show(s: &mut State, window: &str, menu: &Menu, spot: Spot, tx: &mut Tx) {
         spot,
         menu,
         context,
+        own: BTreeMap::new(),
     });
 }
 
@@ -341,7 +391,8 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
     let Some(project) = &s.project else {
         return;
     };
-    let lines = of_a_view(lines, &project.keymap.keymap());
+    let mut own = BTreeMap::new();
+    let lines = of_a_view(lines, &project.keymap.keymap(), &project.settings, &mut own);
     let Some(menu) = view::Open::new(lines, Place::default()) else {
         return;
     };
@@ -363,10 +414,16 @@ pub(super) fn open_of_view(s: &mut State, wanted: WantedMenu, place: &KeyContext
         spot: Spot::At(at.0, at.1),
         menu,
         context,
+        own,
     });
 }
 
-fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
+fn of_a_view(
+    lines: Vec<ViewMenuLine>,
+    keymap: &Keymap,
+    settings: &SettingsStore,
+    own: &mut BTreeMap<String, Does>,
+) -> Vec<Line> {
     let lines = lines.into_iter().map(|line| match line {
         ViewMenuLine::Separator => Line::Separator,
         ViewMenuLine::Item {
@@ -378,11 +435,52 @@ fn of_a_view(lines: Vec<ViewMenuLine>, keymap: &Keymap) -> Vec<Line> {
             is_available: available,
             ..Item::new(command, title)
         }),
+        ViewMenuLine::ItemOf {
+            command,
+            title,
+            available,
+            element,
+            context,
+        } => {
+            let name = name_of(&command, &element);
+            let other = Other {
+                command,
+                element,
+                context,
+            };
+            own.insert(name.clone(), Does::About(other));
+            Line::Item(Item {
+                is_available: available,
+                ..Item::new(name, title)
+            })
+        }
         ViewMenuLine::Submenu { name, title, lines } => Line::Submenu {
             name,
             title,
-            lines: of_a_view(lines, keymap),
+            lines: of_a_view(lines, keymap, settings, own),
         },
+        ViewMenuLine::Choice {
+            setting,
+            value,
+            title,
+        } => {
+            let name = name_of_a_value(&setting, &value);
+            let is_checked = settings.get(setting.clone()).is_ok_and(|now| now == value);
+            own.insert(name.clone(), Does::Sets(setting, value));
+            Line::Item(Item {
+                is_checked: Some(is_checked),
+                ..Item::new(name, title)
+            })
+        }
+        ViewMenuLine::Switch { setting, title } => {
+            let is_on = matches!(settings.get(setting.clone()), Ok(Value::Boolean(true)));
+            let other = Does::Sets(setting.clone(), Value::Boolean(!is_on));
+            own.insert(setting.clone(), other);
+            Line::Item(Item {
+                is_checked: Some(is_on),
+                ..Item::new(setting, title)
+            })
+        }
     });
     lines.collect()
 }
@@ -531,8 +629,10 @@ pub fn shown_keys(keys: &Keys) -> String {
     strokes.collect::<Vec<_>>().join(" ")
 }
 
-/// The open menu of the window `window` and its submenus, drawn over everything at the place of the pointer.
-pub(crate) fn overlay(s: &State, window: &str) -> Vec<El> {
+/// The open menu of the window `window` and its submenus, drawn over everything at the place of the pointer. When it does
+/// not fit under the pointer in a window of the system `height` high, it goes up as far as it has to: the menu of a commit
+/// is longer than the room under a tool window at the bottom (G8).
+pub(crate) fn overlay(s: &State, window: &str, height: f32) -> Vec<El> {
     let open = s.tool_windows.menu.as_ref();
     let Some(open) = open.filter(|open| open.window == window) else {
         return Vec::new();
@@ -545,7 +645,11 @@ pub(crate) fn overlay(s: &State, window: &str) -> Vec<El> {
     };
     view::overlay(&open.menu, &names, MENU_WIDTH, WHOSE, &s.look, |menu| {
         let menu = match &open.spot {
-            Spot::At(x, y) => menu.anchored_rect([*x, *y, 0., 0.], Side::Bottom, Align::Start, 0.),
+            Spot::At(x, y) => {
+                let lowest = height - view::MARGIN - view::height_of(open.menu.lines());
+                let y = y.min(lowest).max(view::MARGIN);
+                menu.anchored_rect([*x, y, 0., 0.], Side::Bottom, Align::Start, 0.)
+            }
             Spot::Under(key, align) => menu.anchored(key.as_str(), Side::Bottom, *align, 4.),
         };
         // The keys of the window are the menu's; this is for the focus that went elsewhere.
@@ -573,7 +677,7 @@ fn pressed(s: &mut State, press: impl FnOnce(&mut State) -> bool) -> bool {
 /// An item was chosen: the menu closes and the command runs where the menu was opened, with the element it was opened
 /// for.
 fn choose(s: &mut State, command: &str, tx: &mut Tx) {
-    let Some(open) = s.tool_windows.menu.take() else {
+    let Some(mut open) = s.tool_windows.menu.take() else {
         return;
     };
     match open.is_in_the_editors {
@@ -583,7 +687,23 @@ fn choose(s: &mut State, command: &str, tx: &mut Tx) {
     if open_in::chosen(s, command) {
         return;
     }
+    let other = match open.own.remove(command) {
+        Some(Does::Sets(setting, value)) => {
+            settings::set(s, &setting, value);
+            return;
+        }
+        Some(Does::About(other)) => Some(other),
+        None => None,
+    };
+    if let Some(other) = &other {
+        open.context.set_element(&other.element);
+        open.context.set_elements(Vec::new());
+        open.context.add(&other.context);
+    }
     if let Some(project) = &s.project {
+        let command = other
+            .as_ref()
+            .map_or(command, |other| other.command.as_str());
         project.runner.run(command, &open.context);
     }
 }

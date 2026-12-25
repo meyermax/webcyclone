@@ -158,6 +158,11 @@ fn offered(editor: &Editor) -> Option<&str> {
     editor.parts.grey.shown.as_ref()?.rest(editor.front()?)
 }
 
+/// Whether grey text stands in the tab.
+pub fn is_in(s: &State, tab: &Tab) -> bool {
+    s.editor.front == Some(tab.id) && offered(&s.editor).is_some()
+}
+
 pub fn text_changed(editor: &mut Editor) {
     editor.parts.grey.is_changed = true;
 }
