@@ -15,7 +15,6 @@ use super::{
 };
 use crate::{
     jira::Card,
-    log::ChangedFile,
     review::{
         Offered, Place, Project, ReviewSource, Selected,
         detail::{
@@ -654,14 +653,15 @@ impl Model {
         self.read_the_marks(source);
         self.show_the_rows();
         // The same file stays selected; else the first file is.
-        let row = |wanted: &dyn Fn(&ChangedFile) -> bool| {
+        let files = self.all_files();
+        let row = |wanted: &dyn Fn(&ReviewFile) -> bool| {
             let mut rows = self.visible.iter();
             rows.position(|at| {
                 let file = self.tree.get(*at).and_then(|row| row.file);
-                file.is_some_and(|file| changed.get(file).is_some_and(wanted))
+                file.and_then(|file| files.get(file)).is_some_and(wanted)
             })
         };
-        let same = row(&|file| Some(file.path.as_str()) == selected.as_deref());
+        let same = row(&|file| Some(file.changed.path.as_str()) == selected.as_deref());
         self.row = same.or_else(|| row(&|_| true)).unwrap_or(0);
     }
 
