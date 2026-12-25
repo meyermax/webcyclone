@@ -266,8 +266,8 @@ impl Git {
         let has_commits = self.head_now(&target, "HEAD").await?.is_some();
         let mut said = String::new();
         let mut not_shown: Vec<&Change> = Vec::new();
-        let mut new = Vec::new();
-        let mut names = Vec::new();
+        let mut new: Vec<&Change> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         for Planned { change, .. } in &whole {
             let length: usize = names.iter().map(String::len).sum();
             if has_secrets(change) || length > MOST_NAMES {
