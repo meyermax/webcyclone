@@ -886,6 +886,10 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "editor.spelling-dictionaries",
         "files with words, which are only read (L31)",
     ),
+    (
+        "editor.language-injections",
+        "the rules that say the languages of strings (L45)",
+    ),
     ("editor.visual-guides", "the columns of the lines (E39)"),
     (
         "editor.breadcrumbs-except",
