@@ -8,7 +8,7 @@ mod message;
 mod new_files;
 mod patch;
 mod rollback;
-mod shelf;
+mod shelved;
 
 use std::{collections::BTreeMap, sync::Mutex};
 

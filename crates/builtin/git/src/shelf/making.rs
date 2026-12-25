@@ -45,7 +45,7 @@ pub(super) fn nul_separated(paths: &[String]) -> Vec<u8> {
     bytes
 }
 
-fn literal(name: &str, value: &str) -> (String, String) {
+fn variable(name: &str, value: &str) -> (String, String) {
     (name.to_owned(), value.to_owned())
 }
 
@@ -67,8 +67,8 @@ impl Git {
         let index: PathBuf = location.git_dir.join(INDEX);
         let own = |run: GitRun| GitRun {
             environment: vec![
-                literal("GIT_INDEX_FILE", &index.to_string_lossy()),
-                literal("GIT_LITERAL_PATHSPECS", "1"),
+                variable("GIT_INDEX_FILE", &index.to_string_lossy()),
+                variable("GIT_LITERAL_PATHSPECS", "1"),
             ],
             ..run
         };
@@ -106,7 +106,7 @@ impl Git {
         }
         arguments.extend(["-F", "-"]);
         let run = GitRun {
-            environment: NOBODY.map(|(name, value)| literal(name, value)).to_vec(),
+            environment: NOBODY.map(|(name, value)| variable(name, value)).to_vec(),
             ..GitRun::new(Access::Write, arguments).with_input(message)
         };
         let made = self.run_git_as(operation, run).await?;
@@ -182,7 +182,7 @@ impl Git {
         }
         let list = ["ls-tree", "-z", commit, "--"].map(str::to_owned);
         let run = GitRun {
-            environment: vec![literal("GIT_LITERAL_PATHSPECS", "1")],
+            environment: vec![variable("GIT_LITERAL_PATHSPECS", "1")],
             ..GitRun::new(Access::Read, list.into_iter().chain(paths.iter().cloned()))
         };
         let mut entries = self.run_git_as(operation, run).await?.stdout;
@@ -283,9 +283,9 @@ impl Git {
         line: &str,
         time: Option<i64>,
     ) -> Result<(), Failure> {
-        let mut environment = NOBODY.map(|(name, value)| literal(name, value)).to_vec();
+        let mut environment = NOBODY.map(|(name, value)| variable(name, value)).to_vec();
         if let Some(time) = time {
-            environment.push(literal("GIT_COMMITTER_DATE", &format!("@{time} +0000")));
+            environment.push(variable("GIT_COMMITTER_DATE", &format!("@{time} +0000")));
         }
         let store = ["stash", "store", "-m", line, id];
         let run = GitRun {
