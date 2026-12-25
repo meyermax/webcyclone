@@ -1797,7 +1797,7 @@ fn rs12_a_palette_is_opaque_and_dims_the_window() {
 }
 
 /// RS-12: the rows of a palette are 33 high and the highlighted one has the muted color of a selected row, with the text
-/// of the others; the keys stand on plates; a lens is before the query and no line of hints is below the rows.
+/// of the others; the keys stand on plates; a lens is before the query and one line with a hint is below the rows.
 #[test]
 fn rs12_the_rows_of_a_palette_look_as_in_main() {
     let project = TestProject::new();
@@ -1827,8 +1827,11 @@ fn rs12_the_rows_of_a_palette_look_as_in_main() {
         assert!(plates.any(|plate| plate.fill == muted), "a plate");
         let list = crate::testing::rect(&rt, super::ROWS_ID);
         let card = crate::testing::rect(&rt, Kind::FindAction.id());
-        let below = card[1] + card[3] - list[1] - list[3];
-        assert!(below <= 1.5, "nothing is below the rows: {below}");
+        // Under the rows is the line that says how to assign keys (U16), and nothing more.
+        let hint = crate::testing::rect(&rt, "find-action-keys-hint");
+        let between = hint[1] - list[1] - list[3];
+        let below = card[1] + card[3] - hint[1] - hint[3];
+        assert!(between.abs() <= 1.5 && below <= 1.5, "{between} {below}");
     }
 }
 
