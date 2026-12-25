@@ -99,9 +99,14 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Vec<El> {
     if let Some(hover) = &language.hover
         && let Some(name) = place_of(s, cx, hover.range.clone())
     {
-        let drawn = cx.window_layout(HOVER);
-        popups.push(documentation::popup(s, hover, name, drawn));
-        popups.extend(documentation::address(s));
+        match hover.is_a_value {
+            true => popups.extend(crate::editor::debugger::quick::popup(s, name)),
+            false => {
+                let drawn = cx.window_layout(HOVER);
+                popups.push(documentation::popup(s, hover, name, drawn));
+                popups.extend(documentation::address(s));
+            }
+        }
     }
     if let Some((name, hint)) = super::link::hint(s)
         && let Some(name) = place_of(s, cx, name)
