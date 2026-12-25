@@ -242,6 +242,7 @@ mod tests {
                 paths: "relative".into(),
                 ..Imports::default()
             },
+            with_libraries: false,
         };
         let settings = settings(&told);
         for section in ["js/ts", "typescript", "javascript"] {

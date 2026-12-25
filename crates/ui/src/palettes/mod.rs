@@ -164,7 +164,7 @@ pub struct Palette {
     pub locations: locations::Locations,
     /// Recent Files and Recent Locations show only what the person changed (NV-88).
     pub edited_only: bool,
-    /// Search Everywhere: the files of the libraries too (NV-59).
+    /// Search Everywhere: the files and the symbols of the libraries too (NV-59).
     pub with_outside: bool,
     /// Search Everywhere: the groups of the tab "all" that show all they have (NV-64).
     groups: groups::Shown,

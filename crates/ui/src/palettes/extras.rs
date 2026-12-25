@@ -53,17 +53,17 @@ pub(super) fn has_code(project: &Project) -> bool {
     project.settings.get(PREVIEW_SETTING.to_owned()) == Ok(Value::Boolean(true))
 }
 
-/// Whether the tab looks for files, among which the ones of the libraries can be.
-fn has_files(tab: Tab) -> bool {
-    matches!(tab, Tab::All | Tab::Files)
+/// Whether the tab looks for files or symbols, among which the ones of the libraries can be.
+fn has_libraries(tab: Tab) -> bool {
+    matches!(tab, Tab::All | Tab::Files | Tab::Classes | Tab::Symbols)
 }
 
-/// The keys that opened the palette, pressed again: the files of the libraries come in or go. `false`: there is no such
+/// The keys that opened the palette, pressed again: the files and the symbols of the libraries come in or go. `false`: there is no such
 /// list.
 pub(super) fn again(s: &mut State) -> bool {
     let open = s.palettes.open.as_ref();
     let is_there =
-        open.is_some_and(|it| matches!(it.kind, Kind::Everywhere(tab) if has_files(tab)));
+        open.is_some_and(|it| matches!(it.kind, Kind::Everywhere(tab) if has_libraries(tab)));
     if is_there {
         turn_outside(s);
     }
@@ -151,7 +151,7 @@ pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
 pub(super) fn buttons(s: &State, palette: &Palette, tab: Tab) -> El {
     let look = &s.look;
     let buttons = row().gap(4.).center_y();
-    let outside = has_files(tab).then(|| {
+    let outside = has_libraries(tab).then(|| {
         let turn = TxHandler::new(|s: &mut State, _: &mut Tx| turn_outside(s));
         let title = t!("search_everywhere.outside").into_owned();
         checkbox(OUTSIDE_ID, title, palette.with_outside, look, turn)
