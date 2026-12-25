@@ -213,14 +213,15 @@ impl Git {
         branch: &str,
         name: &str,
     ) -> Told {
+        // Before the rename: the repository that is open has the configuration as it was.
+        let branches = self.read_branches().await.unwrap_or_default();
         let arguments = ["branch", "-m", short(branch), name].map(str::to_owned);
         let ran = self.run_git(operation, Access::Write, arguments.to_vec());
         if let Err(failure) = ran.await {
             return self.failed(&failure, operation);
         }
         self.forget_in_the_log(branch, Some(&format!("{LOCAL}{name}")));
-        let branches = self.read_branches().await.unwrap_or_default();
-        let tracked = branches.local(name).and_then(|local| {
+        let tracked = branches.local(short(branch)).and_then(|local| {
             let tracked = branches.remote(local.upstream.as_deref()?)?;
             // It has the new name already: there is nothing to leave.
             (tracked.branch != name).then(|| tracked.name.clone())

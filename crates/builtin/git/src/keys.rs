@@ -315,7 +315,7 @@ pub(crate) const KEYS: &[Keys] = &[
         "edit.copy",
         &["cmd-c"],
         &["ctrl-c"],
-        Some(tree::KEYS_IN_THE_TREE),
+        Some(tree::KEYS_IN_THE_LOG),
     ),
     // The window Push Commits (G24, docs/decisions/0199): the default button of a dialog of the reference, its Edit Target
     // and Show Diff, and Escape.

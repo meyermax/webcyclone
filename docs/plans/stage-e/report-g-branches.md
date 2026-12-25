@@ -9,8 +9,9 @@
 | G1 Окно Branches (GT-02, GT-03) | Сделано, влито `341e5632`: Recent, теги, Commit… и Checkout Tag or Revision… сверху, ветки одной папки рядом, клавиша ⌃⇧\` | Папку нельзя свернуть: раздел 5 |
 | G2 Smart Checkout (GT-09, GT-158) | Сделано, влито `495fda7e`: Smart Checkout, Force Checkout…, Smart Merge; Rebase и Update Project берут правки с собой | Checkout Revision в журнале и ветка merge request при отказе Smart Checkout не предлагают: это чужие операции |
 | G3 Удаление веток (GT-10, GT-11) | Сделано: вопрос о неслитой, Restore, View Commits, удаление на сервере | — |
+| G32 Избранные, имя, опции, уборка | Часть 1: Copy Name и ⌘C (GT-14), Tracked Branch… (GT-13), Rename с F2, ⇧F6 и Stop Tracking (GT-12) | Избранные (GT-04), опции New Branch (GT-06), несколько веток (GT-17), Clean Up (GT-18), Show My Branches (GT-70) |
 
-Остальные задачи порции впереди: G32, G33, G22, G23, G34, G36, G46, G35, G26, а в конце — высоты строк в окнах git для Compact Mode (U14).
+Остальные задачи порции впереди: G33, G22, G23, G34, G36, G46, G35, G26, а в конце — высоты строк в окнах git для Compact Mode (U14).
 
 ## 2. Проверки
 

@@ -85,6 +85,9 @@ pub const IN_THE_TREE: &str = "tool-window == git.log && git-branches";
 /// The keys of the actions of a branch: in the tree, and not in an editor or a tab of a view, which no tree is in, so that
 /// the check of the keymap sees no dispute with the keys of the editor (docs/decisions/0140, 0147).
 pub const KEYS_IN_THE_TREE: &str = "tool-window == git.log && git-branches && !editor && !view";
+/// The same for the keys that the console of the window has too: only its tab of the log has the tree.
+pub const KEYS_IN_THE_LOG: &str =
+    "tool-window == git.log && tool-window-tab == log && git-branches && !editor && !view";
 /// Where the actions of the tree work: anywhere in the window Git.
 pub const IN_THE_WINDOW: &str = "tool-window == git.log";
 

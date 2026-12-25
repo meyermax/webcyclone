@@ -245,6 +245,7 @@ fn git4_the_list_has_the_actions_and_the_branches_with_their_upstreams() {
             "New Branch from origin/zeta…",
             "Merge origin/zeta into main",
             "Rebase main onto origin/zeta",
+            "Delete on the Server…",
         ]
     );
     assert_eq!(

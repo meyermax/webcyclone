@@ -1173,7 +1173,7 @@ mod tests {
         // macOS too (G1).
         // The list of a difference (G48), two keys for each way through the merge of a file, its Undo and Redo on two kinds of
         // systems (G21).
-        assert_eq!(bound, 121);
+        assert_eq!(bound, 127);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.
