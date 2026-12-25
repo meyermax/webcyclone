@@ -8,7 +8,8 @@ Usage: webcyclone [OPTIONS] [PROJECT_DIR] [-- RUNE_FLAGS]
                              a directory named ctl opens as ./ctl
 
   PROJECT_DIR    project directory to open (default: the window without a
-                 project, which opens one)
+                 project, which opens one); a file opens on its own, without
+                 the project it is in
 
 Options:
   -h, --help            print this help

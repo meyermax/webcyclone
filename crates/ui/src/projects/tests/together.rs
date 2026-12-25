@@ -498,7 +498,10 @@ fn rs3_ui8_rel3_the_directories_of_the_system_at_the_start_open_in_front_of_the_
     desk.wait("it is said", |desk| !messages(&desk.front().rt).is_empty());
     let said = messages(&desk.front().rt);
     assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("there is no such directory"), "{said:?}");
+    assert!(
+        said[0].contains("there is no such file or directory"),
+        "{said:?}"
+    );
     assert_eq!(desk.roots(), [a, b]);
 
     let (_person, mut desk) = start(&a.join("f.ts"));

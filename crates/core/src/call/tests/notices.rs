@@ -806,3 +806,27 @@ fn ar4_requests_have_the_limits_of_their_kind() {
     let error = plugged.runtime.result(&mut rename).unwrap().unwrap_err();
     assert!(error.message.contains("30000 ms"), "{error}");
 }
+
+/// U23: the plugins hear nothing of a file that is opened on its own, also when it is closed and opened again.
+#[test]
+fn u23_the_plugins_hear_nothing_of_a_file_opened_on_its_own() {
+    let plugged = Plugged::new(|_| ready(Ok(())));
+    let alone = || Document {
+        path: "/elsewhere/a.ts".into(),
+        ..document(1)
+    };
+    plugged.calls.keep_alone("/elsewhere/a.ts");
+    let tell = |event| plugged.calls.document_event("typescript", event);
+    for _ in 0..2 {
+        tell(DocumentEvent::Opened(alone()));
+        plugged.changed("/elsewhere/a.ts", 2, "x");
+        tell(DocumentEvent::Saved(alone()));
+        tell(DocumentEvent::IndentationChanged(alone()));
+        tell(DocumentEvent::Closed(alone().path));
+    }
+    assert!(plugged.take().is_empty());
+    plugged.changed("a.ts", 2, "x");
+    assert_eq!(plugged.take().len(), 1, "a file of the project");
+    tell(DocumentEvent::Lost);
+    assert_eq!(plugged.take().len(), 1, "what is about no file");
+}

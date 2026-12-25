@@ -1,0 +1,12 @@
+# The texts of the part `autosave` of the editors (docs/decisions/0175, 0193): only the table below and the ones in it.
+[editor.autosave]
+# The button of the bar of a conflict, and what the side of the disk is called in the difference.
+show_difference = "Show Difference"
+on_disk = "On Disk"
+
+[editor.autosave.commands]
+show_disk_difference = "Show Difference from the Disk"
+
+[editor.autosave.settings]
+on_switch = "Save the documents when another program or the terminal gets the focus, with Autosave on"
+after = "Save a document after so many seconds without an edit; 0: a pause saves nothing"

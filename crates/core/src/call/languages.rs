@@ -321,9 +321,9 @@ impl Calls {
         range: Range,
         kind: Option<CodeActionKind>,
     ) -> Result<Request<Vec<Answer<CodeAction>>>, ApiError> {
-        let providers = self.providers(&document.language, Feature::CodeActions);
+        let providers = self.providers_of(document, Feature::CodeActions);
         if providers.is_empty() {
-            return Err(no_provider(document, Feature::CodeActions));
+            return Err(self.no_provider(document, Feature::CodeActions));
         }
         let asked = document.clone();
         let ask = ask(move |handler, provider| {
@@ -555,6 +555,26 @@ impl Calls {
         providers
     }
 
+    /// The same for a document: nobody is asked about one that is opened on its own ([`Calls::keep_alone`]).
+    fn providers_of(&self, document: &Document, feature: Feature) -> Vec<Found<LanguageProvider>> {
+        match self.is_alone(&document.path) {
+            true => Vec::new(),
+            false => self.providers(&document.language, feature),
+        }
+    }
+
+    fn no_provider(&self, document: &Document, feature: Feature) -> ApiError {
+        if self.is_alone(&document.path) {
+            return ErrorCode::LanguagesNoProvider.error(
+                format!("document {}", document.path),
+                "the file is opened on its own, without its project: no plugin works on it",
+                "a file of an open project",
+                "open the directory of its project",
+            );
+        }
+        no_provider(document, feature)
+    }
+
     /// Asks the providers until one has something to say. An error of one does not hide the next one.
     fn ask_in_turn<T: Reply, H: Answers + ?Sized>(
         &self,
@@ -574,9 +594,9 @@ impl Calls {
         ask: Ask<T, H>,
         after_error: AfterError,
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
-        let mut providers = self.providers(&document.language, feature).into_iter();
+        let mut providers = self.providers_of(document, feature).into_iter();
         let Some(first) = providers.next() else {
-            return Err(no_provider(document, feature));
+            return Err(self.no_provider(document, feature));
         };
         // Now, not when the request is polled: it has its place among the events.
         let mut started = self.question(first, limit, &ask);
