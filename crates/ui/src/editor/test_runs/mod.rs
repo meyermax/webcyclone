@@ -43,14 +43,14 @@ use webcyclone_core::{
 
 use self::{
     plugin::Parts,
-    runs::{Asked, What},
+    runs::{Asked, Debugging, How, What},
     shown::Shown,
 };
 use super::{
     bookmarks::plugin::text_of,
     caret_of,
     code_view::settings::{self, choice, is_on},
-    follow_the_front,
+    debugger, follow_the_front,
     language::windows::open_arguments,
     plugin::{OPEN_FILE, SAVE_ALL},
 };
@@ -115,7 +115,7 @@ pub struct Here {
     pub tab: u64,
     /// From zero; `None`: the whole file.
     pub line: Option<usize>,
-    pub is_covered: bool,
+    pub how: How,
 }
 
 /// What is asked for, before it is known what it is.
@@ -126,12 +126,12 @@ enum Wanted {
         file: PathBuf,
         text: Arc<str>,
         line: Option<usize>,
-        is_covered: bool,
+        how: How,
     },
     /// A file or a directory; the root: everything.
     Path {
         path: PathBuf,
-        is_covered: bool,
+        how: How,
     },
 }
 
@@ -166,9 +166,29 @@ fn run_here(s: &mut State, here: &Here) {
         file: root.join(&tab.name),
         text: tab.snapshot.clone(),
         line: here.line,
-        is_covered: here.is_covered,
+        how: here.how,
     };
     begin(s, wanted);
+}
+
+/// Debugs the test at the caret of the text in front, or all of its tests when the caret is at none of them. `false`: the
+/// text has no tests.
+pub(super) fn debug_at_the_caret(s: &mut State) -> bool {
+    follow_the_front(&mut s.editor);
+    let front = s
+        .editor
+        .front()
+        .filter(|tab| tab.parts.test_runs.has_marks());
+    let here = front.map(|tab| Here {
+        tab: tab.id,
+        line: Some(caret_of(tab).line as usize),
+        how: How::Debug,
+    });
+    let has_tests = here.is_some();
+    if let Some(here) = here {
+        run_here(s, &here);
+    }
+    has_tests
 }
 
 /// Shows the window and runs what is wanted.
@@ -187,6 +207,10 @@ fn run_wanted(s: &State, wanted: Wanted) {
     };
     let (parts, runtime) = (project.tests.clone(), project.runtime.clone());
     let (bell, messages) = (s.bell.clone(), project.messages.clone());
+    let debugging = Debugging {
+        parts: project.debugger.clone(),
+        wanted: debugger::wanted(&project.debugger, &project.settings),
+    };
     // The program reads the disk. A run that nobody asked for comes after a save already.
     let is_quiet = matches!(&wanted, Wanted::Known(asked) if asked.is_quiet);
     let is_saved_first = !is_quiet && project.trust.is_trusted();
@@ -202,7 +226,7 @@ fn run_wanted(s: &State, wanted: Wanted) {
             messages.command_failed(error);
         }
         let started = match plan(&parts, wanted) {
-            Ok(asked) => runs::start(parts, runtime, bell, asked).await,
+            Ok(asked) => runs::start(parts, debugging, runtime, bell, asked).await,
             Err(error) => Err(error),
         };
         if let Err(error) = started {
@@ -216,7 +240,7 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
     let root = parts.root();
     let no_framework = || nothing_to_run(t!("editor.tests.no_framework").into_owned());
     let no_tests = || nothing_to_run(t!("editor.tests.no_tests").into_owned());
-    let of_a_text = |file: PathBuf, text: &str, line: Option<usize>, is_covered: bool| {
+    let of_a_text = |file: PathBuf, text: &str, line: Option<usize>, how: How| {
         let package = Package::of(&file, &root).ok_or_else(no_framework)?;
         let framework = framework_of(&file.to_string_lossy(), text, &package.frameworks);
         let framework = framework.ok_or_else(|| match package.frameworks.is_empty() {
@@ -235,7 +259,7 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
             None => Scope::File(file),
         };
         let what = What {
-            is_covered,
+            how,
             ..What::new(framework, package, scope)
         };
         Ok(Asked::from(what))
@@ -246,13 +270,13 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
             file,
             text,
             line,
-            is_covered,
-        } => of_a_text(file, &text, line, is_covered),
-        Wanted::Path { path, is_covered } if path.is_file() => {
+            how,
+        } => of_a_text(file, &text, line, how),
+        Wanted::Path { path, how } if path.is_file() => {
             let text = std::fs::read(&path).unwrap_or_default();
-            of_a_text(path, &String::from_utf8_lossy(&text), None, is_covered)
+            of_a_text(path, &String::from_utf8_lossy(&text), None, how)
         }
-        Wanted::Path { path, is_covered } => {
+        Wanted::Path { path, how } => {
             let package = Package::of(&path, &root).ok_or_else(no_framework)?;
             // The tests of the pages are run when they are asked for by themselves.
             let mut all = package.frameworks.iter().copied();
@@ -264,7 +288,7 @@ fn plan(parts: &Parts, wanted: Wanted) -> Result<Asked, ApiError> {
                 false => Scope::Directory(path),
             };
             let what = What {
-                is_covered,
+                how,
                 ..What::new(framework, package, scope)
             };
             Ok(Asked::from(what))
@@ -336,12 +360,16 @@ pub fn run(
                 return Some(parts.host.tool_windows.toggle(plugin::WINDOW.into()));
             }
         }
-        plugin::RUN_HERE | plugin::COVER_HERE | plugin::RUN_FILE => {
+        plugin::RUN_HERE | plugin::COVER_HERE | plugin::DEBUG_HERE | plugin::RUN_FILE => {
             follow_the_front(&mut s.editor);
             let here = s.editor.front().map(|tab| Here {
                 tab: tab.id,
                 line: (command != plugin::RUN_FILE).then(|| caret_of(tab).line as usize),
-                is_covered: command == plugin::COVER_HERE,
+                how: match command {
+                    plugin::COVER_HERE => How::Cover,
+                    plugin::DEBUG_HERE => How::Debug,
+                    _ => How::Run,
+                },
             });
             if let Some(here) = here {
                 run_here(s, &here);
@@ -353,16 +381,20 @@ pub fn run(
                 s,
                 Wanted::Path {
                     path,
-                    is_covered: false,
+                    how: How::Run,
                 },
             );
         }
-        plugin::RUN_ROW | plugin::COVER_ROW => {
+        plugin::RUN_ROW | plugin::COVER_ROW | plugin::DEBUG_ROW => {
             let path = parts
                 .root()
                 .join(text_of(args, plugin::ELEMENT).unwrap_or_default());
-            let is_covered = command == plugin::COVER_ROW;
-            begin(s, Wanted::Path { path, is_covered });
+            let how = match command {
+                plugin::COVER_ROW => How::Cover,
+                plugin::DEBUG_ROW => How::Debug,
+                _ => How::Run,
+            };
+            begin(s, Wanted::Path { path, how });
         }
         plugin::HIDE_COVERAGE => {
             let mut list = parts.runs.lock();
@@ -411,15 +443,11 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
         }
         plugin::STOP => {
             drop(list);
-            if let Some(process) = parts.runs.stop(id) {
-                let _ = parts.host.processes.kill(process);
-            }
+            end(s, parts, parts.runs.stop(id));
         }
         plugin::CLOSE_TAB => {
             drop(list);
-            if let Some(process) = parts.runs.close(id) {
-                let _ = parts.host.processes.kill(process);
-            }
+            end(s, parts, parts.runs.close(id));
         }
         plugin::REPEAT => {
             drop(list);
@@ -429,22 +457,29 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
             drop((list, shown));
             begin(s, Wanted::Known(Box::new(what.into())));
         }
-        plugin::RERUN_FAILED => {
+        plugin::RERUN_FAILED | plugin::DEBUG_FAILED => {
             let chosen = results.chosen(&results.failed(Shows::default()));
             drop((list, shown));
             if !chosen.is_empty() {
                 let now = What {
                     scope: Scope::Several(chosen),
+                    how: match command {
+                        plugin::DEBUG_FAILED => How::Debug,
+                        _ => what.how,
+                    },
                     ..what.clone()
                 };
                 begin(s, known(what, now));
             }
         }
-        plugin::RERUN_SELECTED => {
+        plugin::RERUN_SELECTED | plugin::DEBUG_SELECTED => {
             let scope = selected.and_then(|at| scope_of(results, at));
             drop((list, shown));
             if let Some(scope) = scope {
-                let now = What::new(what.framework, what.package, scope);
+                let mut now = What::new(what.framework, what.package, scope);
+                if command == plugin::DEBUG_SELECTED {
+                    now.how = How::Debug;
+                }
                 begin(s, Wanted::Known(Box::new(now.into())));
             }
         }
@@ -461,6 +496,7 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
             if let Some(scope) = selected.or(all).filter(|_| what.framework.has_snapshots()) {
                 let now = What {
                     scope,
+                    how: How::Run,
                     updates_snapshots: true,
                     ..what.clone()
                 };
@@ -500,6 +536,13 @@ fn about_the_run(s: &mut State, parts: &Parts, command: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// Ends the program of a run, if there is one.
+fn end(s: &State, parts: &Parts, program: Option<runs::Program>) {
+    if let (Some(program), Some(project)) = (program, &s.project) {
+        runs::end(parts, &project.debugger, program);
     }
 }
 
@@ -571,6 +614,7 @@ pub(super) fn update_snapshot(s: &mut State, node: usize) {
         let run = list.shown()?;
         let now = What {
             scope: scope_of(&run.results, node)?,
+            how: How::Run,
             updates_snapshots: true,
             ..run.what.clone()
         };
@@ -701,7 +745,13 @@ fn repeat(s: &mut State, now: f64, tx: &mut Tx) {
         wanted.map(|run| run.what.clone()).collect()
     };
     for what in again {
+        // Nobody sits at the debugger when a file changes.
+        let now = (what.how == How::Debug).then(|| What {
+            how: How::Run,
+            ..what.clone()
+        });
         let asked = Asked {
+            now,
             is_quiet: true,
             ..Asked::from(what)
         };

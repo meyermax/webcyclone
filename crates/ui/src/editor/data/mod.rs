@@ -49,6 +49,8 @@ pub fn own_type(language: &str) -> Option<Arc<OwnType>> {
 pub fn language_of(path: &str) -> String {
     static OWN: LazyLock<Vec<Language>> = LazyLock::new(|| {
         let own = super::parts::contributions().into_iter();
+        // It is a language of the plugin `docker`.
+        let own = own.chain(super::docker::language::contributions());
         own.filter_map(|contribution| match contribution {
             Contribution::Language(language) => Some(language),
             _ => None,
