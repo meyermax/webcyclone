@@ -600,6 +600,14 @@ fn fix(title: &str, data: &str) -> CodeAction {
     }
 }
 
+/// The place the list of the actions is asked for.
+fn at_the_caret(rt: &Runtime<State>) -> String {
+    let tab = rt.state.editor.front().expect("the tab");
+    let (start, end) = tab.edit.range();
+    let position = |at| crate::editor::text::position(&tab.snapshot, at);
+    Range::new(position(start), position(end)).to_string()
+}
+
 /// `let` of a line becomes `const`.
 fn constant(rt: &Runtime<State>, line: u32) -> Vec<DocumentEdits> {
     let mut edits = edits_of(rt, "a.ts");
@@ -683,8 +691,10 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     list(&mut rt);
     assert!(!titles(&rt).contains(&all), "{:?}", titles(&rt));
     press_keys(&mut rt, "escape");
+    let caret = at_the_caret(&rt);
     language.says(|answers| {
         answers.previews = [
+            (caret, first.clone()),
             ("0:0-0:1".to_owned(), first.clone()),
             ("2:0-2:1".to_owned(), last),
         ]
@@ -702,8 +712,10 @@ fn n14_one_fix_for_all_such_problems_of_the_file() {
     // The second fix is in the way of the first one.
     wrong_in_front(&mut rt, vec![such(0), such(2)]);
     let first = constant(&rt, 0);
+    let caret = at_the_caret(&rt);
     language.says(|answers| {
         answers.previews = [
+            (caret, first.clone()),
             ("0:0-0:1".to_owned(), first.clone()),
             ("2:0-2:1".to_owned(), {
                 let mut meets = first;

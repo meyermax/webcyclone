@@ -198,7 +198,7 @@ fn uncommitted(editor: &Editor) -> Vec<String> {
     };
     let statuses = link.vcs.statuses();
     let changed = statuses
-        .files()
+        .own()
         .filter(|(_, state)| !matches!(state, FileState::Deleted | FileState::Ignored));
     let mut paths: Vec<String> = changed.map(|(path, _)| path.to_owned()).collect();
     paths.sort_unstable();

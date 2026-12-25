@@ -32,6 +32,7 @@ pub mod scroll_bars;
 pub mod seen;
 pub mod settings_window;
 pub mod shell;
+pub mod show_usages;
 pub mod surface;
 pub mod switcher;
 pub mod terminal;

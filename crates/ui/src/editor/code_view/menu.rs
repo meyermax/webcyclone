@@ -257,13 +257,19 @@ fn item_row(s: &State, item: &Item, at: usize, is_highlighted: bool, look: &Look
         true => icons::glyph(Glyph::Check).element(look.dark, CHECK, Some(look.text())),
         false => el().size(CHECK, CHECK),
     };
-    let keys = match (&item.act, &s.project) {
-        (Act::Command(command), Some(project)) => {
-            let keymap = project.keymap.keymap();
-            keymap.shortcuts(command).first().map(shown_keys)
-        }
+    let command = match &item.act {
+        Act::Command(command) => Some(*command),
+        Act::Set(setting, _) => crate::find_window::shows::Switch::command_of(setting),
         _ => None,
     };
+    let keys = s
+        .project
+        .as_ref()
+        .zip(command)
+        .and_then(|(project, command)| {
+            let keymap = project.keymap.keymap();
+            keymap.shortcuts(command).first().map(shown_keys)
+        });
     let title = text(item.title.clone())
         .font(TextStyle::new(UI_TEXT_SIZE, 400.))
         .color(look.text());
