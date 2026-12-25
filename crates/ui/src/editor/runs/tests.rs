@@ -709,7 +709,9 @@ fn r18_rn90_the_choice_of_a_runtime() {
     let project = project();
     let mut rt = window(&project, "main.js");
     let open = |rt: &mut Runtime<State>| {
-        rt.state.execute(plugin::CHOOSE_RUNTIME, Vec::new());
+        let runner = &rt.state.project.as_ref().unwrap().runner;
+        let shown = runner.execute_by_person(plugin::CHOOSE_RUNTIME.into(), Vec::new());
+        shown.unwrap();
         wait_until(rt, "the list", |s| {
             palettes::labels(s).iter().any(|label| label == "pnpm")
         });
