@@ -190,6 +190,12 @@ impl Finding {
         })
     }
 
+    /// Whether it is about the whole of what is committed, whatever file it names: a test that failed is seldom one of the
+    /// files of the commit.
+    pub(super) fn is_of_the_commit(&self) -> bool {
+        self.path.is_empty() || matches!(self.what, What::Test(_))
+    }
+
     /// Where it is, as people write it: `src/a.ts:12`; nothing when it is about the commit.
     pub fn place(&self) -> String {
         match self.line {
@@ -528,11 +534,10 @@ impl Git {
             found.extend(what.map(Finding::of_the_commit));
         }
         let is_note = |finding: &Finding| matches!(finding.what, What::Note(_));
-        let is_test = |finding: &Finding| matches!(finding.what, What::Test(_));
         for planned in &plan.files {
             let path = &planned.change.in_project;
             let of_it = plan.found.iter();
-            let of_it = of_it.filter(|finding| finding.path == *path && !is_test(finding));
+            let of_it = of_it.filter(|it| it.path == *path && !it.is_of_the_commit());
             let (notes, others): (Vec<_>, Vec<_>) = of_it.partition(|finding| is_note(finding));
             found.extend(others.into_iter().cloned());
             if notes.is_empty() {
@@ -545,10 +550,8 @@ impl Git {
                 .filter(|note| note.line.is_some_and(is_new));
             found.extend(notes.cloned());
         }
-        // The test that failed is seldom one of the files of the commit.
         let others = plan.found.iter();
-        let others = others.filter(|finding| finding.path.is_empty() || is_test(finding));
-        found.extend(others.cloned());
+        found.extend(others.filter(|finding| finding.is_of_the_commit()).cloned());
         found
     }
 

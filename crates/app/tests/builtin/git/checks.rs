@@ -10,7 +10,10 @@ use webcyclone_builtin_git::{
     },
     failure::Reason,
 };
-use webcyclone_core::api::{commands::Argument, values::Value};
+use webcyclone_core::{
+    api::{commands::Argument, values::Value},
+    testing::eventually,
+};
 
 use super::{
     commit::{changes_become, commit, refused, start_on, status},
@@ -286,4 +289,24 @@ fn g40_rn81_a_failed_test_holds_the_commit_back() {
     commit(&running, "Tested", COMMIT);
     answer(&running, "2", &[]);
     assert!(is_committed(&running));
+}
+
+/// G40, G51: a test that failed is said once when the commit goes into several repositories.
+#[test]
+fn g40_g51_a_failed_test_is_said_once() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("shop");
+    let library = fixture.repository("shop/ui");
+    write(&root.join("a.txt"), "changed\n");
+    write(&library.join("a.txt"), "changed\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["a.txt Modified"]);
+    eventually(|| !running.git.commit().lock().elsewhere().is_empty());
+    running.git.commit().toggle("file:ui/a.txt");
+    running.command(Step::Tests.command(), Vec::new()).unwrap();
+    commit(&running, "Both", COMMIT);
+    answer(&running, "1", &["test\tui/a.test.ts\t3\tadds"]);
+    assert_eq!(found(&running), ["ui/a.test.ts:3 Test(\"adds\")"]);
+    assert_eq!(count(&fixture, &root), "1");
+    assert_eq!(count(&fixture, &library), "1");
 }
