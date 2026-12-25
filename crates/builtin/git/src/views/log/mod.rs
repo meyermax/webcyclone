@@ -35,7 +35,7 @@ use crate::{
         show::{ALL_BRANCHES, ALL_FILES},
     },
     log::{
-        AskedFile, LogSource, News, Zone,
+        AskedFile, LogSource, News, ObjectId, Zone,
         commands::{
             BRANCH_CHOSEN, COLLAPSE_ALL, COPY_PATH, COPY_REVISION, DATE_CHOSEN, EXPAND_ALL,
             FILES_KEY, FOCUS_SEARCH, JUMP_TO_SOURCE, KEY, PATHS_CHOSEN, SHOW_DIFF, TO_PARENTS,
@@ -205,6 +205,7 @@ pub(super) struct Log {
     is_narrow: Cell<bool>,
     /// What a command asked of the window: the history of a file (G15), the log in front.
     asked_file: RefCell<Option<AskedFile>>,
+    asked_repository: Cell<Option<ObjectId>>,
     in_front: Cell<bool>,
 }
 
@@ -232,6 +233,7 @@ impl Log {
             branches: Width::new(branch_state::WIDTH_KEY, [240., 120., 800.], &*source),
             panel: Width::new(PANEL_WIDTH_KEY, panel, &*source),
             asked_file: RefCell::new(news.file),
+            asked_repository: Cell::new(news.repository_at),
             in_front: Cell::new(false),
             source,
             alarm,
@@ -262,6 +264,11 @@ impl Log {
     /// The file whose history a command asked for since the last call (G15), and whether the log is to be in front.
     pub(super) fn take_asked(&self) -> (Option<AskedFile>, bool) {
         (self.asked_file.take(), self.in_front.take())
+    }
+
+    /// The commit whose files a command asked for since the last call (G43).
+    pub(super) fn take_asked_repository(&self) -> Option<ObjectId> {
+        self.asked_repository.take()
     }
 
     // The history of one file (G15).
@@ -351,6 +358,9 @@ impl Log {
     fn remember_what_was_asked(&self, news: &News) {
         if let Some(file) = &news.file {
             self.asked_file.replace(Some(file.clone()));
+        }
+        if news.repository_at.is_some() {
+            self.asked_repository.set(news.repository_at);
         }
         if news.in_front || news.select.is_some() {
             self.in_front.set(true);

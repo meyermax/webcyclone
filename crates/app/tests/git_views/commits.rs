@@ -5,9 +5,15 @@
 use rune::{Key, Mods, PhysicalInput, Runtime};
 use webcyclone_builtin_git::{
     branch_actions as actions,
-    history::{self, compare, file, reset, show::CLOSE},
+    history::{
+        self, compare, file, reset,
+        show::{CLOSE, SHOW_REPOSITORY},
+    },
     log::commands::WINDOW,
-    views::{HISTORY_PATH, branch_key, commit::MESSAGE, commit_key, file_key, subject_key},
+    views::{
+        HISTORY_PATH, branch_key, commit::MESSAGE, commit_key, file_key, repository_key,
+        subject_key,
+    },
 };
 use webcyclone_ui::{
     State,
@@ -73,6 +79,7 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         "Cherry-Pick (off)".into(),
         "—".into(),
         format!("Checkout Revision '{}'", &third[..8]),
+        "Show Repository at Revision".into(),
         "Compare with Local".into(),
         "—".into(),
         "Reset Current Branch to Here…".into(),
@@ -95,11 +102,11 @@ fn g8_the_menu_of_a_commit_in_the_window() {
         shown[3],
         format!("Checkout ▸ topic, Revision '{}'", &first[..8])
     );
-    assert_eq!(shown[9], "Rebase 'main' onto Selected Commit…");
+    assert_eq!(shown[10], "Rebase 'main' onto Selected Commit…");
     let of_topic =
         "Branch 'topic' ▸ Checkout, New Branch from 'topic'…, Checkout and Rebase onto 'main', ";
-    assert!(shown[12].starts_with(of_topic), "{shown:?}");
-    assert!(shown[13].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
+    assert!(shown[13].starts_with(of_topic), "{shown:?}");
+    assert!(shown[14].starts_with("Tag 'v1.0' ▸ "), "{shown:?}");
 }
 
 /// G8, GT-99: an item of the menu of a branch acts on this branch, though the commit is what is selected; so does one of
@@ -379,4 +386,41 @@ fn g15_the_history_of_a_file_in_the_window() {
     click(&mut rt, CLOSE);
     wait_for(&mut rt, "the log again", |rt| !has(rt, HISTORY_PATH));
     assert_eq!(subject(&rt, 2).as_deref(), Some("Three files"));
+}
+
+/// G43, GT-88: Show Repository at Revision of a commit opens the tab with the files of the project as they were at it: a
+/// folder opens, a file opens as it was, and the tab closes.
+#[test]
+fn g43_gt88_the_files_at_a_commit_in_the_window() {
+    let project = repository();
+    let mut rt = started(&project);
+    menu_of(&mut rt, "Fix the login");
+    click(&mut rt, &menu_item_key(WINDOW, SHOW_REPOSITORY));
+    let row = |rt: &Runtime<State>, row: usize| {
+        let key = repository_key(row);
+        has(rt, &key).then(|| element(rt, &key).label.unwrap_or_default())
+    };
+    wait_for(&mut rt, "the root", |rt| {
+        row(rt, 0).as_deref() == Some("src")
+    });
+    assert_eq!(
+        row(&rt, 1),
+        None,
+        "the files of the first commit are in src"
+    );
+    click(&mut rt, &format!("{}-arrow", repository_key(0)));
+    wait_for(&mut rt, "the folder", |rt| {
+        row(rt, 2).as_deref() == Some("one.ts")
+    });
+    assert_eq!(row(&rt, 1).as_deref(), Some("login.ts"));
+    assert_eq!(row(&rt, 3), None, "the later files are not there");
+    click(&mut rt, &repository_key(1));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait_for(&mut rt, "the file as it was", |rt| {
+        let mut texts = rt.elements().into_iter();
+        let line = "let x; // Fix the login";
+        texts.any(|it| it.path.contains("git-diff") && it.text.as_deref() == Some(line))
+    });
+    click(&mut rt, CLOSE);
+    wait_for(&mut rt, "the log again", |rt| has(rt, &commit_key(0)));
 }

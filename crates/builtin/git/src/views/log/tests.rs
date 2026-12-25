@@ -46,6 +46,7 @@ use crate::{
 
 mod history_of_a_file;
 mod message;
+mod repository_at;
 
 fn id(number: u32) -> ObjectId {
     let mut bytes = [0u8; 20];
@@ -139,6 +140,9 @@ struct Fake {
     against_parents: Mutex<Vec<Vec<ChangedFile>>>,
     /// The files that a command was run with: `git.log-files-revert 1: a.ts b.ts`.
     changed: Mutex<Vec<String>>,
+    /// What the folders of the project have at any commit (G43), and the ones that were read.
+    folders: Mutex<HashMap<String, Vec<(String, bool)>>>,
+    read_folders: Mutex<Vec<String>>,
     /// A press on a branch goes to its commit (G44).
     goes_to_branches: AtomicBool,
 }
@@ -176,6 +180,8 @@ impl Fake {
             shown_in_log: Mutex::default(),
             against_parents: Mutex::default(),
             changed: Mutex::default(),
+            folders: Mutex::default(),
+            read_folders: Mutex::default(),
             goes_to_branches: AtomicBool::new(false),
         })
     }
@@ -316,6 +322,17 @@ impl LogSource for Fake {
     fn open_url(&self, url: &str) -> BoxFuture<'static, ()> {
         self.urls.lock().unwrap().push(url.to_owned());
         Box::pin(async {})
+    }
+
+    fn files_at(
+        &self,
+        commit: ObjectId,
+        folder: &str,
+    ) -> BoxFuture<'static, Result<Vec<(String, bool)>, String>> {
+        let read = format!("{}:{folder}", number(&commit));
+        self.read_folders.lock().unwrap().push(read);
+        let entries = self.folders.lock().unwrap().get(folder).cloned();
+        Box::pin(async move { entries.ok_or_else(|| "no such folder".to_owned()) })
     }
 
     fn change_files(&self, command: &str, files: &[Combined]) {
@@ -1349,6 +1366,7 @@ fn rs5_ui24_ui26_the_menus_of_the_right_button() {
         COPY_REVISION,
         history::pick::CHERRY_PICK,
         history::CHECKOUT,
+        history::show::SHOW_REPOSITORY,
         history::compare::COMPARE_LOCAL,
         history::reset::RESET_TO_HERE,
         history::pick::REVERT,

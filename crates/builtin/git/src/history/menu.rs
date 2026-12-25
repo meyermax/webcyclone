@@ -8,6 +8,7 @@ use super::{
     compare::{COMPARE_LOCAL, COMPARE_VERSIONS},
     pick::{CHERRY_PICK, REVERT},
     reset::{RESET_TO_HERE, UNDO_COMMIT},
+    show::SHOW_REPOSITORY,
     shown,
 };
 use crate::{
@@ -137,6 +138,7 @@ pub fn menu(place: &Place<'_>) -> Vec<Line> {
         ],
         vec![
             checkout(place, &branches),
+            item(SHOW_REPOSITORY, "history.menu.show-repository"),
             item(COMPARE_LOCAL, "history.menu.compare-local"),
         ],
         changes,
@@ -338,6 +340,7 @@ mod tests {
             "cherry-pick 01234567 main",
             "—",
             "checkout-revision 01234567",
+            "show-repository 01234567 main",
             "compare-local 01234567 main",
             "—",
             "reset-to-here 01234567 main",
@@ -366,6 +369,7 @@ mod tests {
             "cherry-pick 01234567 HEAD (gray)",
             "—",
             "checkout-revision 01234567 (gray)",
+            "show-repository 01234567 HEAD",
             "compare-local 01234567 HEAD",
             "—",
             "reset-to-here 01234567 HEAD",

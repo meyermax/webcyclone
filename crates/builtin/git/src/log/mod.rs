@@ -331,6 +331,15 @@ pub trait LogSource: Send + Sync {
         None
     }
 
+    /// What a folder of the project has at a commit (G43): the names, and whether each is a folder.
+    fn files_at(
+        &self,
+        _commit: ObjectId,
+        _folder: &str,
+    ) -> BoxFuture<'static, Result<Vec<(String, bool)>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Selects a commit in the log, by its full id: from the history of a file the window goes there (G15).
     fn show_commit(&self, commit: String) {
         self.state().select(commit);
@@ -504,6 +513,8 @@ struct StateInner {
     issues: (Vec<String>, Arc<Issues>),
     /// The file whose history a command asked for (G15), and when.
     file: Option<(u64, AskedFile)>,
+    /// The commit whose files a command asked for (G43), and when.
+    repository_at: Option<(u64, ObjectId)>,
     /// When a command asked for the tab of the log.
     in_front: u64,
     /// The states of the histories of files, which hear of the repository and of the setting too.
@@ -559,6 +570,8 @@ pub struct News {
     pub tree: Option<TreeRequest>,
     /// The file whose history is to be shown (G15).
     pub file: Option<AskedFile>,
+    /// The commit whose files are to be shown (G43).
+    pub repository_at: Option<ObjectId>,
     /// The tab of the log is to be in front.
     pub in_front: bool,
 }
@@ -705,6 +718,11 @@ impl LogState {
         self.bump(|inner, generation| inner.in_front = generation);
     }
 
+    /// Asks for the files of the project at a commit (G43): the window shows them when it is open, or when it opens.
+    pub fn ask_repository(&self, commit: ObjectId) {
+        self.bump(|inner, generation| inner.repository_at = Some((generation, commit)));
+    }
+
     /// Asks for the history of a file (G15): the window shows it when it is open, or when it opens.
     pub fn ask_file(&self, file: AskedFile) {
         self.bump(|inner, generation| inner.file = Some((generation, file)));
@@ -778,6 +796,10 @@ impl LogState {
                 .filter(|(when, _)| *when > seen)
                 .map(|(_, request)| request),
             in_front: inner.in_front > seen,
+            repository_at: inner
+                .repository_at
+                .filter(|(when, _)| *when > seen)
+                .map(|(_, commit)| commit),
             file: inner
                 .file
                 .as_ref()

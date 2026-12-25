@@ -11,10 +11,10 @@ use webcyclone_plugin_api::{
     menus::{Menu, MenuItem},
 };
 
-use super::{command, pick::ELEMENTS, text};
+use super::{ON_ONE_COMMIT, command, pick::ELEMENTS, text};
 use crate::{
     Git,
-    log::{AskedFile, commands::WINDOW},
+    log::{AskedFile, ObjectId, commands::WINDOW},
     operations::Told,
 };
 
@@ -22,7 +22,10 @@ use crate::{
 pub const SHOW_HISTORY: &str = "git.show-history";
 /// The tab of the history of a file; the conditions see it as `tool-window-tab`.
 pub const HISTORY_TAB: &str = "history";
-/// Its buttons: every branch or the current one, and its end.
+/// Show Repository at Revision (G43): the files of the project at the selected commit, in a tab of their own.
+pub const SHOW_REPOSITORY: &str = "git.log-show-repository";
+pub const REPOSITORY_TAB: &str = "repository";
+/// Its buttons: every branch or the current one, and the end of the tab, which the other one has too.
 pub const ALL_BRANCHES: &str = "git.history-all-branches";
 pub const CLOSE: &str = "git.history-close";
 /// Show All Affected Files: the selected commit in the log, with all of its files.
@@ -31,6 +34,9 @@ pub const ALL_FILES: &str = "git.history-all-files";
 pub const OF_THE_TAB: [&str; 3] = [ALL_BRANCHES, CLOSE, ALL_FILES];
 
 pub const IN_THE_HISTORY: &str = "tool-window == git.log && tool-window-tab == history";
+
+const IN_A_TAB: &str =
+    "tool-window == git.log && (tool-window-tab == history || tool-window-tab == repository)";
 
 const ELEMENT: &str = "element";
 const PATH: &str = "path";
@@ -50,7 +56,13 @@ pub(super) fn contributions() -> Vec<Contribution> {
             &[(ELEMENT, false), (ELEMENTS, false), (PATH, false)],
         ),
         of_the_tab(ALL_BRANCHES, "commands.history-all-branches"),
-        of_the_tab(CLOSE, "commands.history-close"),
+        command(CLOSE, "commands.history-close", Some(IN_A_TAB), &[]),
+        command(
+            SHOW_REPOSITORY,
+            "commands.log-show-repository",
+            Some(ON_ONE_COMMIT),
+            &[(ELEMENT, false)],
+        ),
         of_the_tab(ALL_FILES, "commands.history-all-files"),
     ];
     let menus = [Menu::Editor, Menu::ToolWindow(PROJECT.into())];
@@ -90,6 +102,18 @@ impl Git {
         command: &str,
         arguments: &[Argument],
     ) -> Option<Result<(), ApiError>> {
+        if command == SHOW_REPOSITORY {
+            let named = match text(arguments, ELEMENT) {
+                Some(name) => self.commit_named(name).await,
+                None => None,
+            };
+            let commit = named.and_then(|id| ObjectId::from_hex(id.as_bytes()).ok());
+            let Some(commit) = commit else {
+                return Some(self.say("git.no-commit-selected"));
+            };
+            self.log.ask_repository(commit);
+            return Some(self.host.tool_windows.show(WINDOW.into(), true));
+        }
         if command != SHOW_HISTORY {
             return None;
         }

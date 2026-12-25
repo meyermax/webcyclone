@@ -3,14 +3,17 @@
 use std::path::Path;
 
 use webcyclone_builtin_git::{
-    history::part::{REVERT_FILES, TAKE_FILES},
+    history::{
+        part::{REVERT_FILES, TAKE_FILES},
+        show::SHOW_REPOSITORY,
+    },
     log::{self, Combined, Details, ObjectId, several::combined},
 };
 use webcyclone_core::testing::wait;
 
 use super::{
     branching::start_in,
-    history::{id, three},
+    history::{asked, element, id, three},
     support::{Fixture, Running, Start, write},
 };
 
@@ -179,4 +182,45 @@ fn g43_gt110_the_files_of_a_merge() {
     log::source(&running.git).change_files(REVERT_FILES, &[b]);
     running.operated();
     assert!(!root.join("b.txt").exists(), "topic has no such file");
+}
+
+/// G43, GT-88: the files of the project at a commit, a folder at a time: its folders first, then its files, by name. The
+/// command asks the window for them, also in a project that is not trusted.
+#[test]
+fn g43_gt88_the_files_of_the_project_at_a_commit() {
+    let fixture = Fixture::new();
+    let root = three(&fixture);
+    std::fs::create_dir_all(root.join("src/in")).unwrap();
+    for path in ["src/in/c.ts", "src/B.ts", "src/a.ts", "Z.md"] {
+        write(&root.join(path), "text\n");
+    }
+    fixture.git(&root, &["add", "-A"]);
+    fixture.git(&root, &["commit", "-q", "-m", "folders"]);
+    let how = Start {
+        trusted: false,
+        ..Start::default()
+    };
+    let running = start_in(&fixture, &root, how);
+    let source = log::source(&running.git);
+    let files = |commit: &str, folder: &str| {
+        let commit = id(&fixture, &root, commit);
+        let commit = ObjectId::from_hex(commit.as_bytes()).unwrap();
+        let entries = wait(source.files_at(commit, folder)).unwrap().into_iter();
+        let entries = entries.map(|(name, is_folder)| if is_folder { name + "/" } else { name });
+        entries.collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(files("HEAD", ""), "src/ a.txt b.txt c.txt Z.md");
+    assert_eq!(files("HEAD", "src"), "in/ a.ts B.ts");
+    assert_eq!(files("HEAD", "src/in"), "c.ts");
+    assert_eq!(files("HEAD~2", ""), "a.txt b.txt");
+    assert_eq!(files("HEAD~2", "src"), "", "it was not there");
+
+    let first = id(&fixture, &root, "HEAD~3");
+    let seen = source.state().seen();
+    running.command(SHOW_REPOSITORY, element(&first)).unwrap();
+    let asked_for = source.state().news(seen).repository_at;
+    assert_eq!(asked_for.map(|id| id.to_string()), Some(first));
+    assert_eq!(asked(&running), ["show git.log with focus"]);
+    running.command(SHOW_REPOSITORY, element("gone")).unwrap();
+    assert!(running.the_told().starts_with("git.no-commit-selected: "));
 }

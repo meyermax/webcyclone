@@ -191,7 +191,8 @@ log-files-revert = "Revert Selected Changes"
 log-changes-to-parents = "Show Changes to Parents"
 show-history = "Show History"
 history-all-branches = "Show Commits of All Branches"
-history-close = "Close File History"
+history-close = "Close Tab of Git Window"
+log-show-repository = "Show Repository at Selected Commit"
 history-all-files = "Show All Affected Files"
 reset-head = "Reset HEAD…"
 choose-reset = "Choose How to Reset"
@@ -651,6 +652,8 @@ git = "Git"
 tab-log = "Log"
 # The history of a file (G15).
 tab-history = "History: %{name}"
+# The files of the project at a commit (G43).
+tab-repository = "Files at %{commit}"
 tab-console = "Console"
 exit-code = "Exit code %{code}"
 signal = "Ended by a signal"
@@ -890,6 +893,7 @@ copy-path = "Copy Path"
 checkout = "Checkout"
 checkout-branch = "%{branch}"
 checkout-revision = "Checkout Revision '%{commit}'"
+show-repository = "Show Repository at Revision"
 revision = "Revision '%{commit}'"
 rebase-onto = "Rebase '%{current}' onto Selected Commit…"
 push-up-to = "Push All up to Here…"
@@ -920,6 +924,11 @@ of-the-branch = "Commits of the current branch"
 of-all-branches = "Commits of all branches"
 up-to = "Commits up to %{commit}"
 empty = "No commit has changed this file"
+
+# The tab of the files at a commit (G43).
+[history.repository]
+bar = "Files of the project at a commit"
+at = "The files of the project as they were at %{commit}"
 
 # Get from Revision of a file with changes (G14).
 [history.get-file]

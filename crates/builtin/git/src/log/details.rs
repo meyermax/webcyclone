@@ -114,6 +114,35 @@ pub fn details(repository: &gix::Repository, id: ObjectId) -> Read<Details> {
     })
 }
 
+/// What a folder has in the tree of a commit (G43): its folders first, each part by name; the root is the empty path. A
+/// submodule has no files here.
+pub(crate) fn folder_at(
+    repository: &gix::Repository,
+    commit: ObjectId,
+    folder: &str,
+) -> Read<Vec<(String, bool)>> {
+    let commit = repository.find_commit(commit).map_err(ReadError::of)?;
+    let mut tree = commit.tree().map_err(ReadError::of)?;
+    if !folder.is_empty() {
+        let entry = tree.lookup_entry_by_path(folder).map_err(ReadError::of)?;
+        let Some(entry) = entry.filter(|entry| entry.mode().is_tree()) else {
+            return Ok(Vec::new());
+        };
+        let id = entry.object_id();
+        tree = repository.find_tree(id).map_err(ReadError::of)?;
+    }
+    let mut entries = Vec::new();
+    for entry in tree.iter() {
+        let entry = entry.map_err(ReadError::of)?;
+        if !entry.mode().is_commit() {
+            let name = entry.filename().to_str_lossy().into_owned();
+            entries.push((name, entry.mode().is_tree()));
+        }
+    }
+    entries.sort_by_key(|(name, is_folder)| (!is_folder, name.to_lowercase()));
+    Ok(entries)
+}
+
 /// The words of a message that are the hash, or the start of the hash, of one commit of the repository.
 fn hashes(repository: &gix::Repository, message: &str) -> Vec<(Range<usize>, ObjectId)> {
     let words = HASH.iter().flat_map(|hash| hash.find_iter(message));

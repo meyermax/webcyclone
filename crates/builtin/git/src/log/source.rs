@@ -158,6 +158,27 @@ impl LogSource for GitLog {
         Some(crate::diff::source(&self.0))
     }
 
+    fn files_at(
+        &self,
+        commit: ObjectId,
+        folder: &str,
+    ) -> BoxFuture<'static, Result<Vec<(String, bool)>, String>> {
+        let (git, folder) = (self.0.clone(), folder.to_owned());
+        Box::pin(async move {
+            let Some((opened, _)) = git.known_repository().await else {
+                return Err("the project is not in a repository".into());
+            };
+            let read = git.read.run(move |_| {
+                details::folder_at(&opened.repository.to_thread_local(), commit, &folder)
+            });
+            match read.await {
+                Ok(Ok(entries)) => Ok(entries),
+                Ok(Err(error)) => Err(error.0),
+                Err(worker::Gone) => Err("reading the files panicked".into()),
+            }
+        })
+    }
+
     fn change_files(&self, command: &str, files: &[Combined]) {
         self.0.change_files(command, files);
     }

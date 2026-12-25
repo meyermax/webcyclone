@@ -24,6 +24,7 @@ pub mod diff;
 mod history;
 mod log;
 mod parts;
+mod repository;
 mod rows;
 mod shared;
 #[cfg(test)]
@@ -39,6 +40,7 @@ pub use log::{
     REFRESH_BUTTON, SEARCH, STATUS, STRIP, arrow_key, author_key, branch_key, commit_key, date_key,
     file_key, filter_key, labels_key, panel_button_key, reset_key, strip_key, subject_key,
 };
+pub use repository::{REPOSITORY, repository_key};
 pub use window::{GitWindow, Tab};
 
 /// The factories of the views of the plugin.
