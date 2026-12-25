@@ -112,7 +112,7 @@ fn committed(project: &TestProject, rt: &mut Runtime<State>, message: &str) -> S
 #[test]
 fn g4_ui71_git_in_the_menu_of_a_row() {
     let (project, mut rt) = started();
-    let mut of = |rt: &mut Runtime<State>, path: &str| {
+    let of = |rt: &mut Runtime<State>, path: &str| {
         let shown = git_of(&menu_of_row(rt, path)).expect("the submenu");
         close(rt);
         shown
