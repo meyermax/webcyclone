@@ -139,9 +139,12 @@ fn buttons(core: &Rc<Core>, given: &Given, model: &Model, writing: &Writing, loo
         let title = given.text(title);
         let core = core.clone();
         let press = TxHandler::any(move |_tx: &mut Tx| core.ask(wants));
+        // The focus stays in the field: what the server refuses is changed and said again.
         controls::small(match model.is_acting() {
             true => controls::idle_button(key, title, face, look),
-            false => controls::button(key, title, face, look, press),
+            false => controls::button(key, title, face, look, press)
+                .keyboard_focus_only()
+                .preserve_focus_on_press(true),
         })
     };
     let say = |is_draft| Wants::Say { is_draft };
