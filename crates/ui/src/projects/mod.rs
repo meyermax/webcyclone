@@ -42,6 +42,7 @@ use crate::{
     program::{Program as Behind, Starting},
     project::{Project, Shared, Startup},
     shell::recent::RecentFile,
+    switcher::mark::Mark,
     window::{Opening, State},
 };
 
@@ -368,6 +369,8 @@ struct Set {
     recent_problem: Option<String>,
     /// The commands the person ran from the lists of actions, the last one first (U16).
     actions: Vec<String>,
+    /// How the person marked the projects, open or not, the last marked first (U24).
+    marks: Vec<(PathBuf, Mark)>,
     /// How many times the file of the recent projects was asked and did not answer yet.
     recent_asked: usize,
     recent_was_told: bool,
@@ -452,6 +455,7 @@ impl Set {
                 .collect(),
             open: roots,
             actions: self.actions.clone(),
+            marks: self.marks.clone(),
         }
     }
 
@@ -461,6 +465,15 @@ impl Set {
         known
             .cloned()
             .unwrap_or_else(|| ProjectState::new(root.to_owned()))
+    }
+}
+
+/// A mark takes the place of the one its project had; one that says nothing is not kept.
+fn put_mark(marks: &mut Vec<(PathBuf, Mark)>, root: &Path, mark: Mark) {
+    marks.retain(|(known, _)| known != root);
+    if !mark.is_empty() {
+        marks.insert(0, (root.to_owned(), mark));
+        marks.truncate(file::REMEMBERED);
     }
 }
 
@@ -692,6 +705,11 @@ impl Program {
             set.actions = saved.actions;
             for command in ran.iter().rev() {
                 actions::put_first(&mut set.actions, command);
+            }
+            // And have marked one.
+            let marked = std::mem::replace(&mut set.marks, saved.marks);
+            for (root, mark) in marked.into_iter().rev() {
+                put_mark(&mut set.marks, &root, mark);
             }
             set.untold = untold;
         }
@@ -1183,6 +1201,18 @@ impl Program {
     /// The person ran a command from a list.
     pub(crate) fn ran_action(&self, command: &str) {
         actions::put_first(&mut self.0.set.borrow_mut().actions, command);
+    }
+
+    /// How the person marked the project with this real root (U24).
+    pub(crate) fn mark_of(&self, root: &Path) -> Mark {
+        let set = self.0.set.borrow();
+        let mark = set.marks.iter().find(|(known, _)| known == root);
+        mark.map(|(_, mark)| mark.clone()).unwrap_or_default()
+    }
+
+    /// The person marked a project.
+    pub(crate) fn mark(&self, root: &Path, mark: Mark) {
+        put_mark(&mut self.0.set.borrow_mut().marks, root, mark);
     }
 
     /// The title of the window of a project.

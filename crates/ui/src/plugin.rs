@@ -321,6 +321,7 @@ pub fn plugin(
         .chain(search_contributions())
         .chain(schemes::contributions())
         .chain(status_widgets::contributions())
+        .chain(crate::shell::title_menu::contributions())
         .chain(view_modes::contributions())
         .chain(exchange::contributions())
         .collect(),

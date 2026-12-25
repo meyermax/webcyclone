@@ -73,6 +73,7 @@ file_structure = "File Structure"
 [settings_names]
 ui_theme = "Theme"
 ui_zoom = "Zoom"
+ui_project_gradient = "Show Project Gradient"
 ui_presentation_zoom = "Zoom in Presentation Mode"
 ui_presentation_assistant = "Presentation Assistant"
 ui_status_bar = "Show the status bar"

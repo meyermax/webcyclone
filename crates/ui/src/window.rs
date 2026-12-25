@@ -635,6 +635,7 @@ pub fn scenes() -> &'static [Scene] {
         let all: Vec<_> = [
             SCENES,
             shell::SCENES,
+            shell::title_menu::SCENES,
             tool_windows::SCENES,
             editor::SCENES,
             &editor::parts::scenes(),

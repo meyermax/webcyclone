@@ -1,7 +1,9 @@
 //! The badge of a project (UI-9): two letters of its name on a color of its name, in the button of the title
 //! bar and in the rows of the list. The same name has the same letters and the same color in every run.
 
-use rune::{Color, El, TextStyle, el, text};
+use rune::{Color, El, Image, TextStyle, el, text};
+
+use super::mark::Mark;
 
 /// The colors of the badges: white letters on each have a contrast of 4.5:1 at least, and each stands out of
 /// the title bar and the list in the light and the dark theme (tests below).
@@ -128,16 +130,20 @@ pub(crate) enum Size {
     Row,
 }
 
-/// The badge of the project with this name. A screen reader hears the name beside it, not the letters.
-pub(crate) fn badge(name: &str, size: Size) -> El {
+/// The badge of the project with this name, as the person marked it: with the picture once it is there. A screen reader
+/// hears the name beside it, not the letters.
+pub(crate) fn badge(name: &str, size: Size, mark: &Mark, picture: Option<&Image>) -> El {
     let (side, letters_size) = match size {
         Size::Button => (20., 10.),
         Size::Row => (22., 11.),
     };
-    el().size(side, side)
+    let badge = el().size(side, side).radius(5.);
+    if let Some(picture) = picture {
+        return badge.pixels(picture.pixels()).a11y_hidden();
+    }
+    badge
         .center()
-        .radius(5.)
-        .fill(Color::srgb(color(name)))
+        .fill(Color::srgb(mark.color_of(name)))
         .a11y_hidden()
         .child(
             text(letters(name))

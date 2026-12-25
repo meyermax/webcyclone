@@ -6,6 +6,7 @@
 //! open = ["/work/a", "/work/b"]
 //! active = "/work/b"
 //! actions = ["editor.reload-from-disk"]
+//! mark = [{ root = "/work/a", color = "teal", picture = "/pictures/a.svg" }]
 //!
 //! [[project]]
 //! root = "/work/a"
@@ -59,6 +60,7 @@ use crate::{
     },
     palettes::actions::KEPT,
     shell::places::{KNOWN_WINDOWS, PlaceState},
+    switcher::mark::Mark,
     tool_windows::{KEPT_NODES, KeptTree},
 };
 
@@ -104,6 +106,8 @@ pub(crate) struct Saved {
     pub projects: Vec<ProjectState>,
     /// The commands the person ran from the lists of actions, the last one first (U16, docs/decisions/0191).
     pub actions: Vec<String>,
+    /// How the person marked the projects, open or not, the last marked first (U24).
+    pub marks: Vec<(PathBuf, Mark)>,
 }
 
 /// How a project was left.
@@ -295,7 +299,29 @@ pub(crate) fn parse(text: &str) -> Read {
         active: table.get("active").and_then(absolute),
         projects,
         actions: actions(table.get("actions")),
+        marks: marks(table.get("mark")),
     })
+}
+
+/// The marks of the projects, one for a root.
+fn marks(value: Option<&Value>) -> Vec<(PathBuf, Mark)> {
+    let list = value.and_then(Value::as_array).map(Vec::as_slice);
+    let mut marks: Vec<(PathBuf, Mark)> = Vec::new();
+    for table in list.unwrap_or_default().iter().filter_map(Value::as_table) {
+        let Some(root) = table.get("root").and_then(absolute) else {
+            continue;
+        };
+        let color = table.get("color").and_then(Value::as_str);
+        let mark = Mark {
+            color: color.and_then(Mark::color_named),
+            picture: table.get("picture").and_then(absolute),
+        };
+        let is_known = marks.iter().any(|(known, _)| *known == root);
+        if marks.len() < REMEMBERED && !is_known && !mark.is_empty() {
+            marks.push((root, mark));
+        }
+    }
+    marks
 }
 
 /// The commands of a list, each of them once.
@@ -414,6 +440,25 @@ fn whole_text(saved: &Saved) -> String {
     if !saved.actions.is_empty() {
         let actions = saved.actions.iter().cloned().map(Value::String);
         table.insert("actions".into(), Value::Array(actions.collect()));
+    }
+    let marks = saved
+        .marks
+        .iter()
+        .take(REMEMBERED)
+        .filter_map(|(root, mark)| {
+            let mut table = Table::new();
+            table.insert("root".into(), path_value(root)?);
+            if let Some(color) = mark.color {
+                table.insert("color".into(), Value::String(color.into()));
+            }
+            if let Some(picture) = mark.picture.as_deref().and_then(path_value) {
+                table.insert("picture".into(), picture);
+            }
+            Some(Value::Table(table))
+        });
+    let marks: Vec<Value> = marks.collect();
+    if !marks.is_empty() {
+        table.insert("mark".into(), Value::Array(marks));
     }
     let projects = saved.projects.iter().take(REMEMBERED);
     let projects = projects.filter_map(|state| project_table(state).map(Value::Table));
@@ -1522,6 +1567,43 @@ mod tests {
             matches!(own(&file), Owner::Mine(Some(_))),
             "a lock that is let go does not count"
         );
+    }
+
+    /// U24: the marks of the projects are read as they were written, one for a root; a color nobody knows and a mark
+    /// that says nothing are left out.
+    #[test]
+    fn u24_rel3_the_marks_of_the_projects_are_read() {
+        let mark = |color: Option<&str>, picture: Option<&str>| Mark {
+            color: color.and_then(Mark::color_named),
+            picture: picture.map(PathBuf::from),
+        };
+        let marks = vec![
+            (
+                "/work/a".into(),
+                mark(Some("teal"), Some("/pictures/a.svg")),
+            ),
+            ("/work/b".into(), mark(None, Some("/pictures/b.png"))),
+        ];
+        let saved = Saved {
+            marks: marks.clone(),
+            ..Saved::default()
+        };
+        assert_eq!(parse(&text(&saved)), Read::Saved(saved));
+        let of = |marks: &str| match parse(&format!("version = 1\nmark = {marks}")) {
+            Read::Saved(saved) => saved.marks,
+            other => panic!("{other:?}"),
+        };
+        let forgiven = r#"[
+            { root = "/work/a", color = "teal", picture = "/pictures/a.svg" },
+            { root = "/work/a", color = "red" },
+            { root = "/work/b", color = "beige", picture = "/pictures/b.png" },
+            { root = "/work/c", color = "beige", picture = "c.png" },
+            { root = "work/d", color = "red" },
+            { color = "red" },
+            "red",
+        ]"#;
+        assert_eq!(of(forgiven), marks);
+        assert!(of("3").is_empty());
     }
 
     /// U16: the last actions are read as they were written, without the same one twice, and not more than are kept.

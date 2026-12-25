@@ -109,6 +109,7 @@ previous_project = "Previous Project"
 [settings]
 theme = "The color theme; empty means the standard look"
 zoom = "The size of the whole window: its texts, icons and code"
+project_gradient = "Let the title bar take the color of the project at its left end"
 presentation_zoom = "The size of the whole window in Presentation Mode"
 presentation_assistant = "Show the name and the keys of every action you run at the bottom of the window, for the people who watch"
 zoom_70 = "70%"
@@ -361,6 +362,28 @@ text = "A program that protects this computer, or the system, did not answer in 
 [project_button]
 # What a screen reader says of the button of the project in the title bar (UI-9).
 label = "Project %{name}: open projects and recent ones"
+
+[title_menu]
+# What a screen reader says of the two menus of the title bar; the first one is the tooltip of the gear too.
+gear = "Settings and more"
+project = "The look of the project"
+colors = "Change Project Color"
+color_of_the_name = "By the Name"
+set_icon = "Set Custom Project Icon…"
+remove_icon = "Remove Custom Project Icon"
+gradient = "Show Project Gradient"
+
+[title_menu.color]
+red = "Red"
+orange = "Orange"
+ochre = "Ochre"
+green = "Green"
+sea_green = "Sea Green"
+teal = "Teal"
+blue = "Blue"
+indigo = "Indigo"
+purple = "Purple"
+magenta = "Magenta"
 
 [project_list]
 placeholder = "Find a project by its name or path"

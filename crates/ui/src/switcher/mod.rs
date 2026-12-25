@@ -23,6 +23,7 @@ use webcyclone_view_api::{Look as Colors, Says as _};
 mod badge;
 mod branch;
 mod list;
+pub(crate) mod mark;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +38,7 @@ use crate::{
     window::{Scene, State},
 };
 use list::{Entry, List, Row};
+use mark::{Mark, Pictures};
 
 /// The button of the project in the title bar.
 pub const BUTTON_ID: &str = "project-button";
@@ -75,6 +77,8 @@ pub type LookAt = Arc<dyn Fn(&Path) -> Look + Send + Sync>;
 pub struct Switcher {
     open: Option<Open>,
     pub look_at: LookAt,
+    /// The pictures the person gave to projects (U24).
+    pub(crate) pictures: Pictures,
 }
 
 impl Default for Switcher {
@@ -82,6 +86,7 @@ impl Default for Switcher {
         Self {
             open: None,
             look_at: Arc::new(read_the_disk),
+            pictures: Pictures::default(),
         }
     }
 }
@@ -194,12 +199,55 @@ fn toggle(s: &mut State, tx: &mut Tx) {
     }
 }
 
+/// The root of the project of the window, the one its mark is kept by.
+fn root(s: &State) -> Option<&Path> {
+    let of_the_project = s.project.as_ref();
+    of_the_project
+        .map(|project| project.paths.real_root().unwrap_or(project.paths.root()))
+        .or(s.projects.waiting_root())
+}
+
+/// How the person marked a project.
+fn mark_of(s: &State, root: &Path) -> Mark {
+    let program = s.projects.program.as_ref();
+    program
+        .map(|program| program.mark_of(root))
+        .unwrap_or_default()
+}
+
+/// The badge of a project.
+fn badge_of(s: &State, name: &str, root: &Path, size: badge::Size) -> El {
+    let mark = mark_of(s, root);
+    let file = mark.picture.as_deref();
+    let picture = file.and_then(|file| s.switcher.pictures.get(file));
+    badge::badge(name, size, &mark, picture)
+}
+
+/// The color of the project of the window.
+pub(crate) fn color(s: &State) -> Option<Color> {
+    let root = root(s)?;
+    let name = projects::titles::name_of(root);
+    Some(Color::srgb(mark_of(s, root).color_of(&name)))
+}
+
+/// The pictures of the badges in sight: the ones that are not there yet are asked for.
+fn poll_pictures(s: &mut State) -> bool {
+    let list = s.switcher.open.as_ref().map(|open| &open.list.rows);
+    let of_rows = list.into_iter().flatten().map(|row| row.root.as_path());
+    let roots = root(s).into_iter().chain(of_rows);
+    let files: Vec<PathBuf> = roots.filter_map(|root| mark_of(s, root).picture).collect();
+    for file in &files {
+        s.switcher.pictures.ask(file, &s.bell);
+    }
+    s.switcher.pictures.poll(&s.bell)
+}
+
 /// What the disk said since the last frame, in time.
 pub fn poll(s: &mut State, now: f64, _tx: &mut Tx) -> bool {
+    let mut changed = poll_pictures(s);
     let Some(open) = &mut s.switcher.open else {
-        return false;
+        return changed;
     };
-    let mut changed = false;
     while let Ok((row, look)) = open.looks.try_recv() {
         if now - open.opened_at < LOOK_LIMIT {
             open.list.saw(row, look);
@@ -309,15 +357,13 @@ pub(crate) fn button(s: &State) -> El {
         // The focus of before is what the list gives back.
         .preserve_focus_on_press(true)
         .on_press(|s: &mut State, tx: &mut Tx| toggle(s, tx));
-    let of_the_project = s.project.as_ref();
-    let root = of_the_project
-        .map(|project| project.paths.real_root().unwrap_or(project.paths.root()))
-        .or(s.projects.waiting_root());
-    if let Some(root) = root {
+    if let Some(root) = root(s) {
         button = button
             .help(crate::shell::title_bar::home_relative(root))
-            .child(badge::badge(
+            .child(badge_of(
+                s,
                 &projects::titles::name_of(root),
+                root,
                 badge::Size::Button,
             ));
     }
@@ -351,7 +397,7 @@ pub fn overlay(s: &State, cx: &mut Cx<State>) -> Option<El> {
         .w(WIDTH)
         .modal_tx(true, |s: &mut State, tx: &mut Tx| close(s, tx))
         .child(surface::query_row(field(open, look), look))
-        .child(lines(open, title, most, look))
+        .child(lines(s, open, title, most))
         .children(open.list.note().map(|note| {
             text(note.clone())
                 .key(NOTE_ID)
@@ -388,7 +434,8 @@ fn field(open: &Open, look: &Colors) -> El {
 }
 
 /// The lines of the list; what is higher than `most` scrolls.
-fn lines(open: &Open, title: String, most: f32, look: &Colors) -> El {
+fn lines(s: &State, open: &Open, title: String, most: f32) -> El {
+    let look = &s.look;
     let list = &open.list;
     let mut content = col().key("project-list-content").padding(LIST_PADDING);
     let mut height = 2. * LIST_PADDING;
@@ -401,10 +448,7 @@ fn lines(open: &Open, title: String, most: f32, look: &Colors) -> El {
         let is_on = list.selected == Some(at);
         let (inside, line_height) = match line.entry {
             Entry::Open => (open_line(look), OPEN_LINE),
-            Entry::Project(row) => (
-                project_line(&list.rows[row], list.is_searching(), look),
-                LINE,
-            ),
+            Entry::Project(row) => (project_line(s, &list.rows[row], list.is_searching()), LINE),
         };
         height += line_height;
         content = content.child(
@@ -454,7 +498,8 @@ fn open_line(look: &Colors) -> El {
 }
 
 /// A project as a line: its badge; its name, the mark and the branch above, its path below.
-fn project_line(project: &Row, searching: bool, look: &Colors) -> El {
+fn project_line(s: &State, project: &Row, searching: bool) -> El {
+    let look = &s.look;
     let is_gone = project.is_gone();
     let faint = look.muted();
     let color = if is_gone { faint } else { look.popup_text() };
@@ -482,7 +527,7 @@ fn project_line(project: &Row, searching: bool, look: &Colors) -> El {
         );
     }
     row()
-        .child(badge::badge(&project.name, badge::Size::Row))
+        .child(badge_of(s, &project.name, &project.root, badge::Size::Row))
         .child(
             col()
                 .grow(1.)
