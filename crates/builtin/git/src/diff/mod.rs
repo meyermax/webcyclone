@@ -13,7 +13,7 @@
 use std::{borrow::Cow, ops::Range, sync::Arc};
 
 use gix::diff::blob::{Algorithm, InternedInput, diff_with_slider_heuristics};
-use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message};
+use webcyclone_plugin_api::{BoxFuture, errors::ApiError, texts::Message, vcs::Annotation};
 
 pub mod changes;
 pub mod commands;
@@ -203,6 +203,40 @@ pub trait DiffSource: Send + Sync + 'static {
     /// Edit (G18): opens the working file of `key` in the editor at the line of its new side, from zero, with its old
     /// version beside it.
     fn edit(&self, _key: &DiffKey, _line: usize) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Whether the differences have who last changed their lines (G47, GT-133): what the last switch chose.
+    fn annotated(&self) -> bool {
+        false
+    }
+
+    fn set_annotated(&self, _annotated: bool) {}
+
+    /// Who last changed the lines of the old side and of the new one. A side that is no revision has none: the view takes
+    /// the ones of the old side for the lines that did not change.
+    fn annotations(
+        &self,
+        _key: &DiffKey,
+    ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
+        Box::pin(std::future::ready(Ok(Default::default())))
+    }
+
+    /// Shows a commit of a line in the log.
+    fn show_commit(
+        &self,
+        _key: &DiffKey,
+        _revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    /// Opens the difference that a commit made to the file, with its annotations (GT-131).
+    fn annotate_before(
+        &self,
+        _key: &DiffKey,
+        _revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
         Box::pin(std::future::ready(Ok(())))
     }
 

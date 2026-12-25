@@ -78,6 +78,10 @@ pub const NEXT_FILE: &str = "git.diff-next-file";
 pub const COLLAPSE_UNCHANGED: &str = "git.diff-collapse-unchanged";
 /// Edit of the bar (G18, docs/decisions/0198): the file in the editor with its old version beside it.
 pub const EDIT: &str = "git.diff-edit";
+/// Who last changed the lines of both sides (G47, GT-133), and what the menu of such a line does.
+pub const ANNOTATE: &str = "git.diff-annotate";
+pub const ANNOTATE_PREVIOUS: &str = "git.diff-annotate-previous";
+pub const SHOW_ANNOTATED: &str = "git.diff-show-commit";
 /// The lists of the bar (G19, G48, docs/decisions/0198).
 pub const IGNORE_DIFFERENCES: &str = "git.diff-ignore-differences";
 pub const SHOW_OPTIONS: &str = "git.diff-options";
@@ -205,6 +209,14 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         )
         .into(),
         command(EDIT, "commands.diff-edit", Some(IN_A_DIFF)).into(),
+        command(ANNOTATE, "commands.diff-annotate", Some(IN_A_DIFF)).into(),
+        command(
+            ANNOTATE_PREVIOUS,
+            "commands.diff-annotate-previous",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        command(SHOW_ANNOTATED, "commands.diff-show-commit", Some(IN_A_DIFF)).into(),
         command(
             IGNORE_DIFFERENCES,
             "commands.diff-ignore-differences",
@@ -286,6 +298,15 @@ impl Git {
             .host
             .storage
             .set(Store::Global, DIFF_UNCHANGED.into(), Some(unchanged.into()));
+    }
+
+    /// Whether the differences have who changed their lines: what the last switch of this run chose.
+    pub(crate) fn diffs_are_annotated(&self) -> bool {
+        self.annotated.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_diffs_annotated(&self, annotated: bool) {
+        self.annotated.store(annotated, Ordering::SeqCst);
     }
 
     /// The switch chose: for this run and the next ones.
@@ -407,10 +428,12 @@ impl Git {
             // What a tab does, when another plugin runs it: the window of the tab does it.
             NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE
             | JUMP_TO_SOURCE | EDIT | PREVIOUS_FILE | NEXT_FILE | COLLAPSE_UNCHANGED
-            | IGNORE_DIFFERENCES | SHOW_OPTIONS => match &self.main_thread {
-                Some(main_thread) => main_thread.run(command.to_owned(), args).await,
-                None => Err(no_views(command)),
-            },
+            | IGNORE_DIFFERENCES | SHOW_OPTIONS | ANNOTATE | ANNOTATE_PREVIOUS | SHOW_ANNOTATED => {
+                match &self.main_thread {
+                    Some(main_thread) => main_thread.run(command.to_owned(), args).await,
+                    None => Err(no_views(command)),
+                }
+            }
             _ => return None,
         })
     }

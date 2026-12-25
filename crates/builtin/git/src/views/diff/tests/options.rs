@@ -305,3 +305,63 @@ fn g18_gt136_edit_is_of_the_working_file() {
     a_while(&mut rt);
     assert_eq!(source.edits.lock().unwrap().len(), 1);
 }
+
+/// GT-133, GT-131: Annotate puts a column beside each side; a press on a line shows its commit, its menu goes to the
+/// difference that the commit made. The tabs that open next have the columns too.
+#[test]
+fn g47_gt133_both_sides_are_annotated() {
+    use webcyclone_plugin_api::{
+        text::{Position, Range},
+        vcs::Annotation,
+    };
+    let one = |first: u32, end: u32, author: &str| Annotation {
+        lines: Range::new(Position::new(first, 0), Position::new(end, 0)),
+        revision: format!("of-{author}"),
+        author: author.into(),
+        time: 1_798_113_600,
+        summary: "Why".into(),
+    };
+    let source = Fake::new("a\nb\nc\n", "a\nB\nc\n");
+    *source.authors.lock().unwrap() = [vec![one(0, 2, "Anna"), one(2, 3, "Boris")], Vec::new()];
+    let (mut rt, _, host) = open(&source, &DiffKey::working(PATH));
+    let author = |rt: &Runtime<Stage>, row: usize, old: bool| {
+        let shown = label(rt, &authors::author_key(row, old))?;
+        Some(shown.split(' ').next_back()?.to_owned())
+    };
+    assert_eq!(author(&rt, 0, true), None);
+    click(&mut rt, ANNOTATE);
+    assert_eq!(host.take_ran(), [ANNOTATE]);
+    run(&mut rt, ANNOTATE);
+    wait_until(&mut rt, "the authors", |rt| author(rt, 0, true).is_some());
+    let old = [0, 1, 2].map(|row| author(&rt, row, true));
+    assert_eq!(
+        old,
+        ["Anna", "Anna", "Boris"].map(|name| Some(name.to_owned()))
+    );
+    let new = [0, 1, 2].map(|row| author(&rt, row, false));
+    assert_eq!(new[1], None, "the line is not committed");
+    assert_eq!(
+        (new[0].as_deref(), new[2].as_deref()),
+        (Some("Anna"), Some("Boris"))
+    );
+    click(&mut rt, &authors::author_key(2, true));
+    crate::views::testing::right_click(&mut rt, &authors::author_key(0, false));
+    let menu: Vec<String> = host
+        .take_menu()
+        .into_iter()
+        .map(|(command, _)| command)
+        .collect();
+    assert_eq!(menu, [SHOW_ANNOTATED, ANNOTATE_PREVIOUS, ANNOTATE]);
+    run(&mut rt, ANNOTATE_PREVIOUS);
+    wait_until(&mut rt, "both", |_| source.asked.lock().unwrap().len() == 2);
+    let mut asked = source.asked.lock().unwrap().clone();
+    asked.sort();
+    assert_eq!(asked, ["before of-Anna", "show of-Boris"]);
+
+    let (mut rt, _, _) = open(&source, &DiffKey::working(PATH));
+    wait_until(&mut rt, "the authors of the next tab", |rt| {
+        author(rt, 0, true).is_some()
+    });
+    run(&mut rt, ANNOTATE);
+    assert_eq!(author(&rt, 0, true), None);
+}

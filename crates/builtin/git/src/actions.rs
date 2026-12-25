@@ -746,6 +746,9 @@ impl CommandHandler for Git {
                     if let Some(done) = self.conflict_command(&command).await {
                         return done;
                     }
+                    if let Some(done) = self.blame_command(&command, &args).await {
+                        return done;
+                    }
                     if let Some(done) = self.merge_command(&command, &args).await {
                         return done;
                     }

@@ -8,6 +8,7 @@ use webcyclone_view_api::{CodeColors, CodeKinds};
 
 use super::{
     Data,
+    authors::Authors,
     words::{self, Precision},
 };
 use crate::{
@@ -211,6 +212,18 @@ pub(super) fn read_sides(
             None => return,
             Some(newer) => seen = newer,
         }
+    }
+}
+
+/// Reads who last changed the lines of `key` (G47).
+pub(super) fn annotate(shared: &Shared<Data>, source: &dyn DiffSource, key: &DiffKey, epoch: u64) {
+    let alive = || shared.alive() && shared.data().epoch == epoch;
+    if let Some(Ok([old, new])) = wait_while(&alive, source.annotations(key)) {
+        shared.change(|data| {
+            if data.epoch == epoch {
+                data.authors = Some(Authors { old, new });
+            }
+        });
     }
 }
 

@@ -19,6 +19,7 @@ use webcyclone_core::{
 };
 
 use super::{
+    super::code_view,
     column::{column_key, line_key},
     inline::{Part, inline_key},
     lines::Blamed,
@@ -221,7 +222,10 @@ fn g17_ui22_the_words_of_a_commit() {
     commit.summary.clear();
     assert_eq!(commit.inline(), "Boris, 24.12.2026 15:00");
     commit.author = "A name that is much too long for the column".into();
-    assert_eq!(commit.short(), "24.12.2026 A name that is much…");
+    assert_eq!(
+        commit.short(Shows::default()),
+        "24.12.2026 A name that is much…"
+    );
 }
 
 /// G16, GT-126: the command shows the date and the author before the numbers of the lines and hides them; a line that was
@@ -364,4 +368,78 @@ fn g17_a_new_file_has_no_words() {
     open_file(&mut rt, "new.txt");
     settle(&mut rt, 30);
     assert_eq!((words(&rt), sample.asked()), (None, 1));
+}
+
+/// GT-129, GT-131, GT-132: the menu of the column changes what it shows, and has the commands of the plugin git where that
+/// plugin is there: they get the file and the revision of the line.
+#[test]
+fn g47_gt129_the_menu_of_the_column() {
+    let sample = Sample::default();
+    let (_project, mut rt) = window(&sample);
+    let open = |rt: &mut Runtime<State>| {
+        let (x, y) = rt.find(&line_key(3)).expect("the line");
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        settle(rt, 2);
+        let menu = rt.state.editor.parts.code_view.menu.as_ref();
+        let lines = menu.expect("the menu").lines.iter();
+        let items = lines.filter_map(|line| match line {
+            code_view::menu::Line::Item(item) => Some(item.title.clone()),
+            _ => None,
+        });
+        items.collect::<Vec<String>>()
+    };
+    let choose = |rt: &mut Runtime<State>, items: &[String], title: &str| {
+        let at = items.iter().position(|item| item == title).expect(title);
+        click(rt, &code_view::menu::item_key(at));
+        settle(rt, 2);
+    };
+    run(&mut rt, ANNOTATE);
+    until_blamed(&mut rt);
+    let label = |rt: &Runtime<State>| {
+        let elements = rt.elements().into_iter();
+        let own = format!("{}/", element(rt, &line_key(3)).path);
+        let mut inside = elements.filter(|element| element.path.starts_with(&own));
+        inside.find_map(|element| element.text)
+    };
+    assert_eq!(label(&rt).as_deref(), Some("24.12.2026 Boris"));
+    let items = open(&mut rt);
+    assert!(
+        !items.contains(&"Hide This Revision".to_owned()),
+        "{items:?}"
+    );
+    choose(&mut rt, &items, "Revision");
+    wait_until(&mut rt, "the revision", move |s| {
+        let tab = s.editor.front().unwrap();
+        tab.parts.blame.shows.has_revision
+    });
+    assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 Boris"));
+    let items = open(&mut rt);
+    choose(&mut rt, &items, "Initials");
+    wait_until(&mut rt, "the initials", move |s| {
+        let tab = s.editor.front().unwrap();
+        tab.parts.blame.shows.name == shows::Name::Initials
+    });
+    assert_eq!(label(&rt).as_deref(), Some("bbb2 24.12.2026 B"));
+
+    let of_git =
+        webcyclone_core::testing::text_command(column::HIDE, &[("path", true), ("revision", true)]);
+    let plugin = Plugin {
+        handlers: Handlers {
+            command_handler: Some(Arc::new(sample.clone())),
+            ..Handlers::default()
+        },
+        ..webcyclone_core::testing::plugin("git", vec![of_git.into()])
+    };
+    let registry = rt.state.project.as_ref().unwrap().registry.clone();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    settle(&mut rt, 2);
+    sample.take();
+    let items = open(&mut rt);
+    choose(&mut rt, &items, "Hide This Revision");
+    let log = sample.log.clone();
+    wait_until(&mut rt, "the command", move |_| {
+        let log = log.lock().unwrap();
+        log.contains(&"git.hide-revision path=a.txt revision=bbb2".to_owned())
+    });
 }

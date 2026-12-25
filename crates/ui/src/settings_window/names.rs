@@ -36,6 +36,15 @@ pub fn name_of(key: &str) -> Option<Cow<'static, str>> {
         "editor.highlight-whitespace-changes" => {
             t!("settings_names.editor_highlight_whitespace_changes")
         }
+        "editor.blame-revision" => t!("settings_names.editor_blame_revision"),
+        "editor.blame-date" => t!("settings_names.editor_blame_date"),
+        "editor.blame-author" => t!("settings_names.editor_blame_author"),
+        "editor.blame-colors" => t!("settings_names.editor_blame_colors"),
+        "git.blame-ignore-whitespace" => t!("settings_names.git_blame_ignore_whitespace"),
+        "git.blame-movements" => t!("settings_names.git_blame_movements"),
+        "git.blame-commit-date" => t!("settings_names.git_blame_commit_date"),
+        "git.merge-takes-changes" => t!("settings_names.git_merge_takes_changes"),
+        "git.merge-resolves-imports" => t!("settings_names.git_merge_resolves_imports"),
         "git.diff-ignore" => t!("settings_names.git_diff_ignore"),
         "git.diff-highlighting" => t!("settings_names.git_diff_highlighting"),
         "git.diff-context-lines" => t!("settings_names.git_diff_context_lines"),

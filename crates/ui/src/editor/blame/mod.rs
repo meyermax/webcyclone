@@ -9,6 +9,7 @@
 pub mod column;
 pub mod inline;
 pub mod lines;
+pub mod shows;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +29,7 @@ use webcyclone_core::{
     line_changes::Base,
 };
 
-use self::lines::Blamed;
+use self::{lines::Blamed, shows::Shows};
 use super::{
     Editor, Tab,
     code_view::{
@@ -76,6 +77,8 @@ pub struct Blame {
     pub is_open: bool,
     /// Code Vision says who wrote the declarations.
     has_authors: bool,
+    /// What the column shows of a commit.
+    shows: Shows,
     /// The base the question or the answer is about.
     of: Option<Arc<Base>>,
     asked: Asked,
@@ -125,11 +128,13 @@ pub(super) fn contributions() -> Vec<Contribution> {
         choices: Vec::new(),
         program: false,
     };
-    vec![
+    let mut contributions = vec![
         command(ANNOTATE, "editor.blame.commands.annotate", Some("editor")),
         command(TOGGLE_INLINE, "editor.blame.commands.toggle_inline", None),
         setting.into(),
-    ]
+    ];
+    contributions.extend(shows::contributions());
+    contributions
 }
 
 pub(super) fn run(s: &mut State, command: &str) -> Option<Result<(), ApiError>> {
@@ -225,6 +230,7 @@ fn ask(s: &mut State) -> bool {
         return false;
     };
     let has_authors = vision::has_authors(&link.settings);
+    let shows = Shows::of(&link.settings);
     let is_inline = is_on(&link.settings, INLINE) || has_authors;
     let groups = editor.parts.splits.layout().groups();
     let fronts: Vec<u64> = groups.iter().filter_map(|group| group.front()).collect();
@@ -233,6 +239,7 @@ fn ask(s: &mut State) -> bool {
         let base = tab.changes.base();
         let blame = &mut tab.parts.blame;
         is_new |= std::mem::replace(&mut blame.has_authors, has_authors) != has_authors;
+        is_new |= std::mem::replace(&mut blame.shows, shows) != shows;
         let is_of_it = match (&blame.of, base) {
             (Some(known), Some(base)) => Arc::ptr_eq(known, base),
             (None, None) => true,

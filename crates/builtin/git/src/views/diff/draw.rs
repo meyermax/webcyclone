@@ -17,7 +17,9 @@ use webcyclone_plugin_api::{
 use webcyclone_view_api::{Glyph, Look, UI_TEXT_SIZE};
 
 use super::{
-    Core, Inner, Shown, across, cells, line_of, lists, pictures,
+    Core, Inner, Shown, across,
+    authors::{self, Authors},
+    cells, line_of, lists, pictures,
     read::{Dress, LONGEST_DRAWN, Text},
     rows::{PART, Row, Rows, Shows},
 };
@@ -26,9 +28,9 @@ use crate::{
     diff::{
         Change, Group, Highlighting, Problem, Revision, Side,
         commands::{
-            COLLAPSE_UNCHANGED, EDIT, HAS_NEXT_FILE, HAS_PREVIOUS_FILE, IGNORE_DIFFERENCES,
-            JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE,
-            REVERT_DIFFERENCE, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
+            ANNOTATE, COLLAPSE_UNCHANGED, EDIT, HAS_NEXT_FILE, HAS_PREVIOUS_FILE,
+            IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE,
+            PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
         },
     },
     views::parts::{
@@ -264,6 +266,13 @@ fn bar(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
             icon(ActionIcon::CollapseAll),
             true,
             Some(inner.collapsed),
+        ))
+        .child(action(
+            ANNOTATE,
+            given.text("commands.diff-annotate"),
+            icon(ActionIcon::History),
+            true,
+            Some(inner.is_annotated),
         ))
         .child(lists::ignore_button(
             core,
@@ -545,19 +554,25 @@ fn body(core: &Rc<Core>, inner: &Inner, look: &Look) -> El {
         has_numbers: inner.options.numbers,
         has_blanks: inner.options.whitespace,
         version: inner.version,
+        authors: inner.authors.clone(),
     });
+    let authors = |old: bool| inner.is_annotated.then(|| authors_column(&drawing, old));
     let columns = match inner.split {
         true => vec![
-            signs_column(&drawing),
-            code_column(&drawing, Column::Old),
-            numbers_column(&drawing),
-            code_column(&drawing, Column::New),
+            authors(true),
+            Some(signs_column(&drawing)),
+            Some(code_column(&drawing, Column::Old)),
+            Some(numbers_column(&drawing)),
+            Some(code_column(&drawing, Column::New)),
+            authors(false),
         ],
         false => vec![
-            numbers_column(&drawing),
-            code_column(&drawing, Column::Both),
+            authors(false),
+            Some(numbers_column(&drawing)),
+            Some(code_column(&drawing, Column::Both)),
         ],
     };
+    let columns: Vec<El> = columns.into_iter().flatten().collect();
     let offset = core.clone();
     let viewport = col()
         .key(BODY)
@@ -621,6 +636,8 @@ struct Drawing {
     /// The spaces have signs.
     has_blanks: bool,
     version: u64,
+    /// Who last changed the lines.
+    authors: Rc<Authors>,
 }
 
 /// The rows of a column, the ones in sight only. They are built again when something of the tab changed, or how it looks.
@@ -876,6 +893,40 @@ fn signs_column(drawing: &Rc<Drawing>) -> El {
     })
     .w(EDGE + SIGN)
     .paint_order(OVER_THE_CODE)
+}
+
+/// Who last changed the lines of a side; in one column, of the side a line is of.
+fn authors_column(drawing: &Rc<Drawing>, old: bool) -> El {
+    let name = if old { "authors-old" } else { "authors-new" };
+    let is_split = drawing.split;
+    let side = move |row: Row| match row {
+        Row::Changed { old: Some(_), .. } if !is_split => true,
+        _ => old,
+    };
+    rows_of(drawing, name, move |drawing, index, row_| {
+        if matches!(row_, Row::Fold { .. }) {
+            return fold(drawing, index, None);
+        }
+        let old = side(row_);
+        // The rows of the same side only: in one column the lines that go are above the ones that come.
+        let above = index
+            .checked_sub(1)
+            .and_then(|above| drawing.rows.get(above));
+        let above = above.filter(|above| side(*above) == old);
+        let column = authors::Column {
+            authors: &drawing.authors,
+            given: &drawing.given,
+            look: &drawing.look,
+            style: drawing.style,
+        };
+        let cell = authors::cell(&drawing.core, &column, (index, row_), above, old);
+        match drawing.ground(row_, old) {
+            Some(ground) => cell.fill(ground),
+            None => cell,
+        }
+    })
+    .w(authors::width(drawing.style))
+    .shrink_by(0.)
 }
 
 /// A line of the code, or the band of a fold.

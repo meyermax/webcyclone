@@ -11,6 +11,9 @@ diff-soft-wraps = "A line of a difference longer than its side goes on below its
 diff-whitespace = "The spaces and the tabs of a difference are seen"
 diff-line-numbers = "A difference has the numbers of the lines"
 diff-next-file-after-last = "Next Difference at the last one of a file offers the next file"
+blame-ignore-whitespace = "Annotate looks behind the changes of the spaces of a line"
+blame-movements = "Where Annotate looks for a line that moved: nowhere, in-file or across-files"
+blame-commit-date = "Annotate shows the date a commit was made at, not the one its author wrote it at"
 merge-takes-changes = "The merge of a file begins with the changes that do not conflict"
 merge-resolves-imports = "Resolve Simple Conflicts of a merge joins the imports of both sides"
 
@@ -93,6 +96,12 @@ diff-previous-file = "Compare Previous File"
 diff-next-file = "Compare Next File"
 diff-collapse-unchanged = "Collapse Unchanged Fragments"
 diff-edit = "Edit Beside the Old Version"
+diff-annotate = "Annotate Both Sides"
+diff-annotate-previous = "Annotate Previous Revision"
+diff-show-commit = "Show the Commit of the Line"
+hide-revision = "Hide the Revision from the Annotations"
+restore-hidden-revisions = "Restore Hidden Revisions"
+annotate-previous-revision = "Annotate the File Before a Revision"
 diff-ignore-differences = "Ignore Differences…"
 diff-options = "Diff View Options…"
 # The window Commit (step 6 of stage 3, docs/decisions/0058).
@@ -338,6 +347,7 @@ nothing-to-abort = "No merge, rebase, cherry-pick or revert waits to be aborted"
 skipped = "Git left the commit out and finished the operation that waited"
 nothing-to-skip = "No rebase, cherry-pick or revert waits with a commit to skip"
 no-conflicts = "No file has a conflict"
+no-hidden-revisions = "No revision is hidden from the annotations"
 all-resolved = "All conflicts are resolved: go on with the operation that waits"
 resolved = "All conflicts are resolved"
 not-resolved = "The conflict is not resolved: %{reason}"
@@ -388,6 +398,9 @@ title = "%{name}: %{old} vs %{new}"
 title-of-files = "%{old} vs %{new}"
 loading = "Comparing…"
 identical = "No differences."
+close-annotations = "Close Annotations"
+# Under the pointer in the column of the authors.
+author = "%{summary}\n\n%{author}\n%{revision}"
 only-ignored = "The only differences are the ones that are ignored now."
 binary = "A binary file: its contents are not compared."
 revert-marker = "Revert this change"
@@ -794,6 +807,12 @@ deleted = "%{name}, deleted"
 renamed = "%{name}, renamed"
 copied = "%{name}, copied"
 folder = "%{name}, folder, %{count}"
+
+# Where a line that moved is looked for (G47, docs/decisions/0198).
+[blame.movements]
+nowhere = "Nowhere"
+in-file = "In its file"
+across-files = "In the other files of the commit too"
 
 # The window with the files that have conflicts (G20, docs/decisions/0198).
 [conflicts]

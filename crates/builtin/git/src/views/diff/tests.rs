@@ -12,7 +12,7 @@ use std::{
 };
 
 use rune::{Key, Runtime};
-use webcyclone_plugin_api::BoxFuture;
+use webcyclone_plugin_api::{BoxFuture, vcs::Annotation};
 
 use super::*;
 use crate::{
@@ -53,6 +53,10 @@ struct Fake {
     tabs: Mutex<Option<Arc<DiffTabs>>>,
     jumps: Mutex<Vec<(DiffKey, usize)>>,
     edits: Mutex<Vec<(DiffKey, usize)>>,
+    /// Who changed the lines of the sides, whether they are shown, and what was asked about them.
+    authors: Mutex<[Vec<Annotation>; 2]>,
+    annotated: AtomicBool,
+    asked: Mutex<Vec<String>>,
     /// Why a jump or a revert does not happen.
     refusal: Mutex<Option<ApiError>>,
     collapsed: AtomicBool,
@@ -80,6 +84,9 @@ impl Fake {
             tabs: Mutex::default(),
             jumps: Mutex::default(),
             edits: Mutex::default(),
+            authors: Mutex::default(),
+            annotated: AtomicBool::new(false),
+            asked: Mutex::default(),
             refusal: Mutex::default(),
             collapsed: AtomicBool::new(true),
             options: Mutex::default(),
@@ -214,6 +221,39 @@ impl DiffSource for Fake {
 
     fn set_collapsed(&self, collapsed: bool) {
         self.collapsed.store(collapsed, Ordering::SeqCst);
+    }
+
+    fn annotated(&self) -> bool {
+        self.annotated.load(Ordering::SeqCst)
+    }
+
+    fn set_annotated(&self, annotated: bool) {
+        self.annotated.store(annotated, Ordering::SeqCst);
+    }
+
+    fn annotations(
+        &self,
+        _: &DiffKey,
+    ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
+        let authors = self.authors.lock().unwrap().clone();
+        Box::pin(std::future::ready(Ok(authors)))
+    }
+
+    fn show_commit(&self, _: &DiffKey, revision: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.asked.lock().unwrap().push(format!("show {revision}"));
+        self.answer()
+    }
+
+    fn annotate_before(
+        &self,
+        _: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(format!("before {revision}"));
+        self.answer()
     }
 
     fn options(&self) -> Options {

@@ -168,6 +168,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         split: AtomicBool::new(true),
         collapsed: AtomicBool::new(true),
+        annotated: AtomicBool::new(false),
         diff_tabs: diff::DiffTabs::new(),
         texts: diff::texts::Texts::default(),
         main_thread,
@@ -254,6 +255,7 @@ fn contributions() -> Vec<Contribution> {
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
     contributions.extend(diff::options::contributions());
+    contributions.extend(blame::options::contributions());
     // The window Commit (step 6 of stage 3, docs/decisions/0058).
     contributions.extend(commit::commands::contributions());
     // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
@@ -302,6 +304,8 @@ pub struct Git {
     split: AtomicBool,
     /// The unchanged lines of the differences are folded: what the last switch chose (UI-28).
     collapsed: AtomicBool,
+    /// The differences have who last changed their lines (G47).
+    annotated: AtomicBool,
     /// Which tab of a difference shows which file (UI-28).
     diff_tabs: Arc<diff::DiffTabs>,
     /// The texts that came to be compared (U48).
@@ -897,6 +901,9 @@ impl SettingsHandler for Git {
             if diff::options::is_one(&key) {
                 // The open differences are compared and drawn anew.
                 self.changes.everything();
+            }
+            if blame::options::is_one(&key) {
+                self.annotations_changed();
             }
             if key == PATH_SETTING {
                 self.queue.forget_program();

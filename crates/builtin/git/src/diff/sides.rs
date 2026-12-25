@@ -19,6 +19,7 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     text::{Position, Range, TextEdit},
     texts::Message,
+    vcs::Annotation,
 };
 
 use super::{Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides};
@@ -109,6 +110,38 @@ impl DiffSource for GitSource {
         Box::pin(async move { commands.execute(EDIT_BESIDE.into(), arguments) })
     }
 
+    fn annotated(&self) -> bool {
+        self.0.diffs_are_annotated()
+    }
+
+    fn set_annotated(&self, annotated: bool) {
+        self.0.set_diffs_annotated(annotated);
+    }
+
+    fn annotations(
+        &self,
+        key: &DiffKey,
+    ) -> BoxFuture<'static, Result<[Vec<Annotation>; 2], ApiError>> {
+        let (git, key) = (self.0.clone(), key.clone());
+        Box::pin(async move { git.annotations_of(&key).await })
+    }
+
+    fn show_commit(
+        &self,
+        key: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.of_a_line(crate::log::commands::SHOW_COMMIT, key, revision)
+    }
+
+    fn annotate_before(
+        &self,
+        key: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.of_a_line(crate::blame::options::PREVIOUS, key, revision)
+    }
+
     fn collapsed(&self) -> bool {
         self.0.diffs_are_collapsed()
     }
@@ -119,6 +152,62 @@ impl DiffSource for GitSource {
 
     fn options(&self) -> super::Options {
         super::Options::of(&*self.0.host.settings)
+    }
+}
+
+impl GitSource {
+    /// Runs a command of the plugin about a line of a revision.
+    fn of_a_line(
+        &self,
+        command: &str,
+        key: &DiffKey,
+        revision: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        // A revision has the names of the repository, a command takes the ones of the project.
+        let in_project = match key.is_working() {
+            true => None,
+            false => self.0.location().and_then(|it| it.in_project(&key.path)),
+        };
+        let path = in_project.unwrap_or_else(|| key.path.clone());
+        let arguments = vec![
+            Argument::new("path", path),
+            Argument::new("revision", revision),
+        ];
+        let (commands, command) = (self.0.host.commands.clone(), command.to_owned());
+        Box::pin(async move { commands.execute(command, arguments) })
+    }
+}
+
+impl Git {
+    /// Who last changed the lines of the sides that are revisions.
+    async fn annotations_of(&self, key: &DiffKey) -> Result<[Vec<Annotation>; 2], ApiError> {
+        let (Some((opened, root)), Some(target)) = (self.known_repository().await, self.target())
+        else {
+            return Ok(Default::default());
+        };
+        let in_repository = |path: &str| match key.is_working() {
+            true => opened.location.in_repository(path, &root),
+            false => Some(path.to_owned()),
+        };
+        let mut found: [Vec<Annotation>; 2] = Default::default();
+        let sides = [(&key.old, key.old_path()), (&key.new, key.path.as_str())];
+        for (found, (revision, path)) in found.iter_mut().zip(sides) {
+            let revision = match revision {
+                Revision::Head => "HEAD".to_owned(),
+                Revision::Commit(id) => id.clone(),
+                Revision::ParentOf(id) => format!("{id}^"),
+                Revision::Index | Revision::WorkingTree | Revision::File | Revision::Text => {
+                    continue;
+                }
+            };
+            // A side without the file has no lines: git says so, and the other one is annotated all the same.
+            if let Some(path) = in_repository(path)
+                && let Ok(annotations) = self.blame_at(&target, &revision, &path).await
+            {
+                *found = annotations;
+            }
+        }
+        Ok(found)
     }
 }
 

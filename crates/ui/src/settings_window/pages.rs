@@ -542,7 +542,6 @@ const PLACES: &[(&str, &[Group])] = &[
                     "editor.code-vision-author",
                 ],
             ),
-            ("inline-blame", &["editor.inline-blame"]),
         ],
     ),
     (
@@ -565,6 +564,19 @@ const PLACES: &[(&str, &[Group])] = &[
                 ],
             ),
             (
+                "inline-blame",
+                &[
+                    "editor.inline-blame",
+                    "editor.blame-revision",
+                    "editor.blame-date",
+                    "editor.blame-author",
+                    "editor.blame-colors",
+                    "git.blame-ignore-whitespace",
+                    "git.blame-movements",
+                    "git.blame-commit-date",
+                ],
+            ),
+            (
                 "differences",
                 &[
                     "git.diff-ignore",
@@ -575,6 +587,10 @@ const PLACES: &[(&str, &[Group])] = &[
                     "git.diff-line-numbers",
                     "git.diff-next-file-after-last",
                 ],
+            ),
+            (
+                "merges",
+                &["git.merge-takes-changes", "git.merge-resolves-imports"],
             ),
         ],
     ),
@@ -707,6 +723,7 @@ fn heading(group: &str) -> Option<Cow<'static, str>> {
         "inline-blame" => t!("settings_groups.inline_blame"),
         "changed-lines" => t!("settings_groups.changed_lines"),
         "differences" => t!("settings_groups.differences"),
+        "merges" => t!("settings_groups.merges"),
         "reformat" => t!("settings_groups.reformat"),
         "clean" => t!("settings_groups.clean"),
         "structure-window" => t!("settings_groups.structure_window"),

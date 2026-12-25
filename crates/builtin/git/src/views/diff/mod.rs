@@ -31,15 +31,16 @@ use crate::{
     diff::{
         DiffKey, DiffSource, Difference, Group, Options, Problem, Revision,
         commands::{
-            COLLAPSE_UNCHANGED, DIFF, EDIT, IGNORE_DIFFERENCES, JUMP_TO_SOURCE, NEXT_DIFFERENCE,
-            NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE, REVERT_DIFFERENCE, SHOW_OPTIONS,
-            TOGGLE_DIFF_LAYOUT,
+            ANNOTATE, ANNOTATE_PREVIOUS, COLLAPSE_UNCHANGED, DIFF, EDIT, IGNORE_DIFFERENCES,
+            JUMP_TO_SOURCE, NEXT_DIFFERENCE, NEXT_FILE, PREVIOUS_DIFFERENCE, PREVIOUS_FILE,
+            REVERT_DIFFERENCE, SHOW_ANNOTATED, SHOW_OPTIONS, TOGGLE_DIFF_LAYOUT,
         },
         sides::name_of,
     },
 };
 
 mod across;
+pub mod authors;
 mod cells;
 mod draw;
 mod lists;
@@ -81,6 +82,7 @@ pub(super) struct Data {
     failed: Option<(&'static str, String)>,
     /// The pictures the window read of the disk: whether of the old side, and the bytes.
     pictures: Vec<(bool, Result<Vec<u8>, String>)>,
+    authors: Option<authors::Authors>,
     /// A reading runs: the tab shows what it read before, or that it compares.
     is_reading: bool,
     readings: usize,
@@ -114,6 +116,11 @@ struct Inner {
     options: Options,
     /// How many letters of the code a side has room for, once it was drawn.
     columns: usize,
+    /// Who last changed the lines, once it is read, whether it is wanted, and the revision of the line that was pressed
+    /// last.
+    authors: Rc<authors::Authors>,
+    is_annotated: bool,
+    annotated: Option<String>,
     /// The folds the person opened ([`Rows::stretch_of`]).
     opened: Opened,
     /// The group the person went to last, which Revert Difference takes back.
@@ -193,6 +200,7 @@ impl DiffView {
             wanted: None,
             failed: None,
             pictures: Vec::new(),
+            authors: None,
             is_reading: true,
             readings: 0,
         });
@@ -205,6 +213,9 @@ impl DiffView {
             collapsed: source.collapsed(),
             options: source.options(),
             columns: 0,
+            authors: Rc::default(),
+            is_annotated: source.annotated(),
+            annotated: None,
             opened: Opened::new(),
             current: None,
             note: None,
@@ -424,6 +435,23 @@ impl Core {
             .name("git.view.diff-files".into())
             .spawn(move || read::list_files(&shared, &*source, &key, epoch))
             .expect("a thread for the list of the files");
+        self.ask_for_authors();
+    }
+
+    /// Reads who last changed the lines, when somebody wants to know.
+    fn ask_for_authors(&self) {
+        if !self.inner.borrow().is_annotated {
+            return;
+        }
+        let (key, epoch) = {
+            let data = self.shared.data();
+            (data.key.clone(), data.epoch)
+        };
+        let (shared, source) = (self.shared.clone(), self.source.clone());
+        thread::Builder::new()
+            .name("git.view.diff-authors".into())
+            .spawn(move || read::annotate(&shared, &*source, &key, epoch))
+            .expect("a thread for the authors");
     }
 
     /// The tab shows another file of its list: read anew, from the top, or at its first group (`Some(true)`) or its last
@@ -442,6 +470,7 @@ impl Core {
             inner.last_at = None;
             inner.shown = Shown::Loading;
             inner.dress = Rc::default();
+            inner.authors = Rc::default();
             inner.opened.clear();
             inner.current = None;
             inner.note = None;
@@ -459,6 +488,7 @@ impl Core {
             data.epoch += 1;
             (data.read, data.dress, data.files, data.failed) = (None, None, None, None);
             data.pictures.clear();
+            data.authors = None;
             data.is_reading = true;
         }
         self.read();
@@ -820,7 +850,7 @@ impl Core {
         if generation == self.inner.borrow().seen {
             return false;
         }
-        let (read, dress, files, wanted, failed, pictures) = {
+        let (read, dress, files, wanted, failed, pictures, authors) = {
             let mut data = self.shared.data();
             (
                 data.read.take(),
@@ -829,6 +859,7 @@ impl Core {
                 data.wanted.take(),
                 data.failed.take(),
                 std::mem::take(&mut data.pictures),
+                data.authors.take(),
             )
         };
         {
@@ -838,6 +869,9 @@ impl Core {
             inner.version += 1;
             if let Some(files) = files {
                 inner.files = files;
+            }
+            if let Some(authors) = authors.filter(|_| inner.is_annotated) {
+                inner.authors = Rc::new(authors);
             }
             if let Some((text, reason)) = failed {
                 let message = Message::new(text).with("reason", reason);
@@ -941,6 +975,9 @@ impl NativeView for DiffView {
             REVERT_DIFFERENCE => core.revert_current(),
             JUMP_TO_SOURCE => core.jump_to_source(),
             EDIT => core.edit(),
+            ANNOTATE => core.toggle_authors(),
+            ANNOTATE_PREVIOUS => core.annotate_before(),
+            SHOW_ANNOTATED => core.show_the_annotated(),
             PREVIOUS_FILE => core.go_to_file(false),
             NEXT_FILE => core.go_to_file(true),
             COLLAPSE_UNCHANGED => core.toggle_unchanged(),

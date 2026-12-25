@@ -7,10 +7,7 @@ use rune::LocalTime;
 use rust_i18n::t;
 use webcyclone_core::api::vcs::Annotation;
 
-use super::inline::Part;
-
-/// A longer name of an author is cut in the column.
-const NAME: usize = 20;
+use super::{inline::Part, shows::Shows};
 
 /// Who last changed the lines of a base.
 #[derive(Debug, Default, PartialEq)]
@@ -34,6 +31,8 @@ struct Run {
 pub struct Commit {
     pub revision: String,
     pub author: String,
+    /// Which of the authors of the file it is, from the first one that comes.
+    pub by: usize,
     /// `25.12.2026`, in the time zone of the person.
     pub date: String,
     /// `14:05`.
@@ -49,6 +48,7 @@ impl Blamed {
         times.sort_unstable();
         times.dedup();
         let mut known: HashMap<String, usize> = HashMap::new();
+        let mut authors: HashMap<String, usize> = HashMap::new();
         let mut blamed = Self::default();
         for one in annotations {
             let (first, end) = (one.lines.start.line as usize, one.lines.end.line as usize);
@@ -60,9 +60,12 @@ impl Blamed {
                     count => place as f32 / (count - 1) as f32,
                 };
                 let at = LocalTime::at(one.time.saturating_mul(1000));
+                let next = authors.len();
+                let by = *authors.entry(one.author.clone()).or_insert(next);
                 blamed.commits.push(Commit {
                     revision: one.revision,
                     author: one.author,
+                    by,
                     date: format!("{:02}.{:02}.{}", at.day, at.month, at.year),
                     time: format!("{:02}:{:02}", at.hour, at.minute),
                     summary: one.summary,
@@ -103,19 +106,17 @@ impl Blamed {
     }
 
     /// How many letters the widest line of the column has.
-    pub fn widest(&self) -> usize {
-        let widths = self
-            .commits
-            .iter()
-            .map(|commit| commit.short().chars().count());
+    pub fn widest(&self, shows: Shows) -> usize {
+        let commits = self.commits.iter();
+        let widths = commits.map(|commit| commit.short(shows).chars().count());
         widths.max().unwrap_or(0)
     }
 }
 
 impl Commit {
     /// `25.12.2026 Anna Petrova`, for the column.
-    pub fn short(&self) -> String {
-        format!("{} {}", self.date, cut(&self.author, NAME))
+    pub fn short(&self, shows: Shows) -> String {
+        shows.words(&self.revision, &self.date, &self.author)
     }
 
     /// `Anna Petrova, 25.12.2026 14:05 • The first line of the message`, after the end of the line.
@@ -143,12 +144,5 @@ impl Commit {
         let when = format!("{} {}", self.date, self.time);
         let by = t!("editor.blame.by", author = self.author, when = when);
         format!("{}\n\n{by}\n{}", self.summary, self.revision)
-    }
-}
-
-fn cut(name: &str, most: usize) -> String {
-    match name.chars().count() > most {
-        true => name.chars().take(most - 1).chain(['…']).collect(),
-        false => name.to_owned(),
     }
 }
