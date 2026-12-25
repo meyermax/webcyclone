@@ -374,6 +374,7 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Compare File with Editor",
         "—",
         "Run Tests",
+        "Debug Tests",
         "Run Tests with Coverage",
         "—",
         "Toggle Bookmark",

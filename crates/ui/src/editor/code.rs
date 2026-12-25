@@ -249,6 +249,12 @@ fn kind_of(lexer: &str, kind: Syntax, code: &str, at: &Range<usize>, in_doc: &mu
     match kind {
         Syntax::Inserted if lexer == PATCH => Syntax::String,
         Syntax::Deleted if lexer == PATCH => TAG,
+        // The sign at the beginning of a line has the color of the line.
+        Syntax::Keyword if lexer == PATCH && word.starts_with('+') => Syntax::String,
+        Syntax::Keyword if lexer == PATCH && word.starts_with('-') => TAG,
+        Syntax::Variable if lexer == "dotenv" && after.trim_start().starts_with('=') => {
+            Syntax::Keyword
+        }
         Syntax::Property if WITH_KEYS.contains(&lexer) => Syntax::Keyword,
         // A value of YAML without quotes is a text.
         Syntax::String if lexer == "yaml" && !word.starts_with(['"', '\'']) => Syntax::Variable,
