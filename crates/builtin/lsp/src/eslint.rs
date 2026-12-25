@@ -610,6 +610,7 @@ mod tests {
     #[test]
     fn n44_the_places_of_the_fixes_are_counted_in_utf16() {
         assert_eq!(offset("a😀b", 3), 5);
+        assert_eq!(offset("ééb", 2), 4);
         assert_eq!(offset("\u{feff}ab", 1), 4);
         assert_eq!(offset("ab", 9), 2);
         assert_eq!(offset("", 0), 0);

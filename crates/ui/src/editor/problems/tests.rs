@@ -932,9 +932,12 @@ fn n7_the_code_of_a_problem_is_beside_the_list() {
     };
     let weak = problem(0, Severity::Warning, "weak of b");
     publish(&rt, "src/b.ts", vec![long.clone(), weak.clone()]);
-    done(&mut rt, beside::SHOW);
-    assert!(rt.state.beside.is_on(PROBLEMS_WINDOW));
     click(&mut rt, &problem_row("src/b.ts", long));
+    // As the keys and the button of the title run it: where its condition holds.
+    crate::shell::run_command(&rt.state, beside::SHOW);
+    wait_until(&mut rt, "the code beside the list", |s| {
+        s.beside.is_on(PROBLEMS_WINDOW)
+    });
     shows_code(&mut rt, Some((1, "let b")));
     let file = row_key(PROBLEMS_WINDOW, "file:src/b.ts");
     click(&mut rt, &file);
@@ -958,6 +961,8 @@ fn n7_the_code_of_a_problem_is_beside_the_list() {
     );
     click(&mut rt, &row_key(PROBLEMS_WINDOW, "severity:1|src/b.ts"));
     shows_code(&mut rt, Some((0, "l")));
+    click(&mut rt, &row_key(PROBLEMS_WINDOW, "severity:0|src/b.ts"));
+    shows_code(&mut rt, Some((1, "let b")));
     // A severity that the options hide is not the first one of the file.
     set(&rt, WARNINGS, Value::Boolean(false));
     set(&rt, ORDER, Value::Text("place".into()));
