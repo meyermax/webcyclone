@@ -80,6 +80,8 @@ pub enum Refused {
     HasSignatures(String),
     /// The code asks whether the variable has a value.
     MayBeUndefined(String),
+    /// The person did not change the parameters of the function in the text.
+    IsAsBefore,
 }
 
 /// The indentation that a line of the text begins with.
@@ -508,7 +510,7 @@ pub const HERE: char = '\u{2}';
 
 /// The edits of a refactoring that gives something a name, before the name is known: each [`NAME`], [`DECLARED`] and
 /// [`HERE`] in them is one of its places.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
     edits: Vec<(Range<usize>, String)>,
 }
@@ -523,6 +525,17 @@ pub struct Named {
     /// Which of them declares it, and which one the caret goes behind.
     pub declared: usize,
     pub ends_at: usize,
+}
+
+impl Named {
+    /// The text after the edits.
+    pub fn applied(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for (range, new) in self.edits.iter().rev() {
+            text.replace_range(range.clone(), new);
+        }
+        text
+    }
 }
 
 impl Draft {
