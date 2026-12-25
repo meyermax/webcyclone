@@ -24,6 +24,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+pub mod amended;
 pub mod choice;
 pub mod choosing;
 pub(crate) mod commands;
@@ -180,8 +181,12 @@ pub struct Plan {
     pub operation: Option<Operation>,
     /// Every change there is, for a commit during an operation.
     pub changes: Vec<Change>,
+    /// The earlier commit that git joins this one with (GT-47).
+    pub joins: Option<amended::Earlier>,
     /// `--no-verify` (GT-50).
     pub without_hooks: bool,
+    /// The paths of the last commit that its amend has as they were before it (GT-47).
+    pub without: Vec<String>,
 }
 
 impl Plan {
@@ -274,6 +279,11 @@ pub struct State {
     /// A command asked for the field of the message (G7), and the message git wrote for what waits.
     message_request: bool,
     of_git: Option<message::OfGit>,
+    /// The files of the last commit, and the ones that an amend leaves out (G38).
+    pub last_files: Vec<Change>,
+    amend_without: BTreeSet<String>,
+    /// The earlier commit that the next one joins.
+    pub amend_of: Option<amended::Earlier>,
     /// The files of a rollback, while the person chooses them (G38).
     pub rollback: Option<choosing::Choosing>,
     /// The difference of the selected file is shown as the person goes through them (GT-36).
@@ -309,6 +319,7 @@ impl State {
             ),
             None => Rows::default(),
         };
+        rows.rows.extend(self.rows_of_the_last_commit());
         if self.show_ignored {
             let ignored = ignored::rows(&self.outside.ignored, &self.collapsed);
             rows.rows.extend(ignored);
@@ -453,8 +464,9 @@ impl Commit {
         let mut state = self.lock();
         state.collapsed = match (expanded, &state.tree) {
             (false, Some(tree)) => {
-                let ignored = Section::Ignored.id().to_owned();
-                tree.collapsible().into_iter().chain([ignored]).collect()
+                let own = [Section::Amended, Section::Ignored];
+                let own = own.map(|section| section.id().to_owned());
+                tree.collapsible().into_iter().chain(own).collect()
             }
             _ => BTreeSet::new(),
         };
@@ -549,6 +561,8 @@ impl Commit {
 
     fn amend_off(state: &mut State) {
         state.amend = false;
+        state.amend_of = None;
+        state.amend_without.clear();
         state.only_message = false;
         let put = state.put_by_amend.take();
         let before = state.before_amend.take();
@@ -602,6 +616,9 @@ impl Commit {
     /// Checks or unchecks a row: a file, or every file of a directory or a section — all of them when some are
     /// not chosen.
     pub fn toggle(&self, id: &str) {
+        if self.toggle_amended(id) {
+            return;
+        }
         let mut state = self.lock();
         let Some(tree) = state.tree.clone() else {
             return;
@@ -721,7 +738,7 @@ impl Commit {
 
         let mut state = self.lock();
         let typed = state.message.clone();
-        let message = state.start.without_hints(&typed);
+        let message = state.message_to_commit();
         if state.is_blank() {
             return Err(Failure::new(Reason::EmptyMessage, ""));
         }
@@ -774,6 +791,8 @@ impl Commit {
             operation: state.operation,
             changes: tree.changes().to_vec(),
             without_hooks: state.without_hooks,
+            without: state.left_out_of_the_amend(),
+            joins: state.amend_of.clone(),
         };
         state.said = None;
         self.changed(state);
@@ -807,8 +826,10 @@ impl Commit {
             state.begin();
         }
         // The reference turns Amend off after the commit: the next one is a new commit again.
-        if plan.amend.is_some() {
+        if plan.amend.is_some() || state.amend_of.is_some() {
             state.amend = false;
+            state.amend_of = None;
+            state.amend_without.clear();
             state.only_message = false;
             state.before_amend = None;
             state.put_by_amend = None;

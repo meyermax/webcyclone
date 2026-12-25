@@ -138,7 +138,16 @@ impl Git {
                     return Err(Failure::new(Reason::HeadMoved, ""));
                 }
                 let paths = self
-                    .commit_through(&turn, &target, &in_index, plan, &whole, &partly, &parent)
+                    .commit_through(
+                        &turn,
+                        &target,
+                        &in_index,
+                        plan,
+                        &whole,
+                        &partly,
+                        &parent,
+                        &amended_parent,
+                    )
                     .await?;
                 (paths, Some(parent))
             }
@@ -414,6 +423,7 @@ impl Git {
         whole: &[Planned],
         partly: &[Partly],
         parent: &Option<String>,
+        amended_parent: &Option<String>,
     ) -> Result<Vec<String>, Failure> {
         let temporary = |run: GitRun| GitRun {
             environment: vec![
@@ -446,6 +456,10 @@ impl Git {
             self.put_partly(turn, target, &temporary, partly, parent)
                 .await?;
         }
+        if !plan.without.is_empty() {
+            self.leave_out(turn, target, &temporary, plan, amended_parent)
+                .await?;
+        }
         // A commit made meanwhile, as in a terminal, would be undone by this one, whose files are of `parent`.
         // `git commit` itself refuses when HEAD moves after it read it.
         if self.head_now(target, "HEAD").await? != *parent {
@@ -470,6 +484,31 @@ impl Git {
         }
         self.mark_committed(turn, target).await;
         Ok(paths)
+    }
+
+    /// The files of the last commit that its amend does not take, into the temporary index as they were before it (GT-47).
+    async fn leave_out(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        temporary: &(dyn Fn(GitRun) -> GitRun + Sync),
+        plan: &Plan,
+        before: &Option<String>,
+    ) -> Result<(), Failure> {
+        let list = ["--pathspec-from-file=-", "--pathspec-file-nul"].map(str::to_owned);
+        let mut arguments: Vec<String> = match before {
+            Some(before) => ["restore", "--staged"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain([format!("--source={before}")])
+                .collect(),
+            // The first commit: nothing was there before it.
+            None => ["rm", "--cached", "-q"].map(str::to_owned).to_vec(),
+        };
+        arguments.extend(list);
+        let run = GitRun::new(Access::Write, arguments).with_input(nul_separated(&plan.without));
+        self.queue.run_in_turn(turn, target, temporary(run)).await?;
+        Ok(())
     }
 
     /// HEAD with the chosen groups of each file, into the temporary index, in the form of git.

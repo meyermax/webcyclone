@@ -1,9 +1,10 @@
-//! Rollback Changes, the selected file and the message of the last commit (G38, GT-33, GT-34, GT-36, GT-57,
+//! Rollback Changes, the selected file, and what an amend takes (G38, GT-33, GT-34, GT-36, GT-47, GT-57,
 //! docs/decisions/0196) on real repositories.
 
 use std::path::PathBuf;
 
 use webcyclone_builtin_git::commit::Said;
+use webcyclone_core::{api::texts::Label, testing::wait};
 
 use super::{
     commit::{changes_become, commit, start_on, status},
@@ -170,4 +171,102 @@ fn g38_gt57_only_the_message_of_the_last_commit_changes() {
     let state = window.lock();
     assert!(!state.amend && !state.only_message);
     assert_eq!(state.message, "The next one");
+}
+
+/// GT-47: a file of the last commit without its flag is in the amended commit as it was before; on the disk it stays, so
+/// it is a change again, and the index of the person is set to the new commit.
+#[test]
+fn g38_gt47_an_amend_leaves_a_file_out() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("left out");
+    fixture.commit(&root, "b.txt", "b\n", "b");
+    write(&root.join("a.txt"), "both\n");
+    write(&root.join("b.txt"), "both\n");
+    fixture.git(&root, &["mv", "b.txt", "c.txt"]);
+    fixture.git(&root, &["commit", "-q", "-am", "Two files"]);
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &[]);
+    running.settled();
+    running.command("git.toggle-amend", Vec::new()).unwrap();
+    let window = running.git.commit();
+    let files = window.lock().last_files.len();
+    window.toggle("amended:a.txt");
+    let said = commit(&running, "One file", COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    let log = fixture.git(&root, &["log", "--format=%s"]);
+    assert_eq!(log, "One file\nb\nfirst", "of {files} files");
+    let show = |path: &str| fixture.git(&root, &["show", &format!("HEAD:{path}")]);
+    assert_eq!(show("a.txt"), "one\ntwo\nthree");
+    assert_eq!(show("c.txt"), "both");
+    assert_eq!(status(&fixture, &root), [" M a.txt"]);
+}
+
+/// GT-47: the first commit has nothing before it: a file that is left out of it is not in git any more.
+#[test]
+fn g38_gt47_the_first_commit_leaves_a_file_out() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("first");
+    write(&root.join("b.txt"), "b\n");
+    fixture.git(&root, &["add", "b.txt"]);
+    fixture.git(&root, &["commit", "-q", "--amend", "-m", "Two files"]);
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &[]);
+    running.settled();
+    running.command("git.toggle-amend", Vec::new()).unwrap();
+    running.git.commit().toggle("amended:b.txt");
+    let said = commit(&running, "One file", COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    let files = fixture.git(&root, &["ls-tree", "--name-only", "HEAD"]);
+    assert_eq!(files, "a.txt");
+    assert_eq!(status(&fixture, &root), ["?? b.txt"]);
+}
+
+/// GT-47: a commit made for an earlier one is joined with it by git: the chosen change and the new message are in it, and
+/// the commit after it stays. The list has the commits of the branch, and the last of them is amended itself.
+#[test]
+fn g38_gt47_a_commit_joins_an_earlier_one() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("earlier");
+    fixture.commit(&root, "b.txt", "b\n", "Parse");
+    fixture.commit(&root, "c.txt", "c\n", "Later");
+    write(&root.join("b.txt"), "better\n");
+    let running = start_on(&fixture, &root);
+    changes_become(&running, &["b.txt Modified"]);
+    running.settled();
+    let items = running
+        .host
+        .calls
+        .pick_list_items("git.commits-to-amend", None);
+    let items = wait(items.unwrap()).unwrap();
+    let subjects = items.iter().map(|item| match &item.label {
+        Label::Data(subject) => subject.as_str(),
+        Label::Message(message) => message.key.as_str(),
+    });
+    assert_eq!(subjects.collect::<Vec<_>>(), ["Later", "Parse", "first"]);
+    let amend = |index: usize| {
+        let of = items[index].command.clone();
+        running.command(&of.command, of.arguments).unwrap();
+    };
+    amend(0);
+    let window = running.git.commit();
+    assert!(window.lock().amend && window.lock().amend_of.is_none());
+    amend(1);
+    assert!(!window.lock().amend, "the last commit stays");
+    assert_eq!(window.lock().message, "Parse");
+    let said = commit(&running, "Parse it", COMMIT);
+    assert!(matches!(said, Some(Said::Committed { .. })), "{said:?}");
+    assert!(window.lock().amend_of.is_none());
+    let told = running.told();
+    assert!(told[0].contains("git rebase -i --autosquash"), "{told:?}");
+
+    let rebase = ["-c", "sequence.editor=:", "-c", "core.editor=:"];
+    let rebase = [
+        &rebase[..],
+        &["rebase", "-q", "-i", "--autosquash", "--root"],
+    ]
+    .concat();
+    fixture.git(&root, &rebase);
+    let log = fixture.git(&root, &["log", "--format=%s"]);
+    assert_eq!(log, "Later\nParse it\nfirst");
+    assert_eq!(fixture.git(&root, &["show", "HEAD^:b.txt"]), "better");
 }

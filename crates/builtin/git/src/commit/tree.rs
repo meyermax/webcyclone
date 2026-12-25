@@ -18,6 +18,8 @@ pub enum Section {
     Changes,
     /// The files git does not track: not chosen until the user chooses them.
     Untracked,
+    /// The files of the last commit, while it is amended (G38).
+    Amended,
     /// What the repository ignores, when the person wants to see it: nothing to choose (G6).
     Ignored,
 }
@@ -27,6 +29,7 @@ impl Section {
         match self {
             Self::Changes => "section:changes",
             Self::Untracked => "section:untracked",
+            Self::Amended => "section:amended",
             Self::Ignored => "section:ignored",
         }
     }
@@ -92,6 +95,10 @@ pub enum RowKind {
     File {
         change: usize,
     },
+    /// A file of the last commit; its paths are the ones of the repository.
+    Amended {
+        change: Change,
+    },
     /// A path of the project that the repository ignores; a directory ends with `/`.
     Ignored {
         path: String,
@@ -101,7 +108,7 @@ pub enum RowKind {
 impl RowKind {
     /// Nothing is under the row.
     pub fn is_leaf(&self) -> bool {
-        matches!(self, Self::File { .. } | Self::Ignored { .. })
+        !matches!(self, Self::Section(_) | Self::Directory { .. })
     }
 }
 
@@ -467,6 +474,7 @@ mod tests {
                 };
                 let what = match &row.what {
                     RowKind::Ignored { path } => path.clone(),
+                    RowKind::Amended { change } => change.path.clone(),
                     RowKind::Section(section) => {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }
@@ -576,6 +584,7 @@ mod tests {
                 let what = match &row.what {
                     RowKind::File { change } => tree.changes()[*change].in_project.clone(),
                     RowKind::Ignored { path } => path.clone(),
+                    RowKind::Amended { change } => change.path.clone(),
                     RowKind::Section(section) => {
                         format!("{section:?} {}/{}", row.chosen, row.files)
                     }

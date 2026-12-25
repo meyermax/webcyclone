@@ -814,6 +814,9 @@ impl PickListHandler for Git {
                     if let Some(items) = self.stash_items(&list, context).await {
                         return items;
                     }
+                    if let Some(items) = self.amend_items(&list).await {
+                        return Ok(items);
+                    }
                     if let Some(items) = self.message_items(&list) {
                         return Ok(items);
                     }

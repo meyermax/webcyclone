@@ -127,6 +127,8 @@ use-message = "Use an Earlier Commit Message"
 toggle-hooks = "Run Git Hooks"
 reformat-message = "Reformat Commit Message"
 edit-last-message = "Edit Last Commit Message"
+amend-earlier = "Amend an Earlier Commit…"
+amend-this = "Amend the Commit"
 rollback-chosen = "Roll Back Chosen Files"
 cancel-rollback = "Cancel Rollback"
 copy-selected-path = "Copy Path of Selected Change"
@@ -471,6 +473,8 @@ amend-during-operation = "Amend: a merge, a rebase, a cherry-pick or a revert wa
 amend-commit = "Amend Commit"
 commit-merge = "Commit Merge"
 edit-message = "Edit Commit Message"
+amended-files = "Files of the Last Commit"
+joins = "Joins %{commit} %{subject} at the next git rebase --autosquash"
 only-message = "Only the message of the last commit changes"
 commit-cherry-pick = "Commit Cherry-Pick"
 commit-revert = "Commit Revert"
@@ -528,6 +532,11 @@ copy-path = "Copy Path/Reference"
 absolute-path = "Absolute Path"
 path-from-root = "Path From Project Root"
 
+# The commits that the next one may join (G38).
+[commit.amend-list]
+title = "Amend a Commit"
+placeholder = "Find a commit"
+
 # The files of a rollback, while they are chosen (G38).
 [commit.choosing]
 title = "Rollback Changes"
@@ -579,6 +588,7 @@ no-repository-commit-window = "The project is not in a Git repository: there are
 nothing-to-roll-back = "There is nothing to roll back: select a changed file, a directory or a group of tracked files. An unversioned file is not in Git"
 not-during-operation = "Not while a merge, a rebase, a cherry-pick or a revert waits: finish it or abort it first"
 rolled-back = "Rolled back the changes of %{count} files: %{files}"
+joins-earlier = "Committed %{commit}. Git joins it with %{earlier} %{subject} when you run in a terminal: git rebase -i --autosquash %{earlier}^"
 added-not-deleted = "The changes are rolled back, but the added files stay on the disk: %{reason}"
 nothing-to-shelve = "There are no changes of tracked files to shelve. Check the unversioned files to shelve them"
 opened-file-not-changed = "The file in the editor has no changes to commit"

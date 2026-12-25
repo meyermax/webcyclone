@@ -239,6 +239,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 | `git.add-file` | adds new files to git, and asks the person about the ones the repository ignores | run git add in a terminal |
 | `git.add-selected` | adds the files a person selected in the window Commit, and asks about the ones the repository ignores | run git add in a terminal |
 | `git.message-history` | opens a list where a person chooses | git.use-message with `text`, the message |
+| `git.amend-earlier` | opens a list where a person chooses | git.amend-this with `commit`, its id |
 | `git.toggle-hooks` | turns off the hooks that check the commits of a person | ask the person to do it in WebCyclone |
 | `git.drop-shelved` | asks the person to confirm that shelved changes are dropped for good | ask the person to do it in WebCyclone |
 | `git.shelve` | shelves the files a person checked in the window Commit, or opens a field where a person types the message | git.shelve-with-message with `text`, the message, and `paths`, the paths of the repository one a line |

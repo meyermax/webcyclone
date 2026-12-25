@@ -107,7 +107,12 @@ const PATHS: &str = "paths";
 const UNTRACKED: &str = "untracked";
 
 /// The notifications of a commit: what was made, and what each action says without a repository.
-const NOTIFICATIONS: [(&str, &str, Severity); 25] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 26] = [
+    (
+        "git.joins-earlier",
+        "commit.outcomes.joins-earlier",
+        Severity::Information,
+    ),
     (
         "git.added-not-deleted",
         "commit.outcomes.added-not-deleted",
@@ -415,6 +420,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     }
     contributions.extend(super::message::contributions());
     contributions.extend(super::selected::contributions());
+    contributions.extend(super::amended::contributions());
     contributions.extend(super::start::settings());
     contributions.extend(super::form::settings());
     contributions
@@ -429,6 +435,9 @@ impl Git {
         _args: Vec<Argument>,
     ) -> Option<Result<(), ApiError>> {
         if let Some(done) = self.message_command(command, &_args) {
+            return Some(done);
+        }
+        if let Some(done) = self.amend_command(command, &_args).await {
             return Some(done);
         }
         if let Some(done) = self.choosing_command(command) {
@@ -510,10 +519,14 @@ impl Git {
             }
             JUMP_TO_SOURCE => self.jump_to_the_source_of_the_change().await,
             TOGGLE_AMEND => {
-                let (on, why) = {
+                let (on, why, earlier) = {
                     let state = self.commit.lock();
-                    (state.amend, state.no_amend())
+                    (state.amend, state.no_amend(), state.amend_of.is_some())
                 };
+                if earlier {
+                    self.commit.amend_earlier(None);
+                    return Some(Ok(()));
+                }
                 match (on, why) {
                     (false, Some(NoAmend::NoCommit)) => self.say("git.amend-no-commit"),
                     (false, Some(NoAmend::Operation)) => self.say("git.amend-during-operation"),
@@ -743,6 +756,14 @@ impl Git {
                 Told::new("git.commit-over-another")
                     .with("commit", committed.commit.clone())
                     .with("other", other.clone()),
+            );
+        }
+        if let (Some(earlier), false) = (&plan.joins, plan.push) {
+            return Some(
+                Told::new("git.joins-earlier")
+                    .with("commit", committed.commit)
+                    .with("earlier", earlier.short.clone())
+                    .with("subject", earlier.subject.clone()),
             );
         }
         let notification = match (plan.push, plan.amend.is_some()) {

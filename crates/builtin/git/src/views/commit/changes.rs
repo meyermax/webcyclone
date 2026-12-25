@@ -37,11 +37,13 @@ use crate::{
         COLLAPSE_ALL, COMMIT, COMMIT_AND_PUSH, Change, Check, EXPAND_ALL, GROUP_BY_DIRECTORY,
         JUMP_TO_SOURCE, Kind, NoAmend, REFRESH, ROLLBACK, Row, RowKind, Rows, SELECT_OPENED_FILE,
         SHELVE, SHOW_COMMIT_DIFF, SHOW_IGNORED, Said, Section, State, TOGGLE_AMEND, Tree,
+        amended::{CHOOSE, Earlier},
         commands::CHANGES_KEY,
         form::{REFORMAT, Remark, remarks},
         message::{EDIT_LAST, HISTORY, TOGGLE_HOOKS},
         selected::{COPY_PATH, COPY_RELATIVE_PATH, DELETE, FOLLOW, PREVIEW},
     },
+    diff::DiffKey,
     failure::Reason,
     files::{ADD_SELECTED, EXCLUDE_SELECTED, IGNORE_SELECTED},
     repository::Operation,
@@ -57,6 +59,8 @@ pub const CHANGES: &str = "commit-changes";
 pub const MESSAGE: &str = "commit-message";
 /// The keys of the flag Amend, of the two buttons and of what the last commit said.
 pub const AMEND: &str = "commit-amend";
+/// The key of what says which commit the next one joins (G38).
+pub const JOINS: &str = "commit-joins";
 /// The key of what is not right in the message (G39).
 pub const REMARKS: &str = "commit-remarks";
 /// The key of the flag of the hooks (G7).
@@ -104,6 +108,8 @@ struct Can {
     ignore: bool,
     no_amend: Option<NoAmend>,
     amend: bool,
+    /// What the next commit joins (GT-47).
+    joins: Option<Earlier>,
     without_hooks: bool,
 }
 
@@ -149,6 +155,7 @@ impl Can {
             ignore: has_new,
             no_amend: state.no_amend(),
             amend: state.amend,
+            joins: state.amend_of.clone(),
             without_hooks: state.without_hooks,
         }
     }
@@ -210,6 +217,7 @@ pub(super) fn label_of(
             let key = match section {
                 Section::Changes => "commit.changes",
                 Section::Untracked => "commit.untracked",
+                Section::Amended => "commit.amended-files",
                 Section::Ignored => "commit.ignored",
             };
             (given.text(key), files(row.files))
@@ -219,26 +227,29 @@ pub(super) fn label_of(
             let (name, directory) = name_and_directory(path);
             (name, (!directory.is_empty()).then(|| directory.to_owned()))
         }
-        RowKind::File { change } => {
-            let change = &tree.changes()[*change];
-            let (name, directory) = name_and_directory(&change.in_project);
-            let renamed = match &change.kind {
-                Kind::Renamed { from } => {
-                    let from = Message::new("commit.renamed-from").with("path", from.as_str());
-                    Some(given.message(&from))
-                }
-                _ => None,
-            };
-            // In the list the directory is beside the name; in the tree it is the row above.
-            let directory = (!grouped && !directory.is_empty()).then_some(directory);
-            let detail = match (directory, renamed) {
-                (Some(directory), Some(renamed)) => Some(format!("{directory}  {renamed}")),
-                (Some(directory), None) => Some(directory.to_owned()),
-                (None, renamed) => renamed,
-            };
-            (name, detail)
-        }
+        RowKind::Amended { change } => label_of_change(given, change, false),
+        RowKind::File { change } => label_of_change(given, &tree.changes()[*change], grouped),
     }
+}
+
+/// The name of a changed file, and muted after it its directory and where it came from.
+fn label_of_change(given: &Given, change: &Change, grouped: bool) -> (String, Option<String>) {
+    let (name, directory) = name_and_directory(&change.in_project);
+    let renamed = match &change.kind {
+        Kind::Renamed { from } => {
+            let from = Message::new("commit.renamed-from").with("path", from.as_str());
+            Some(given.message(&from))
+        }
+        _ => None,
+    };
+    // In the list the directory is beside the name; in the tree it is the row above.
+    let directory = (!grouped && !directory.is_empty()).then_some(directory);
+    let detail = match (directory, renamed) {
+        (Some(directory), Some(renamed)) => Some(format!("{directory}  {renamed}")),
+        (Some(directory), None) => Some(directory.to_owned()),
+        (None, renamed) => renamed,
+    };
+    (name, detail)
 }
 
 impl Core {
@@ -341,12 +352,23 @@ impl Core {
         let Some(row) = at.map(|at| &rows.rows[at]) else {
             return;
         };
-        match row.what {
+        match &row.what {
             RowKind::File { .. } => match self.source.opens_the_source() {
                 true => self.run(JUMP_TO_SOURCE, tx),
                 false => self.run(SHOW_COMMIT_DIFF, tx),
             },
             RowKind::Ignored { .. } => {}
+            RowKind::Amended { change } => {
+                let last = self.commit.lock().last_commit.clone();
+                if let Some(last) = last {
+                    let from = match &change.kind {
+                        Kind::Renamed { from } => Some(from.clone()),
+                        _ => None,
+                    };
+                    let key = DiffKey::in_commit(&last.id, change.path.as_str(), from);
+                    self.source.show_difference(&key);
+                }
+            }
             _ => self.commit.set_expanded(&row.id, !row.expanded),
         }
     }
@@ -467,8 +489,12 @@ impl Drawing {
                 let color = look.color(ColorRole::VcsIgnored);
                 (Some(icon), color, Some(kind), true)
             }
-            RowKind::File { change } => {
-                let change = &self.tree.changes()[*change];
+            RowKind::File { .. } | RowKind::Amended { .. } => {
+                let (change, is_of_the_last) = match &shown.what {
+                    RowKind::Amended { change } => (change, true),
+                    RowKind::File { change } => (&self.tree.changes()[*change], false),
+                    _ => return row(),
+                };
                 let icon = match change.in_project.ends_with('/') {
                     true => Icon::Directory,
                     false => Icon::File(change.in_project.clone()),
@@ -478,7 +504,7 @@ impl Drawing {
                     Some(detail) => format!("{kind}, {detail}"),
                     None => kind,
                 };
-                let locked = self.locked && change.kind != Kind::Untracked;
+                let locked = self.locked && change.kind != Kind::Untracked && !is_of_the_last;
                 let color = kind_color(&change.kind, look);
                 (Some(icon), color, Some(description), locked)
             }
@@ -796,7 +822,7 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         Some(NoAmend::Operation) => "commit.amend-during-operation",
         None => "commit.amend-tooltip",
     });
-    let check = match can.amend {
+    let check = match can.amend || can.joins.is_some() {
         true => Check::Checked,
         false => Check::Unchecked,
     };
@@ -819,6 +845,16 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         enabled: true,
         command: TOGGLE_HOOKS,
     };
+    let title = given.text("commands.amend-earlier");
+    let earlier = Tool {
+        key: CHOOSE,
+        command: CHOOSE,
+        title: &title,
+        picture: Picture::Icon(Icon::Action(ActionIcon::Commit)),
+        enabled: amend.enabled,
+        on: None,
+    };
+    let earlier = earlier.in_low_bar(given, look, core.command(CHOOSE));
     let title = given.text("commands.message-history");
     let history = Tool {
         key: HISTORY,
@@ -828,16 +864,30 @@ fn amend(core: &Rc<Core>, given: &Given, can: &Can, look: &Look) -> El {
         enabled: true,
         on: None,
     };
-    row()
+    let joins = can.joins.as_ref().map(|earlier| {
+        let words = Message::new("commit.joins")
+            .with("commit", earlier.short.as_str())
+            .with("subject", earlier.subject.as_str());
+        small(given.message(&words), look.muted())
+            .key(JOINS)
+            .role("note")
+            .truncate()
+    });
+    let flags = row()
         .w_full()
-        .px(8.)
-        .pt(4.)
         .gap(12.)
         .center_y()
-        .child(amend.draw(core, given, look))
+        .child(
+            row()
+                .gap(4.)
+                .center_y()
+                .child(amend.draw(core, given, look))
+                .child(earlier),
+        )
         .child(hooks.draw(core, given, look))
         .child(el().grow(1.))
-        .child(history.in_low_bar(given, look, core.command(HISTORY)))
+        .child(history.in_low_bar(given, look, core.command(HISTORY)));
+    col().w_full().px(8.).pt(4.).children(joins).child(flags)
 }
 
 /// A flag above the message.

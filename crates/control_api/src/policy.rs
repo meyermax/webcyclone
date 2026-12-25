@@ -937,6 +937,11 @@ pub const CLOSED: &[Closed] = &[
         "git.use-message with `text`, the message",
     ),
     asks(
+        "git.amend-earlier",
+        CHOOSE,
+        "git.amend-this with `commit`, its id",
+    ),
+    asks(
         "git.toggle-hooks",
         "turns off the hooks that check the commits of a person",
         ASK,

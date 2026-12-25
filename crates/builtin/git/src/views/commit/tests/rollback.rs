@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::commit::{
+    amended::{CHOOSE, Earlier},
     choosing::{CANCEL_ROLLBACK, Choosing, ROLL_BACK_CHOSEN},
     message::EDIT_LAST,
     selected::{FOLLOW, PREVIEW},
@@ -115,4 +116,50 @@ fn g38_gt57_the_message_of_the_last_commit() {
     let only = "Only the message of the last commit changes";
     assert_eq!(count.as_deref(), Some(only));
     assert_eq!(commit.lock().message, "Fix");
+}
+
+/// GT-47: while the last commit is amended its files are a section with flags, after the changes; Space takes one out. What
+/// an earlier commit is joined by is said over the message, and the flag Amend is on for it too.
+#[test]
+fn g38_gt47_the_files_of_the_last_commit_have_flags() {
+    let commit = Commit::new();
+    commit.set_changes(changes());
+    commit.set_last_commit(Some(LastCommit {
+        id: "abc".into(),
+        message: "Fix".into(),
+        has_parent: true,
+    }));
+    commit.set_last_files(vec![
+        change("src/a.ts", Kind::Modified),
+        change("z.ts", Kind::Added),
+    ]);
+    let mut window = open(&commit, TestShelf::default());
+    assert_eq!(window.drawn(CHANGES).len(), 6);
+    commit.set_amend(true);
+    commit.set_cursor(Some("amended:z.ts".into()));
+    window.settle();
+    focus(&mut window.rt, CHANGES);
+    window.press(Key::Text(" ".into()));
+    assert_eq!(
+        window.drawn(CHANGES)[6..],
+        [
+            "[-] Files of the Last Commit · 2 files",
+            "  [x] a.ts · src",
+            "  [ ] z.ts",
+        ]
+    );
+    commit.amend_earlier(Some(Earlier {
+        id: "def0".into(),
+        short: "def".into(),
+        subject: "Parse".into(),
+        message: "Parse".into(),
+    }));
+    window.settle();
+    assert_eq!(window.drawn(CHANGES).len(), 6);
+    assert_eq!(is_checked(&window.rt, AMEND).as_deref(), Some("checked"));
+    let joins = element(&window.rt, JOINS).text;
+    let expected = "Joins def Parse at the next git rebase --autosquash";
+    assert_eq!(joins.as_deref(), Some(expected));
+    click(&mut window.rt, CHOOSE);
+    assert_eq!(window.host.take_ran(), [CHOOSE]);
 }

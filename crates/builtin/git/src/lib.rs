@@ -662,10 +662,17 @@ impl Git {
         };
         let read = self
             .read
-            .run(move |_| commit::last_commit(&opened.repository.to_thread_local(), &commit))
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let last = commit::last_commit(&repository, &commit)?;
+                // A commit whose files cannot be read is amended whole.
+                let files = commit::amended::files_of(&repository, &commit).unwrap_or_default();
+                Ok::<_, repository::ReadError>((last, files))
+            })
             .await;
-        if let Ok(Ok(last)) = read {
+        if let Ok(Ok((last, files))) = read {
             self.commit.set_last_commit(Some(last));
+            self.commit.set_last_files(files);
         }
     }
 
