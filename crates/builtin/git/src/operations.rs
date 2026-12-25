@@ -193,7 +193,7 @@ impl Operation {
     }
 
     /// What the status item says while it runs.
-    fn message(&self) -> Message {
+    pub(crate) fn message(&self) -> Message {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
         match self {
             Self::Create { name, .. } => with_branch("progress.create", name),
