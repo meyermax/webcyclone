@@ -23,7 +23,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     LastCompletion, Lsp, Outgoing, Waiting,
-    conversation::{Told, range, request, settings, text_edit},
+    conversation::{Told, range, request, text_edit},
     imports::Imports,
     snippet::Snippet,
     sync,
@@ -55,14 +55,10 @@ impl Lsp {
                 let told = Told {
                     indentation: document.indentation,
                     imports,
+                    with_libraries: state.looks_in_libraries(),
                 };
-                if self.described().is_none() && state.told.as_ref() != Some(&told) {
-                    let settings = settings(&told);
-                    state.told = Some(told);
-                    state.notify(
-                        "workspace/didChangeConfiguration",
-                        json!({"settings": settings}),
-                    );
+                if self.described().is_none() {
+                    state.tell(told);
                 }
             }
             let params = params(&state);
