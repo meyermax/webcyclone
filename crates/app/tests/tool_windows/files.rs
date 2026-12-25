@@ -373,6 +373,9 @@ fn rs13_ui23_the_menu_shows_only_what_works() {
         "Compare Files",
         "Compare File with Editor",
         "—",
+        "Run Tests",
+        "Run Tests with Coverage",
+        "—",
         "Toggle Bookmark",
     ];
     let shown = window.menu_of("notes.txt");

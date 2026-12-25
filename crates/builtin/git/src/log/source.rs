@@ -16,7 +16,8 @@ use super::{
     issues::{Issues, NOT_OPENED},
 };
 use crate::{
-    Git, diff::DiffSource, history::rewrite::Rewrite, jira::Card, operations::Told, worker,
+    Git, diff::DiffSource, history::rewrite::Rewrite, jira::Card, operations::Told,
+    repository::Opened, signatures::Signatures, worker,
 };
 
 /// The command that opens a file of the project in the editor (`editor.open-file` of the core).
@@ -35,7 +36,34 @@ impl Drop for CloseOnDrop {
     }
 }
 
+/// The repositories for the thread that reads them.
+fn of_this_thread(opened: &[(u8, Arc<Opened>)]) -> Vec<history::Root> {
+    let roots = opened.iter().map(|(number, opened)| history::Root {
+        number: *number,
+        repository: opened.repository.to_thread_local(),
+    });
+    roots.collect()
+}
+
 impl GitLog {
+    /// The references of the repositories that a reading of this filter has: what they name is compared with where the
+    /// reading started.
+    pub(super) fn refs_of(&self, filter: Filter) -> BoxFuture<'static, Option<Arc<References>>> {
+        let git = self.0.clone();
+        Box::pin(async move {
+            git.known_repository().await?;
+            let (opened, all) = git.roots_of_the_log(&filter);
+            let read = git
+                .read
+                .run(move |_| history::refs_of(&of_this_thread(&opened), all))
+                .await;
+            match read {
+                Ok(Ok((refs, _))) => Some(Arc::new(refs)),
+                Ok(Err(_)) | Err(worker::Gone) => None,
+            }
+        })
+    }
+
     /// Reads the log in the background; with `file` the history of one file (G15).
     pub(super) fn reading(&self, filter: &Filter, file: Option<Arc<FileHistory>>) -> Reading {
         let feed = Arc::new(Feed::default());
@@ -44,29 +72,27 @@ impl GitLog {
         let closing = CloseOnDrop(feed.clone());
         let state = git.log.clone();
         let is_of_a_file = file.is_some();
-        let opened = {
-            let state = git.state();
-            state.discovered.then(|| state.repository.clone())
-        };
-        let Some(opened) = opened else {
+        let is_known = git.state().discovered;
+        if !is_known {
             // Not looked for yet: nothing comes, and the view reads again when the plugin has looked
             // (`repository_changed`).
             drop(closing);
             return Reading::new(feed, Box::new(()));
-        };
-        let Some(opened) = opened else {
+        }
+        let (opened, all) = git.roots_of_the_log(&filter);
+        if opened.is_empty() {
             feed.send(Fed::NoRepository);
             drop(closing);
             return Reading::new(feed, Box::new(()));
-        };
+        }
         let job = move |stop: &Arc<AtomicBool>| {
             let closing = closing;
             let feed = &closing.0;
             let zone = jiff::tz::TimeZone::system();
             let now = jiff::Timestamp::now().as_second();
-            let repository = opened.repository.to_thread_local();
+            let roots = of_this_thread(&opened);
             let file = file.as_deref();
-            match history::read_from(repository, &filter, file, zone, now, feed, stop) {
+            match history::read_roots(roots, all, &filter, file, (zone, now), feed, stop) {
                 Ok(authors) => {
                     let stopped = stop.load(std::sync::atomic::Ordering::Relaxed);
                     // Of the history of a file only its own went by.
@@ -93,24 +119,14 @@ impl LogSource for GitLog {
     }
 
     fn refs(&self) -> BoxFuture<'static, Option<Arc<References>>> {
-        let git = self.0.clone();
-        Box::pin(async move {
-            let (opened, _) = git.known_repository().await?;
-            let read = git
-                .read
-                .run(move |_| history::refs(&opened.repository.to_thread_local()))
-                .await;
-            match read {
-                Ok(Ok(refs)) => Some(Arc::new(refs)),
-                Ok(Err(_)) | Err(worker::Gone) => None,
-            }
-        })
+        self.refs_of(self.0.log.filter())
     }
 
     fn details(&self, commit: ObjectId) -> BoxFuture<'static, Result<Details, String>> {
         let git = self.0.clone();
         Box::pin(async move {
-            let Some((opened, _)) = git.known_repository().await else {
+            let id = commit.to_string();
+            let Some((opened, _)) = git.known_repository_with(Some(&id)).await else {
                 return Err("the project is not in a repository".into());
             };
             let read = git
@@ -123,6 +139,11 @@ impl LogSource for GitLog {
                 Err(worker::Gone) => Err("reading the commit panicked".into()),
             }
         })
+    }
+
+    fn signatures(&self, commits: Vec<ObjectId>) -> BoxFuture<'static, Signatures> {
+        let git = self.0.clone();
+        Box::pin(async move { git.signatures(&commits).await })
     }
 
     fn state(&self) -> &Arc<LogState> {
@@ -177,7 +198,8 @@ impl LogSource for GitLog {
     ) -> BoxFuture<'static, Result<Vec<(String, bool)>, String>> {
         let (git, folder) = (self.0.clone(), folder.to_owned());
         Box::pin(async move {
-            let Some((opened, _)) = git.known_repository().await else {
+            let id = commit.to_string();
+            let Some((opened, _)) = git.known_repository_with(Some(&id)).await else {
                 return Err("the project is not in a repository".into());
             };
             let read = git.read.run(move |_| {
@@ -191,8 +213,9 @@ impl LogSource for GitLog {
         })
     }
 
-    fn change_files(&self, command: &str, files: &[Combined]) {
-        self.0.change_files(command, files);
+    fn change_files(&self, command: &str, files: &[Combined]) -> BoxFuture<'static, ()> {
+        let (git, command, files) = (self.0.clone(), command.to_owned(), files.to_vec());
+        Box::pin(async move { git.change_files(&command, &files).await })
     }
 
     fn containing(&self, commit: ObjectId) -> BoxFuture<'static, Option<Containing>> {
@@ -248,10 +271,10 @@ impl LogSource for GitLog {
         let _ = self.0.host.storage.set(store, key.into(), value);
     }
 
-    fn jump_to_source(&self, path: &str) {
+    fn jump_to_source(&self, root: u8, path: &str) {
         let Some(path) = self
             .0
-            .location()
+            .location_of(root)
             .and_then(|location| location.in_project(path))
         else {
             return;
@@ -265,14 +288,18 @@ impl LogSource for GitLog {
         let _ = self.0.host.commands.execute(OPEN_FILE.into(), arguments);
     }
 
-    fn root_name(&self) -> Option<String> {
-        let location = self.0.location()?;
+    fn root(&self) -> u8 {
+        self.0.number_of_the_chosen()
+    }
+
+    fn root_name(&self, root: u8) -> Option<String> {
+        let location = self.0.location_of(root)?;
         let name = location.workdir.file_name()?;
         name.to_str().map(str::to_owned)
     }
 
-    fn absolute_path(&self, path: &str) -> Option<String> {
-        let location = self.0.location()?;
+    fn absolute_path(&self, root: u8, path: &str) -> Option<String> {
+        let location = self.0.location_of(root)?;
         let path = location.workdir.join(path);
         path.to_str().map(str::to_owned)
     }

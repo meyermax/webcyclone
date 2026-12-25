@@ -319,7 +319,7 @@ fn n30_nv33_a_type_leads_to_its_declaration() {
 /// leaves both, and unfolding brings the hints back.
 #[test]
 fn n30_the_hints_go_with_the_edits_and_the_folds() {
-    let (_project, mut rt, _language) = started(TEXT, "");
+    let (_project, mut rt, language) = started(TEXT, "");
     answered(&mut rt);
     let (path, mode, width) = (at("\"a.ts\""), at("4)"), at("12"));
     select(&mut rt, mode..mode);
@@ -344,6 +344,12 @@ fn n30_the_hints_go_with_the_edits_and_the_folds() {
     assert!(rt.find(&hint_key(width + 1)).is_none());
     assert!(rt.find(&hint_key(mode)).is_some());
     select(&mut rt, 0..0);
+    // The language is asked again a moment after an edit: it knows the new text too.
+    language.says(|answers| {
+        for hint in &mut answers.hints {
+            hint.position.line += 1;
+        }
+    });
     type_text(&mut rt, "\n");
     settle(&mut rt, 2);
     let folded = owned(&[(path + 1, "\""), (mode + 1, "1"), (block + 1, "{...}")]);

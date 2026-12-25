@@ -94,7 +94,12 @@ impl Part {
 
 impl Git {
     /// Runs a command of [`OF_FILES`] with the files that the view has selected.
-    pub(crate) fn change_files(&self, command: &str, files: &[Combined]) {
+    pub(crate) async fn change_files(&self, command: &str, files: &[Combined]) {
+        let commits = files.iter().map(|file| file.newest.to_string());
+        let commits: Vec<String> = commits.collect();
+        if !matches!(self.work_with_the_one_with(&commits).await, Ok(true)) {
+            return;
+        }
         let pick = match command {
             TAKE_FILES => Pick::Take,
             _ => Pick::Revert,

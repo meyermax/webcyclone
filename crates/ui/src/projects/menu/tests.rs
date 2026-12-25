@@ -112,6 +112,7 @@ fn rs3_ui8_u41_the_menu_has_what_can_be_done_in_the_window_in_front() {
     let always = [
         plugin::OPEN,
         plugin::OPEN_PROJECT,
+        plugin::CLONE,
         plugin::RECENT_PROJECTS,
         plugin::SHOW_LOG,
         plugin::COLLECT_LOGS,
@@ -152,6 +153,7 @@ fn u42_an_item_is_there_when_its_command_is() {
         [
             "File > Open…",
             "File > Open Project…",
+            "File > Clone Repository…",
             "File > Recent Projects > All Recent Projects…",
             "File > Close Project",
             "File > Close All Projects",

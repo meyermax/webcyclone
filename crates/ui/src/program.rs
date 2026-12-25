@@ -15,7 +15,14 @@ use webcyclone_core::{
     api::{BoxFuture, Host, Plugin, commands::Argument, errors::ApiError, plugins::Plugins},
 };
 
-use crate::{jobs::MainThread, messages::Messages, project::Project, window::State};
+use crate::{
+    jobs::MainThread,
+    messages::Messages,
+    project::Project,
+    projects::clone::{Running, Say, Wanted},
+    settings_window::tested,
+    window::State,
+};
 
 /// Makes the program behind the windows; `main` runs the jobs of the whole program, whatever windows there are.
 pub type Starting = Box<dyn FnOnce(MainThread) -> Arc<dyn Program>>;
@@ -41,6 +48,19 @@ pub trait Program: Any + Send + Sync {
         command: &str,
         args: &[Argument],
     ) -> Option<Result<(), ApiError>>;
+
+    /// Clones a repository for the window Clone Repository (G50) aside; `None`: this build has no git.
+    fn clone_repository(&self, wanted: Wanted, say: Say) -> Option<Running> {
+        let _ = (wanted, say);
+        None
+    }
+
+    /// Starts the program of a setting to see what it is, for the button Test beside its field (G56). `false`: this build
+    /// does not know the program.
+    fn test_program(&self, setting: &str, path: String, say: tested::Say) -> bool {
+        let _ = (setting, path, say);
+        false
+    }
 
     /// The projects a person trusts, as this process knows them (docs/decisions/0108).
     fn trusted(&self) -> TrustedProjects;

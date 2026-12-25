@@ -122,6 +122,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             Vec::new(),
         ),
         notification(
+            "git.push-another-repository",
+            Severity::Warning,
+            "push.another-repository",
+            Vec::new(),
+        ),
+        notification(
             "git.force-pushed",
             Severity::Information,
             "push.force-pushed",

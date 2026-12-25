@@ -8,7 +8,7 @@
 //! core stops asking — dropping it ends `git` with its group. A file that HEAD does not have (new, untracked)
 //! and a binary one get an answer that says so before any run.
 
-use std::{collections::HashMap, future::Future, pin::pin, task::Poll};
+use std::{collections::HashMap, future::Future, pin::pin, sync::Arc, task::Poll};
 
 use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::{
@@ -19,8 +19,8 @@ use webcyclone_plugin_api::{
 
 use crate::{
     Git,
-    repository::{Read, ReadError},
-    run::{Access, GitRun, Target},
+    repository::{Opened, Read, ReadError},
+    run::{Access, GitRun},
     worker,
 };
 
@@ -53,7 +53,7 @@ fn problem(path: &str, code: &str, message: &str, fix: &str) -> ApiError {
 impl Git {
     /// The annotations of the lines of a file of the project, as HEAD has it, or the commit that Review Mode compares with.
     pub(crate) async fn blame(&self, path: &str) -> Result<Vec<Annotation>, ApiError> {
-        let Some((opened, root)) = self.known_repository().await else {
+        let Some((opened, root)) = self.known_repository_of(path).await else {
             return Err(problem(
                 path,
                 "git.no-repository",
@@ -69,6 +69,7 @@ impl Git {
                 "annotate a file of the repository",
             ));
         };
+        let of_the_file = opened.clone();
         // The lines that the editor compares with, which are of another commit in Review Mode (G52).
         let of_the_review = self.reviews.base_of(&in_repository);
         let looking = in_repository.clone();
@@ -133,30 +134,24 @@ impl Git {
                 ));
             }
         }
-        let Some(target) = self.target() else {
-            return Err(problem(
-                path,
-                "git.no-repository",
-                "the repository is gone",
-                "try again",
-            ));
-        };
-        self.blame_at(&target, &revision, &in_repository).await
+        self.blame_at(&of_the_file, &revision, &in_repository).await
     }
 
     /// The annotations of the lines of a file as a revision has it, both as git names them.
     pub(crate) async fn blame_at(
         &self,
-        target: &Target,
+        opened: &Arc<Opened>,
         revision: &str,
         path: &str,
     ) -> Result<Vec<Annotation>, ApiError> {
         let mut options = self.blame_options();
-        options.hidden = self.known_revisions(options.hidden).await;
+        options.hidden = self.known_revisions(opened, options.hidden).await;
         let mut arguments = vec!["blame".to_owned(), "--porcelain".into()];
         arguments.extend(options.arguments());
         arguments.extend([revision.to_owned(), "--".into(), path.to_owned()]);
-        let blame = self.queue.run(target, GitRun::new(Access::Read, arguments));
+        let run = GitRun::new(Access::Read, arguments);
+        let target = opened.target();
+        let blame = self.queue.run(&target, run);
         let limit = self.host.background.sleep(LIMIT_MILLISECONDS);
         let output = match first(blame, limit).await {
             Some(Ok(output)) => output,
@@ -194,12 +189,12 @@ impl Git {
         })
     }
 
-    /// The ones of some revisions that the repository has: git refuses to ignore another one.
-    async fn known_revisions(&self, revisions: Vec<String>) -> Vec<String> {
-        let opened = self.state().repository.clone();
-        let Some(opened) = opened.filter(|_| !revisions.is_empty()) else {
+    /// The ones of some revisions that the repository of the file has: git refuses to ignore another one.
+    async fn known_revisions(&self, opened: &Arc<Opened>, revisions: Vec<String>) -> Vec<String> {
+        if revisions.is_empty() {
             return Vec::new();
-        };
+        }
+        let opened = opened.clone();
         let known = self.read.run(move |_| {
             let repository = opened.repository.to_thread_local();
             let is_there = |id: &String| {

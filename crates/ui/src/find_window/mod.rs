@@ -48,7 +48,7 @@ use crate::{
         },
         plugin::OPEN_FILE,
         refactor::asked,
-        todo,
+        test_runs, todo,
     },
     find_in_files::{
         self,
@@ -712,6 +712,11 @@ fn go_to_occurrence(s: &mut State, forward: bool) -> bool {
     // last one opened in.
     if matches!(s.shell.places.focus(), Focus::ToolWindow(window) if window == TERMINAL_WINDOW) {
         s.find_window.last_list = Some(TERMINAL_WINDOW);
+    }
+    // So does the window of the tests, through the failed ones (R14).
+    if matches!(s.shell.places.focus(), Focus::ToolWindow(window) if window == test_runs::plugin::WINDOW)
+    {
+        return test_runs::go_to_failed(s, forward);
     }
     let list = s.find_window.last_list.unwrap_or(FIND_WINDOW);
     if list == TERMINAL_WINDOW {

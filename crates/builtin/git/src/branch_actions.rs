@@ -530,7 +530,7 @@ impl Git {
             },
             CHECKOUT_UPDATE => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
-                Some((_, true)) => self.enqueue(Operation::Pull),
+                Some((_, true)) => self.update_project(),
                 Some((name, false)) => self.enqueue(Operation::CheckoutAndUpdate {
                     branch: format!("{LOCAL}{name}"),
                 }),
@@ -555,7 +555,7 @@ impl Git {
             },
             UPDATE => match chosen.local() {
                 None => self.say("git.not-a-local-branch"),
-                Some((_, true)) => self.enqueue(Operation::Pull),
+                Some((_, true)) => self.update_project(),
                 Some((name, false)) => self.enqueue(Operation::UpdateBranch {
                     branch: format!("{LOCAL}{name}"),
                 }),

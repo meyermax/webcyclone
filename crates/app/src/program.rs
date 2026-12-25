@@ -30,6 +30,11 @@ use webcyclone_ui::{
     program::{Joining, Open, Parts},
     runtime::ThreadPool,
 };
+#[cfg(feature = "builtin-git")]
+use webcyclone_ui::{
+    projects::clone::{Running, Say, Wanted},
+    settings_window::tested,
+};
 
 use crate::{
     agent_changes, agent_session::AgentStartup, control, projects, rust_compiler::LateFetch,
@@ -278,6 +283,21 @@ impl webcyclone_ui::program::Program for Program {
         args: &[Argument],
     ) -> Option<Result<(), ApiError>> {
         crate::plugin::run(command, args, s)
+    }
+
+    #[cfg(feature = "builtin-git")]
+    fn clone_repository(&self, wanted: Wanted, say: Say) -> Option<Running> {
+        let user = self.user.as_ref();
+        Some(crate::clone::start(&self.runtime, user, wanted, say))
+    }
+
+    #[cfg(feature = "builtin-git")]
+    fn test_program(&self, setting: &str, path: String, say: tested::Say) -> bool {
+        let is_git = setting == webcyclone_builtin_git::run::PATH_SETTING;
+        if is_git {
+            crate::clone::test(&self.runtime, path, say);
+        }
+        is_git
     }
 
     fn trusted(&self) -> TrustedProjects {
