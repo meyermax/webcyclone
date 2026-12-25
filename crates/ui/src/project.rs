@@ -509,6 +509,15 @@ pub fn open(
         window,
     });
     problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    let plugin = crate::file_templates::plugin(crate::file_templates::Parts {
+        host: registry.host_of(&host, crate::file_templates::PLUGIN),
+        calls: calls.clone(),
+        paths: project_paths.clone(),
+        store: documents.store().clone(),
+        asker: editor.asker.clone(),
+        user: paths.clone(),
+    });
+    problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap = KeymapStore::new(

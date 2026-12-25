@@ -13,6 +13,7 @@ pub mod color_schemes;
 pub mod commands;
 mod dialog;
 pub mod editor;
+pub mod file_templates;
 pub mod find_in_files;
 pub mod find_window;
 pub mod fonts;

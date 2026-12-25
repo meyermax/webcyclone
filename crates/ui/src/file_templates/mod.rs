@@ -79,9 +79,9 @@ const TYPED: &str = "typed";
 const VARIABLE: &str = "variable";
 const VALUES: &str = "values";
 
-/// The window Project and its menu: New ▸ has the item.
+/// The window Project and its menu: the item is under New File or Directory….
 const PROJECT: &str = "project-tree.project";
-const NEW_GROUP: i32 = 4;
+const NEW_GROUP: i32 = 10;
 
 /// What the plugin works with in its project.
 pub struct Parts {
@@ -189,17 +189,16 @@ fn contributions() -> Vec<Contribution> {
             command: NEW.into(),
             menu: Menu::ToolWindow(PROJECT.into()),
             group: NEW_GROUP,
-            order: 0,
+            order: 5,
         }
         .into(),
     ]
 }
 
 /// The person may edit their templates without the question about files that are not of the project (E22).
-pub(crate) fn are_own(editor: &mut Editor, user: Option<&Paths>, root: &Path) {
-    let templates = Store::new(user, root);
-    if let Some(own) = templates.of_the_person() {
-        let any = own.join("any");
+pub(crate) fn are_own(editor: &mut Editor, user: Option<&Paths>) {
+    if let Some(user) = user {
+        let any = store::of_the_person(user).join("any");
         let allowed = &mut editor.parts.kinds.allowed;
         allowed.allow(&any.to_string_lossy(), Allow::Directory);
     }

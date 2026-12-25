@@ -128,6 +128,7 @@ fn area_title(area: &str) -> &'static str {
         "documents" => "Documents",
         "downloads" => "Downloads",
         "editor" => "The editor",
+        "file-templates" => "Templates of files",
         "git" => "The built-in git",
         "host" => "The host of plugins",
         "grammar" => "Grammars of languages",

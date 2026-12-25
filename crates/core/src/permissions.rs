@@ -143,6 +143,7 @@ pub const PERSON_ONLY_COMMANDS: [&str; 53] = [
     "scratches.rename-as",
     "scratches.move-as",
     "scratches.delete",
+    "file-templates.delete",
     "project-tree.cut",
     "project-tree.paste",
     "project-tree.paste-as",

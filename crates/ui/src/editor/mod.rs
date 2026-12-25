@@ -391,6 +391,7 @@ impl Editor {
         };
         editor.parts.kinds.open_outside = project.open_file.clone();
         crate::scratches::are_own(&mut editor, project.user.as_ref());
+        crate::file_templates::are_own(&mut editor, project.user.as_ref());
         editor
     }
 

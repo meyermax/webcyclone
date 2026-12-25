@@ -358,6 +358,11 @@ pub const CLOSED: &[Closed] = &[
         ASK,
     ),
     person(
+        "file-templates.delete",
+        "asks the person whether to move a template of theirs to the Trash",
+        ASK,
+    ),
+    person(
         "editor.safe-delete",
         "asks the person whether to delete what the code declares at the caret",
         "edit the files yourself",
@@ -586,6 +591,22 @@ pub const CLOSED: &[Closed] = &[
     ),
     asks("scratches.rename", TYPE, ASK),
     asks("scratches.move-to-project", TYPE, ASK),
+    // The templates of files (docs/decisions/0193).
+    asks("file-templates.new-file", CHOOSE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.ask-name", TYPE, A_FILE_OF_YOUR_OWN),
+    asks("file-templates.make", TYPE, A_FILE_OF_YOUR_OWN),
+    asks(
+        "file-templates.show",
+        CHOOSE,
+        "editor.open-file opens a file by its path",
+    ),
+    asks("file-templates.new-template", TYPE, ASK),
+    asks("file-templates.save-file", TYPE, ASK),
+    asks(
+        "file-templates.save-as",
+        "makes a template of the person",
+        ASK,
+    ),
     // The notes of the project (docs/decisions/0185).
     asks(
         "todo.filter",

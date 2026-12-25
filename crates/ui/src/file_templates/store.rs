@@ -43,18 +43,18 @@ pub struct TemplateFile {
     pub file: PathBuf,
 }
 
+/// The directory of the templates of the person.
+pub fn of_the_person(paths: &Paths) -> PathBuf {
+    paths.config_dir().join(DIRECTORY)
+}
+
 impl Store {
     pub fn new(person: Option<&Paths>, project: &Path) -> Self {
         let settings = Paths::project_settings(project);
         Self {
-            person: person.map(|paths| paths.config_dir().join(DIRECTORY)),
+            person: person.map(of_the_person),
             project: settings.with_file_name(DIRECTORY),
         }
-    }
-
-    /// The directory of the templates of the person.
-    pub fn of_the_person(&self) -> Option<&Path> {
-        self.person.as_deref()
     }
 
     /// The directories, the one that wins last.
