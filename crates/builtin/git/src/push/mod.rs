@@ -18,7 +18,7 @@ pub(crate) mod source;
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 // The test of what a plugin reads from the disk looks for the letters `fs` before a `::`.
-use gix::{bstr::ByteSlice as _, refs as references};
+use gix::bstr::ByteSlice as _;
 use webcyclone_plugin_api::BoxFuture;
 
 use crate::{
@@ -241,8 +241,8 @@ fn target(
 fn upstream(repository: &gix::Repository, branch: &str) -> Option<(String, String)> {
     let fetch = gix::remote::Direction::Fetch;
     let remote = repository.branch_remote_name(branch, fetch)?;
-    let full = references::FullName::try_from(format!("{LOCAL}{branch}")).ok()?;
-    let name = repository.branch_remote_ref_name(full.as_ref(), fetch)?;
+    let full = format!("{LOCAL}{branch}");
+    let name = repository.branch_remote_ref_name(full.as_str().try_into().ok()?, fetch)?;
     let name = name.ok()?.as_bstr().to_string();
     Some((remote.as_bstr().to_string(), name))
 }

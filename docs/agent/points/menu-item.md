@@ -20,6 +20,7 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
   - `tool-window-title = …` (table): The menu of the button "⋮" in the title of a tool window: what is about the window and not about a row of it. The core draws the button when the menu has an item. Added in 0.4.2.
     - `window` (string, required): The id of the window.
     - `setting` (string): The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting that does not exist gives no mark.
+    - `value` (string): The item is one of several to choose from: it has the mark while the setting, which is a text, is this value, and the command sets it.
 - `group` (integer, required): Items of one group are together; the groups with smaller numbers come first. The ones of the core are tens: 10, 20 and so on.
 - `order` (integer, required): The items of a group with smaller numbers come first, then the ones that were added earlier.
 
@@ -131,6 +132,10 @@ said = "Hello from the menu"
                 },
                 "setting": {
                   "description": "The key of a setting that is yes or no: the item has a check mark while it is yes. The command turns it. A setting that does not exist gives no mark.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "The item is one of several to choose from: it has the mark while the setting, which is a text, is this value, and the command sets it.",
                   "type": "string"
                 }
               },
