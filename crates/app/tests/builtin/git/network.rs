@@ -21,7 +21,7 @@ use super::{
 };
 
 /// A bare repository `origin.git` with `main` of a seed, and a clone of it, `work`.
-fn server(fixture: &Fixture) -> (PathBuf, PathBuf) {
+pub fn server(fixture: &Fixture) -> (PathBuf, PathBuf) {
     let seed = fixture.repository("seed");
     let origin = fixture.path("origin.git");
     fixture.git(
@@ -53,7 +53,7 @@ fn clone(fixture: &Fixture, origin: &Path, name: &str) -> PathBuf {
 }
 
 /// The id a reference of a repository names, or nothing.
-fn reference(fixture: &Fixture, repository: &Path, name: &str) -> Option<String> {
+pub fn reference(fixture: &Fixture, repository: &Path, name: &str) -> Option<String> {
     let output = fixture.git_output(repository, &["rev-parse", "--verify", "-q", name]);
     output
         .status
@@ -73,7 +73,7 @@ fn git5_a_new_branch_and_its_push_with_the_upstream() {
         .command("git.create-branch", vec![Argument::new("text", "feature")])
         .unwrap();
     fixture.commit(&work, "f.txt", "f\n", "feature");
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.pushed-new: Pushed feature to the new branch origin/feature, which is its upstream from now on"
@@ -97,7 +97,7 @@ fn git5_a_new_branch_and_its_push_with_the_upstream() {
     fixture.commit(&work, "f.txt", "f3\n", "three");
     running.settled();
     assert_eq!(running.branch_item().as_deref(), Some("feature ↑2"));
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.pushed: Pushed feature to origin/feature. Commits pushed: 2"
@@ -107,7 +107,7 @@ fn git5_a_new_branch_and_its_push_with_the_upstream() {
         reference(&fixture, &work, "HEAD")
     );
     assert_eq!(running.branch_item().as_deref(), Some("feature"));
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.push-up-to-date: Nothing to push: origin/feature has every commit of feature"
@@ -128,7 +128,7 @@ fn git5_the_refusals_of_a_push() {
     let running = start_in(&fixture, &work, Start::default());
     fixture.commit(&work, "w.txt", "w\n", "mine");
     running.settled();
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.failed.fetch-first: The push is rejected: the remote branch has commits that you do not have. \
@@ -140,7 +140,7 @@ fn git5_the_refusals_of_a_push() {
         "git.fetched: Fetched from origin. References updated: 1"
     );
     assert_eq!(running.branch_item().as_deref(), Some("main ↑1 ↓1"));
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
         "git.failed.non-fast-forward: The push is rejected: the branch is behind the remote one. Update the \
@@ -156,7 +156,7 @@ fn git5_the_refusals_of_a_push() {
     fixture.git(&work, &["reset", "-q", "--hard", "origin/main"]);
     fixture.commit(&work, "w.txt", "w\n", "mine again");
     running.settled();
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     let told = running.the_told();
     assert!(
         told.starts_with("git.failed.remote-rejected: The remote repository rejected the push:\n")
@@ -248,7 +248,7 @@ fn git5_no_access_no_repository_no_host_and_no_password() {
 
     // A directory without the rights to write.
     make_read_only(&origin, true);
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     let told = running.the_told();
     make_read_only(&origin, false);
     assert!(
@@ -273,7 +273,7 @@ fn git5_no_access_no_repository_no_host_and_no_password() {
     );
 
     set_url("ssh://git@127.0.0.1:1/x.git");
-    running.command("git.push", Vec::new()).unwrap();
+    running.command("git.push-now", Vec::new()).unwrap();
     let told = running.the_told();
     assert!(
         told.starts_with("git.failed.unreachable: The remote host cannot be reached"),
@@ -347,7 +347,7 @@ fn git5_a_push_is_cancelled_with_its_group() {
     let push = running
         .host
         .calls
-        .run_command("git.push", Vec::new())
+        .run_command("git.push-now", Vec::new())
         .unwrap();
     wait(push).unwrap();
     eventually(|| pid.exists() && !std::fs::read_to_string(&pid).unwrap().trim().is_empty());
@@ -429,7 +429,7 @@ fn ar4_the_list_and_the_commands_answer_while_git_works() {
         running
             .host
             .calls
-            .run_command("git.push", Vec::new())
+            .run_command("git.push-now", Vec::new())
             .unwrap(),
     )
     .unwrap();

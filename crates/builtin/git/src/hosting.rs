@@ -342,7 +342,7 @@ fn remote_of(repository: &gix::Repository) -> Option<(String, String)> {
 }
 
 /// The commits of the branches of a remote, as the last fetch or push left them.
-fn tips_of(repository: &gix::Repository, remote: &str) -> Read<Vec<ObjectId>> {
+pub(crate) fn tips_of(repository: &gix::Repository, remote: &str) -> Read<Vec<ObjectId>> {
     let references = repository.references().map_err(ReadError::of)?;
     let own = format!("refs/remotes/{remote}/");
     let own = references.prefixed(own.as_str()).map_err(ReadError::of)?;

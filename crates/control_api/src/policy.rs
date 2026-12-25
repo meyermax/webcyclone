@@ -170,6 +170,8 @@ const fn asks(command: &'static str, why: &'static str, instead: &'static str) -
 const ASK: &str = "ask the person to do it in WebCyclone";
 const CHOOSE: &str = "opens a list where a person chooses";
 const TYPE: &str = "opens a field where a person types";
+const SENDS: &str = "sends commits to the server, where other people see them";
+const SHOW_THE_PUSH: &str = "git.push, which shows the window where the person sends the commits";
 const IN_THE_TERMINAL: &str = "run the program yourself and look through what it writes";
 const RUN_IT_YOURSELF: &str =
     "run the program yourself, or ask the person for what needs a terminal";
@@ -822,6 +824,16 @@ pub const CLOSED: &[Closed] = &[
         "asks the person to confirm that a merge or a rebase is aborted",
         ASK,
     ),
+    // What is pushed other people see (G24, docs/decisions/0199): the person looks at the commits in the window Push Commits
+    // and sends them; an agent shows it with git.push.
+    asks("git.push-now", SENDS, SHOW_THE_PUSH),
+    asks("git.push-commits", SENDS, SHOW_THE_PUSH),
+    asks(
+        "git.commit-and-push",
+        SENDS,
+        "git.commit, then git.push, which shows the window where the person sends the commits",
+    ),
+    asks("git.push-choose-target", CHOOSE, SHOW_THE_PUSH),
     // The parts of the editors (docs/decisions/0175): a row goes below the name of its part.
     // --- The part `completion`.
     asks(

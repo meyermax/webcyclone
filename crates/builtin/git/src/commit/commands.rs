@@ -691,6 +691,15 @@ impl Git {
         let notification = match (plan.push, plan.amend.is_some()) {
             // A push that fails does not take the commit back: its own notification says why. After an amend the
             // remote that has the commit before it refuses, said in its own words: nothing is forced (decision 59).
+            // First the window Push Commits, as the settings say (GT-168, docs/decisions/0199).
+            // A build without views has none.
+            (true, amended) if self.main_thread.is_some() && self.asks_before_push().await => {
+                let _ = self.show_push(None);
+                match amended {
+                    true => "git.amended",
+                    false => "git.committed",
+                }
+            }
             (true, false) => {
                 let _ = self.enqueue(Operation::Push);
                 "git.committed-pushing"

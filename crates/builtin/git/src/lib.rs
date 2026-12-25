@@ -79,6 +79,8 @@ mod names;
 mod operations;
 pub mod program;
 pub mod progress;
+/// What a push sends and where, before it is sent (G24, docs/decisions/0199).
+pub mod push;
 pub mod repair;
 pub mod report;
 pub mod repository;
@@ -275,6 +277,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(branch_actions::contributions());
     // The pages on GitLab and GitHub (G31, docs/decisions/0199).
     contributions.extend(hosting::contributions());
+    // The window Push Commits (G24, docs/decisions/0199).
+    contributions.extend(push::commands::contributions());
     // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
     contributions.extend(keys::contributions());
     contributions

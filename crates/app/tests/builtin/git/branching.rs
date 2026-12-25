@@ -548,7 +548,7 @@ fn sec2_an_untrusted_project_lists_the_branches_and_writes_nothing() {
     for (command, args) in [
         ("git.checkout", branch("refs/heads/other")),
         ("git.fetch", Vec::new()),
-        ("git.push", Vec::new()),
+        ("git.push-now", Vec::new()),
         ("git.create-branch", vec![Argument::new("text", "new")]),
     ] {
         running.command(command, args).unwrap();

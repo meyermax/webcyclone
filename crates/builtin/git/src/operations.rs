@@ -88,10 +88,6 @@ pub enum Operation {
     UpdateBranch {
         branch: String,
     },
-    /// A local branch that is not the current one is pushed where Push would push it if it were.
-    PushBranch {
-        branch: String,
-    },
     /// `git branch -m <branch> <name>`; `name` short.
     Rename {
         branch: String,
@@ -104,6 +100,8 @@ pub enum Operation {
     /// The push of Commit and Push after an amend (UI-27): a push as any, which the remote refuses where it has the
     /// commit before the amend — said in its own words; WebCyclone never forces a push (decision 59).
     PushAmended,
+    /// The push that the person confirmed in the window Push Commits (G24, docs/decisions/0199, `crate::push`).
+    PushTo(Box<crate::push::Order>),
     /// The changes of these files of the project go back to HEAD (Rollback of the window Commit, UI-27,
     /// `crate::commit::rollback`).
     Rollback {
@@ -129,8 +127,8 @@ impl Operation {
                 | Self::Pull
                 | Self::Push
                 | Self::PushAmended
+                | Self::PushTo(_)
                 | Self::UpdateBranch { .. }
-                | Self::PushBranch { .. }
         )
     }
 
@@ -140,7 +138,7 @@ impl Operation {
     fn writes(&self) -> bool {
         !matches!(
             self,
-            Self::Fetch | Self::Push | Self::PushAmended | Self::Pull | Self::PushBranch { .. }
+            Self::Fetch | Self::Push | Self::PushAmended | Self::PushTo(_) | Self::Pull
         )
     }
 
@@ -164,8 +162,8 @@ impl Operation {
             | Self::Fetch
             | Self::Push
             | Self::PushAmended
+            | Self::PushTo(_)
             | Self::UpdateBranch { .. }
-            | Self::PushBranch { .. }
             | Self::Rename { .. }
             | Self::Commit(_)
             | Self::RepairIndex => false,
@@ -186,11 +184,11 @@ impl Operation {
             }
             Self::CheckoutAndUpdate { branch } => with_branch("progress.checkout-update", branch),
             Self::UpdateBranch { branch } => with_branch("progress.update-branch", branch),
-            Self::PushBranch { branch } => with_branch("progress.push-branch", branch),
             Self::Rename { branch, .. } => with_branch("progress.rename", branch),
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull => Message::new("progress.pull"),
             Self::Push | Self::PushAmended => Message::new("progress.push"),
+            Self::PushTo(order) => with_branch("progress.push-branch", &order.branch),
             Self::Rollback { .. } => Message::new("progress.rollback"),
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Stash(stash) => stash.message(),
@@ -204,7 +202,7 @@ impl Operation {
         let key = match self {
             Self::Fetch | Self::UpdateBranch { .. } => "progress.fetch-phase",
             Self::Pull | Self::CheckoutAndUpdate { .. } => "progress.pull-phase",
-            Self::Push | Self::PushAmended | Self::PushBranch { .. } => "progress.push-phase",
+            Self::Push | Self::PushAmended | Self::PushTo(_) => "progress.push-phase",
             _ => return None,
         };
         let done = match (progress.percent, progress.total) {
@@ -668,9 +666,6 @@ impl Git {
                 self.pull(operation, now.as_ref()).await
             }
             Operation::UpdateBranch { branch } => self.update_branch(operation, branch).await,
-            Operation::PushBranch { branch } => {
-                self.push(operation, Some(short(branch).to_owned())).await
-            }
             Operation::Rename { branch, name } => {
                 let arguments = strings(&["branch", "-m", short(branch), name]);
                 match self.run_git(operation, Access::Write, arguments).await {
@@ -720,6 +715,7 @@ impl Git {
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push | Operation::PushAmended => self.push(operation, current).await,
+            Operation::PushTo(order) => self.push(operation, Some(order.branch.clone())).await,
             Operation::Rollback { paths } => self.roll_back(operation, paths).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
@@ -994,10 +990,16 @@ impl Git {
         let Some(opened) = self.state().repository.clone() else {
             return Some(Told::new("git.no-repository-push"));
         };
-        let target = self
-            .read
-            .run(move |_| branches::push_target(&opened.repository.to_thread_local(), &reading))
-            .await;
+        let target = match operation {
+            // What the person saw and confirmed.
+            Operation::PushTo(order) => Ok(Ok(Some(order.target.clone()))),
+            _ => {
+                let read = self.read.run(move |_| {
+                    branches::push_target(&opened.repository.to_thread_local(), &reading)
+                });
+                read.await
+            }
+        };
         let target = match target {
             Ok(Ok(Some(target))) => target,
             Ok(Ok(None)) => return Some(Told::new("git.no-remote")),
